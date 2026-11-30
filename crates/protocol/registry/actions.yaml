@@ -1,5 +1,5 @@
-# QR_V1 action registry 唯一代码真源。
-# 任何新增扫码签名动作必须先登记在这里，再生成或校验各端产物。
+# QR_V1 action registry 唯一代码真源。 / QR_V1 action registry unique code source.
+# 任何新增扫码签名动作必须先登记在这里，再生成或校验各端产物。 / Register every new QR signing action here before generating or validating the artifacts for each client.
 
 - action_key: login
   action_code: 1
@@ -14,7 +14,7 @@
   required_fields:
     - system
 
-# 公民账户充值信息授权：完整原文审阅，签后才生成订单，付款另由外部钱包完成。
+# 公民账户充值信息授权：完整原文审阅，签后才生成订单，付款另由外部钱包完成。 / Authorization of citizen account recharge information: review the complete original text, and the order will be generated after signing, and the payment will be completed by the external wallet.
 - action_key: topup
   action_code: 18
   action_label_zh: 充值信息确认
@@ -56,7 +56,7 @@
     - citizen_status
     - residence
 
-# 注册局代办首次绑定——公民钱包解析完整授权模板，把自选 account_id 填入零槽后签名。
+# 注册局代办首次绑定——公民钱包解析完整授权模板，把自选 account_id 填入零槽后签名。 / Registrar-assisted initial binding: CitizenWallet parses the complete authorization template, fills the zero slot with the selected account_id, and signs it.
 - action_key: citizen_occupy
   action_code: 10
   action_label_zh: 注册局占号绑定确认
@@ -73,7 +73,7 @@
     - expected_binding_revision
     - expires_at
 
-# 注册局代办换绑钱包——新钱包解析锁定当前账户/revision/过期时间的完整授权模板。
+# 注册局代办换绑钱包——新钱包解析锁定当前账户/revision/过期时间的完整授权模板。 / The registry replaces the wallet on behalf of the - the new wallet analyzes the complete authorization template of the current account/revision/expiration time.
 - action_key: citizen_rebind
   action_code: 11
   action_label_zh: 注册局换绑账户确认
@@ -91,7 +91,7 @@
     - expected_binding_revision
     - expires_at
 
-# 自助换绑——原绑定账户审阅完整授权，签名域保持GMB+0x11，不复用注册局新账户授权。
+# 自助换绑——原绑定账户审阅完整授权，签名域保持GMB+0x11，不复用注册局新账户授权。 / Self-service rebinding: the currently bound account reviews the complete authorization; retain the GMB+0x11 signing domain and do not reuse the registrar's new-account authorization.
 - action_key: cid_rebind
   action_code: 19
   action_label_zh: 公民号自助换绑授权
@@ -109,7 +109,7 @@
     - new_account_id
     - expected_binding_revision
 
-# CID绑定钱包一次授权整批联系人删除；其他设备同步结果不重新签名。
+# CID绑定钱包一次授权整批联系人删除；其他设备同步结果不重新签名。 / The CID-bound wallet authorizes the entire contact-deletion batch once; other devices synchronize the result without signing again.
 - action_key: contacts_delete
   action_code: 20
   action_label_zh: 删除联系人
@@ -127,8 +127,8 @@
     - batch_id
     - contact_list
 
-# 本机默认账户切换——变化前的原默认账户签署完整目标账户顺序。
-# 该动作只授权本机用户切换，不包含 CID 或绑定版本，也不得进入任何换绑流程。
+# 本机默认账户切换——变化前的原默认账户签署完整目标账户顺序。 / Local default account switching - the original default account before the change signs the complete target account order.
+# 该动作只授权本机用户切换，不包含 CID 或绑定版本，也不得进入任何换绑流程。 / This action authorizes only a local user switch, contains neither a CID nor a binding revision, and must not enter any rebinding flow.
 - action_key: switch_default_account
   action_code: 12
   action_label_zh: 切换默认账户
@@ -146,8 +146,8 @@
     - account_count
     - expires_at
 
-# 同一MLS公钥登记；当前CID绑定账户授权，签名摘要保持0x1C。
-# 热账户本机签署，冷账户由CitizenWallet扫码签署相同字节。
+# 同一MLS公钥登记；当前CID绑定账户授权，签名摘要保持0x1C。 / Register the same MLS public key, authorized by the currently CID-bound account; retain the 0x1C signing digest.
+# 热账户本机签署，冷账户由CitizenWallet扫码签署相同字节。 / The hot account is signed on the local machine, and the cold account is signed by CitizenWallet by scanning the code.
 - action_key: mls_device_bind
   action_code: 13
   action_label_zh: MLS设备登记
@@ -165,13 +165,13 @@
     - public_key
     - issued_at
 
-# 产品正式发布授权——冷钱包审阅并签署精确产品、平台、Release、产物摘要、
-# 回滚锚点和短时随机挑战。该签名只授权一次本机发布，不向平台发送钱包信息。
-# 产品端是产品语义，不是供应商名。闭集固定为 citizenapp/ios|android、
+# 产品正式发布授权——冷钱包审阅并签署精确产品、平台、Release、产物摘要、 / Product official release authorization - cold wallet review and sign accurate product, platform, Release, artifacts summary,
+# 回滚锚点和短时随机挑战。该签名只授权一次本机发布，不向平台发送钱包信息。 / Rollback anchor and short-lived random challenge. This signature authorizes one local publication and sends no wallet information to the platform.
+# 产品端是产品语义，不是供应商名。闭集固定为 citizenapp/ios|android、 / The product side is the product semantics, not the supplier name. Closed set is fixed as citizenapp/ios|android,
 # citizenwallet/ios|android、citizenweb/web、
 # tuyulove/ios|android、tuyuserve/cloudflare、tuyuweb/web、
-# tuyubooking/macos|linux|windows；公民服务端Cloudflare专用动作17，
-# 钱包必须拒绝其它交叉组合。
+# tuyubooking/macos|linux|windows；公民服务端Cloudflare专用动作17， / Tuyubooking/macos|linux|windows; CitizenServe Cloudflare dedicated action 17,
+# 钱包必须拒绝其它交叉组合。 / The wallet must reject other cross-combinations.
 - action_key: publish
   action_code: 15
   action_label_zh: 生产发布授权
@@ -192,7 +192,7 @@
     - expires_at
     - nonce
 
-# 节点部署是链下批准，不是 Runtime 交易；冷钱包须独立展示节点与服务器目标。
+# 节点部署是链下批准，不是 Runtime 交易；冷钱包须独立展示节点与服务器目标。 / Node deployment is an off-chain approval, not a Runtime transaction; cold wallets must display node and server targets independently.
 - action_key: node_deploy
   action_code: 16
   action_label_zh: 节点部署批准
@@ -215,7 +215,7 @@
     - expires_at
     - nonce
 
-# 公民服务端 Cloudflare 正式发布：最终 Wrangler 配置与正式产物一起冷签。
+# 公民服务端 Cloudflare 正式发布：最终 Wrangler 配置与正式产物一起冷签。 / CitizenServe Cloudflare is officially released: the final Wrangler configuration is cold-signed with release artifacts.
 - action_key: citizenserve_cloudflare_publish
   action_code: 17
   action_label_zh: 公民服务端 Cloudflare 发布授权
@@ -953,8 +953,8 @@
   hash_only_allowed: false
   signing_category: chain_tx
   required_fields:
-    # 机构分支额外输出 actor_cid_number/proposer_role_code/institution_account_id，
-    # 个人多签分支输出 personal_account_id；下列是两类载荷共同必有字段。
+    # 机构分支额外输出 actor_cid_number/proposer_role_code/institution_account_id， / Agency branch additional output actor_cid_number/proposer_role_code/institution_account_id,
+    # 个人多签分支输出 personal_account_id；下列是两类载荷共同必有字段。 / Personal multi-sign branch output personal_account_id; the following are the common must-have fields of the two types of payloads.
     - operation_fee_payer_description
     - execution_fee_payer_description
     - beneficiary_account_id
@@ -1207,7 +1207,7 @@
     - actor_role_code
     - cid_number
 
-# 自助占号由绑定账户签完整交易；不能复用注册局授权动作或裸哈希签名。
+# 自助占号由绑定账户签完整交易；不能复用注册局授权动作或裸哈希签名。 / Self-service number reservation requires the bound account to sign the complete transaction; neither a registrar authorization action nor a bare-hash signature may be reused.
 - action_key: self_occupy_cid
   action_code: 0x0a05
   action_label_zh: 自助注册CID
@@ -1239,7 +1239,7 @@
     - expected_binding_revision
     - expires_at
 
-# 链上 call 7 已由注册局换绑独占；已删除的旧批量绑定调用不得恢复。
+# 链上 call 7 已由注册局换绑独占；已删除的旧批量绑定调用不得恢复。 / On-chain call 7 has been re-bound and monopolized by the registry; the deleted old batch binding calls cannot be restored.
 - action_key: registrar_rebind_cid
   action_code: 0x0a07
   action_label_zh: 注册局换绑CID钱包账户
@@ -1273,7 +1273,7 @@
     - actor_role_code
     - cid_number
 
-# 自助换绑第二阶段由新账户签完整交易，call9保持Runtime既有ABI。
+# 自助换绑第二阶段由新账户签完整交易，call9保持Runtime既有ABI。 / In the second stage of self-service binding, the new account will sign the complete transaction, and call9 will maintain Runtime with ABI.
 - action_key: self_rebind_cid_account_id
   action_code: 0x0a09
   action_label_zh: 公民号自助换绑交易

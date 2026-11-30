@@ -1,4 +1,4 @@
-// 验证模块同源装载、版本隔离、失败清理和会话工作台映射。
+// 验证模块同源装载、版本隔离、失败清理和会话工作台映射。 / Verify module same-source loading, version isolation, failure cleaning and session workbench mapping.
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -136,7 +136,7 @@ describe('模块前端装载与重启边界', () => {
       expect(context.loader.resolveModuleLanding(registry, 'registry')).toBe('workspace');
       expect(context.loader.resolveModuleLanding(registry, 'private')).toBe('forbidden');
       expect(context.loader.resolveModuleLanding(privateInstitution, 'private')).toBe('workspace');
-      // 此夹具声明了专属工作台，按声明分发，不再按模块名称返回专用标记。
+      // 此夹具声明了专属工作台，按声明分发，不再按模块名称返回专用标记。 / This fixtures declares an exclusive workbench, distributes according to the declaration, and no longer returns the dedicated mark by module name.
       expect(context.loader.resolveModuleLanding(legislature, 'legislation')).toBe('workspace');
       expect(context.loader.resolveModuleLanding(registry, 'legislation')).toBe('forbidden');
       expect(context.loader.resolveModuleLanding(registry, 'judicial')).toBe('unavailable');
@@ -146,7 +146,7 @@ describe('模块前端装载与重启边界', () => {
 
 });
 
-// 浏览器生命周期验收由调用方显式交付已安装的 DOM 测试运行库，不下载或新增产品依赖。
+// 浏览器生命周期验收由调用方显式交付已安装的 DOM 测试运行库，不下载或新增产品依赖。 / Browser lifecycle acceptance explicitly delivers the installed DOM test runtime library by the caller, and does not download or add product dependencies.
 describe('当前会话的密钥状态与工作台首屏', () => {
   const browserTest = process.env.ONCHINA_TEST_DOM ? it : it.skip;
   async function browser() {

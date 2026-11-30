@@ -1,4 +1,4 @@
-//! 在同一最终块严格读取CID登记、账户绑定及投票和参选身份。
+//! 在同一最终块严格读取CID登记、账户绑定及投票和参选身份。 / Strictly read the CID registration, account binding, voting and candidate identity in the same final block.
 
 use codec::Decode;
 use subxt::backend::legacy::LegacyRpcMethods;
@@ -43,7 +43,7 @@ pub struct FinalizedCandidateIdentity {
     pub birth_date: u32,
 }
 
-/// 同一个 finalized 区块中的完整 CID 公开身份快照。
+/// 同一个 finalized 区块中的完整 CID 公开身份快照。 / A snapshot of the complete CID public identity in the same finalized block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FinalizedCitizenIdentity {
     pub genesis_hash: [u8; 32],
@@ -57,7 +57,7 @@ pub struct FinalizedCitizenIdentity {
     pub residence_city_code: Vec<u8>,
     pub account_id: Option<[u8; 32]>,
     pub binding_revision: Option<u64>,
-    /// 该 CID 当前身份版本；每次身份写入单调 +1，尚无身份时为 0。
+    /// 该 CID 当前身份版本；每次身份写入单调 +1，尚无身份时为 0。 / The current identity version of the CID; each time the identity is written monotonous +1, it is 0 when there is no identity.
     pub identity_version: u64,
     pub voting: Option<FinalizedVotingIdentity>,
     pub candidate: Option<FinalizedCandidateIdentity>,
@@ -128,11 +128,11 @@ fn decode_all<T: Decode>(encoded: &[u8], field: &str) -> Result<T, String> {
     Ok(value)
 }
 
-/// 在调用方已经固定的 finalized storage 上解析 CID 当前绑定账户。
+/// 在调用方已经固定的 finalized storage 上解析 CID 当前绑定账户。 / Parse the current binding account of CID on the finalized storage that has been fixed by the caller.
 ///
-/// 本入口只服务管理员签名授权，不另建身份真源：登记状态、正向绑定、绑定版本与
-/// `CidByAccountId` 反向闭环仍全部读取该区块真实元数据定位的身份模块。返回 `None` 表示 CID 不存在、
-/// 已撤销或没有有效当前绑定；闭环损坏则返回错误并拒绝授权。
+/// 本入口只服务管理员签名授权，不另建身份真源：登记状态、正向绑定、绑定版本与 / This entrance only serves the administrator's signature authorization, and does not build a separate identity source: registration status, positive binding, binding version and
+/// `CidByAccountId` 反向闭环仍全部读取该区块真实元数据定位的身份模块。返回 `None` 表示 CID 不存在、 / `CidByAccountId` reverse closed loop still reads all the identity modules of the real metadata positioning of the block. Returning `None` means that CID does not exist,
+/// 已撤销或没有有效当前绑定；闭环损坏则返回错误并拒绝授权。 / Revoked or no valid current binding; closed-loop damage returns an error and refuses authorization.
 pub(crate) async fn read_active_cid_account_id_at(
     storage: &crate::chain_runtime::ChainStorage,
     cid_number: &str,
@@ -199,7 +199,7 @@ pub(crate) async fn read_active_cid_account_id_at(
     })
 }
 
-/// 由当前签名账户读取其唯一有效 CID，并复核 CID → AccountId 正向绑定闭环。
+/// 由当前签名账户读取其唯一有效 CID，并复核 CID → AccountId 正向绑定闭环。 / The current signature account reads its unique valid CID and reviews CID → AccountId positive binding closed loop.
 pub(crate) async fn read_active_cid_number_by_account_id_at(
     storage: &crate::chain_runtime::ChainStorage,
     account_id: [u8; 32],
@@ -227,14 +227,14 @@ pub(crate) async fn read_active_cid_number_by_account_id_at(
     Ok(Some(cid_number))
 }
 
-/// 读取最新 finalized CID 身份快照。
+/// 读取最新 finalized CID 身份快照。 / Read the latest finalized CID identity snapshot.
 pub async fn read_finalized_citizen_identity(
     cid_number: &str,
 ) -> Result<FinalizedCitizenIdentity, String> {
     read_citizen_identity_at(cid_number, None).await
 }
 
-/// 在指定 finalized 区块读取 CID 身份快照；`None` 时先解析最新 finalized head。
+/// 在指定 finalized 区块读取 CID 身份快照；`None` 时先解析最新 finalized head。 / Read the CID identity snapshot in the specified finalized block; parse the latest finalized head first when `None`.
 pub async fn read_citizen_identity_at(
     cid_number: &str,
     block_hash: Option<[u8; 32]>,
@@ -269,8 +269,8 @@ pub async fn read_citizen_identity_at(
         .map_err(|e| format!("fetch finalized Timestamp.Now failed: {e}"))?
         .map(|value| decode_all::<u64>(value.encoded(), "finalized Timestamp.Now"))
         .transpose()?;
-    // 创世块没有 timestamp inherent，Timestamp.Now 缺失是 Substrate 的正常状态；
-    // 非创世 finalized 区块必须存在时间戳，否则授权有效期无法安全判定。
+    // 创世块没有 timestamp inherent，Timestamp.Now 缺失是 Substrate 的正常状态； / The creation block has no timestamp inherent, and the absence of Timestamp.Now is the normal state of Substrate;
+    // 非创世 finalized 区块必须存在时间戳，否则授权有效期无法安全判定。 / The non-Genesis finalized block must have a timestamp, otherwise the validity of the authorization cannot be safely determined.
     let chain_now_millis = finalized_chain_now_millis(finalized_header.number, chain_now_millis)?;
 
     let cid_record = match storage
@@ -310,7 +310,7 @@ pub async fn read_citizen_identity_at(
         )?),
         None => None,
     };
-    // 身份版本：ValueQuery，键不存在即 0（尚未建立任何身份）。
+    // 身份版本：ValueQuery，键不存在即 0（尚未建立任何身份）。 / Identity version: ValueQuery, the key does not exist, that is, 0 (no identity has been established).
     let identity_version = match storage
         .fetch(&dynamic::storage(
             storage.pallet_name(10)?,
@@ -422,7 +422,7 @@ fn finalized_chain_now_millis(
     }
 }
 
-/// 在调用方已经固定的 storage 视图读取投票身份，供全量地域枚举与完整快照共用。
+/// 在调用方已经固定的 storage 视图读取投票身份，供全量地域枚举与完整快照共用。 / Read the voting identity in the storage view that has been fixed by the caller, so that the full geographical enumeration can be shared with the complete snapshot.
 pub(crate) async fn read_voting_identity_at(
     storage: &crate::chain_runtime::ChainStorage,
     cid_number: &str,

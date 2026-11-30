@@ -1,4 +1,4 @@
-//! 验证自动岗位选择稳定性、操作权限隔离及客户端岗位输入拒绝。
+//! 验证自动岗位选择稳定性、操作权限隔离及客户端岗位输入拒绝。 / Verify the stability of automatic job selection, operation permission isolation and client position input rejection.
 
 use super::*;
 
@@ -22,7 +22,7 @@ fn automatic_role_is_stable_and_frozen_role_never_switches() {
             StatusCode::FORBIDDEN
         );
     }
-    // 固定的ROLE_B被撤销时，即使ROLE_A仍有效也不能切换继续原签名。
+    // 固定的ROLE_B被撤销时，即使ROLE_A仍有效也不能切换继续原签名。 / When the fixed ROLE_B is revoked, even if the ROLE_A is still valid, the original signature cannot be switched to continue.
     assert_eq!(
         choose_role(&roles[1..], Some("ROLE_B"))
             .unwrap_err()
@@ -186,7 +186,7 @@ fn identity_levels_allow_first_registration_and_only_voting_to_candidate_upgrade
             .status(),
         StatusCode::CONFLICT
     );
-    // 竞选同时具有投票记录，必须优先锁定竞选；即使收到异常缺少投票记录的快照也不能降级。
+    // 竞选同时具有投票记录，必须优先锁定竞选；即使收到异常缺少投票记录的快照也不能降级。 / If you have a voting record at the same time, you must give priority to pinned the campaign; even if you receive a snapshot with an abnormal lack of voting records, you can't be downgraded.
     for voting in [false, true] {
         for operation in [
             CitizenOperation::RegisterVotingIdentity,

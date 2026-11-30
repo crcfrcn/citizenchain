@@ -1,4 +1,4 @@
-// 读取注册局链上资料，准备正常岗位配置并关联原签名回执。
+// 读取注册局链上资料，准备正常岗位配置并关联原签名回执。 / Read the information on the chain of the registry, prepare the normal job configuration and link the original signature receipt.
 
 import { type AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { adminRequest } from '@gmb/onchina-platform/http';
@@ -7,7 +7,7 @@ import { getGovernanceState, governanceProposers, institutionRegistrationMatches
 import { submitChainSign, type ChainSignResult } from '@gmb/onchina-platform/qr/useChainSign';
 import { ApiError } from '@gmb/onchina-platform/http';
 
-/** 岗位入口拒绝退休的钱包载荷，包含已签回执；拒绝发生在认证和广播之前。 */
+/** 岗位入口拒绝退休的钱包载荷，包含已签回执；拒绝发生在认证和广播之前。 / The wallet load that refuses to retire at the entrance of the post includes the receipt that has been signed back; the refusal occurs before certification and broadcasting. */
 function ensureRoleInput(input: InstitutionRegistrationInput): void {
   const personRows = [...(input?.assignmentChanges ?? []).flatMap(c => c.assignments), ...(input?.roleMutations ?? []).flatMap(m => m.assignments ?? [])];
   if (personRows.some(a => !a.personCid || 'accountId' in a) || input?.roleMutations?.some(m => m.mutation === 'CREATE' && (!Number.isInteger(m.seats) || m.seats! < 1))) throw new Error('岗位配置只接受人员CID任职和明确席位');
@@ -16,7 +16,7 @@ function ensureRoleInput(input: InstitutionRegistrationInput): void {
       !(input.roleMutations?.length || input.assignmentChanges?.length)) throw new Error('岗位配置不接收管理员钱包或名单变更');
 }
 
-/** 正常岗位配置沿用一次Passkey认证和原链签名提交流程。 */
+/** 正常岗位配置沿用一次Passkey认证和原链签名提交流程。 / The normal job configuration follows the password authentication and the original chain signature submission process. */
 export async function prepareRegisterInstitutionRoles(
   auth: AdminAuth,
   input: InstitutionRegistrationInput,
@@ -32,7 +32,7 @@ export async function prepareRegisterInstitutionRoles(
   });
 }
 
-/** 只保存已签名会话的恢复所需字段；重试使用同一请求和签名，不重新prepare。 */
+/** 只保存已签名会话的恢复所需字段；重试使用同一请求和签名，不重新prepare。 / Only save the fields required to restore the signed session; try to use the same request and signature again without re-prepare. */
 export type InstitutionRegistrationMode = 'registration' | 'governance';
 export type PendingInstitutionRegistration = { mode: InstitutionRegistrationMode; personCid:string; bindingRevision:string; roleCode:string; actorInstitutionCid:string; requestId: string; cidNumber: string; accountId: string; signature: string; expected: InstitutionRegistrationInput; reviewedBlockNumber: number };
 function receiptKey(auth: AdminAuth, cid: string, mode: InstitutionRegistrationMode): string {
@@ -49,12 +49,12 @@ export function readRegistrationReceipt(auth: AdminAuth, cid: string, mode: Inst
 }
 export function saveRegistrationReceipt(auth: AdminAuth, cid: string, value: PendingInstitutionRegistration | null, mode: InstitutionRegistrationMode = 'registration'): void {
   if (value) ensureRoleInput(value.expected);
-  // 缓存失败不改变链签会话和内存中的原签名；服务端仍保留可恢复的提交记录。
-  try { if (value) sessionStorage.setItem(receiptKey(auth, cid, mode), JSON.stringify(value)); else sessionStorage.removeItem(receiptKey(auth, cid, mode)); } catch { /* 浏览器可禁用存储。 */ }
+  // 缓存失败不改变链签会话和内存中的原签名；服务端仍保留可恢复的提交记录。 / Caching failure does not change the original signature in the chain signature session and memory; the server still retains the recoverable submission record.
+  try { if (value) sessionStorage.setItem(receiptKey(auth, cid, mode), JSON.stringify(value)); else sessionStorage.removeItem(receiptKey(auth, cid, mode)); } catch { /* 浏览器可禁用存储。 / The browser can disable storage. */ }
 }
 
 
-/** 统一机构登记提交和恢复；UI只负责收集明确变更及展示钱包二维码。 */
+/** 统一机构登记提交和恢复；UI只负责收集明确变更及展示钱包二维码。 / Unified institutional registration, submission and recovery; UI is only responsible for collecting and displaying the QR code of the wallet for clear changes. */
 export async function runInstitutionRegistration({ auth, cidNumber, input, pending, sign, remember, check, signal, mode = 'registration' }: {
   auth: AdminAuth; cidNumber: string; input: InstitutionRegistrationInput | null;
   pending: PendingInstitutionRegistration | null;
@@ -89,7 +89,7 @@ export async function runInstitutionRegistration({ auth, cidNumber, input, pendi
   try { result = await submitChainSign(auth, receipt.requestId, receipt.accountId, receipt.signature); }
   catch (error) {
     check();
-    // 已完成会话可能已消费/清理。只有链上目标结果完全吻合才恢复为成功。
+    // 已完成会话可能已消费/清理。只有链上目标结果完全吻合才恢复为成功。 / The completed session may have been consumed/cleaned up. Only when the results of the on-chain target are completely consistent can they be restored to success.
     if (error instanceof ApiError && [404, 409].includes(error.status)) {
       const settled = await getGovernanceState(auth, cidNumber); check();
       if (settled.blockNumber > receipt.reviewedBlockNumber && institutionRegistrationMatches(settled, receipt.expected)) {
@@ -100,7 +100,7 @@ export async function runInstitutionRegistration({ auth, cidNumber, input, pendi
     throw error;
   }
   check();
-  // prepare已统一目标键；返回的目标必须与冻结载荷一致，空字段也拒绝。
+  // prepare已统一目标键；返回的目标必须与冻结载荷一致，空字段也拒绝。 / Prepare has unified the target key; the returned target must be consistent with the frozen load, and the empty field is also rejected.
   if (result.purpose !== (mode === 'governance' ? 'INSTITUTION_GOVERNANCE' : 'INSTITUTION_REGISTER_ROLES') || result.cidNumber !== cidNumber || !result.txHash || !Number.isSafeInteger(result.blockNumber) || result.blockNumber! < 0) throw new Error('提交结果尚未确认，请恢复原会话');
   const settled = await getGovernanceState(auth, cidNumber); check();
   if (settled.blockNumber < result.blockNumber! || settled.blockNumber <= receipt.reviewedBlockNumber || (mode === 'registration' && !institutionRegistrationMatches(settled, receipt.expected))) throw new Error('链上登记结果尚未核对，请恢复原会话');

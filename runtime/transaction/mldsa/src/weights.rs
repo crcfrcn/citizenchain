@@ -1,4 +1,4 @@
-//! 定义sr25519及ML-DSA交易的保守权重和公钥存储证明预算。
+//! 定义sr25519及ML-DSA交易的保守权重和公钥存储证明预算。 / Define the conservative weight and public key storage certificate budget of sr25519 and ML-DSA transactions.
 
 use frame_support::{traits::Get, weights::Weight};
 pub trait WeightInfo {

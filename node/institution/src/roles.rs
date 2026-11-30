@@ -1,4 +1,4 @@
-//! 机构岗位是任职和权限的唯一组织方式，不保存独立人员或钱包名单。
+//! 机构岗位是任职和权限的唯一组织方式，不保存独立人员或钱包名单。 / Institutional positions are the only organizational way of serving and authority, and do not keep independent personnel or wallet lists.
 use primitives::cid::code::InstitutionCode;
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -45,7 +45,7 @@ pub struct InstitutionRolesState {
     pub block_hash: String,
     pub roles: Vec<InstitutionRoleInfo>,
 }
-/// 本机选择的人员任职；真实绑定版本来自identity，不是机构钱包世代。
+/// 本机选择的人员任职；真实绑定版本来自identity，不是机构钱包世代。 / The personnel selected by this machine serve; the real binding version comes from identity, not the generation of institutional wallets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RoleAccess {

@@ -1,4 +1,4 @@
-//! 查询和派生机构账户，并构造账户新增、关闭的治理提案。
+//! 查询和派生机构账户，并构造账户新增、关闭的治理提案。 / Query and derive institutional accounts, and construct governance proposals for new and closed accounts.
 
 use axum::{
     extract::{Path, State},
@@ -24,16 +24,16 @@ use crate::institutions::{
 use crate::institutions::{CreateAccountInput, DeleteAccountInput};
 use crate::*;
 
-/// 新增机构自定义账户提案用途。提交成功后读侧从链读,不落本地副本。
+/// 新增机构自定义账户提案用途。提交成功后读侧从链读,不落本地副本。 / New institutional custom account proposal purpose. After successful submission, the reading side reads from the chain and does not drop the local copy.
 pub(crate) const PURPOSE_INSTITUTION_ADD_ACCOUNT: &str = "INSTITUTION_ADD_ACCOUNT";
-/// 关闭机构自定义账户提案用途。提交成功后读侧从链读,不落本地副本。
+/// 关闭机构自定义账户提案用途。提交成功后读侧从链读,不落本地副本。 / Close the purpose of the institution's custom account proposal. After successful submission, the reading side reads from the chain and does not drop the local copy.
 pub(crate) const PURPOSE_INSTITUTION_CLOSE_ACCOUNT: &str = "INSTITUTION_CLOSE_ACCOUNT";
 
-/// 新增/关闭账户提案共用的鉴权前置:节点绑定 + 只能操作本机构 + 岗位码合法 + 作用域校验。
+/// 新增/关闭账户提案共用的鉴权前置:节点绑定 + 只能操作本机构 + 岗位码合法 + 作用域校验。 / Add/close the authentication prefix shared by the account proposal: node binding + can only operate this organization + job code legality + scope verification.
 ///
-/// 授权终局在 runtime当前人员绑定及有效岗位任职;本端只保证登录会话有效、
-/// 存在链上机构绑定、目标机构就是本机构、岗位码非空且不超长、机构落在当前岗位作用域内。
-/// 返回是否为私权实体，编码器据此选择公权30或私权31。
+/// 授权终局在 runtime当前人员绑定及有效岗位任职;本端只保证登录会话有效、 / Authorize the end to work in the current personnel binding and valid position in runtime; this terminal only guarantees the validity of the login session,
+/// 存在链上机构绑定、目标机构就是本机构、岗位码非空且不超长、机构落在当前岗位作用域内。 / There is an on-chain institution binding, the target institution is the institution, the job code is not empty and not too long, and the institution falls within the scope of the current position.
+/// 返回是否为私权实体，编码器据此选择公权30或私权31。 / Return whether it is a private right entity, and the encoder chooses public right 30 or private right 31 accordingly.
 async fn authorize_own_institution_proposal(
     state: &AppState,
     ctx: &AdminAuthContext,
@@ -121,8 +121,8 @@ pub(crate) async fn create_account(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    // 链上写(PasskeyColdSign 档):会话 + passkey + 钱包冷签,三者缺一不可。
-    // 凭证向下传给冷签会话创建入口,由类型保证这一步不会被跳过。
+    // 链上写(PasskeyColdSign 档):会话 + passkey + 钱包冷签,三者缺一不可。 / On-chain writing (PasskeyColdSign file): session + passkey + wallet cold signature, one of the three is indispensable.
+    // 凭证向下传给冷签会话创建入口,由类型保证这一步不会被跳过。 / The certificate is passed down to the cold signature session creation entrance, and the type ensures that this step will not be skipped.
     let passkey = match crate::authentication::passkey::require_passkey_assertion(
         &state,
         &headers,
@@ -131,12 +131,12 @@ pub(crate) async fn create_account(
         Ok(proof) => proof,
         Err(resp) => return resp,
     };
-    // 账户名格式校验 + 制度专属保留名拒绝(永久质押/安全基金/两和基金)。
+    // 账户名格式校验 + 制度专属保留名拒绝(永久质押/安全基金/两和基金)。 / Validate the account-name format and reject protocol-reserved names for permanent staking, the safety fund, and the Reconciliation Fund.
     let account_name = match validate_account_name(&input.account_name) {
         Ok(v) => v,
         Err(e) => return crate::institutions::service_error_to_response(e),
     };
-    // 协议账户(主/费用/两和基金/安全基金/永久质押/清算)永不可由管理员新增。
+    // 协议账户(主/费用/两和基金/安全基金/永久质押/清算)永不可由管理员新增。 / Administrators must never create protocol accounts for main, fee, Reconciliation Fund, safety fund, permanent staking, or clearing.
     if is_protocol_account_name(&account_name) {
         return api_error(StatusCode::CONFLICT, 1007, "协议账户不可新增");
     }
@@ -149,8 +149,8 @@ pub(crate) async fn create_account(
             Ok(v) => v,
             Err(resp) => return resp,
         };
-    // 新增机构自定义账户 = 发起本机构内部投票提案(runtime call 7);由发起管理员使用签名钱包冷签,
-    // OnChina 不再签发独立凭证,授权由 runtime 在 origin 处以当前人员有效任职及岗位权限校验。
+    // 新增机构自定义账户 = 发起本机构内部投票提案(runtime call 7);由发起管理员使用签名钱包冷签, / New institution custom account = initiate the internal voting proposal of the institution (runtime call 7); the initiating administrator uses the signature wallet to cold sign,
+    // OnChina 不再签发独立凭证,授权由 runtime 在 origin 处以当前人员有效任职及岗位权限校验。 / OnChina will no longer issue independent certificates and authorize runtime to verify the valid tenure and position authority of the current personnel at the origin office.
     let chain = encode_propose_add_institution_account(&ProposeAddInstitutionAccountArgs {
         cid_number: cid_number.clone().into_bytes(),
         account_names: vec![account_name.clone().into_bytes()],
@@ -205,9 +205,9 @@ pub(crate) async fn list_accounts(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    // 只读查询(Session 档):三档铁律规定读操作只要有效会话,不得要求 passkey。
+    // 只读查询(Session 档):三档铁律规定读操作只要有效会话,不得要求 passkey。 / Read-only query (Session file): The three-speed iron rule stipulates that as long as the reading operation has a valid session, passkey shall not be required.
     let cid_number = cid_number.trim().to_string();
-    // 机构存在性与作用域仍以本地 subjects 表确认;账户明细一律从链上读取。
+    // 机构存在性与作用域仍以本地 subjects 表确认;账户明细一律从链上读取。 / The existence and scope of the institution are still confirmed by the local subjects table; the account details are all read from the chain.
     let Some((inst, _)) = (match state.db.get_institution_with_accounts(&cid_number) {
         Ok(v) => v,
         Err(err) => {
@@ -256,8 +256,8 @@ pub(crate) async fn delete_account(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    // 链上写(PasskeyColdSign 档):会话 + passkey + 钱包冷签,三者缺一不可。
-    // 凭证向下传给冷签会话创建入口,由类型保证这一步不会被跳过。
+    // 链上写(PasskeyColdSign 档):会话 + passkey + 钱包冷签,三者缺一不可。 / On-chain writing (PasskeyColdSign file): session + passkey + wallet cold signature, one of the three is indispensable.
+    // 凭证向下传给冷签会话创建入口,由类型保证这一步不会被跳过。 / The certificate is passed down to the cold signature session creation entrance, and the type ensures that this step will not be skipped.
     let passkey = match crate::authentication::passkey::require_passkey_assertion(
         &state,
         &headers,
@@ -266,7 +266,7 @@ pub(crate) async fn delete_account(
         Ok(proof) => proof,
         Err(resp) => return resp,
     };
-    // 协议账户(主/费用/两和基金/安全基金/永久质押/清算)永不可关闭。
+    // 协议账户(主/费用/两和基金/安全基金/永久质押/清算)永不可关闭。 / Protocol accounts for main, fee, Reconciliation Fund, safety fund, permanent staking, and clearing must never be closed.
     if is_protocol_account_name(&account_name) {
         return api_error(StatusCode::CONFLICT, 1007, "协议账户不可删除");
     }
@@ -279,7 +279,7 @@ pub(crate) async fn delete_account(
             Ok(v) => v,
             Err(resp) => return resp,
         };
-    // 关闭账户提案需要待关闭账户与受益账户(本机构主账户)的裸 32 字节 AccountId。
+    // 关闭账户提案需要待关闭账户与受益账户(本机构主账户)的裸 32 字节 AccountId。 / The closing account proposal requires the bare 32-byte AccountId of the closed account and the beneficiary account (the main account of the institution).
     let Some(institution_account_id) = derive_account_bytes(&cid_number, &account_name) else {
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, "账户地址派生失败");
     };
@@ -290,8 +290,8 @@ pub(crate) async fn delete_account(
             "主账户地址派生失败",
         );
     };
-    // 关闭机构自定义账户 = 发起本机构内部投票提案(runtime call 1);关闭执行时余额扫入本机构主账户,
-    // 授权由 runtime 在 origin 处以当前人员有效任职及岗位权限校验。
+    // 关闭机构自定义账户 = 发起本机构内部投票提案(runtime call 1);关闭执行时余额扫入本机构主账户, / Close the institution's custom account = initiate the institution's internal voting proposal (runtime call 1); close the execution time balance is swept into the institution's main account,
+    // 授权由 runtime 在 origin 处以当前人员有效任职及岗位权限校验。 / Authorization is verified by runtime at origin with the valid position and post authority of the current personnel.
     let chain = encode_propose_close_institution(&ProposeCloseInstitutionArgs {
         actor_cid_number: cid_number.clone().into_bytes(),
         proposer_role_code: proposer_role_code.into_bytes(),
@@ -338,15 +338,15 @@ pub(crate) async fn delete_account(
     .into_response()
 }
 
-/// 链读账户列表行。链上存在即视为 `ACTIVE_ON_CHAIN`;
-/// `creator_account_id/created_at/tx_hash/block_number` 链上无对应字段,一律置空。
+/// 链读账户列表行。链上存在即视为 `ACTIVE_ON_CHAIN`; / Chain reading account list line. If it exists on the chain, it is regarded as `ACTIVE_ON_CHAIN`;
+/// `creator_account_id/created_at/tx_hash/block_number` 链上无对应字段,一律置空。 / `creator_account_id/created_at/tx_hash/block_number` There are no corresponding fields on the chain, and all of them are empty.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChainAccountRow {
     cid_number: String,
     account_name: String,
     account_id: Option<String>,
-    /// finalized System.Account.data.free，单位为分；不可用时保持 None。
+    /// finalized System.Account.data.free，单位为分；不可用时保持 None。 / Finalized System.Account.data.free, the unit is points; keep None when unavailable.
     balance_fen: Option<String>,
     account_kind: &'static str,
     can_close: bool,
@@ -358,7 +358,7 @@ pub struct ChainAccountRow {
     created_at: Option<String>,
 }
 
-/// 详情接口与账户列表使用同一 DTO 和真实链读，链上缺少的账户不伪造激活状态。
+/// 详情接口与账户列表使用同一 DTO 和真实链读，链上缺少的账户不伪造激活状态。 / The detail interface and the account list use the same DTO and real chain reading, and the missing accounts on the chain do not forge the activation status.
 pub(crate) async fn detail_accounts(code: &str, cid: &str) -> Result<Vec<ChainAccountRow>, String> {
     let code =
         primitives::cid::code::institution_code_from_str(code).ok_or("invalid institution code")?;
@@ -366,7 +366,7 @@ pub(crate) async fn detail_accounts(code: &str, cid: &str) -> Result<Vec<ChainAc
     Ok(chain_account_rows(&accounts).await)
 }
 
-/// 列表和所有机构详情共用一次批量余额查询；不把 RPC 失败伪装成零余额。
+/// 列表和所有机构详情共用一次批量余额查询；不把 RPC 失败伪装成零余额。 / The list and all institutional details share a batch balance query; do not disguise RPC failure as zero balance.
 async fn chain_account_rows(accounts: &[OnChainInstitutionAccount]) -> Vec<ChainAccountRow> {
     let mut rows = accounts.iter().map(chain_account_row).collect::<Vec<_>>();
     let account_ids = rows
@@ -396,11 +396,11 @@ fn attach_account_balances(
     }
 }
 
-/// 把链上账户投影成规范 `account_id`。
+/// 把链上账户投影成规范 `account_id`。 / Project the on-chain account into the standard `account_id`.
 pub(crate) fn chain_account_row(account_id: &OnChainInstitutionAccount) -> ChainAccountRow {
     let cid_number = String::from_utf8_lossy(&account_id.cid_number).into_owned();
     let account_name = String::from_utf8_lossy(&account_id.account_name).into_owned();
-    // 只有自定义命名账户可关闭;协议账户 can_close/can_delete 恒为 false。
+    // 只有自定义命名账户可关闭;协议账户 can_close/can_delete 恒为 false。 / Only custom-named accounts can be closed; protocol accounts can_close/can_delete are always false.
     let account_kind =
         institution_account_kind_label(&cid_number, &account_name).unwrap_or("named");
     let closable = account_kind == "named";
@@ -428,10 +428,10 @@ mod detail_tests;
 use primitives::account_derive::{self, RESERVED_ACCOUNT_NAMES as RESERVED_ACCOUNT_NAME_BYTES};
 use primitives::core_const::CC58_FORMAT;
 
-/// 全部 6 个受限保留账户名(单一源 = 链端 `account_derive`,UTF-8 字符串视图)。
+/// 全部 6 个受限保留账户名(单一源 = 链端 `account_derive`,UTF-8 字符串视图)。 / All 6 restricted reserved account names (single source = chain end `account_derive`, UTF-8 string view).
 ///
-/// 自定义账户判定:account_name 命中其一即非自定义(走各自 op_tag),否则为
-/// `OP_NAME` 自定义命名账户。CitizenApp BFF 据此过滤 custom_account_names。
+/// 自定义账户判定:account_name 命中其一即非自定义(走各自 op_tag),否则为 / Custom account judgment: account_name hit one of them is not custom (follow their respective op_tag), otherwise it is
+/// `OP_NAME` 自定义命名账户。CitizenApp BFF 据此过滤 custom_account_names。 / `OP_NAME` custom name the account. CitizenApp BFF filters custom_account_names accordingly.
 pub(crate) fn reserved_account_names() -> [String; 6] {
     [
         String::from_utf8_lossy(RESERVED_ACCOUNT_NAME_BYTES[0]).into_owned(),
@@ -443,10 +443,10 @@ pub(crate) fn reserved_account_names() -> [String; 6] {
     ]
 }
 
-/// 按 `account_name` 路由并派生机构账户地址的 32 字节 `AccountId`(唯一真源同上)。
+/// 按 `account_name` 路由并派生机构账户地址的 32 字节 `AccountId`(唯一真源同上)。 / Route by `account_name` and derive the 32-byte `AccountId` of the institutional account address (the only true source is the same as above).
 ///
-/// 返回 `None` 当 `account_name` 为空串(与链端 `EmptyAccountName` 对齐)。
-/// 关闭账户提案需要账户与主账户的裸 32 字节 AccountId(SCALE 无长度前缀),用本函数取。
+/// 返回 `None` 当 `account_name` 为空串(与链端 `EmptyAccountName` 对齐)。 / Return `None` when `account_name` is an empty string (aligned with `EmptyAccountName` at the chain end).
+/// 关闭账户提案需要账户与主账户的裸 32 字节 AccountId(SCALE 无长度前缀),用本函数取。 / Closing the account proposal requires the bare 32-byte AccountId (SCALE without length prefix) of the account and the main account, which is taken with this function.
 pub(crate) fn derive_account_bytes(cid_number: &str, account_name: &str) -> Option<[u8; 32]> {
     account_derive::institution_kind_by_name(cid_number.as_bytes(), account_name.as_bytes())
         .map(|kind| kind.derive(CC58_FORMAT))

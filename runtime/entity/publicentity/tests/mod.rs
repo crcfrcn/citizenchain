@@ -1,4 +1,4 @@
-//! 装配公权实体测试Runtime、注册局身份及投票权限夹具。
+//! 装配公权实体测试Runtime、注册局身份及投票权限夹具。 / Assemble public power entities to test Runtime, registry identity and voting authority fixtures.
 
 #![cfg(test)]
 
@@ -77,7 +77,7 @@ impl pallet_balances::Config for Test {
     type WeightInfo = ();
 }
 
-// ─── Trait mock 实现 ─────────────────────────────────────────────────────
+// ─── Trait mock 实现 ───────────────────────────────────────────────────── / ─── Trait mock realization ──────────────────────────────────────────────
 
 pub struct TestAccountValidator;
 impl primitives::multisig::AccountValidator<AccountId32> for TestAccountValidator {
@@ -110,8 +110,8 @@ impl primitives::institution_asset::InstitutionAsset<AccountId32> for TestInstit
     }
 }
 
-/// 测试查询仍以 publicentity 的 CID/账户双索引为机构账户真源；仅额外注入
-/// 尚未进入本 pallet 存储的注册局出资账户，模拟创世注册局已有账户关系。
+/// 测试查询仍以 publicentity 的 CID/账户双索引为机构账户真源；仅额外注入 / The test query still takes the CID/account double index of publicentity as the true source of the institution account; only additional injection
+/// 尚未进入本 pallet 存储的注册局出资账户，模拟创世注册局已有账户关系。 / The registry has not yet entered the capital account stored in this pallet, and the existing account relationship of the simulated Genesis Registry Bureau is simulated.
 pub struct TestInstitutionQuery;
 impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery {
     fn lookup_institution_account(cid_number: &[u8], account_name: &[u8]) -> Option<AccountId32> {
@@ -152,7 +152,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
     }
 }
 
-/// 回调执行测试使用与生产一致的链上费公式，并从明确的机构费用账户扣款。
+/// 回调执行测试使用与生产一致的链上费公式，并从明确的机构费用账户扣款。 / The callback execution test uses the chain fee formula consistent with the production, and deducts money from the clear institutional fee account.
 pub struct TestOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(
@@ -174,8 +174,8 @@ impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnc
     }
 }
 
-/// 注册局权限 mock:本测试包只验证 publicentity 的机构登记行为,真实 FRG/CREG
-/// 省市边界由 runtime 配置层测试覆盖。发起管理员(origin)必须是注册局在册管理员。
+/// 注册局权限 mock:本测试包只验证 publicentity 的机构登记行为,真实 FRG/CREG / Registry authority mock: This test package only verifies the institutional registration behavior of publicentity, real FRG/CREG
+/// 省市边界由 runtime 配置层测试覆盖。发起管理员(origin)必须是注册局在册管理员。 / The provincial and municipal boundaries are covered by the runtime configuration layer test. The origin must be a registered administrator of the registry.
 pub struct TestRegistryAuthority;
 impl crate::traits::RegistryAuthority<AccountId32> for TestRegistryAuthority {
     fn can_register_institution_origin(
@@ -246,9 +246,9 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// ─── Pallet Config 实现 ─────────────────────────────────────────────────
+// ─── Pallet Config 实现 ───────────────────────────────────────────────── / ─── Pallet Config Realization ──────────────────────────────────────────
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -266,11 +266,11 @@ impl engingcore::Config for Test {
     type CleanupKeysPerStep = ConstU32<64>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
     type JointVoteResultCallback = ();
-    // 接 publicentity 的 InternalVoteExecutor (lib.rs 末尾导出)
+    // 接 publicentity 的 InternalVoteExecutor (lib.rs 末尾导出) / InternalVoteExecutor of publicentity (export at the end of lib.rs)
     type InternalVoteResultCallback = crate::InternalVoteExecutor<Test>;
     type InternalVoteProvider = TestInternalVoteProvider;
-    // 公权机构多签上限=1989(同真实 runtime);全链创世测试含联邦注册局 215 管理员,须覆盖。
-    // 个人多签上限是另一项 MaxPersonalAccountAdmins=64,不受此影响。
+    // 公权机构多签上限=1989(同真实 runtime);全链创世测试含联邦注册局 215 管理员,须覆盖。 / The upper limit of multiple signatures of public authorities = 1989 (the same as the real runtime); the full-chain creation test includes 215 administrators of the Federal Registry, which must be covered.
+    // 个人多签上限是另一项 MaxPersonalAccountAdmins=64,不受此影响。 / The upper limit of personal multi-sign is another MaxPersonalAccountAdmins=64, which is not affected by this.
     type MaxSnapshotVoters = ConstU32<1989>;
     type MaxProposalDataLen = ConstU32<2048>;
     type MaxProposalObjectLen = ConstU32<{ 10 * 1024 }>;
@@ -436,7 +436,7 @@ impl entitybase::InstitutionCapabilityPolicy for TestInstitutionCapabilityPolicy
     }
 }
 
-/// Observe the production registration callback through real pallet execution.
+/// 通过真实 Pallet 执行观察生产登记回调。 / Observe the production registration callback through real pallet execution.
 pub struct RecordAccountRegistration;
 impl frame_support::traits::OnNewAccount<AccountId32> for RecordAccountRegistration {
     fn on_new_account(account: &AccountId32) {
@@ -471,12 +471,12 @@ impl pallet::Config for Test {
     type WeightInfo = ();
 }
 
-// ─── 测试 helper ────────────────────────────────────────────────────────
+// ─── 测试 helper ──────────────────────────────────────────────────────── / ─── Test helper ────────────────────────────────────────────
 
-/// 派生 sr25519 admin 账户。seed 区分本测试套命名空间。
+/// 派生 sr25519 admin 账户。seed 区分本测试套命名空间。 / Derive sr25519 admin account. Seed distinguishes the namespace of this test set.
 pub fn derive_admin_pair(index: u8) -> (AccountId32, sr25519::Pair) {
     let mut seed_bytes = [0u8; 32];
-    seed_bytes[0] = 2; // publicentity 命名空间(personal 用 1)
+    seed_bytes[0] = 2; // publicentity 命名空间(personal 用 1) / Publicity namespace (personal use 1)
     seed_bytes[1] = index;
     seed_bytes[2] = 0xAB;
     let pair = sr25519::Pair::from_seed(&seed_bytes);
@@ -491,7 +491,7 @@ pub fn creator_account_id() -> AccountId32 {
     admin(0)
 }
 
-/// 注册局无私钥机构账户；创建机构时只由管理员签名，本金从此账户支出。
+/// 注册局无私钥机构账户；创建机构时只由管理员签名，本金从此账户支出。 / The registrar's institution account has no private key; only the administrator signs institution creation, while this account provides the initial funds.
 pub fn registry_funding_account() -> AccountId32 {
     AccountId32::new([0x31; 32])
 }
@@ -500,14 +500,14 @@ pub fn beneficiary_account_id() -> AccountId32 {
     AccountId32::new([99u8; 32])
 }
 
-/// 用 primitives::cid 真实生成器产 CID 号字节。
+/// 用 primitives::cid 真实生成器产 CID 号字节。 / Use primitives::cid real generator to produce CID bytes.
 ///
-/// tag 与旧假号一一对应:同 tag 产同号(保留去重语义),不同 tag 产不同号。
+/// tag 与旧假号一一对应:同 tag 产同号(保留去重语义),不同 tag 产不同号。 / Tag corresponds to the old fake number one by one: the same tag produces the same number (retains the meaning of de-weighting), and different tags produces different numbers.
 pub fn generated_cid_bytes(tag: &str, institution: &str) -> alloc::vec::Vec<u8> {
     primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {
             public_key: tag,
-            // 固定盈利策略机构码忽略 p1;可变/继承策略(如 UNIN)取非盈利。
+            // 固定盈利策略机构码忽略 p1;可变/继承策略(如 UNIN)取非盈利。 / Fixed profit strategy agency code ignore p1; variable/inheritance strategy (such as UNIN) takes non-profit.
             p1: "0",
             province_code: "GD",
             province_name: "广东省",
@@ -521,7 +521,7 @@ pub fn generated_cid_bytes(tag: &str, institution: &str) -> alloc::vec::Vec<u8> 
     .into_bytes()
 }
 
-/// 指定机构码的真 CID 号夹具。
+/// 指定机构码的真 CID 号夹具。 / Specify the real CID number fixtures of the institution code.
 pub fn generated_cid(tag: &str, institution: &str) -> pallet::CidNumberOf<Test> {
     BoundedVec::try_from(generated_cid_bytes(tag, institution)).expect("cid_number fits")
 }
@@ -583,7 +583,7 @@ pub fn cast_yes_votes(admins: &[AccountId32], n: usize, pid: u128) -> sp_runtime
     Ok(())
 }
 
-/// 测试用:以指定 actor CID + 岗位码 + 任职管理员账户发起自定义账户关闭提案。
+/// 测试用:以指定 actor CID + 岗位码 + 任职管理员账户发起自定义账户关闭提案。 / For testing: Initiate a custom account closure proposal with the designated actor CID + job code + serving administrator account.
 pub fn propose_named_account_close(
     origin: RuntimeOrigin,
     actor_cid_number: pallet::CidNumberOf<Test>,
@@ -601,8 +601,8 @@ pub fn propose_named_account_close(
     )
 }
 
-/// 测试用:以本机构任职管理员账户 + `TEST_CLOSE_ROLE` 岗位发起新增账户提案。
-/// 新增与关闭复用同一账户生命周期能力(`ACTION_INSTITUTION_CLOSE`),故同岗位即可提案。
+/// 测试用:以本机构任职管理员账户 + `TEST_CLOSE_ROLE` 岗位发起新增账户提案。 / For testing: Initiate a new account proposal with the administrator account of the institution + `TEST_CLOSE_ROLE` position.
+/// 新增与关闭复用同一账户生命周期能力(`ACTION_INSTITUTION_CLOSE`),故同岗位即可提案。 / Add and close the lifecycle capability of the same account (`ACTION_INSTITUTION_CLOSE`), so the same position can be proposed.
 pub fn propose_add_custom_account(
     origin: RuntimeOrigin,
     cid_number: pallet::CidNumberOf<Test>,
@@ -618,8 +618,8 @@ pub fn propose_add_custom_account(
     )
 }
 
-/// 测试 setup:直接把一个自定义命名账户写入双索引,等价于新增账户投票通过后的落库结果。
-/// 关闭账户等测试无需先跑一整轮新增投票即可获得可关闭的自定义账户。
+/// 测试 setup:直接把一个自定义命名账户写入双索引,等价于新增账户投票通过后的落库结果。 / Test setup: Directly write a custom named account into the double index, which is equivalent to the result of the new account voting.
+/// 关闭账户等测试无需先跑一整轮新增投票即可获得可关闭的自定义账户。 / You don't need to run a whole round of new voting to get a custom account that can be closed without running a whole round of voting.
 pub fn insert_custom_account(cid_number: &pallet::CidNumberOf<Test>, name: &[u8]) -> AccountId32 {
     let stored_name = account_name(name);
     let (account_id, _) = PublicEntity::derive_institution_account(cid_number.as_slice(), name)
@@ -657,7 +657,7 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 
 mod cases;
 
-// 原仅供测试的账户构造，统一归所属测试目录。
+// 原仅供测试的账户构造，统一归所属测试目录。 / The account structure, which was originally for testing only, belongs to the test directory.
 mod accounts;
 
 

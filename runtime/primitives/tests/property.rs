@@ -1,4 +1,4 @@
-//! 宽整数参考值与随机边界补充固定费用、地域金标。
+//! 宽整数参考值与随机边界补充固定费用、地域金标。 / Broad integer reference value and random boundary supplement fixed cost, geographical golden fixtures.
 use crate::{fee_policy::calculate_onchain_fee, genesis::LawRegion};
 use codec::{DecodeAll, Encode};
 use proptest::prelude::*;

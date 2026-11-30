@@ -1,4 +1,4 @@
-//! 验证身份登记的人口范围计数、注册局达标顺序及主体资格。
+//! 验证身份登记的人口范围计数、注册局达标顺序及主体资格。 / Verify the population scope of identity registration, the order of registration and the qualification of the main body.
 
 use super::*;
 
@@ -8,7 +8,7 @@ fn city_registration_counts_first_identity_once_for_the_actual_registry() {
         let registry = cid(CITY_REGISTRY_CID);
         let voting_cid = citizen_cid_number("city-voting");
         let candidate_cid = citizen_cid_number("city-candidate");
-        // 占号与正式登记由不同机构办理，累计只归正式登记方。
+        // 占号与正式登记由不同机构办理，累计只归正式登记方。 / The occupation number and official registration are handled by different institutions, and the cumulative one only belongs to the official registration party.
         occupy_tag_as("city-voting", 1);
         occupy_tag_as("city-candidate", 2);
         assert_eq!(CityRegistryProgress::<Test>::get(&registry).registered, 0);
@@ -102,7 +102,7 @@ fn city_registration_uses_the_next_national_rank_and_qualifies_once() {
 #[test]
 fn register_voting_identity_stores_identity_and_counts_scope() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("0001");
 
         assert_ok!(Identity::register_voting_identity(
@@ -135,7 +135,7 @@ fn register_voting_identity_stores_identity_and_counts_scope() {
 #[test]
 fn natp_resident_cannot_become_voting_citizen() {
     new_test_ext().execute_with(|| {
-        // q3 补充约束:NATP 居民永远无法升级投票/竞选公民(register 走 CTZN 校验)。
+        // q3 补充约束:NATP 居民永远无法升级投票/竞选公民(register 走 CTZN 校验)。 / Q3 Supplementary Constraint: NATP residents can never upgrade to voting/running for citizenship (register to go through CTZN verification).
         let natp = primitives::cid::generator::generate_cid_number(
             primitives::cid::generator::GenerateCidNumberInput {
                 public_key: "natp-civic",
@@ -172,7 +172,7 @@ fn natp_resident_cannot_become_voting_citizen() {
 #[test]
 fn candidate_identity_requires_full_profile_and_enables_candidate_reader() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("CANDIDATE");
 
         assert_ok!(Identity::upgrade_to_candidate_identity(
@@ -233,7 +233,7 @@ fn candidate_identity_requires_family_name_and_given_name_separately() {
 #[test]
 fn revoke_identity_marks_status_and_removes_effective_population() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("REVOKE");
 
         assert_ok!(Identity::upgrade_to_candidate_identity(
@@ -294,7 +294,7 @@ fn revoke_identity_marks_status_and_removes_effective_population() {
 #[test]
 fn population_data_reads_current_scope_count() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("0001");
 
         assert_ok!(Identity::register_voting_identity(
@@ -341,7 +341,7 @@ fn population_data_revision_freezes_membership_before_identity_update() {
             Identity::voting_subject_at_population_data(&1, &old_population_data).is_some()
         );
 
-        // 同一账户迁往另一乡镇后，旧提案仍按创建时身份判断；新提案使用新身份。
+        // 同一账户迁往另一乡镇后，旧提案仍按创建时身份判断；新提案使用新身份。 / After the same account is moved to another township, the old proposal is still judged according to the identity at the time of creation; the new proposal uses the new identity.
         let mut moved = voting_payload(1, &citizen_cid_number("SNAPSHOT-OLD"));
         moved.residence_town_code = code(b"4301002");
         assert_ok!(Identity::update_voting_identity(
@@ -369,7 +369,7 @@ fn population_data_revision_freezes_membership_before_identity_update() {
 #[test]
 fn expired_passport_cannot_vote_and_is_excluded_from_population() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("EXPIRED");
 
         let mut payload = voting_payload(1, &citizen_cid_number("EXPIRED"));
@@ -395,7 +395,7 @@ fn expired_passport_cannot_vote_and_is_excluded_from_population() {
 #[test]
 fn not_yet_valid_passport_cannot_vote() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("FUTURE");
 
         let mut payload = voting_payload(1, &citizen_cid_number("FUTURE"));
@@ -592,7 +592,7 @@ fn population_faults_closed_when_chain_date_moves_backwards() {
 #[test]
 fn candidate_identity_stores_sex_and_public_profile() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("SEX");
 
         assert_ok!(Identity::upgrade_to_candidate_identity(
@@ -611,7 +611,7 @@ fn candidate_identity_stores_sex_and_public_profile() {
         assert_eq!(stored.family_name, family_name(b"Citizen"));
         assert_eq!(stored.given_name, given_name(b"One"));
         assert_eq!(stored.birth_date, 20000131);
-        // 固定链上日 20260702 − 出生 20000131 → 26 周岁。
+        // 固定链上日 20260702 − 出生 20000131 → 26 周岁。 / Fixed chain date 20260702 − birth 20000131 → 26 years old.
         assert_eq!(Identity::candidate_age(&1), Some(26));
     });
 }
@@ -631,7 +631,7 @@ fn candidate_birth_date_is_immutable_on_update() {
             valid_signature(),
         ));
 
-        // 更新竞选身份时试图改出生日期 → 拒绝。
+        // 更新竞选身份时试图改出生日期 → 拒绝。 / When updating the campaign status, try to change the date of birth → refuse.
         let mut tampered = candidate_payload(1, &cid);
         tampered.birth_date = 19990101;
         assert_noop!(
@@ -664,7 +664,7 @@ fn candidate_birth_scope_and_sex_are_immutable_on_update() {
             valid_signature(),
         ));
 
-        // 更新竞选身份时试图改性别 → 拒绝(D4a:填后锁定)。
+        // 更新竞选身份时试图改性别 → 拒绝(D4a:填后锁定)。 / When updating the campaign identity, try to change the gender → refuse (D4a: fill in and pinned).
         let mut tampered_sex = candidate_payload(1, &cid);
         tampered_sex.citizen_sex = CitizenSex::Male;
         assert_noop!(
@@ -680,7 +680,7 @@ fn candidate_birth_scope_and_sex_are_immutable_on_update() {
             Error::<Test>::CandidateProfileImmutable
         );
 
-        // 试图改出生市码 → 同样拒绝。
+        // 试图改出生市码 → 同样拒绝。 / Try to change the birth code → also refuse.
         let mut tampered_city = candidate_payload(1, &cid);
         tampered_city.birth_city_code = code(b"4302");
         assert_noop!(
@@ -703,7 +703,7 @@ fn candidate_illegal_birth_date_rejected() {
     new_test_ext().execute_with(|| {
         occupy_tag("BADDOB");
         let mut payload = candidate_payload(1, &citizen_cid_number("BADDOB"));
-        payload.birth_date = 20261340; // 非法月/日
+        payload.birth_date = 20261340; // 非法月/日 / Illegal month/day
         assert_noop!(
             Identity::upgrade_to_candidate_identity(
                 RuntimeOrigin::signed(100),
@@ -724,7 +724,7 @@ fn candidate_future_birth_date_rejected() {
     new_test_ext().execute_with(|| {
         occupy_tag("FUTDOB");
         let mut payload = candidate_payload(1, &citizen_cid_number("FUTDOB"));
-        payload.birth_date = 20990101; // 未来出生 → 算不出年龄
+        payload.birth_date = 20990101; // 未来出生 → 算不出年龄 / Future birth → I can't calculate the age
         assert_noop!(
             Identity::upgrade_to_candidate_identity(
                 RuntimeOrigin::signed(100),
@@ -743,11 +743,11 @@ fn candidate_future_birth_date_rejected() {
 #[test]
 fn candidate_under_sixteen_cannot_register_onchain_identity() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("UNDERAGE");
 
-        // 投票身份不再链上校验年龄;最小年龄门只在竞选身份按 birth_date 实时判定。
-        // 固定时间 20260702 下出生 20150301 → 11 周岁,未满 16。
+        // 投票身份不再链上校验年龄;最小年龄门只在竞选身份按 birth_date 实时判定。 / Voting identity is no longer checked on-chain age; the minimum age gate is only determined in real time according to birth_date in the campaign identity.
+        // 固定时间 20260702 下出生 20150301 → 11 周岁,未满 16。 / Fixed time 20260702 Born 20150301 → 11 years old, under 16 years old.
         let mut payload = candidate_payload(1, &citizen_cid_number("UNDERAGE"));
         payload.birth_date = 20150301;
 
@@ -766,7 +766,7 @@ fn candidate_under_sixteen_cannot_register_onchain_identity() {
     });
 }
 
-/// 历史载荷重放被拒：迁居换照后，旧签名不得把居住地与护照窗口回滚。
+/// 历史载荷重放被拒：迁居换照后，旧签名不得把居住地与护照窗口回滚。 / Historical load is rejected: After moving to change the passport, the old signature shall not roll back the residence and the passport window.
 #[test]
 fn replaying_an_old_voting_payload_is_rejected_by_identity_version() {
     new_test_ext().execute_with(|| {
@@ -784,7 +784,7 @@ fn replaying_an_old_voting_payload_is_rejected_by_identity_version() {
             valid_signature(),
         ));
 
-        // 公民迁往另一乡镇并换发护照，有效期延长。
+        // 公民迁往另一乡镇并换发护照，有效期延长。 / If a citizen moves to another township and is issued a new passport, the validity period will be extended.
         let mut moved = voting_payload(1, &cid_bytes);
         moved.residence_town_code = code(b"4301002");
         moved.passport_valid_until = 20400630;
@@ -798,7 +798,7 @@ fn replaying_an_old_voting_payload_is_rejected_by_identity_version() {
             valid_signature(),
         ));
 
-        // 原载荷 + 原版本号原样重提：版本已推进，拒绝。
+        // 原载荷 + 原版本号原样重提：版本已推进，拒绝。 / Original payload + original version number as it is: the version has been advanced, rejected.
         assert_noop!(
             Identity::update_voting_identity(
                 RuntimeOrigin::signed(100),
@@ -812,14 +812,14 @@ fn replaying_an_old_voting_payload_is_rejected_by_identity_version() {
             Error::<Test>::IdentityVersionMismatch
         );
 
-        // 链上仍是迁居后的状态，未被回滚。
+        // 链上仍是迁居后的状态，未被回滚。 / The on-chain state still reflects the relocation and was not rolled back.
         let current = VotingIdentityByCid::<Test>::get(cid(&cid_bytes)).expect("identity");
         assert_eq!(current.residence_town_code.as_slice(), b"4301002");
         assert_eq!(current.passport_valid_until, 20400630);
     });
 }
 
-/// 竞选身份写入同样受版本保护：旧版本号提交即拒。
+/// 竞选身份写入同样受版本保护：旧版本号提交即拒。 / The campaign identity is also protected by the version: the old version number will be rejected if it is submitted.
 #[test]
 fn replaying_an_old_candidate_payload_is_rejected_by_identity_version() {
     new_test_ext().execute_with(|| {

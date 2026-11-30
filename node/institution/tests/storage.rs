@@ -1,4 +1,4 @@
-//! 验证任期、来源及真实identity正反向闭环；不读运行链。
+//! 验证任期、来源及真实identity正反向闭环；不读运行链。 / Verify the term of office, source and true identity positive and reverse closed loop; do not read the operating chain.
 use super::*;
 fn person() -> String {
     primitives::cid::generator::generate_cid_number(
@@ -119,8 +119,8 @@ fn person_binding_requires_active_record_positive_revision_and_reverse_index() {
 }
 
 fn representative_names(person: &str) -> BTreeMap<String, String> {
-    use primitives::cid::china::{china_zf::CHINA_ZF, citizenchain};
-    let security = CHINA_ZF
+    use primitives::cid::country::{country_zf::COUNTRY_ZF, citizenchain};
+    let security = COUNTRY_ZF
         .iter()
         .find(|entry| {
             primitives::cid::code::institution_code_from_cid_number(entry.cid_number)
@@ -162,7 +162,7 @@ fn representative_names(person: &str) -> BTreeMap<String, String> {
 
 #[test]
 fn founder_name_uses_chain_representatives_and_rejects_conflicting_names() {
-    let p = primitives::cid::china::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER;
+    let p = primitives::cid::country::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER;
     let mut rows = representative_names(p);
     assert_eq!(
         person_name(p, &mut |k| Ok(rows.get(k).cloned())).unwrap(),
@@ -179,7 +179,7 @@ fn founder_name_uses_chain_representatives_and_rejects_conflicting_names() {
 
 #[test]
 fn founder_name_never_invents_identity_and_prefers_existing_person_profile() {
-    let p = primitives::cid::china::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER;
+    let p = primitives::cid::country::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER;
     let mut rows = representative_names(&person());
     assert_eq!(
         person_name(p, &mut |k| Ok(rows.get(k).cloned())).unwrap(),

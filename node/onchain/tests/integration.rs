@@ -1,4 +1,4 @@
-//! 验证转账金额、费用和冷签调用与真实Runtime一致。
+//! 验证转账金额、费用和冷签调用与真实Runtime一致。 / Verify that the transfer amount, fee and cold call are consistent with the real Runtime.
 
 use super::*;
 
@@ -26,7 +26,7 @@ fn transfer_amounts_fees_and_cold_call_match_runtime() {
             amount: fen,
             remark: "转账".as_bytes().to_vec().try_into().unwrap(),
         });
-        // 冷签二维码中的调用必须是当前 Runtime 的真实调用编码，不只比较自制字节偏移。
+        // 冷签二维码中的调用必须是当前 Runtime 的真实调用编码，不只比较自制字节偏移。 / The call in the cold QR code must be the real call encoding of the current Runtime, and not only compare the self-made byte offset.
         assert_eq!(bytes, call.encode());
         let material = chain_signing::build_signing_material(&bytes, &[0; 32], 7, 1, 0).unwrap();
         assert_eq!(material.call.encode(), bytes);

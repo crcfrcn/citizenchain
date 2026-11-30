@@ -1,4 +1,4 @@
-// 展示挖矿收入、区块记录及精确金额。
+// 展示挖矿收入、区块记录及精确金额。 / Display mining income, block records and accurate amount.
 
 import { sanitizeError } from "../client/tauri";
 import { MetricHelp } from "../desktop/MetricHelp";

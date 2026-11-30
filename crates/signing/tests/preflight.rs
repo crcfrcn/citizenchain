@@ -1,4 +1,4 @@
-//! 验证交易预检错误分类及稳定中文拒绝提示。
+//! 验证交易预检错误分类及稳定中文拒绝提示。 / Verify transaction-preflight error categories and stable Chinese rejection messages.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use chain_signing::*;

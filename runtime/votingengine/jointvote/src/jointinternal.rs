@@ -1,4 +1,4 @@
-//! 执行按机构岗位票据的联合内部投票，并衔接联合公投阶段。
+//! 执行按机构岗位票据的联合内部投票，并衔接联合公投阶段。 / Implement the joint internal voting according to the institutional position bill, and connect the joint referendum stage.
 
 use frame_support::{
     ensure,
@@ -8,8 +8,8 @@ use frame_support::{
 use sp_runtime::traits::{SaturatedConversion, Saturating};
 use sp_runtime::DispatchError;
 
-use primitives::cid::china::china_cb::CHINA_CB;
-use primitives::cid::china::china_ch::CHINA_CH;
+use primitives::cid::country::country_cb::COUNTRY_CB;
+use primitives::cid::country::country_ch::COUNTRY_CH;
 use primitives::count_const::{
     JOINT_VOTE_TOTAL, NRC_JOINT_VOTE_WEIGHT, PRB_JOINT_VOTE_WEIGHT, PRC_JOINT_VOTE_WEIGHT,
     VOTING_DURATION_BLOCKS,
@@ -32,23 +32,23 @@ use super::pallet::{
 };
 use super::{institution_info, is_joint_unanimous};
 
-// 私有 helper:发起人机构解析 + (institution_code, weight) profile
+// 私有 helper:发起人机构解析 + (institution_code, weight) profile / Private helper: initiator agency analysis + (institution_code, weight) profile
 pub(super) fn institution_profile(cid_number: &[u8]) -> Option<(InstitutionCode, u32)> {
-    if CHINA_CB
+    if COUNTRY_CB
         .first()
         .map(|n| n.cid_number.as_bytes() == cid_number)
         .unwrap_or(false)
     {
         return Some((NRC, NRC_JOINT_VOTE_WEIGHT));
     }
-    if CHINA_CB
+    if COUNTRY_CB
         .iter()
         .skip(1)
         .any(|n| n.cid_number.as_bytes() == cid_number)
     {
         return Some((PRC, PRC_JOINT_VOTE_WEIGHT));
     }
-    if CHINA_CH
+    if COUNTRY_CH
         .iter()
         .any(|n| n.cid_number.as_bytes() == cid_number)
     {
@@ -119,15 +119,15 @@ fn ensure_vote_plan<T: Config>(
 
 fn joint_subject_cid_numbers<T: Config>() -> Result<ProposalSubjectCidNumbers, DispatchError> {
     let mut raw = sp_runtime::sp_std::vec::Vec::new();
-    for entry in CHINA_CB.iter() {
+    for entry in COUNTRY_CB.iter() {
         raw.push(entry.cid_number.as_bytes().to_vec());
     }
-    for entry in CHINA_CH.iter() {
+    for entry in COUNTRY_CH.iter() {
         raw.push(entry.cid_number.as_bytes().to_vec());
     }
     <engingcore::Pallet<T>>::bound_subject_cid_numbers(raw)
 }
-// 业务方法 — 挂在 super::Pallet<T> 上
+// 业务方法 — 挂在 super::Pallet<T> 上 / Business method - hanging on super::Pallet<T>
 impl<T: Config> Pallet<T> {
     pub(super) fn joint_stage_duration() -> frame_system::pallet_prelude::BlockNumberFor<T> {
         (VOTING_DURATION_BLOCKS as u64).saturated_into()
@@ -137,9 +137,9 @@ impl<T: Config> Pallet<T> {
         (VOTING_DURATION_BLOCKS as u64).saturated_into()
     }
 
-    /// 创建联合投票提案。锁定全部参与机构（NRC + 43 PRC 委员、43 PRB 董事）
-    /// 岗位有效选民快照，
-    /// 同一事务内创建并绑定全国人口快照，后续阶段切换不再改写。
+    /// 创建联合投票提案。锁定全部参与机构（NRC + 43 PRC 委员、43 PRB 董事） / Create a joint voting proposal. Pinned All participating institutions (NRC + 43 PRC members, 43 PRB directors)
+    /// 岗位有效选民快照， / Snapshot of valid voters in the position,
+    /// 同一事务内创建并绑定全国人口快照，后续阶段切换不再改写。 / Create and bind national population snapshots in the same transaction, and the subsequent stage switch will not be rewritten.
     pub fn do_create_joint_proposal(
         who: T::AccountId,
         actor_cid_number: CidNumber,
@@ -173,7 +173,7 @@ impl<T: Config> Pallet<T> {
                 return TransactionOutcome::Rollback(Err(err));
             }
 
-            // 联合提案关联全部固定治理机构,互斥锁按机构 CID 而非账户占用。
+            // 联合提案关联全部固定治理机构,互斥锁按机构 CID 而非账户占用。 / The joint proposal is linked to all fixed governance institutions, and the mutual exclusion lock is based on institutional CID rather than account occupation.
             for subject in proposal.subject_keys() {
                 if let Err(err) = <engingcore::Pallet<T>>::acquire_internal_proposal_mutex(
                     id,
@@ -184,7 +184,7 @@ impl<T: Config> Pallet<T> {
                 }
             }
 
-            // 按完整岗位主体冻结当前有效任职；同一账户担任多个岗位时各形成一张票据。
+            // 按完整岗位主体冻结当前有效任职；同一账户担任多个岗位时各形成一张票据。 / The current valid position is frozen according to the main body of the complete position; when the same account holds multiple positions, one bill is formed for each.
             for subject in vote_plan.voter_subjects.iter() {
                 let role_subject = match subject {
                     AuthorizationSubject::Institution(role_subject) => role_subject,
@@ -208,8 +208,8 @@ impl<T: Config> Pallet<T> {
             if let Err(err) = <engingcore::Pallet<T>>::bind_vote_plan(id, vote_plan) {
                 return TransactionOutcome::Rollback(Err(err));
             }
-            // 联合治理协议固定使用全国人口。投票引擎只读取 identity 已维护的
-            // 人口数据并在本提案下生成快照；后续失败由外层事务整体回滚。
+            // 联合治理协议固定使用全国人口。投票引擎只读取 identity 已维护的 / The joint governance agreement fixes the use of the national population. The voting engine only reads the maintained identity.
+            // 人口数据并在本提案下生成快照；后续失败由外层事务整体回滚。 / Demographic data and generate snapshots under this proposal; subsequent failures are rolled back by the external transaction as a whole.
             match <engingcore::Pallet<T>>::create_population_snapshot(
                 id,
                 &PopulationScope::Country) {
@@ -234,8 +234,8 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 按机构岗位计票。机构内达到阈值后写入 `JointVotesByInstitution`，
-    /// 全部机构票权累加判断是否全票通过(105 票)或推进至联合公投阶段。
+    /// 按机构岗位计票。机构内达到阈值后写入 `JointVotesByInstitution`， / Votes are counted according to the position of the institution. After reaching the threshold in the institution, write to `JointVotesByInstitution`,
+    /// 全部机构票权累加判断是否全票通过(105 票)或推进至联合公投阶段。 / All institutions' votes are cumulative to judge whether to pass (105 votes) or advance to the joint referendum stage.
     pub fn do_joint_vote(
         who: T::AccountId,
         proposal_id: u128,
@@ -272,7 +272,7 @@ impl<T: Config> Pallet<T> {
             ),
             engingcore::Error::<T>::NoPermission
         );
-        // 按该提案冻结的实际钱包去重，版本取自同一不可变快照，不能继承或重置旧票。
+        // 按该提案冻结的实际钱包去重，版本取自同一不可变快照，不能继承或重置旧票。 / The actual wallet frozen by the proposal is removed. The version is taken from the same immumable snapshot, and the old ticket cannot be inherited or reset.
         let person_cid = <engingcore::Pallet<T>>::resolve_snapshot_voter(proposal_id, &subject, &who)
                 .ok_or(engingcore::Error::<T>::NoPermission)?;
         let ticket = InstitutionVoteTicket {
@@ -363,7 +363,7 @@ impl<T: Config> Pallet<T> {
         Self::advance_joint_to_referendum(proposal_id)
     }
 
-    /// 联合内部投票阶段超时结算:全票通过 → PASSED,否则进入联合公投阶段。
+    /// 联合内部投票阶段超时结算:全票通过 → PASSED,否则进入联合公投阶段。 / Overtime settlement in the joint internal voting stage: uniminall vote → PASSED, otherwise enter the joint referendum stage.
     pub fn do_finalize_joint_timeout(
         proposal: &Proposal<frame_system::pallet_prelude::BlockNumberFor<T>, T::AccountId>,
         proposal_id: u128,

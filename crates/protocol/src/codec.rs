@@ -1,4 +1,4 @@
-//! 统一编解码QR_V1字节字段和节点部署意图，校验规范载荷。
+//! 统一编解码QR_V1字节字段和节点部署意图，校验规范载荷。 / Unified coding and decoding of QR_V1 byte fields and node deployment intentions, and checking the standard payload.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{Map, Value};
@@ -6,10 +6,10 @@ use std::net::IpAddr;
 
 use crate::registry::{action_by_key, kind_by_code, QrFieldConstraint, QrKindEntry};
 
-/// 全仓唯一二维码协议标识。
+/// 全仓唯一二维码协议标识。 / The unique QR code protocol identification of the whole warehouse.
 pub const QR_V1: &str = "QR_V1";
 
-/// 节点部署批准只在链下验签；前缀与现有 GMB 单字节 op_tag 域绝不重叠。
+/// 节点部署批准只在链下验签；前缀与现有 GMB 单字节 op_tag 域绝不重叠。 / Node deployment approvals are verified only off chain; their prefix must never overlap the existing GMB single-byte op_tag domains.
 pub const NODE_DEPLOY_SIGNING_DOMAIN: &[u8] = b"GMB\0TATA_NODE_DEPLOY_V1\0";
 const NODE_DEPLOY_PRODUCT: &[u8] = b"citizenchain";
 
@@ -57,7 +57,7 @@ fn push_node_deploy_text(out: &mut Vec<u8>, value: &str, limit: usize) -> Result
     Ok(())
 }
 
-/// 固定版本与长度前缀编码；身份、目标、版本、资产和一次性任务共同进入签名字节。
+/// 固定版本与长度前缀编码；身份、目标、版本、资产和一次性任务共同进入签名字节。 / Use a fixed version and length-prefixed encoding; identity, destination, version, assets, and the one-time task all enter the signed bytes.
 pub fn encode_node_deploy_intent(intent: &NodeDeployIntent) -> Result<Vec<u8>, CodecError> {
     node_deploy_text(&intent.node_id, 64, true)?;
     node_deploy_text(&intent.platform, 32, true)?;
@@ -122,7 +122,7 @@ fn read_node_deploy_text(
     Ok(text.to_string())
 }
 
-/// 离线审阅端必须消费全部字节，拒绝尾随数据与非规范 IP 文本。
+/// 离线审阅端必须消费全部字节，拒绝尾随数据与非规范 IP 文本。 / The offline review client must consume every byte and reject trailing data and noncanonical IP address text.
 pub fn decode_node_deploy_intent(bytes: &[u8]) -> Result<NodeDeployIntent, CodecError> {
     let mut pos = 0;
     if take_node_deploy(bytes, &mut pos, 1)? != [2]
@@ -181,31 +181,31 @@ pub fn node_deploy_signing_preimage(payload: &[u8]) -> Result<Vec<u8>, CodecErro
     Ok(value)
 }
 
-/// base64url 定长字段的解码失败原因。
+/// base64url 定长字段的解码失败原因。 / The reason for the failure of decoding the base64url fixed-length field.
 ///
-/// 只描述"哪个字段、错在哪",不绑定任何调用方的错误类型;
-/// `node` 映射成 `String`,`onchina` 映射成 `QrParseError::BadField`。
+/// 只描述"哪个字段、错在哪",不绑定任何调用方的错误类型; / Only describe "which field and where is wrong", and do not bind any caller's error type;
+/// `node` 映射成 `String`,`onchina` 映射成 `QrParseError::BadField`。 / `node` is mapped to `String`, `onchina` is mapped to `QrParseError::BadField`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CodecError {
-    /// 字段不是合法的 base64url(no padding)。
+    /// 字段不是合法的 base64url(no padding)。 / The field is not legal base64url(no padding).
     #[error("{field} 必须为 base64url(no padding)")]
     NotBase64Url { field: String },
-    /// 字段解码后字节长度与协议约定不符。
+    /// 字段解码后字节长度与协议约定不符。 / After field decoding, the byte length does not match the agreement.
     #[error("{field} 长度无效:期望 {expected} 字节,实际 {actual} 字节")]
     BadLength {
         field: String,
         expected: usize,
         actual: usize,
     },
-    /// envelope/body 结构或声明约束不成立。
+    /// envelope/body 结构或声明约束不成立。 / The envelope/body structure or declaration constraint is not valid.
     #[error("{0}")]
     Schema(String),
 }
 
-/// 按 `registry/kinds.yaml` 严格校验一个 QR_V1 JSON value。
+/// 按 `registry/kinds.yaml` 严格校验一个 QR_V1 JSON value。 / Strictly check a QR_V1 JSON value according to `registry/kinds.yaml`.
 ///
-/// 本函数只判断协议结构，不决定当前业务入口是否允许该码型。交易、通讯录、登录、签名
-/// 等入口必须在拿到 `kind_key` 后自行决定接受或给出什么反馈。
+/// 本函数只判断协议结构，不决定当前业务入口是否允许该码型。交易、通讯录、登录、签名 / This function only judges the protocol structure, not whether the current business entrance allows the code type. Transaction, address book, login, signature
+/// 等入口必须在拿到 `kind_key` 后自行决定接受或给出什么反馈。 / The entrance must decide what feedback to accept or give after getting the `kind_key`.
 pub fn validate_qr_value(value: &Value) -> Result<QrKindEntry, CodecError> {
     let envelope = value
         .as_object()
@@ -432,10 +432,10 @@ fn schema_error(message: impl Into<String>) -> CodecError {
     CodecError::Schema(message.into())
 }
 
-/// base64url(no padding)定长字段 → 规范账户文本(小写 `0x` + 十六进制)。
+/// base64url(no padding)定长字段 → 规范账户文本(小写 `0x` + 十六进制)。 / Base64url(no padding) fixed length field → standard account text (laxed `0x` + hexadecimal).
 ///
-/// `expected_len` 是解码后的**字节**数(公钥 32、签名 64);`field` 用于错误信息定位,
-/// 传 QR body 中的字段名(如 `b.u`、`b.s`)。
+/// `expected_len` 是解码后的**字节**数(公钥 32、签名 64);`field` 用于错误信息定位, / `expected_len` is the number of **bytes** after decoding (public key 32, signature 64); `field` is used for error message positioning,
+/// 传 QR body 中的字段名(如 `b.u`、`b.s`)。 / Pass the field name in the QR body (such as `b.u`, `b.s`).
 pub fn b64_to_prefixed_hex(
     value: &str,
     expected_len: usize,
@@ -456,12 +456,12 @@ pub fn b64_to_prefixed_hex(
     Ok(format!("0x{}", hex::encode(bytes)))
 }
 
-/// 字节 → base64url(no padding)。QR body 写入侧的唯一编码入口。
+/// 字节 → base64url(no padding)。QR body 写入侧的唯一编码入口。 / Byte → base64url(no padding). QR body is the unique code entrance on the writing side.
 pub fn bytes_to_b64(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// 32 字节公钥 → base64url(no padding);长度不符即拒绝,不做截断或补齐。
+/// 32 字节公钥 → base64url(no padding);长度不符即拒绝,不做截断或补齐。 / Convert a 32-byte public key to unpadded base64url; reject any other length without truncation or padding.
 pub fn public_key_b64(public_key_bytes: &[u8], field: &str) -> Result<String, CodecError> {
     if public_key_bytes.len() != PUBLIC_KEY_BYTES {
         return Err(CodecError::BadLength {
@@ -473,7 +473,7 @@ pub fn public_key_b64(public_key_bytes: &[u8], field: &str) -> Result<String, Co
     Ok(bytes_to_b64(public_key_bytes))
 }
 
-/// 公钥字节长度(sr25519 / ed25519 均为 32)。
+/// 公钥字节长度(sr25519 / ed25519 均为 32)。 / Public key byte length (sr25519 / ed25519 are both 32).
 pub const PUBLIC_KEY_BYTES: usize = 32;
-/// 签名字节长度(sr25519 / ed25519 均为 64)。
+/// 签名字节长度(sr25519 / ed25519 均为 64)。 / Signature byte length: 64 bytes for both sr25519 and ed25519.
 pub const SIGNATURE_BYTES: usize = 64;

@@ -1,8 +1,8 @@
-//! 按当前Runtime真实事件字段类型构造索引回归，保留原业务断言。
+//! 按当前Runtime真实事件字段类型构造索引回归，保留原业务断言。 / Construct index regression testing according to the current Runtime real event field type, and retain the original business assertions.
 use super::*;
 use codec::{Decode, Encode};
 
-/// 索引器必须解码当前 Runtime 的真实元数据与 EventRecord，禁止仅伪造字段名测试。
+/// 索引器必须解码当前 Runtime 的真实元数据与 EventRecord，禁止仅伪造字段名测试。 / The indexer must decode the real metadata and EventRecord of the current Runtime, and it is forbidden to forge only the field name test.
 fn runtime_event(
     pallet: &str,
     variant: &str,

@@ -1,4 +1,4 @@
-//! 初始化GPU矿工并执行批量搜索，转换难度目标和统计哈希率。
+//! 初始化GPU矿工并执行批量搜索，转换难度目标和统计哈希率。 / Initialize the GPU miner and perform batch search to convert the difficulty target and statistical hash rate.
 
 use crate::pow::SimplePow;
 use codec::Encode;
@@ -14,26 +14,27 @@ use std::thread;
 use std::time::Duration;
 use std::time::Instant;
 
-/// GPU 哈希率（hashes/sec），以 f64 的 bits 存储在 AtomicU64 中。
-/// 全局变量，供 RPC 接口读取。
+/// GPU 哈希率（hashes/sec），以 f64 的 bits 存储在 AtomicU64 中。 / GPU hash rate (hashes/sec) is stored in AtomicU64 in f64 bits.
+/// 全局变量，供 RPC 接口读取。 / Global variables for RPC interface to read.
 static GPU_HASHRATE: AtomicU64 = AtomicU64::new(0);
 
-/// 获取当前 GPU 哈希率（hashes/sec）。
+/// 获取当前 GPU 哈希率（hashes/sec）。 / Get the current GPU hash rate (hashes/sec).
 pub fn gpu_hashrate() -> f64 {
     f64::from_bits(GPU_HASHRATE.load(Ordering::Relaxed))
 }
 
-/// OpenCL kernel source embedded at compile time.
+/// 编译时嵌入的 OpenCL 内核源码。 / OpenCL kernel source embedded at compile time.
 const KERNEL_SRC: &str = include_str!("pow.cl");
 
+/// 每次 GPU 批处理测试的 nonce 数量。2^24 约为 1600 万，兼顾 GPU 利用率与响应速度。
 /// Number of nonces to test per GPU batch dispatch.
 /// 2^24 = ~16 million — good balance between GPU utilization and responsiveness.
 const DEFAULT_BATCH_SIZE: u32 = 1 << 24;
 
-/// GPU miner state holding OpenCL resources.
+/// 持有 OpenCL 资源的 GPU 矿工状态。 / GPU miner state holding OpenCL resources.
 pub(crate) struct GpuMiner {
     pro_que: ProQue,
-    // Persistent GPU buffers (reused across batches).
+    // 持久 GPU 缓冲区，在不同批次间复用。 / Persistent GPU buffers (reused across batches).
     buf_pre_hash: Buffer<u8>,
     buf_target: Buffer<u64>,
     buf_result_nonce: Buffer<u64>,
@@ -42,6 +43,7 @@ pub(crate) struct GpuMiner {
 }
 
 impl GpuMiner {
+    /// 尝试在指定设备上初始化 GPU 矿工；没有可用 GPU 或 OpenCL 初始化失败时返回 Err。
     /// Try to initialize the GPU miner on the given device.
     /// Returns Err if no GPU is available or OpenCL initialization fails.
     fn try_init(device_index: usize) -> Result<Self, String> {
@@ -119,6 +121,7 @@ impl GpuMiner {
         })
     }
 
+    /// 在 GPU 上执行一批 nonce 搜索；找到有效 nonce 时返回 Some(nonce)，否则返回 None。
     /// Run a single batch of nonce searches on the GPU.
     /// Returns Some(nonce) if a valid nonce is found, None otherwise.
     fn search_batch(
@@ -127,7 +130,7 @@ impl GpuMiner {
         target_be: &[u64; 4],
         nonce_base: u64,
     ) -> Result<Option<u64>, String> {
-        // Upload pre_hash and target to GPU.
+        // 把 pre_hash 和 target 上传到 GPU。 / Upload pre_hash and target to GPU.
         self.buf_pre_hash
             .write(pre_hash)
             .enq()
@@ -137,13 +140,13 @@ impl GpuMiner {
             .enq()
             .map_err(|e| format!("write target: {e}"))?;
 
-        // Reset found flag to 0.
+        // 把 found 标记重置为 0。 / Reset found flag to 0.
         self.buf_found
             .write(&[0u32] as &[u32])
             .enq()
             .map_err(|e| format!("reset found: {e}"))?;
 
-        // Build and enqueue the kernel.
+        // 构建内核并加入执行队列。 / Build and enqueue the kernel.
         let kernel = self
             .pro_que
             .kernel_builder("blake2b_pow_mine")
@@ -159,7 +162,7 @@ impl GpuMiner {
             kernel.enq().map_err(|e| format!("enqueue kernel: {e}"))?;
         }
 
-        // Read back results.
+        // 读回执行结果。 / Read back results.
         let mut found = [0u32; 1];
         self.buf_found
             .read(&mut found as &mut [u32])
@@ -179,6 +182,7 @@ impl GpuMiner {
     }
 }
 
+/// 将 U256 难度转换为 GPU 内核使用的大端目标值。target = U256::MAX / difficulty，以 4 个 u64 按大端字序保存。
 /// Convert U256 difficulty to big-endian target bytes for the GPU kernel.
 /// target = U256::MAX / difficulty, stored as 4 x u64 in big-endian word order.
 fn difficulty_to_target_be(difficulty: U256) -> [u64; 4] {
@@ -187,7 +191,7 @@ fn difficulty_to_target_be(difficulty: U256) -> [u64; 4] {
     }
     let target = U256::MAX / difficulty;
     let bytes: [u8; 32] = target.to_big_endian();
-    // Convert 32 big-endian bytes to 4 big-endian u64 words.
+    // 把 32 个大端字节转换为 4 个大端 u64 字。 / Convert 32 big-endian bytes to 4 big-endian u64 words.
     let mut words = [0u64; 4];
     for i in 0..4 {
         let offset = i * 8;
@@ -205,6 +209,7 @@ fn difficulty_to_target_be(difficulty: U256) -> [u64; 4] {
     words
 }
 
+/// 尝试启动 GPU 矿工并创建后台线程；GPU 初始化成功时返回 Ok(())，否则返回 Err。
 /// Try to start the GPU miner. Spawns a background thread.
 /// Returns Ok(()) if GPU initialization succeeded, Err otherwise.
 pub fn try_start(
@@ -225,7 +230,7 @@ pub fn try_start(
                 continue;
             };
 
-            // 空块不提交：交易池无待打包交易时不挖矿，避免产生空块。
+            // 空块不提交：交易池无待打包交易时不挖矿，避免产生空块。 / Empty blocks are not submitted: do not mine when the trading pool is not to be packaged and traded, so as to avoid generating empty blocks.
             if pool_ready() == 0 {
                 thread::sleep(Duration::from_millis(500));
                 continue;
@@ -233,7 +238,7 @@ pub fn try_start(
 
             let build_version = worker.version();
 
-            // GPU uses upper nonce space (bit 63 = 1).
+            // GPU 使用 nonce 空间的高半区，即第 63 位为 1。 / GPU uses upper nonce space (bit 63 = 1).
             let random_base = {
                 let seed_bytes = metadata.pre_hash.as_ref();
                 let seed = u64::from_le_bytes(seed_bytes[..8].try_into().unwrap_or([0u8; 8]));
@@ -256,12 +261,12 @@ pub fn try_start(
                             let hr = batch_size as f64 / elapsed.as_secs_f64();
                             GPU_HASHRATE.store(hr.to_bits(), Ordering::Relaxed);
                         }
-                        // 有效工作量证明找到后立即提交；只防止提交已经过期的工作。
+                        // 有效工作量证明找到后立即提交；只防止提交已经过期的工作。 / Submit the valid workload certificate as soon as it is found; only prevent the submission of expired work.
                         if worker.version() != build_version {
                             break;
                         }
 
-                        // 签名 pre_hash 证明矿工身份，签名失败则丢弃该 nonce。
+                        // 签名 pre_hash 证明矿工身份，签名失败则丢弃该 nonce。 / The signature pre_hash proves the miner identity, and the nonce is discarded if the signature fails.
                         let signature = match keystore.sr25519_sign(
                             sp_core::crypto::KeyTypeId(*b"powr"),
                             &author_public,
@@ -278,18 +283,18 @@ pub fn try_start(
                         break;
                     }
                     Ok(None) => {
-                        // 更新哈希率统计。
+                        // 更新哈希率统计。 / Update the hash rate statistics.
                         let elapsed = batch_start.elapsed();
                         if elapsed.as_nanos() > 0 {
                             let hr = batch_size as f64 / elapsed.as_secs_f64();
                             GPU_HASHRATE.store(hr.to_bits(), Ordering::Relaxed);
                         }
-                        // No solution in this batch, advance nonce_base.
+                        // 本批次没有找到解，推进 nonce_base。 / No solution in this batch, advance nonce_base.
                         nonce_base = nonce_base.wrapping_add(batch_size as u64);
                     }
                     Err(e) => {
                         log::error!("GPU mining error: {e}");
-                        // Back off before retrying to avoid spamming logs.
+                        // 重试前退避等待，避免日志刷屏。 / Back off before retrying to avoid spamming logs.
                         thread::sleep(Duration::from_secs(5));
                         break;
                     }

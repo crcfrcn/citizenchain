@@ -1,4 +1,4 @@
-# 组织macOS节点、模块和前端构建验收及正式交付。
+# 组织macOS节点、模块和前端构建验收及正式交付。 / Organize macOS node, module and front-end construction acceptance and release delivery.
 
 name: 公民链·macOS
 run-name: 公民链·macOS·${{ github.run_number }}
@@ -49,7 +49,7 @@ jobs:
       CITIZENCHAIN_SOURCE_ROOT: "${{ github.workspace }}"
       CITIZENCHAIN_WORK_DIR: "${{ github.workspace }}/target/build/macos"
       CARGO_INCREMENTAL: '1'
-      # Cargo官方构建依赖覆盖：macOS宏动态库保留符号，避免strip破坏LINKEDIT对齐。
+      # Cargo官方构建依赖覆盖：macOS宏动态库保留符号，避免strip破坏LINKEDIT对齐。 / Cargo official build depends on overlay: macOS macro dynamic library retains symbols to avoid strip destroying LINKEDIT alignment.
       CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: 'none'
       npm_config_cache: "${{ github.workspace }}/target/cache/macos/npm"
     outputs:
@@ -61,6 +61,9 @@ jobs:
       with: {node-version: '25.2.1'}
     - uses: dtolnay/rust-toolchain@032958afbdc797a9164d3bc0b56325c1308924a5
       with: {toolchain: '1.97.1', targets: 'aarch64-apple-darwin, wasm32v1-none, wasm32-unknown-unknown', components: rust-src}
+    - name: 使用CC58最新正式Release
+      env: {GH_TOKEN: "${{ github.token }}"}
+      run: node --input-type=module -e "const {prepareCc58}=await import('./scripts/runtime.mjs'); await prepareCc58();"
     - name: 恢复本平台官方增量缓存
       continue-on-error: true
       timeout-minutes: 5
@@ -110,7 +113,7 @@ jobs:
       run: |
         set -euo pipefail
         test "$(git rev-parse HEAD)" = "$CITIZENCHAIN_SOURCE_SHA"
-        git diff --quiet HEAD
+        git diff --quiet HEAD -- . ':(exclude)Cargo.toml' ':(exclude)Cargo.lock'
         keychain="$RUNNER_TEMP/citizenchain-signing.keychain-db"
         password="$(openssl rand -hex 32)"
         printf '::add-mask::%s\n' "$password"
@@ -141,7 +144,7 @@ jobs:
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
         export DYLD_FALLBACK_LIBRARY_PATH="$LIBCLANG_PATH:/usr/lib"
-        cargo --config config.toml test --locked --release -p node --lib
+        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onchina --lib
     - name: 验收唯一签名安装包
       run: |
         set -euo pipefail
@@ -156,7 +159,8 @@ jobs:
         codesign --verify --deep --strict "$app"
         mkdir -p "$wrapper/Contents/Helpers"
         ditto "$app/Contents/Resources/installer/安装公民链.app" "$wrapper"
-        plutil -replace CFBundleIdentifier -string macOS.citizenappchain.distribution "$wrapper/Contents/Info.plist"
+        identifier=$(node --input-type=module -e "const {applicationIdentifier}=await import('./scripts/config.mjs');console.log(applicationIdentifier('macos'))")
+        plutil -replace CFBundleIdentifier -string "$identifier.distribution" "$wrapper/Contents/Info.plist"
         ditto "$app" "$wrapper/Contents/Helpers/citizenchain.app"
         codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$wrapper"
         codesign --verify --deep --strict "$wrapper"
@@ -262,7 +266,7 @@ jobs:
             if(current.draft)await github.rest.repos.deleteRelease({...repo,release_id:release.id});
             throw error;
           }
-  # 必须保留最近成功1条、失败1条；修复验收后禁止改动。
+  # 必须保留最近成功1条、失败1条；修复验收后禁止改动。 / Retain the latest successful record and the latest failed record; do not change the implementation after the fix has passed acceptance.
   cleanup:
     name: 公民链·macOS·v${{ needs.prepare.outputs.version }}
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
@@ -297,7 +301,7 @@ jobs:
           if(current.path!=='.github/workflows/'+workflow||current.event!=='workflow_dispatch'||current.head_branch!=='main'
             ||current.head_sha!==context.sha||current.run_attempt!==Number(process.env.GITHUB_RUN_ATTEMPT))throw Error('本轮Run身份变化');
           const terminal=(await rows()).filter(run=>run.id!==context.runId&&run.status==='completed'&&run.path==='.github/workflows/'+workflow);
-          // 本轮占用对应保留名额，避免结束后出现第三条；只读取已结束作业，不伪造或写入GitHub最终conclusion。
+          // 本轮占用对应保留名额，避免结束后出现第三条；只读取已结束作业，不伪造或写入GitHub最终conclusion。 / Reserve this run's corresponding retention slot so a third record cannot remain after it finishes; inspect only completed runs, and never fabricate or write GitHub's final conclusion.
           const ownResult=Object.values(results).every(value=>value==='success')?'success':'failure';
           const result=run=>run.id===context.runId&&run.status!=='completed'?ownResult:run.conclusion==='success'?'success':'failure';
           const builds=[...terminal.filter(run=>run.event==='workflow_dispatch'),current].sort((a,b)=>b.run_number-a.run_number||b.id-a.id);
@@ -330,7 +334,7 @@ jobs:
             }
             if(!removed)throw Error('历史 Run 未确认删除');
           }
-          // 单项404之后列表仍可能短暂可见；只重读集合，原删除和最终断言保持。
+          // 单项404之后列表仍可能短暂可见；只重读集合，原删除和最终断言保持。 / An item may remain briefly visible in the list after its individual request returns 404; reread only the collection, keeping the existing deletion and final assertions unchanged.
           let remaining=await rows();
           const delays=[250,500,1000,2000,4000];
           for(let attempt=0;obsolete.some(old=>remaining.some(run=>run.id===old.id))&&attempt<delays.length;attempt++){

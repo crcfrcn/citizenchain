@@ -1,4 +1,4 @@
-//! 验证发行解码、摘要和JSON使用相同金额及原因。
+//! 验证发行解码、摘要和JSON使用相同金额及原因。 / Verify that the distribution decoding, summary and JSON use the same amount and reason.
 
 use crate::{decode::decode_resolution_issuance_action, summary::format_issuance_summary};
 

@@ -1,4 +1,4 @@
-//! 从随包行政区划库分页查询镇下地址和名称。
+//! 从随包行政区划库分页查询镇下地址和名称。 / Query the address and name of the town from the paging of the package administrative division library.
 
 use rusqlite::params;
 

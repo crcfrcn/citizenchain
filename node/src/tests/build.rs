@@ -1,4 +1,4 @@
-//! 验证构建目录边界、资源复用和macOS签名归档完整性。
+//! 验证构建目录边界、资源复用和macOS签名归档完整性。 / Verify the integrity of building directory boundaries, resource reuse and macOS signature archiving.
 
 use super::{comparison_path, local_build_work, path_within, same_path};
 use std::path::{Path, PathBuf};
@@ -29,9 +29,18 @@ fn native_workflows_keep_the_checkout_and_package_contract() {
     assert!(node.contains("install_name_tool"));
     assert!(node.contains("local-darwin"));
     assert!(!node.contains("TATA_COMPILE"));
+    let node = std::env::var_os("NODE").unwrap_or_else(|| "node".into());
     for file in ["build", "runtime", "onchina"] {
-        assert!(std::fs::read_to_string(root.join(format!("scripts/{file}.mjs"))).unwrap().lines().count() <= 50);
+        assert!(std::process::Command::new(&node).arg("--check")
+            .arg(root.join(format!("scripts/{file}.mjs"))).status().unwrap().success());
     }
+    // 验收实际标识规则，不用源文件行数代替行为验证。 / Verify actual identifiers rather than source line counts.
+    let output = std::process::Command::new(&node).args(["--input-type=module", "-e",
+        "const {applicationIdentifier}=await import(process.argv[1]);console.log(JSON.stringify(['macos','windows','linux-arm','linux-amd'].map(applicationIdentifier)));"])
+        .arg(root.join("scripts/config.mjs")).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(serde_json::from_slice::<Vec<String>>(&output.stdout).unwrap(),
+        ["macOS.citizenchain", "Windows.citizenchain", "LinuxARM.citizenchain", "LinuxAMD.citizenchain"]);
 }
 
 #[test]

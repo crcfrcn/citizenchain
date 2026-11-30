@@ -1,4 +1,4 @@
-//! 验证创世固定岗位直接从法定席位枚举。
+//! 验证创世固定岗位直接从法定席位枚举。 / Verify that the fixed position of Genesis is directly from the legal seat.
 
 use super::*;
 use primitives::{

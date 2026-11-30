@@ -1,4 +1,4 @@
-//! 启动独立私权机构服务并连接平台公共接口。
+//! 启动独立私权机构服务并连接平台公共接口。 / Launch independent private institution services and connect to the public interface of the platform.
 
 use axum::routing::{get, post};
 use onchina::*;

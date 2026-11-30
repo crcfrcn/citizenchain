@@ -1,4 +1,4 @@
-//! 任意合法金额与备注的本金、手续费及测试路由销毁必须准确对账。
+//! 任意合法金额与备注的本金、手续费及测试路由销毁必须准确对账。 / Any legal amount and the note of principal, handling fee and test routing destruction must be accurately reconciled.
 use super::*;
 use proptest::prelude::*;
 

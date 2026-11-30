@@ -1,4 +1,4 @@
-//! 组织链交易后台索引、结构化记录及公民端查询接口。
+//! 组织链交易后台索引、结构化记录及公民端查询接口。 / Organization chain transaction background index, structured record and citizen-side query interface.
 
 #[path = "api.rs"]
 pub mod api;

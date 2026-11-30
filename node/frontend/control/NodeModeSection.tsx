@@ -1,4 +1,4 @@
-// 展示节点模式选项并保存允许的运行模式。
+// 展示节点模式选项并保存允许的运行模式。 / Display the node mode options and save the allowed running mode.
 
 import { sanitizeError } from "../client/tauri";
 import { settingsApi as api } from "./api";
@@ -57,7 +57,7 @@ export function NodeModeSection({ nodeMode, onUpdated }: Props) {
                 .filter(Boolean)
                 .join(' ');
 
-              // 这里仅选择链数据模式；聊天投递不再由区块链节点承载。
+              // 这里仅选择链数据模式；聊天投递不再由区块链节点承载。 / Only the chain data mode is selected here; chat delivery is no longer carried by the blockchain node.
               return (
                 <button
                   key={option.mode}

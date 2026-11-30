@@ -1,4 +1,4 @@
-//! 提供真实区块验收、状态导入和篡改样例准备的命令行入口。
+//! 提供真实区块验收、状态导入和篡改样例准备的命令行入口。 / Provide the command line entrance for real block acceptance, status import and tamper sample preparation.
 
 use std::{fs, path::PathBuf};
 
@@ -14,7 +14,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// 使用 Alice 开发测试密钥签出 System::remark extrinsic hex。
+    /// 使用 Alice 开发测试密钥签出 System::remark extrinsic hex。 / Use Alice to develop the test key to check out System::remark extrinsic hex.
     AliceRemark {
         #[arg(long)]
         genesis_hash: String,
@@ -27,12 +27,12 @@ enum Command {
         #[arg(long)]
         remark: String,
     },
-    /// 输出 export-blocks JSON 文件摘要。
+    /// 输出 export-blocks JSON 文件摘要。 / Output export-blocks JSON file summary.
     SummarizeExport {
         #[arg(long)]
         input: PathBuf,
     },
-    /// 生成 stateRoot 篡改版 export-blocks JSON 文件。
+    /// 生成 stateRoot 篡改版 export-blocks JSON 文件。 / Generate stateRoot tampered version export-blocks JSON file.
     TamperStateRoot {
         #[arg(long)]
         input: PathBuf,

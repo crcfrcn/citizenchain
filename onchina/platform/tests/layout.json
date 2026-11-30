@@ -388,7 +388,7 @@
     "PURPOSE_INSTITUTION_REGISTER_ROLES": "registry/institutions/roles.rs"
   },
   "constantValues": {
-    "SESSION_TTL_SECS": "600",
+    "SESSION_TTL_SECS": "300",
     "PURPOSE_INSTITUTION_REGISTER_ROLES": "\"INSTITUTION_REGISTER_ROLES\""
   },
   "consumerRoots": [

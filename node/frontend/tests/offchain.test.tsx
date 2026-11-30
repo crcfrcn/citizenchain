@@ -1,4 +1,4 @@
-// 验证清算行端点、登记和锁钥命令及失败不重放。
+// 验证清算行端点、登记和锁钥命令及失败不重放。 / Verify the clearing line endpoint, registration and key commands and failure will not be replayed.
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {offchainApi} from '../offchain/api';

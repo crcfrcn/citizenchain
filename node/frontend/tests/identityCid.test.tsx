@@ -1,4 +1,4 @@
-// 验证CID年份隐藏、选区复制及原始值隔离。
+// 验证CID年份隐藏、选区复制及原始值隔离。 / Verify CID year hiding, selection copy and original value isolation.
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { act } from 'react';

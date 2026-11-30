@@ -1,4 +1,4 @@
-//! 验证人员当前绑定和真实有效任职，再选择本次机构岗位并签发会话。
+//! 验证人员当前绑定和真实有效任职，再选择本次机构岗位并签发会话。 / Verify the current binding and real and effective position of the personnel, and then select the position of this institution and issue the session.
 use super::model::{
     AdminIdentifyOutput, AdminInstitutionCandidate, AdminSession, NodeBindingChallenge,
     NodeBindingRequiredOutput, NodeInstitutionBinding,
@@ -87,7 +87,7 @@ pub(super) fn candidate_from_membership_conn(
     candidate.scope_province_name = p;
     candidate.scope_city_name = c;
     candidate.scope_town_name = t;
-    // 本地资料仅补机构名称，不能覆盖链上任职、人员或授权辖区。
+    // 本地资料仅补机构名称，不能覆盖链上任职、人员或授权辖区。 / Local records may supply only the institution name; they cannot override on-chain appointments, people, or authorized jurisdiction.
     repo::hydrate_candidate_institution_metadata_conn(conn, &mut candidate)?;
     Ok(candidate)
 }
@@ -102,7 +102,7 @@ pub(super) async fn validate_login_identity(
     Ok((normalized, memberships))
 }
 
-// 无绑定用户与无有效任职分别拒绝，不能混为同一种登录错误。
+// 无绑定用户与无有效任职分别拒绝，不能混为同一种登录错误。 / Reject an unbound user and a user without an active appointment separately; do not conflate them into one login error.
 fn require_memberships(
     memberships: Option<Vec<chain_runtime::ActiveMembership>>,
 ) -> Result<Vec<chain_runtime::ActiveMembership>, GateError> {
@@ -205,7 +205,7 @@ pub(super) async fn confirm_node_binding_after_onchain_gate(
             if fresh.consumed || Utc::now() > fresh.expires_at {
                 return Err("role selection expired or consumed".into());
             }
-            // 只有首次初始化创建节点归属；选择其它任职不会更换现有节点绑定。
+            // 只有首次初始化创建节点归属；选择其它任职不会更换现有节点绑定。 / Only the first initialization creates node affiliation; selecting other positions will not replace the existing node binding.
             if repo::get_active_node_binding_conn(&mut tx)?.is_none() {
                 repo::upsert_active_node_binding_conn(
                     &mut tx,

@@ -1,4 +1,4 @@
-//! 验证投票状态最新快照覆盖、恢复及损坏拒绝。
+//! 验证投票状态最新快照覆盖、恢复及损坏拒绝。 / Verify the latest snapshot of the voting status to overwrite, restore and damage rejection.
 
 use super::*;
 use sp_keyring::Ed25519Keyring;

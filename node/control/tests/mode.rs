@@ -1,4 +1,4 @@
-//! 验证节点模式选项、持久值及未开放模式的拒绝。
+//! 验证节点模式选项、持久值及未开放模式的拒绝。 / Verify the rejection of node mode options, persistent values and unopen mode.
 
 use crate::mode::build_node_mode_state;
 

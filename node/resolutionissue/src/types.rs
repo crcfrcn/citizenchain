@@ -1,8 +1,8 @@
-//! 定义决议发行详情及精确分配金额的公开模型。
+//! 定义决议发行详情及精确分配金额的公开模型。 / Define the disclosure model of the details of the resolution and the precise allocation of the amount.
 
 use serde::Serialize;
 
-/// 决议发行提案详情。
+/// 决议发行提案详情。 / Details of the resolution and proposal.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolutionIssuanceDetail {
@@ -17,7 +17,7 @@ pub struct ResolutionIssuanceDetail {
     pub allocations: Vec<IssuanceAllocationItem>,
 }
 
-/// 决议发行分配项。
+/// 决议发行分配项。 / The resolution is to issue the allocation items.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IssuanceAllocationItem {

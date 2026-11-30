@@ -1,4 +1,4 @@
-//! 验证治理身份读取、缺失值及数据库错误传播。
+//! 验证治理身份读取、缺失值及数据库错误传播。 / Verify governance identity reading, missing values and database error propagation.
 
 use super::*;
 
@@ -22,7 +22,7 @@ fn empty_identity_is_absent_and_database_failure_is_preserved() {
 fn governance_identity_keeps_fields_latest_order_and_missing_values() {
     let sandbox = crate::database::IsolatedTestDb::new();
     let actor = format!("0x{}", "11".repeat(32));
-    // 只写本测试独占schema，原分区、字段约束和实际查询均参与回归。
+    // 只写本测试独占schema，原分区、字段约束和实际查询均参与回归。 / Only write this test to monopolize the schema, and the original partition, field constraints and actual queries all participate in regression testing.
     sandbox.db.with_client(|conn| {
             conn.execute(
                 "INSERT INTO citizen(cid_number, family_name, given_name, account_id,
@@ -78,7 +78,7 @@ fn governance_identity_keeps_fields_latest_order_and_missing_values() {
         .find_governance_citizen_by_cid(&format!("0x{}", "22".repeat(32)))
         .unwrap()
         .is_none());
-    // schema内临时隐藏源表，确保真实SQL失败不会伪装为未找到。
+    // schema内临时隐藏源表，确保真实SQL失败不会伪装为未找到。 / Temporarily hide the source table in the schema to ensure that the real SQL failure will not be disguised as unfound.
     sandbox
         .db
         .with_client(|conn| {

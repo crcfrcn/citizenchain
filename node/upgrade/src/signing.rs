@@ -1,4 +1,4 @@
-//! 构造绑定签名账户和代码摘要的运行时升级冷签请求。
+//! 构造绑定签名账户和代码摘要的运行时升级冷签请求。 / Construct a runtime upgrade cold signature request for binding signature accounts and code abstracts.
 
 use nodeclient::session::remember_chain_sign_request_session;
 use nodeclient::signing::build_signing_payloads;
@@ -50,10 +50,10 @@ fn build_hashed_payload_request(
     )?;
     let request_id = generate_request_id(request_prefix);
 
-    // Runtime WASM 交易 payload 远大于 QR 承载能力，是 QR_V1 唯一 hash-only 例外。
-    // `full_payload` 只留在本地 session 校验；QR `b.d` 发送 `signing_bytes`，
-    // 两种算法复用同一账户绑定的 V5 摘要，禁止 upgrade 另起哈希规则。
-    // expected_payload_hash 必须对应 QR 中实际发送的 hash-only payload。
+    // Runtime WASM 交易 payload 远大于 QR 承载能力，是 QR_V1 唯一 hash-only 例外。 / Runtime WASM transaction payload is much larger than the carrying capacity of QR, which is the only hash-only exception of QR_V1.
+    // `full_payload` 只留在本地 session 校验；QR `b.d` 发送 `signing_bytes`， / `full_payload` only stays in the local session for verification; QR `b.d` sends `signing_bytes`,
+    // 两种算法复用同一账户绑定的 V5 摘要，禁止 upgrade 另起哈希规则。 / The two algorithms reuse the V5 summary bound by the same account, and prohibits upgrade and hash rules.
+    // expected_payload_hash 必须对应 QR 中实际发送的 hash-only payload。 / expected_payload_hash must correspond to the hash-only payload actually sent in the QR.
     let payload_hash = sha256_hash(&payload_for_qr);
     let payload_hash_hex = hex::encode(payload_hash);
     let full_payload_hash_hex = hex::encode(sha256_hash(&full_payload));
@@ -95,7 +95,7 @@ fn build_hashed_payload_request(
     })
 }
 
-/// 构建运行期协议升级提案签名请求。
+/// 构建运行期协议升级提案签名请求。 / Build a signature request for the upgrade proposal of the runtime protocol.
 pub(crate) fn build_propose_runtime_upgrade_sign_request(
     signer_public_key: &str,
     actor_cid_number: &str,

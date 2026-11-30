@@ -1,4 +1,4 @@
-// 协调提案投票审阅、冷签响应及交易提交。
+// 协调提案投票审阅、冷签响应及交易提交。 / Coordinate the voting review of proposals, cold signature response and transaction submission.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
 
@@ -11,7 +11,7 @@ import { CitizenSignaturePanel } from "../desktop/signing";
 import type { RoleSigner } from "../institution/council";
 import type { VoteSignRequestResult } from "../client/signing";
 
-// 投票签名流程：选钱包 → 显示 QR → 摄像头扫描响应 → 提交。
+// 投票签名流程：选钱包 → 显示 QR → 摄像头扫描响应 → 提交。 / Voting signature process: select wallet → display QR → camera scan response → submit.
 import { useState, useEffect, useRef, useCallback } from 'react';
 
 type PendingFrozenVote = { binding: FrozenVoteBinding; request: VoteSignRequestResult; response: string; approve: boolean; txHash?: string | null };
@@ -92,7 +92,7 @@ export function VoteSigningFlow({ proposalId, proposalKind, roleSigners, cidNumb
     if (!active.current || context !== liveContext.current || busy.current) return;
     busy.current = true; const token = epoch.current; setStep('submit');
     try {
-      // 先持久保留原签名，再进入可能丢失响应的广播；恢复绝不生成新nonce。
+      // 先持久保留原签名，再进入可能丢失响应的广播；恢复绝不生成新nonce。 / Keep the original signature for a long time, and then enter the broadcast that may lose the response; the recovery will never generate a new nonce.
       if (value) { setPending(value); savePending(value); }
       const result = await proposalApi.submitVote(req.requestId, wallet, req.expectedPayloadHash, req.callDataHex,
         req.signNonce, req.signBlockNumber, response, value?.binding);

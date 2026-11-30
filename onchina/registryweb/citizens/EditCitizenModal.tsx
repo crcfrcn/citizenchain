@@ -1,4 +1,4 @@
-// 编辑或补齐公民档案，并锁定已存在的不可变身份字段。
+// 编辑或补齐公民档案，并锁定已存在的不可变身份字段。 / Edit or complete the citizen file, and pinned the existing immatable identity fields.
 
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, DatePicker, Form, Input, Modal, Select, Switch } from 'antd';
@@ -21,7 +21,7 @@ interface Props {
   open: boolean;
   citizen: CitizenRow;
   onClose: () => void;
-  /** 保存成功后回传最新档案行,用于刷新详情与列表。 */
+  /** 保存成功后回传最新档案行,用于刷新详情与列表。 / After saving successfully, return the latest file line to refresh the details and lists. */
   onSaved: (next: CitizenRow) => void;
 }
 
@@ -65,7 +65,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
   const [residenceCities, setResidenceCities] = useState<CidCityItem[]>([]);
   const [residenceTowns, setResidenceTowns] = useState<CidTownItem[]>([]);
 
-  // 锁定判定:不可变字段现存非空即锁定,只有创世等未初始化档案放开对应字段。
+  // 锁定判定:不可变字段现存非空即锁定,只有创世等未初始化档案放开对应字段。 / Pinned judgment: The existing non-empty field is pinned, and only the uninitialized files such as Genesis release the corresponding fields.
   const sexLocked = isSet(citizen.citizenSex);
   const birthDateLocked = isSet(citizen.citizenBirthDate);
   const birthPlaceLocked =
@@ -79,7 +79,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
   const birthDate = Form.useWatch('citizenBirthDate', form);
   const age = useMemo(() => ageAtToday(birthDate), [birthDate]);
 
-  // 打开时回填现有档案,加载居住省下的市列表 + 现居市的镇列表;出生地未锁定才拉省份。
+  // 打开时回填现有档案,加载居住省下的市列表 + 现居市的镇列表;出生地未锁定才拉省份。 / When opening, fill in the existing file and load the list of cities under the province where you live + the list of towns where you currently live; the place of birth has not been pinned before pulling the province.
   useEffect(() => {
     if (!open || !auth) return;
     form.setFieldsValue({
@@ -99,12 +99,12 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     setBirthCities([]);
     setBirthTowns([]);
     setResidenceTowns([]);
-    // 居住市列表:固定居住省下全部市。
+    // 居住市列表:固定居住省下全部市。 / List of residential cities: all cities in the province of fixed residence.
     if (citizen.provinceName) {
       listCidCities(auth, citizen.provinceName)
         .then(setResidenceCities)
         .catch((err) => notice.error(err, '居住市加载失败'));
-      // 现居市的镇列表(初始化,不清空已选镇)。
+      // 现居市的镇列表(初始化,不清空已选镇)。 / List of towns in the current city (initialization, do not empty the selected towns).
       if (isSet(citizen.cityCode)) {
         listCidTowns(auth, citizen.provinceName, citizen.cityCode)
           .then(setResidenceTowns)
@@ -121,10 +121,10 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, auth, citizen]);
 
-  // 居住市变更(用户改动,非初始值)→ 重新加载居住镇并清空已选镇。
+  // 居住市变更(用户改动,非初始值)→ 重新加载居住镇并清空已选镇。 / Change of residential city (user change, non-initial value) → reload the residential town and empty the selected town.
   useEffect(() => {
     if (!auth || !citizen.provinceName || !residenceCityCode) return;
-    if (residenceCityCode === citizen.cityCode) return; // 初始值由打开时的 effect 处理
+    if (residenceCityCode === citizen.cityCode) return; // 初始值由打开时的 effect 处理 / The initial value is processed by the effect when it is turned on.
     listCidTowns(auth, citizen.provinceName, residenceCityCode)
       .then((rows) => {
         setResidenceTowns(rows);
@@ -134,7 +134,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth, residenceCityCode]);
 
-  // 出生省变更 → 加载出生市(仅出生地未锁定时生效)。
+  // 出生省变更 → 加载出生市(仅出生地未锁定时生效)。 / Birth province change → load birth city (effective only when the place of birth is not pinned).
   useEffect(() => {
     if (!auth || birthPlaceLocked || !birthProvinceCode) return;
     const province = birthProvinces.find((p) => p.provinceCode === birthProvinceCode);
@@ -149,7 +149,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth, birthProvinceCode, birthProvinces, birthPlaceLocked]);
 
-  // 出生市变更 → 加载出生镇。
+  // 出生市变更 → 加载出生镇。 / Change the birth city → Load the birth town.
   useEffect(() => {
     if (!auth || birthPlaceLocked || !birthProvinceCode || !birthCityCode) return;
     const province = birthProvinces.find((p) => p.provinceCode === birthProvinceCode);
@@ -163,7 +163,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth, birthProvinceCode, birthCityCode, birthProvinces, birthPlaceLocked]);
 
-  // 未满 16 周岁强制清除选举资格。
+  // 未满 16 周岁强制清除选举资格。 / Compulsory removal of election qualification under the age of 16.
   useEffect(() => {
     if (age !== null && age < 16) {
       form.setFieldsValue({ votingEligible: false });

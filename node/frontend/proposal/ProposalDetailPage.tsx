@@ -1,4 +1,4 @@
-// 展示提案详情、阶段和计票，提供当前用户可用的投票入口。
+// 展示提案详情、阶段和计票，提供当前用户可用的投票入口。 / Display the details, stages and vote count of the proposal, and provide the voting entrance available to current users.
 
 import { proposalApi } from './api';
 import { sanitizeError } from "../client/tauri";
@@ -11,8 +11,8 @@ import { MultisigTransferProposalDetailSection } from "../multisig/ProposalDetai
 import type { ProposalFullInfo, FrozenVoteBinding } from "./types";
 import type { RoleSigner } from "../institution/council";
 import { VoteSigningFlow, readPendingFrozenVote, clearPendingFrozenVote } from "./VoteSigningFlow";
-// 提案详情页：提案元数据 + 业务详情模块挂载 + 投票进度 + 冻结人员投票状态列表。
-// 投票资格来自原提案；现任人员不继承旧票。
+// 提案详情页：提案元数据 + 业务详情模块挂载 + 投票进度 + 冻结人员投票状态列表。 / Proposal details page: proposal metadata + business details module mounting + voting progress + frozen personnel voting status list.
+// 投票资格来自原提案；现任人员不继承旧票。 / The voting qualification comes from the original proposal; the current personnel will not inherit the old votes.
 import { useEffect, useState, useCallback, useRef } from 'react';
 import '../institution/styles.css';
 
@@ -23,7 +23,7 @@ type Props = {
   onBack: () => void;
 };
 
-// 不从当前任职目录重算历史投票人。
+// 不从当前任职目录重算历史投票人。 / Do not recount historical voters from the current service directory.
 export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, cidNumber: externalCidNumber, onBack }: Props) {
   const [info, setInfo] = useState<ProposalFullInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +38,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
   const displayKey = JSON.stringify([proposalId, displayCid, info?.frozenVoteView?.genesisHash,
     displayRoles.map(role => [role.roleCode, role.voters.map(voter => [voter.personCid, voter.accountId, voter.bindingRevision])])]);
   const [cardData, setCardData] = useState<{key:string; roles:InstitutionRolesState|null; balances:Record<string,string|null>; error:string|null}>({key:'', roles:null, balances:{}, error:null});
-  // 现行任职只补齐同一人员的卡片资料；卡片数量、投票资格和状态仍只取原票据。
+  // 现行任职只补齐同一人员的卡片资料；卡片数量、投票资格和状态仍只取原票据。 / The current position only completes the card information of the same person; the number of cards, voting qualifications and status are still only taken from the original ticket.
   useEffect(() => {
     let active = true;
     if (!displayCid || !displayRoles.some(role => role.voters.length)) return () => { active = false; };
@@ -64,7 +64,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
       if (previousChain.current !== chain) setVotingTicket(null);
       previousChain.current = chain;
       setInfo(data); setError(null);
-      // 只在原票据明确记录同一选择时清理待确认签名。
+      // 只在原票据明确记录同一选择时清理待确认签名。 / Only clear the signature to be confirmed when the original bill clearly records the same choice.
       for (const role of data.frozenVoteView?.roles ?? []) for (const voter of role.voters) {
         if (!voter.personCid || !voter.accountId || voter.bindingRevision == null || voter.voteError || voter.vote == null) continue;
         const binding = { genesisHash: data.frozenVoteView!.genesisHash, proposalId,
@@ -102,7 +102,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
   const { meta } = info;
   const displayId = formatProposalId(meta.proposalId, displayMeta);
 
-  // 分类、展示号和机构名称共用同一标题，随业务详情进入卡片。
+  // 分类、展示号和机构名称共用同一标题，随业务详情进入卡片。 / The classification, display number and institution name share the same title, and enter the card with the business details.
   const heading = (
     <div className="proposal-detail-heading">
       <h3>
@@ -139,7 +139,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
         <div className="institution-info-section">{heading}</div>
       )}
 
-      {/* 协议升级提案详情 */}
+      {/* 协议升级提案详情 / Details of the agreement escalation proposal */}
       {info.runtimeUpgradeDetail && (
         <div className="institution-info-section">
           {heading}
@@ -160,7 +160,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
         </div>
       )}
 
-      {/* 投票进度 */}
+      {/* 投票进度 / Voting progress */}
       <div className="institution-info-section">
         <div className="proposal-detail-tally-heading">
           <h3>投票进度</h3>
@@ -180,7 +180,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
         )}
       </div>
 
-      {/* 同钱包跨岗位分别显示，状态只取原票据。 */}
+      {/* 同钱包跨岗位分别显示，状态只取原票据。 / The same wallet is displayed separately across posts, and the status only takes the original bill. */}
       {info.frozenVoteView && (() => {
         const view = info.frozenVoteView;
         const cid = externalCidNumber ?? meta.actorCidNumber ?? meta.subjectCidNumbers[0];
@@ -271,9 +271,9 @@ function VoteTallyBar({ title, yes, no, threshold }: {
   );
 }
 
-/// 提案展示号格式化(双层 ID v1):`2026000123` 风格(年份 + 6 位补零序号)。
-/// 主键 `proposalId` 与展示号解耦,展示号由 `getProposalDisplay` 反查得到。
-/// `meta=null` 时(链上未写入)fallback 到 `#<id>` 形式。
+/// 提案展示号格式化(双层 ID v1):`2026000123` 风格(年份 + 6 位补零序号)。 / Proposal display number formatting (double-layer ID v1): `2026000123` style (year + 6-digit zero serial number).
+/// 主键 `proposalId` 与展示号解耦,展示号由 `getProposalDisplay` 反查得到。 / The primary key `proposalId` is decoupled from the display number, and the display number is reversely checked by `getProposalDisplay`.
+/// `meta=null` 时(链上未写入)fallback 到 `#<id>` 形式。 / When `meta=null` (not written on the chain) fallback to `#<id>` form.
 export function formatProposalId(
   id: string,
   meta?: import('./types').ProposalDisplayMeta | null,

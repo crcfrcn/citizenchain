@@ -1,4 +1,4 @@
-// 组合本机构账户查询及自定义账户新增和关闭提案界面。
+// 组合本机构账户查询及自定义账户新增和关闭提案界面。 / Combine the agency's account inquiry and custom account to add and close the proposal interface.
 
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Input, Space } from 'antd';
@@ -20,11 +20,11 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
   const [accounts, setAccounts] = useState<InstitutionAccount[]>([]);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  // 删除账户提案的发起岗位码;runtime 据此校验发起提案权限。
+  // 删除账户提案的发起岗位码;runtime 据此校验发起提案权限。 / Delete the initiating position code of the account proposal; runtime will verify the authority to initiate the proposal accordingly.
   const [proposerRoleCode, setProposerRoleCode] = useState('');
-  // refreshKey 自增触发本机构账户重载(增删成功后调用 reload)。
+  // refreshKey 自增触发本机构账户重载(增删成功后调用 reload)。 / refreshKey self-increment triggers the reload of the institution's account (call reload after successful addition and deletion).
   const [refreshKey, setRefreshKey] = useState(0);
-  // 增/删都是发起内部投票提案,复用统一冷签扫码 hook。
+  // 增/删都是发起内部投票提案,复用统一冷签扫码 hook。 / The addition/deletion is to initiate an internal voting proposal, and reuse the unified cold sign to scan the code hook.
   const { signChain, chainSignModal } = useChainSign('账户提案签名');
 
   useEffect(() => {
@@ -36,7 +36,7 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
         const cid = detail.institution.cidNumber;
         setCidNumber(cid);
         setCidFullName(detail.institution.cidFullName ?? '');
-        // 账户明细一律从链上真源读取(/accounts 后端已改链读)。
+        // 账户明细一律从链上真源读取(/accounts 后端已改链读)。 / All account details are read from the real source on the chain (/accounts back-end has been changed to chain reading).
         const list = await listAccounts(auth, cid);
         if (!cancelled) setAccounts(list);
       })

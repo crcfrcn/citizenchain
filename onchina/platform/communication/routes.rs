@@ -1,4 +1,4 @@
-// 装配公共及业务模块路由，并处理缺失API和前端资源。
+// 装配公共及业务模块路由，并处理缺失API和前端资源。 / Assemble public and business module routing, and handle missing APIs and front-end resources.
 
 fn platform_routes() -> Vec<modules::model::ModuleRoute> {
     vec![
@@ -115,7 +115,7 @@ fn platform_routes() -> Vec<modules::model::ModuleRoute> {
             "/api/institutions/{cid_number}",
             &["GET", "PATCH"],
             get(institutions::get_institution)
-                // 详情页只更新机构资料;私权类型由创建时身份编码锁定,不可在此改。
+                // 详情页只更新机构资料;私权类型由创建时身份编码锁定,不可在此改。 / The details page only updates the institutional information; the type of private rights is pinned by the identity code at the time of creation, which cannot be changed here.
                 .patch(institutions::update_institution),
         ),
         modules::model::ModuleRoute::new(
@@ -221,7 +221,7 @@ fn platform_routes() -> Vec<modules::model::ModuleRoute> {
     ]
 }
 
-/// 公共路由、模块真实路由或宿主转发路由在同一入口组装，保留原中间件顺序。
+/// 公共路由、模块真实路由或宿主转发路由在同一入口组装，保留原中间件顺序。 / Public routing, module real routing or host forwarding routing are assembled at the same entrance, retaining the original middleware order.
 fn build_routes(state: AppState) -> Router {
     let host = state.modules.local.is_none();
     let mut public = Router::new();
@@ -334,7 +334,7 @@ fn build_routes(state: AppState) -> Router {
     router.with_state(state)
 }
 
-// 已移出的模块没有业务路由；API缺失必须返回原错误格式，不能回成SPA的HTML。
+// 已移出的模块没有业务路由；API缺失必须返回原错误格式，不能回成SPA的HTML。 / There is no business route for the removed module; the API must return to the original error format if it is missing, and cannot be returned to the HTML of SPA.
 async fn missing_api_or_frontend(
     request: axum::extract::Request,
     next: middleware::Next,

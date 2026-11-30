@@ -1,4 +1,4 @@
-//! 执行WebAuthn注册与断言流程，签发一次性管理员授权令牌。
+//! 执行WebAuthn注册与断言流程，签发一次性管理员授权令牌。 / Perform the WebAuthn registration and assertions process and issue a one-time administrator authorization token.
 
 #![allow(clippy::result_large_err)]
 
@@ -26,15 +26,15 @@ use crate::{api_error, AppState};
 const CEREMONY_TTL_SECONDS: i64 = 300;
 const ASSERTION_TTL_SECONDS: i64 = 120;
 
-/// X-Passkey-Assertion 头:携一次性断言令牌,Passkey / PasskeyColdSign 档提交时消费。
+/// X-Passkey-Assertion 头:携一次性断言令牌,Passkey / PasskeyColdSign 档提交时消费。 / X-Passkey-Assertion header: carry a one-time assertions token, Passkey / PasskeyColdSign file is consumed when submitted.
 pub(crate) const PASSKEY_ASSERTION_HEADER: &str = "x-passkey-assertion";
 
-/// 人员Passkey user handle命名空间，绑定人员CID、账户和identity真实版本。
+/// 人员Passkey user handle命名空间，绑定人员CID、账户和identity真实版本。 / Personnel Passkey user handle namespace, bind personnel CID, account and identity real version.
 const PASSKEY_USER_NS: Uuid = Uuid::from_bytes([
     0x6f, 0x6e, 0x63, 0x68, 0x69, 0x6e, 0x61, 0x70, 0x61, 0x73, 0x6b, 0x65, 0x79, 0x75, 0x69, 0x64,
 ]);
 
-/// 按指定 RP ID / Origin 构造 WebAuthn；测试与固定入口共用真实校验。
+/// 按指定 RP ID / Origin 构造 WebAuthn；测试与固定入口共用真实校验。 / Construct WebAuthn according to the specified RP ID / Origin; test and fixed entrance share real verification.
 fn build_webauthn_from(rp_id: &str, origin: &str) -> Result<Webauthn, String> {
     let rp_origin =
         Url::parse(origin.trim()).map_err(|e| format!("invalid passkey origin: {e}"))?;
@@ -119,7 +119,7 @@ fn passkey_error(err: String) -> Response {
     )
 }
 
-/// 开始注册:为登录管理员生成 passkey 注册挑战。
+/// 开始注册:为登录管理员生成 passkey 注册挑战。 / Start registration: Generate a passkey registration challenge for the login administrator.
 pub(crate) async fn register_begin(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -184,7 +184,7 @@ pub(crate) async fn register_begin(
     }
 }
 
-/// 完成注册:校验认证器响应并落库 passkey 凭证。
+/// 完成注册:校验认证器响应并落库 passkey 凭证。 / Complete registration by validating the authenticator response and storing the passkey credential.
 pub(crate) async fn register_finish(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -220,7 +220,7 @@ pub(crate) async fn register_finish(
         {
             return Err("http:forbidden:login session is no longer valid".into());
         }
-        // 等待绑定及会话锁后再判断期限，不能使用锁前时间接受过期注册或断言。
+        // 等待绑定及会话锁后再判断期限，不能使用锁前时间接受过期注册或断言。 / Wait for the binding and session lock to judge the period. You can't use the pre-lock time to accept expired registrations or assertions.
         let now = Utc::now();
         let session = crate::authentication::repo::get_admin_session_conn(&mut tx, &token)?
             .ok_or("http:forbidden:login session is no longer valid")?;
@@ -236,7 +236,7 @@ pub(crate) async fn register_finish(
         }
         let existing = has_credential(&mut tx, &ctx)?;
         if existing {
-            // 已有密钥的新增/更新是本地安全写，必须消费已有凭证的一次断言。
+            // 已有密钥的新增/更新是本地安全写，必须消费已有凭证的一次断言。 / The addition/update of the existing key is a local secure write, and an assertion of the existing credentials must be consumed.
             let assertion = assertion
                 .as_deref()
                 .ok_or("http:forbidden:passkey assertion required")?;
@@ -276,7 +276,7 @@ pub(crate) async fn register_finish(
     }
 }
 
-/// 开始断言：已完成设置的会话取得一次性Passkey挑战。
+/// 开始断言：已完成设置的会话取得一次性Passkey挑战。 / Start assertions: The session that has been set up will get a one-time Passkey challenge.
 
 pub(crate) async fn assert_begin(
     State(state): State<AppState>,
@@ -330,7 +330,7 @@ pub(crate) async fn assert_begin(
     }
 }
 
-/// 完成断言:校验认证器响应,更新凭证 counter,签发一次性断言令牌。
+/// 完成断言:校验认证器响应,更新凭证 counter,签发一次性断言令牌。 / Complete assertions: check the authenticator response, update the voucher counter, and issue a one-time assertions token.
 pub(crate) async fn assert_finish(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -359,7 +359,7 @@ pub(crate) async fn assert_finish(
         let auth_result = webauthn
             .finish_passkey_authentication(&input.credential, &auth_state)
             .map_err(|e| format!("http:forbidden:passkey authentication verify failed: {e}"))?;
-        // counter 递增 / backup 状态变化时回写匹配凭证(webauthn-rs 已做 counter 回退安全校验)。
+        // counter 递增 / backup 状态变化时回写匹配凭证(webauthn-rs 已做 counter 回退安全校验)。 / Counter increment / backup write back the matching credentials when the status changes (webauthn-rs has done the counter return security check).
         if auth_result.needs_update() {
             let mut passkeys = store::list_credentials_conn(conn, &ctx)?;
             for passkey in passkeys.iter_mut() {
@@ -388,7 +388,7 @@ pub(crate) async fn assert_finish(
     }
 }
 
-/// 查询当前管理员是否已注册 passkey(操作列红点 / 登录默认跳转用)。
+/// 查询当前管理员是否已注册 passkey(操作列红点 / 登录默认跳转用)。 / Query whether the current administrator has registered passkey (operation column red dot / login default jump).
 pub(crate) async fn passkey_status(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -406,7 +406,7 @@ pub(crate) async fn passkey_status(
     }
 }
 
-/// 仅登录签发和密钥初始化读取凭证事实；业务读取直接使用会话阶段。
+/// 仅登录签发和密钥初始化读取凭证事实；业务读取直接使用会话阶段。 / Only log in to issue and initialize to read the certificate fact; business reading directly uses the session stage.
 pub(crate) fn has_credential(
     conn: &mut impl postgres::GenericClient,
     ctx: &crate::authentication::login::AdminAuthContext,
@@ -414,13 +414,13 @@ pub(crate) fn has_credential(
     store::has_credential_conn(conn, ctx)
 }
 
-/// passkey 断言已成功消费的凭证。
+/// passkey 断言已成功消费的凭证。 / Passkey assertions credentials that have been successfully consumed.
 ///
-/// 字段私有且本模块不提供任何公开构造函数,全仓唯一产出点是
-/// [`require_passkey_assertion`]。凡是要求"链上写必须先过 passkey"的下游入口
-/// (如冷签会话创建)都把它作为必填参数,于是"忘记做 passkey 就发链交易"
-/// 变成编译期错误,而不是靠每个 handler 自觉调用——那正是本轮审计发现
-/// 8 个冷签会话创建点里有 4 个漏做 passkey 的根因。
+/// 字段私有且本模块不提供任何公开构造函数,全仓唯一产出点是 / The field is private and this module does not provide any public constructors. The only output point of the whole warehouse is
+/// [`require_passkey_assertion`]。凡是要求"链上写必须先过 passkey"的下游入口 / [`require_passkey_assertion`]. Any downstream entrance that requires "on-chain writing must passkey first"
+/// (如冷签会话创建)都把它作为必填参数,于是"忘记做 passkey 就发链交易" / (Such as cold signature session creation) is used as a required parameter, so "forget to do passkey and send chain transactions"
+/// 变成编译期错误,而不是靠每个 handler 自觉调用——那正是本轮审计发现 / It becomes a compilation error, instead of relying on each handler to call consciously - that's what this round of audit found.
+/// 8 个冷签会话创建点里有 4 个漏做 passkey 的根因。 / There are 4 root causes of missing passkey in the 8 cold signature session creation points.
 #[derive(Debug)]
 pub struct PasskeyProof {
     pub(crate) binding_revision: String,
@@ -444,17 +444,17 @@ impl PasskeyProof {
     }
 }
 
-/// Passkey / PasskeyColdSign 档 step-up:消费 `X-Passkey-Assertion` 头的一次性断言令牌。
+/// Passkey / PasskeyColdSign 档 step-up:消费 `X-Passkey-Assertion` 头的一次性断言令牌。 / Passkey / PasskeyColdSign file step-up: A one-time assertions token that consumes the `X-Passkey-Assertion` header.
 ///
-/// 头缺失 / 令牌无效过期 / RP 未配 → 拒(fail-closed,绝不降档到 Session)。
+/// 头缺失 / 令牌无效过期 / RP 未配 → 拒(fail-closed,绝不降档到 Session)。 / Missing header / Token invalid expired / RP not matched → rejected (fail-closed, never downgraded to Session).
 ///
-/// 成功时返回 [`PasskeyProof`],作为下游链上写入口的通行凭证。
+/// 成功时返回 [`PasskeyProof`],作为下游链上写入口的通行凭证。 / Return [`PasskeyProof`] when successful, as a pass certificate for writing the entrance on the downstream chain.
 pub fn require_passkey_assertion(
     state: &AppState,
     headers: &HeaderMap,
     account_id: &str,
 ) -> Result<PasskeyProof, Response> {
-    // RP 未配置(部署缺 env / 非安全上下文)→ 直接拒,不放行。
+    // RP 未配置(部署缺 env / 非安全上下文)→ 直接拒,不放行。 / RP is not configured (deployment lacks env / non-secure context) → directly reject, do not release.
     if let Err(err) = build_webauthn() {
         tracing::error!(error = %err, "passkey config invalid; rejecting step-up");
         return Err(passkey_config_error());

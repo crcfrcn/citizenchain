@@ -1,4 +1,4 @@
-//! 从机构账户登记中识别市注册局主账户。
+//! 从机构账户登记中识别市注册局主账户。 / Identify the main account of the municipal registry from the institutional account registration.
 
 use crate::{AccountNameOf, CidNumberOf, Config};
 use entitybase::RegisteredInstitution;

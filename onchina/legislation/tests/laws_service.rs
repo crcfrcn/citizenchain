@@ -1,4 +1,4 @@
-//! 验证法律提案组织保留原执行机构及两院信息。
+//! 验证法律提案组织保留原执行机构及两院信息。 / Verify that the legal proposal organization retains the information of the original executive body and the two houses.
 
 use super::*;
 use crate::law::model::{LawChapter, LawSection};

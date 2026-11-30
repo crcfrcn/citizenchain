@@ -1,4 +1,4 @@
-// 展示并管理机构资料库的加载、上传、下载和删除。
+// 展示并管理机构资料库的加载、上传、下载和删除。 / Display and manage the loading, upload, download and deletion of the institutional database.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Card, Popconfirm, Select, Table, Tag, Upload } from 'antd';
@@ -62,7 +62,7 @@ export const DocsLibrary: React.FC<Props> = ({
     if (!rawFile || !rawFile.name) return false;
     setUploading(true);
     try {
-      // 上传资料属本地写(Passkey 档):uploadDocument 内部只带 passkey 断言提交,不走冷签。
+      // 上传资料属本地写(Passkey 档):uploadDocument 内部只带 passkey 断言提交,不走冷签。 / Uploaded materials are locally written (Passkey file): uploadDocument is only submitted with passkey assertions internally, and there is no cold signature.
       await uploadDocument(auth, cidNumber, rawFile, selectedDocType);
       notice.success('文件上传成功');
       load();
@@ -71,7 +71,7 @@ export const DocsLibrary: React.FC<Props> = ({
     } finally {
       setUploading(false);
     }
-    return false; // 阻止 antd 默认上传
+    return false; // 阻止 antd 默认上传 / Prevent antd from uploading by default
   };
 
   const onDownload = async (doc: InstitutionDocument) => {
@@ -84,7 +84,7 @@ export const DocsLibrary: React.FC<Props> = ({
 
   const onDelete = async (doc: InstitutionDocument) => {
     try {
-      // 删除资料属本地写(Passkey 档):deleteDocument 内部只带 passkey 断言提交,不走冷签。
+      // 删除资料属本地写(Passkey 档):deleteDocument 内部只带 passkey 断言提交,不走冷签。 / Deleting data is locally written (Passkey file): deleteDocument is only submitted with passkey assertions, and there is no cold signature.
       await deleteDocument(auth, cidNumber, doc.id);
       notice.success('文件已删除');
       load();

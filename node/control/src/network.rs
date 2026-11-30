@@ -1,8 +1,8 @@
-//! 取得当前本机节点的只读网络会话。
+//! 取得当前本机节点的只读网络会话。 / Get the read-only network session of the current native node.
 
 use nodeclient::network::LocalNetworkReader;
 
-/// 仅给 Rust 内部调用者返回固定查询入口，释放 AppState 锁后再执行查询。
+/// 仅给 Rust 内部调用者返回固定查询入口，释放 AppState 锁后再执行查询。 / Only return the fixed query entrance to the Rust internal caller, release the AppState lock, and then execute the query.
 pub fn local_network_reader(app: &tauri::AppHandle) -> Result<LocalNetworkReader, String> {
     use tauri::Manager;
     let state = app.state::<crate::state::AppState>();

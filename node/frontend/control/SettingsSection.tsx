@@ -1,4 +1,4 @@
-// 组合节点模式、密钥、奖励账户和设备认证等设置区块。
+// 组合节点模式、密钥、奖励账户和设备认证等设置区块。 / Combination node mode, key, reward account and device authentication and other setting blocks.
 
 import { rolesApi } from "../institution/roles";
 import { MetricHelp } from "../desktop/MetricHelp";
@@ -6,6 +6,7 @@ import { homeNodeApi, settingsApi } from "./api";
 import { RewardAccountSection } from "./RewardAccountSection";
 import { NodeModeSection } from "./NodeModeSection";
 import { NodeKeySection } from "./NodeKeySection";
+import { hasDesktopUpdate } from "./updateIndicator";
 import type { ChainStatus, BootnodeKey, DesktopUpdateInfo, NodeModeState, RewardAccount } from "./types";
 import { useCallback, useEffect, useState } from 'react';
 
@@ -77,7 +78,6 @@ export function SettingsSection({
           <div className="settings-version-row">
             <span className="settings-version-label">节点程序版本</span>
             <span className="settings-version-value-wrap">
-              <span className="settings-version-value">v{chainStatus.nodeVersion}</span>
               {['downloading', 'ready', 'installing'].includes(desktopUpdateInfo.status) && (
                 <span className="settings-download-progress">
                   <progress aria-label="新版下载进度" max={desktopUpdateInfo.total || 1}
@@ -86,8 +86,7 @@ export function SettingsSection({
                     ? `${Math.floor((desktopUpdateInfo.downloaded || 0) * 100 / desktopUpdateInfo.total)}%` : '0%'}</span>
                 </span>
               )}
-              {['available', 'downloading', 'ready', 'installing'].includes(desktopUpdateInfo.status)
-                || (desktopUpdateInfo.status === 'error' && desktopUpdateInfo.latestVersion) ? (
+              {hasDesktopUpdate(desktopUpdateInfo) ? (
                 <button type="button" className="settings-update-button"
                   disabled={desktopUpdateInfo.status === 'downloading' || desktopUpdateInfo.status === 'installing'}
                   title={desktopUpdateInfo.latestVersion ? `更新到 ${desktopUpdateInfo.latestVersion}` : undefined}
@@ -97,10 +96,11 @@ export function SettingsSection({
                     : desktopUpdateInfo.status === 'error' ? '重试下载' : '安装更新'}
                 </button>
               ) : null}
+              <span className="settings-version-value">v{chainStatus.nodeVersion}</span>
             </span>
           </div>
           {desktopUpdateInfo.status === 'ready' && <p>下载完成，点击安装更新后将退出当前程序，安装并启动新版。</p>}
-          {/* 自动检查更新失败时静默，已取得新版后的下载、安装错误仍保留反馈。 */}
+          {/* 自动检查更新失败时静默，已取得新版后的下载、安装错误仍保留反馈。 / The automatic check is silent when the update fails, and the feedback is still retained for download and installation errors after obtaining the new version. */}
           {desktopUpdateInfo.error && desktopUpdateInfo.latestVersion ? <p role="alert">{desktopUpdateInfo.error}</p> : null}
           <div className="settings-version-row">
             <div className="settings-version-label metric-label-with-help">

@@ -1,7 +1,7 @@
-//! 组织CID静态码表、号码生成与校验及内置机构派生。
+//! 组织CID静态码表、号码生成与校验及内置机构派生。 / Organize CID static code table, number generation and verification, and built-in mechanism derivation.
 
-#[path = "../china/mod.rs"]
-pub mod china;
+#[path = "../country/mod.rs"]
+pub mod country;
 pub mod code;
 pub mod generator;
 pub mod number;

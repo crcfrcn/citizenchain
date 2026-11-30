@@ -1,4 +1,4 @@
-//! 验证引导节点元数据拒绝重复的旧名称字段。
+//! 验证引导节点元数据拒绝重复的旧名称字段。 / Verify that the metadata of the boot node rejects duplicate old name fields.
 
 use crate::bootnodes::StoredBootnodeMeta;
 

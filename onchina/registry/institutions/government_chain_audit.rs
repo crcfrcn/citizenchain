@@ -1,11 +1,11 @@
-//! 注册局显式全量目录验收，启动抽样由平台负责。
+//! 注册局显式全量目录验收，启动抽样由平台负责。 / The registration bureau explicitly accepts the full catalog, and the platform is responsible for the start-up sampling.
 use onchina::audit_runtime::catalog::{audit_one, constant_institutions, AuditError};
 use onchina::chain_runtime;
 use std::collections::BTreeMap;
 pub(crate) fn full_audit_blocking() -> Result<(), String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| format!("audit runtime: {e}"))?;
     rt.block_on(async {
-        let foundation = primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION;
+        let foundation = primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
         audit_one(
             foundation.cid_number,
             foundation.cid_full_name,

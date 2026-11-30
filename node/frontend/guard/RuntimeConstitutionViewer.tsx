@@ -1,4 +1,4 @@
-// 读取并展示实际Runtime宪法，隔离失败与正文并提供重试。
+// 读取并展示实际Runtime宪法，隔离失败与正文并提供重试。 / Read and display the actual Runtime Constitution, isolate the failure from the text and provide a retry.
 
 import { guardApi } from './api';
 import { sanitizeError } from "../client/tauri";
@@ -42,7 +42,7 @@ export function RuntimeConstitutionViewer() {
 
   return (
     <section className="runtime-constitution-shell">
-      {/* runtime 宪法 HTML 只在隔离 iframe 内运行目录脚本，不开放 allow-same-origin。 */}
+      {/* runtime 宪法 HTML 只在隔离 iframe 内运行目录脚本，不开放 allow-same-origin。 / Runtime constitution HTML only runs directory scripts in isolated iframe and does not open allow-same-origin. */}
       <iframe
         className="runtime-constitution-frame"
         title="公民宪法"

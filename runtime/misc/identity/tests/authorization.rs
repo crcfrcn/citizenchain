@@ -1,8 +1,8 @@
-//! 验证CID授权编码和自助换绑的真实签名、账户及状态边界。
+//! 验证CID授权编码和自助换绑的真实签名、账户及状态边界。 / Verify the real signature, account and status boundaries of CID authorization code and self-service binding.
 
 use super::*;
 
-/// 四端共同签名协议的字段声明顺序就是 SCALE 顺序；任何重排都必须让本测试失败。
+/// 四端共同签名协议的字段声明顺序就是 SCALE 顺序；任何重排都必须让本测试失败。 / The field declaration order of the four-end co-signature protocol is the SCALE order; any rearrow must make this test fail.
 #[test]
 fn cid_authorization_scale_contract_keeps_canonical_field_order() {
     use codec::Encode;
@@ -73,14 +73,14 @@ fn self_rebind_cid_account_id_moves_binding_to_new_account_id() {
             RuntimeOrigin::signed(1),
             cid(&cid_bytes),
         ));
-        // 新账户 2 作 origin(证新账户受控)，当前账户 1 授权签名。
+        // 新账户 2 作 origin(证新账户受控)，当前账户 1 授权签名。 / The new account 2 is the origin (the new account is under control), and the current account 1 is authorized to sign.
         assert_ok!(Identity::self_rebind_cid_account_id(
             RuntimeOrigin::signed(2),
             cid(&cid_bytes),
             1,
             self_rebind_signature(1, &cid_bytes, 1, 2, 1,),
         ));
-        // 换绑后：CID 绑定新账户 2，此前账户 1 的反向索引清除。
+        // 换绑后：CID 绑定新账户 2，此前账户 1 的反向索引清除。 / After changing the binding: CID binds the new account 2, and the reverse index of the previous account 1 is cleared.
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(2));
         assert_eq!(CidByAccountId::<Test>::get(2), Some(cid(&cid_bytes)));
         assert_eq!(CidByAccountId::<Test>::get(1), None);
@@ -130,7 +130,7 @@ fn self_rebind_cid_account_id_rejects_invalid_current_account_signature() {
 #[test]
 fn self_rebind_cid_account_id_rejects_new_account_bound_to_another_cid() {
     new_test_ext().execute_with(|| {
-        // 账户 1 占 cidA;账户 2 占 cidB;把 cidA 换绑到已绑 cidB 的账户 2 → 拒。
+        // 账户 1 占 cidA;账户 2 占 cidB;把 cidA 换绑到已绑 cidB 的账户 2 → 拒。 / Account 1 accounts for cidA; account 2 accounts for cidB; change cidA to account 2 that has been tied to cidB → reject.
         let cid_a = citizen_cid_number("rebind3a");
         let cid_b = citizen_cid_number("rebind3b");
         assert_ok!(Identity::self_occupy_cid(
@@ -156,7 +156,7 @@ fn self_rebind_cid_account_id_rejects_new_account_bound_to_another_cid() {
 #[test]
 fn self_rebind_cid_account_id_rejects_civic_cid() {
     new_test_ext().execute_with(|| {
-        // civic:占号 + 注册投票身份 → 有 VotingIdentity → 自助换绑拒(q1,走注册局)。
+        // civic:占号 + 注册投票身份 → 有 VotingIdentity → 自助换绑拒(q1,走注册局)。 / Civic: occupy the number + register voting status → have VotingIdentity → self-service change binding refusal (q1, go to the registration office).
         occupy_tag("0001");
         assert_ok!(Identity::register_voting_identity(
             RuntimeOrigin::signed(100),
@@ -263,8 +263,8 @@ fn self_rebind_rejects_a_historical_authorization_after_two_later_rotations() {
 #[test]
 fn registrar_rebind_cid_moves_binding_to_new_account_id() {
     new_test_ext().execute_with(|| {
-        // 注册局占号绑账户 1（匿名），随后由有权限注册局直接换绑到账户 2；
-        // 本入口只要求注册局鉴权与新账户签名，不要求当前账户签名。
+        // 注册局占号绑账户 1（匿名），随后由有权限注册局直接换绑到账户 2； / The registry takes over the number to bind account 1 (anonymous), and then the authorized registry directly binds it to account 2;
+        // 本入口只要求注册局鉴权与新账户签名，不要求当前账户签名。 / This entrance only requires the authentication of the registry and the signature of the new account, and does not require the signature of the current account.
         occupy_tag_as("adm1", 1);
         let cid_bytes = citizen_cid_number("adm1");
         let expires_at = rebind_expires_at();
@@ -337,7 +337,7 @@ fn registrar_rebind_cid_rebinds_civic_cid_with_scoped_registrar() {
             rebind_signature(2, &cid_bytes, 1, 2, 1, expires_at),
         ));
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(2));
-        // 投票、候选资料始终按 CID 存储；换绑只替换当前签名账户，不迁移或改写资料。
+        // 投票、候选资料始终按 CID 存储；换绑只替换当前签名账户，不迁移或改写资料。 / Voting and candidate materials are always stored according to CID; rebinding only replaces the current signature account, and does not migrate or rewrite information.
         assert_eq!(
             VotingIdentityByCid::<Test>::get(cid(&cid_bytes)),
             Some(voting_identity_before)
@@ -473,7 +473,7 @@ fn registrar_rebind_rejects_stale_expired_same_account_and_cross_chain_authoriza
 #[test]
 fn registrar_rebind_cid_rejects_new_account_bound_to_another_cid() {
     new_test_ext().execute_with(|| {
-        // adm4a 绑账户 1、adm4b 绑账户 2;把 adm4a 换绑到已绑 adm4b 的账户 2 → 拒。
+        // adm4a 绑账户 1、adm4b 绑账户 2;把 adm4a 换绑到已绑 adm4b 的账户 2 → 拒。 / Adm4a bind account 1, adm4b bind account 2; change adm4a to the account that has been bound adm4b 2 → reject.
         occupy_tag_as("adm4a", 1);
         occupy_tag_as("adm4b", 2);
         let cid_bytes = citizen_cid_number("adm4a");
@@ -564,7 +564,7 @@ fn occupy_cid_rejects_expired_overlong_and_cross_chain_authorizations() {
 #[test]
 fn occupy_cid_rejects_unauthorized_registrar_and_bad_number() {
     new_test_ext().execute_with(|| {
-        // 非在册注册局账户:匿名鉴权拒。
+        // 非在册注册局账户:匿名鉴权拒。 / Non-registered registry account: anonymous authentication refusal.
         assert_noop!(
             Identity::occupy_cid(
                 RuntimeOrigin::signed(999),
@@ -577,7 +577,7 @@ fn occupy_cid_rejects_unauthorized_registrar_and_bad_number() {
             ),
             Error::<Test>::UnauthorizedRegistrar
         );
-        // 公权机构号打公民占号入口:类型断言拒(CTZN|NATP 之外)。
+        // 公权机构号打公民占号入口:类型断言拒(CTZN|NATP 之外)。 / Public authority institution number hit citizen account number entrance: type assertions refusal (outside CTZN|NATP).
         assert_noop!(
             Identity::occupy_cid(
                 RuntimeOrigin::signed(100),
@@ -643,7 +643,7 @@ fn revoked_cid_rejects_self_and_registrar_rebind_without_state_changes() {
     });
 }
 
-/// 过期授权被拒。
+/// 过期授权被拒。 / The expired authorization has been rejected.
 #[test]
 fn expired_identity_authorization_is_rejected() {
     new_test_ext().execute_with(|| {
@@ -664,7 +664,7 @@ fn expired_identity_authorization_is_rejected() {
     });
 }
 
-/// 授权有效期超过 600 秒上限被拒。
+/// 授权有效期超过 600 秒上限被拒。 / The authorization is rejected if the validity period exceeds the upper limit of 600 seconds.
 #[test]
 fn overlong_identity_authorization_lifetime_is_rejected() {
     new_test_ext().execute_with(|| {
@@ -685,7 +685,7 @@ fn overlong_identity_authorization_lifetime_is_rejected() {
     });
 }
 
-/// 授权载荷 SCALE 字段序：创世哈希、载荷、版本、过期时间；四端按此构造待签字节。
+/// 授权载荷 SCALE 字段序：创世哈希、载荷、版本、过期时间；四端按此构造待签字节。 / Authorized payload SCALE field order: Genesis hash, payload, version, expiration time; the four ends are constructed according to this section to be signed.
 #[test]
 fn citizen_identity_authorization_scale_contract_is_stable() {
     new_test_ext().execute_with(|| {
@@ -705,7 +705,7 @@ fn citizen_identity_authorization_scale_contract_is_stable() {
     });
 }
 
-/// 内层授权不受链时间推进影响，二维码到期由签名会话处理。
+/// 内层授权不受链时间推进影响，二维码到期由签名会话处理。 / The inner authorization is not affected by the progress of chain time, and the expiration of the QR code is handled by the signature session.
 #[test]
 fn self_rebind_authorization_has_no_chain_clock_deadline() {
     new_test_ext().execute_with(|| {

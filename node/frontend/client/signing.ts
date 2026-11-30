@@ -1,4 +1,4 @@
-// 定义投票签名准备和提交结果的前端模型。
+// 定义投票签名准备和提交结果的前端模型。 / Define the front-end model for voting signature preparation and submission results.
 
 export type VoteSignRequestResult = {
   requestJson: string;

@@ -1,4 +1,4 @@
-//! Square 订阅签名操作的 FRAME benchmark。
+//! Square 订阅签名操作的 FRAME benchmark。 / Square subscribes to the FRAME benchmark of signature operation.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -15,7 +15,7 @@ use frame_benchmarking::v2::*;
 use frame_support::traits::{Currency, Get, Hooks};
 use frame_system::RawOrigin;
 use sp_runtime::traits::SaturatedConversion;
-// 基准也用于 no_std WASM，沿用本模块的 sp_std 显式导入 Vec 与 vec! 宏。
+// 基准也用于 no_std WASM，沿用本模块的 sp_std 显式导入 Vec 与 vec! 宏。 / The benchmark is also used for no_std WASM, and the sp_std of this module is used to explicitly import Vec and vec! Macro.
 use sp_std::{vec, vec::Vec};
 
 #[benchmarks]
@@ -107,7 +107,7 @@ mod benchmarks {
         )
     }
 
-    /// 竞选动态是发布入口最重路径：除 active CID 双向绑定外，还必须读取竞选身份。
+    /// 竞选动态是发布入口最重路径：除 active CID 双向绑定外，还必须读取竞选身份。 / Campaign dynamics is the most important path of the release entrance: in addition to active CID two-way binding, the campaign identity must also be read.
     #[benchmark]
     fn publish_post() {
         let caller: T::AccountId = whitelisted_caller();
@@ -149,7 +149,7 @@ mod benchmarks {
         );
     }
 
-    /// 覆盖十档是名称删除、名称写入和付款计划写入的最重路径。
+    /// 覆盖十档是名称删除、名称写入和付款计划写入的最重路径。 / Covering ten files is the heaviest path for name deletion, name writing and payment plan writing.
     #[benchmark]
     fn set_creator_plans(n: Linear<1, 10>) {
         let caller: T::AccountId = whitelisted_caller();
@@ -218,7 +218,7 @@ mod benchmarks {
         );
     }
 
-    /// 单笔到期续费处理路径（on_initialize 按实际处理笔数记账）。
+    /// 单笔到期续费处理路径（on_initialize 按实际处理笔数记账）。 / Single expiration renewal processing path (on_initialize accounts according to the actual number of processings).
     #[benchmark]
     fn process_one_due() {
         let subscriber_account_id: T::AccountId = account("renewal-failure", 0, 0);
@@ -305,15 +305,15 @@ mod benchmarks {
     #[benchmark]
     fn propose_set_platform_price() {
         use entitybase::InstitutionRoleAuthorizationQuery;
-        let foundation = primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION.cid_number;
-        let person = primitives::cid::china::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER;
+        let foundation = primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION.cid_number;
+        let person = primitives::cid::country::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER;
         let caller = T::Identity::current_account_id(person.as_bytes())
             .expect("基准初始身份已绑定");
         let action = entitybase::BusinessActionId {
             module_tag: crate::MODULE_TAG.to_vec(),
             action_code: entitybase::business_action::ACTION_PLATFORM_PRICE,
         };
-        let role = primitives::cid::china::citizenchain::CITIZENCHAIN_FIXED_ROLES
+        let role = primitives::cid::country::citizenchain::CITIZENCHAIN_FIXED_ROLES
             .iter()
             .find(|a| {
                 T::InstitutionRoleAuthorization::is_authorized(

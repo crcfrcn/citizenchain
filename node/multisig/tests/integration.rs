@@ -1,4 +1,4 @@
-//! 验证转账地址预检及多签详情的字段和属主保持。
+//! 验证转账地址预检及多签详情的字段和属主保持。 / Verify the pre-checking of the transfer address and the field of the multi-sign details and the main maintenance.
 
 use crate::proposal::decode_proposal_data_action;
 use crate::signing::{build_propose_transfer_sign_request, build_safety_fund_call_data};

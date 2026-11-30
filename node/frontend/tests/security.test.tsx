@@ -1,4 +1,4 @@
-// 验证二维码载荷容量、严格字段及账户和协议标记拒绝。
+// 验证二维码载荷容量、严格字段及账户和协议标记拒绝。 / Verify the QR code load capacity, strict field and account and agreement mark rejection.
 
 import {expect,it} from 'vitest';
 import {parseQrEnvelope} from '../client/citizenQr';

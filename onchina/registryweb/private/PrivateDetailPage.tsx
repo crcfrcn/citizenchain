@@ -1,4 +1,4 @@
-// 将私权机构详情参数交给所属详情布局。
+// 将私权机构详情参数交给所属详情布局。 / Give the detailed parameters of the private authority to the detailed layout to which it belongs.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { Typography } from 'antd';
@@ -42,7 +42,7 @@ export const PrivateDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, 
         writeCachedInstitutionDetail(detailCacheKey, next);
       })
       .catch(() => {
-        // 详情后台刷新失败时保留缓存,避免切页时闪断。
+        // 详情后台刷新失败时保留缓存,避免切页时闪断。 / Keep the cache when the background refresh fails to avoid flashing when the page is cut.
       })
       .finally(() => {
         if (!cached) setLoading(false);

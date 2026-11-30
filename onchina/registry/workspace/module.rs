@@ -1,11 +1,11 @@
-//! 声明注册局业务能力、工作台、HTTP路由和提交回调。
+//! 声明注册局业务能力、工作台、HTTP路由和提交回调。 / Declare the business capability of the registry, workbench, HTTP routing and submission callback.
 
 use crate::*;
 use onchina::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};
 #[derive(Default)]
 pub(crate) struct Module;
 use onchina::modules::capability::{CapabilitySet, EMPTY};
-// 联邦注册局的可见业务能力覆盖市注册局；具体写入由岗位与目标辖区核验。
+// 联邦注册局的可见业务能力覆盖市注册局；具体写入由岗位与目标辖区核验。 / The visible business capacity of the Federal Registry covers the municipal registry; the specific entry is verified by the position and target jurisdiction.
 const TIER1_REGISTRY: CapabilitySet = CapabilitySet {
     can_view_citizens: true,
     can_view_institutions: true,
@@ -19,8 +19,8 @@ const TIER1_REGISTRY: CapabilitySet = CapabilitySet {
     ..EMPTY
 };
 
-// Tier2 下级注册局(CREG):录入公民/私权/教育/公权机构 + 看本市市注册局;
-// 机构浏览和具体业务写入分别按后端辖区与岗位授权核验。
+// Tier2 下级注册局(CREG):录入公民/私权/教育/公权机构 + 看本市市注册局; / Tier2 Sub-Registrary Bureau (CREG): Enter citizens/private rights/educational/public authority institutions + see the city registration bureau;
+// 机构浏览和具体业务写入分别按后端辖区与岗位授权核验。 / Institutional browsing and specific business entry are verified according to the back-end jurisdiction and post authorization respectively.
 const SUBORDINATE_REGISTRY: CapabilitySet = CapabilitySet {
     can_view_citizens: true,
     can_view_institutions: true,

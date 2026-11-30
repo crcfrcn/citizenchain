@@ -1,9 +1,9 @@
-// 在sessionStorage保存和校验管理员公开登录态。
+// 在sessionStorage保存和校验管理员公开登录态。 / Save and check the administrator's public login status in sessionStorage.
 
 import type { AdminAuth } from './types';
 
-// 登录态只保留当前严格形状（完整会话上下文及setupRequired）；
-// 解析失败的历史形状一律丢弃，避免读出空字段或形成兼容分支。
+// 登录态只保留当前严格形状（完整会话上下文及setupRequired）； / The login state only retains the current strict shape (complete session context and setupRequired);
+// 解析失败的历史形状一律丢弃，避免读出空字段或形成兼容分支。 / All historical shapes that fail to parse should be discarded to avoid reading empty fields or forming compatible branches.
 const AUTH_STORAGE_KEY = 'onchina_admin_auth';
 
 export function readStoredAuth(): AdminAuth | null {
@@ -36,7 +36,7 @@ export function writeStoredAuth(auth: AdminAuth) {
   try {
     sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
   } catch {
-    // 静默:隐身模式或 sessionStorage 不可用时不阻塞流程
+    // 静默:隐身模式或 sessionStorage 不可用时不阻塞流程 / Silent: Do not block the flow when stealth mode or sessionStorage is not available
   }
 }
 
@@ -44,6 +44,6 @@ export function clearStoredAuth() {
   try {
     sessionStorage.removeItem(AUTH_STORAGE_KEY);
   } catch {
-    // 静默
+    // 静默 / Be silent
   }
 }

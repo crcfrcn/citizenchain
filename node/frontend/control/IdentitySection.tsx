@@ -1,4 +1,4 @@
-// 展示节点身份及所属机构资料。
+// 展示节点身份及所属机构资料。 / Display the identity of the node and the information of the affiliated institution.
 
 import type { NodeIdentity } from "./types";
 

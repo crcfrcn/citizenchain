@@ -1,4 +1,4 @@
-//! 读取可信公民链Runtime、机构和治理状态，提供强类型链数据适配。
+//! 读取可信公民链Runtime、机构和治理状态，提供强类型链数据适配。 / Read the trusted CitizenChain Runtime, institution and governance status to provide strong type chain data adaptation.
 
 use codec::{Decode, DecodeAll};
 use serde::{Deserialize, Serialize};
@@ -9,13 +9,13 @@ use twox_hash::XxHash64;
 
 use crate::authentication::login::parse_account_id_bytes;
 
-// 机构操作(登记/创建/治理/自定义账户关闭)统一为「任职管理员使用签名钱包直接冷签一笔普通 extrinsic」,
-// 由链端在 origin 处按机构 CID、岗位码和人员CID当前绑定三者鉴权，OnChina 后端不签发链上凭证,
-// 也不持有任何平台签名钥。
+// 机构操作(登记/创建/治理/自定义账户关闭)统一为「任职管理员使用签名钱包直接冷签一笔普通 extrinsic」, / Institutional operation (registration/creation/governance/custom account closure) is unified as "the administrator uses the signature wallet to directly sign an ordinary extrinsic",
+// 由链端在 origin 处按机构 CID、岗位码和人员CID当前绑定三者鉴权，OnChina 后端不签发链上凭证, / The chain end is at origin according to the current binding of the institution CID, job code and personnel CID. The OnChina back-end does not issue on-chain certificates.
+// 也不持有任何平台签名钥。 / It does not hold any platform signature key.
 static CHAIN_GENESIS_HASH: OnceLock<[u8; 32]> = OnceLock::new();
 const TRUSTED_PRODUCTION_CHAINS: &[TrustedProductionChain] = &[
-    // 正式链创世哈希在这里做源码级白名单绑定；新增正式链时只允许在此处追加。
-    // TrustedProductionChain { name: "mainnet", genesis_hash_hex: "0x<正式链创世哈希>" },
+    // 正式链创世哈希在这里做源码级白名单绑定；新增正式链时只允许在此处追加。 / The official chain creation hash does the source code-level whitelist binding here; when adding the official chain, it is only allowed to be added here.
+    // TrustedProductionChain { name: "mainnet", genesis_hash_hex: "0x<正式链创世哈希>" }, / TrustedProductionChain { name: "mainnet", genesis_hash_hex: "0x<official chain creation hash>" },
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -35,7 +35,7 @@ pub fn normalize_account_id(account_id: &str) -> Option<String> {
     crate::crypto::pubkey::normalize_account_id(account_id)
 }
 
-/// 返回已经通过启动校验缓存的链创世哈希。
+/// 返回已经通过启动校验缓存的链创世哈希。 / Return the chain creation hash that has passed the activation verification cache.
 pub(crate) fn cached_chain_genesis_hash_hex() -> Option<String> {
     CHAIN_GENESIS_HASH
         .get()
@@ -209,7 +209,7 @@ fn parse_header_number(raw: &str) -> Result<i64, String> {
     i64::from_str_radix(hex, 16).map_err(|e| format!("parse chain header number failed: {e}"))
 }
 
-/// 读取当前 finalized head 作为链投影版本锚点。
+/// 读取当前 finalized head 作为链投影版本锚点。 / Read the current finalized head as the anchor point of the chain projection version.
 pub(crate) async fn fetch_finalized_anchor() -> Result<ChainFinalizedAnchor, String> {
     let http_url = super::chain_url::chain_http_url()?;
     let client = super::chain_url::rpc_http_client()?;
@@ -257,7 +257,7 @@ fn twox64_concat_storage_map_key(pallet: &[u8], item: &[u8], encoded_key: &[u8])
     key
 }
 
-/// finalized `Square` 平台价格快照。价格单位固定为分，CID 和价格均不落本地副本。
+/// finalized `Square` 平台价格快照。价格单位固定为分，CID 和价格均不落本地副本。 / Finalized `Square` platform price snapshot. The price unit is fixed, and the CID and price are not copied locally.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlatformMembershipSnapshot {
@@ -282,14 +282,14 @@ fn decode_scale_u128(storage_hex: &str) -> Result<u128, String> {
     Ok(u128::from_le_bytes(value))
 }
 
-/// 一次批量 RPC 读取同一 finalized 区块的公民链基金会 CID 与三档平台价格。
+/// 一次批量 RPC 读取同一 finalized 区块的公民链基金会 CID 与三档平台价格。 / A batch RPC reads the CitizenChain Foundation CID of the same finalized block and the third-speed platform price.
 ///
-/// 不读取 best head，不使用 PostgreSQL 缓存；任一 RPC 错误由上层 fail-closed 处理。
+/// 不读取 best head，不使用 PostgreSQL 缓存；任一 RPC 错误由上层 fail-closed 处理。 / Do not read the best head and do not use PostgreSQL cache; any RPC error is handled by the upper fail-closed.
 pub async fn fetch_platform_membership_snapshot() -> Result<PlatformMembershipSnapshot, String> {
     let http_url = super::chain_url::chain_http_url()?;
     let client = super::chain_url::rpc_http_client()?;
     let block_hash = fetch_finalized_head_via_http(&client, http_url.as_str()).await?;
-    // 平台机构 CID 为创世固定常量，不再从链上存储读取；仅批量读取三档 finalized 价格。
+    // 平台机构 CID 为创世固定常量，不再从链上存储读取；仅批量读取三档 finalized 价格。 / The platform mechanism CID is a fixed constant for Genesis and is no longer stored and read from the chain; only the three-speed finalized price is read in batches.
     let keys = [
         twox64_concat_storage_map_key(b"Square", b"PlatformPrice", &[0]),
         twox64_concat_storage_map_key(b"Square", b"PlatformPrice", &[1]),
@@ -345,9 +345,9 @@ pub async fn fetch_platform_membership_snapshot() -> Result<PlatformMembershipSn
     };
     Ok(PlatformMembershipSnapshot {
         block_hash,
-        // 平台机构永久固定为公民链基金会，CID 单源自创世常量，不读链上存储。
+        // 平台机构永久固定为公民链基金会，CID 单源自创世常量，不读链上存储。 / The platform institution is permanently fixed as the CitizenChain Foundation, and the CID is derived from the Genesis constant and does not read the storage on the chain.
         platform_cid_number: Some(
-            primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION
+            primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION
                 .cid_number
                 .to_string(),
         ),
@@ -378,17 +378,17 @@ fn decode_account_free_balance_fen(storage_hex: &str) -> Result<Option<String>, 
     if data.len() < 32 {
         return Ok(None);
     }
-    // System.Account AccountInfo 前 16 字节为 nonce/consumers/providers/sufficients,
-    // AccountData.free 是随后 16 字节 little-endian u128,单位为分。
+    // System.Account AccountInfo 前 16 字节为 nonce/consumers/providers/sufficients, / System.Account AccountInfo The first 16 bytes are nonce/consumers/providers/sufficients,
+    // AccountData.free 是随后 16 字节 little-endian u128,单位为分。 / AccountData.free is the subsequent 16-byte little-endian u128, and the unit is points.
     let mut free = [0_u8; 16];
     free.copy_from_slice(&data[16..32]);
     Ok(Some(u128::from_le_bytes(free).to_string()))
 }
 
-/// 批量读取账户 finalized free 余额，返回 key 为规范 `account_id`。
+/// 批量读取账户 finalized free 余额，返回 key 为规范 `account_id`。 / Read the account finalized free balance in bulk, and return the key to standardize `account_id`.
 ///
-/// 管理员卡片只展示链上真实余额;查询失败或账户不存在时返回 None,
-/// 由 UI 保留“余额”标签但不渲染余额值。0 余额是有效值,必须返回 Some("0")。
+/// 管理员卡片只展示链上真实余额;查询失败或账户不存在时返回 None, / The administrator card only shows the real balance on the chain; when the query fails or the account does not exist, it returns None,
+/// 由 UI 保留“余额”标签但不渲染余额值。0 余额是有效值,必须返回 Some("0")。 / The UI keeps the "balance" label but does not render the balance value. 0 balance is a valid value and must return Some("0").
 pub async fn fetch_account_balances_onchain(
     account_ids: &[String],
 ) -> Result<BTreeMap<String, Option<String>>, String> {
@@ -460,8 +460,8 @@ pub async fn fetch_account_balances_onchain(
     Ok(result)
 }
 
-/// 启动时从区块链 RPC 获取创世哈希并缓存。
-/// 调用一次后，之后的 resolve_chain_genesis_hash() 直接返回缓存值。
+/// 启动时从区块链 RPC 获取创世哈希并缓存。 / Get the creation hash from the blockchain RPC and cache it at startup.
+/// 调用一次后，之后的 resolve_chain_genesis_hash() 直接返回缓存值。 / After calling once, the subsequent resolve_chain_genesis_hash() directly returns the cache value.
 pub(crate) async fn init_genesis_hash_from_chain() -> Result<(), String> {
     if CHAIN_GENESIS_HASH.get().is_some() {
         return Ok(());
@@ -489,7 +489,7 @@ pub(crate) async fn init_genesis_hash_from_chain() -> Result<(), String> {
         return Ok(());
     }
 
-    // 开发环境允许本地显式覆盖，否则启动时自动从链上获取。
+    // 开发环境允许本地显式覆盖，否则启动时自动从链上获取。 / The development environment allows local explicit overwriting, otherwise it will be automatically obtained from the chain at startup.
     if let Ok(raw) = std::env::var("ONCHAIN_GENESIS_HASH") {
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
@@ -529,20 +529,20 @@ fn parse_hex_hash32(raw: &str) -> Result<[u8; 32], String> {
     Ok(arr)
 }
 
-// 链上管理员集合读取(去中心化鉴权)
+// 链上管理员集合读取(去中心化鉴权) / On-chain administrator collection reading (decentralized authentication)
 //
 const FRG_CODE: [u8; 4] = *b"FRG\0";
 pub(crate) const PERSONAL_MULTISIG_LOGIN_UNSUPPORTED: &str =
     "personal multisig is not supported by OnChina";
 
-/// 授权查询的所有数据均固定在同一个最终块。
+/// 授权查询的所有数据均固定在同一个最终块。 / All the data of the authorized query is fixed in the same final block.
 pub(crate) struct FinalizedChainView {
     pub(crate) client: OnlineClient<PolkadotConfig>,
     pub(crate) block_hash: subxt::utils::H256,
     pub(crate) block_number: u32,
 }
 
-/// 固定区块的存储与实际执行元数据必须同行，禁止用候选模块名定位运行链。
+/// 固定区块的存储与实际执行元数据必须同行，禁止用候选模块名定位运行链。 / The storage of the fixed block must be accompanied by the actual execution metadata, and it is forbidden to locate the running chain with the candidate module name.
 pub(crate) struct ChainStorage {
     storage: subxt::storage::Storage<PolkadotConfig, OnlineClient<PolkadotConfig>>,
     metadata: subxt::Metadata,
@@ -560,13 +560,13 @@ impl std::ops::Deref for ChainStorage {
     fn deref(&self) -> &Self::Target { &self.storage }
 }
 
-/// 模块编号是链调用合同；名称只从本次执行元数据获取，缺失时明确失败。
+/// 模块编号是链调用合同；名称只从本次执行元数据获取，缺失时明确失败。 / The module number is the chain call contract; the name is only obtained from the metadata of this execution, and it is a clear failure when it is missing.
 fn runtime_pallet_name(metadata: &subxt::Metadata, index: u8) -> Result<String, String> {
     metadata.pallet_by_index(index).map(|pallet| pallet.name().to_owned())
         .ok_or_else(|| format!("runtime metadata missing pallet index {index}"))
 }
 
-/// 状态由父块上的Runtime执行产生，升级块不能提前使用新Runtime的物理命名空间。
+/// 状态由父块上的Runtime执行产生，升级块不能提前使用新Runtime的物理命名空间。 / The status is generated by the Runtime execution on the parent block, and the upgrade block cannot use the physical namespace of the new Runtime in advance.
 pub(crate) async fn pin_state_metadata(
     client: &OnlineClient<PolkadotConfig>,
     rpc: &LegacyRpcMethods<PolkadotConfig>,
@@ -622,7 +622,7 @@ impl FinalizedChainView {
         ChainStorage::new(&self.client, self.block_hash)
     }
 
-    /// 岗位任期按同一 finalized 区块的链时间判定，禁止使用 OnChina 主机本地时钟。
+    /// 岗位任期按同一 finalized 区块的链时间判定，禁止使用 OnChina 主机本地时钟。 / The term of office is determined according to the chain time of the same finalized block, and the use of OnChina host local clock is prohibited.
     pub(crate) async fn current_day(&self) -> Result<u32, String> {
         let value = self
             .storage()
@@ -647,7 +647,7 @@ impl FinalizedChainView {
     }
 }
 
-/// 实体的真实存储命名空间，不是独立钱包或人员名单。
+/// 实体的真实存储命名空间，不是独立钱包或人员名单。 / The real storage namespace of the entity is not an independent wallet or a list of people.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityPallet {
     Public,
@@ -733,14 +733,14 @@ pub fn identity_from_binding_parts(
     })
 }
 
-/// 机构码字节转 3/4 字符文本(供会话/DTO 存储)。
+/// 机构码字节转 3/4 字符文本(供会话/DTO 存储)。 / Organization code byte to 3/4 character text (for session/DTO storage).
 pub(crate) fn institution_code_label(code: &[u8; 4]) -> String {
     primitives::cid::code::institution_code_text(code)
         .unwrap_or("")
         .to_string()
 }
 
-/// 机构码行政层级标签(NATIONAL/PROVINCE/CITY/TOWN);私权法人/非法人无层级返回 None。
+/// 机构码行政层级标签(NATIONAL/PROVINCE/CITY/TOWN);私权法人/非法人无层级返回 None。 / Agency code administrative hierarchy label (NATIONAL/PROVINCE/CITY/TOWN); private legal person/unincorporated person no hierarchy return None.
 pub(crate) fn admin_level_label(code: &[u8; 4]) -> Option<String> {
     use primitives::cid::code::AdminLevel;
     primitives::cid::code::admin_level(code).map(|level| {
@@ -754,40 +754,40 @@ pub(crate) fn admin_level_label(code: &[u8; 4]) -> Option<String> {
     })
 }
 
-/// 由机构码文本派生行政层级标签(供 DTO 构造)。无法解析或无层级返回 None。
+/// 由机构码文本派生行政层级标签(供 DTO 构造)。无法解析或无层级返回 None。 / Administrative hierarchical labels derived from the institution code text (for DTO construction). Unable to parse or return None without hierarchy.
 pub(crate) fn admin_level_label_for(institution_code: &str) -> Option<String> {
     let bytes = primitives::cid::code::institution_code_from_str(institution_code)?;
     admin_level_label(&bytes)
 }
 
-/// Tier1 创世注册局机构码(本期 = 联邦注册局)。控制台注册局码单源,谓词与 SQL bind 共用,
-/// 取代散落各处的 `"FRG"` 字面(谓词单点除外)。
+/// Tier1 创世注册局机构码(本期 = 联邦注册局)。控制台注册局码单源,谓词与 SQL bind 共用, / Tier1 Genesis Registry Agency Code (current issue = Federal Registry). Console registration code single source, predicate shared with SQL bind,
+/// 取代散落各处的 `"FRG"` 字面(谓词单点除外)。 / Replace the ""FRG"" letter scattered everywhere (except for the single point of the predicate).
 pub const TIER1_REGISTRY_CODE: &str = "FRG";
 
-/// Tier2 下级注册局机构码(本期 = 市注册局),由 Tier1 供给。控制台注册局码单源,
-/// 取代散落各处的 `"CREG"` 字面。
+/// Tier2 下级注册局机构码(本期 = 市注册局),由 Tier1 供给。控制台注册局码单源, / Tier2 subordinate registry code (current period = municipal registry), provided by Tier1. Console registration code single source,
+/// 取代散落各处的 `"CREG"` 字面。 / Replace the word "CREG" scattered everywhere.
 pub(crate) const TIER2_REGISTRY_CODE: &str = "CREG";
 
-/// 控制台注册局分层单点谓词:Tier1 = 创世注册局(本期 = 联邦注册局 FRG)。
+/// 控制台注册局分层单点谓词:Tier1 = 创世注册局(本期 = 联邦注册局 FRG)。 / Console registry hierarchical single-point predicate: Tier1 = Genesis Registry (this period = Federal Registry FRG).
 ///
-/// 取代散落各处的 `institution_code == "FRG"` 字面。FRG 的 `admin_level` 虽为
-/// `National`(链端铁律不可改),但其管理员按省分区(每节点单省),故控制台据此谓词
-/// 单点矫正为省级分层 / 治理边界,而非全国。
+/// 取代散落各处的 `institution_code == "FRG"` 字面。FRG 的 `admin_level` 虽为 / Replace the scattered `institution_code == "FRG"` literal. Although the `admin_level` of FRG is
+/// `National`(链端铁律不可改),但其管理员按省分区(每节点单省),故控制台据此谓词 / `National` (the iron rule of the chain end cannot be changed), but its administrator is divided according to the province (each node is a single province), so the console is based on this predicate
+/// 单点矫正为省级分层 / 治理边界,而非全国。 / Single-point correction is a provincial stratification/governance boundary, not the whole country.
 pub fn is_tier1_registry(institution_code: &str) -> bool {
     institution_code == TIER1_REGISTRY_CODE
 }
 
-/// 控制台注册局分层单点谓词:Tier2 = 下级注册局(本期 = 市注册局 CREG),由 Tier1 供给。
+/// 控制台注册局分层单点谓词:Tier2 = 下级注册局(本期 = 市注册局 CREG),由 Tier1 供给。 / Console registry hierarchical single-point predicate: Tier2 = subordinate registry (this period = municipal registry CREG), supplied by Tier1.
 ///
-/// 取代散落各处的 `institution_code == "CREG"` 字面。
+/// 取代散落各处的 `institution_code == "CREG"` 字面。 / Replace the literal `institution_code == "CREG"` scattered everywhere.
 pub fn is_subordinate_registry(institution_code: &str) -> bool {
     institution_code == TIER2_REGISTRY_CODE
 }
 
-/// 省名 → 链上省码([u8;2]),单源 `primitives::cid::code::PROVINCE_CODE_INFOS`。
+/// 省名 → 链上省码([u8;2]),单源 `primitives::cid::code::PROVINCE_CODE_INFOS`。 / Province name → on-chain province code ([u8;2]), single source `primitives::cid::code::PROVINCE_CODE_INFOS`.
 ///
-/// 此为链上 `ProvinceCode`(FRG 省级组 storage 键),与 china.sqlite 行政区编码
-/// (`crate::codes::china::province_code_by_name`)是两套不同口径,勿混用。
+/// 此为链上 `ProvinceCode`(FRG 省级组 storage 键),与 china.sqlite 行政区编码 / This is the on-chain `ProvinceCode` (FRG provincial group storage key), and china.sqlite administrative code
+/// (`crate::codes::china::province_code_by_name`)是两套不同口径,勿混用。 / (`crate::codes::china::province_code_by_name`) are two sets of different calibers, do not mix them.
 pub fn chain_province_code_by_name(province_name: &str) -> Option<[u8; 2]> {
     let trimmed = province_name.trim();
     primitives::cid::code::PROVINCE_CODE_INFOS
@@ -803,7 +803,7 @@ pub(crate) fn chain_province_name_by_code(province_code: [u8; 2]) -> Option<Stri
         .map(|info| info.province_name.to_string())
 }
 
-/// 解出 `Blake2_128Concat<CidNumber>` storage key 中的 CID。
+/// 解出 `Blake2_128Concat<CidNumber>` storage key 中的 CID。 / Solve the CID in `Blake2_128Concat<CidNumber>` storage key.
 pub struct OnChainInstitution {
     pub cid_full_name: Vec<u8>,
     pub cid_short_name: Vec<u8>,
@@ -812,7 +812,7 @@ pub struct OnChainInstitution {
     pub institution_code: [u8; 4],
 }
 
-/// 链上法定代表人公开信息；人的姓名字段全仓只使用姓、名。
+/// 链上法定代表人公开信息；人的姓名字段全仓只使用姓、名。 / The legal representative on the chain discloses information; only the surname and first name are used in the person's name field.
 pub struct OnChainLegalRepresentative {
     pub family_name: Vec<u8>,
     pub given_name: Vec<u8>,
@@ -820,14 +820,14 @@ pub struct OnChainLegalRepresentative {
     pub account_id: Option<[u8; 32]>,
 }
 
-/// 链上公权机构账户投影。真源为 `PublicEntity::InstitutionAccounts`。
+/// 链上公权机构账户投影。真源为 `PublicEntity::InstitutionAccounts`。 / Projection of the account of the public authority on the chain. The real source is `PublicEntity::InstitutionAccounts`.
 pub struct OnChainInstitutionAccount {
     pub cid_number: Vec<u8>,
     pub account_name: Vec<u8>,
     pub account_id: [u8; 32],
 }
 
-/// 与 publicentity `InstitutionInfo` 字段序一致的最小解码结构。
+/// 与 publicentity `InstitutionInfo` 字段序一致的最小解码结构。 / The minimum decoding structure consistent with the publicentity `InstitutionInfo` field order.
 #[derive(codec::Decode)]
 struct RawInstitutionInfo {
     cid_full_name: Vec<u8>,
@@ -855,7 +855,7 @@ async fn project_legal_representative(
     }))
 }
 
-/// 与 publicentity `InstitutionAccountInfo<AccountId, Balance, BlockNumber>` 字段序一致。
+/// 与 publicentity `InstitutionAccountInfo<AccountId, Balance, BlockNumber>` 字段序一致。 / Consistent with the field order of publicentity `InstitutionAccountInfo<AccountId, Balance, BlockNumber>`.
 #[derive(codec::Decode)]
 struct RawInstitutionAccountInfo {
     address: [u8; 32],
@@ -863,7 +863,7 @@ struct RawInstitutionAccountInfo {
     _created_at: u32,
 }
 
-/// 按唯一 CID 读取链上机构；依次查询公权、私权两个实体命名空间，禁止本地猜测归属。
+/// 按唯一 CID 读取链上机构；依次查询公权、私权两个实体命名空间，禁止本地猜测归属。 / Read the institution on the chain according to the unique CID; query the two entity namespaces of public rights and private rights in turn, and prohibit local speculation of attribution.
 pub async fn institution_lookup(cid_number: &str) -> Result<Option<OnChainInstitution>, String> {
     institution_lookup_at(cid_number, None).await
 }
@@ -907,8 +907,8 @@ pub async fn institution_lookup_at(
     Ok(institution)
 }
 
-/// 全量遍历链上 `PublicEntity::Institutions`(部署验收对账用),
-/// 每条回调 `(cid_number 字节, 机构信息)`,返回遍历总数。
+/// 全量遍历链上 `PublicEntity::Institutions`(部署验收对账用), / `PublicEntity::Institutions` (for deployment, acceptance and reconciliation) on the full traversal chain,
+/// 每条回调 `(cid_number 字节, 机构信息)`,返回遍历总数。 / Each callback `(cid_number byte, institutional information)` returns the total number of traversals.
 pub async fn for_each_chain_institution(
     f: impl FnMut(Vec<u8>, OnChainInstitution),
 ) -> Result<usize, String> {
@@ -929,7 +929,7 @@ pub(crate) async fn for_each_chain_institution_at(
     let mut count = 0usize;
     while let Some(item) = iter.next().await {
         let kv = item.map_err(|e| format!("read institution entry failed: {e}"))?;
-        // 键 = 32 前缀 + 16 blake2_128 + SCALE(BoundedVec<u8>);取尾段解出号字节。
+        // 键 = 32 前缀 + 16 blake2_128 + SCALE(BoundedVec<u8>);取尾段解出号字节。 / Key = 32 prefix + 16 blake2_128 + SCALE(BoundedVec<u8>); take the last paragraph to solve the number byte.
         let suffix = kv
             .key_bytes
             .get(48..)
@@ -959,9 +959,9 @@ pub(crate) async fn for_each_chain_institution_at(
     Ok(count)
 }
 
-/// 全量遍历链上 `PublicEntity::InstitutionAccounts`。
+/// 全量遍历链上 `PublicEntity::InstitutionAccounts`。 / Full traversal of `PublicEntity::InstitutionAccounts` on the chain.
 ///
-/// 只读取链上 storage,不按本地行政区或模板派生账户;本地 PostgreSQL 仅作为投影缓存。
+/// 只读取链上 storage,不按本地行政区或模板派生账户;本地 PostgreSQL 仅作为投影缓存。 / Read on-chain storage only; do not derive accounts from local administrative regions or templates. Local PostgreSQL is only a projection cache.
 pub(crate) async fn for_each_chain_institution_account_at(
     finalized: &FinalizedChainView,
     mut f: impl FnMut(OnChainInstitutionAccount),
@@ -979,7 +979,7 @@ pub(crate) async fn for_each_chain_institution_account_at(
     let mut count = 0usize;
     while let Some(item) = iter.next().await {
         let kv = item.map_err(|e| format!("read institution account entry failed: {e}"))?;
-        // 键 = 32 前缀 + 16 blake2_128 + SCALE(cid) + 16 blake2_128 + SCALE(account_name)。
+        // 键 = 32 前缀 + 16 blake2_128 + SCALE(cid) + 16 blake2_128 + SCALE(account_name)。 / Key = 32 prefix + 16 blake2_128 + SCALE(cid) + 16 blake2_128 + SCALE(account_name).
         let mut suffix = kv
             .key_bytes
             .get(48..)
@@ -1005,12 +1005,12 @@ pub(crate) async fn for_each_chain_institution_account_at(
     Ok(count)
 }
 
-/// 按机构 CID 前缀读取该机构在链上的全部账户(协议 + 自定义)。
+/// 按机构 CID 前缀读取该机构在链上的全部账户(协议 + 自定义)。 / Read all the accounts of the institution on the chain according to the CID prefix of the institution (protocol + customization).
 ///
-/// 真源 = `PublicEntity/PrivateEntity::InstitutionAccounts` DoubleMap,首键 = cid_number。
-/// 按机构码选 pallet(私法人 → PrivateEntity / 其余 → PublicEntity),对首键做前缀迭代;
-/// 键解码沿用 `for_each_chain_institution_account`:48 头(32 存储前缀 + 16 blake2_128(cid))
-/// → decode cid → 跳过 16 blake2_128(account_name) → decode account_name。
+/// 真源 = `PublicEntity/PrivateEntity::InstitutionAccounts` DoubleMap,首键 = cid_number。 / True source = `PublicEntity/PrivateEntity::InstitutionAccounts` DoubleMap, first key = cid_number.
+/// 按机构码选 pallet(私法人 → PrivateEntity / 其余 → PublicEntity),对首键做前缀迭代; / Select pallet (private legal person → PrivateEntity / rest → PublicEntity) according to the institutional code, and iterate the prefix of the first key;
+/// 键解码沿用 `for_each_chain_institution_account`:48 头(32 存储前缀 + 16 blake2_128(cid)) / Key decoding follows `for_each_chain_institution_account`: 48 heads (32 storage prefix + 16 blake2_128(cid))
+/// → decode cid → 跳过 16 blake2_128(account_name) → decode account_name。 / → decode cid → skip 16 blake2_128(account_name) → decode account_name.
 pub(crate) async fn institution_accounts_lookup(
     institution_code: &[u8; 4],
     cid_number: &str,
@@ -1030,7 +1030,7 @@ pub(crate) async fn institution_accounts_lookup_at(
     }
     let pallet = snapshot.owner.pallet_name(&finalized.client.metadata())?;
     let storage = finalized.storage();
-    // 前缀迭代:首键锁定本机构 cid,只返回该机构名下账户。
+    // 前缀迭代:首键锁定本机构 cid,只返回该机构名下账户。 / Prefix iteration: the first key pinned the institution cid, and only returns the account under the name of the institution.
     let query = dynamic::storage(
         pallet,
         "InstitutionAccounts",
@@ -1043,7 +1043,7 @@ pub(crate) async fn institution_accounts_lookup_at(
     let mut out = Vec::new();
     while let Some(item) = iter.next().await {
         let kv = item.map_err(|e| format!("read institution account entry failed: {e}"))?;
-        // 键 = 32 存储前缀 + 16 blake2_128(cid) + SCALE(cid) + 16 blake2_128(name) + SCALE(name)。
+        // 键 = 32 存储前缀 + 16 blake2_128(cid) + SCALE(cid) + 16 blake2_128(name) + SCALE(name)。 / Key = 32 storage prefix + 16 blake2_128(cid) + SCALE(cid) + 16 blake2_128(name) + SCALE(name).
         let mut suffix = kv
             .key_bytes
             .get(48..)
@@ -1068,7 +1068,7 @@ pub(crate) async fn institution_accounts_lookup_at(
     Ok(out)
 }
 
-/// 链上公民竞选身份专属公开档案(投票身份为 None)。
+/// 链上公民竞选身份专属公开档案(投票身份为 None)。 / Exclusive public file of on-chain citizen election status (voting identity is None).
 pub struct OnChainCandidate {
     pub family_name: Vec<u8>,
     pub given_name: Vec<u8>,
@@ -1079,16 +1079,16 @@ pub struct OnChainCandidate {
     pub birth_town_code: String,
 }
 
-/// 链上单个公民的完整投影数据(供 registry::projection 映射为 ChainCitizen)。
+/// 链上单个公民的完整投影数据(供 registry::projection 映射为 ChainCitizen)。 / The complete projection data of a single citizen on the chain (for registry::projection mapping to ChainCitizen).
 pub struct OnChainCitizenDetail {
     pub cid_number: String,
-    /// 居住省/市/镇码(= 归属地);优先取 VotingIdentity,回落 CidRegistry(镇为空)。
+    /// 居住省/市/镇码(= 归属地);优先取 VotingIdentity,回落 CidRegistry(镇为空)。 / Residence province/city/town code (= place of residence); priority is given to VotingIdentity, and back to CidRegistry (town is empty).
     pub residence_province_code: String,
     pub residence_city_code: String,
     pub residence_town_code: String,
-    /// 绑定链账户的 raw 32 字节(未绑定为 None)。
+    /// 绑定链账户的 raw 32 字节(未绑定为 None)。 / The raw 32 bytes of the binding chain account (not bound as None).
     pub account_id: Option<[u8; 32]>,
-    /// CID 当前绑定单调版本；链上已登记 CID 必须大于 0。
+    /// CID 当前绑定单调版本；链上已登记 CID 必须大于 0。 / CID currently binds the monotonous version; the CID registered on the chain must be greater than 0.
     pub binding_revision: u64,
     pub binding_block_number: u32,
     pub binding_block_hash: [u8; 32],
@@ -1103,15 +1103,15 @@ fn on_chain_bytes_to_string(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// 读链上单个公民完整身份；底层统一走同一 finalized 区块的六读闭环快照。
-/// `None` = 该 CID 未占号；residence/status 优先取 VotingIdentity，回落 CidRegistry。
+/// 读链上单个公民完整身份；底层统一走同一 finalized 区块的六读闭环快照。 / Read the complete identity of a single citizen on the chain; the bottom of the six-read closed-loop snapshot of the same finalized block.
+/// `None` = 该 CID 未占号；residence/status 优先取 VotingIdentity，回落 CidRegistry。 / `None` = The CID is not occupied; residence/status takes VotingIdentity first and goes back to CidRegistry.
 pub async fn read_chain_citizen_detail(
     cid_number: &str,
 ) -> Result<Option<OnChainCitizenDetail>, String> {
     read_chain_citizen_detail_at(cid_number, None).await
 }
 
-/// 在指定 finalized 区块读取单个公民；indexer 用事件所在块，普通查询用最新 finalized。
+/// 在指定 finalized 区块读取单个公民；indexer 用事件所在块，普通查询用最新 finalized。 / Read a single citizen in the specified finalized block; indexer uses the block where the event is located, and general queries use the latest finalized.
 pub async fn read_chain_citizen_detail_at(
     cid_number: &str,
     block_hash: Option<[u8; 32]>,
@@ -1135,7 +1135,7 @@ pub async fn read_chain_citizen_detail_at(
         birth_town_code: on_chain_bytes_to_string(candidate.birth_town_code),
     });
 
-    // residence + status:优先 VotingIdentity,回落 CidRegistry(status: 0=Normal/Active)。
+    // residence + status:优先 VotingIdentity,回落 CidRegistry(status: 0=Normal/Active)。 / Residence + status: priority VotingIdentity, back to CidRegistry(status: 0=Normal/Active).
     let (province, city, town, status_normal, valid_from, valid_until) = match &snapshot.voting {
         Some(v) => (
             v.residence_province_code.clone(),
@@ -1160,7 +1160,7 @@ pub async fn read_chain_citizen_detail_at(
         residence_province_code: on_chain_bytes_to_string(province),
         residence_city_code: on_chain_bytes_to_string(city),
         residence_town_code: on_chain_bytes_to_string(town),
-        // Revoked 记录可能仍保留链上映射供审计，但本地不得把它展示成有效当前账户。
+        // Revoked 记录可能仍保留链上映射供审计，但本地不得把它展示成有效当前账户。 / The Revoked record may still retain the mapping on the chain for audit, but it may not be displayed locally as a valid current account.
         account_id: (snapshot.cid_status == FinalizedCidStatus::Active)
             .then_some(snapshot.account_id)
             .flatten(),
@@ -1174,8 +1174,8 @@ pub async fn read_chain_citizen_detail_at(
     }))
 }
 
-/// 前缀扫描链上 `Identity::CidRegistry`,回调 residence 落在指定 (省,市) 的公民 CID。
-/// 供联邦 drill-in 按市枚举本市公民(链上无按市索引,故过滤全表 residence)。
+/// 前缀扫描链上 `Identity::CidRegistry`,回调 residence 落在指定 (省,市) 的公民 CID。 / Scan the prefix `Identity::CidRegistry` on the chain, and call back residence to the citizen CID of the designated (provincial, city).
+/// 供联邦 drill-in 按市枚举本市公民(链上无按市索引,故过滤全表 residence)。 / For federal drill-in to list the citizens of the city by city (there is no city index on the chain, so the full list residence is filtered).
 pub async fn for_each_chain_citizen_cid_in_scope(
     province_code: &str,
     city_code: &str,
@@ -1210,7 +1210,7 @@ pub async fn for_each_chain_citizen_cid_in_scope_at(
     let mut count = 0usize;
     while let Some(item) = iter.next().await {
         let kv = item.map_err(|e| format!("read CidRegistry entry failed: {e}"))?;
-        // 键 = 32 前缀 + 16 blake2_128 + SCALE(cid);取尾段解出号字节。
+        // 键 = 32 前缀 + 16 blake2_128 + SCALE(cid);取尾段解出号字节。 / Key = 32 prefix + 16 blake2_128 + SCALE(cid); take the last paragraph to solve the number byte.
         let mut cursor = kv
             .key_bytes
             .get(48..)
@@ -1236,8 +1236,8 @@ pub async fn for_each_chain_citizen_cid_in_scope_at(
     Ok(count)
 }
 
-/// 前缀扫描链上 `PrivateEntity::Institutions`,回调每个私权机构 CID 字符串。
-/// 归属市由 CID 市码决定,过滤在调用方(或投影层按作用域再判)。
+/// 前缀扫描链上 `PrivateEntity::Institutions`,回调每个私权机构 CID 字符串。 / The prefix scans `PrivateEntity::Institutions` on the chain and calls back the CID string of each private authority.
+/// 归属市由 CID 市码决定,过滤在调用方(或投影层按作用域再判)。 / The belonging city is determined by the CID city code, and the filtering is on the caller (or the projection layer is judged according to the scope).
 pub async fn for_each_chain_private_institution_cid(
     f: impl FnMut(String),
 ) -> Result<usize, String> {
@@ -1275,7 +1275,7 @@ pub async fn for_each_chain_private_institution_cid_at(
     Ok(count)
 }
 
-/// 钱包先解析identity，再从实体岗位任职枚举候选；一人可有多个机构和岗位。
+/// 钱包先解析identity，再从实体岗位任职枚举候选；一人可有多个机构和岗位。 / The wallet first analyzes identity, and then enumerates candidates from physical positions; one person can have multiple institutions and positions.
 pub(crate) async fn find_active_memberships(
     account: &str,
 ) -> Result<Option<Vec<ActiveMembership>>, String> {
@@ -1288,7 +1288,7 @@ pub(crate) async fn find_active_memberships(
         return Ok(None);
     };
     let person = String::from_utf8(person).map_err(|_| "person CID is not UTF-8")?;
-    // 先扫描真实任职记录筛选人员，再读取命中机构；不逐一查询全量机构目录。
+    // 先扫描真实任职记录筛选人员，再读取命中机构；不逐一查询全量机构目录。 / Scan the real service record to screen the personnel first, and then read the hit institutions; do not query the full institutional catalog one by one.
     let mut candidates = BTreeMap::new();
     for owner in [EntityPallet::Public, EntityPallet::Private] {
         if !crate::institutions::person_allowed(person.as_bytes(), owner) {
@@ -1383,7 +1383,7 @@ pub async fn finalized_block_hash() -> Result<[u8; 32], String> {
     Ok(FinalizedChainView::connect().await?.block_hash.0)
 }
 
-/// 当前岗位授权辖区只从机构CID、稳定岗位码和同块机构镇码派生。
+/// 当前岗位授权辖区只从机构CID、稳定岗位码和同块机构镇码派生。 / The current post authorization jurisdiction is only derived from the institutional CID, stable post code and the same institutional town code.
 pub(crate) fn role_scope(
     code: &[u8; 4],
     cid: &str,

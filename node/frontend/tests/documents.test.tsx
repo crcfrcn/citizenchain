@@ -1,4 +1,4 @@
-// 验证文档HTML引用稳定及目录更新前的重复封面清理。
+// 验证文档HTML引用稳定及目录更新前的重复封面清理。 / Verify the stability of the HTML reference of the document and clean up the duplicate cover before updating the directory.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

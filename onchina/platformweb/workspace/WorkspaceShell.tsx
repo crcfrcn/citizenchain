@@ -1,4 +1,4 @@
-// 通用机构工作台壳:只负责三段式导航和区块挂载,业务内容由各机构工作台注入。
+// 通用机构工作台壳:只负责三段式导航和区块挂载,业务内容由各机构工作台注入。 / General institutional workbench shell: only responsible for three-segment navigation and block mounting, and the business content is injected by the workbench of each institution.
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Segmented, Typography } from 'antd';

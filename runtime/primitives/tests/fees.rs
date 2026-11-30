@@ -1,8 +1,8 @@
-//! 私有费用取整算法与公开费率的原单元测试。
+//! 私有费用取整算法与公开费率的原单元测试。 / The original unit test of the private cost consolidation algorithm and the public rate.
 
 use super::*;
 
-/// 链上手续费三方分账必须等于 100%。
+/// 链上手续费三方分账必须等于 100%。 / The three-party split of the on-chain handling fee must be equal to 100%.
 #[test]
 fn onchain_fee_percents_sum_to_100() {
     assert_eq!(
@@ -11,13 +11,13 @@ fn onchain_fee_percents_sum_to_100() {
     );
 }
 
-/// 投票统一价为 1 元。
+/// 投票统一价为 1 元。 / The unified price of voting is 1 yuan.
 #[test]
 fn shared_fee_equals_one_yuan() {
     assert_eq!(FLAT_FEE, 100);
 }
 
-/// 链下费率上下限合法。
+/// 链下费率上下限合法。 / The upper and lower limits of the off-chain rate are legal.
 #[test]
 fn offchain_rate_bounds_consistent() {
     assert!(
@@ -26,13 +26,13 @@ fn offchain_rate_bounds_consistent() {
     );
 }
 
-/// 链上费率必须大于 0。
+/// 链上费率必须大于 0。 / The on-chain rate must be greater than 0.
 #[test]
 fn onchain_rate_positive() {
     assert!(ONCHAIN_FEE_RATE.deconstruct() > 0);
 }
 
-/// tip 永远为零，任何非零输入必须由收费执行器直接拒绝。
+/// tip 永远为零，任何非零输入必须由收费执行器直接拒绝。 / Tip is always zero, and any non-zero input must be directly rejected by the toll executor.
 #[test]
 fn transaction_tip_is_disabled() {
     assert_eq!(TRANSACTION_TIP, 0);
@@ -55,7 +55,7 @@ fn onchain_fee_handles_u128_max_without_distortion() {
     );
 }
 
-/// 链下费率 Perbill 到 bp 的换算保持稳定。
+/// 链下费率 Perbill 到 bp 的换算保持稳定。 / The conversion of the off-chain rate Perbill to bp remains stable.
 #[test]
 fn offchain_perbill_to_bp_conversion_stable() {
     assert_eq!(OFFCHAIN_FEE_RATE_MIN.deconstruct() / 100_000, 1);

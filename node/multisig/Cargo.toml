@@ -1,4 +1,4 @@
-# 提供多签转账提案和冷签功能。
+# 提供多签转账提案和冷签功能。 / Provide multi-signature transfer proposal and cold signature function.
 [package]
 name = "nodemultisig"
 description = "CitizenChain nodemultisig"

@@ -1,4 +1,4 @@
-//! 由治理规格枚举固定岗位及席位。
+//! 由治理规格枚举固定岗位及席位。 / The fixed positions and seats are enumerized by the governance specifications.
 
 extern crate alloc;
 
@@ -14,7 +14,7 @@ use primitives::{
 
 pub(super) type GenesisRole = (Vec<u8>, Vec<u8>, u32);
 
-/// 法定代表人的默认岗位由实体建档时写入，固定治理初始化枚举其余席位。
+/// 法定代表人的默认岗位由实体建档时写入，固定治理初始化枚举其余席位。 / The default position of the legal representative is written by the entity when the file is established, and the remaining seats are enumerized by fixed governance initialization.
 pub(super) fn fixed_seats(code: InstitutionCode) -> Vec<GenesisRole> {
     if code == FRG {
         return PROVINCE_CODE_INFOS

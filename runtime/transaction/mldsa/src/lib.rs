@@ -1,4 +1,4 @@
-//! 提供跨Runtime、SDK和钱包共用的ML-DSA身份、签名及二维码传输原语。
+//! 提供跨Runtime、SDK和钱包共用的ML-DSA身份、签名及二维码传输原语。 / Provide ML-DSA identity, signature and QR code transmission original language shared across Runtime, SDK and wallet.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -41,7 +41,7 @@ pub const fn legacy_derivation_allowed() -> bool {
     !cfg!(any(feature = "operation", feature = "pq-only"))
 }
 impl AccountAlgorithm {
-    /// 零表示使用本次构建的默认算法，不代表第三种签名算法。
+    /// 零表示使用本次构建的默认算法，不代表第三种签名算法。 / Zero means that the default algorithm built this time is used, which does not represent the third signature algorithm.
     pub fn from_option(value: u32) -> Result<Self, &'static str> {
         let algorithm = match value {
             0 => Self::default(),
@@ -56,8 +56,8 @@ impl AccountAlgorithm {
     }
 }
 
-/// 按 SCALE 规范编码 `ImplicationParts { base: (version, call), explicit, implicit }`。
-/// 输入均为已编码的字段字节，不附加 SCALE 向量长度；两种交易构建入口共用此实现。
+/// 按 SCALE 规范编码 `ImplicationParts { base: (version, call), explicit, implicit }`。 / Encode `ImplicationParts { base: (version, call), explicit, implicit }` according to the SCALE specification.
+/// 输入均为已编码的字段字节，不附加 SCALE 向量长度；两种交易构建入口共用此实现。 / The input is all encoded field bytes, and the SCALE vector length is not attached; the two transaction construction entrances share this implementation.
 pub fn transaction_implication(
     call: &[u8],
     explicit: &[u8],
@@ -79,7 +79,7 @@ pub fn review_message(account: &[u8; 32], review: &[u8]) -> [u8; 32] {
     transaction_message(account, &implication)
 }
 
-/// 使用官方通用交易外层编码，签名与证明的 SCALE 定义集中在本模块。
+/// 使用官方通用交易外层编码，签名与证明的 SCALE 定义集中在本模块。 / USING THE OFFICIAL GENERAL TRANSACTION OUTER CODING, THE SCALE DEFINITION OF SIGNATURE AND CERTIFICATE IS CONCENTRATED IN THIS MODULE.
 pub fn encode_transaction(proof: &Proof, extensions: &[u8], call: &[u8]) -> alloc::vec::Vec<u8> {
     let mut body = alloc::vec![0x45, EXTENSION_VERSION];
     body.extend(proof.encode());
@@ -93,7 +93,7 @@ pub fn encode_transaction(proof: &Proof, extensions: &[u8], call: &[u8]) -> allo
 #[derive(Clone, Eq, PartialEq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo)]
 pub struct PublicKey(pub [u8; PUBLIC_KEY_BYTES]);
 
-/// 客户端使用的真实签名公钥；PQ 公钥以共享引用保存，克隆轨迹不复制完整字节。
+/// 客户端使用的真实签名公钥；PQ 公钥以共享引用保存，克隆轨迹不复制完整字节。 / The real signature public key used by the client; PQ public key is saved by shared reference, and the clone track does not copy the complete byte.
 #[cfg(feature = "std")]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AccountPublicKey {
@@ -117,7 +117,7 @@ impl AccountPublicKey {
         }
     }
 
-    /// 账户派生关系只在本模块定义，账户标识与公钥字节分别保留。
+    /// 账户派生关系只在本模块定义，账户标识与公钥字节分别保留。 / The account derivative relationship is only defined in this module, and the account identification and public key byte are kept separately.
     pub fn account_id(&self) -> [u8; 32] {
         match self {
             Self::Sr25519(public) => *public,
@@ -146,7 +146,7 @@ pub fn hash(bytes: &[u8]) -> [u8; 32] {
     Blake2b::<U32>::digest(bytes).into()
 }
 
-/// 派生固定账户标识，不把 sr25519 账户重新解释为 PQ 账户。
+/// 派生固定账户标识，不把 sr25519 账户重新解释为 PQ 账户。 / Derive the fixed account identification, and do not reinterpret the sr25519 account as a PQ account.
 pub fn account_id(public: &PublicKey) -> [u8; 32] {
     let mut digest = Blake2b::<U32>::new();
     digest.update(ACCOUNT_DOMAIN);
@@ -154,8 +154,8 @@ pub fn account_id(public: &PublicKey) -> [u8; 32] {
     digest.finalize().into()
 }
 
-/// 签署 SDK 的完整签名约束，覆盖扩展版本、调用和隐式字段。
-/// 签名明确覆盖账户标识，避免调用方意外复用密钥时混淆账户。
+/// 签署 SDK 的完整签名约束，覆盖扩展版本、调用和隐式字段。 / Sign the complete signature constraint of the SDK, covering the extended version, call and implicit fields.
+/// 签名明确覆盖账户标识，避免调用方意外复用密钥时混淆账户。 / The signature clearly covers the account identification to avoid confusing the account when the caller accidentally reuses the key.
 pub fn transaction_message(account: &[u8; 32], implication: &[u8]) -> [u8; 32] {
     let mut digest = Blake2b::<U32>::new();
     digest.update(TRANSACTION_DOMAIN);
@@ -170,7 +170,7 @@ pub fn verify(public: &PublicKey, message: &[u8], signature: &Signature) -> bool
         .unwrap_or(false)
 }
 
-/// 使用完整 PQ 公钥验签，并核对该公钥派生的账户标识。
+/// 使用完整 PQ 公钥验签，并核对该公钥派生的账户标识。 / Use the complete PQ public key signature verification and check the account identification derived from the public key.
 pub fn verify_account_signature(
     account: &[u8; 32],
     public: &PublicKey,
@@ -180,7 +180,7 @@ pub fn verify_account_signature(
     account_id(public) == *account && verify(public, message, signature)
 }
 
-/// 两个原生消费者使用同一子账户种子和域分隔规则，私密材料不写入链上。
+/// 两个原生消费者使用同一子账户种子和域分隔规则，私密材料不写入链上。 / Two native consumers use the same sub-account seed and domain separation rules, and private materials are not written on the chain.
 #[cfg(feature = "signing")]
 pub fn seed_from_account(child: &[u8; 32]) -> zeroize::Zeroizing<[u8; 32]> {
     let mut seed = zeroize::Zeroizing::new([0u8; 32]);
@@ -198,7 +198,7 @@ pub fn public_key(child: &[u8; 32]) -> PublicKey {
     PublicKey(public.into_bytes())
 }
 
-/// 按 FIPS 204 执行确定性签名（rnd=0），无需运行时随机数或导出私钥。
+/// 按 FIPS 204 执行确定性签名（rnd=0），无需运行时随机数或导出私钥。 / Perform determinitive signature (rnd=0) according to FIPS 204, no runtime random number or export private key.
 #[cfg(feature = "signing")]
 pub fn sign(child: &[u8; 32], message: &[u8]) -> Result<Signature, &'static str> {
     sign_with_public(child, message).map(|(_, signature)| signature)
@@ -216,7 +216,7 @@ pub fn sign_with_public(
     Ok((PublicKey(public.into_bytes()), Signature(signature)))
 }
 
-/// 统一签名证明结构，供 SDK 交易编码与钱包审阅解码共用。
+/// 统一签名证明结构，供 SDK 交易编码与钱包审阅解码共用。 / Unified signature proof structure for SDK transaction coding and wallet review and decoding.
 #[derive(Clone, Debug, Eq, PartialEq, Encode, Decode, DecodeWithMemTracking, TypeInfo)]
 pub enum Proof {
     #[codec(index = 0)]
@@ -237,7 +237,7 @@ pub enum Proof {
     },
 }
 
-/// 统一签名信封边界，返回公钥与签名字节的借用切片。
+/// 统一签名信封边界，返回公钥与签名字节的借用切片。 / Unify the signature envelope boundary and return the borrowed slice of the public key and signature byte.
 pub fn signature_parts(wire: &[u8]) -> Result<(Option<&[u8]>, &[u8]), &'static str> {
     match wire.len() {
         SR25519_SIGNATURE_BYTES => Ok((None, wire)),
@@ -249,7 +249,7 @@ pub fn signature_parts(wire: &[u8]) -> Result<(Option<&[u8]>, &[u8]), &'static s
     }
 }
 
-/// 二维码等传输层只提供字段，长度约束与信封组装统一由本模块执行。
+/// 二维码等传输层只提供字段，长度约束与信封组装统一由本模块执行。 / The transmission layer such as QR code only provides fields, and the length constraint and envelope assembly are executed by this module.
 pub fn join_signature_parts(
     public: Option<&[u8]>,
     signature: &[u8],
@@ -266,7 +266,7 @@ pub fn join_signature_parts(
     }
 }
 
-/// 固定类型保证长度有效，客户端无需自行拼接 PQ 信封。
+/// 固定类型保证长度有效，客户端无需自行拼接 PQ 信封。 / The fixed type ensures that the length is valid, and the client does not need to assemble the PQ envelope by itself.
 pub fn encode_pq_signature(public: &PublicKey, signature: &Signature) -> alloc::vec::Vec<u8> {
     join_signature_parts(Some(&public.0), &signature.0).expect("固定类型的签名长度必须有效")
 }
@@ -280,7 +280,7 @@ pub fn decode_pq_signature(wire: &[u8]) -> Result<(PublicKey, Signature), &'stat
     ))
 }
 
-/// 首次与后续交易的证明选择集中在此，后续交易不复制公钥。
+/// 首次与后续交易的证明选择集中在此，后续交易不复制公钥。 / The proof selection of the first and subsequent transactions is concentrated here, and the subsequent transactions do not copy the public key.
 pub fn transaction_proof(
     account: [u8; 32],
     public: &PublicKey,
@@ -301,7 +301,7 @@ pub fn transaction_proof(
     }
 }
 
-/// 验证联网端收到的完整信封，再使用统一证明规则组装交易。
+/// 验证联网端收到的完整信封，再使用统一证明规则组装交易。 / Verify the complete envelope received by the network terminal, and then use the unified certification rules to assemble the transaction.
 pub fn verified_transaction(
     account: [u8; 32],
     wire: &[u8],
@@ -326,7 +326,7 @@ pub fn verified_transaction(
     ))
 }
 
-/// 本地签名仅派生一次密钥；签名约束、证明选择与交易编码均由本模块处理。
+/// 本地签名仅派生一次密钥；签名约束、证明选择与交易编码均由本模块处理。 / The local signature only derives the key once; signature constraints, proof selection and transaction coding are all handled by this module.
 #[cfg(feature = "signing")]
 pub fn sign_transaction(
     child: &[u8; 32],
@@ -349,7 +349,7 @@ pub fn sign_transaction(
     ))
 }
 
-/// SDK 与钱包共用原生接口，不依赖 FRAME，不创建句柄或由原生端持有的缓冲区。
+/// SDK 与钱包共用原生接口，不依赖 FRAME，不创建句柄或由原生端持有的缓冲区。 / SDK shares a native interface with the wallet, does not rely on FRAME, does not create handles or buffers held by the native end.
 #[cfg(feature = "ffi")]
 pub mod ffi {
     use super::*;
@@ -381,7 +381,7 @@ pub mod ffi {
             unsafe { slice::from_raw_parts(bytes, length) }
         })
     }
-    /// 调用方须提供可读的 32 字节种子及可写的 1952 字节输出缓冲区。
+    /// 调用方须提供可读的 32 字节种子及可写的 1952 字节输出缓冲区。 / The caller must provide a readable 32-byte seed and a writable 1952-byte output buffer.
     #[no_mangle]
     pub unsafe extern "C" fn gmb_mldsa_public_key(child: *const u8, out: *mut u8) -> i32 {
         guarded(|| {
@@ -396,7 +396,7 @@ pub mod ffi {
             Ok(())
         })
     }
-    /// 调用方须提供容纳 1952 字节公钥与 3309 字节签名的输出缓冲区。
+    /// 调用方须提供容纳 1952 字节公钥与 3309 字节签名的输出缓冲区。 / The caller must provide an output buffer containing 1952 bytes of public key and 3309 bytes of signatures.
     #[no_mangle]
     pub unsafe extern "C" fn gmb_mldsa_sign(
         child: *const u8,
@@ -421,7 +421,7 @@ pub mod ffi {
             Ok(())
         })
     }
-    /// 调用方提供固定长度公钥、签名及可写的完整信封缓冲区。
+    /// 调用方提供固定长度公钥、签名及可写的完整信封缓冲区。 / The caller provides a fixed-length public key, signature and a writeable full envelope buffer.
     #[no_mangle]
     pub unsafe extern "C" fn gmb_mldsa_signature_encode(
         public: *const u8,
@@ -448,7 +448,7 @@ pub mod ffi {
         })
     }
 
-    /// 输出缓冲区分别容纳最大公钥和签名，算法编号决定各输出的有效长度。
+    /// 输出缓冲区分别容纳最大公钥和签名，算法编号决定各输出的有效长度。 / The output buffer accommodates the maximum public key and signature respectively, and the algorithm number determines the effective length of each output.
     #[no_mangle]
     pub unsafe extern "C" fn gmb_mldsa_signature_decode(
         wire: *const u8,
@@ -576,7 +576,7 @@ mod runtime {
         fn enter_operation();
     }
 
-    /// 在本模块适配既有阶段存储，创世模块不依赖签名模块。
+    /// 在本模块适配既有阶段存储，创世模块不依赖签名模块。 / In this module, the existing stage storage is adapted, and the Genesis module does not rely on the signature module.
     pub struct GenesisChainPhase<T>(PhantomData<T>);
 
     impl<T: genesis::Config> ChainPhase for GenesisChainPhase<T> {
@@ -621,7 +621,7 @@ mod runtime {
     }
     pub use pallet::*;
 
-    /// 交易外层证明与既有身份凭证钩子共用账户验签实现。
+    /// 交易外层证明与既有身份凭证钩子共用账户验签实现。 / Transaction outer certificate and existing identity certificate hook share account signature verification realization.
     pub fn verify_account<T: Config>(
         account: &AccountId32,
         message: &[u8],

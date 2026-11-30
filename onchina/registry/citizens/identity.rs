@@ -1,4 +1,4 @@
-//! 核对既有公民账户绑定，准备并确认身份上链所需签名。
+//! 核对既有公民账户绑定，准备并确认身份上链所需签名。 / Check the binding of existing citizen accounts, and prepare and confirm the signatures required for identity on the chain.
 
 #![allow(clippy::result_large_err)]
 
@@ -24,8 +24,8 @@ use crate::citizens::admin_entry::{
 use crate::*;
 use onchina::crypto::pubkey::same_account_id;
 
-/// 身份写入授权的有效期（秒，按链上时间推算）；
-/// 不得超过链端 `MAX_CID_AUTHORIZATION_LIFETIME_SECS`（600 秒）。
+/// 身份写入授权的有效期（秒，按链上时间推算）； / The validity period of identity write authorization (seconds, extrapred by time on the chain);
+/// 不得超过链端 `MAX_CID_AUTHORIZATION_LIFETIME_SECS`（600 秒）。 / Do not exceed the chain end `MAX_CID_AUTHORIZATION_LIFETIME_SECS` (600 seconds).
 const CITIZEN_IDENTITY_AUTHORIZATION_LIFETIME_SECS: u64 = 180;
 
 const CITIZEN_IDENTITY_PALLET_INDEX: u8 = 10;
@@ -98,7 +98,7 @@ pub(crate) struct CompleteCitizenOnchainOutput {
     pub(crate) identity_sign_request: String,
 }
 
-/// 所有注册局都可查询的链上公开 CID 绑定，不包含任何链下公民档案。
+/// 所有注册局都可查询的链上公开 CID 绑定，不包含任何链下公民档案。 / All registries can query the on-chain public CID binding, which does not contain any off-chain citizen files.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct FinalizedCitizenBindingOutput {
@@ -146,8 +146,8 @@ pub(crate) async fn finalized_citizen_binding(
     if snapshot.is_unoccupied() {
         return api_error(StatusCode::NOT_FOUND, 1004, "链上 CID 不存在");
     }
-    // Revoked 记录可在链上保留最后账户映射供审计，但接口中的 account_id 只表达
-    // 当前有效控制钱包；吊销后必须为空，禁止把旧账户继续展示成当前授权。
+    // Revoked 记录可在链上保留最后账户映射供审计，但接口中的 account_id 只表达 / The Revevoked record can keep the last account mapping on the chain for audit, but the account_id in the interface only expresses
+    // 当前有效控制钱包；吊销后必须为空，禁止把旧账户继续展示成当前授权。 / The current effective control of the wallet; it must be empty after revocation, and it is forbidden to continue to display the old account as the current authorization.
     let active_binding = snapshot.active_binding();
     let binding_active = active_binding.is_some();
     let account_id = active_binding.map(|(account_id, _)| format!("0x{}", hex::encode(account_id)));
@@ -187,9 +187,9 @@ pub(crate) async fn prepare_citizen_onchain_signature(
     if let Err(resp) = ensure_registry_admin(&ctx) {
         return resp;
     }
-    // 本步只构造待公民签名的载荷，不产生 extrinsic、不建冷签会话，属 Session 档。
-    // 整个业务操作的那一次 Passkey 消费在 `complete_citizen_onchain_signature`
-    // ——即真正创建冷签会话、授权链上写的那一步，保持「一次操作一次 passkey」。
+    // 本步只构造待公民签名的载荷，不产生 extrinsic、不建冷签会话，属 Session 档。 / This step only constructs the load to be signed by citizens. It does not generate extrinsic and does not build cold signature sessions. It belongs to the Session file.
+    // 整个业务操作的那一次 Passkey 消费在 `complete_citizen_onchain_signature` / The Passkey consumption of the whole business operation is in `complete_citizen_onchain_signature`
+    // ——即真正创建冷签会话、授权链上写的那一步，保持「一次操作一次 passkey」。 / ——That is, the step of really creating a cold-signing session and writing on the authorization chain, maintaining "one operation and one passkey".
     let citizen_account = match resolve_citizen_account(input.account_id.as_str()) {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -225,7 +225,7 @@ pub(crate) async fn prepare_citizen_onchain_signature(
             Ok(v) => v,
             Err(resp) => return resp,
         };
-    // 创世哈希与身份版本取自同一 finalized 快照；有效期按链上时间推算，不用本机时间。
+    // 创世哈希与身份版本取自同一 finalized 快照；有效期按链上时间推算，不用本机时间。 / The Genesis hash and identity version are taken from the same finalized snapshot; the validity period is calculated according to the time on the chain, without the local time.
     let authorization_expires_at = snapshot
         .chain_now_seconds
         .saturating_add(CITIZEN_IDENTITY_AUTHORIZATION_LIFETIME_SECS);
@@ -300,8 +300,8 @@ pub(crate) async fn complete_citizen_onchain_signature(
     if let Err(resp) = ensure_registry_admin(&ctx) {
         return resp;
     }
-    // 链上写(PasskeyColdSign 档):本步凭公民回签创建管理员冷签会话，是整个
-    // 公民上链操作真正被授权的那一刻，故这里消费本次操作唯一的一次 Passkey。
+    // 链上写(PasskeyColdSign 档):本步凭公民回签创建管理员冷签会话，是整个 / Write on the chain (PasskeyColdSign file): This step is to create an administrator cold signature session with citizen return, which is the whole
+    // 公民上链操作真正被授权的那一刻，故这里消费本次操作唯一的一次 Passkey。 / The moment the citizen's on-chain operation is really authorized, so here is the only Passkey spent on this operation.
     let passkey = match onchina::authentication::passkey::require_passkey_assertion(
         &state,
         &headers,
@@ -374,14 +374,14 @@ pub(crate) async fn complete_citizen_onchain_signature(
             "公民签名响应与当前业务操作不一致",
         );
     }
-    // 只使用准备阶段保存在后端的岗位，不从公民回签请求取办理身份。
+    // 只使用准备阶段保存在后端的岗位，不从公民回签请求取办理身份。 / Only use the posts saved in the back-end in the preparation stage, and do not take the identity from the citizen's return signature request.
     let actor_role_code = operation.actor_role_code.clone();
     let account_id = sign_response.body.account_id;
     if !same_account_id(account_id.as_str(), citizen_account.account_id.as_str()) {
         return api_error(StatusCode::FORBIDDEN, 1003, "签名钱包与录入钱包不一致");
     }
     let citizen_signature = sign_response.body.signature;
-    // 身份版本与有效期取 prepare 阶段落库的值，不在此重新推算。
+    // 身份版本与有效期取 prepare 阶段落库的值，不在此重新推算。 / The identity version and the validity period are taken from the value of the prepare stage, which is not recalculated here.
     let (_, snapshot) = match resolve_operation_role(
         &state,
         &ctx,
@@ -442,9 +442,9 @@ pub(crate) async fn complete_citizen_onchain_signature(
         CITIZEN_IDENTITY_PALLET_INDEX,
         payload.identity_level.call_index(),
     );
-    // QR 载荷 = 完整 runtime 签名载荷(与钱包解码器扩展尾规则对齐),
-    // CitizenWallet 只签名一次并显示响应二维码；OnChina 回扫后经
-    // /api/admin/chain/submit 统一组装和提交。
+    // QR 载荷 = 完整 runtime 签名载荷(与钱包解码器扩展尾规则对齐), / QR load = complete runtime signature load (aligned with the wallet decoder extension tail rule),
+    // CitizenWallet 只签名一次并显示响应二维码；OnChina 回扫后经 / CitizenWallet only signs once and displays the response QR code; OnChina scans back through
+    // /api/admin/chain/submit 统一组装和提交。 / /Api/admin/chain/submit unified assembly and submission.
     let prepared =
         match onchina::chain_submit::prepare_signing(&call, ctx.account_id.as_str()).await {
             Ok(v) => v,
@@ -523,14 +523,14 @@ pub(crate) struct CitizenOnchainOperation {
     citizen_account_id: String,
     identity_level: String,
     payload_hex: String,
-    /// 公民签名时链上该 CID 的身份版本。
+    /// 公民签名时链上该 CID 的身份版本。 / The identity version of the CID on the chain when the citizen signs.
     expected_identity_version: u64,
-    /// 链上授权有效期（Unix 秒）；与公民签名覆盖的值必须一致。
+    /// 链上授权有效期（Unix 秒）；与公民签名覆盖的值必须一致。 / The validity period of on-chain authorization (Unix seconds); the value covered by the citizen's signature must be consistent.
     authorization_expires_at: u64,
     expires_at: chrono::DateTime<Utc>,
 }
 
-/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。
+/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。 / The local database of the registry is expanded; the platform connection is reused, and the original SQL and transaction order are maintained.
 pub(crate) trait IdentityOperations {
     fn insert_citizen_onchain_operation(
         &self,
@@ -665,13 +665,13 @@ impl IdentityOperations for Db {
 }
 
 struct CitizenIdentityPayloadBytes {
-    /// extrinsic 的 payload 参数本体（不含防重放包装）。
+    /// extrinsic 的 payload 参数本体（不含防重放包装）。 / The payload parameter body of extrinsic (excluding anti-replay packaging).
     payload_bytes: Vec<u8>,
     identity_level: CitizenOnchainIdentityLevel,
 }
 
-/// 公民签名覆盖的完整字节：`genesis_hash ++ payload ++ version ++ expires_at`；
-/// 字段序与链端 `CitizenIdentityAuthorization` 严格一致。
+/// 公民签名覆盖的完整字节：`genesis_hash ++ payload ++ version ++ expires_at`； / The full byte covered by the citizen's signature: `genesis_hash ++ payload ++ version ++ expires_at`;
+/// 字段序与链端 `CitizenIdentityAuthorization` 严格一致。 / The field order is strictly consistent with the chain end `CitizenIdentityAuthorization`.
 fn build_citizen_identity_authorization_bytes(
     genesis_hash: &[u8; 32],
     payload_bytes: &[u8],
@@ -771,8 +771,8 @@ fn build_voting_identity_payload(
     }
     let birth_date = NaiveDate::parse_from_str(record.citizen_birth_date.as_str(), "%Y-%m-%d")
         .map_err(|_| api_error(StatusCode::BAD_REQUEST, 1001, "公民出生日期格式错误"))?;
-    // BFF 侧防误推门:未满 16 周岁不推送链上身份。年龄不入链载荷,链上不存/不算年龄;
-    // 竞选身份的最小年龄由链端按 birth_date 复核,投票身份靠状态+护照有效期窗口判定能否投票。
+    // BFF 侧防误推门:未满 16 周岁不推送链上身份。年龄不入链载荷,链上不存/不算年龄; / BFF side anti-mistake push door: under the age of 16 will not push the identity on the chain. Age does not enter the chain load, and does not store/count age on the chain;
+    // 竞选身份的最小年龄由链端按 birth_date 复核,投票身份靠状态+护照有效期窗口判定能否投票。 / The minimum age of the campaign status is reviewed by the chain end according to birth_date, and the voting status is determined by the status + the passport validity window.
     let age = citizen_age_years(Utc::now().date_naive(), birth_date);
     if age < MIN_ONCHAIN_CITIZEN_AGE_YEARS {
         return Err(api_error(
@@ -859,9 +859,9 @@ fn build_citizen_identity_payload(
         }
     };
     payload.payload_bytes.push(sex);
-    // birth_date: u32 YYYYMMDD(LE),CandidateIdentityPayload 末字段。
-    // 出生日期是注册局新增公民时必填、写入后不可修改的档案字段(citizen_birth_date),
-    // 链端凭此实时计算竞选公民年龄。SCALE 布局须与链端结构体逐字节一致。
+    // birth_date: u32 YYYYMMDD(LE),CandidateIdentityPayload 末字段。 / birth_date: u32 YYYYMMDD(LE), CandidateIdentityPayload last field.
+    // 出生日期是注册局新增公民时必填、写入后不可修改的档案字段(citizen_birth_date), / The date of birth is a file field (citizen_birth_date) that is required and cannot be modified after writing when a new citizen in the registry.
+    // 链端凭此实时计算竞选公民年龄。SCALE 布局须与链端结构体逐字节一致。 / The chain end uses this to calculate the age of campaign citizens in real time. The SCALE layout must be consistent with the chain-end structure by byte.
     let birth_date = NaiveDate::parse_from_str(record.citizen_birth_date.as_str(), "%Y-%m-%d")
         .map_err(|_| api_error(StatusCode::BAD_REQUEST, 1001, "公民出生日期格式错误"))?;
     let birth_date_u32 =
@@ -968,7 +968,7 @@ fn encode_citizen_identity_call(
     out.extend(Compact(actor_role_code.len() as u32).encode());
     out.extend_from_slice(actor_role_code.as_bytes());
     out.extend_from_slice(payload_bytes);
-    // 防重放两标量紧跟 payload，与链端 extrinsic 参数序一致。
+    // 防重放两标量紧跟 payload，与链端 extrinsic 参数序一致。 / The two scalars to prevent replay closely follow the payload, which is consistent with the extrinsic parameter order of the chain end.
     out.extend(expected_identity_version.to_le_bytes());
     out.extend(authorization_expires_at.to_le_bytes());
     out.extend(Compact(citizen_signature.len() as u32).encode());

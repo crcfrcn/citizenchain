@@ -1,4 +1,4 @@
-//! 已通过提案的异步业务执行、重试期限和管理员恢复入口。
+//! 已通过提案的异步业务执行、重试期限和管理员恢复入口。 / The proposed asynchronous business execution, retry period and administrator recovery entrance have been passed.
 
 use crate::pallet::*;
 use crate::weights::WeightInfo;
@@ -14,9 +14,9 @@ use frame_system::pallet_prelude::BlockNumberFor;
 use sp_runtime::traits::{SaturatedConversion, Saturating};
 
 impl<T: Config> Pallet<T> {
-    /// 在 Runtime 共享维护预算与既有条数上界内处理通过提案。
+    /// 在 Runtime 共享维护预算与既有条数上界内处理通过提案。 / Process the approved proposal within the upper boundary of the Runtime shared maintenance budget and the existing number of bars.
     ///
-    /// 每项组合业务实测权重、系统换码、对象读取及终态成本，避免重回调未计费。
+    /// 每项组合业务实测权重、系统换码、对象读取及终态成本，避免重回调未计费。 / Each combination of business actual measurement weight, system code change, object reading and final state cost, avoid re-calling and unbilling.
     pub(crate) fn process_pending_proposal_executions(
         now: BlockNumberFor<T>,
         execution_budget: Weight,
@@ -40,7 +40,7 @@ impl<T: Config> Pallet<T> {
             if state.next_attempt_at > now {
                 continue;
             }
-            // 基准计入框架/常用业务，系统换码与完整对象读取在消费处单独预留。
+            // 基准计入框架/常用业务，系统换码与完整对象读取在消费处单独预留。 / The benchmark is included in the framework/common business, and the system code change and the complete object reading are reserved separately at the consumption point.
             let inspect = T::WeightInfo::terminal_item();
             if weight.saturating_add(inspect).any_gt(execution_budget) {
                 break;
@@ -104,17 +104,17 @@ impl<T: Config> Pallet<T> {
         weight
     }
 
-    /// 统一处理异步业务执行的所有错误。
+    /// 统一处理异步业务执行的所有错误。 / Handle all errors in asynchronous business execution uniformly.
     ///
-    /// 回调 Err、Ignored、结果应用错误和 Track 后处理错误都必须走同一计数与退避，
-    /// 禁止事务回滚后把原始 attempts 原样塞回下一块。
+    /// 回调 Err、Ignored、结果应用错误和 Track 后处理错误都必须走同一计数与退避， / The callback Err, Ignored, result application error and Track post-processing error must follow the same count and retreat.
+    /// 禁止事务回滚后把原始 attempts 原样塞回下一块。 / After prohibiting the transaction from rolling back, the original attempts are stuffed back to the next one as it is.
     fn handle_automatic_execution_failure(
         proposal_id: u128,
         state: &mut PendingExecutionState<BlockNumberFor<T>>,
         now: BlockNumberFor<T>,
     ) {
         let Some(proposal) = Proposals::<T>::get(proposal_id) else {
-            // 孤儿队列没有可恢复对象，继续重试只会永久消耗执行预算。
+            // 孤儿队列没有可恢复对象，继续重试只会永久消耗执行预算。 / There is no recoverable object in the orphan queue, and continuing to retry will only permanently consume the execution budget.
             PendingProposalExecutions::<T>::remove(proposal_id);
             return;
         };
@@ -125,8 +125,8 @@ impl<T: Config> Pallet<T> {
 
         state.attempts = state.attempts.saturating_add(1);
         if u32::from(state.attempts) >= T::MaxManualExecutionAttempts::get() {
-            // 执行业务回调的重试在这里永久停止。终态副作用使用独立队列，
-            // 即使 Track 终态钩子自身损坏，也不能重新执行业务动作。
+            // 执行业务回调的重试在这里永久停止。终态副作用使用独立队列， / The retry to execute the business callback will be permanently stopped here. End-state side effects use independent cohorts,
+            // 即使 Track 终态钩子自身损坏，也不能重新执行业务动作。 / Even if the Track terminal hook itself is damaged, the business action cannot be re-executed.
             let terminalized = with_transaction(|| {
                 let result = (|| -> DispatchResult {
                     Self::set_proposal_status(proposal_id, STATUS_EXECUTION_FAILED)?;
@@ -165,10 +165,10 @@ impl<T: Config> Pallet<T> {
         });
     }
 
-    /// 为已经进入 EXECUTION_FAILED 的提案补齐终态副作用。
+    /// 为已经进入 EXECUTION_FAILED 的提案补齐终态副作用。 / Complete the final side effects for proposals that have entered EXECUTION_FAILED.
     ///
-    /// 该队列绝不调用业务执行回调；连续失败后独立 dead-letter，避免重新污染
-    /// PendingProposalExecutions 或形成每块热循环。
+    /// 该队列绝不调用业务执行回调；连续失败后独立 dead-letter，避免重新污染 / The queue never calls the business execution callback; dead-letter is independent after continuous failure to avoid re-contamination.
+    /// PendingProposalExecutions 或形成每块热循环。 / PendingProposalExecutions or form each hot cycle.
     pub(crate) fn process_pending_terminal_finalizations(
         now: BlockNumberFor<T>,
         budget: Weight,
@@ -262,9 +262,9 @@ impl<T: Config> Pallet<T> {
                 if kind == PROPOSAL_KIND_INTERNAL {
                     Self::schedule_execution_retry(proposal_id)
                 } else {
-                    // 当前统一 retry/cancel 资格只支持内部提案；机构按岗位有效选民
-                    // 快照、个人多签按管理员快照；
-                    // joint callback 若误返回 RetryableFailed，立即失败终态，避免 PASSED 卡死。
+                    // 当前统一 retry/cancel 资格只支持内部提案；机构按岗位有效选民 / At present, the unified retry/cancel qualification only supports internal proposals; the effective voters of the institution by position
+                    // 快照、个人多签按管理员快照； / Snapshot, personal multi-signing according to the administrator snapshot;
+                    // joint callback 若误返回 RetryableFailed，立即失败终态，避免 PASSED 卡死。 / If joint callback returns RetryableFailed by mistake, it will immediately fail to avoid PASSED stuck.
                     Self::set_proposal_status(proposal_id, STATUS_EXECUTION_FAILED)
                 }
             }
@@ -274,7 +274,7 @@ impl<T: Config> Pallet<T> {
         }
     }
 
-    /// 固定有界的截止桶先搬入既有待过期表；本块预算不足也不会丢掉到期项。
+    /// 固定有界的截止桶先搬入既有待过期表；本块预算不足也不会丢掉到期项。 / The fixed-bounded cut-off bucket is moved into the existing pending expiration table first; if the budget of this block is insufficient, the due item will not be lost.
     pub(crate) fn process_execution_retry_deadlines(now: BlockNumberFor<T>) -> Weight {
         let queue = ExecutionRetryDeadlines::<T>::take(now);
         let count = queue.len() as u32;

@@ -1,4 +1,4 @@
-//! 维护公权机构岗位、人员 CID 任职及业务权限。
+//! 维护公权机构岗位、人员 CID 任职及业务权限。 / Maintain the positions, personnel CID positions and business authority of public authorities.
 
 extern crate alloc;
 
@@ -46,7 +46,7 @@ pub type RolePermissionsOf<T> =
 const MAX_ROLE_CODE_GENERATION_ATTEMPTS: u32 = 16;
 
 impl<T: Config> Pallet<T> {
-    /// 治理岗位保留真实提案ID及原哈希格式。
+    /// 治理岗位保留真实提案ID及原哈希格式。 / The governance position retains the real proposal ID and the original hash format.
     pub(crate) fn allocate_dynamic_role_code(
         cid_number: &CidNumberOf<T>,
         current_nonce: u64,
@@ -62,7 +62,7 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 登记来源使用真实载荷引用；和治理共用单调nonce与永久占用检查。
+    /// 登记来源使用真实载荷引用；和治理共用单调nonce与永久占用检查。 / The registration source uses real payload reference; and governance share monotonous nonce and permanent occupancy check.
     pub(crate) fn allocate_registration_role_code(
         cid_number: &CidNumberOf<T>,
         current_nonce: u64,
@@ -116,10 +116,10 @@ impl<T: Config> Pallet<T> {
             && current_day <= assignment.term_end
     }
 
-    /// 校验并写入一组岗位、任职。
+    /// 校验并写入一组岗位、任职。 / Check and write into a group of positions and positions.
     ///
-    /// 注册创建只接受 `Registry`，创世构建只接受 `Genesis`；投票中的中间状态
-    /// 不得写入 entity，投票引擎只能在最终结果确定后调用任职结果入口。
+    /// 注册创建只接受 `Registry`，创世构建只接受 `Genesis`；投票中的中间状态 / Registration creation only accepts `Registry`, Genesis construction only accepts `Genesis`; intermediate state in voting
+    /// 不得写入 entity，投票引擎只能在最终结果确定后调用任职结果入口。 / Intermediate voting state must not be written into entity; the voting engine may call the appointment-outcome entry point only after the final outcome is determined.
     #[frame_support::transactional]
     pub fn store_roles_and_assignments(
         cid_number: &CidNumberOf<T>,
@@ -222,7 +222,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// 为新机构写入唯一默认法定代表人岗位；首次登记允许岗位空缺。
+    /// 为新机构写入唯一默认法定代表人岗位；首次登记允许岗位空缺。 / Write the position of the only default legal representative for the new institution; the first registration allows vacancies.
     pub fn store_default_legal_representative_role(cid_number: &CidNumberOf<T>) -> DispatchResult {
         Self::store_vacant_genesis_role(
             cid_number,
@@ -231,7 +231,7 @@ impl<T: Config> Pallet<T> {
         )
     }
 
-    /// 为联邦安全局写入创世「局长」岗位；与该机构自带的 LR 并存。
+    /// 为联邦安全局写入创世「局长」岗位；与该机构自带的 LR 并存。 / Write to the post of "Director" of Genesis for the Federal Security Service; coexist with the agency's own LR.
     pub fn store_genesis_director_role(cid_number: &CidNumberOf<T>) -> DispatchResult {
         Self::store_vacant_genesis_role(
             cid_number,
@@ -240,10 +240,10 @@ impl<T: Config> Pallet<T> {
         )
     }
 
-    /// 写入一个**空缺**的创世固定岗位。
+    /// 写入一个**空缺**的创世固定岗位。 / Write into a **vacancy** permanent position in Genesis.
     ///
-    /// `term_required = false`：创世期一律不设任期，任期规则由运行期业务模块逐个规范。
-    /// 幂等：岗位已存在且形状一致时只补权限，不改写。
+    /// `term_required = false`：创世期一律不设任期，任期规则由运行期业务模块逐个规范。 / `term_required = false`: There is no term of office during the creation period, and the term of office rules are standardized one by one by the operating period business module.
+    /// 幂等：岗位已存在且形状一致时只补权限，不改写。 / Idempotent: if the role already exists with the same shape, supplement its permissions without overwriting it.
     fn store_vacant_genesis_role(
         cid_number: &CidNumberOf<T>,
         role_code_bytes: &[u8],
@@ -294,13 +294,13 @@ impl<T: Config> Pallet<T> {
             &role_code,
             RoleAssignmentsOf::<T>::default(),
         );
-        // 权限以准确 CID + 岗位码入库：承担法律签署职责的机构（LR）写入 leg-yuan Vote，
-        // 固定目录中无该岗位规格的一律保持空权限。
+        // 权限以准确 CID + 岗位码入库：承担法律签署职责的机构（LR）写入 leg-yuan Vote， / Permission to enter the library with accurate CID + job code: the institution (LR) that undertakes the responsibility of legal signing is written into leg-yuan Vote,
+        // 固定目录中无该岗位规格的一律保持空权限。 / If there is no job specification in the fixed catalog, all empty permissions will be kept.
         Self::store_role_permissions_from_fixed_directory(cid_number, &role_code)?;
         Ok(())
     }
 
-    /// 把共享固定权限目录转换成当前 entity 的有界存储结构。
+    /// 把共享固定权限目录转换成当前 entity 的有界存储结构。 / Convert the shared fixed-permission catalog into the current entity's bounded storage representation.
     fn store_role_permissions_from_fixed_directory(
         cid_number: &CidNumberOf<T>,
         role_code: &RoleCodeOf,
@@ -350,7 +350,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// 创世专用入口：来源必须为 `Genesis`，失败由创世构建直接中止。
+    /// 创世专用入口：来源必须为 `Genesis`，失败由创世构建直接中止。 / Genesis dedicated entrance: The source must be `Genesis`, and failure is directly stopped by Genesis construction.
     pub fn store_genesis_roles_and_assignments(
         cid_number: &CidNumberOf<T>,
         roles: &InstitutionRolesOf<T>,
@@ -364,10 +364,10 @@ impl<T: Config> Pallet<T> {
         )
     }
 
-    /// 创世专用入口：按共享固定目录写入受保护岗位权限，包含永久空权限的 LR。
+    /// 创世专用入口：按共享固定目录写入受保护岗位权限，包含永久空权限的 LR。 / Genesis dedicated entrance: write the permissions of protected posts according to the shared fixed directory, including LR with permanent empty permissions.
     ///
-    /// 权限主体必须是准确的创世 CID + 固定岗位码；任一动作超出该 CID 顶层能力时，
-    /// 创世构建立即失败，禁止写入半套权限或按机构码扩大授权。
+    /// 权限主体必须是准确的创世 CID + 固定岗位码；任一动作超出该 CID 顶层能力时， / The authority subject must be the accurate Genesis CID + fixed post code; when any action exceeds the top-level ability of the CID,
+    /// 创世构建立即失败，禁止写入半套权限或按机构码扩大授权。 / Fail genesis construction immediately; do not write an incomplete permission set or broaden authorization by institution code.
     pub fn store_genesis_fixed_role_permissions(
         cid_number: &CidNumberOf<T>,
         role_code: &RoleCodeOf,
@@ -393,7 +393,7 @@ impl<T: Config> Pallet<T> {
 }
 
 impl<T: Config> Pallet<T> {
-    /// 任职仅接受本机构类型允许的有效人员 CID。
+    /// 任职仅接受本机构类型允许的有效人员 CID。 / Only valid personnel allowed by the type of this institution are accepted for CID.
     pub(crate) fn has_person_binding(raw: &[u8]) -> bool {
         let Ok(person_cid) = CidNumber::try_from(raw.to_vec()) else {
             return false;
@@ -512,7 +512,7 @@ impl<T: Config> InstitutionRoleAuthorizationQuery<T::AccountId> for Pallet<T> {
         let Ok(cid_number) = CidNumberOf::<T>::try_from(role_subject.cid_number.clone()) else {
             return false;
         };
-        // 先验证签名钱包当前绑定的人员及任职，再匹配岗位业务权限。
+        // 先验证签名钱包当前绑定的人员及任职，再匹配岗位业务权限。 / First verify the person currently bound to the signing wallet and their appointment, then match the role's business permissions.
         <Self as InstitutionRoleQuery<T::AccountId>>::is_active_assignment(
             cid_number.as_slice(),
             admin,
@@ -566,7 +566,7 @@ impl<T: Config> InstitutionRoleAuthorizationQuery<T::AccountId> for Pallet<T> {
 }
 
 impl<T: Config> Pallet<T> {
-    /// 建案专用：读取完整有效任职人员，缺绑定由投票引擎整笔拒绝。
+    /// 建案专用：读取完整有效任职人员，缺绑定由投票引擎整笔拒绝。 / For proposal creation only: read all people with active appointments; the voting engine rejects the entire proposal if any binding is missing.
     pub fn snapshot_role_persons(raw_cid: &[u8], raw_role: &[u8]) -> Vec<Vec<u8>> {
         let Ok(cid) = CidNumberOf::<T>::try_from(raw_cid.to_vec()) else {
             return Vec::new();

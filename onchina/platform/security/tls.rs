@@ -1,5 +1,5 @@
-//! 固定局域网入口的公信 HTTPS：标准 ACME、DNS-01、私密文件和证书热加载。
-//! 宿主和模块读取同一份公信证书与服务私钥，只有宿主申请和续期。
+//! 固定局域网入口的公信 HTTPS：标准 ACME、DNS-01、私密文件和证书热加载。 / Public trust HTTPS of fixed LAN entrance: standard ACME, DNS-01, private files and certificate hot loading.
+//! 宿主和模块读取同一份公信证书与服务私钥，只有宿主申请和续期。 / The host and the module read the same public trust certificate and service private key, and only the host applies and renews.
 
 use axum_server::tls_rustls::RustlsConfig;
 use bytes::Bytes;
@@ -39,7 +39,7 @@ const PRIVATE_ENTRY_LIMIT: u64 = 64 * 1024;
 const RESPONSE_LIMIT: usize = 1024 * 1024;
 const RENEW_INTERVAL: Duration = Duration::from_secs(6 * 3600);
 
-// 将凭据存储与证书签发分开，测试仅使用临时目录和合成凭据。
+// 将凭据存储与证书签发分开，测试仅使用临时目录和合成凭据。 / Separate the credentials storage from the certificate issuance, and only use temporary directories and synthetic credentials for testing.
 trait Vault: Send + Sync {
     fn get(&self, name: &str) -> Result<Option<Zeroizing<String>>, String>;
     fn set(&self, name: &str, value: &str) -> Result<(), String>;
@@ -55,6 +55,9 @@ impl FileVault {
     fn entry_path(&self, name: &str) -> Result<PathBuf, String> {
         if !matches!(name, AUTHORIZATION | ACCOUNT | SERVER_KEY | PENDING_DNS) {
             return Err("无效的链上中国凭据条目".into());
+        }
+        if let Some(parent) = self.0.parent() {
+            if fs::symlink_metadata(parent).is_ok() { private::Directory::open(parent, false)?; }
         }
         match fs::symlink_metadata(&self.0) {
             Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
@@ -76,12 +79,10 @@ impl Vault for FileVault {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             _ => return Err("链上中国私密文件无效".into()),
         }
+        let directory = private::Directory::open(&self.0, false)?;
+        let file = directory.open_file(name)?.ok_or("链上中国私密文件不存在")?;
         let mut value = Zeroizing::new(String::new());
-        fs::File::open(&path)
-            .and_then(|file| {
-                file.take(PRIVATE_ENTRY_LIMIT + 1)
-                    .read_to_string(&mut value)
-            })
+        file.take(PRIVATE_ENTRY_LIMIT + 1).read_to_string(&mut value)
             .map_err(|_| "读取链上中国私密文件失败")?;
         if value.len() as u64 > PRIVATE_ENTRY_LIMIT {
             return Err("链上中国私密文件超出长度限制".into());
@@ -93,11 +94,17 @@ impl Vault for FileVault {
         if value.len() as u64 > PRIVATE_ENTRY_LIMIT {
             return Err("链上中国私密文件超出长度限制".into());
         }
+        let directory = private::Directory::open(&self.0, true)?;
+        directory.open_file(name)?;
         private::write_secret_bytes_atomic(&path, value.as_bytes())
             .map_err(|_| "保存链上中国私密文件失败".into())
     }
     fn delete(&self, name: &str) -> Result<(), String> {
-        match fs::remove_file(self.entry_path(name)?) {
+        let path = self.entry_path(name)?;
+        if !self.0.exists() { return Ok(()); }
+        let _directory = private::Directory::open(&self.0, false)?;
+        // 删除末级链接只移除链接，不跟随其目标。 / Unlink a leaf link without following its target.
+        match fs::remove_file(path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(_) => Err("清理链上中国私密文件失败".into()),
@@ -132,7 +139,7 @@ fn valid_record_id(value: &str) -> bool {
     value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// 域名所有者在主机执行一次；输入隐藏，不经参数、环境变量、日志或配置文件交付机密。
+/// 域名所有者在主机执行一次；输入隐藏，不经参数、环境变量、日志或配置文件交付机密。 / The domain name owner executes it once on the host; the input is hidden, and the confidentiality is delivered without parameters, environment variables, logs or configuration files.
 pub(crate) fn authorize() -> Result<(), String> {
     let zone_id =
         rpassword::prompt_password("Cloudflare 区域 ID：").map_err(|_| "读取区域 ID 失败")?;
@@ -150,24 +157,12 @@ pub(crate) fn authorize() -> Result<(), String> {
     Ok(())
 }
 
-/// 公开证书及独立的 private 子目录与节点数据同根。
+/// 公开证书及独立的 private 子目录与节点数据同根。 / Public certificates and independent private subdirectories are rooted in the same root as the node data.
 pub(crate) fn tls_dir() -> Result<PathBuf, String> {
     if let Some(value) = std::env::var_os("ONCHINA_TLS_DIR").filter(|value| !value.is_empty()) {
         return Ok(PathBuf::from(value));
     }
-    #[cfg(target_os = "macos")]
-    let base = PathBuf::from(std::env::var_os("HOME").ok_or("用户目录不可用")?)
-        .join("Library/Application Support");
-    #[cfg(target_os = "windows")]
-    let base = PathBuf::from(std::env::var_os("APPDATA").ok_or("用户应用数据目录不可用")?);
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let base = match std::env::var_os("XDG_DATA_HOME") {
-        Some(value) => PathBuf::from(value),
-        None => {
-            PathBuf::from(std::env::var_os("HOME").ok_or("用户目录不可用")?).join(".local/share")
-        }
-    };
-    Ok(base.join("gmb/onchina-tls"))
+    Ok(private::national_data_dir(primitives::core_const::CHAIN_ID)?.join("onchina-tls"))
 }
 fn public_roots() -> Arc<RootCertStore> {
     let mut roots = RootCertStore::empty();
@@ -294,7 +289,7 @@ fn import_host_key(dir: &Path, key: &str) -> Result<(), String> {
         let certificates = CertificateDer::pem_slice_iter(certificate.as_bytes())
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| "HTTPS 证书链格式无效")?;
-        // 导入仅核对证书与私钥是否匹配，公信链、域名及有效期在启动时继续校验。
+        // 导入仅核对证书与私钥是否匹配，公信链、域名及有效期在启动时继续校验。 / Import only checks whether the certificate matches the private key, and the public trust chain, domain name and validity period continue to be verified at startup.
         server_config(certificates, &key)?;
     }
     FileVault::new(dir).set(SERVER_KEY, &key)
@@ -305,7 +300,7 @@ fn server_key(vault: &dyn Vault) -> Result<Zeroizing<String>, String> {
         KeyPair::from_pem(&key).map_err(|_| "私密文件中的 HTTPS 私钥损坏，拒绝覆盖")?;
         return Ok(key);
     }
-    // 同一主机续期复用私密文件中的密钥，公开证书链单文件原子切换，不存在证书/私钥半更新。
+    // 同一主机续期复用私密文件中的密钥，公开证书链单文件原子切换，不存在证书/私钥半更新。 / The same host renews and reuses the key in the private file, and the public certificate chain single file is switched atomically, and there is no certificate/private key semi-update.
     let key = Zeroizing::new(
         KeyPair::generate()
             .map_err(|_| "生成 HTTPS 私钥失败")?
@@ -315,7 +310,8 @@ fn server_key(vault: &dyn Vault) -> Result<Zeroizing<String>, String> {
     Ok(key)
 }
 fn publish_certificate(dir: &Path, material: &Material) -> Result<(), String> {
-    fs::create_dir_all(dir).map_err(|_| "创建公开证书目录失败")?;
+    let directory = private::Directory::open(dir, true)?;
+    directory.open_file(SERVER_CERT)?;
     let staged = dir.join(format!(".certificate-{}.next", uuid::Uuid::new_v4()));
     let result = (|| {
         let mut file = fs::OpenOptions::new()
@@ -357,7 +353,7 @@ async fn response_bytes(mut response: reqwest::Response) -> Result<Vec<u8>, Stri
     }
     Ok(bytes)
 }
-// 仅做标准库的 HTTP 适配，协议签名、订单、nonce 和挑战状态均由 instant-acme 实现。
+// 仅做标准库的 HTTP 适配，协议签名、订单、nonce 和挑战状态均由 instant-acme 实现。 / Only the HTTP adaptation of the standard library, the protocol signature, order, nonce and challenge status are all realized by instant-acme.
 struct AcmeTransport(reqwest::Client);
 impl instant_acme::HttpClient for AcmeTransport {
     fn request(
@@ -484,7 +480,7 @@ impl DnsProvider {
         };
         let pending: PendingDns =
             serde_json::from_str(&encoded).map_err(|_| "系统中的 DNS 清理记录无效")?;
-        // 已知ID直接读取本次记录，避免列表分页遗漏；管理员修改过的记录不再由本任务删除。
+        // 已知ID直接读取本次记录，避免列表分页遗漏；管理员修改过的记录不再由本任务删除。 / The known ID reads this record directly to avoid missing list paging; the record modified by the administrator will no longer be deleted by this task.
         if let Some(id) = &pending.record_id {
             if !valid_record_id(id) {
                 return Err("DNS 验证记录标识无效".into());
@@ -518,9 +514,9 @@ impl DnsProvider {
                 }
                 return vault.delete(PENDING_DNS);
             }
-            // 详情请求错误时，用有界完整列表确认真实状态，不把HTTP错误当作记录已删除。
+            // 详情请求错误时，用有界完整列表确认真实状态，不把HTTP错误当作记录已删除。 / When the detail request is wrong, confirm the real status with a bounded complete list, and do not treat the HTTP error as a record deleted.
         }
-        // 创建响应中断时只能按精确名称、类型和值找回；分页不完整时不清除系统中的待办。
+        // 创建响应中断时只能按精确名称、类型和值找回；分页不完整时不清除系统中的待办。 / When creating a response interruption, it can only be retrieved according to the exact name, type and value; when the paging is incomplete, the pending in the system is not cleared.
         let mut found = false;
         for page in 1..=10 {
             let records = self
@@ -562,7 +558,7 @@ impl DnsProvider {
             }
         }
         if pending.record_id.is_none() && !found && now() - pending.created_at < 120 {
-            // 创建请求中断时不能假定服务器未写入；保留密钥库记录供下次准确清理。
+            // 创建请求中断时不能假定服务器未写入；保留密钥库记录供下次准确清理。 / When the creation request is interrupted, it cannot be assumed that the server is not written; keep the key library record for the next accurate cleaning.
             return Err("DNS 验证记录创建结果未确认，下次办证将继续清理".into());
         }
         vault.delete(PENDING_DNS)
@@ -763,7 +759,7 @@ async fn issue_process(
             result.unwrap_or_else(|_| Err("公信证书申请超时".into()))
         }
     };
-    // 失败和取消也走同一清理路径；中断或清理失败的记录保存在私密文件供下次继续。
+    // 失败和取消也走同一清理路径；中断或清理失败的记录保存在私密文件供下次继续。 / Failure and cancellation also follow the same cleaning path; the record of interruption or cleaning failure is saved in a private file for the next continuation.
     let cleanup = tokio::time::timeout(Duration::from_secs(30), provider.cleanup(vault))
         .await
         .unwrap_or_else(|_| Err("DNS 验证记录清理超时，已保留待办".into()));
@@ -777,7 +773,7 @@ async fn issue_process(
     }
 }
 
-/// 有效证书直接使用；宿主在缺少有效公信证书时签发，模块只加载同一份证书。
+/// 有效证书直接使用；宿主在缺少有效公信证书时签发，模块只加载同一份证书。 / Valid certificates are used directly; the host issues a valid certificate when there is no valid certificate, and the module only loads the same certificate.
 pub(crate) async fn prepare(
     host: bool,
     cancel: watch::Receiver<bool>,
@@ -797,7 +793,7 @@ pub(crate) async fn prepare(
     Ok(RustlsConfig::from_config(material.config))
 }
 
-/// 宿主后台续期，宿主和模块都轮询公开证书更新并热加载；失败不覆盖当前有效证书。
+/// 宿主后台续期，宿主和模块都轮询公开证书更新并热加载；失败不覆盖当前有效证书。 / The host is renewed in the background, and both the host and the module are polling for the public certificate update and hot loading; failure does not overwrite the current valid certificate.
 pub(crate) async fn maintain(
     config: RustlsConfig,
     host: bool,

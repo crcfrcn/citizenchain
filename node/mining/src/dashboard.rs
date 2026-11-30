@@ -1,4 +1,4 @@
-//! 聚合并缓存挖矿收入和区块记录，管理刷新及持久化。
+//! 聚合并缓存挖矿收入和区块记录，管理刷新及持久化。 / Aggregate and cache mining income and block records, manage refresh and persistence.
 
 use nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE;
 use serde::Deserialize;
@@ -30,7 +30,7 @@ const CACHE_PERSIST_MIN_INTERVAL_MS: u64 = 60_000;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 前端“收益卡片”展示的累计与当日收益。
+/// 前端“收益卡片”展示的累计与当日收益。 / The cumulative and same-day income displayed in the front-end "income card".
 pub struct MiningIncome {
     pub total_income: String,
     pub total_fee_income: String,
@@ -40,7 +40,7 @@ pub struct MiningIncome {
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-/// 前端“出块记录”表格的单行数据。
+/// 前端“出块记录”表格的单行数据。 / Single-line data of the front-end "block record" table.
 pub struct MiningBlockRecord {
     pub block_height: u64,
     pub timestamp_ms: Option<u64>,
@@ -51,7 +51,7 @@ pub struct MiningBlockRecord {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 挖矿看板聚合响应。
+/// 挖矿看板聚合响应。 / Mining board aggregate response.
 pub struct MiningDashboard {
     pub income: MiningIncome,
     pub records: Vec<MiningBlockRecord>,
@@ -129,8 +129,8 @@ fn last_cache_persist_at_ms() -> &'static Mutex<u64> {
     LAST_CACHE_PERSIST_AT_MS.get_or_init(|| Mutex::new(0))
 }
 
-// 该模块会被前端轮询，缓存锁一旦因 panic 污染，就重置成默认值继续服务，
-// 避免一次异常导致整个挖矿面板永久不可用。
+// 该模块会被前端轮询，缓存锁一旦因 panic 污染，就重置成默认值继续服务， / The module will be polled by the front-end, and once the cache lock is contaminated by panic, it will be reset to the default value to continue the service.
+// 避免一次异常导致整个挖矿面板永久不可用。 / Avoid the permanent use of the entire mining panel due to an abnormality.
 fn lock_or_reset<'a, T: Default>(mutex: &'a Mutex<T>, name: &str) -> MutexGuard<'a, T> {
     match mutex.lock() {
         Ok(guard) => guard,
@@ -161,7 +161,7 @@ fn persist_mining_cache(app: &AppHandle, cache: &MiningComputationCache) -> Resu
     )
 }
 
-// 先更新进程内缓存，再按时间窗口/追赶进度决定是否落盘，兼顾数据连续性与写盘频率。
+// 先更新进程内缓存，再按时间窗口/追赶进度决定是否落盘，兼顾数据连续性与写盘频率。 / First update the cache in the process, and then decide whether to drop the disk according to the time window/catching up progress, taking into account the data continuity and the frequency of writing disk.
 fn commit_working_cache(
     app: &AppHandle,
     working: &MiningComputationCache,
@@ -280,7 +280,7 @@ fn ensure_expected_rpc_node_uncached() -> Result<(), String> {
 }
 
 fn ensure_expected_rpc_node() -> Result<(), String> {
-    // RPC 目标可能随着节点重启或端口复用而变化，不能跨请求永久信任第一次校验结果。
+    // RPC 目标可能随着节点重启或端口复用而变化，不能跨请求永久信任第一次校验结果。 / The RPC target may change with node restart or port reuse, and the first check result cannot be permanently trusted across requests.
     ensure_expected_rpc_node_uncached()
 }
 
@@ -295,7 +295,7 @@ fn chain_genesis_hash_uncached() -> Result<String, String> {
 }
 
 fn chain_genesis_hash() -> Result<String, String> {
-    // genesis hash 用来判断链上下文是否切换；若永久缓存，链切换后会把旧链缓存误用到新链。
+    // genesis hash 用来判断链上下文是否切换；若永久缓存，链切换后会把旧链缓存误用到新链。 / Genesis hash is used to determine whether the chain context is switched; if it is permanently cached, the old chain cache will be mistakenly used to the new chain after the chain is switched.
     chain_genesis_hash_uncached()
 }
 
@@ -410,7 +410,7 @@ fn fullnode_fee_income_fen(total_fee_fen: u128) -> u128 {
     if total_percent == 0 {
         return 0;
     }
-    // 与 runtime 的 `Imbalance::ration(80, 20)` 对齐，采用整数向下取整。
+    // 与 runtime 的 `Imbalance::ration(80, 20)` 对齐，采用整数向下取整。 / Align with the `Imbalance::ration(80, 20)` of runtime, and use integers to round down.
     total_fee_fen.saturating_mul(u128::from(
         primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT,
     )) / u128::from(total_percent)
@@ -419,7 +419,7 @@ fn fullnode_fee_income_fen(total_fee_fen: u128) -> u128 {
 fn format_2_decimals_fen(amount_fen: u128) -> String {
     let major = amount_fen / 100;
     let minor = amount_fen % 100;
-    // 千分位格式化
+    // 千分位格式化 / Thousand-digit formatting
     let major_str = major.to_string();
     let mut result = String::new();
     for (i, ch) in major_str.chars().rev().enumerate() {
@@ -475,7 +475,7 @@ fn decode_scale_compact_u32_prefix(bytes: &[u8]) -> Option<(usize, usize)> {
     }
 }
 
-/// 将 "0x{hex}" 格式的矿工公钥转为 CC58 地址显示，失败时原样返回。
+/// 将 "0x{hex}" 格式的矿工公钥转为 CC58 地址显示，失败时原样返回。 / Convert the miner public key in "0x{hex}" format to the CC58 address display, and return it as it is when it fails.
 fn hex_author_to_cc58(author_hex: &str) -> String {
     let stripped = author_hex.strip_prefix("0x").unwrap_or(author_hex);
     let Ok(bytes) = hex::decode(stripped) else {
@@ -512,7 +512,7 @@ fn author_from_pow_digest_logs(logs: &[Value]) -> Option<String> {
     None
 }
 
-// 通过自定义 RPC fee_blockFees 读取区块真实手续费（链上 FeePaid 事件累加）。
+// 通过自定义 RPC fee_blockFees 读取区块真实手续费（链上 FeePaid 事件累加）。 / Read the real handling fee of the block by customizing RPC fee_blockFees (cumulation of on-chain FeePaid events).
 fn block_fee_fen(block_hash: &str) -> (u128, u32) {
     let params = Value::Array(vec![Value::String(block_hash.to_string())]);
     match rpc_post("fee_blockFees", params) {
@@ -528,8 +528,8 @@ fn block_fee_fen(block_hash: &str) -> (u128, u32) {
     }
 }
 
-// 单块处理负责把链上原始数据转换成统计友好的结构，
-// 后续累计逻辑只消费 ProcessedBlock，减少状态更新分散在多处。
+// 单块处理负责把链上原始数据转换成统计友好的结构， / Single-block processing is responsible for converting the original data on the chain into a statistically friendly structure.
+// 后续累计逻辑只消费 ProcessedBlock，减少状态更新分散在多处。 / The subsequent cumulative logic only consumes ProcessedBlock, reducing the status update scattered in many places.
 fn process_block(height: u64, ts_key: &str) -> Result<ProcessedBlock, String> {
     let block_hash = block_hash_by_height(height)?;
     let block = rpc_post(
@@ -590,7 +590,7 @@ fn refresh_cache(
     today_utc: u64,
     miner_account_id: Option<&str>,
 ) -> Result<RefreshStats, String> {
-    // 采用“工作副本 -> 整体提交”的方式，避免处理中途失败时把半成品写回全局缓存。
+    // 采用“工作副本 -> 整体提交”的方式，避免处理中途失败时把半成品写回全局缓存。 / Adopt the method of "working copy -> overall submission" to avoid writing the semi-finished product back to the global cache when the processing fails in the middle.
     let mut working = {
         let cache = lock_or_reset(mining_cache(), "MINING_CACHE");
         cache.clone()
@@ -633,8 +633,8 @@ fn refresh_cache(
         }
     }
 
-    // 挖矿收益、手续费分成、最近出块记录都属于金额展示，
-    // 只处理 finalized 高度内的区块，避免 best 头回滚时收益数字先变后退。
+    // 挖矿收益、手续费分成、最近出块记录都属于金额展示， / Mining income, handling fee share, and recent block records are all displayed in the amount.
+    // 只处理 finalized 高度内的区块，避免 best 头回滚时收益数字先变后退。 / Process only blocks at or below the finalized height, preventing displayed earnings from advancing and then falling back when the best head is reverted.
     let ts_key = timestamp_now_storage_key();
     let target_height = cmp::min(
         finalized_height,
@@ -659,8 +659,8 @@ fn refresh_cache(
                 .unwrap_or(false);
 
             if is_local_author {
-                // 挖矿页要显示“矿工实际到账收益”，
-                // 未绑定奖励账户时手续费份额会被销毁，因此这里只在区块当时已绑定时计入 80% 分成。
+                // 挖矿页要显示“矿工实际到账收益”， / The mining page should show the "actual income of miners",
+                // 未绑定奖励账户时手续费份额会被销毁，因此这里只在区块当时已绑定时计入 80% 分成。 / When the reward account is not bound, the handling fee share will be destroyed, so 80% of the share is only included when the block is bound at that time.
                 let fee_income_fen = if block.fee_fen == 0 {
                     0
                 } else {
@@ -766,7 +766,7 @@ fn warning_from_stats(stats: &RefreshStats) -> Option<String> {
     }
 }
 
-// 资源采样与收益统计解耦，即使 RPC 不可用，也尽量继续返回本地资源面板。
+// 资源采样与收益统计解耦，即使 RPC 不可用，也尽量继续返回本地资源面板。 / Resource sampling is decoupled from revenue statistics. Even if RPC is not available, try to return to the local resource panel as much as possible.
 fn dashboard_from_cache(
     cache: &MiningComputationCache,
     warning: Option<String>,
@@ -812,7 +812,7 @@ fn empty_dashboard(warning: Option<String>) -> MiningDashboard {
     }
 }
 
-// 同一时刻只允许一个请求做增量追块，其余请求直接复用最近缓存，避免重复扫链。
+// 同一时刻只允许一个请求做增量追块，其余请求直接复用最近缓存，避免重复扫链。 / At the same time, only one request is allowed to do incremental tracking, and the rest of the requests directly reuse the recent cache to avoid repeated scanning of the chain.
 fn try_begin_refresh() -> bool {
     let mut refreshing = lock_or_reset(mining_refreshing_flag(), "MINING_REFRESHING");
     if *refreshing {
@@ -834,7 +834,7 @@ impl Drop for RefreshInFlightGuard {
 
 #[tauri::command]
 pub fn get_mining_dashboard(app: AppHandle) -> Result<MiningDashboard, String> {
-    // 先加载最近一次落盘缓存，保证 RPC 短暂异常时仍能返回可展示的旧数据。
+    // 先加载最近一次落盘缓存，保证 RPC 短暂异常时仍能返回可展示的旧数据。 / Load the latest disk cache first to ensure that the old data that can be displayed can still be returned when the RPC is abnormal for a short time.
     ensure_mining_cache_loaded(&app);
     let today_utc = utc_day(unix_now_ms().unwrap_or(0));
     let mut warnings: Vec<String> = Vec::new();

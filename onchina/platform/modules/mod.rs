@@ -1,4 +1,4 @@
-//! 模块说明由实际入口提供，平台只装载、转发和管理进程。
+//! 模块说明由实际入口提供，平台只装载、转发和管理进程。 / The module description is provided by the actual entrance, and the platform only loads, forwards and manages the process.
 #[path = "capability.rs"]
 pub mod capability;
 #[path = "model.rs"]
@@ -26,7 +26,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// 版本及业务声明来自模块入口；不按模块名硬编码业务分支。
+/// 版本及业务声明来自模块入口；不按模块名硬编码业务分支。 / Versions and business statements come from the module entrance; business branches are not hard-coded according to the module name.
 pub fn describe_module(
     id: &str,
     version: &str,
@@ -79,7 +79,7 @@ pub(crate) struct ModuleAsset {
     pub(crate) institution_codes: Vec<String>,
     pub(crate) workspace: Option<String>,
 }
-// 启动中或异步任务取消时仍持有进程所有权，不能让尚未登记的模块成为孤儿。
+// 启动中或异步任务取消时仍持有进程所有权，不能让尚未登记的模块成为孤儿。 / The ownership of the process is still held when the startup or the asynchronous task is canceled, and the unregistered modules cannot be orphaned.
 struct ModuleProcess(Child);
 impl std::ops::Deref for ModuleProcess {
     type Target = Child;
@@ -123,7 +123,7 @@ impl RemoteModule {
             .is_some_and(|mut child| matches!(child.try_wait(), Ok(None)))
     }
 }
-/// 一次启动对应一个目录；故障或缺失模块不会删除其会话及业务数据。
+/// 一次启动对应一个目录；故障或缺失模块不会删除其会话及业务数据。 / One startup corresponds to a directory; faulty or missing modules will not delete their sessions and business data.
 pub struct ModuleCatalog {
     pub local: Option<Arc<dyn ModuleBusiness>>,
     remotes: Mutex<Vec<Arc<RemoteModule>>>,
@@ -154,7 +154,7 @@ impl ModuleCatalog {
             .unwrap_or_default()
     }
     pub fn capabilities(&self, code: &str) -> Option<capability::CapabilitySet> {
-        // 这里只合并页面可见能力；实际写入和链权仍由原业务接口独立核验。
+        // 这里只合并页面可见能力；实际写入和链权仍由原业务接口独立核验。 / Only the page visibility capability is combined here; the actual writing and chain rights are still independently verified by the original business interface.
         let descriptions = self.descriptions();
         let mut values = descriptions.iter().filter_map(|m| m.capabilities.get(code));
         let mut merged = serde_json::to_value(values.next()?).ok()?;
@@ -167,13 +167,13 @@ impl ModuleCatalog {
         }
         serde_json::from_value(merged).ok()
     }
-    /// 默认工作台只决定首屏；同一机构还可以具有其它模块入口。
+    /// 默认工作台只决定首屏；同一机构还可以具有其它模块入口。 / The default workbench only determines the first screen; the same institution can also have other module entrances.
     pub fn workspace(&self, code: &str) -> Option<WorkspaceDeclaration> {
         self.descriptions()
             .iter()
             .find_map(|m| m.workspaces.get(code).cloned())
     }
-    /// 类型声明提供适用入口，不替代准确机构、岗位及业务权限校验。
+    /// 类型声明提供适用入口，不替代准确机构、岗位及业务权限校验。 / The type statement provides an applicable entrance and does not replace the verification of accurate institutions, positions and business permissions.
     pub fn workspace_ids(&self, code: &str) -> Vec<String> {
         self.descriptions()
             .into_iter()
@@ -269,7 +269,7 @@ impl ModuleCatalog {
             let permits = permits.clone();
             pending.spawn(async move {
                 let _permit = permits.acquire_owned().await.map_err(|e| e.to_string())?;
-                // 只限制内部只读查询；正式交易转发仍保留原有等待语义。
+                // 只限制内部只读查询；正式交易转发仍保留原有等待语义。 / Only internal read-only queries are restricted; formal transaction forwarding still retains the original waiting semantics.
                 let response = remote
                     .client
                     .get(format!("{}/internal/workspace", remote.endpoint))
@@ -332,7 +332,7 @@ impl ModuleCatalog {
             let permits = permits.clone();
             descriptions.spawn(async move {
                 let permit = permits.acquire_owned().await.map_err(|e| e.to_string())?;
-                // 同步说明读取放入有界阻塞任务，不能占住HTTPS执行线程。
+                // 同步说明读取放入有界阻塞任务，不能占住HTTPS执行线程。 / Synchronization instructions read and put into bounded blocking tasks, and cannot occupy the HTTPS execution thread.
                 let result = tokio::task::spawn_blocking(move || {
                     let _permit = permit;
                     let result = Self::prepare_one(&path);
@@ -354,7 +354,7 @@ impl ModuleCatalog {
             }
         }
         let mut pending = tokio::task::JoinSet::new();
-        // 归属校验按实际目录稳定排序；耗时就绪等待独立并行，不串行累加120秒。
+        // 归属校验按实际目录稳定排序；耗时就绪等待独立并行，不串行累加120秒。 / Attribution check is sorted stably according to the actual directory; time-consuming and ready to wait for independent parallel, not serial accumulation for 120 seconds.
         for (path, result) in ordered {
             let prepared = match result {
                 Ok(prepared) => prepared,
@@ -537,8 +537,13 @@ impl ModuleCatalog {
     }
 }
 
-/// 随包来源只用于首次初始化；已有活动根是唯一运行来源，不补包或覆盖独立版本。
+/// 随包来源只用于首次初始化；已有活动根是唯一运行来源，不补包或覆盖独立版本。 / The package source is only used for initial initialization; the existing active root is the only running source and does not supplement the package or overwrite the independent version.
 fn initialize_modules(directory: &Path, bundle: Option<&Path>) -> Result<(), String> {
+    // 检查实际模块目录及祖先，不能只检查国家根目录。 / Check the actual module directory and ancestors, not just its national root.
+    let _activity = if directory.exists() { Some(private::Directory::open(directory, false)?) } else {
+        let parent = directory.parent().ok_or("module parent missing")?;
+        Some(private::Directory::open(parent, true)?)
+    };
     if !directory.is_absolute() || bundle.is_some_and(|path| !path.is_absolute()) {
         return Err("module directories must be absolute".into());
     }
@@ -577,7 +582,7 @@ fn initialize_modules(directory: &Path, bundle: Option<&Path>) -> Result<(), Str
     ));
     std::fs::create_dir(&lock)
         .map_err(|e| format!("module initialization already owned or unavailable: {e}"))?;
-    // 独立临时根与活动根同盘；完整校验后一次rename，失败只清理本次临时根。
+    // 独立临时根与活动根同盘；完整校验后一次rename，失败只清理本次临时根。 / The independent temporary root is in the same disk as the active root; after a complete verification, one rename, and only this temporary root will be cleaned up if it fails.
     let staging = parent.join(format!(".onchina-modules-{}", uuid::Uuid::new_v4()));
     let result = (|| {
         std::fs::create_dir(&staging).map_err(|e| e.to_string())?;
@@ -592,7 +597,7 @@ fn initialize_modules(directory: &Path, bundle: Option<&Path>) -> Result<(), Str
         for entry in entries {
             ModuleCatalog::prepare_one(&entry.path())?;
         }
-        // 其他初始化者已提交时拒绝覆盖，不能替换已有活动模块。
+        // 其他初始化者已提交时拒绝覆盖，不能替换已有活动模块。 / When other initializers have been submitted, they refuse to overwrite and cannot replace existing active modules.
         if actual_target.try_exists().map_err(|e| e.to_string())? {
             return Err("module root appeared during initialization".into());
         }
@@ -610,7 +615,7 @@ fn initialize_modules(directory: &Path, bundle: Option<&Path>) -> Result<(), Str
     result
 }
 
-/// 仅复制普通文件及真实目录，禁止通过链接逃逸随包来源。
+/// 仅复制普通文件及真实目录，禁止通过链接逃逸随包来源。 / Only copy ordinary files and real directories, and it is forbidden to escape from the source of the package through the link.
 fn copy_module_files(source: &Path, target: &Path) -> Result<(), String> {
     for entry in std::fs::read_dir(source).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -636,17 +641,7 @@ pub(crate) fn module_directory() -> Result<PathBuf, String> {
         }
         return Ok(path);
     }
-    if cfg!(target_os = "macos") {
-        return Ok(
-            PathBuf::from(std::env::var_os("HOME").ok_or("HOME unavailable")?)
-                .join("Library/Application Support/gmb.dev/onchina-modules"),
-        );
-    }
-    Ok(std::env::current_exe()
-        .map_err(|e| e.to_string())?
-        .parent()
-        .ok_or("executable directory missing")?
-        .join("modules"))
+    Ok(private::national_data_dir(primitives::core_const::CHAIN_ID)?.join("modules"))
 }
 pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
@@ -977,7 +972,7 @@ pub(crate) async fn internal_workspace(
     .into_response()
 }
 
-/// 内部只读调用复用刚签发的原会话，不增加登录或扫码步骤。
+/// 内部只读调用复用刚签发的原会话，不增加登录或扫码步骤。 / Internal read-only calls reuse the original session just issued, and do not add login or scanning steps.
 pub(crate) fn session_headers(token: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
     let value = axum::http::HeaderValue::from_str(&format!("Bearer {token}"))
@@ -986,7 +981,7 @@ pub(crate) fn session_headers(token: &str) -> HeaderMap {
     headers
 }
 
-/// 旧显式维护入口由所属模块执行；启动宿主不调用这些维护命令。
+/// 旧显式维护入口由所属模块执行；启动宿主不调用这些维护命令。 / The old explicit maintenance entrance is executed by the affiliated module; the startup host does not call these maintenance commands.
 pub(crate) fn run_module_command(
     id: &str,
     command: &str,
@@ -1020,7 +1015,7 @@ pub(crate) fn run_module_command(
 #[path = "../tests/modules.rs"]
 mod tests;
 
-/// 测试金标只用于输入夹具；各二进制另核验真实模块输出，不能把夹具当生产声明。
+/// 测试金标只用于输入夹具；各二进制另核验真实模块输出，不能把夹具当生产声明。 / The test golden fixtures is only used to input fixtures; each binary vericates the real module output separately, and fixtures cannot be regarded as a production declaration.
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 #[path = "../tests/modules_test_support.rs"]
@@ -1031,7 +1026,7 @@ pub mod test_support;
 mod composition_tests {
     use super::*;
 
-    /// 两个真实HTTPS实例共享机构类型时，页面能力和入口同时保留。
+    /// 两个真实HTTPS实例共享机构类型时，页面能力和入口同时保留。 / When two real HTTPS instances share the institutional type, the page capacity and entrance are retained at the same time.
     #[tokio::test]
     async fn same_institution_keeps_multiple_modules_and_instance_features() {
         let first = test_support::https_fixture("first").await;

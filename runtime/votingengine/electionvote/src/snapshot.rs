@@ -1,4 +1,4 @@
-//! 校验并保存选举候选及选民快照，保证投票期间资格稳定。
+//! 校验并保存选举候选及选民快照，保证投票期间资格稳定。 / Check and save snapshots of election candidates and voters to ensure the stability of qualifications during the voting period.
 
 use frame_support::{ensure, pallet_prelude::*};
 use sp_runtime::DispatchError;

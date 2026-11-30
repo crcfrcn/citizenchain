@@ -1,8 +1,8 @@
-//! 验证CID登记、双向账户索引及重复和非法编号拒绝。
+//! 验证CID登记、双向账户索引及重复和非法编号拒绝。 / Verify CID registration, two-way account index and duplicate and illegal number rejection.
 
 use super::*;
 
-/// NodeGuard 镜像 `CidRecord` 的完整字段序和状态判别值；任一变化都属于 storage 契约变化。
+/// NodeGuard 镜像 `CidRecord` 的完整字段序和状态判别值；任一变化都属于 storage 契约变化。 / NodeGuard mirrors the complete field order and state discrimination value of `CidRecord`; any change is a storage contract change.
 #[test]
 fn cid_record_scale_contract_matches_node_guard() {
     use codec::Encode;
@@ -102,14 +102,14 @@ fn self_occupy_cid_binds_account_and_stays_anonymous() {
             RuntimeOrigin::signed(1),
             cid(&cid_bytes),
         ));
-        // 占即绑:双向绑定成立。
+        // 占即绑:双向绑定成立。 / Occupy and tie: two-way binding is established.
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(1));
         assert_eq!(CidByAccountId::<Test>::get(1), Some(cid(&cid_bytes)));
         assert!(sp_io::storage::exists(&codec::Encode::encode(&(
             b"evm-receive-registration",
             &1u64
         ))));
-        // 登记记录:SELF registrar + 空居住地 + Active + commitment = blake2_256(account_id)。
+        // 登记记录:SELF registrar + 空居住地 + Active + commitment = blake2_256(account_id)。 / Registration record: SELF registrar + empty place of residence + Active + commitment = blake2_256(account_id).
         let rec = CidRegistry::<Test>::get(cid(&cid_bytes)).expect("record");
         assert_eq!(
             rec.registrar_cid_number.to_vec(),
@@ -119,7 +119,7 @@ fn self_occupy_cid_binds_account_and_stays_anonymous() {
         assert!(rec.residence_city_code.is_empty());
         assert_eq!(rec.status, CidRecordStatus::Active);
         assert_eq!(rec.commitment, sp_io::hashing::blake2_256(&1u64.encode()));
-        // 匿名:无投票身份。
+        // 匿名:无投票身份。 / Anonymous: No voting identity.
         assert!(!VotingIdentityByCid::<Test>::contains_key(cid(&cid_bytes)));
         assert_eq!(Identity::person_cid(&1), Some(cid(&cid_bytes)));
         assert_eq!(Identity::person_account(&cid(&cid_bytes)), Some(1));
@@ -134,7 +134,7 @@ fn self_occupy_cid_is_idempotent_for_same_account_id() {
             RuntimeOrigin::signed(1),
             cid(&cid_bytes),
         ));
-        // 同账户同 CID 重放幂等(commitment 同值,SELF registrar 同值),不报错。
+        // 同账户同 CID 重放幂等(commitment 同值,SELF registrar 同值),不报错。 / Replaying the same account and CID is idempotent, retaining the same commitment and SELF registrar without an error.
         assert_ok!(Identity::self_occupy_cid(
             RuntimeOrigin::signed(1),
             cid(&cid_bytes),
@@ -152,7 +152,7 @@ fn self_occupy_cid_rejects_second_cid_for_same_account_id() {
             RuntimeOrigin::signed(1),
             cid(&citizen_cid_number("self3a")),
         ));
-        // 一账户一 CID:同账户再占另一个 CID 被拒。
+        // 一账户一 CID:同账户再占另一个 CID 被拒。 / One account and one CID: The same account occupies another CID and is rejected.
         assert_noop!(
             Identity::self_occupy_cid(
                 RuntimeOrigin::signed(1),
@@ -171,7 +171,7 @@ fn self_occupy_cid_rejects_cid_taken_by_another_account_id() {
             RuntimeOrigin::signed(1),
             cid(&cid_bytes),
         ));
-        // CID 已被账户 1 占绑,账户 2 占同一 CID 被拒(双向闭环)。
+        // CID 已被账户 1 占绑,账户 2 占同一 CID 被拒(双向闭环)。 / CID has been tied to account 1, and account 2 has the same CID to be rejected (two-way closed-loop).
         assert_noop!(
             Identity::self_occupy_cid(RuntimeOrigin::signed(2), cid(&cid_bytes)),
             Error::<Test>::CidAccountIdBindingMismatch
@@ -182,7 +182,7 @@ fn self_occupy_cid_rejects_cid_taken_by_another_account_id() {
 #[test]
 fn self_occupy_cid_rejects_non_citizen_code() {
     new_test_ext().execute_with(|| {
-        // 自助占号只认 CTZN;机构码(CGOV)CID 被 ensure_valid_citizen_cid 拒。
+        // 自助占号只认 CTZN;机构码(CGOV)CID 被 ensure_valid_citizen_cid 拒。 / Only CTZN is recognized for self-service account; the institution code (CGOV) CID is rejected by ensure_valid_citizen_cid.
         assert_noop!(
             Identity::self_occupy_cid(RuntimeOrigin::signed(1), cid(&public_cid_number("self5")),),
             Error::<Test>::InvalidCitizenCode
@@ -193,7 +193,7 @@ fn self_occupy_cid_rejects_non_citizen_code() {
 #[test]
 fn self_occupy_cid_accepts_resident_natp_type() {
     new_test_ext().execute_with(|| {
-        // q3:用户可自选 NATP(居民)作为匿名身份类型(与 CTZN 公民并列)。
+        // q3:用户可自选 NATP(居民)作为匿名身份类型(与 CTZN 公民并列)。 / Q3: Users can choose NATP (resident) as an anonymous identity type (apparted with CTZN citizens).
         let natp = primitives::cid::generator::generate_cid_number(
             primitives::cid::generator::GenerateCidNumberInput {
                 public_key: "natp-self",
@@ -213,7 +213,7 @@ fn self_occupy_cid_accepts_resident_natp_type() {
             cid(&natp),
         ));
         assert_eq!(CidByAccountId::<Test>::get(3), Some(cid(&natp)));
-        // 匿名:居民也不写投票身份。
+        // 匿名:居民也不写投票身份。 / Anonymous: Residents do not write voting identities.
         assert!(!VotingIdentityByCid::<Test>::contains_key(cid(&natp)));
         assert_eq!(Identity::person_cid(&3), Some(cid(&natp)));
         assert_eq!(Identity::person_account(&cid(&natp)), Some(3));
@@ -240,7 +240,7 @@ fn smtp_cid_number() -> CidNumberBound {
 #[test]
 fn self_occupy_cid_rejects_smtp_type() {
     new_test_ext().execute_with(|| {
-        // 自助只限 CTZN/NATP:智能人 SMTP 不可自助占号(须其它流程)。
+        // 自助只限 CTZN/NATP:智能人 SMTP 不可自助占号(须其它流程)。 / Self-service is limited to CTZN/NATP: Smart people SMTP cannot occupy the number by self-service (other processes are required).
         assert_noop!(
             Identity::self_occupy_cid(RuntimeOrigin::signed(3), smtp_cid_number()),
             Error::<Test>::InvalidCitizenCode
@@ -274,7 +274,7 @@ fn person_queries_reject_invalid_cids_even_with_matching_indexes() {
             b'0'
         };
 
-        // 即使异常状态保有登记及双向索引，查询也必须校验完整类型和格式。
+        // 即使异常状态保有登记及双向索引，查询也必须校验完整类型和格式。 / Even if the abnormal status maintains the registration and two-way index, the query must check the complete type and format.
         for invalid in [
             CidNumberBound::default(),
             cid(b"CTZN"),
@@ -317,7 +317,7 @@ fn person_queries_require_active_registry_and_matching_indexes() {
         AccountIdByCid::<Test>::insert(&person_cid, 1);
 
         CidRegistry::<Test>::mutate(&person_cid, |record| {
-            // 异常登记同时标记有效和吊销时间时拒绝查询。
+            // 异常登记同时标记有效和吊销时间时拒绝查询。 / Refuse to query when the abnormal registration is marked with validity and revocation time at the same time.
             record.as_mut().expect("有效登记测试夹具").revoked_at = Some(1);
         });
         assert_missing();
@@ -389,7 +389,7 @@ fn person_queries_read_an_explicit_snapshot_without_writing_or_hiding_corruption
 #[test]
 fn duplicate_cid_cannot_move_to_another_account_id() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("0001");
 
         assert_ok!(Identity::register_voting_identity(
@@ -420,7 +420,7 @@ fn duplicate_cid_cannot_move_to_another_account_id() {
 #[test]
 fn updating_identity_cannot_replace_permanent_cid() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置(占即绑,两号绑不同账户)。
+        // 占号先行:身份写入前置(占即绑,两号绑不同账户)。 / Occupy the number first: the identity is written in the front (occupy is tied, and the two numbers are tied to different accounts).
         occupy_tag_as("0001", 1);
         occupy_tag_as("0002", 2);
 
@@ -449,7 +449,7 @@ fn updating_identity_cannot_replace_permanent_cid() {
             AccountIdByCid::<Test>::get(cid(&citizen_cid_number("0001"))),
             Some(1)
         );
-        // 占即绑:0002 虽未登记投票身份,占号时已绑账户 2(匿名 CID)。
+        // 占即绑:0002 虽未登记投票身份,占号时已绑账户 2(匿名 CID)。 / Occupy is tied: 0002 Although the voting identity has not been registered, the account 2 (anonymous CID) has been tied when occupying the number.
         assert_eq!(
             AccountIdByCid::<Test>::get(cid(&citizen_cid_number("0002"))),
             Some(2)
@@ -485,7 +485,7 @@ fn citizen_subject_requires_active_bidirectional_cid_account_id_binding() {
             })
         );
 
-        // 反向绑定与账户存储键不一致时 fail-closed，不能只凭裸账户形成主体。
+        // 反向绑定与账户存储键不一致时 fail-closed，不能只凭裸账户形成主体。 / When the reverse binding is inconsistent with the account storage key, it is fail-closed, and the bare account alone cannot form the main body.
         AccountIdByCid::<Test>::insert(cid(&cid_number), 2);
         assert_eq!(Identity::citizen_subject(&1), None);
         assert!(Identity::voting_subject(&1, &town_scope()).is_none());
@@ -609,7 +609,7 @@ fn strict_calendar_validation_handles_months_leap_years_and_year_boundary() {
 #[test]
 fn current_date_int_matches_fixed_time() {
     new_test_ext().execute_with(|| {
-        // FixedTime = 2026-07-02 00:00 UTC → UTC+8 折算 20260702。
+        // FixedTime = 2026-07-02 00:00 UTC → UTC+8 折算 20260702。 / FixedTime = 2026-07-02 00:00 UTC → UTC+8 converted to 20260702.
         assert_eq!(Identity::current_date_int(), 20260702);
     });
 }
@@ -617,19 +617,19 @@ fn current_date_int_matches_fixed_time() {
 #[test]
 fn age_from_birth_date_handles_birthday_boundary() {
     new_test_ext().execute_with(|| {
-        // 固定链上日 20260702。
-        assert_eq!(Identity::age_from_birth_date(20000701), Some(26)); // 生日已过
-        assert_eq!(Identity::age_from_birth_date(20000702), Some(26)); // 今日生日
-        assert_eq!(Identity::age_from_birth_date(20000703), Some(25)); // 生日未到
-        assert_eq!(Identity::age_from_birth_date(0), None); // 空
-        assert_eq!(Identity::age_from_birth_date(20300101), None); // 未来出生
+        // 固定链上日 20260702。 / Fixed chain date 20260702.
+        assert_eq!(Identity::age_from_birth_date(20000701), Some(26)); // 生日已过 / The birthday has passed.
+        assert_eq!(Identity::age_from_birth_date(20000702), Some(26)); // 今日生日 / Today's birthday
+        assert_eq!(Identity::age_from_birth_date(20000703), Some(25)); // 生日未到 / The birthday has not come yet.
+        assert_eq!(Identity::age_from_birth_date(0), None); // 空 / Empty
+        assert_eq!(Identity::age_from_birth_date(20300101), None); // 未来出生 / Future birth
     });
 }
 
 #[test]
 fn non_citizen_family_code_is_rejected() {
     new_test_ext().execute_with(|| {
-        // 真实格式的公权机构号(CGOV)打到公民入口必须被家族断言拒绝。
+        // 真实格式的公权机构号(CGOV)打到公民入口必须被家族断言拒绝。 / The real format of the public authority number (CGOV) to the citizen entrance must be rejected by the family assertions.
         let institution_number = primitives::cid::generator::generate_cid_number(
             primitives::cid::generator::GenerateCidNumberInput {
                 public_key: "gov",
@@ -675,18 +675,18 @@ fn occupy_cid_binds_account_and_stays_anonymous() {
             expires_at,
             occupy_signature(7, &cid_bytes, expires_at),
         ));
-        // 占即绑:双向绑定成立。
+        // 占即绑:双向绑定成立。 / Occupy and tie: two-way binding is established.
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(7));
         assert_eq!(CidByAccountId::<Test>::get(7), Some(cid(&cid_bytes)));
         assert_eq!(BindingRevisionByCid::<Test>::get(cid(&cid_bytes)), Some(1));
-        // 登记记录:注册局 registrar + 空居住地(全国号)+ Active + commitment=blake2_256(账户)。
+        // 登记记录:注册局 registrar + 空居住地(全国号)+ Active + commitment=blake2_256(账户)。 / Registration record: registry + empty residence (national number) + Active + commitment=blake2_256 (account).
         let rec = CidRegistry::<Test>::get(cid(&cid_bytes)).expect("record");
         assert_eq!(rec.registrar_cid_number, registrar_cid_number());
         assert!(rec.residence_province_code.is_empty());
         assert!(rec.residence_city_code.is_empty());
         assert_eq!(rec.status, CidRecordStatus::Active);
         assert_eq!(rec.commitment, sp_io::hashing::blake2_256(&7u64.encode()));
-        // 匿名:无投票身份。
+        // 匿名:无投票身份。 / Anonymous: No voting identity.
         assert!(!VotingIdentityByCid::<Test>::contains_key(cid(&cid_bytes)));
     });
 }
@@ -728,7 +728,7 @@ fn occupy_cid_rejects_replay_after_first_binding() {
         occupy_tag_as("OCC-1", 1);
         let cid_bytes = citizen_cid_number("OCC-1");
         let expires_at = rebind_expires_at();
-        // 首次绑定证明公开后不得再次提交，哪怕注册局、CID 与账户完全相同。
+        // 首次绑定证明公开后不得再次提交，哪怕注册局、CID 与账户完全相同。 / The first binding certificate shall not be submitted again after the disclosure, even if the registry, CID and account are exactly the same.
         assert_noop!(
             Identity::occupy_cid(
                 RuntimeOrigin::signed(100),
@@ -741,7 +741,7 @@ fn occupy_cid_rejects_replay_after_first_binding() {
             ),
             Error::<Test>::CidAlreadyOccupied
         );
-        // 另一账户抢占同 CID 同样由“只允许 revision=0 首次绑定”拒绝。
+        // 另一账户抢占同 CID 同样由“只允许 revision=0 首次绑定”拒绝。 / Another account grabs the same CID and is also rejected by "only revision=0 first binding allowed".
         assert_noop!(
             Identity::occupy_cid(
                 RuntimeOrigin::signed(100),
@@ -796,7 +796,7 @@ fn revoke_cid_tombstones_and_revokes_bound_identity() {
             registrar_role_code(),
             cid(&citizen_cid_number("RV-1")),
         ));
-        // 登记表墓碑 + 身份联动吊销 + 退出人口分母。
+        // 登记表墓碑 + 身份联动吊销 + 退出人口分母。 / Registration form tombstone + identity linkage cancellation + exit population denominator.
         let rec = CidRegistry::<Test>::get(cid(&citizen_cid_number("RV-1"))).expect("record kept");
         assert_eq!(rec.status, CidRecordStatus::Revoked);
         assert_eq!(Identity::person_cid(&1), None);
@@ -816,7 +816,7 @@ fn revoke_cid_tombstones_and_revokes_bound_identity() {
         );
         assert_eq!(CountryVotingCount::<Test>::get(), 0);
 
-        // 再吊销:已墓碑。
+        // 再吊销:已墓碑。 / Re-revoke: the tombstone.
         assert_noop!(
             Identity::revoke_cid(
                 RuntimeOrigin::signed(100),
@@ -826,7 +826,7 @@ fn revoke_cid_tombstones_and_revokes_bound_identity() {
             ),
             Error::<Test>::CidAlreadyRevoked
         );
-        // 墓碑号原绑定账户也不可再占(号码永不复用;绑定闭环放行、do_occupy 见墓碑拒)。
+        // 墓碑号原绑定账户也不可再占(号码永不复用;绑定闭环放行、do_occupy 见墓碑拒)。 / The original binding account of the tombstone number can no longer be occupied (the number will never be reused; binding closed-loop release, do_occupy see the tombstone to reject).
         assert_noop!(
             Identity::occupy_cid(
                 RuntimeOrigin::signed(100),
@@ -839,8 +839,8 @@ fn revoke_cid_tombstones_and_revokes_bound_identity() {
             ),
             Error::<Test>::CidAlreadyOccupied
         );
-        // 墓碑号也不能再注册身份：永久 CID 身份与账户绑定均保留，
-        // 归属检查先于墓碑检查拦截(双保险,谁先触发都拒绝)。
+        // 墓碑号也不能再注册身份：永久 CID 身份与账户绑定均保留， / The tombstone number can no longer be registered: the permanent CID identity and account binding are retained.
+        // 归属检查先于墓碑检查拦截(双保险,谁先触发都拒绝)。 / Attribution check precedes tombstone check and interception (double insurance, whoever triggers it first will be rejected).
         assert_noop!(
             Identity::register_voting_identity(
                 RuntimeOrigin::signed(100),
@@ -955,7 +955,7 @@ fn permanent_cid_update_keeps_registry_record_active() {
     });
 }
 
-/// 创世登记条数直接就是初始计数：挖矿页读到的第一个数字必须等于创世公民数。
+/// 创世登记条数直接就是初始计数：挖矿页读到的第一个数字必须等于创世公民数。 / The number of Genesis registrations is directly the initial count: the first number read on the mining page must be equal to the number of Genesis citizens.
 #[test]
 fn cid_count_starts_at_genesis_binding_len() {
     let registrar = registrar_cid_number();
@@ -972,7 +972,7 @@ fn cid_count_starts_at_genesis_binding_len() {
     });
 }
 
-/// 无创世登记时计数为 0，不是 `ValueQuery` 默认值巧合，而是没有任何 Active 记录。
+/// 无创世登记时计数为 0，不是 `ValueQuery` 默认值巧合，而是没有任何 Active 记录。 / The count is 0 when there is no creation registration, which is not a coincidence of the `ValueQuery` default value, but there is no Active record.
 #[test]
 fn cid_count_is_zero_without_any_occupied_cid() {
     new_test_ext().execute_with(|| {
@@ -981,7 +981,7 @@ fn cid_count_is_zero_without_any_occupied_cid() {
     });
 }
 
-/// 自助占号每成功一个 +1。
+/// 自助占号每成功一个 +1。 / +1 for each successful self-service account.
 #[test]
 fn cid_count_increments_on_self_occupy() {
     new_test_ext().execute_with(|| {
@@ -999,7 +999,7 @@ fn cid_count_increments_on_self_occupy() {
     });
 }
 
-/// 注册局占即绑同样 +1，与自助口径一致。
+/// 注册局占即绑同样 +1，与自助口径一致。 / The registration office occupies the same +1, which is consistent with the self-service caliber.
 #[test]
 fn cid_count_increments_on_registrar_occupy() {
     new_test_ext().execute_with(|| {
@@ -1010,8 +1010,8 @@ fn cid_count_increments_on_registrar_occupy() {
     });
 }
 
-/// 幂等重入不得加 1：同账户同 CID 重复提交只是恢复路径，链上没有新登记记录。
-/// 少了这条守卫，用户建档失败重试一次就把计数虚增一个，且永远无法回落。
+/// 幂等重入不得加 1：同账户同 CID 重复提交只是恢复路径，链上没有新登记记录。 / Idempotent reentry must not increment the count: repeating the same account and CID is only a recovery path and creates no new on-chain registration record.
+/// 少了这条守卫，用户建档失败重试一次就把计数虚增一个，且永远无法回落。 / Without this guard, if the user fails to build a file and try again, the count will be increased by one, and it will never fall back.
 #[test]
 fn cid_count_stays_flat_on_idempotent_reoccupy() {
     new_test_ext().execute_with(|| {
@@ -1021,7 +1021,7 @@ fn cid_count_stays_flat_on_idempotent_reoccupy() {
             cid(&cid_bytes),
         ));
         assert_eq!(CidCount::<Test>::get(), 1);
-        // 同账户同 CID 重放：do_occupy_cid 走幂等分支，不写库也不计数。
+        // 同账户同 CID 重放：do_occupy_cid 走幂等分支，不写库也不计数。 / Replay with the same account and CID: do_occupy_cid takes the idempotent branch, without writing storage or incrementing the count.
         assert_ok!(Identity::self_occupy_cid(
             RuntimeOrigin::signed(1),
             cid(&cid_bytes),
@@ -1031,7 +1031,7 @@ fn cid_count_stays_flat_on_idempotent_reoccupy() {
     });
 }
 
-/// 注册局吊销 −1，且墓碑仍留在登记表里：计数只跟 Active，不跟记录条数。
+/// 注册局吊销 −1，且墓碑仍留在登记表里：计数只跟 Active，不跟记录条数。 / The registry revoked -1, and the tombstone remained in the registration form: the count only followed Active, not the number of records.
 #[test]
 fn cid_count_decrements_on_revoke_cid_while_tombstone_remains() {
     new_test_ext().execute_with(|| {
@@ -1045,7 +1045,7 @@ fn cid_count_decrements_on_revoke_cid_while_tombstone_remains() {
             cid(&citizen_cid_number("count-revoke")),
         ));
         assert_eq!(CidCount::<Test>::get(), 0);
-        // 墓碑不删除：登记表仍有 1 条记录，但它已不是有效 CID。
+        // 墓碑不删除：登记表仍有 1 条记录，但它已不是有效 CID。 / The tombstone is not deleted: there is still 1 record in the registration form, but it is no longer a valid CID.
         assert_eq!(CidRegistry::<Test>::iter().count(), 1);
         assert_eq!(
             CidRegistry::<Test>::get(cid(&citizen_cid_number("count-revoke")))
@@ -1056,8 +1056,8 @@ fn cid_count_decrements_on_revoke_cid_while_tombstone_remains() {
     });
 }
 
-/// 身份吊销联动路径（`revoke_identity`）同样 −1：两条吊销入口共用 tombstone helper，
-/// 任何一条漏减都会让计数永久偏高。
+/// 身份吊销联动路径（`revoke_identity`）同样 −1：两条吊销入口共用 tombstone helper， / Identity revocation linkage path (`revoke_identity`) is the same −1: two revocation entrances share tombstone helper,
+/// 任何一条漏减都会让计数永久偏高。 / Any omission will make the count permanently high.
 #[test]
 fn cid_count_decrements_on_revoke_identity() {
     new_test_ext().execute_with(|| {
@@ -1083,7 +1083,7 @@ fn cid_count_decrements_on_revoke_identity() {
     });
 }
 
-/// 版本必须精确等于链上当前值，超前同样被拒。
+/// 版本必须精确等于链上当前值，超前同样被拒。 / The version must be exactly equal to the current value on the chain, and the advance will also be rejected.
 #[test]
 fn future_identity_version_is_rejected() {
     new_test_ext().execute_with(|| {

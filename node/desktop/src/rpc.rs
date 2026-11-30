@@ -1,4 +1,4 @@
-//! 维护本机RPC端口并生成带固定回环身份的安全地址。
+//! 维护本机RPC端口并生成带固定回环身份的安全地址。 / Maintain the local RPC port and generate a secure address with a fixed loop identity.
 
 use serde_json::Value;
 use std::env;
@@ -15,7 +15,7 @@ const LOCAL_RPC_PORT_ENV: &str = "CITIZENCHAIN_RPC_PORT";
 
 const RPC_CONNECT_TIMEOUT_MS: u64 = 2500;
 
-/// 各模块 RPC 请求统一超时，避免分散定义导致不一致。
+/// 各模块 RPC 请求统一超时，避免分散定义导致不一致。 / The RPC request of each module is uniformly timed out to avoid inconsistency caused by distributed definitions.
 pub const RPC_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 
 const GENESIS_HASH_TIMEOUT: Duration = Duration::from_secs(3);
@@ -59,7 +59,7 @@ pub fn current_rpc_port() -> u16 {
     }
 }
 
-// 中文注释：桌面端只连接自己启动的回环 HTTPS RPC，端口与服务端共用同一状态。
+// 中文注释：桌面端只连接自己启动的回环 HTTPS RPC，端口与服务端共用同一状态。 / Chinese annotation: The desktop terminal only connects to the self-started loop HTTPS RPC, and the port shares the same state with the server.
 pub fn local_rpc_http_url() -> Result<String, String> {
     crate::tls::desktop_rpc_certificate().ok_or_else(|| "桌面 RPC 证书尚未准备".to_string())?;
     Ok(format!("https://127.0.0.1:{}", current_rpc_port()))
@@ -109,7 +109,7 @@ fn rpc_http_client() -> Result<&'static reqwest::blocking::Client, String> {
         .ok_or_else(|| "create RPC HTTP client failed: unset client".to_string())
 }
 
-/// 本机客户端只信任本次会话证书并直接连接回环地址，供真实TLS测试复用。
+/// 本机客户端只信任本次会话证书并直接连接回环地址，供真实TLS测试复用。 / The native client only trusts the session certificate and directly connects to the loop address for real TLS test reuse.
 pub(crate) fn build_local_rpc_client(
     certificate: &[u8],
 ) -> Result<reqwest::blocking::Client, String> {
@@ -127,7 +127,7 @@ pub(crate) fn build_local_rpc_client(
         .map_err(|e| format!("create RPC HTTP client failed: {e}"))
 }
 
-/// 公网查询使用系统信任根，不能把仅用于 localhost 的会话证书加入远程客户端。
+/// 公网查询使用系统信任根，不能把仅用于 localhost 的会话证书加入远程客户端。 / The public network query uses the system trust root, and the session certificate that is only used for localhost cannot be added to the remote client.
 fn remote_rpc_http_client() -> Result<&'static reqwest::blocking::Client, String> {
     if let Some(client) = REMOTE_RPC_HTTP_CLIENT.get() {
         return Ok(client);
@@ -195,8 +195,8 @@ pub fn rpc_post(
     Ok(json.get("result").cloned().unwrap_or(Value::Null))
 }
 
-/// 向指定 URL 发送 JSON-RPC 请求（用于远程 bootnode 查询）。
-/// 只允许 HTTPS 且禁止重定向降级；系统证书和主机名验证保持。
+/// 向指定 URL 发送 JSON-RPC 请求（用于远程 bootnode 查询）。 / Send a JSON-RPC request to the specified URL (for remote bootnode query).
+/// 只允许 HTTPS 且禁止重定向降级；系统证书和主机名验证保持。 / Only HTTPS is allowed and redirection downgrade is prohibited; system certificate and host name verification are maintained.
 pub fn rpc_post_url(
     url: &str,
     method: &str,
@@ -250,8 +250,8 @@ pub fn rpc_post_url(
     Ok(json.get("result").cloned().unwrap_or(Value::Null))
 }
 
-/// 获取本地 RPC 节点的 genesis hash 并缓存。
-/// 首次连接时从 `chain_getBlockHash(0)` 获取并存储，后续直接返回缓存。
+/// 获取本地 RPC 节点的 genesis hash 并缓存。 / Get the genesis hash of the local RPC node and cache it.
+/// 首次连接时从 `chain_getBlockHash(0)` 获取并存储，后续直接返回缓存。 / Obtain and store it from `chain_getBlockHash(0)` when connecting for the first time, and then return directly to the cache.
 pub fn cached_genesis_hash() -> Result<String, String> {
     let mutex = CACHED_GENESIS_HASH.get_or_init(|| Mutex::new(None));
     let mut guard = mutex
@@ -279,8 +279,8 @@ fn fetch_local_genesis_hash() -> Result<String, String> {
     normalize_genesis_hash(&hash_str)
 }
 
-/// 校验当前连接的 RPC 节点 genesis hash 是否与首次缓存的一致。
-/// 如果尚无缓存，首次调用会自动缓存。
+/// 校验当前连接的 RPC 节点 genesis hash 是否与首次缓存的一致。 / Check whether the genesis hash of the currently connected RPC node is consistent with the first cache.
+/// 如果尚无缓存，首次调用会自动缓存。 / If there is no cache, the first call will be automatically cached.
 pub fn verify_genesis_hash() -> Result<(), String> {
     let expected = cached_genesis_hash()?;
     let current = rpc_post(
@@ -301,11 +301,11 @@ pub fn verify_genesis_hash() -> Result<(), String> {
     Ok(())
 }
 
-/// 等待本机链 RPC 真正可用。
+/// 等待本机链 RPC 真正可用。 / Wait for the local chain RPC to be really available.
 ///
-/// 进程内节点线程存活不等于创世状态已经物化完成;大创世场景下 RPC 端口可能很久
-/// 才会监听。所有 UI 可用态和 OnChina 启动前置检查都以本函数成功读到
-/// `chain_getBlockHash(0)` 为准。
+/// 进程内节点线程存活不等于创世状态已经物化完成;大创世场景下 RPC 端口可能很久 / The survival of the node thread in the process does not mean that the creation state has been materialized; under the creation scenario, the RPC port may take a long time.
+/// 才会监听。所有 UI 可用态和 OnChina 启动前置检查都以本函数成功读到 / Only then will it be monitored. All UI available states and OnChina startup pre-checks are successfully read by this function.
+/// `chain_getBlockHash(0)` 为准。 / `chain_getBlockHash(0)` shall prevail.
 pub fn wait_for_local_rpc_ready<F>(timeout: Duration, should_continue: F) -> Result<String, String>
 where
     F: Fn() -> Result<(), String>,
@@ -333,7 +333,7 @@ where
     }
 }
 
-/// 节点停止后清除 genesis hash 缓存，以便下次启动时重新校验。
+/// 节点停止后清除 genesis hash 缓存，以便下次启动时重新校验。 / Clear the genesis hash cache after the node stops, so that it can be checked again the next time it starts.
 pub fn clear_genesis_hash_cache() {
     if let Some(mutex) = CACHED_GENESIS_HASH.get() {
         if let Ok(mut guard) = mutex.lock() {

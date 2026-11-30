@@ -1,4 +1,4 @@
-// 验证代表表决请求、Passkey等待及u128提案编号完整传递。
+// 验证代表表决请求、Passkey等待及u128提案编号完整传递。 / Verify the complete delivery of the representative voting request, Passkey waiting and u128 proposal number.
 
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';

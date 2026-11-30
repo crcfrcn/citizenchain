@@ -16,7 +16,7 @@ registry = ["dep:base64", "dep:hex", "dep:serde", "dep:serde_json", "dep:serde_y
 transport = ["dep:ur", "dep:minicbor", "dep:crc"]
 wasm = ["transport"]
 
-# 入口直接归属 crate/src，避免单文件包装目录；公开 crate/命令名称不变。
+# 入口直接归属 crate/src，避免单文件包装目录；公开 crate/命令名称不变。 / The entrance belongs directly to crate/src, avoiding a single file packaging directory; the public crate/command name remains unchanged.
 [[bin]]
 name = "export_registry"
 path = "src/export_registry.rs"
@@ -36,23 +36,23 @@ crc = { version = "=3.3.0", optional = true }
 [lints]
 workspace = true
 
-[workspace]         # 公民链QR协议工具的独立Cargo工作空间
+[workspace]         # 公民链QR协议工具的独立Cargo工作空间 / Independent Cargo workspace of CitizenChain QR protocol tool
 members = [
-    ".",       # QR_V1 协议、registry、生成器与跨端守卫唯一真源
+    ".",       # QR_V1 协议、registry、生成器与跨端守卫唯一真源 / QR_V1 protocol, registry, generator and cross-end guard only true source
 ]
-# QR协议工具继续拥有独立workspace与原锁文件；不改变节点、Runtime及OnChina工作空间，
-# 禁止把其他产品或链内路径依赖自动吸入本workspace后错误继承package元数据。
-resolver = "2"      # 使用 Cargo 新版依赖解析器，减少 feature 冲突
+# QR协议工具继续拥有独立workspace与原锁文件；不改变节点、Runtime及OnChina工作空间， / The QR protocol tool continues to have independent workspace and original lockfile files; it does not change the node, Runtime and OnChina workspace,
+# 禁止把其他产品或链内路径依赖自动吸入本workspace后错误继承package元数据。 / Do not automatically absorb other products or in-chain path dependencies into this workspace and incorrectly inherit package metadata.
+resolver = "2"      # 使用 Cargo 新版依赖解析器，减少 feature 冲突 / Use the new version of Cargo dependency parser to reduce feature conflicts
 
-[workspace.package]                                                 # 元信息（作为整个仓库的默认元数据）
-edition = "2021"                                                    # Rust 版本规范（2021 Edition）
-version = "1.0.0"                                                   # 整个工作空间的统一版本号（子 crate 可继承或覆盖）
-authors = ["VoyagerRhett <chinanation@icloud.com>"]                # 作者信息
-repository = "https://github.com/crcfrcn/citizenchain"                   # 项目仓库地址
-homepage = "https://github.com/crcfrcn/citizenchain"                     # 项目主页
-license = "MIT"                                                     # 开源协议
+[workspace.package]                                                 # 元信息（作为整个仓库的默认元数据） / Meta information (as the default metadata of the entire repository)
+edition = "2021"                                                    # Rust 版本规范（2021 Edition） / Rust Version Specification (2021 Edition)
+version = "1.0.0"                                                   # 整个工作空间的统一版本号（子 crate 可继承或覆盖） / The unified version number of the entire workspace (sub-crate can be inherited or overwritten)
+authors = ["VoyagerRhett <chinanation@icloud.com>"]                # 作者信息 / Author's information
+repository = "https://github.com/crcfrcn/citizenchain"                   # 项目仓库地址 / Project repository address
+homepage = "https://github.com/crcfrcn/citizenchain"                     # 项目主页 / Project homepage
+license = "MIT"                                                     # 开源协议 / Open source protocol
 
-[workspace.lints.rust]                                              # 仓库级共享 Rust crate 统一规则
+[workspace.lints.rust]                                              # 仓库级共享 Rust crate 统一规则 / Repository-level sharing Rust crate unified rules
 unsafe_code = "warn"
 
 [workspace.lints.clippy]
@@ -63,7 +63,7 @@ dbg_macro = "warn"
 todo = "warn"
 
 [workspace.dependencies]
-# 独立协议工具只声明实际继承的三项依赖，不复制节点或Runtime的依赖目录。
+# 独立协议工具只声明实际继承的三项依赖，不复制节点或Runtime的依赖目录。 / The independent protocol tool only declares the three dependencies of the actual inheritance, and does not copy the dependent directory of the node or Runtime.
 serde      = { version = "=1.0.229", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "=1.0.151", default-features = false, features = ["alloc"] }
 thiserror  = { version = "=2.0.20" }

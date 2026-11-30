@@ -1,4 +1,4 @@
-//! 校验CC58、规范账户、公钥及相关桌面输入。
+//! 校验CC58、规范账户、公钥及相关桌面输入。 / Check CC58, standard account, public key and related desktop input.
 
 use crate::address::decode_cc58_prefix;
 use crate::constants::CC58_PREFIX;
@@ -9,7 +9,7 @@ const CC58_PRE: &[u8] = &[0x53, 0x53, 0x35, 0x38, 0x50, 0x52, 0x45];
 pub(crate) enum ValidationError {
     #[error("CC58 地址解码失败")]
     Cc58DecodeFailed,
-    #[error("CC58 地址前缀无效，必须为 2027")]
+    #[error("CC58 地址前缀与本国网络不一致")]
     Cc58InvalidPrefix,
     #[error("CC58 地址长度无效")]
     Cc58InvalidLength,
@@ -76,7 +76,7 @@ fn validate_cc58_address(input: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-/// 将跨进程账户文本规范化为唯一格式：小写 `0x` + 64 位十六进制。
+/// 将跨进程账户文本规范化为唯一格式：小写 `0x` + 64 位十六进制。 / Standardize the cross-process account text to a unique format: lowercase `0x` + 64-bit hexadecimal.
 pub fn normalize_account_id(input: &str) -> Result<String, String> {
     let value = input.trim();
     if value.is_empty() {
@@ -96,7 +96,7 @@ pub fn normalize_account_id(input: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
-/// 将 32 字节公钥文本规范化为小写 `0x` + 64 位十六进制。
+/// 将 32 字节公钥文本规范化为小写 `0x` + 64 位十六进制。 / Normalize the 32-byte public key text to lowercase `0x` + 64-bit hexadecimal.
 pub fn normalize_public_key(input: &str) -> Result<String, String> {
     let value = input.trim();
     if value.is_empty() {
@@ -115,7 +115,7 @@ pub fn normalize_public_key(input: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
-/// 校验仅用于展示或输入的 CC58 地址，并保留原始 Base58 文本。
+/// 校验仅用于展示或输入的 CC58 地址，并保留原始 Base58 文本。 / The verification is only used to display or enter the CC58 address, and keep the original Base58 text.
 pub fn normalize_cc58_address(input: &str) -> Result<String, String> {
     let value = input.trim();
     if value.is_empty() {

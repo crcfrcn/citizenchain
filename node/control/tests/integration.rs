@@ -1,4 +1,4 @@
-//! 验证机构目录、引导节点和首页使用同一节点身份。
+//! 验证机构目录、引导节点和首页使用同一节点身份。 / Verify that the institutional directory, boot node and home page use the same node identity.
 
 use super::*;
 

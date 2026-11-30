@@ -1,4 +1,4 @@
-// 验证签名弹窗的挂载、内部点击和外部取消交互。
+// 验证签名弹窗的挂载、内部点击和外部取消交互。 / Verify the mounting, internal click and external cancellation interaction of the signature pop-up window.
 
 import {expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,within} from '@testing-library/react';
@@ -8,7 +8,7 @@ import {CitizenSignatureModal} from "../desktop/signing";
 import {TransferForm} from '../onchain/TransferForm';
 import {QrSession} from '@gmb/scanner-react';
 const camera = vi.hoisted(() => ({raw: undefined as undefined | ((text:string)=>Promise<void|false>)}));
-// 仅替换摄像头组件，其余公开导出使用真实实现。
+// 仅替换摄像头组件，其余公开导出使用真实实现。 / Only replace the camera components, and use the real implementation for the rest of the public export.
 vi.mock('@gmb/scanner-react', async (importOriginal) => ({
   ...await importOriginal<typeof import('@gmb/scanner-react')>(),
   ScannerView: ({onRawValue}:{onRawValue:(text:string)=>Promise<void|false>}) => {camera.raw=onRawValue;return <p>签名内容</p>;},
@@ -51,11 +51,11 @@ it('批量默认组及新增组的真实扫码弹层均高于批量弹窗，关�
  }finally{view.unmount();style.remove();}
 });
 
-// 仅隔离业务页及更新查询；使用真实App验证导航顺序和页面挂载切换。
+// 仅隔离业务页及更新查询；使用真实App验证导航顺序和页面挂载切换。 / Only isolate business pages and update queries; use real apps to verify the navigation order and page mount switching.
 import App from '../desktop/App';
 vi.mock('../control/index',()=>({HomeNodeSection:()=> <p>节点首页</p>,SettingsSection:()=> <p>设置页面</p>,OtherTabsSection:()=>null}));
 vi.mock('../onchain/TransactionPanel',()=>({TransactionPanel:()=> <p>转账页面</p>,TransactionHistorySection:()=> <section aria-label="交易记录">独立记录页面</section>}));
-vi.mock('../control/api',()=>({settingsApi:{desktopUpdateStatus:async()=>({status:'idle'}),checkDesktopUpdate:async()=>null}}));
+vi.mock('../control/api',()=>({homeNodeApi:{getNodeStatus:async()=>({running:false,state:'stopped'}),getNodeIdentity:async()=>({countryCode:null})},settingsApi:{desktopUpdateStatus:async()=>({status:'idle'}),checkDesktopUpdate:async()=>null}}));
 it('交易记录tab位于挖矿右侧国家储委会左侧，切换时独立挂载并移除首页面板',async()=>{
  const view=render(<App/>);
  const nav=view.container.querySelector('nav')!;

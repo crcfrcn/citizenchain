@@ -1,4 +1,4 @@
-//! 按机构权限生成立法业务操作入口。
+//! 按机构权限生成立法业务操作入口。 / Generate legislative business operation entrances according to institutional authority.
 
 use onchina::modules::capability::CapabilitySet;
 use onchina::workspace::manifest::action;

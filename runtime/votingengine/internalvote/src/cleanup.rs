@@ -1,4 +1,4 @@
-//! 内部投票票据、阈值和终态辅助数据清理。
+//! 内部投票票据、阈值和终态辅助数据清理。 / Internal voting bills, thresholds and terminal auxiliary data cleaning.
 
 use super::*;
 use crate::weights::WeightInfo;

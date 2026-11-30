@@ -1,4 +1,4 @@
-//! 基准测量统一超时、管理员恢复和异步执行及清理框架成本。
+//! 基准测量统一超时、管理员恢复和异步执行及清理框架成本。 / Benchmark measurement of unified timeout, administrator recovery and asynchronous execution and cleaning framework costs.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -37,7 +37,7 @@ fn setup<T: Config>(status: u8) -> (u128, T::AccountId) {
     let proposal_id = 0u128;
     let institution: T::AccountId = account("institution", 0, 0);
     let who: T::AccountId = account("admin", 0, 0);
-    let actor_cid_number: crate::types::CidNumber = primitives::cid::china::china_cb::CHINA_CB[0]
+    let actor_cid_number: crate::types::CidNumber = primitives::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -112,7 +112,7 @@ fn setup<T: Config>(status: u8) -> (u128, T::AccountId) {
     (proposal_id, who)
 }
 
-// 终态清理消费公开CID键；用所属生成协议覆盖既有256主体编码边界。
+// 终态清理消费公开CID键；用所属生成协议覆盖既有256主体编码边界。 / The final state cleans up the consumption of the public CID key; covers the existing 256 subject coding boundaries with the affiliated generation protocol.
 fn cleanup_cids() -> sp_std::vec::Vec<sp_std::vec::Vec<u8>> {
     (0..crate::MAX_PROPOSAL_SUBJECT_CIDS)
         .map(|index| {

@@ -1,31 +1,31 @@
-//! 定义公权机构命名、机构集及行政层级模板。
+//! 定义公权机构命名、机构集及行政层级模板。 / Define the naming, institutional set and administrative hierarchy template of public authorities.
 
 use alloc::format;
 use alloc::string::String;
 
-/// 一个机构模板:机构码 + 简称后缀 + 全称后缀。
+/// 一个机构模板:机构码 + 简称后缀 + 全称后缀。 / An institutional template: institutional code + abbreviation suffix + full name suffix.
 pub struct OfficialOrgTemplate {
-    /// 机构码模板,用于 CID 生成和链上机构码写入。
+    /// 机构码模板,用于 CID 生成和链上机构码写入。 / The institutional code template is used for CID generation and on-chain institutional code writing.
     pub institution_code: &'static str,
-    /// 生成最终 `cid_short_name` 的名称后缀,不是完整机构简称。
+    /// 生成最终 `cid_short_name` 的名称后缀,不是完整机构简称。 / The name suffix that generates the final `cid_short_name` is not a complete institutional abbreviation.
     pub cid_short_name_suffix: &'static str,
-    /// 生成最终 `cid_full_name` 的名称后缀,不是完整机构全称。
+    /// 生成最终 `cid_full_name` 的名称后缀,不是完整机构全称。 / Generate the name suffix of the final `cid_full_name`, not the full name of the complete institution.
     pub cid_full_name_suffix: &'static str,
 }
 
 impl OfficialOrgTemplate {
-    /// 生成最终机构简称:`显示名 + cid_short_name_suffix`。
+    /// 生成最终机构简称:`显示名 + cid_short_name_suffix`。 / Generate the final institutional abbreviation: `Display name + cid_short_name_suffix`.
     pub fn cid_short_name(&self, display_area_name: &str) -> String {
         format!("{display_area_name}{}", self.cid_short_name_suffix)
     }
 
-    /// 生成最终机构全称:`显示名 + cid_full_name_suffix`。
+    /// 生成最终机构全称:`显示名 + cid_full_name_suffix`。 / Generate the full name of the final institution: `Display name + cid_full_name_suffix`.
     pub fn cid_full_name(&self, display_area_name: &str) -> String {
         format!("{display_area_name}{}", self.cid_full_name_suffix)
     }
 }
 
-/// 省行政区部门模板(11 类;省核心治理 6 类为 china_*.rs 常量,不在此)。
+/// 省行政区部门模板(11 类;省核心治理 6 类为 china_*.rs 常量,不在此)。 / Provincial administrative department template (type 11; category 6 of provincial core governance is china_*.rs constant, not here).
 pub const PROVINCE_DEPARTMENT_TEMPLATES: &[OfficialOrgTemplate] = &[
     OfficialOrgTemplate {
         institution_code: "PDF",
@@ -84,7 +84,7 @@ pub const PROVINCE_DEPARTMENT_TEMPLATES: &[OfficialOrgTemplate] = &[
     },
 ];
 
-/// 市行政区机构模板(C 族 17 类,全)。
+/// 市行政区机构模板(C 族 17 类,全)。 / Municipal administrative district institutional template (C group 17 categories, all).
 pub const CITY_TEMPLATES: &[OfficialOrgTemplate] = &[
     OfficialOrgTemplate {
         institution_code: "CGOV",
@@ -173,10 +173,10 @@ pub const CITY_TEMPLATES: &[OfficialOrgTemplate] = &[
     },
 ];
 
-/// 镇行政区机构模板(D 族 14 类,全;镇无立法/教委,制度设计)。
+/// 镇行政区机构模板(D 族 14 类,全;镇无立法/教委,制度设计)。 / The institutional template of the township administrative region (D ethnic group 14 categories, all; the town has no legislation/education committee, institutional design).
 ///
-/// 本模板不参与创世直铸。镇行政区公权机构由市注册局在运行期选择
-/// `province_code/city_code/town_code` 后注册上链,链上机构记录才是唯一真源。
+/// 本模板不参与创世直铸。镇行政区公权机构由市注册局在运行期选择 / This template does not participate in the direct casting of Genesis. The public authority of the township administrative region shall be selected by the municipal registration bureau during the operation period.
+/// `province_code/city_code/town_code` 后注册上链,链上机构记录才是唯一真源。 / After registering on the chain after `province_code/city_code/town_code`, the on-chain institutional record is the only true source.
 pub const TOWN_TEMPLATES: &[OfficialOrgTemplate] = &[
     OfficialOrgTemplate {
         institution_code: "TGOV",

@@ -1,4 +1,4 @@
-//! 测量PoW哈希固定工作量的性能预算。
+//! 测量PoW哈希固定工作量的性能预算。 / Measure the performance budget of PoW hash fixed workload.
 
 use super::*;
 

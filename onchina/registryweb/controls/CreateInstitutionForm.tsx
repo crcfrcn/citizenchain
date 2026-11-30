@@ -1,16 +1,16 @@
-// 提供机构登记共用表单，处理名称、属主及法定代表人输入。
+// 提供机构登记共用表单，处理名称、属主及法定代表人输入。 / Provide the shared form for institutional registration, and process the input of the name, owner and legal representative.
 
 import { IdentityCidInput } from '@gmb/onchina-platform/controls/IdentityCidInput';
-// 机构新增弹窗共享表单(私权/公权/教育三入口共用)。
-// 当前只保留待第 6 步复用的资料录入界面；提交按钮固定关闭，任何入口都不能生成
-// 已删除的 PublicEntity/PrivateEntity call 5。新业务模块接入时必须同时提交岗位、权限、
-// 任职和投票规则，再重新开放提交。
+// 机构新增弹窗共享表单(私权/公权/教育三入口共用)。 / Institutions add pop-up window sharing forms (private rights/public rights/education three entrances shared).
+// 当前只保留待第 6 步复用的资料录入界面；提交按钮固定关闭，任何入口都不能生成 / At present, only the data entry interface to be reused in step 6 is reserved; the submit button is fixedly closed, and any entrance cannot be generated.
+// 已删除的 PublicEntity/PrivateEntity call 5。新业务模块接入时必须同时提交岗位、权限、 / Deleted PublicEntity/PrivateEntity call 5. When accessing the new business module, you must submit the position, permission,
+// 任职和投票规则，再重新开放提交。 / The appointment and voting rules will be reopened for submission.
 //
-// 主体属性统一联动(与后端号码生成器/subjects/unincorporated_org 同源):
-//   G → 盈利属性锁死非盈利;公权入口建公权机构(ZF/LF/SF/JC)、教育入口建公立学校(JY),全称必填
-//   S → 私权类型规则锁定 T2/P1;教育私立学校全称必填
-//   F → 个体经营/无限合伙是独立非法人;分校等从属非法人必须选择所属法人,
-//       搜索范围由后端按地域规则预过滤(分校→本市学校本部;公权→本市市级/本省省级/国家级)
+// 主体属性统一联动(与后端号码生成器/subjects/unincorporated_org 同源): / Unified linkage of main attributes (same source as the back-end number generator/subjects/unincorporated_org):
+//   G → 盈利属性锁死非盈利;公权入口建公权机构(ZF/LF/SF/JC)、教育入口建公立学校(JY),全称必填 / G → Profit attributes lock non-profit; public power entrance to build public power institutions (ZF/LF/SF/JC), education entrance to build public schools (JY), full name required
+//   S → 私权类型规则锁定 T2/P1;教育私立学校全称必填 / S → Private rights type rules pinned T2/P1; Education private school full name required
+//   F → 个体经营/无限合伙是独立非法人;分校等从属非法人必须选择所属法人, / F → Self-employed/unlimited partnership is an independent and unincorporated person; subordinate illegal persons such as branches must choose the legal person to which they belong,
+//       搜索范围由后端按地域规则预过滤(分校→本市学校本部;公权→本市市级/本省省级/国家级) / The search scope is pre-filtered by the back-end according to geographical rules (branch school → school headquarters in the city; public power → municipal level/provincial provincial level/national level)
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { AutoComplete, Button, Col, Form, Input, Modal, Row, Select, Spin, Typography } from 'antd';
@@ -43,7 +43,7 @@ import {
 import { notice } from '@gmb/onchina-platform/controls/notice';
 import { submitChainSign, useChainSign } from '@gmb/onchina-platform/qr/useChainSign';
 
-// 第 6 步新原子创建业务接入前保持关闭；不得用旧 call 5 临时放开。
+// 第 6 步新原子创建业务接入前保持关闭；不得用旧 call 5 临时放开。 / Step 6 Keep the new atom closed before creating service access; do not use the old call 5 to temporarily release.
 const INSTITUTION_CREATION_ENABLED = false;
 
 interface FormValues {
@@ -56,11 +56,11 @@ interface FormValues {
   educationType?: EducationType;
   privateType?: PrivateType;
   partnershipKind?: PartnershipKind;
-  /** 私权/教育机构/手动公权机构创建时必填全称。 */
+  /** 私权/教育机构/手动公权机构创建时必填全称。 / The full name is required when creating private rights/educational institutions/manual public rights institutions. */
   cidFullName?: string;
-  /** 私权/教育机构/手动公权机构创建时必填简称。 */
+  /** 私权/教育机构/手动公权机构创建时必填简称。 / The abbreviation required when creating private rights/educational institutions/manual public rights institutions. */
   cidShortName?: string;
-  /** 需挂靠的非法人必填;个体经营/无限合伙不接受所属法人。 */
+  /** 需挂靠的非法人必填;个体经营/无限合伙不接受所属法人。 / Non-legal persons who need to be relied on are required to fill in; self-employment/unlimited partnership do not accept affiliated legal persons. */
   parentCidNumber?: string;
 
 }
@@ -124,7 +124,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const [currentSubjectProperty, setCurrentSubjectProperty] = useState<string>(
     locks.subjectPropertyChoices[0]?.value ?? '',
   );
-  // 非法人(F)所属法人选择器状态:必须从搜索结果中选定真实父级
+  // 非法人(F)所属法人选择器状态:必须从搜索结果中选定真实父级 / Legal person (F) belongs to the legal person selector status: the real parent level must be selected from the search results
   const [selectedParent, setSelectedParent] = useState<ParentInstitutionRow | null>(null);
   const [parentOptions, setParentOptions] = useState<ParentInstitutionRow[]>([]);
   const [parentSearching, setParentSearching] = useState(false);
@@ -145,7 +145,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const showEducationType = isEducation && !isF;
   const requiresTown = isGov && currentSubjectProperty === 'G' && (watchedInstitution ?? '').startsWith('T');
 
-  // 机构创建阶段直接写入全称和简称,字段只允许 cid_full_name/cid_short_name。
+  // 机构创建阶段直接写入全称和简称,字段只允许 cid_full_name/cid_short_name。 / The full name and abbreviation are directly written in the institution creation stage, and only cid_full_name/cid_short_name is allowed in the field.
   const collectNameInModal = isPrivate || isEducation || isGov;
   const nameLabel = isEducation ? '学校全称' : '机构全称';
   const shortNameLabel = isEducation ? '学校简称' : '机构简称';
@@ -160,8 +160,8 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     if (privateRule && privateType !== 'ASSOCIATION') {
       return [{ value: privateRule.institution, label: PRIVATE_TYPE_LABEL[privateRule.privateType] }];
     }
-    // 教育入口的机构码按 subject_property×education_type 派生(大学 GUN/SUN vs 中小初学 GSCH/SFSC,
-    // 分校 UNIN),保持可见的"机构"下拉与所选教育级别一致;提交时再以同一函数复算为准。
+    // 教育入口的机构码按 subject_property×education_type 派生(大学 GUN/SUN vs 中小初学 GSCH/SFSC, / The institutional code of the education entrance is derived from subject_property×education_type (university GUN/SUN vs primary and secondary school GSCH/SFSC,
+    // 分校 UNIN),保持可见的"机构"下拉与所选教育级别一致;提交时再以同一函数复算为准。 / Branch UNIN), keep the visible "institution" drop-down consistent with the selected education level; the same function calculation shall prevail when submitting.
     if (isEducation) {
       const code = computeEducationInstitutionCode(currentSubjectProperty, watchedEducationType);
       return [{ value: code, label: EDUCATION_INSTITUTION_CODE_LABEL[code] ?? code }];
@@ -300,7 +300,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const onSubjectPropertyChange = (subjectProperty: string) => {
     setCurrentSubjectProperty(subjectProperty);
     setCidFullNameAvailable(null);
-    // 切主体属性必须重置所属法人与 p1(F 的 p1 是父级继承值,残留会提交旧值)。
+    // 切主体属性必须重置所属法人与 p1(F 的 p1 是父级继承值,残留会提交旧值)。 / The main attribute must reset the legal person and p1 (P1 of F is the parent inheritance value, and the residue will submit the old value).
     resetParentState();
     const nextInstitution = institutionChoicesFor(category, subjectProperty)[0]?.value;
     const nextEducationType = isEducation && subjectProperty !== 'F'
@@ -318,8 +318,8 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     });
   };
 
-  // 教育级别变化(大学/中小初学)即重算机构码:G/S 在 GUN/SUN 与 GSCH/SFSC 间切换,
-  // 保持可见的"机构"下拉值与提交派生一致(分校 F 不显示本字段)。
+  // 教育级别变化(大学/中小初学)即重算机构码:G/S 在 GUN/SUN 与 GSCH/SFSC 间切换, / Education level change (university/first and secondary school) is to recalculate the institution code: G/S switches between GUN/SUN and GSCH/SFSC,
+  // 保持可见的"机构"下拉值与提交派生一致(分校 F 不显示本字段)。 / Keep the visible "Institutional" drop-down value consistent with the submission derived (Branch F does not show this field).
   const onEducationTypeChange = (educationType: EducationType) => {
     form.setFieldsValue({
       institution: computeEducationInstitutionCode(currentSubjectProperty, educationType),
@@ -340,7 +340,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     resetParentState();
   };
 
-  // ── 所属法人搜索/选定(仅 F)────────────────────────────────
+  // ── 所属法人搜索/选定(仅 F)──────────────────────────────── / ── Affiliated legal person search/selection (only F)──────────────────────────────
 
   const parentSearchOptions = (): SearchParentsOptions | null => {
     const provinceName = (form.getFieldValue('provinceName') ?? '').trim();
@@ -353,7 +353,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       fInstitution: (form.getFieldValue('institution') ?? '').trim(),
       provinceName:  provinceName,
       cityName:  cityName,
-      // 公权入口只挂公法人;教育入口(分校)由后端按学校本部过滤。
+      // 公权入口只挂公法人;教育入口(分校)由后端按学校本部过滤。 / The entrance of public power is only a public legal person; the entrance of education (branch school) is filtered by the back end according to the school headquarters.
       parentProperty: isGov ? 'G' : undefined,
     };
   };
@@ -385,7 +385,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     const row = parentOptions.find((r) => r.cidNumber === value);
     if (!row) return;
     setSelectedParent(row);
-    // 盈利属性附属于所属法人:选定父级即重算 p1(后端 unincorporated_org 同规则复核)
+    // 盈利属性附属于所属法人:选定父级即重算 p1(后端 unincorporated_org 同规则复核) / The profit attribute is attached to the legal person to which it belongs: select the parent level and recalculate p1 (back-end unincorporated_org and review with the same rules)
     form.setFieldsValue({ p1: inheritedP1(row.subjectProperty, row.p1) });
   };
 
@@ -396,7 +396,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     }
   };
 
-  // ── 全称查重 ─────────────────────────────────────────────
+  // ── 全称查重 ───────────────────────────────────────────── / ── Full weight check ────────────────────────────────────────
 
   const onCheckCidFullName = async () => {
     const cidFullName = (form.getFieldValue('cidFullName') ?? '').trim();
@@ -404,7 +404,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       notice.warning(`请先输入${nameLabel}`);
       return;
     }
-    // G(公立学校/公权机构)查重是同市同 cid_full_name,S/F 全国查重。
+    // G(公立学校/公权机构)查重是同市同 cid_full_name,S/F 全国查重。 / G (public school/public authority institution) weight check is the same city and cid_full_name, S/F national weight check.
     const isGovName = currentSubjectProperty === 'G';
     if (isGovName) {
       const cityName = (form.getFieldValue('cityName') ?? '').trim();
@@ -441,7 +441,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     if (cidFullNameAvailable !== null) setCidFullNameAvailable(null);
   };
 
-  // ── 提交 ─────────────────────────────────────────────────
+  // ── 提交 ───────────────────────────────────────────────── / ── Submit ──────────────────────────────────────────
 
   const onSubmit = async (values: FormValues) => {
     if (!INSTITUTION_CREATION_ENABLED) {
@@ -453,15 +453,15 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       return;
     }
     if (requiresParent) {
-      // 非法人必须从搜索结果中选定所属法人,手填未选定的不放行
+      // 非法人必须从搜索结果中选定所属法人,手填未选定的不放行 / The legal person must select the legal person to which he belongs from the search results, and fill in the unselected ones by hand and will not be released.
       if (!selectedParent || selectedParent.cidNumber !== (values.parentCidNumber ?? '').trim()) {
         notice.warning('请从搜索结果中选择所属法人');
         return;
       }
     }
-    // 教育入口的机构码不由下拉决定:按 subject_property×education_type 派生
-    //   本部 → GUN/SUN(大学)或 GSCH/SFSC(中小初学);分校(F)→ UNIN(挂学校本部)。
-    // 其余入口沿用表单 institution 值(私权由后端按 private_type 再覆盖)。
+    // 教育入口的机构码不由下拉决定:按 subject_property×education_type 派生 / The institutional code of the education entrance is not determined by the drop-down: derived from subject_property×education_type
+    //   本部 → GUN/SUN(大学)或 GSCH/SFSC(中小初学);分校(F)→ UNIN(挂学校本部)。 / HEADQUARTER → GUN/SUN (UNIVERSITIES) OR GSCH/SFSC (PRAMARY AND SECONDARY SCHOOLS); BRANCH SCHOOL (F) → UNIN (HUNG SCHOOL HEADQUARTERS).
+    // 其余入口沿用表单 institution 值(私权由后端按 private_type 再覆盖)。 / The rest of the entrances follow the form institution value (private rights are re-overwritten by the back-end according to private_type).
     const institutionCode = isEducation
       ? computeEducationInstitutionCode(values.subjectProperty.trim(), values.educationType)
       : values.institution.trim();
@@ -556,7 +556,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         机构创建业务模块尚未接入；必须能原子提交 LR、初始治理岗位、权限、任职和投票规则后才会开放。
       </Typography.Text>
       <Form form={form} layout="vertical" onFinish={onSubmit}>
-        {/* 短选项字段双列排布压低弹窗高度；所属法人内容长，保持整行。 */}
+        {/* 短选项字段双列排布压低弹窗高度；所属法人内容长，保持整行。 / The short option field is arranged in double columns to lower the height of the pop-up window; the content of the legal person to which it belongs is long and the whole line is maintained. */}
         <Row gutter={16}>
           {isPrivate && privateType === 'PARTNERSHIP' && (
             <Col span={24}>
@@ -609,7 +609,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                 options={cities.map((c) => ({ label: c.cityName, value: c.cityName }))}
                 placeholder="请选择市"
                 onChange={() => {
-                  // G 全称查重按市,所属法人搜索按落位省市;换市后两者都要重来。
+                  // G 全称查重按市,所属法人搜索按落位省市;换市后两者都要重来。 / G The full name is checked by city, and the legal person searched by province and city; after changing the city, both should be done again.
                   form.setFieldsValue({ townName: undefined });
                   if (currentSubjectProperty === 'G' && cidFullNameAvailable !== null) {
                     setCidFullNameAvailable(null);

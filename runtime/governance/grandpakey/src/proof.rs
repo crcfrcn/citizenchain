@@ -1,4 +1,4 @@
-//! 构造并验证GRANDPA轮换与恢复持钥证明，绑定机构、岗位和挑战。
+//! 构造并验证GRANDPA轮换与恢复持钥证明，绑定机构、岗位和挑战。 / Construct and verify the proof of GRANDPA rotation and recovery of key holding, binding institutions, positions and challenges.
 
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_system::pallet_prelude::BlockNumberFor;
@@ -19,18 +19,18 @@ use crate::{pallet, CidNumber, RoleCode};
     TypeInfo,
     MaxEncodedLen,
 )]
-/// GRANDPA 验证密钥变更路径。
+/// GRANDPA 验证密钥变更路径。 / GRANDPA VERIFICATION KEY CHANGE PATH.
 pub enum GrandpaKeyChangeKind {
-    /// 旧私钥仍可签名，由单个委员直接正常更换。
+    /// 旧私钥仍可签名，由单个委员直接正常更换。 / The old private key can still be signed and replaced by a single member directly.
     RoutineRotation,
-    /// 旧私钥不可用，由目标机构委员内部投票恢复。
+    /// 旧私钥不可用，由目标机构委员内部投票恢复。 / The old private key is not available and will be restored by the internal vote of the members of the target institution.
     EmergencyRecovery,
 }
 
 #[derive(
     Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, TypeInfo, MaxEncodedLen,
 )]
-/// 旧、新 GRANDPA 私钥共同解释的唯一签名载荷。
+/// 旧、新 GRANDPA 私钥共同解释的唯一签名载荷。 / The unique signature load explained by the old and new GRANDPA private keys.
 pub struct GrandpaKeyProofPayload<AccountId, BlockNumber, Hash> {
     pub genesis_hash: Hash,
     pub actor_cid_number: CidNumber,
@@ -44,7 +44,7 @@ pub struct GrandpaKeyProofPayload<AccountId, BlockNumber, Hash> {
     pub change_kind: GrandpaKeyChangeKind,
 }
 
-/// 字段数量与链上持钥证明协议完全一致，不能为了缩短参数表隐藏或漏绑签名字段。
+/// 字段数量与链上持钥证明协议完全一致，不能为了缩短参数表隐藏或漏绑签名字段。 / The number of fields is exactly the same as the key holding protocol on the chain, and the signature fields cannot be hidden or omitted in order to shorten the parameter table.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn payload<T: pallet::Config>(
     actor_cid_number: CidNumber,
@@ -70,7 +70,7 @@ pub(crate) fn payload<T: pallet::Config>(
     }
 }
 
-/// 生成 GRANDPA 更换证明摘要；客户端必须使用同一 SCALE 载荷与统一签名域。
+/// 生成 GRANDPA 更换证明摘要；客户端必须使用同一 SCALE 载荷与统一签名域。 / Generate a summary of the GRANDPA replacement certificate; the client must use the same SCALE load and unified signature domain.
 pub fn signing_digest<AccountId: Encode, BlockNumber: Encode, Hash: Encode>(
     payload: &GrandpaKeyProofPayload<AccountId, BlockNumber, Hash>,
 ) -> [u8; 32] {

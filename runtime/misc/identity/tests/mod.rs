@@ -1,4 +1,4 @@
-//! 装配链身份测试Runtime、可控时间及注册局和签名夹具。
+//! 装配链身份测试Runtime、可控时间及注册局和签名夹具。 / Assembly chain identity test Runtime, controllable time and registry and signature fixtures.
 
 #![cfg(test)]
 
@@ -47,8 +47,8 @@ parameter_types! {
     pub MaxPopulationMaintenanceWeightPerBlock: frame_support::weights::Weight = frame_support::weights::Weight::MAX;
 }
 
-/// 固定链上时间:2026-07-02 00:00 UTC(UTC+8 为 2026-07-02 08:00,
-/// 折算日期 20260702),让默认夹具护照(20260630-20360630)处于有效期窗口。
+/// 固定链上时间:2026-07-02 00:00 UTC(UTC+8 为 2026-07-02 08:00, / Fixed on-chain time: 2026-07-02 00:00 UTC (UTC+8 is 2026-07-02 08:00,
+/// 折算日期 20260702),让默认夹具护照(20260630-20360630)处于有效期窗口。 / The date of convertation is 20260702), so that the default fixtures passport (20260630-20360630) is in the validity window.
 pub struct FixedTime;
 impl frame_support::traits::UnixTime for FixedTime {
     fn now() -> core::time::Duration {
@@ -119,7 +119,7 @@ impl CitizenIdentityAuthority<u64, pallet::SignatureOf<Test>> for TestCitizenIde
         actor_role_code: &[u8],
         _action_code: u32,
     ) -> bool {
-        // 匿名 CID 全国号,不做辖区匹配:只认在册注册局(账户 100 + 岗位主体一致)。
+        // 匿名 CID 全国号,不做辖区匹配:只认在册注册局(账户 100 + 岗位主体一致)。 / Anonymous CID national number, no jurisdiction matching: only recognize the registered registry (account 100 + job subject is the same).
         *registrar == 100
             && actor_cid_number == registrar_cid_number().as_slice()
             && actor_role_code == registrar_role_code().as_slice()
@@ -229,14 +229,14 @@ fn cid(bytes: &[u8]) -> CidNumberBound {
     bytes.to_vec().try_into().expect("cid number should fit")
 }
 
-/// 测试注册局机构 CID；管理员账户 100 只作为外层 origin。
+/// 测试注册局机构 CID；管理员账户 100 只作为外层 origin。 / Test registry CID; 100 administrator accounts are used as the outer layer origin.
 fn registrar_cid_number() -> CidNumberBound {
-    cid(primitives::cid::china::china_zf::CHINA_ZF[5]
+    cid(primitives::cid::country::country_zf::COUNTRY_ZF[5]
         .cid_number
         .as_bytes())
 }
 
-/// 按 tag 生成真实规则公民 CID 号(格式/校验和/机构码全合规)。
+/// 按 tag 生成真实规则公民 CID 号(格式/校验和/机构码全合规)。 / Generate the real rule citizen CID number by tag (format/checksum/institution code fully compliant).
 fn citizen_cid_number(tag: &str) -> alloc::vec::Vec<u8> {
     primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {
@@ -262,7 +262,7 @@ fn given_name(bytes: &[u8]) -> GivenName {
     bytes.to_vec().try_into().expect("given name should fit")
 }
 
-/// 测试注册局管理员必须以明确岗位主体发起业务，管理员账户本身不产生权限。
+/// 测试注册局管理员必须以明确岗位主体发起业务，管理员账户本身不产生权限。 / The administrator of the test registry must initiate business with a clear subject of the position, and the administrator account itself does not generate permission.
 fn registrar_role_code() -> RoleCodeBound {
     b"PROVINCE_COMMISSIONER_43"
         .to_vec()
@@ -270,12 +270,12 @@ fn registrar_role_code() -> RoleCodeBound {
         .expect("registrar role code should fit")
 }
 
-/// 占号先行:身份写入前必须先占号(注册局 CID + 管理员 100)。占即绑账户,默认账户 1。
+/// 占号先行:身份写入前必须先占号(注册局 CID + 管理员 100)。占即绑账户,默认账户 1。 / Account first: The number must be occupied before the identity is written (registry CID + administrator 100). Occupy immediately bind the account, the default account 1.
 fn occupy_tag(tag: &str) {
     occupy_tag_as(tag, 1);
 }
 
-/// 注册局占号并绑定指定账户(多占测试须给不同账户,一账户一 CID)。
+/// 注册局占号并绑定指定账户(多占测试须给不同账户,一账户一 CID)。 / The registry occupies the number and binds the designated account (multi-occupy test must be given to different accounts, one CID per account).
 fn occupy_tag_as(tag: &str, account: u64) {
     let cid_bytes = citizen_cid_number(tag);
     let expires_at = rebind_expires_at();
@@ -290,7 +290,7 @@ fn occupy_tag_as(tag: &str, account: u64) {
     ));
 }
 
-/// 按 tag 生成真实规则公权机构号(市政府 CGOV),供家族拒绝用例。
+/// 按 tag 生成真实规则公权机构号(市政府 CGOV),供家族拒绝用例。 / Generate the real rule public authority institution number (city government CGOV) according to the tag, for the family to reject the use case.
 fn public_cid_number(tag: &str) -> alloc::vec::Vec<u8> {
     primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {
@@ -312,7 +312,7 @@ fn valid_signature() -> pallet::SignatureOf<Test> {
     b"valid".to_vec().try_into().expect("signature should fit")
 }
 
-// 自助换绑与注册局换绑分别编码，只有注册局保留expires_at。
+// 自助换绑与注册局换绑分别编码，只有注册局保留expires_at。 / Self-service binding and registry binding are coded separately, and only the registry retains expires_at.
 fn self_rebind_signature(
     signer_account_id: u64,
     cid_number: &[u8],
@@ -402,24 +402,24 @@ fn rebind_expires_at() -> u64 {
     test_time_secs() + MAX_CID_AUTHORIZATION_LIFETIME_SECS
 }
 
-/// 身份写入授权的有效期上界；与换绑授权同窗口。
+/// 身份写入授权的有效期上界；与换绑授权同窗口。 / The identity is written to the upper bound of the validity period of the authorization; it is the same window as the binding authorization.
 fn identity_expires_at() -> u64 {
     rebind_expires_at()
 }
 
-/// 读取该 CID 链上当前身份版本；尚无身份时为 0。
+/// 读取该 CID 链上当前身份版本；尚无身份时为 0。 / Read the current identity version on the CID chain; it is 0 when there is no identity.
 ///
-/// 正常调用必须提交当前版本；用旧版本提交即视为重放，链上拒绝。
+/// 正常调用必须提交当前版本；用旧版本提交即视为重放，链上拒绝。 / Normal calls must submit the current version; submitting with the old version is considered to be replayed, and the chain is rejected.
 fn identity_version(cid_number: &[u8]) -> u64 {
     VotingEligibilityVersionCount::<Test>::get(cid(cid_number))
 }
 
-/// 从投票身份载荷取当前身份版本。
+/// 从投票身份载荷取当前身份版本。 / Take the current identity version from the voting identity load.
 fn voting_version(payload: &VotingIdentityPayload<u64>) -> u64 {
     VotingEligibilityVersionCount::<Test>::get(&payload.cid_number)
 }
 
-/// 从竞选身份载荷取当前身份版本。
+/// 从竞选身份载荷取当前身份版本。 / Take the current identity version from the campaign identity load.
 fn candidate_version(payload: &CandidateIdentityPayload<u64>) -> u64 {
     VotingEligibilityVersionCount::<Test>::get(&payload.voting.cid_number)
 }
@@ -446,7 +446,7 @@ fn candidate_payload(account_id: u64, cid_number: &[u8]) -> CandidateIdentityPay
         family_name: family_name(b"Citizen"),
         given_name: given_name(b"One"),
         citizen_sex: CitizenSex::Female,
-        // 固定时间 20260702 下年龄 26 周岁,满足最小年龄。
+        // 固定时间 20260702 下年龄 26 周岁,满足最小年龄。 / Fixed time 20260702 The age is 26 years old, which meets the minimum age.
         birth_date: 20000131,
     }
 }
@@ -455,9 +455,9 @@ fn town_scope() -> PopulationScope {
     PopulationScope::Town(code(b"43"), code(b"4301"), code(b"4301001"))
 }
 
-// ─── CidCount 有效 CID 计数 ─────────────────────────────────────────
+// ─── CidCount 有效 CID 计数 ───────────────────────────────────────── / ─── CidCount Effective CID Count ──────────────────────────────────
 
-// ───────────────── 身份写入防重放：版本 / 时间窗 ─────────────────
+// ───────────────── 身份写入防重放：版本 / 时间窗 ───────────────── / ─────────────── Identity written to prevent replay: version / time window ───────────────
 
 mod authorization;
 mod population;

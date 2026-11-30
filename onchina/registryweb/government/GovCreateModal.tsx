@@ -1,4 +1,4 @@
-// 提供公法人及公权下属非法人机构的登记表单。
+// 提供公法人及公权下属非法人机构的登记表单。 / Provide the registration form of public legal persons and non-incorporated institutions under public rights.
 
 import React from 'react';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';

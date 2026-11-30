@@ -1,4 +1,4 @@
-//! 验证会话上下文复用、设置完成事务和所选人员岗位约束。
+//! 验证会话上下文复用、设置完成事务和所选人员岗位约束。 / Verify the context reuse of the session, set the completion of transactions and the job constraints of the selected person.
 
 use super::*;
 
@@ -54,7 +54,7 @@ fn setup_gate_and_activity_update_preserve_atomic_completion() {
             {
                 let mut tx = conn.transaction().map_err(|error| error.to_string())?;
                 complete_passkey_setup_conn(&mut tx, &old.context())?;
-                // 未提交则设置阶段不能开放。
+                // 未提交则设置阶段不能开放。 / If it is not submitted, the setting stage cannot be opened.
             }
             assert!(
                 get_admin_session_conn(conn, &old.token)?
@@ -132,7 +132,7 @@ fn login_binding(member: &crate::chain_runtime::ActiveMembership) -> NodeInstitu
         candidate_id: member.candidate_id(),
         institution_code: "FRG".into(),
         institution_cid_number: member.cid_number.clone(),
-        // 本次登录使用另一账户，机构归属不能被误写为只允许首次绑定操作者。
+        // 本次登录使用另一账户，机构归属不能被误写为只允许首次绑定操作者。 / This login uses another account, and the affiliation of the institution cannot be mistakenly written as only the first binding operator is allowed.
         bound_account_id: format!("0x{}", "11".repeat(32)),
         bound_at: Utc::now(),
         status: "ACTIVE".into(),
@@ -194,7 +194,7 @@ fn login_accepts_each_current_assignment_without_changing_host_binding() {
         (vec![wrong_code], StatusCode::OK),
         (vec![member.clone()], StatusCode::OK),
         (vec![foreign, member.clone()], StatusCode::OK),
-        // FRG的省任职限定登录后作用域，不改变同一机构CID的节点归属。
+        // FRG的省任职限定登录后作用域，不改变同一机构CID的节点归属。 / The scope of FRG's provincial position is limited after registration, and the node attribution of CID of the same institution does not change.
         (vec![other_province], StatusCode::OK),
     ] {
         sandbox
@@ -368,7 +368,7 @@ fn login_waits_for_host_lock_without_treating_host_as_authorization() {
                         .unwrap();
                 });
                 barrier.wait();
-                // 持有锁时不得提前生成或返回挑战；随后切换到该账户不属于的机构。
+                // 持有锁时不得提前生成或返回挑战；随后切换到该账户不属于的机构。 / Do not generate or return challenges in advance when holding a lock; then switch to an institution that does not belong to the account.
                 assert!(matches!(
                     receiver.recv_timeout(std::time::Duration::from_millis(150)),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout)

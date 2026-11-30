@@ -1,4 +1,4 @@
-//! GRANDPA 验证密钥正常更换与紧急恢复发起入口基准。
+//! GRANDPA 验证密钥正常更换与紧急恢复发起入口基准。 / GRANDPA verification key normal replacement and emergency recovery initiate entry benchmark.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -12,11 +12,11 @@ use sp_std::vec;
 
 use crate::{
     pallet, proof, Call, Config, CurrentGrandpaKeys, GrandpaKeyChangeKind, GrandpaKeyOwnerByKey,
-    Pallet, CHINA_CB,
+    Pallet, COUNTRY_CB,
 };
 
 fn nrc_cid() -> engingcore::types::CidNumber {
-    CHINA_CB[0]
+    COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -25,7 +25,7 @@ fn nrc_cid() -> engingcore::types::CidNumber {
 }
 
 fn nrc_admin<T: pallet::Config>() -> T::AccountId {
-    frame_benchmarking::account(CHINA_CB[0].cid_number, 0, 0)
+    frame_benchmarking::account(COUNTRY_CB[0].cid_number, 0, 0)
 }
 
 fn seeded_pair(seed: u8) -> SigningKey {

@@ -1,4 +1,4 @@
-//! 发起决议销毁投票，按批准结果及机构费用规则执行销毁。
+//! 发起决议销毁投票，按批准结果及机构费用规则执行销毁。 / Initiate a resolution to vote on destruction, and carry out destruction according to the approval results and institutional fee rules.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -27,10 +27,10 @@ pub use pallet::*;
 mod benchmarks;
 pub mod weights;
 
-/// 模块标识前缀，用于在 ProposalData 中区分不同业务模块，防止跨模块误解码。
+/// 模块标识前缀，用于在 ProposalData 中区分不同业务模块，防止跨模块误解码。 / The module identification prefix is used to distinguish different business modules in ProposalData to prevent cross-module misunderstanding codes.
 pub const MODULE_TAG: &[u8] = b"res-dst";
 
-/// 决议销毁是储备治理三档专属业务；内部投票引擎本身不承担这项业务限权。
+/// 决议销毁是储备治理三档专属业务；内部投票引擎本身不承担这项业务限权。 / Resolution destruction is an exclusive business of the third level of reserve management; the internal voting engine itself does not bear the limitation of this business.
 fn can_propose_destroy(institution_code: InstitutionCode) -> bool {
     matches!(institution_code, NRC | PRC | PRB)
 }
@@ -40,11 +40,11 @@ type BalanceOf<T> =
 
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, TypeInfo, MaxEncodedLen)]
 pub struct DestroyAction<AccountId, Balance> {
-    /// 发起机构唯一 CID。
+    /// 发起机构唯一 CID。 / The only CID of the initiating institution.
     pub actor_cid_number: CidNumber,
-    /// 执行销毁的具体机构账户。
+    /// 执行销毁的具体机构账户。 / The specific institutional account to be destroyed.
     pub institution_account_id: AccountId,
-    /// 销毁数量
+    /// 销毁数量 / The quantity of destruction
     pub amount: Balance,
 }
 
@@ -62,36 +62,36 @@ pub mod pallet {
 
         type Currency: Currency<Self::AccountId>;
 
-        /// 通过统一内部投票引擎创建提案，返回真实 proposal_id。
+        /// 通过统一内部投票引擎创建提案，返回真实 proposal_id。 / Create a proposal through a unified internal voting engine and return the real proposal_id.
         type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
 
-        /// 机构岗位业务授权真源，由 runtime 路由到公权或私权机构目录。
+        /// 机构岗位业务授权真源，由 runtime 路由到公权或私权机构目录。 / The real source of the business authorization of the institutional position is routed from runtime to the directory of public or private institutions.
         type InstitutionRoleAuthorization: entitybase::InstitutionRoleAuthorizationQuery<
             Self::AccountId,
         >;
 
-        /// 机构账户归属的唯一查询出口；真实数据来自 entity 正反索引。
+        /// 机构账户归属的唯一查询出口；真实数据来自 entity 正反索引。 / The only query output of the institutional account; the real data comes from the positive and negative index of the entity.
         type InstitutionQuery: entitybase::InstitutionMultisigQuery<Self::AccountId>;
 
-        /// 投票通过后从 actor CID 费用账户收取金额手续费。
+        /// 投票通过后从 actor CID 费用账户收取金额手续费。 / After the vote is passed, the amount of handling fee will be charged from the actor CID fee account.
         type OnchainFeeCharger: primitives::fee_policy::OnchainFeeCharger<
             Self::AccountId,
             BalanceOf<Self>,
         >;
 
-        /// 该 pallet 的可配置权重实现。
+        /// 该 pallet 的可配置权重实现。 / The configurable weight of this pallet is realized.
         type WeightInfo: crate::weights::WeightInfo;
     }
 
     #[pallet::pallet]
     pub struct Pallet<T>(_);
 
-    // 提案数据、元数据、活跃提案列表均已移至 engingcore 统一管控。
+    // 提案数据、元数据、活跃提案列表均已移至 engingcore 统一管控。 / Proposal data, metadata and active proposal list have been moved to engingcore unified control.
 
     #[pallet::event]
     #[pallet::generate_deposit(pub(super) fn deposit_event)]
     pub enum Event<T: Config> {
-        /// 已发起销毁提案（并已在投票引擎创建内部提案）
+        /// 已发起销毁提案（并已在投票引擎创建内部提案） / The destruction proposal has been initiated (and the internal proposal has been created in the voting engine)
         DestroyProposed {
             proposal_id: u128,
             institution_code: InstitutionCode,
@@ -99,15 +99,15 @@ pub mod pallet {
             proposer: T::AccountId,
             amount: BalanceOf<T>,
         },
-        /// 提交销毁投票
+        /// 提交销毁投票 / Submit the destruction vote
         DestroyVoteSubmitted {
             proposal_id: u128,
             who: T::AccountId,
             approve: bool,
         },
-        /// 提案达到通过状态但自动执行失败（投票不回滚）
+        /// 提案达到通过状态但自动执行失败（投票不回滚） / The proposal has passed, but automatic execution failed; the vote is not rolled back.
         DestroyExecutionFailed { proposal_id: u128 },
-        /// 销毁执行完成
+        /// 销毁执行完成 / Destruction execution completed
         DestroyExecuted {
             proposal_id: u128,
             institution: T::AccountId,
@@ -133,7 +133,7 @@ pub mod pallet {
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
-        /// 发起“决议销毁”内部投票提案。
+        /// 发起“决议销毁”内部投票提案。 / Launch the internal voting proposal of "resolution destruction".
         #[pallet::call_index(0)]
         #[pallet::weight(<T as pallet::Config>::WeightInfo::propose_destroy())]
         pub fn propose_destroy(
@@ -190,7 +190,7 @@ pub mod pallet {
             Ok(())
         }
 
-        // call_index = 1 永久保留空位,不复用。
+        // call_index = 1 永久保留空位,不复用。 / call_index = 1 Permanently keep the empty space and do not reuse.
     }
 
     impl<T: Config> Pallet<T> {
@@ -272,8 +272,8 @@ pub mod pallet {
                 .ok_or(Error::<T>::InvalidInstitution)?;
             let cid = T::InstitutionQuery::lookup_cid(&action.institution_account_id)
                 .ok_or(Error::<T>::InvalidInstitution)?;
-            // PASSED 是可执行/可重试态；每次自动执行和统一重试都重新绑定
-            // owner、投票模式、机构码、机构账户和 CID，不能只信任业务载荷。
+            // PASSED 是可执行/可重试态；每次自动执行和统一重试都重新绑定 / PASSED is an executable/retryable state; each automatic execution and unified retry is rebound.
+            // owner、投票模式、机构码、机构账户和 CID，不能只信任业务载荷。 / Owner, voting mode, institution code, institution account and CID cannot only trust the business load.
             ensure!(
                 engingcore::Pallet::<T>::is_callback_execution_scope(proposal_id)
                     && engingcore::Pallet::<T>::is_proposal_owner(proposal_id, crate::MODULE_TAG,)
@@ -297,7 +297,7 @@ pub mod pallet {
 
             let free = T::Currency::free_balance(&action.institution_account_id);
             let ed = T::Currency::minimum_balance();
-            // 销毁前必须预留 ED，确保机构账户不会因一次销毁被直接 reap。
+            // 销毁前必须预留 ED，确保机构账户不会因一次销毁被直接 reap。 / ED must be reserved before destruction to ensure that the institutional account will not be directly reaped by one destruction.
             let required = action
                 .amount
                 .checked_add(&ed)
@@ -310,7 +310,7 @@ pub mod pallet {
             )
             .ok_or(Error::<T>::FeeAccountMissing)?;
 
-            // 金额手续费和本金销毁同属一次执行；任一失败时分账、事件和销毁全部回滚。
+            // 金额手续费和本金销毁同属一次执行；任一失败时分账、事件和销毁全部回滚。 / The monetary fee and principal burn belong to one execution; any failure rolls back fee splitting, events, and the burn together.
             let fee_result: Result<BalanceOf<T>, sp_runtime::DispatchError> =
                 frame_support::storage::with_transaction(|| {
                     let fee = match T::OnchainFeeCharger::charge(&fee_account, action.amount, false) {
@@ -345,11 +345,11 @@ pub mod pallet {
     }
 }
 
-// ──── 投票终态回调:把已通过的销毁提案落地到链上 ────
+// ──── 投票终态回调:把已通过的销毁提案落地到链上 ──── / ──—— Voting end-state callback: put the approved destruction proposal on the chain ────
 //
-// 投票统一由投票引擎承担,提案通过(或否决)经
-// [`engingcore::InternalVoteResultCallback`] 广播回来。
-// 本 Executor 按 `MODULE_TAG` 前缀认领本模块的提案,非己方返回 Ignored。
+// 投票统一由投票引擎承担,提案通过(或否决)经 / The voting is unified by the voting engine, and the proposal is approved (or rejected) after
+// [`engingcore::InternalVoteResultCallback`] 广播回来。 / [`engingcore::InternalVoteResultCallback`] Broadcast back.
+// 本 Executor 按 `MODULE_TAG` 前缀认领本模块的提案,非己方返回 Ignored。 / This Executor Claims The Proposal Of This Module With The Prefix `MODULE_TAG`, And Returns Ignored If It Is Not Your Own.
 pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
 
 impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {

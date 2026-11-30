@@ -1,4 +1,4 @@
-//! 验证地址版本、摘要、事件及五类调用未授权时无写入。
+//! 验证地址版本、摘要、事件及五类调用未授权时无写入。 / Verify that the address version, abstract, event and five types of calls are not written when they are not authorized.
 
 use super::*;
 

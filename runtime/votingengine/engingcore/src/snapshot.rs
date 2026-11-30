@@ -1,4 +1,4 @@
-//! 冻结个人管理员及机构岗位投票人快照，提供投票资格和票据查询。
+//! 冻结个人管理员及机构岗位投票人快照，提供投票资格和票据查询。 / Freeze snapshots of voters for individual administrators and institutional positions, and provide voting qualifications and ticket inquiries.
 
 use frame_support::{
     pallet_prelude::{BoundedVec, DispatchResult},
@@ -13,7 +13,7 @@ use crate::types::{AuthorizationSubject, CidNumber, ProposalSubject};
 use crate::{CitizenIdentityReader, InternalVoteProvider};
 
 impl<T: pallet::Config> pallet::Pallet<T> {
-    /// 冻结资格及当前人员绑定查询的保守附加预算，非新实测基准；个人票不使用。
+    /// 冻结资格及当前人员绑定查询的保守附加预算，非新实测基准；个人票不使用。 / The conservative additional budget for frozen qualifications and current personnel binding inquiries is not the new actual measurement benchmark; personal tickets are not used.
     pub fn frozen_vote_weight() -> Weight {
         Weight::from_parts(
             1_000_000_000,
@@ -23,7 +23,7 @@ impl<T: pallet::Config> pallet::Pallet<T> {
         )
         .saturating_add(T::DbWeight::get().reads(4))
     }
-    /// 机构建案的人员绑定与岗位快照预算。
+    /// 机构建案的人员绑定与岗位快照预算。 / Personnel binding and post snapshot budget of the institution's case.
     pub fn frozen_snapshot_weight(persons: u32, subjects: u32) -> Weight {
         if subjects == 0 {
             return Weight::zero();
@@ -44,7 +44,7 @@ impl<T: pallet::Config> pallet::Pallet<T> {
             )
     }
 
-    /// 解析签名钱包的当前人员 CID，并验证该人员属于指定提案和机构岗位。
+    /// 解析签名钱包的当前人员 CID，并验证该人员属于指定提案和机构岗位。 / Analyze the current person CID of the signature wallet, and verify that the person belongs to the designated proposal and institutional position.
     pub fn resolve_snapshot_voter(
         proposal_id: u128,
         subject: &AuthorizationSubject<CidNumber, crate::types::RoleCode, T::AccountId>,
@@ -66,7 +66,7 @@ impl<T: pallet::Config> pallet::Pallet<T> {
         Self::resolve_snapshot_voter(proposal_id, &subject, who).is_some()
     }
 
-    /// 查询指定岗位的冻结人员数量。
+    /// 查询指定岗位的冻结人员数量。 / Check the number of frozen personnel in the designated position.
     pub fn subject_voters_len(
         proposal_id: u128,
         subject: AuthorizationSubject<CidNumber, crate::types::RoleCode, T::AccountId>,
@@ -77,12 +77,12 @@ impl<T: pallet::Config> pallet::Pallet<T> {
         RoleVoters::<T>::decode_len(proposal_id, role).map(|len| len as u32)
     }
 
-    /// 查询某机构冻结的岗位票据总数。
+    /// 查询某机构冻结的岗位票据总数。 / Check the total number of post bills frozen by an institution.
     pub fn institution_ticket_count(proposal_id: u128, cid_number: CidNumber) -> Option<u32> {
         InstitutionTicketCountSnapshot::<T>::get(proposal_id, cid_number)
     }
 
-    /// 判断账户是否持有提案任一冻结机构岗位，仅用于重试、取消等非记票权限。
+    /// 判断账户是否持有提案任一冻结机构岗位，仅用于重试、取消等非记票权限。 / Judge whether the account holds any frozen institutional position of the proposal, which is only used for non-ticketing permissions such as retry and cancellation.
     pub fn is_any_institution_voter_in_snapshot(proposal_id: u128, who: &T::AccountId) -> bool {
         ProposalVotePlans::<T>::get(proposal_id)
             .map(|plan| {
@@ -94,7 +94,7 @@ impl<T: pallet::Config> pallet::Pallet<T> {
             .unwrap_or(false)
     }
 
-    /// 按机构和岗位冻结人员名单，整案拒绝缺绑定、重复或超限的人员。
+    /// 按机构和岗位冻结人员名单，整案拒绝缺绑定、重复或超限的人员。 / The list of personnel is frozen according to the institution and position, and the whole case rejects the shortage of binding, duplicate or exceeding the limit of personnel.
     pub fn snapshot_role_voters(
         proposal_id: u128,
         subject: AuthorizationSubject<CidNumber, crate::types::RoleCode, T::AccountId>,
@@ -122,7 +122,7 @@ impl<T: pallet::Config> pallet::Pallet<T> {
         Ok(())
     }
 
-    /// 查询账户是否在指定个人多签主体的冻结管理员快照中。
+    /// 查询账户是否在指定个人多签主体的冻结管理员快照中。 / Check whether the account is in the frozen administrator snapshot of the designated individual's multi-signature subject.
     pub fn is_admin_in_snapshot(
         proposal_id: u128,
         subject: ProposalSubject<T::AccountId>,
@@ -133,7 +133,7 @@ impl<T: pallet::Config> pallet::Pallet<T> {
             .unwrap_or(false)
     }
 
-    /// 查询指定个人多签主体的冻结管理员数量。
+    /// 查询指定个人多签主体的冻结管理员数量。 / Check the number of frozen administrators of the designated individual's multi-signature subject.
     pub fn snapshot_admins_len(
         proposal_id: u128,
         subject: ProposalSubject<T::AccountId>,
@@ -142,8 +142,8 @@ impl<T: pallet::Config> pallet::Pallet<T> {
     }
 
     fn ensure_valid_admin_snapshot(admins: &[T::AccountId]) -> DispatchResult {
-        // 内部投票一旦创建就只认快照；空快照会导致提案无人可投，
-        // 重复管理员会破坏“一管理员一票”的票权语义，所以必须在写快照前拒绝。
+        // 内部投票一旦创建就只认快照；空快照会导致提案无人可投， / Once the internal vote is created, only snapshots will be recognized; empty snapshots will cause no one to vote for the proposal.
+        // 重复管理员会破坏“一管理员一票”的票权语义，所以必须在写快照前拒绝。 / Repeated administrators will destroy the voting semantics of "one administrator, one vote", so you must refuse before writing a snapshot.
         frame_support::ensure!(!admins.is_empty(), Error::<T>::MissingAdminSnapshot);
         for i in 0..admins.len() {
             for j in i.saturating_add(1)..admins.len() {
@@ -153,7 +153,7 @@ impl<T: pallet::Config> pallet::Pallet<T> {
         Ok(())
     }
 
-    /// 将个人多签当前或待注册管理员列表写入快照。
+    /// 将个人多签当前或待注册管理员列表写入快照。 / Write the personal multi-sign current or pending administrator list into a snapshot.
     pub fn snapshot_personal_admins(
         proposal_id: u128,
         personal_account_id: T::AccountId,

@@ -1,4 +1,4 @@
-//! 验证难度窗口、快慢调整、上下限及参数激活边界。
+//! 验证难度窗口、快慢调整、上下限及参数激活边界。 / Verify the difficulty window, speed adjustment, upper and lower limits and parameter activation boundaries.
 
 use super::*;
 

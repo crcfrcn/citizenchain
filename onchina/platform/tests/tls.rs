@@ -1,4 +1,4 @@
-//! 公信链、域名、到期边界、原子更新以及真实 HTTPS 下的 ACME/DNS 生命周期回归。
+//! 公信链、域名、到期边界、原子更新以及真实 HTTPS 下的 ACME/DNS 生命周期回归。 / Trust chain, domain name, expiration boundary, atomic update and ACME/DNS lifecycle regression testing under real HTTPS.
 use super::*;
 use axum::{extract::State, response::IntoResponse};
 use base64::Engine;
@@ -36,7 +36,7 @@ impl Vault for MemoryVault {
 struct TestDir(PathBuf);
 impl TestDir {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("onchina-https-{}", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().canonicalize().unwrap().join(format!("onchina-https-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -617,4 +617,19 @@ async fn cleanup_preserves_owner_edits_and_accepts_already_removed_record() {
     provider.cleanup(&vault).await.unwrap();
     assert_eq!(server.state.records.lock().unwrap().len(), 1);
     assert!(vault.get(PENDING_DNS).unwrap().is_none());
+}
+
+#[test]
+fn vault_rejects_foreign_tls_directory_and_private_key_links() {
+    let root=std::env::current_dir().unwrap().join("target").join(format!("vault-leaf-link-{}",std::process::id()));
+    let other=root.join("other-tls");fs::create_dir_all(other.join(PRIVATE_DIR)).unwrap();
+    fs::write(other.join(PRIVATE_DIR).join(SERVER_KEY),b"foreign private fixture").unwrap();
+    let alias=root.join("national-tls");
+    #[cfg(unix)] std::os::unix::fs::symlink(&other,&alias).unwrap();
+    #[cfg(windows)] assert!(std::process::Command::new("cmd").args(["/C","mklink","/J"]).arg(&alias).arg(&other).status().unwrap().success());
+    let vault=FileVault::new(&alias);
+    assert!(vault.get(SERVER_KEY).is_err());
+    assert!(vault.set(SERVER_KEY,"must not write").is_err());
+    assert_eq!(fs::read(other.join(PRIVATE_DIR).join(SERVER_KEY)).unwrap(),b"foreign private fixture");
+    fs::remove_dir_all(root).unwrap();
 }

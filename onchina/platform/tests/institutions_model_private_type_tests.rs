@@ -1,4 +1,4 @@
-//! 验证既有私权机构分类保持准确编码。
+//! 验证既有私权机构分类保持准确编码。 / Verify that the classification of existing private institutions maintains accurate coding.
 
 use super::*;
 #[test]

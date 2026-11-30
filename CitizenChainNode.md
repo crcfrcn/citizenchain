@@ -4,6 +4,22 @@
 
 桌面及服务器平台包括macOS、Windows、LinuxARM和LinuxAMD。节点软件与链上Runtime分别更新，各自承担节点运行与链上业务规则的职责。
 
+## 应用身份与国家数据目录 / Application Identity and National Data
+
+四平台应用标识按同一规则生成：macOS.citizenchain、Windows.citizenchain、LinuxARM.citizenchain、LinuxAMD.citizenchain。安装器与桌面身份同步。<br>The four application identifiers follow one rule: macOS.citizenchain, Windows.citizenchain, LinuxARM.citizenchain, and LinuxAMD.citizenchain. Installer and desktop identities are aligned.
+
+正式版使用系统用户数据目录下的 chains，开发版使用 chains.dev。每个国家目录 citizenchain-xx 内包含 full账本、keystore密钥、network网络身份及本国家配置。只对当前国家读写密钥。清库仅删除该国家full，保留密钥、P2P和配置；操作前须停止节点。旧目录由部署方停机后一次性调整，程序不自动迁移。<br>Production uses chains under the OS user-data directory; development uses chains.dev. Each citizenchain-xx directory contains the full ledger, keystore keys, network identity, and national settings. Keys are read and written only for the current country. Purging deletes only that country’s full directory and preserves keys, P2P data, and settings; stop the node first. Operators move legacy directories once while stopped; software does not migrate them automatically.
+
+顶部胶囊读取实际本机节点的countryCode：中国显示公民链与CN，美国显示citizenchain与US；节点未就绪或身份未知时不冒用CN。<br>The title capsule reads countryCode from the actual local node: 公民链 with CN for China and citizenchain with US for the United States. Unready or unidentified nodes never assume CN.
+
+国家目录内的.node.lock负责节点运行、初始化和清库互斥；占用期间拒绝清库，进程退出后由操作系统释放锁。国家目录及祖先链接会在创建和访问前拒绝，Windows包含junction。Node与独立链上中国使用同一默认目录规则，CLI P2P生钥与启动路径一致，文件输出不覆盖现有密钥。<br>The national .node.lock coordinates node operation, initialization, and purge. Purge refuses an occupied namespace; the OS releases the lock on exit. Reject linked national directories and ancestors before creation or access, including Windows junctions. Node and standalone onchina share default paths. CLI P2P generation and startup use the same path, and file output never overwrites keys.
+
+根组件统一刷新国家身份，切换Tab后继续观察；停止、异常退出或身份查询失败时清除胶囊。Windows卸载器的清理项仅删除界面数据，保留国家链数据。<br>The root component refreshes national identity across tabs and clears the capsule after stop, abnormal exit, or identity-query failure. Windows uninstall cleanup removes only UI data and preserves national chain data.
+
+停机等待真实阻塞任务结束，国家锁最后释放；启动panic同样保持这一销毁顺序。CLI普通节点锁保留到进程退出，清库不能绕过占用。实际密钥、P2P及链下子目录和文件均使用共享链接检查；Windows新密钥写入前设置仅当前用户可访问的ACL。<br>Shutdown waits for actual blocking work before releasing the country lock; startup panic follows the same destruction order. A normal CLI node keeps its lock until process exit, and purge cannot bypass occupancy. Actual key, P2P, and off-chain subdirectories and files use shared link checks. New Windows private keys receive a current-user-only ACL before writing.
+
+根组件每类查询只保留一轮在途请求，状态和身份独立处理，截止时间15秒；慢响应不会因三秒心跳反复失效，超时及迟到结果不恢复旧胶囊。<br>The root keeps one in-flight request per query stream and handles status and identity independently with a 15-second deadline. Three-second heartbeats do not repeatedly invalidate slow replies; timeout and late replies cannot restore a stale capsule.
+
 ## 链运行与状态查看
 
 - 启动、停止和重启本机节点，查看实际运行状态和错误信息。
@@ -16,6 +32,26 @@
 节点提供CPU/GPU挖矿及算力、硬件和网络状态展示入口，可用模式以设备和所用版本支持情况为准。用户可以管理相应的矿工运行及奖励账户设置。
 
 普通节点同步并接收最终性结果。具备有效权威身份及相应本机密钥的节点参与GRANDPA最终性投票；权威资格以当前链上状态为准。
+
+## 国家链互通
+
+各国独立维护自己的公民链 Fork，通过国家代码选择链，通过创世哈希验证链身份。机构、发行、销毁、投票和费率由本国规则执行。新国家链首次创世即包含协议描述，历史链首次启用跨链模块时由 Runtime 升级初始化。
+
+28 号 CrossChain 模块提供跨链发送、接收、赎回和第三国转发。兼容链通过普通交易自动登记已在CC58完整登记的对端。不完整条目，以及登记创世哈希与实际块0头部哈希不一致的链，均拒绝准入。到账结果读取资产回执，Success 表示接收成功，Forwarded 表示仍在转发，Rejected 表示接收执行被拒绝。
+
+跨链发送在发起链收取一次本币定额费。中国当前每笔为 10 个最小单位，按两位精度为 0.10 本币，按本链现有规则分配。外来资产的本链转账也按此定额收费。源链发送执行失败会回滚本金和费用，已发送后因对端拒绝或超时退款时保留原发送费。
+
+节点提供独立的 `crosschain-relay` 命令，在已配置的 HTTPS RPC 端点之间自动转发登记、证明、消息和回执。它复用 SDK 授权交易，提交免费证明无需中继私钥或预存本币。最终性证明保存周期为 1 块，转发进度取决于各链的最终确认、可用证明和 RPC 连通情况。
+
+用户交易命令为 `crosschain prepare/sign/assemble/submit/status`。制备从发送链读取版本、nonce、登记和费用，签名复用既有 sr25519、ML-DSA，提交前检查签名材料和当前链状态，成功后返回发送消息标识。钱包界面由各国按自身需求接入。
+
+转发器在最多1024个连续头部中选择最远可验证检查点，在权威变更生效边界截断，继续复用SDK最终性验证。状态查询区分等待接收、内部转发、等待结算、等待最终确认、等待到期证明、可退款和端点不可用。本机时间及900秒提交等待窗口均不能单独作为退款依据。
+
+跨链准入使用CC58条目，排除介绍和网站，其余字段须完整有效。实际块0哈希必须匹配登记值，国家代码、精度及业务元数据摘要通过状态证明核对；历史链在启用后的声明被证明前不能收发跨链资金。资产始终按发行链创世哈希区分，准入不承担官方身份认证。
+
+塔塔自动化每次构建取CC58最新正式Release，随后沿用Cargo锁定构建。运行中的Runtime不会自行获得登记表新内容，需启用含该版本的Runtime后生效。
+
+跨链能力的启用情况以各链实际运行的 Runtime 为准。新国家公链的修改项、部署命令和验收标准见仓库根目录的[公民链部署清单](CitizenChainDeployment.md)。
 
 ## 本机密钥与安全设置
 

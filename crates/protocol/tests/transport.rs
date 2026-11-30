@@ -1,4 +1,4 @@
-//! 以发布版上游金标验证UR实现，并覆盖业务原文、漏帧、边界、会话隔离和缓冲区重试。
+//! 以发布版上游金标验证UR实现，并覆盖业务原文、漏帧、边界、会话隔离和缓冲区重试。 / Verify UR implementation with the upstream golden fixtures of the release version, and cover the original text of the business, leaked frames, boundaries, session isolation and buffer retry.
 
 use qr_protocol::transport::{Decoder, Encoder, FRAGMENT_BYTES, INTERVAL_MS, FOREGROUND, MAX_MESSAGE_BYTES};
 
@@ -27,7 +27,7 @@ fn pq_sized_message_recovers_without_the_original_frames() {
     let text = "公民签名消息AbCd0123".repeat(500);
     let mut encoder = Encoder::new(&text).unwrap();
     assert!(encoder.animated());
-    // 完整跳过原始帧；只收后续喷泉冗余帧，验证不是固定帧循环。
+    // 完整跳过原始帧；只收后续喷泉冗余帧，验证不是固定帧循环。 / Skip the original frame completely; only receive the subsequent fountain redundant frames to verify that it is not a fixed frame loop.
     for _ in 0..200 { encoder.next_frame().unwrap(); }
     let mut decoder = Decoder::default();
     let mut result = None;

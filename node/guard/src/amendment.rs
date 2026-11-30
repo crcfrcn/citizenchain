@@ -1,4 +1,4 @@
-//! 在区块导入时核对宪法变更及受保护条款，拒绝违规状态。
+//! 在区块导入时核对宪法变更及受保护条款，拒绝违规状态。 / Check the constitutional changes and protected provisions when importing blocks, and reject the violation status.
 
 use super::*;
 
@@ -29,8 +29,8 @@ use sp_storage::StorageKey;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// 宪法判定只消费同一已执行区块的逻辑视图；物理定位和真实搬迁由共有接口解释。
-/// 原始delta、父状态及全部永久断言保持，不把set_code所在块误作已完成名称迁移。
+/// 宪法判定只消费同一已执行区块的逻辑视图；物理定位和真实搬迁由共有接口解释。 / The Constitution determines that only the logical view of the same executed block is consumed; physical positioning and real relocation are explained by the common interface.
+/// 原始delta、父状态及全部永久断言保持，不把set_code所在块误作已完成名称迁移。 / The original delta, parent state and all permanent assertions are maintained, and the block where set_code is located is not mistaken for a completed name migration.
 pub(crate) fn check_transition(
     reference: &ImmutableReference,
     before: &RuntimeStorage,
@@ -61,7 +61,7 @@ pub(crate) fn check_transition(
     }
     let parent = |key: &[u8]| before.read(key, &read_parent);
     check_frozen_constitution_records(&delta, &parent)?;
-    // 永久规则的Option接口只表达缺失；读取错误另行保留，不能被当成合法空值。
+    // 永久规则的Option接口只表达缺失；读取错误另行保留，不能被当成合法空值。 / The Option interface of the permanent rule only expresses the missing; the reading error is kept separately and cannot be regarded as a legal empty value.
     let read_error = std::cell::RefCell::new(None);
     let post = |key: &[u8]| match after.read(key, &raw_post) {
         Ok(value) => value,
@@ -111,7 +111,7 @@ pub(crate) fn check_transition(
     }
 }
 
-/// 完整导入仍只承认主trie；同一逻辑宪法键的重复来源或非所属前缀不能伪装为有效状态。
+/// 完整导入仍只承认主trie；同一逻辑宪法键的重复来源或非所属前缀不能伪装为有效状态。 / The complete import still only recognizes the main trie; the repeated source or non-affiliating prefix of the same logical constitutional key cannot be disguised as a valid state.
 pub(crate) fn check_imported_constitution(
     reference: &ImmutableReference,
     layout: &RuntimeStorage,
@@ -129,7 +129,7 @@ pub(crate) fn check_imported_constitution(
             return Err("完整状态宪法存储键归属冲突".into());
         }
     }
-    // 仅把主trie逻辑键交给原判定；此视图不提交、不计算物理根，原导入材料保持原样。
+    // 仅把主trie逻辑键交给原判定；此视图不提交、不计算物理根，原导入材料保持原样。 / Only hand over the main trie logic key to the original judgment; this view does not submit or calculate the physical root, and the original imported material remains the same.
     let view = ImportedState {
         block,
         state: sc_client_api::KeyValueStates::from([(
@@ -140,7 +140,7 @@ pub(crate) fn check_imported_constitution(
     check_imported_state_immutable(&view, reference)
 }
 
-/// 在区块进入规范链之前校验宪法四类永久记录；合法返回 `Ok`，非法统一拒块。
+/// 在区块进入规范链之前校验宪法四类永久记录；合法返回 `Ok`，非法统一拒块。 / Before The Block Enters The Standard Chain, Check The Fourth Type Of Permanent Records Of The Constitution; Legally Return `Ok`, Illegally Reject The Block.
 pub struct ConstitutionGuard<I> {
     inner: I,
     client: Arc<FullClient>,
@@ -149,7 +149,7 @@ pub struct ConstitutionGuard<I> {
 }
 
 impl<I> ConstitutionGuard<I> {
-    /// 自检失败保留诊断，仍装配导入器；基准不能验证时严格拒绝入链。
+    /// 自检失败保留诊断，仍装配导入器；基准不能验证时严格拒绝入链。 / If the self-test fails, keep the diagnosis and still assemble the importer; strictly refuse to enter the chain when the benchmark cannot be verified.
     pub fn new(
         inner: I,
         client: Arc<FullClient>,
@@ -194,7 +194,7 @@ impl<I> ConstitutionGuard<I> {
         Ok(reference)
     }
 
-    /// 提交前校验 warp/状态导入携带的完整下载态。
+    /// 提交前校验 warp/状态导入携带的完整下载态。 / Check the complete download state carried by checking warp/status import before submission.
     fn verify_imported_state(&self, params: &BlockImportParams<Block>) -> Result<(), String> {
         let imported = match &params.state_action {
             StateAction::ApplyChanges(StorageChanges::Import(imported)) => imported,
@@ -232,7 +232,7 @@ impl<I> ConstitutionGuard<I> {
         )
     }
 
-    /// 读取父状态并把 delta 覆盖为目标后置状态，再执行全部宪法不变式。
+    /// 读取父状态并把 delta 覆盖为目标后置状态，再执行全部宪法不变式。 / Read the parent state and overwrite the delta as the target post-state, and then execute all constitutional invariants.
     fn check_delta(
         &self,
         parent_hash: <Block as BlockT>::Hash,
@@ -248,7 +248,7 @@ impl<I> ConstitutionGuard<I> {
             Some(value) => Ok(value.clone()),
             None => read_parent(key),
         };
-        // 父状态归实际写入者，本块后置状态归执行父块代码；不能用set_code后的新metadata猜前缀。
+        // 父状态归实际写入者，本块后置状态归执行父块代码；不能用set_code后的新metadata猜前缀。 / The parent state belongs to the actual writer, and the post-position state of this block belongs to the execution parent block code; the prefix cannot be guessed with the new metadata after set_code.
         let before =
             RuntimeStorage::at_state(&self.client, parent_hash)?.with_state(&read_parent)?;
         let metadata = self
@@ -266,7 +266,7 @@ impl<I> ConstitutionGuard<I> {
         )
     }
 
-    /// 对普通导入形态取得可验证的后置 storage delta；`Ok` 为合法，任何 `Err` 都拒块。
+    /// 对普通导入形态取得可验证的后置 storage delta；`Ok` 为合法，任何 `Err` 都拒块。 / Obtain verifiable back storage delta for ordinary import forms; `Ok` is legal, and any `Err` rejects blocks.
     fn verify_block(&self, params: &BlockImportParams<Block>) -> Result<(), String> {
         self.reference.as_ref().map_err(Clone::clone)?;
         let parent_hash = *params.header.parent_hash();
@@ -287,12 +287,12 @@ impl<I> ConstitutionGuard<I> {
         }
 
         match &params.state_action {
-            // 预计算状态变化即使没有 body 也必须经过宪法校验，不能走旧快路径绕过。
+            // 预计算状态变化即使没有 body 也必须经过宪法校验，不能走旧快路径绕过。 / Even if there is no body, the pre-calculated state change must be verified by the Constitution, and cannot be bypassed by the old fast path.
             StateAction::ApplyChanges(StorageChanges::Changes(changes)) => {
                 let delta = changes.main_storage_changes.iter().cloned().collect();
                 self.check_delta(parent_hash, delta)
             }
-            // Skip 明确定义为不执行且不导入状态，因此不可能在本次导入中改写宪法状态。
+            // Skip 明确定义为不执行且不导入状态，因此不可能在本次导入中改写宪法状态。 / Skip is clearly defined as a state that is not executed and not imported, so it is impossible to rewrite the constitutional state in this import.
             StateAction::Skip => Ok(()),
             StateAction::Execute | StateAction::ExecuteIfPossible => {
                 Err("执行型区块缺少 body,无法独立证明宪法后置状态".into())

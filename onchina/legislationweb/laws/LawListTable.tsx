@@ -1,4 +1,4 @@
-// 查询当前机构范围的法律列表并打开只读详情。
+// 查询当前机构范围的法律列表并打开只读详情。 / Query the list of laws within the scope of the current institution and open the read-only details.
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Table } from "antd";
@@ -27,7 +27,7 @@ function versionLabel(row: LawView): string {
   return parts.join(" / ");
 }
 
-/** 本级法律列表表格。 */
+/** 本级法律列表表格。 / The list of laws at this level. */
 export function LawListTable({ auth, onOpen }: Props) {
   const [rows, setRows] = useState<LawView[]>([]);
   const [loading, setLoading] = useState(true);

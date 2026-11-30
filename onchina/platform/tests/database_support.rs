@@ -1,12 +1,12 @@
-// 隔离数据库辅助，仅供显式测试模式。
-/// 只供显式启用的集成回归：独立 schema 和连接池，不接受生产库名或远端地址。
+// 隔离数据库辅助，仅供显式测试模式。 / Isolated database assistance, only for explicit test mode.
+/// 只供显式启用的集成回归：独立 schema 和连接池，不接受生产库名或远端地址。 / Integrated regression testing that is only explicitly enabled: independent schema and connection pool, production library name or remote address are not accepted.
 pub struct IsolatedTestDb {
     pub db: Db,
     config: postgres::Config,
     schema: String,
 }
 
-// PostgreSQL优先使用hostaddr连接，必须同时检查主机声明和实际地址，且不能省略目标。
+// PostgreSQL优先使用hostaddr连接，必须同时检查主机声明和实际地址，且不能省略目标。 / PostgreSQL gives priority to using hostaddr connection. The host declaration and the actual address must be checked at the same time, and the target cannot be omitted.
 fn validate_test_database(config: &postgres::Config) -> Result<(), &'static str> {
     if !config
         .get_dbname()
@@ -35,7 +35,7 @@ fn validate_test_database(config: &postgres::Config) -> Result<(), &'static str>
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 impl IsolatedTestDb {
     pub fn new() -> Self {
-        // 同步 postgres 自建 Tokio runtime，隔离初始化不得嵌套调用者的异步 runtime。
+        // 同步 postgres 自建 Tokio runtime，隔离初始化不得嵌套调用者的异步 runtime。 / Synchronize postgres self-built Tokio runtime, isolate the initialization and do not nest the asynchronous runtime of the caller.
         std::thread::spawn(Self::create)
             .join()
             .expect("隔离数据库初始化线程失败")
@@ -85,9 +85,9 @@ impl Drop for IsolatedTestDb {
         let config = self.config.clone();
         let schema = self.schema.clone();
         let db = std::mem::replace(&mut self.db, Db::empty_for_route_test());
-        // 清理同样放在独立线程，仅删除本测试拥有的 UUID schema。
+        // 清理同样放在独立线程，仅删除本测试拥有的 UUID schema。 / Clean up is also placed in an independent thread, and only the UUID schema owned by this test is deleted.
         let result = std::thread::spawn(move || {
-            // postgres::Client 析构也会 block_on，所有本测试连接必须在线程内关闭。
+            // postgres::Client 析构也会 block_on，所有本测试连接必须在线程内关闭。 / postgres::Client deconstruction will also block_on, and all test connections must be closed in the thread.
             drop(db);
             let mut connection = config.connect(postgres::NoTls).expect("测试清理连接失败");
             connection
@@ -99,9 +99,9 @@ impl Drop for IsolatedTestDb {
     }
 }
 
-// 空路由状态工厂正文也只归测试目录。
+// 空路由状态工厂正文也只归测试目录。 / The empty routing state factory body is also only in the test directory.
 impl Db {
-    /// 路由单测不创建数据库；任何误入持久化的请求都会明确失败。
+    /// 路由单测不创建数据库；任何误入持久化的请求都会明确失败。 / The routing single test does not create a database; any persistent request that is mistakenly entered will clearly fail.
     pub fn empty_for_route_test() -> Self {
         Self {
             #[cfg(test)]
@@ -118,7 +118,7 @@ impl Db {
 mod database_target_tests {
     use super::validate_test_database;
 
-    // 只解析合成配置，不连接网络或数据库。
+    // 只解析合成配置，不连接网络或数据库。 / Only parse the synthetic configuration, do not connect to the network or database.
     #[test]
     fn accepts_explicit_loopback_targets() {
         for target in [

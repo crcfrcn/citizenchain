@@ -1,4 +1,4 @@
-// 轮询并展示节点绑定机构的只读立法大屏及逐席投票。
+// 轮询并展示节点绑定机构的只读立法大屏及逐席投票。 / Poll and display the read-only legislative big screen and seat-by-seat voting of the node binding institution.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Empty, Spin } from 'antd';
@@ -8,7 +8,7 @@ import { getDisplayBoard } from './api';
 import { SeatsBoard } from './SeatsBoard';
 import type { DisplayBoard } from './types';
 
-/** 大屏轮询间隔(毫秒)。链上表决为治理级低频事件,12s 足够实时且不压节点。 */
+/** 大屏轮询间隔(毫秒)。链上表决为治理级低频事件,12s 足够实时且不压节点。 / Large-screen polling interval (milliseconds). The on-chain voting is a governance-level low-frequency event, and 12s is real-time enough and does not press the node. */
 const REFRESH_MS = 12000;
 
 const screenStyle: React.CSSProperties = {
@@ -20,7 +20,7 @@ const screenStyle: React.CSSProperties = {
     'linear-gradient(180deg, #f8fafc 0%, #eef2f7 100%)',
 };
 
-/** 顶栏统计块(名册规模 / 活跃提案数 / 刷新时间)。 */
+/** 顶栏统计块(名册规模 / 活跃提案数 / 刷新时间)。 / Top column statistics block (roster size / number of active proposals / refresh time). */
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
     <div style={{ textAlign: 'right' }}>
@@ -48,7 +48,7 @@ export function DisplayScreen() {
         setUpdatedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
       } catch (e: unknown) {
         if (cancelled.current) return;
-        // 保留上一份好数据,仅角标提示瞬时失败。
+        // 保留上一份好数据,仅角标提示瞬时失败。 / Keep the last good data, and only the corner mark prompts instantaneous failure.
         setError(e instanceof Error ? e.message : '看板刷新失败');
       }
     };

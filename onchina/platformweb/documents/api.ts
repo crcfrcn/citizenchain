@@ -1,4 +1,4 @@
-// 调用机构资料列表及文件上传、下载和删除接口。
+// 调用机构资料列表及文件上传、下载和删除接口。 / Call the institutional information list and file upload, download and delete interface.
 
 import type { AdminAuth } from '../authentication/types';
 import { passkeySubmitHeaders } from '../authentication/security';
@@ -25,8 +25,8 @@ export async function listDocuments(
   );
 }
 
-// 上传资料属本地写(Passkey 档):只改 onchina 本地存储,不上链。
-// 提交只需当前管理员 passkey 断言,由后端 require_admin_security_grant 校验。
+// 上传资料属本地写(Passkey 档):只改 onchina 本地存储,不上链。 / Uploaded data is locally written (Passkey file): only change to local storage onchina, not on the chain.
+// 提交只需当前管理员 passkey 断言,由后端 require_admin_security_grant 校验。 / Submission only needs the current administrator's passkey assertions, which is verified by the back-end require_admin_security_grant.
 export async function uploadDocument(
   auth: AdminAuth,
   cidNumber: string,

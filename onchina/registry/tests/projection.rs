@@ -1,4 +1,4 @@
-//! 验证链公民投影移动辖区时保留原始资料及更新一致性。
+//! 验证链公民投影移动辖区时保留原始资料及更新一致性。 / Retain the original data and update the consistency when verifying the mobile jurisdiction of the chain citizen projection.
 
 use super::*;
 use crate::citizens::chain_identity::IdentityOperations;
@@ -26,7 +26,7 @@ fn chain_voting_citizen() -> ChainCitizen {
         status_normal: true,
         passport_valid_from: Some("2026-01-01".to_string()),
         passport_valid_until: Some("2036-01-01".to_string()),
-        // 投票身份链上无姓名:
+        // 投票身份链上无姓名: / There is no name on the voting identity chain:
         family_name: None,
         given_name: None,
         citizen_sex: None,
@@ -223,7 +223,7 @@ fn chain_dates_validate_calendar_and_keep_missing_values() {
         row.computed_identity_status_on_date(chrono::NaiveDate::from_ymd_opt(2036, 1, 2).unwrap()),
         CitizenStatus::Revoked
     );
-    assert_eq!(row.id, 0); // 新记录的真实 ID 只由数据库正式写入分配。
+    assert_eq!(row.id, 0); // 新记录的真实 ID 只由数据库正式写入分配。 / The real ID of the new record is only officially written and assigned by the database.
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn out_of_scope_province_is_skipped() {
 
 #[test]
 fn r5_province_city_reads_institution_scope() {
-    // 机构 CID:R5 = 省2 + 市3。
+    // 机构 CID:R5 = 省2 + 市3。 / Institution CID:R5 = Province 2 + City 3.
     assert_eq!(
         r5_province_city("GZ018-SFGYR-201206100-2026").expect("institution scope"),
         ("GZ".to_string(), "018".to_string())
@@ -251,7 +251,7 @@ fn r5_province_city_reads_institution_scope() {
 
 #[test]
 fn r5_province_city_rejects_person_cid() {
-    // 人主体 CN 号去地域化、R5 不载省市 → fail-closed,不把号段误读成区划码。
+    // 人主体 CN 号去地域化、R5 不载省市 → fail-closed,不把号段误读成区划码。 / The main CN number is de-regionalized, R5 does not carry provinces and cities → fail-closed, and does not misread the number segment as a zoning code.
     assert!(r5_province_city("CN220-CTZN2-198805200-2026").is_err());
 }
 
@@ -264,20 +264,20 @@ fn fresh_projection_maps_chain_fields_and_blank_offchain() {
     assert_eq!(out.passport_valid_from, "2026-01-01");
     assert_eq!(out.citizen_status, CitizenStatus::Normal);
     assert!(out.voting_eligible);
-    // 投票身份链上无姓名 → 空;链下正本 passport_no 空。
+    // 投票身份链上无姓名 → 空;链下正本 passport_no 空。 / No name on the voting identity chain → empty; the original passport_no empty under the chain.
     assert_eq!(out.family_name, "");
     assert_eq!(out.passport_no, "");
-    // 创建人回落到公民自身账户(来源锚点)。
+    // 创建人回落到公民自身账户(来源锚点)。 / The creator returns to the citizen's own account (source anchor point).
     assert_eq!(out.creator_account_id, "0x".to_string() + &"11".repeat(32));
 }
 
 #[test]
 fn reprojection_preserves_offchain_original_fields() {
-    // 本地已有一条注册局补录过链下正本的行(护照号 + 姓名 + 档案哈希 + 创建人)。
+    // 本地已有一条注册局补录过链下正本的行(护照号 + 姓名 + 档案哈希 + 创建人)。 / There is already a local registry that has re-recorded the original line under the chain (passport number + name + file hash + creator).
     let existing = merge_citizen_record(&chain_voting_citizen(), None, &scope(), now())
         .map(|mut row| {
-            row.passport_no = "P12345678".to_string(); // 链下正本
-            row.family_name = "王".to_string(); // 注册局补录姓名(投票身份链上仍无)
+            row.passport_no = "P12345678".to_string(); // 链下正本 / The original under the chain
+            row.family_name = "王".to_string(); // 注册局补录姓名(投票身份链上仍无) / The supplementary name of the registry (still not on the voting identity chain)
             row.given_name = "五".to_string();
             row.archive_hash = Some("hash-abc".to_string());
             row.creator_account_id = "0x".to_string() + &"ee".repeat(32);
@@ -286,28 +286,28 @@ fn reprojection_preserves_offchain_original_fields() {
         })
         .unwrap();
 
-    // 链上后来更新了居住地/护照(仍是投票身份,链上无姓名)。
+    // 链上后来更新了居住地/护照(仍是投票身份,链上无姓名)。 / The place of residence/passport was later updated on the chain (still voting identity, no name on the chain).
     let mut chain = chain_voting_citizen();
     chain.town_code = "018002".to_string();
     chain.passport_valid_until = Some("2040-01-01".to_string());
 
     let out = merge_citizen_record(&chain, Some(&existing), &scope(), now()).expect("in scope");
-    // 链上来源列被更新:
+    // 链上来源列被更新: / The source column on the chain has been updated:
     assert_eq!(out.town_code, "018002");
     assert_eq!(out.passport_valid_until, "2040-01-01");
-    // 链下正本绝不被覆盖:
+    // 链下正本绝不被覆盖: / The original under the chain will never be covered:
     assert_eq!(out.passport_no, "P12345678");
     assert_eq!(out.archive_hash.as_deref(), Some("hash-abc"));
     assert_eq!(out.creator_account_id, "0x".to_string() + &"ee".repeat(32));
     assert_eq!(out.created_at, existing.created_at);
-    // 投票身份链上无姓名 → 保留注册局补录的姓名,不被链上空值抹掉。
+    // 投票身份链上无姓名 → 保留注册局补录的姓名,不被链上空值抹掉。 / There is no name on the voting identity chain → keep the name of the registry supplement and will not be erased from the empty value of the chain.
     assert_eq!(out.family_name, "王");
     assert_eq!(out.given_name, "五");
 }
 
 #[test]
 fn candidate_chain_name_overrides_local() {
-    // 已有本地行(姓名空);链上升为竞选身份带姓名 → 用链上姓名。
+    // 已有本地行(姓名空);链上升为竞选身份带姓名 → 用链上姓名。 / There is already a local line (the name is empty); the chain rises to the campaign identity with the name → use the name on the chain.
     let existing = merge_citizen_record(&chain_voting_citizen(), None, &scope(), now()).unwrap();
     let mut chain = chain_voting_citizen();
     chain.family_name = Some("李".to_string());
@@ -319,7 +319,7 @@ fn candidate_chain_name_overrides_local() {
     assert_eq!(out.family_name, "李");
     assert_eq!(out.given_name, "四");
     assert_eq!(out.citizen_sex, "MALE");
-    // 链上日期已映射为标准日历格式，投影保持该格式。
+    // 链上日期已映射为标准日历格式，投影保持该格式。 / The on-chain date has been mapped to the standard calendar format, and the projection maintains this format.
     assert_eq!(out.citizen_birth_date, "2000-01-01");
 }
 
@@ -409,16 +409,16 @@ fn institution_fresh_projection_maps_chain_fields() {
             .map(|l| l.given_name.as_str()),
         Some("伟")
     );
-    // 链下证件照:新建为空。
+    // 链下证件照:新建为空。 / Under-chain ID photo: newly created and empty.
     assert!(out.photo_path.is_none());
-    // private_type 无既有行时按机构码确定性派生(SFGY → WELFARE),否则私权列表 SQL
-    // 的 `private_type IS NOT NULL` 会漏掉纯链上投影的私权机构。
+    // private_type 无既有行时按机构码确定性派生(SFGY → WELFARE),否则私权列表 SQL / private_type When there is no existing line, it is derived according to the institutional code certainty (SFGY → WELFARE), otherwise the list of private rights SQL
+    // 的 `private_type IS NOT NULL` 会漏掉纯链上投影的私权机构。 / `private_type IS NOT NULL` will miss the private rights projected on the pure chain.
     assert_eq!(out.private_type.as_deref(), Some("WELFARE"));
 }
 
 #[test]
 fn institution_reprojection_preserves_photo_and_local_classification() {
-    // 市已补录证件照 + 私权业务分类 + 创建人。
+    // 市已补录证件照 + 私权业务分类 + 创建人。 / The city has supplemented the ID photo + private business classification + creator.
     let existing = merge_institution_record(&chain_institution(), None, &scope(), now())
         .map(|mut inst| {
             inst.photo_path = Some("/photos/foundation.jpg".to_string());
@@ -430,14 +430,14 @@ fn institution_reprojection_preserves_photo_and_local_classification() {
         })
         .unwrap();
 
-    // 链上后来改了简称(全称/简称是链上来源)。
+    // 链上后来改了简称(全称/简称是链上来源)。 / The chain was later changed to the abbreviation (the full name/abbreviation is the source on the chain).
     let mut chain = chain_institution();
     chain.cid_short_name = "基金会新简称".to_string();
 
     let out = merge_institution_record(&chain, Some(&existing), &scope(), now()).expect("in scope");
-    // 链上来源列被更新:
+    // 链上来源列被更新: / The source column on the chain has been updated:
     assert_eq!(out.cid_short_name.as_deref(), Some("基金会新简称"));
-    // 链下正本绝不被覆盖:
+    // 链下正本绝不被覆盖: / The original under the chain will never be covered:
     assert_eq!(out.photo_path.as_deref(), Some("/photos/foundation.jpg"));
     assert_eq!(out.photo_size, Some(20480));
     assert_eq!(out.private_type.as_deref(), Some("FOUNDATION"));

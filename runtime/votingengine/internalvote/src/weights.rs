@@ -37,7 +37,7 @@
 // /Users/rhett/citizenchain/target/test/personal-bench/data
 
 
-//! 内部投票及清理的真实WASM实测权重；cast覆盖机构与个人两个分支。
+//! 内部投票及清理的真实WASM实测权重；cast覆盖机构与个人两个分支。 / Real WASM actual measurement weight of internal voting and cleaning; cast covers two branches: institutions and individuals.
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
 #![allow(unused_imports)]
@@ -53,7 +53,7 @@ pub trait WeightInfo {
 pub struct SubstrateWeight<T>(PhantomData<T>);
 impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 
-    // 以下个人分支存储说明来自cast_personal实测。
+    // 以下个人分支存储说明来自cast_personal实测。 / The following personal branch storage description comes from cast_personal test.
 
 	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8565), added: 11040, mode: `MaxEncodedLen`)
@@ -105,7 +105,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Storage: `VotingEngine::AutoFinalizeDeadLetters` (r:0 w:1)
 	/// Proof: `VotingEngine::AutoFinalizeDeadLetters` (`max_values`: None, `max_size`: Some(33), added: 2508, mode: `MaxEncodedLen`)
 	fn cast() -> Weight {
-        // 共用20.0入口取两份实测结果在耗时及证明大小上的逐维上界。
+        // 共用20.0入口取两份实测结果在耗时及证明大小上的逐维上界。 / Share 20.0 to take two actual measurement results in terms of time consumption and the size of proof.
         let institution = {
 		// Proof Size summary in bytes:
 		//  Measured:  `1184`
@@ -128,7 +128,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().writes(8))
 
         };
-        // 否决会同步调用业务回调；叠加各自实测预算，覆盖个人待建资金释放。
+        // 否决会同步调用业务回调；叠加各自实测预算，覆盖个人待建资金释放。 / The veto will call the business callback synchronously; superimpose their respective actual measurement budgets to cover the release of personal funds to be built.
         let callback = {
 		// Proof Size summary in bytes:
 		//  Measured:  `19685`
@@ -236,7 +236,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 }
 impl WeightInfo for () {
 
-    // 以下个人分支存储说明来自cast_personal实测。
+    // 以下个人分支存储说明来自cast_personal实测。 / The following personal branch storage description comes from cast_personal test.
 
 	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8565), added: 11040, mode: `MaxEncodedLen`)
@@ -288,7 +288,7 @@ impl WeightInfo for () {
 	/// Storage: `VotingEngine::AutoFinalizeDeadLetters` (r:0 w:1)
 	/// Proof: `VotingEngine::AutoFinalizeDeadLetters` (`max_values`: None, `max_size`: Some(33), added: 2508, mode: `MaxEncodedLen`)
 	fn cast() -> Weight {
-        // 共用20.0入口取两份实测结果在耗时及证明大小上的逐维上界。
+        // 共用20.0入口取两份实测结果在耗时及证明大小上的逐维上界。 / Share 20.0 to take two actual measurement results in terms of time consumption and the size of proof.
         let institution = {
 		// Proof Size summary in bytes:
 		//  Measured:  `1184`
@@ -311,7 +311,7 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().writes(8))
 
         };
-        // 否决会同步调用业务回调；叠加各自实测预算，覆盖个人待建资金释放。
+        // 否决会同步调用业务回调；叠加各自实测预算，覆盖个人待建资金释放。 / The veto will call the business callback synchronously; superimpose their respective actual measurement budgets to cover the release of personal funds to be built.
         let callback = {
 		// Proof Size summary in bytes:
 		//  Measured:  `19685`

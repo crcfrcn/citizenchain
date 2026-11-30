@@ -1,4 +1,4 @@
-//! 通用交易会话测试辅助，只在测试模式链接。
+//! 通用交易会话测试辅助，只在测试模式链接。 / General trading session test assistance, only linked in test mode.
 use super::*;
 use chrono::Duration;
 pub fn chain_session_with_context(context: serde_json::Value) -> ChainSignSession {

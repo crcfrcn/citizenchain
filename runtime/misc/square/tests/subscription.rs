@@ -1,4 +1,4 @@
-//! 验证公历续费、签名订阅、自动扣款及实时价格与取消规则。
+//! 验证公历续费、签名订阅、自动扣款及实时价格与取消规则。 / Verify the renewal of the Gregorian calendar, signed subscription, automatic deduction and real-time price and cancellation rules.
 
 use super::*;
 
@@ -46,7 +46,7 @@ fn subscribe_charges_immediately_and_schedules_real_calendar_due_time() {
         );
         assert_eq!(state.paid_until, expected_due);
         assert_eq!(state.subscription_status, SubscriptionStatus::Active);
-        // 5.6a：首扣后已授权价=扣款价，无挂起原因。
+        // 5.6a：首扣后已授权价=扣款价，无挂起原因。 / 5.6a: Authorized price after the first deduction = deduction price, no reason for suspension.
         assert_eq!(state.price_fen, PLATFORM_PRICE);
         assert_eq!(state.suspend_reason, None);
         assert_eq!(
@@ -76,7 +76,7 @@ fn runtime_renews_at_due_time_without_external_call_and_uses_latest_price() {
         assert_eq!(before_price_change.suspend_reason, None);
         let due = RenewalIndex::<Test>::get(&key).expect("scheduled");
         let next_price = PLATFORM_PRICE + 10;
-        // 单元测试直接写入投票引擎通过后才会更新的治理价格，聚焦验证续费授权边界。
+        // 单元测试直接写入投票引擎通过后才会更新的治理价格，聚焦验证续费授权边界。 / The unit test is directly written to the governance price that will only be updated after the voting engine is approved, focusing on the verification of the renewal authorization boundary.
         PlatformPrice::<Test>::insert(MembershipLevel::Spark, next_price);
         let before = Balances::free_balance(subscriber_account_id());
         initialize_at(due - 1);
@@ -118,7 +118,7 @@ fn subscriber_rebind_keeps_subscription_and_renews_from_current_account() {
         let old_before = Balances::free_balance(subscriber_account_id());
         let new_before = Balances::free_balance(rebound_subscriber_account_id());
 
-        // CID 换绑只替换当前扣款凭证；订阅 storage 不搬迁、不改键。
+        // CID 换绑只替换当前扣款凭证；订阅 storage 不搬迁、不改键。 / CID binding only replaces the current debit voucher; subscription storage does not relocate or change the key.
         bind_identity(SUBSCRIBER_CID, rebound_subscriber_account_id());
         initialize_at(due);
 
@@ -207,7 +207,7 @@ fn payment_failure_suspends_and_removes_schedule() {
         );
         Square::schedule_renewal(&key, 2);
         initialize_at(2);
-        // 余额不足 → 挂起（不再终止），退出续费调度，保留订阅。
+        // 余额不足 → 挂起（不再终止），退出续费调度，保留订阅。 / Insufficient balance → hang up (no longer terminated), withdraw from the renewal scheduling, and keep the subscription.
         let state = Subscriptions::<Test>::get(&key).expect("state exists");
         assert_eq!(state.subscription_status, SubscriptionStatus::Suspended);
         assert_eq!(
@@ -251,7 +251,7 @@ fn change_plan_upgrade_charges_difference_immediately() {
     new_test_ext().execute_with(|| {
         setup_platform();
         let now = 1_700_000_000_000u64;
-        // 先订自由档（199_900）。
+        // 先订自由档（199_900）。 / Book the free file first (199_900).
         assert_ok!(Square::subscribe(
             RuntimeOrigin::signed(subscriber_account_id()),
             IssuerKey::Platform,
@@ -261,14 +261,14 @@ fn change_plan_upgrade_charges_difference_immediately() {
         let balance_after_subscribe = Balances::free_balance(subscriber_account_id());
         let base_end = crate::subscription::add_calendar_period(now, BillingPeriod::Monthly)
             .expect("calendar fits");
-        // 立即升档到薪火（5_999_900）；刚扣款故剩余权益=全额 199_900。
+        // 立即升档到薪火（5_999_900）；刚扣款故剩余权益=全额 199_900。 / Immediately upgrade to salary fire (5_999_900); the remaining rights and interests have just been deducted = the full amount of 199_900.
         assert_ok!(Square::change_subscription_plan(
             RuntimeOrigin::signed(subscriber_account_id()),
             IssuerKey::Platform,
             platform_plan(),
             PLATFORM_PRICE,
         ));
-        // 升档补扣「新价 − 剩余权益」= 5_999_900 − 199_900。
+        // 升档补扣「新价 − 剩余权益」= 5_999_900 − 199_900。 / Upgrade and deduct "new price − residual equity" = 5_999_900 − 199_900.
         assert_eq!(
             Balances::free_balance(subscriber_account_id()),
             balance_after_subscribe - (PLATFORM_PRICE - 199_900)
@@ -278,7 +278,7 @@ fn change_plan_upgrade_charges_difference_immediately() {
         assert_eq!(state.plan, platform_plan());
         assert_eq!(state.price_fen, PLATFORM_PRICE);
         assert_eq!(state.subscription_status, SubscriptionStatus::Active);
-        // 新周期从现在起算。
+        // 新周期从现在起算。 / The new cycle starts from now.
         assert_eq!(state.paid_until, base_end);
     });
 }
@@ -288,7 +288,7 @@ fn change_plan_downgrade_extends_duration() {
     new_test_ext().execute_with(|| {
         setup_platform();
         let now = 1_700_000_000_000u64;
-        // 先订薪火（5_999_900）。
+        // 先订薪火（5_999_900）。 / Order the salary fire first (5_999_900).
         assert_ok!(Square::subscribe(
             RuntimeOrigin::signed(subscriber_account_id()),
             IssuerKey::Platform,
@@ -299,14 +299,14 @@ fn change_plan_downgrade_extends_duration() {
         let base_end = crate::subscription::add_calendar_period(now, BillingPeriod::Monthly)
             .expect("calendar fits");
         let new_price = PlatformPrice::<Test>::get(MembershipLevel::Freedom).expect("price");
-        // 立即降档到自由档；剩余权益=全额 5_999_900 ＞ 新价 199_900。
+        // 立即降档到自由档；剩余权益=全额 5_999_900 ＞ 新价 199_900。 / Immediately downgrade to free gear; remaining rights and interests = full amount 5_999_900 > new price 199_900.
         assert_ok!(Square::change_subscription_plan(
             RuntimeOrigin::signed(subscriber_account_id()),
             IssuerKey::Platform,
             platform_plan_for(MembershipLevel::Freedom),
             new_price,
         ));
-        // 降档不扣款。
+        // 降档不扣款。 / No deduction will be deducted for downgrade.
         assert_eq!(
             Balances::free_balance(subscriber_account_id()),
             balance_after_subscribe
@@ -315,7 +315,7 @@ fn change_plan_downgrade_extends_duration() {
             .expect("state exists");
         assert_eq!(state.plan, platform_plan_for(MembershipLevel::Freedom));
         assert_eq!(state.price_fen, new_price);
-        // 剩余信用按新档单价折算成额外时长叠加到 base_end。
+        // 剩余信用按新档单价折算成额外时长叠加到 base_end。 / The remaining credit is converted into additional time according to the new file unit price and superimposed on base_end.
         let period_ms = u128::from(base_end - now);
         let extra_ms = (PLATFORM_PRICE - new_price) * period_ms / new_price;
         assert_eq!(state.paid_until, base_end + extra_ms as u64);
@@ -335,7 +335,7 @@ fn change_plan_prorates_partial_remaining_credit() {
         ));
         let te = crate::subscription::add_calendar_period(now, BillingPeriod::Monthly)
             .expect("calendar");
-        // 推进到本期中段，剩余权益按时间比例折算。
+        // 推进到本期中段，剩余权益按时间比例折算。 / Advance to the middle of the current period, and the remaining rights and interests will be converted proportionally.
         let mid = now + (te - now) / 3;
         set_now(mid);
         let balance_before_change = Balances::free_balance(subscriber_account_id());
@@ -378,7 +378,7 @@ fn creator_subscription_renews_at_price_fen_when_unchanged() {
         ))
         .expect("scheduled");
         let creator_before = Balances::free_balance(creator_account_id());
-        // 价格未变 → 自动续扣当前授权价。
+        // 价格未变 → 自动续扣当前授权价。 / The price has not changed → the current authorized price will be automatically deducted.
         initialize_at(due);
         assert_eq!(
             Balances::free_balance(creator_account_id()),
@@ -462,7 +462,7 @@ fn creator_price_change_suspends_renewal_until_reconsent() {
                 .price_fen,
             50
         );
-        // 创作者升价 50 → 75。
+        // 创作者升价 50 → 75。 / The creator's price increase is 50 → 75.
         CreatorPlans::<Test>::insert(
             creator_cid_number(),
             CreatorTiers::try_from(vec![creator_tier(75)]).expect("tiers fit"),
@@ -470,7 +470,7 @@ fn creator_price_change_suspends_renewal_until_reconsent() {
         let due = RenewalIndex::<Test>::get(&ck).expect("scheduled");
         let creator_before = Balances::free_balance(creator_account_id());
         initialize_at(due);
-        // 续费挂起、创作者未收款、离调度。
+        // 续费挂起、创作者未收款、离调度。 / The renewal fee is suspended, the creator has not received the money, and the dispatch is off.
         let state = Subscriptions::<Test>::get(&ck).expect("state exists");
         assert_eq!(state.subscription_status, SubscriptionStatus::Suspended);
         assert_eq!(
@@ -480,7 +480,7 @@ fn creator_price_change_suspends_renewal_until_reconsent() {
         assert_eq!(state.price_fen, 50);
         assert_eq!(Balances::free_balance(creator_account_id()), creator_before);
         assert!(!RenewalIndex::<Test>::contains_key(&ck));
-        // 订阅者按新价再签名 → 恢复 Active 并扣新价。
+        // 订阅者按新价再签名 → 恢复 Active 并扣新价。 / Subscribers sign again at the new price → restore Active and deduct the new price.
         assert_ok!(Square::subscribe(
             RuntimeOrigin::signed(subscriber_account_id()),
             IssuerKey::Creator(creator_cid_number()),
@@ -517,7 +517,7 @@ fn creator_price_change_reconsent_before_lapse_keeps_active_without_charge() {
             50,
         ));
         let due = RenewalIndex::<Test>::get(&ck).expect("scheduled");
-        // 创作者升价 50 → 75；订阅者到期前再签名。
+        // 创作者升价 50 → 75；订阅者到期前再签名。 / Creators raise prices 50 → 75; subscribers sign before expiration.
         CreatorPlans::<Test>::insert(
             creator_cid_number(),
             CreatorTiers::try_from(vec![creator_tier(75)]).expect("tiers fit"),
@@ -529,12 +529,12 @@ fn creator_price_change_reconsent_before_lapse_keeps_active_without_charge() {
             creator_plan(),
             75,
         ));
-        // 保持 Active、不即时扣款、已授权价更新。
+        // 保持 Active、不即时扣款、已授权价更新。 / Keep Active, do not deduct money immediately, and the authorized price has been updated.
         let state = Subscriptions::<Test>::get(&ck).expect("state exists");
         assert_eq!(state.subscription_status, SubscriptionStatus::Active);
         assert_eq!(state.price_fen, 75);
         assert_eq!(Balances::free_balance(creator_account_id()), creator_before);
-        // 下期按新价自动扣。
+        // 下期按新价自动扣。 / The next period will be automatically deducted according to the new price.
         initialize_at(due);
         assert_eq!(
             Balances::free_balance(creator_account_id()),
@@ -562,17 +562,17 @@ fn creator_loses_membership_pauses_fans_and_resumes() {
             50,
         ));
         let due = RenewalIndex::<Test>::get(&ck).expect("scheduled");
-        // 创作者掉平台会员。
+        // 创作者掉平台会员。 / The creator dropped the platform membership.
         Subscriptions::<Test>::remove((creator_cid_number(), IssuerKey::Platform));
         let creator_before = Balances::free_balance(creator_account_id());
         initialize_at(due);
-        // 粉丝暂停：IssuerPaused、未扣、未终止、仍在调度、下周期重试。
+        // 粉丝暂停：IssuerPaused、未扣、未终止、仍在调度、下周期重试。 / Fan pause: IssuerPaused, not deducted, not terminated, still scheduling, try again in the next cycle.
         let state = Subscriptions::<Test>::get(&ck).expect("state exists");
         assert_eq!(state.subscription_status, SubscriptionStatus::IssuerPaused);
         assert_eq!(Balances::free_balance(creator_account_id()), creator_before);
         let retry = RenewalIndex::<Test>::get(&ck).expect("still scheduled");
         assert!(retry > due);
-        // 创作者恢复平台会员 → 下个重试自动续扣、回 Active。
+        // 创作者恢复平台会员 → 下个重试自动续扣、回 Active。 / Creators restore platform membership → Retry the automatic renewal next time, return to Active.
         set_active_platform_member(creator_account_id());
         initialize_at(retry);
         let resumed = Subscriptions::<Test>::get(&ck).expect("state exists");
@@ -606,7 +606,7 @@ fn creator_paused_and_repriced_suspends_for_reconsent_on_return() {
         Subscriptions::<Test>::remove((creator_cid_number(), IssuerKey::Platform));
         initialize_at(due);
         let retry = RenewalIndex::<Test>::get(&ck).expect("still scheduled");
-        // 创作者恢复会员但同时改了价 → 恢复时先挂起待再签名。
+        // 创作者恢复会员但同时改了价 → 恢复时先挂起待再签名。 / The creator restored the membership but changed the price at the same time → Hang up and wait before signing when restoring.
         set_active_platform_member(creator_account_id());
         CreatorPlans::<Test>::insert(
             creator_cid_number(),
@@ -804,7 +804,7 @@ fn scale_fixture_matches_target_contract() {
         names.difference(&covered).copied().collect::<Vec<_>>(),
         vec!["calldata_subscribe_platform_spark"]
     );
-    // 含pallet前缀的最后一条由主Runtime实际RuntimeCall测试核验，不能用mock索引代替。
+    // 含pallet前缀的最后一条由主Runtime实际RuntimeCall测试核验，不能用mock索引代替。 / The last one with the pallet prefix is verified by the main Runtime actual RuntimeCall test and cannot be replaced by the mock index.
     for (name, bytes) in actual {
         let item = vectors
             .iter()
@@ -828,7 +828,7 @@ fn subscription_prices_preserve_distinct_full_u128_scale_values() {
         price_fen: 211,
         suspend_reason: Some(SuspendReason::NeedReconsent),
     };
-    // 独立拼接原有顺序，确保字段改名不改变已有状态的 SCALE 字节。
+    // 独立拼接原有顺序，确保字段改名不改变已有状态的 SCALE 字节。 / INDEPENDENTLY SPLICE THE ORIGINAL ORDER TO ENSURE THAT THE FIELD RENAME DIS NOT CHANGED THE SCALE BYTE OF THE EXISTING STATE.
     for (charge_fen, price_fen) in [(127, 211), (0, u128::MAX), (u128::MAX, 0)] {
         state.charge_fen = charge_fen;
         state.price_fen = price_fen;
@@ -874,13 +874,13 @@ fn genesis_build_seeds_default_platform_prices() {
     });
 }
 
-// 平台调价治理：可测的前置校验（零价 / 非基金会）。完整「投票通过→执行→改价」
-// 路径需 engingcore 集成夹具，列为跟进项。
+// 平台调价治理：可测的前置校验（零价 / 非基金会）。完整「投票通过→执行→改价」 / Platform price adjustment governance: measurable pre-check (zero price / non-foundation). Complete "Vote and pass → Execute → Price change"
+// 路径需 engingcore 集成夹具，列为跟进项。 / The path needs to be integrated with engingcore fixtures and listed as a follow-up item.
 #[test]
 fn propose_platform_price_rejects_zero_price() {
     new_test_ext().execute_with(|| {
         let cid = engingcore::types::CidNumber::try_from(
-            primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION
+            primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION
                 .cid_number
                 .as_bytes()
                 .to_vec(),
@@ -890,7 +890,7 @@ fn propose_platform_price_rejects_zero_price() {
             Square::propose_set_platform_price(
                 RuntimeOrigin::signed(verified_account()),
                 cid,
-                primitives::cid::china::citizenchain::ROLE_CODE_GENESIS_PRODUCT_MANAGER
+                primitives::cid::country::citizenchain::ROLE_CODE_GENESIS_PRODUCT_MANAGER
                     .to_vec()
                     .try_into()
                     .expect("product manager role fits"),
@@ -911,7 +911,7 @@ fn propose_platform_price_rejects_non_foundation_institution() {
             Square::propose_set_platform_price(
                 RuntimeOrigin::signed(verified_account()),
                 cid,
-                primitives::cid::china::citizenchain::ROLE_CODE_GENESIS_PRODUCT_MANAGER
+                primitives::cid::country::citizenchain::ROLE_CODE_GENESIS_PRODUCT_MANAGER
                     .to_vec()
                     .try_into()
                     .expect("product manager role fits"),
@@ -923,7 +923,7 @@ fn propose_platform_price_rejects_non_foundation_institution() {
     });
 }
 
-/// 平台侧价格暂时缺失只暂停不终止，平台恢复后自动续费，不需订阅者重新签名。
+/// 平台侧价格暂时缺失只暂停不终止，平台恢复后自动续费，不需订阅者重新签名。 / The price on the platform side is temporarily missing, only suspended and not terminated. After the platform is restored, it will be automatically renewed, and subscribers do not need to re-sign.
 #[test]
 fn missing_platform_price_pauses_instead_of_terminating() {
     new_test_ext().execute_with(|| {
@@ -937,18 +937,18 @@ fn missing_platform_price_pauses_instead_of_terminating() {
         ));
         let due = RenewalIndex::<Test>::get(&key).expect("scheduled");
 
-        // 平台三档价被清空（模拟播种缺失/治理写入异常）。
+        // 平台三档价被清空（模拟播种缺失/治理写入异常）。 / The third gear price of the platform is emptied (simulated seed missing/governance writing abnormality).
         PlatformPrice::<Test>::remove(MembershipLevel::Spark);
         initialize_at(due);
 
-        // 必须是可恢复的暂停，且仍留在调度里等待重试。
+        // 必须是可恢复的暂停，且仍留在调度里等待重试。 / It must be a recoverable pause and still stay in the dispatch to wait for a retry.
         let state = Subscriptions::<Test>::get(&key).expect("state exists");
         assert_eq!(state.subscription_status, SubscriptionStatus::IssuerPaused);
         assert_ne!(state.subscription_status, SubscriptionStatus::Terminated);
         let retry = RenewalIndex::<Test>::get(&key).expect("still scheduled");
         assert!(retry > due);
 
-        // 平台价恢复 → 下个重试自动续扣回 Active，订阅者全程无需操作。
+        // 平台价恢复 → 下个重试自动续扣回 Active，订阅者全程无需操作。 / Platform price recovery → The next retry will automatically deduct back to Active, and subscribers do not need to operate the whole process.
         PlatformPrice::<Test>::insert(MembershipLevel::Spark, PLATFORM_PRICE);
         initialize_at(retry);
         let resumed = Subscriptions::<Test>::get(&key).expect("state exists");
@@ -956,7 +956,7 @@ fn missing_platform_price_pauses_instead_of_terminating() {
     });
 }
 
-/// 换档折算按本期计价，不按已授权价：创作者涨价 + 到期前再签名的窗口内两者不等。
+/// 换档折算按本期计价，不按已授权价：创作者涨价 + 到期前再签名的窗口内两者不等。 / The conversion of gear change is calculated according to the current price, not according to the authorized price: the creator's price increase + signature before expiration in the window.
 #[test]
 fn plan_change_credit_uses_charge_fen() {
     new_test_ext().execute_with(|| {
@@ -976,7 +976,7 @@ fn plan_change_credit_uses_charge_fen() {
             50,
         ));
 
-        // 创作者涨价到 100，订阅者到期前再签名：只更新授权价，本期计价仍是 50。
+        // 创作者涨价到 100，订阅者到期前再签名：只更新授权价，本期计价仍是 50。 / The price of the creator is increased to 100, and the subscriber signs before it expires: only the authorized price is updated, and the current price is still 50.
         CreatorPlans::<Test>::insert(
             creator_cid_number(),
             CreatorTiers::try_from(vec![creator_tier(100)]).expect("tiers fit"),
@@ -991,8 +991,8 @@ fn plan_change_credit_uses_charge_fen() {
         assert_eq!(state.price_fen, 100, "已授权价已是新价");
         assert_eq!(state.charge_fen, 50, "本期计价仍是旧价");
 
-        // 立即换档：整周期刚开始，剩余信用应≈本期计价 50，而非授权价 100。
-        // 目标档 100 分，补扣差额应接近 50；若误用授权价则信用 100、补扣为 0。
+        // 立即换档：整周期刚开始，剩余信用应≈本期计价 50，而非授权价 100。 / Immediate gear change: At the beginning of the whole cycle, the remaining credit should be ≈ current price 50, not the authorized price 100.
+        // 目标档 100 分，补扣差额应接近 50；若误用授权价则信用 100、补扣为 0。 / The target is 100 points, and the deduction difference should be close to 50; if the authorized price is misused, the credit is 100 and the deduction is 0.
         let before = Balances::free_balance(subscriber_account_id());
         assert_ok!(Square::change_subscription_plan(
             RuntimeOrigin::signed(subscriber_account_id()),

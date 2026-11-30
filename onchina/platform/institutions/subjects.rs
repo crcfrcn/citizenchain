@@ -1,4 +1,4 @@
-//! 处理主体查询、资料与照片更新，并统一可见性校验和错误响应。
+//! 处理主体查询、资料与照片更新，并统一可见性校验和错误响应。 / Handle the main query, data and photo updates, and unify the visibility checksum error response.
 
 use axum::{
     extract::{Multipart, Path, State},
@@ -38,15 +38,15 @@ pub async fn check_cid_full_name(
     if cid_full_name.is_empty() {
         return api_error(StatusCode::BAD_REQUEST, 1001, "cid_full_name is required");
     }
-    // 公法人/公权机构走"同市同全称"查重;私权机构仍全国查重。
+    // 公法人/公权机构走"同市同全称"查重;私权机构仍全国查重。 / Public legal persons/public authorities go to the "same city and the same full name" to check the weight; private rights institutions are still checked nationwide.
     let is_public_legal = params.subject_property.as_deref().map(str::trim) == Some("G");
     let city = params.city_name.as_deref().unwrap_or("").trim().to_string();
     let exists = if is_public_legal {
         if city.is_empty() {
             return api_error(StatusCode::BAD_REQUEST, 1001, "公权机构查重需要 city 参数");
         }
-        // 公权机构"同市同全称"查重:行政区单源 china.sqlite,按 province_code + city_code 比对
-        // (subjects 不再存地名,名称仅在展示层派生)。省级作用域取自当前管理员会话。
+        // 公权机构"同市同全称"查重:行政区单源 china.sqlite,按 province_code + city_code 比对 / Public authority institutions "the same city and the same full name" weight check: administrative district single source china.sqlite, compare by province_code + city_code
+        // (subjects 不再存地名,名称仅在展示层派生)。省级作用域取自当前管理员会话。 / (Subjects no longer store place names, and names are only derived from the display layer). The provincial scope is taken from the current administrator session.
         let province_name = match ctx.scope_province_name.as_deref().map(str::trim) {
             Some(p) if !p.is_empty() => p.to_string(),
             _ => return api_error(StatusCode::BAD_REQUEST, 1001, "公权机构查重需要省级作用域"),
@@ -116,7 +116,7 @@ pub async fn check_cid_full_name(
 #[serde(rename_all = "camelCase")]
 pub struct CheckNameQuery {
     pub cid_full_name: String,
-    /// 主体属性:G 公法人机构走"同市同全称"查重。
+    /// 主体属性:G 公法人机构走"同市同全称"查重。 / Main attribute: G public and legal persons go to "the same city and the same full name" to check the weight.
     pub subject_property: Option<String>,
     pub city_name: Option<String>,
 }
@@ -349,8 +349,8 @@ pub(crate) async fn update_institution(
                 unincorporated_org::parent_subject_requirement_message(),
             );
         }
-        // 改挂与创建同源校验(onchina/platform/institutions/subjects_unincorporated_org.rs 单一权威源):
-        // 代码一致性(分校⇔学校本部) + 地域规则 + 盈利属性继承,缺一处就有绕过口。
+        // 改挂与创建同源校验(onchina/platform/institutions/subjects_unincorporated_org.rs 单一权威源): / Change and create same-source verification (onchina/platform/institutions/subjects_unincorporated_org.rs single authoritative source):
+        // 代码一致性(分校⇔学校本部) + 地域规则 + 盈利属性继承,缺一处就有绕过口。 / Code consistency (branch school ⇔ school headquarters) + geographical rules + profit attribute inheritance, there is a bypass without one place.
         if let Some(msg) = unincorporated_org::code_consistency_violation(
             existing.institution_code.as_str(),
             target.institution_code.as_str(),
@@ -479,17 +479,17 @@ pub(crate) async fn update_institution(
 #[serde(rename_all = "camelCase")]
 pub struct SearchParentsQuery {
     pub q: Option<String>,
-    /// 非法人的落位省/市,用于地域预过滤(规则同 onchina/platform/institutions/subjects_unincorporated_org.rs::parent_locality_rule)。
+    /// 非法人的落位省/市,用于地域预过滤(规则同 onchina/platform/institutions/subjects_unincorporated_org.rs::parent_locality_rule)。 / The location of the unincorporated province/city is used for geographical pre-filtration (the rules are the same as onchina/platform/institutions/subjects_unincorporated_org.rs::parent_locality_rule).
     pub province_name: Option<String>,
     pub city_name: Option<String>,
-    /// 限定父级属性:S=仅私法人(私权入口) / G=仅公法人(公权入口);不传=两者(详情页改挂)。
+    /// 限定父级属性:S=仅私法人(私权入口) / G=仅公法人(公权入口);不传=两者(详情页改挂)。 / Limited parent attributes: S = private legal person only (private rights entrance) / G = public legal person only (public rights entrance); no transmission = both (details page change).
     pub parent_property: Option<String>,
 }
 
-/// 所属法人搜索。SQL 预过滤与 `onchina/platform/institutions/subjects_unincorporated_org.rs` 规则同源(注释互引):
-/// - f_institution=JY → 仅本市法人教育机构(手动 JY 行,G/S);
-/// - 其它 → 私法人 S(非学校,全国) ∪ 公法人 G(非学校;手动行/市镇级同市、省级同省、国家级不限);
-/// - parent_property 进一步收窄到单边。
+/// 所属法人搜索。SQL 预过滤与 `onchina/platform/institutions/subjects_unincorporated_org.rs` 规则同源(注释互引): / Search for affiliated legal persons. SQL pre-filter is the same source as the `onchina/platform/institutions/subjects_unincorporated_org.rs` rule (comment reciprocal):
+/// - f_institution=JY → 仅本市法人教育机构(手动 JY 行,G/S); / - f_institution=JY → Only legal educational institutions in the city (manual JY line, G/S);
+/// - 其它 → 私法人 S(非学校,全国) ∪ 公法人 G(非学校;手动行/市镇级同市、省级同省、国家级不限); / - Other → Private legal person S (non-school, national) ∪ Public legal person G (non-school; manual line/municipal level and city, provincial level and province, national level unlimited);
+/// - parent_property 进一步收窄到单边。 / - parent_property further narrows to one side.
 pub async fn search_parent_institutions(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -521,20 +521,20 @@ pub async fn search_parent_institutions(
         .unwrap_or("")
         .to_string();
     if province.is_empty() || city.is_empty() {
-        // 地域预过滤依赖非法人落位省市;缺参直接拒绝,不退化成全国搜索
+        // 地域预过滤依赖非法人落位省市;缺参直接拒绝,不退化成全国搜索 / Geographical pre-filtering relies on unincorporated people to place provinces and cities; lack of reference is directly rejected, and does not degrade into a national search.
         return api_error(
             StatusCode::BAD_REQUEST,
             1001,
             "province_name/city_name are required",
         );
     }
-    // 管辖校验:父机构候选搜索必须落在当前管理员可见域内,绝不允许跨省/市探查他辖区机构。
-    // 不校验镇:SearchParentsQuery 无镇维度,父机构粒度到市;镇级管理员已被 includes_city 限定本市。
+    // 管辖校验:父机构候选搜索必须落在当前管理员可见域内,绝不允许跨省/市探查他辖区机构。 / Jurisdiction verification: The candidate search of the parent institution must be within the visible domain of the current administrator, and it is never allowed to explore institutions under other jurisdictions across provinces/cities.
+    // 不校验镇:SearchParentsQuery 无镇维度,父机构粒度到市;镇级管理员已被 includes_city 限定本市。 / Do not check the town: SearchParentsQuery has no town dimension, and the parent institution is granular to the city; the town-level administrator has been limited to the city by includes_city.
     let scope = get_visible_scope(&ctx);
     if !scope.includes_province(&province) || !scope.includes_city(&city) {
         return api_error(StatusCode::FORBIDDEN, 1003, "out of admin scope");
     }
-    // subjects 已不存行政区名字,地域预过滤改按 china.sqlite 派生的 code 走单源。
+    // subjects 已不存行政区名字,地域预过滤改按 china.sqlite 派生的 code 走单源。 / Subjects no longer have the name of the administrative district, and the geographical pre-filtering is changed to the code derived from china.sqlite to the single source.
     let Some(province_code) = crate::codes::china::province_code_by_name(&province) else {
         return api_error(StatusCode::BAD_REQUEST, 1001, "unknown province");
     };
@@ -550,10 +550,10 @@ pub async fn search_parent_institutions(
         Some(_) => return api_error(StatusCode::BAD_REQUEST, 1001, "parent_property 仅 S/G"),
     };
     let result = state.db.with_client(move |conn| {
-        // 候选父级按非法人规则预过滤(与 unincorporated_org::parent_locality_rule 同源)。
-        // UNIN 是通用从属,可挂任意法人父级(私法人 S / 公法人 G)。地域规则:学校/大学父级 → 同市,
-        // 非学校私法人 → 全国,非学校公法人 → 按机构码行政层级。$4 = parent_property 过滤(S/G)。
-        // 私法人由机构码集合判定,公法人由 category 判定,层级由 institution_code 集合判定。
+        // 候选父级按非法人规则预过滤(与 unincorporated_org::parent_locality_rule 同源)。 / The candidate parent is pre-filtered according to the unincorporated rule (same source as unincorporated_org::parent_locality_rule).
+        // UNIN 是通用从属,可挂任意法人父级(私法人 S / 公法人 G)。地域规则:学校/大学父级 → 同市, / UNIN is a general subordinate, which can be hung at the parent level of any legal person (private legal person S / public legal person G). Geographical rules: school/university parent level → the same city,
+        // 非学校私法人 → 全国,非学校公法人 → 按机构码行政层级。$4 = parent_property 过滤(S/G)。 / Non-school private legal person → national, non-school public legal person → administrative hierarchy according to the institution code. $4 = parent_property filter (S/G).
+        // 私法人由机构码集合判定,公法人由 category 判定,层级由 institution_code 集合判定。 / Private legal persons are determined by the institution code collection, public legal persons are determined by category, and the hierarchy is determined by institution_code collection.
         let candidate_clause = "(
                   (s.institution_code IN ('GUN', 'SUN', 'JUN', 'GSCH', 'SFSC', 'JSCH')
                    AND s.province_code = $2 AND s.city_code = $3
@@ -611,7 +611,7 @@ pub async fn search_parent_institutions(
             else {
                 continue;
             };
-            // 省/市/镇名字按 code 现场从 china.sqlite 派生,DTO 仍带名字。
+            // 省/市/镇名字按 code 现场从 china.sqlite 派生,DTO 仍带名字。 / The name of the province/city/town is derived from china.sqlite according to the code workspace, and DTO still has the name.
             let row_province_code: String = row.get(6);
             let row_city_code: Option<String> = row.get(7);
             let row_town_code: String = row.get(8);
@@ -703,10 +703,10 @@ pub(crate) async fn get_institution(
     .into_response()
 }
 
-/// 联邦注册局机构详情(只读)。
-/// 联邦注册局是全国唯一机构(位于中枢省),所有省份管理员都需要进入它的机构详情页查看
-/// 本省联邦注册局机构管理员列表,因此这里**不做 scope 校验**(与 get_institution 的唯一区别)。
-/// 仍要求已登录管理员;只返回 FEDERAL_REGISTRY 这一个机构。
+/// 联邦注册局机构详情(只读)。 / Institutional details of the Federal Registry (read-only).
+/// 联邦注册局是全国唯一机构(位于中枢省),所有省份管理员都需要进入它的机构详情页查看 / The Federal Registry is the only institution in the country (located in the central province). All provincial administrators need to enter its institutional details page to view.
+/// 本省联邦注册局机构管理员列表,因此这里**不做 scope 校验**(与 get_institution 的唯一区别)。 / The list of institutional administrators of the federal registry in the province, so **scope verification is not done here** (the only difference from get_institution).
+/// 仍要求已登录管理员;只返回 FEDERAL_REGISTRY 这一个机构。 / It is still required that the administrator has been logged in; only the FEDERAL_REGISTRY institution is returned.
 pub async fn get_federal_registry(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -718,7 +718,7 @@ pub async fn get_federal_registry(
     if let Err(resp) = crate::authorization::rules::ensure_registry_admin(&ctx) {
         return resp;
     }
-    // 联邦注册局 CID 也来自链上公权机构投影,按机构码查唯一 CID 后绕过 scope 展示。
+    // 联邦注册局 CID 也来自链上公权机构投影,按机构码查唯一 CID 后绕过 scope 展示。 / The Federal Registry CID also comes from the projection of the public authority on the chain. After checking the unique CID by the institution code, it bypasses the scope display.
     let cid_number = match state.db.chain_public_institution_cid_by_code("FRG") {
         Ok(Some(cid_number)) => cid_number,
         Ok(None) => {
@@ -786,9 +786,9 @@ pub(crate) fn service_error_to_response(e: ServiceError) -> axum::response::Resp
     api_error(status, code, e.message())
 }
 
-/// 机构可见性闸,与全仓 get_visible_scope/includes_* 同一 fail-closed 语义——
-/// scope 省/市缺省即空可见域,拒绝任何机构。登录守卫已先拒空 scope 会话,此处为纵深一致性,
-/// 不再因 scope 字段为 None 而 fail-open 放行。
+/// 机构可见性闸,与全仓 get_visible_scope/includes_* 同一 fail-closed 语义—— / Mechanism visibility gate, the same fail-closed semantics as the whole warehouse get_visible_scope/includes_*
+/// scope 省/市缺省即空可见域,拒绝任何机构。登录守卫已先拒空 scope 会话,此处为纵深一致性, / Scope province/city default is empty visible domain, reject any institution. The login guard has first rejected the scope session, which is the in-depth consistency,
+/// 不再因 scope 字段为 None 而 fail-open 放行。 / No more fail-open release because the scope field is None.
 pub fn ensure_institution_visible_to_admin(
     inst: &Institution,
     ctx: &AdminAuthContext,

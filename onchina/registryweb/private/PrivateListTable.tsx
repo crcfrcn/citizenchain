@@ -1,7 +1,7 @@
-// 展示当前私权类型的机构列表及详情入口。
+// 展示当前私权类型的机构列表及详情入口。 / Display the list of institutions of the current types of private rights and the detailed entrance.
 
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
-// 私权机构列表。私权机构必须输入机构全称、简称或 CID 精确搜索,避免跨省全量扫描。
+// 私权机构列表。私权机构必须输入机构全称、简称或 CID 精确搜索,避免跨省全量扫描。 / List of private rights institutions. Private authority institutions must enter the full name, abbreviation or CID precise search to avoid cross-provincial full scanning.
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Space, Table, Tag } from 'antd';
@@ -46,8 +46,8 @@ export const PrivateListTable: React.FC<Props> = ({
 
   const loadRows = (cursor?: string | null) => {
     const exactQuery = searchQuery?.trim() ?? '';
-    // 已选定城市 → 空搜索=浏览该市全部私权机构(城市级有界,后端 drill-in 已投影本市链上私权机构)。
-    // 未选城市(仅省)→ 空搜索仍不发请求,坚持精确搜索避免跨省全量扫描。
+    // 已选定城市 → 空搜索=浏览该市全部私权机构(城市级有界,后端 drill-in 已投影本市链上私权机构)。 / Selected city → empty search = browse all private rights institutions in the city (city-level is bounded, back-end drill-in has projected private rights institutions on the city chain).
+    // 未选城市(仅省)→ 空搜索仍不发请求,坚持精确搜索避免跨省全量扫描。 / Unselected city (provincial only) → empty search still does not send requests, insist on accurate search to avoid cross-provincial full scanning.
     if (!exactQuery && !cityName) {
       setRows([]);
       setNextCursor(null);

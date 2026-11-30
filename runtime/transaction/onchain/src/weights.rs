@@ -1,4 +1,4 @@
-//! 本金沿用原基准；执行期费用的四个账户操作追加官方payment权重上界。
+//! 本金沿用原基准；执行期费用的四个账户操作追加官方payment权重上界。 / The principal follows the original benchmark; the operation of the four accounts of the fee during the execution period adds the official payment weight to the upper line.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
@@ -8,7 +8,7 @@
 use frame_support::{traits::Get, weights::{constants::RocksDbWeight, Weight}};
 use core::marker::PhantomData;
 
-/// FRAME实测权重接口。
+/// FRAME实测权重接口。 / FRAME actual measurement weight interface.
 pub trait WeightInfo {
     fn transfer_with_remark() -> Weight;
 }

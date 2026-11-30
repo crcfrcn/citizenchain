@@ -1,4 +1,4 @@
-# 提供Runtime升级校验、冷签和提案详情。
+# 提供Runtime升级校验、冷签和提案详情。 / Provide Runtime upgrade verification, cold signature and proposal details.
 [package]
 name = "nodeupgrade"
 description = "CitizenChain nodeupgrade"

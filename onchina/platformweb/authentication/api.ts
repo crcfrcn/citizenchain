@@ -1,4 +1,4 @@
-// 调用登录二维码、会话检查、登出和节点绑定接口。
+// 调用登录二维码、会话检查、登出和节点绑定接口。 / Call the login QR code, session check, logout and node binding interface.
 
 import { adminHeaders, request } from "../workspace/http";
 import type { AdminAuth } from './types';
@@ -144,7 +144,7 @@ export async function confirmNodeBinding(input: {
   });
 }
 
-/** 主动登出:通知后端销毁 session。best-effort,不阻塞前端退出流程。 */
+/** 主动登出:通知后端销毁 session。best-effort,不阻塞前端退出流程。 / Active logout: notify the back-end to destroy the session. Best-effort, do not block the front-end exit process. */
 export async function adminLogout(auth: AdminAuth): Promise<void> {
   try {
     await request<string>('/api/admin/auth/logout', {
@@ -152,7 +152,7 @@ export async function adminLogout(auth: AdminAuth): Promise<void> {
       headers: adminHeaders(auth),
     });
   } catch {
-    // 静默:即使后端不可达也不影响前端退出。
+    // 静默:即使后端不可达也不影响前端退出。 / Silent: Even if the back-end cannot be reached, it will not affect the front-end exit.
   }
 }
 

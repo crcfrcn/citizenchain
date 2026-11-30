@@ -1,4 +1,4 @@
-//! 定义决议销毁的执行及数据库读写权重。
+//! 定义决议销毁的执行及数据库读写权重。 / Define the execution of resolution destruction and the weight of database reading and writing.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
@@ -156,7 +156,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `649945`
 		// Minimum execution time: 222_000_000 picoseconds.
 		Weight::from_parts(271_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16630))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(T::DbWeight::get().reads(26))
@@ -237,7 +237,7 @@ impl WeightInfo for () {
 		//  Estimated: `649945`
 		// Minimum execution time: 222_000_000 picoseconds.
 		Weight::from_parts(271_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16630))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(RocksDbWeight::get().reads(26))

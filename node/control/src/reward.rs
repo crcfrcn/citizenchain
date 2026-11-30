@@ -1,4 +1,4 @@
-//! 管理矿工奖励账户及所属PoW密钥文件。
+//! 管理矿工奖励账户及所属PoW密钥文件。 / Manage the miner reward account and the PoW key file to which it belongs.
 
 use nodedesktop::address::decode_hex_32_with_optional_0x;
 use nodedesktop::constants::EXPECTED_CC58_PREFIX;
@@ -7,7 +7,6 @@ use nodedesktop::validation::normalize_account_id;
 use serde::Deserialize;
 use serde::Serialize;
 use std::fs;
-use std::io::ErrorKind;
 use std::path::PathBuf;
 use tauri::AppHandle;
 use tauri::Emitter;
@@ -18,7 +17,7 @@ const REWARD_BIND_TIMEOUT_SECS: u64 = 45;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 前端展示的奖励账户配置；账户 ID 是唯一标识，CC58 仅供输入与展示。
+/// 前端展示的奖励账户配置；账户 ID 是唯一标识，CC58 仅供输入与展示。 / The reward account configuration displayed on the front end; the account ID is the unique identification, and CC58 is only for input and display.
 pub struct RewardAccount {
     pub account_id: Option<String>,
 }
@@ -30,16 +29,12 @@ struct StoredRewardAccount {
 }
 
 fn reward_account_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(nodedesktop::security::app_data_dir(app)?.join("reward-account.json"))
+    Ok(nodedesktop::security::national_data_dir(app)?.join("reward-account.json"))
 }
 
 pub(crate) fn load_reward_account_id(app: &AppHandle) -> Result<Option<String>, String> {
     let path = reward_account_path(app)?;
-    let raw = match fs::read_to_string(path) {
-        Ok(v) => v,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("读取奖励账户失败: {e}")),
-    };
+    let Some(raw) = nodedesktop::security::read_text(&path)? else { return Ok(None) };
     let stored: StoredRewardAccount =
         serde_json::from_str(&raw).map_err(|e| format!("解析奖励账户失败: {e}"))?;
     normalize_account_id(&stored.account_id).map(Some)
@@ -53,8 +48,8 @@ fn save_reward_account_id(app: &AppHandle, account_id: &str) -> Result<(), Strin
         .map_err(|e| format!("写入奖励账户失败: {e}"))
 }
 
-/// 仅扫描默认链（citizenchain）的 keystore 目录中的 powr 文件。
-/// 不遍历其他链目录，避免旧链残留 keystore 导致矿工身份错位。
+/// 仅扫描本Fork国家的 keystore 目录中的 powr 文件。 / Only scan the powr file in the keystore directory of the current fork's country.
+/// 不遍历其他链目录，避免旧链残留 keystore 导致矿工身份错位。 / Do not go through other chain directories to avoid the old chain residue keystore causing the miner's identity to be misaligned.
 fn collect_powr_keystore_files(app: &AppHandle) -> Result<Vec<PathBuf>, String> {
     let keystore_dir = nodedesktop::keystore::default_chain_keystore_dir(app)?;
     if !keystore_dir.is_dir() {
@@ -129,7 +124,7 @@ fn ensure_expected_reward_account_rpc_node() -> Result<(), String> {
         })
         .ok_or_else(|| "RPC 节点缺少 cc58Format".to_string())?;
     if cc58 != EXPECTED_CC58_PREFIX {
-        return Err(format!("RPC 链前缀不匹配：expected=2027, got={cc58}"));
+        return Err(format!("RPC 链前缀不匹配：expected={EXPECTED_CC58_PREFIX}, got={cc58}"));
     }
 
     let name = nodedesktop::rpc::rpc_post(
@@ -165,13 +160,13 @@ fn decode_storage_account_id(raw: &[u8]) -> Result<[u8; 32], String> {
     Ok(out)
 }
 
-/// 通过 node 端自定义 RPC 绑定或重绑奖励账户。
-/// node 端使用 keystore 中的矿工密钥直接签名并提交交易。
+/// 通过 node 端自定义 RPC 绑定或重绑奖励账户。 / Customize the RPC binding or rebinding the reward account through the node.
+/// node 端使用 keystore 中的矿工密钥直接签名并提交交易。 / The node side uses the miner key in keystore to sign directly and submit transactions.
 ///
-/// 本函数在以下两种场景被调用：
-/// 1. 用户主动设置奖励账户（`set_reward_account`）；
-/// 2. 节点启动后自动同步（`start_node` 成功后），确保清链/重装后
-///    本地已保存的账户 ID 能重新绑定到链上。
+/// 本函数在以下两种场景被调用： / This function is called in the following two scenarios:
+/// 1. 用户主动设置奖励账户（`set_reward_account`）； / 1. Users take the initiative to set up a reward account (`set_reward_account`);
+/// 2. 节点启动后自动同步（`start_node` 成功后），确保清链/重装后 / 2. Automatic synchronization after the node is started (after `start_node` is successful) to ensure that the chain is cleared/reinstalled
+///    本地已保存的账户 ID 能重新绑定到链上。 / The locally saved account ID can be re-bound to the chain.
 pub(crate) async fn sync_saved_reward_account_inner(app: &AppHandle) -> Result<(), String> {
     let app_clone = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -182,7 +177,7 @@ pub(crate) async fn sync_saved_reward_account_inner(app: &AppHandle) -> Result<(
         let target_account_id =
             decode_hex_32_with_optional_0x(target_account_id_hex.trim_start_matches("0x"))?;
 
-        // 从 keystore 文件名读取矿工公钥（不读取私钥）
+        // 从 keystore 文件名读取矿工公钥（不读取私钥） / Read the miner public key from the keystore file name (not read the private key)
         let miner_account_id =
             local_powr_miner_account_id(&app_clone)?.ok_or("未找到矿工账户，请先启动节点")?;
         let miner_bytes = decode_hex_32_with_optional_0x(&miner_account_id)?;
@@ -191,8 +186,8 @@ pub(crate) async fn sync_saved_reward_account_inner(app: &AppHandle) -> Result<(
             return Err("奖励账户不能与矿工账户相同，请使用独立收款账户".to_string());
         }
 
-        // 查询链上当前绑定状态
-        // (最终确认块读取):绑定状态属于链上状态读取,按 finalized 口径,禁止 best。
+        // 查询链上当前绑定状态 / Query the current binding status on the chain
+        // (最终确认块读取):绑定状态属于链上状态读取,按 finalized 口径,禁止 best。 / (Final confirmation block reading): The binding status belongs to the on-chain state reading, according to the finalized caliber, and best is prohibited.
         let storage_key = reward_account_storage_key(&miner_bytes);
         let hex_key = format!("0x{}", hex::encode(&storage_key));
         let raw = nodeclient::query::fetch_finalized_storage(&hex_key)?;
@@ -209,12 +204,12 @@ pub(crate) async fn sync_saved_reward_account_inner(app: &AppHandle) -> Result<(
             None
         };
 
-        // 已是目标地址，无需操作
+        // 已是目标地址，无需操作 / It is already the target address, no need to operate.
         if current_account == Some(target_account_id) {
             return Ok(None);
         }
 
-        // 通过 node 端自定义 RPC 提交绑定/重绑交易
+        // 通过 node 端自定义 RPC 提交绑定/重绑交易 / Submit binding/rebinding transactions through node-side custom RPC
         let rpc_method = if current_account.is_some() {
             "reward_rebindAccount"
         } else {
@@ -243,8 +238,8 @@ pub fn get_reward_account(app: AppHandle) -> Result<RewardAccount, String> {
     Ok(RewardAccount { account_id })
 }
 
-/// 返回本机矿工账户的 CC58 地址（前缀 2027）。
-/// keystore 中没有 powr 公钥时返回 Ok(None)，由前端显示"未生成"。
+/// 返回本机矿工账户的本国CC58地址。 / Return the local miner address with the national prefix.
+/// keystore 中没有 powr 公钥时返回 Ok(None)，由前端显示"未生成"。 / When there is no powr public key in the keystore, Ok(None) is returned, and the front-end shows "not generated".
 #[tauri::command]
 pub fn get_local_miner_cc58_address(app: AppHandle) -> Result<Option<String>, String> {
     let Some(account_id) = local_powr_miner_account_id(&app)? else {
@@ -271,7 +266,7 @@ pub async fn set_reward_account(
     }
     let unlock = nodedesktop::security::ensure_unlock_password(&unlock_password)?;
     crate::password::verify_device_login_password(&app, unlock)?;
-    // 公民链及以太坊地址进入授权和存储前统一转换为链上账户 ID。
+    // 公民链及以太坊地址进入授权和存储前统一转换为链上账户 ID。 / CitizenChain and Ethereum addresses are uniformly converted into on-chain account IDs before entering the authorization and storage.
     let target_account_id = tauri::async_runtime::spawn_blocking(move || {
         nodeclient::signing::resolve_recipient_account_id(&cc58_address)
     })
@@ -279,8 +274,8 @@ pub async fn set_reward_account(
     .map_err(|_| "矿工收款账户地址解析任务失败".to_string())??;
     let target_account_id_hex = format!("0x{}", hex::encode(target_account_id));
 
-    // 同步路径提前拒绝：奖励账户不能与矿工账户相同。
-    // 避免先存后验导致本地保存了一个链上必然被拒绝的无效地址。
+    // 同步路径提前拒绝：奖励账户不能与矿工账户相同。 / Synchronization path rejected in advance: the reward account cannot be the same as the miner account.
+    // 避免先存后验导致本地保存了一个链上必然被拒绝的无效地址。 / Avoid saving an invalid address that is bound to be rejected on the chain locally due to saving first and post-checking.
     if let Some(miner_account_id) = local_powr_miner_account_id(&app)? {
         let miner_bytes = decode_hex_32_with_optional_0x(&miner_account_id)?;
         if target_account_id == miner_bytes {
@@ -290,7 +285,7 @@ pub async fn set_reward_account(
 
     save_reward_account_id(&app, &target_account_id_hex)?;
 
-    // 链上绑定在后台异步执行，通过事件通知前端结果
+    // 链上绑定在后台异步执行，通过事件通知前端结果 / On-chain binding is executed asynchronously in the background, and the front-end results are notified through events.
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         let sync_result = tokio::time::timeout(

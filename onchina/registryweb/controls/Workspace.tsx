@@ -1,4 +1,4 @@
-// 根据注册局工作台清单组织公民及机构办理页面。
+// 根据注册局工作台清单组织公民及机构办理页面。 / Organize the processing page of citizens and institutions according to the list of workbenches of the Registration Bureau.
 
 import { useState } from 'react';
 import { Alert } from 'antd';
@@ -16,7 +16,7 @@ import { AddressManageView } from "../address/AddressManageView";
 import { moduleView } from '@gmb/onchina-platform/workspace/modules';
 const LegislationView = (props: { auth: AdminAuth }) => { const View = moduleView<{ auth: AdminAuth }>('legislation', 'LegislationView'); return <View {...props} />; };
 import { type PrivateType } from '@gmb/onchina-platform/institutions/api';
-// 注册局工作台挂载层。私权目录是注册局登记与管理入口，不是私权机构自己的工作台。
+// 注册局工作台挂载层。私权目录是注册局登记与管理入口，不是私权机构自己的工作台。 / Registry workbench mounting layer. The private rights catalog is the entrance to the registration and management of the registry, not the workbench of the private rights institution itself.
 
 type ActiveView =
   | 'citizens'
@@ -122,7 +122,7 @@ export function RegistryWorkspace({
     { key: 'city-registry' as const, title: '市注册局', visible: capabilities.canViewCityRegistry, onClick: () => switchView('city-registry') },
     { key: 'federal-registry' as const, title: '联邦注册局', visible: capabilities.canViewFederalRegistry, onClick: () => switchView('federal-registry') },
   ] as const).filter((tab) => tab.visible);
-  // 首次密钥设置由宿主路由统一守卫；业务页只消费后端能力。
+  // 首次密钥设置由宿主路由统一守卫；业务页只消费后端能力。 / The first key setting is guarded by the host routing; the business page only consumes back-end capabilities.
   const defaultView = firstBusinessView(capabilities);
   const selectedView = selection?.accountId === auth.accountId
     && selection.institutionCidNumber === auth.institutionCidNumber ? selection.view : null;

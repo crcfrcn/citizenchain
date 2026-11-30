@@ -1,4 +1,4 @@
-// 管理桌面钱包目录、名称、当前选择及确认删除交互。
+// 管理桌面钱包目录、名称、当前选择及确认删除交互。 / Manage the desktop wallet directory, name, current selection and confirmation deletion interaction.
 
 import { accountIdToCc58, ADDRESS_INPUT_PLACEHOLDER } from "../client/cc58";
 import { sanitizeError } from "../client/tauri";
@@ -14,7 +14,7 @@ type Props = {
   activeAccountId: string | null;
   onClose: () => void;
   onUpdate: (store: WalletStore) => void;
-  /** 选中钱包后回调，传回该账户的余额状态。 */
+  /** 选中钱包后回调，传回该账户的余额状态。 / After selecting the wallet, call back and return the balance status of the account. */
   onSelect: (wallet: Wallet, balance: WalletBalanceState) => void;
 };
 
@@ -30,11 +30,11 @@ function signModeLabel(signMode: SignMode): string {
 }
 
 function limitWalletName(value: string): string {
-  // 与后端 chars() 一致计数，原生 maxLength 会把非BMP字符计为两个。
+  // 与后端 chars() 一致计数，原生 maxLength 会把非BMP字符计为两个。 / Counting in the same way as the back-end chars(), the native maxLength will count non-BMP characters into two.
   return Array.from(value).slice(0, 10).join('');
 }
 
-/** 分 → 千分位元 */
+/** 分 → 千分位元 / Points → thousand bits */
 function fenToYuan(fenStr: string): string {
   const fen = BigInt(fenStr);
   const neg = fen < 0n;
@@ -55,10 +55,10 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
   const deleting = useRef(false);
   const [deletePending, setDeletePending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // 每个钱包的余额缓存以唯一 account_id 为键。
+  // 每个钱包的余额缓存以唯一 account_id 为键。 / The balance cache of each wallet takes the unique account_id as the key.
   const [balances, setBalances] = useState<Record<string, WalletBalanceState>>({});
 
-  // 加载所有钱包余额
+  // 加载所有钱包余额 / Load all wallet balances
   useEffect(() => {
     let cancelled = false;
     setBalances({});
@@ -142,7 +142,7 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
 
         <div className="wallet-manager-body">
           <div className="wallet-manager-content">
-            {/* 添加区（上方，与列表共用滚动宽度） */}
+            {/* 添加区（上方，与列表共用滚动宽度） / Add area (above, share the scrolling width with the list) */}
             <div className="wallet-add-section-top">
               <input
                 type="text"
@@ -171,10 +171,10 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
               />
             )}
 
-            {/* 分割线 */}
+            {/* 分割线 / Dividing line */}
             <hr className="wallet-divider" />
 
-            {/* 钱包列表（下方，可滚动） */}
+            {/* 钱包列表（下方，可滚动） / List of wallets (below, scrollable) */}
             <div className="wallet-list-scroll">
               {wallets.length === 0 && (
                 <p style={{ color: 'var(--text-muted)', textAlign: 'center' }}>暂无钱包</p>

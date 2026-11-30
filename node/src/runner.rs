@@ -1,4 +1,4 @@
-//! 管理节点工作线程、关键任务失败和首次退出原因。
+//! 管理节点工作线程、关键任务失败和首次退出原因。 / Manage the node working thread, critical task failure and the reason for the first exit.
 
 use nodeclient::handle::NodeHandle;
 use nodeclient::network::LocalNetworkReader;
@@ -11,9 +11,20 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::oneshot;
 
-const NODE_RUNTIME_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
-
 const NODE_SERVICE_START_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+// 字段按声明顺序销毁：Runtime等待阻塞任务结束后，国家锁才释放。 / Fields drop in order: Runtime drains blocking work before the country lease is released.
+struct LeasedRuntime {
+    runtime: tokio::runtime::Runtime,
+    _lease: private::LedgerLease,
+}
+impl LeasedRuntime {
+    fn new(country: &Path) -> Result<Self, String> {
+        let lease = crate::cli::private_ledger_lease(country)?;
+        let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
+        Ok(Self { runtime, _lease: lease })
+    }
+}
 
 struct NodeThreadAliveGuard(Arc<AtomicBool>, LocalNetworkReader);
 
@@ -33,7 +44,7 @@ fn essential_failure_message(failure: &Arc<Mutex<Option<String>>>, fallback: &st
         .unwrap_or_else(|| fallback.to_string())
 }
 
-// 首个业务错误是诊断真源，清理故障只能追加，不能覆盖它。
+// 首个业务错误是诊断真源，清理故障只能追加，不能覆盖它。 / The first business error is to diagnose the true source. The cleaning fault can only be added, not covered.
 fn remember_first_failure(failure: &Arc<Mutex<Option<String>>>, reason: String) {
     let mut saved = failure
         .lock()
@@ -73,8 +84,8 @@ fn remember_panic(
     }
 }
 
-// TaskManager 持有独立 RPC Runtime；只借用它做异步等待，在 block_on 外销毁。
-// 与官方 CLI 一样，先通知并回收服务任务，再关闭仍存活的宿主 Runtime。
+// TaskManager 持有独立 RPC Runtime；只借用它做异步等待，在 block_on 外销毁。 / TaskManager holds an independent RPC Runtime; only borrow it for asynchronous waiting and destroy it outside block_on.
+// 与官方 CLI 一样，先通知并回收服务任务，再关闭仍存活的宿主 Runtime。 / Like the official CLI, notify and recover the service task first, and then close the surviving host Runtime.
 fn run_node_tasks(
     runtime: tokio::runtime::Runtime,
     mut task_manager: sc_service::TaskManager,
@@ -104,7 +115,7 @@ fn run_node_tasks(
             None
         }
     };
-    runtime.shutdown_timeout(NODE_RUNTIME_SHUTDOWN_TIMEOUT);
+    drop(runtime);
     if let Some(registry) = registry {
         let remaining = registry.running_tasks();
         if !remaining.is_empty() {
@@ -127,7 +138,7 @@ impl Drop for NodeThreadAliveGuard {
     }
 }
 
-/// 桌面启动和参数回归共用原CLI输入，不另设网络或身份实现。
+/// 桌面启动和参数回归共用原CLI输入，不另设网络或身份实现。 / Desktop startup and parameter regression testing share the original CLI input, and there is no separate network or identity implementation.
 fn node_args(
     base_path: &Path,
     chain_spec: Option<&str>,
@@ -135,11 +146,18 @@ fn node_args(
     node_name: Option<&str>,
     validator: bool,
 ) -> Vec<String> {
-    let node_key_file = base_path.join("node-key").join("secret_ed25519");
+    let node_key_file = base_path
+        .join(primitives::core_const::CHAIN_ID)
+        .join("network/secret_ed25519");
     let has_node_key = node_key_file.is_file();
-    // 普通Mac桌面节点交由官方TCP传输分配监听端口，避免出站复用固定30333。
-    // 显式引导身份和其它平台保留固定端口；原网络身份文件与WSS协议不变。
-    let listen_port = if cfg!(target_os = "macos") && !has_node_key {
+    // 普通Mac桌面节点交由官方TCP传输分配监听端口，避免出站复用固定30333。 / The ordinary Mac desktop node is assigned to the listening port by the official TCP transmission to avoid outbound reuse fixed 30333.
+    // 显式引导身份和其它平台保留固定端口；原网络身份文件与WSS协议不变。 / The explicit boot identity and other platforms retain fixed ports; the original network identity file and WSS protocol remain unchanged.
+    // 普通节点现在也持久化同一路径的P2P密钥，须以引导元数据区分固定端口。 / Ordinary peers now persist keys here too; boot metadata selects the fixed port.
+    let bootnode = base_path
+        .join(primitives::core_const::CHAIN_ID)
+        .join("bootnode-meta.json")
+        .is_file();
+    let listen_port = if cfg!(target_os = "macos") && !bootnode {
         0
     } else {
         30333
@@ -149,12 +167,14 @@ fn node_args(
         "--base-path".into(),
         base_path.display().to_string(),
         "--chain".into(),
-        chain_spec.unwrap_or("citizenchain").into(),
+        chain_spec
+            .unwrap_or(primitives::core_const::CHAIN_ID)
+            .into(),
         "--listen-addr".into(),
         format!("/ip4/0.0.0.0/tcp/{listen_port}/wss"),
         "--listen-addr".into(),
         format!("/ip6/::/tcp/{listen_port}/wss"),
-        // 参数与CLI共同固定为归档；服务层还会在打开数据库前复核实际配置。
+        // 参数与CLI共同固定为归档；服务层还会在打开数据库前复核实际配置。 / The parameters are fixed as archives with CLI; the service layer will also review the actual configuration before opening the database.
         "--state-pruning".into(),
         "archive".into(),
         "--blocks-pruning".into(),
@@ -184,7 +204,7 @@ fn node_args(
     args
 }
 
-/// 在进程内启动 Substrate 节点。
+/// 在进程内启动 Substrate 节点。 / Start the Substrate node in the process.
 pub(crate) fn start_node_in_process(
     base_path: PathBuf,
     chain_spec: Option<String>,
@@ -216,12 +236,12 @@ pub(crate) fn start_node_in_process(
     let thread = std::thread::Builder::new()
         .name("substrate-node".into())
         .spawn(move || {
-            // 存活标记必须在线程最终退出时才清除，确保 panic 原因先写入通道。
+            // 存活标记必须在线程最终退出时才清除，确保 panic 原因先写入通道。 / The survival mark must be cleared when the thread finally exits to ensure that the panic cause is written to the channel first.
             let _alive_guard = NodeThreadAliveGuard(thread_alive, thread_network.clone());
             let thread_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 use sc_cli::CliConfiguration;
 
-                // 设置 CC58 地址前缀。
+                // 设置 CC58 地址前缀。 / Set the CC58 address prefix.
                 sp_core::crypto::set_default_cc58_version(
                     sp_core::crypto::Cc58AddressFormat::custom(primitives::core_const::CC58_FORMAT),
                 );
@@ -234,26 +254,23 @@ pub(crate) fn start_node_in_process(
                     }
                 };
 
-                // 桌面路径不经过 core::command::run，必须在这里采用同一交易池基线。
-                // fork-aware 后台任务会在本链普通启动时提前结束并关闭整个服务。
+                // 桌面路径不经过 core::command::run，必须在这里采用同一交易池基线。 / The desktop path does not pass through core::command::run, and the same trading pool baseline must be adopted here.
+                // fork-aware 后台任务会在本链普通启动时提前结束并关闭整个服务。 / The fork-aware background task will end in advance and close the entire service when the chain is started normally.
                 cli.run.pool_config.pool_type = sc_cli::TransactionPoolType::SingleState;
 
-                // 构建 tokio runtime（不用 create_runner，因为它会初始化日志导致冲突）。
-                let tokio_runtime = match tokio::runtime::Builder::new_multi_thread()
-                    .enable_all()
-                    .build()
-                {
-                    Ok(r) => r,
-                    Err(e) => {
-                        let _ = startup_tx.send(Err(format!("创建 tokio runtime 失败: {e}")));
-                        return;
-                    }
+                let country = match cli.prepare_run_paths() {
+                    Ok(country) => country,
+                    Err(error) => { let _ = startup_tx.send(Err(error)); return; }
+                };
+                let lifetime = match LeasedRuntime::new(&country) {
+                    Ok(lifetime) => lifetime,
+                    Err(error) => { let _ = startup_tx.send(Err(error)); return; }
                 };
 
-                // 直接构造 Configuration，跳过日志初始化。
-                let config = match cli
+                // 直接构造 Configuration，跳过日志初始化。 / Directly construct Configuration and skip the log initialization.
+                let mut config = match cli
                     .run
-                    .create_configuration(&cli, tokio_runtime.handle().clone())
+                    .create_configuration(&cli, lifetime.runtime.handle().clone())
                 {
                     Ok(c) => c,
                     Err(e) => {
@@ -262,12 +279,17 @@ pub(crate) fn start_node_in_process(
                     }
                 };
 
-                // 同步构造只进入 Runtime 句柄上下文，避免失败清理发生在异步作用域。
-                // UI 启动路径暂不支持清算行角色,
-                // 全部透传 None(bank CID / role / password / reserve interval);生产用户
-                // 通过 CLI 的 `--clearing-bank` 进入无 UI 模式启动清算行节点。
+                if let Err(error) = crate::cli::apply_chain_paths(&mut config) {
+                    let _ = startup_tx.send(Err(error));
+                    return;
+                }
+
+                // 同步构造只进入 Runtime 句柄上下文，避免失败清理发生在异步作用域。 / Synchronous construction only enters the Runtime handle context to avoid failure cleaning in the asynchronous scope.
+                // UI 启动路径暂不支持清算行角色, / The UI startup path does not support the clearing line role for the time being.
+                // 全部透传 None(bank CID / role / password / reserve interval);生产用户 / All transmission None(bank CID / role / password / reserve interval); production user
+                // 通过 CLI 的 `--clearing-bank` 进入无 UI 模式启动清算行节点。 / Enter the UI-free mode through CLI's `--clearing-bank` to start the clearing line node.
                 let service = {
-                    let _entered = tokio_runtime.enter();
+                    let _entered = lifetime.runtime.enter();
                     crate::service::new_full_with_network_reader(
                         config,
                         mining_threads,
@@ -285,7 +307,7 @@ pub(crate) fn start_node_in_process(
                     Ok(task_manager) => {
                         let _ = startup_tx.send(Ok(()));
                         run_node_tasks(
-                            tokio_runtime,
+                            lifetime.runtime,
                             task_manager,
                             shutdown_rx,
                             &thread_rpc_task_failure,
@@ -296,7 +318,7 @@ pub(crate) fn start_node_in_process(
                         let reason = format!("节点启动失败: {error}");
                         remember_first_failure(&thread_exit_error, reason.clone());
                         let _ = startup_tx.send(Err(reason));
-                        tokio_runtime.shutdown_timeout(NODE_RUNTIME_SHUTDOWN_TIMEOUT);
+                        drop(lifetime.runtime);
                     }
                 }
             }));
@@ -306,7 +328,7 @@ pub(crate) fn start_node_in_process(
         })
         .map_err(|e| format!("启动节点线程失败: {e}"))?;
 
-    // 等待节点服务明确完成构建。旧实现固定等待 5 秒，会丢失耗时更长的真实错误。
+    // 等待节点服务明确完成构建。旧实现固定等待 5 秒，会丢失耗时更长的真实错误。 / Wait for the node service to clearly complete the construction. If the old implementation is fixed and waiting for 5 seconds, the real error that takes longer will be lost.
     match startup_rx.recv_timeout(NODE_SERVICE_START_TIMEOUT) {
         Ok(Err(err)) => {
             let _ = thread.join();
@@ -329,7 +351,7 @@ pub(crate) fn start_node_in_process(
         }
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
             let _ = thread.join();
-            // 线程已保存panic详情；先join再取原因，避免首页只能看到断开通道的包装错误。
+            // 线程已保存panic详情；先join再取原因，避免首页只能看到断开通道的包装错误。 / The thread has saved the panic details; join first and then take the reason, so as to avoid the packaging error that can only see the disconnected channel on the home page.
             Err(startup_disconnect_error(&exit_error))
         }
     }

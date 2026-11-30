@@ -1,4 +1,4 @@
-//! 装配难度测试Runtime，提供区块、时间和交易数控制。
+//! 装配难度测试Runtime，提供区块、时间和交易数控制。 / Assembly difficulty test Runtime provides block, time and transaction number control.
 
 #![cfg(test)]
 
@@ -76,7 +76,7 @@ fn run_blocks(count: u32, block_time_ms: u64) {
     }
 }
 
-/// 模拟 Executive 在进入 on_finalize 前记录的区块 extrinsic 数量。
+/// 模拟 Executive 在进入 on_finalize 前记录的区块 extrinsic 数量。 / Simulate the number of blocks extrinsic recorded by Executive before entering on_finalize.
 fn set_extrinsic_count(count: u32) {
     for _ in 0..count {
         System::note_applied_extrinsic(&Ok(().into()), Default::default());

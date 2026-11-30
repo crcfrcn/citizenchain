@@ -1,4 +1,4 @@
-//! 敏感动作必须保留完整人员绑定、机构和所选岗位；旧形状不能恢复。
+//! 敏感动作必须保留完整人员绑定、机构和所选岗位；旧形状不能恢复。 / Sensitive actions must retain the complete personnel binding, institution and selected position; the old shape cannot be restored.
 use super::*;
 #[test]
 fn challenge_requires_each_identity_and_role_field() {

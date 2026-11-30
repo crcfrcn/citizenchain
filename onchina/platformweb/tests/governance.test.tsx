@@ -1,4 +1,4 @@
-// 验证机构岗位、任职和代表人治理的载荷、身份及真实DOM交互。
+// 验证机构岗位、任职和代表人治理的载荷、身份及真实DOM交互。 / Verify the load, identity and real DOM interaction of institutional positions, positions and representative governance.
 
 import { describe, expect, it, vi } from 'vitest';
 import { dateFromDay, dayFromDate, governanceProposers, buildGovernance, representativeChanges, validateAssignments, getGovernanceState, type GovernanceState } from '../institutions/governance';
@@ -94,7 +94,7 @@ describe('治理独立页面真实DOM交互', () => {
         const { createRequire } = await import('node:module');
         const { JSDOM } = createRequire(import.meta.url)(process.env.ONCHINA_TEST_DOM!);
         const dom = new JSDOM('<div id="root"></div>', { url: 'https://onchina.example.invalid/', pretendToBeVisual: true });
-        // jsdom不实现伪元素布局，本组只验证业务交互，不以模拟值验收视觉尺寸。
+        // jsdom不实现伪元素布局，本组只验证业务交互，不以模拟值验收视觉尺寸。 / Jsdom does not realize the pseudo-element layout. This group only verifies the business interaction and does not accept the visual size by analog values.
         const computedStyle = dom.window.getComputedStyle.bind(dom.window);
         dom.window.getComputedStyle = (element: Element) => computedStyle(element);
         for (const key of ['window', 'document', 'navigator', 'sessionStorage', 'HTMLElement', 'HTMLBodyElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle'])
@@ -288,7 +288,7 @@ describe('治理独立页面真实DOM交互', () => {
 });
 
 
-// 合成二维码只用于前端协议与并发边界回归；真实密码学由Runtime/冷钱包测试覆盖。
+// 合成二维码只用于前端协议与并发边界回归；真实密码学由Runtime/冷钱包测试覆盖。 / Synthetic QR code is only used for front-end protocol and concurrent boundary regression testing; real cryptography is covered by Runtime/cold wallet testing.
 describe('通用链签名二维码传输回归', () => {
     const account = (n: number) => '0x' + n.toString(16).padStart(2, '0').repeat(32);
     const bytes = (hex: string) => Uint8Array.from(Buffer.from(hex.slice(2), 'hex'));
@@ -351,7 +351,7 @@ describe('通用链签名二维码传输回归', () => {
             expect(JSON.parse(String(c.fetcher.mock.calls[0]![1]?.body)).identityQr).toBe(raw);
             await c.React.act(async()=>release(new Response(JSON.stringify({code:0,data:{challengeId:'login-ui-test',challengePayload:'synthetic-challenge',loginQrPayload:'SYNTHETIC_LOGIN_REQUEST',origin:'https://onchina.example.invalid',domain:'onchina.example.invalid',sessionId:'synthetic-session',expiresAt:Math.floor(Date.now()/1000)+300}}),{headers:{'content-type':'application/json'}})));await c.flush();await c.flush();
             const challengeSvg=document.querySelector('.citizen-qr svg')!;const challengeSize=Number(challengeSvg.getAttribute('width'));expect(challengeSize).toBeGreaterThanOrEqual(280);expect(challengeSize).toBeLessThanOrEqual(320);expect(challengeSvg.getAttribute('height')).toBe(String(challengeSize));
-            // 同一320px空间内按整模块对齐，内容不同只允许不足一模块的取整差。
+            // 同一320px空间内按整模块对齐，内容不同只允许不足一模块的取整差。 / In the same 320px space, the whole module is aligned, and only the whole difference of less than one module is allowed for different contents.
             expect(Math.abs(challengeSize-placeholderSize)).toBeLessThan(41);
             expect(document.body.textContent).toContain('300秒');expect(document.body.textContent).not.toContain('有效期至');expect(document.body.textContent).not.toContain(account(3).slice(0,8));
             const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+2000);await new Promise(resolve=>setTimeout(resolve,1050));await c.flush();expect(document.body.textContent).toContain('298秒');clock.mockRestore();
@@ -359,7 +359,7 @@ describe('通用链签名二维码传输回归', () => {
             await c.click('重新扫描账户码');await c.flush();expect(placeholder()).not.toBeNull();expect(scan().disabled).toBe(false);
             c.fetcher.mockRejectedValueOnce(Error('合成挑战创建失败'));await c.click('识别账户码');await c.React.act(async()=>{await c.camera.detect!(raw);});await c.flush();
             expect(placeholder()).not.toBeNull();expect(scan().disabled).toBe(false);expect(c.fetcher).toHaveBeenCalledTimes(2);
-            // 进入签名阶段后仍必须有真实可展示请求，第一步的放行不能延续到签名响应。
+            // 进入签名阶段后仍必须有真实可展示请求，第一步的放行不能延续到签名响应。 / After entering the signature stage, there must still be a real displayable request, and the release of the first step cannot continue to the signature response.
             c.fetcher.mockResolvedValueOnce(new Response(JSON.stringify({code:0,data:{challengeId:'missing-qr-test',loginQrPayload:'',sessionId:'synthetic-session',expiresAt:Math.floor(Date.now()/1000)+300}}),{headers:{'content-type':'application/json'}}));
             await c.click('识别账户码');await c.React.act(async()=>{await c.camera.detect!(raw);});await c.flush();
             expect([...document.querySelectorAll('button')].find(button=>button.textContent==='扫描签名响应')!.disabled).toBe(true);

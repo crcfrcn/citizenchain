@@ -1,4 +1,4 @@
-//! 验证CID有效绑定、修订及投票身份状态和严格SCALE解码。
+//! 验证CID有效绑定、修订及投票身份状态和严格SCALE解码。 / Verify the effective binding, revision and voting identity status of CID and strict SCALE decoding.
 
 use super::*;
 use codec::Encode;

@@ -1,4 +1,4 @@
-//! 验证各类机构工作台能力和注册局上下级权限范围。
+//! 验证各类机构工作台能力和注册局上下级权限范围。 / Verify the ability of various institutions on the workbench and the scope of authority at the top and bottom of the registry.
 
 fn capabilities_for(code: &str) -> super::CapabilitySet {
     super::capabilities_for(&crate::modules::test_support::fixture_catalog(), code)
@@ -9,7 +9,7 @@ fn tier1_registry_keeps_subordinate_registry_business_superset() {
     let federal = capabilities_for("FRG");
     let city = capabilities_for("CREG");
 
-    // FRG 是 CREG 的省级上游,注册局工作台业务能力必须覆盖 CREG。
+    // FRG 是 CREG 的省级上游,注册局工作台业务能力必须覆盖 CREG。 / FRG is the provincial upstream of CREG, and the business capacity of the registry workbench must cover CREG.
     assert!(federal.can_view_citizens && city.can_view_citizens);
     assert!(federal.can_view_institutions && city.can_view_institutions);
     assert!(federal.can_view_private && city.can_view_private);
@@ -25,7 +25,7 @@ fn subordinate_registry_can_browse_federal_institution() {
     let federal = capabilities_for("FRG");
     let city = capabilities_for("CREG");
 
-    // CREG 保留正常机构浏览；具体写权仍由对应业务和岗位授权核验。
+    // CREG 保留正常机构浏览；具体写权仍由对应业务和岗位授权核验。 / CREG reserves normal institutional browsing; the specific writing right is still authorized and verified by the corresponding business and position.
     assert!(city.view_federal_registry);
     assert!(federal.view_federal_registry);
 }
@@ -34,7 +34,7 @@ fn subordinate_registry_can_browse_federal_institution() {
 fn national_judicial_yuan_has_no_registry_business() {
     let judicial = capabilities_for("NJD");
 
-    // NJD 可进入司法院工作台，不获得注册局业务能力。
+    // NJD 可进入司法院工作台，不获得注册局业务能力。 / NJD can enter the workbench of the judicial court without obtaining the business capacity of the registry.
     assert!(!judicial.can_view_citizens);
     assert!(!judicial.can_view_institutions);
     assert!(!judicial.view_city_registry);
@@ -43,23 +43,23 @@ fn national_judicial_yuan_has_no_registry_business() {
 
 #[test]
 fn legislative_institutions_get_role_based_legislation_capabilities() {
-    // 发起机构（国家众议会）：发起 + 代表机构表决。
+    // 发起机构（国家众议会）：发起 + 代表机构表决。 / Initiating body (National House of Representatives): initiate + vote on behalf of the body.
     let house = capabilities_for("NRP");
     assert!(house.can_view_legislation);
     assert!(house.can_propose_legislation);
     assert!(house.cast_representative_vote);
 
-    // 参议会:只表决,无发起权(权力分离硬约束)。
+    // 参议会:只表决,无发起权(权力分离硬约束)。 / Senate: only voting, no initiating power (separation of power hard constraint).
     let senate = capabilities_for("NSN");
     assert!(senate.cast_representative_vote);
     assert!(!senate.can_propose_legislation);
 
-    // 市教委会：只提案，不参加代表机构表决（由市立法会表决）。
+    // 市教委会：只提案，不参加代表机构表决（由市立法会表决）。 / Municipal Education Committee: only propose, do not participate in the voting of the representative body (voted by the Municipal Legislative Council).
     let city_education = capabilities_for("CEDU");
     assert!(city_education.can_propose_legislation);
     assert!(!city_education.cast_representative_vote);
 
-    // 本轮任免/预算/签署位均未接入。
+    // 本轮任免/预算/签署位均未接入。 / This round of appointment and dismissal/budget/signing position has not been accessed.
     assert!(!house.can_propose_personnel);
     assert!(!house.can_propose_budget);
     assert!(!house.can_sign_legislation);
@@ -78,7 +78,7 @@ fn ownerless_cases_exercise_real_base_capabilities() {
         .filter(|case| case["owner"].is_null())
     {
         let code = case["code"].as_str().unwrap();
-        // 无所属模块的夹具不得遮住真实base_capabilities分支。
+        // 无所属模块的夹具不得遮住真实base_capabilities分支。 / Fixtings without a module must not cover the real base_capabilities branch.
         assert!(
             fixture.capabilities(code).is_none(),
             "{code} must not be injected by fixture"

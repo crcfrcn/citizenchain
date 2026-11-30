@@ -1,4 +1,4 @@
-//! 装配节点原生RPC、CID绑定查询及PoW账户签名交易入口。
+//! 装配节点原生RPC、CID绑定查询及PoW账户签名交易入口。 / Assembly node native RPC, CID binding query and PoW account signature transaction entrance.
 
 #![warn(missing_docs)]
 use codec::Decode;
@@ -27,7 +27,7 @@ use std::sync::Mutex;
 
 use substrate_frame_rpc_system::AccountNonceApi;
 
-/// 在同一既有finalized快照下严格读取最小绑定；不读取注册历史或投票等级。
+/// 在同一既有finalized快照下严格读取最小绑定；不读取注册历史或投票等级。 / Strictly read the minimum binding under the same existing finalized snapshot; do not read the registration history or voting level.
 pub(crate) fn identity_binding(
     cid: &identity::CidNumberBound,
     account: &AccountId,
@@ -114,26 +114,26 @@ pub(crate) fn identity_binding(
 }
 
 
-/// Full client dependencies.
+/// 全客户端依赖。 / Full client dependencies.
 pub(crate) struct FullDeps<C, P> {
-    /// The client instance to use.
+    /// 要使用的客户端实例。 / The client instance to use.
     pub client: Arc<C>,
-    /// Transaction pool instance.
+    /// 交易池实例。 / Transaction pool instance.
     pub pool: Arc<P>,
-    /// Keystore（用于签名奖励账户绑定交易和矿工热账户交易）。
+    /// Keystore（用于签名奖励账户绑定交易和矿工热账户交易）。 / Keystore (used to sign reward account binding transactions and miner hot account transactions).
     pub keystore: sp_keystore::KeystorePtr,
-    /// 同一矿工的 nonce 查询、签名和入池共用一把锁。
+    /// 同一矿工的 nonce 查询、签名和入池共用一把锁。 / The same miner's nonce query, signature and pool access share a lock.
     pub miner_signing: Arc<Mutex<()>>,
-    /// CPU 哈希率查询函数（hashes/sec）。
+    /// CPU 哈希率查询函数（hashes/sec）。 / CPU hash rate query function (hashes/sec).
     pub cpu_hashrate_fn: fn() -> f64,
-    /// GPU 哈希率查询函数（仅在 gpu-mining feature 启用且有 GPU 时为 Some）。
+    /// GPU 哈希率查询函数（仅在 gpu-mining feature 启用且有 GPU 时为 Some）。 / GPU hash rate query function (Some only when gpu-mining feature is enabled and GPU is available).
     pub gpu_hashrate_fn: Option<fn() -> f64>,
-    /// 清算行节点的 RPC 命名空间实现。
-    /// None 表示本节点未以清算行角色启动,跳过 `offchain_*` RPC 注入。
+    /// 清算行节点的 RPC 命名空间实现。 / The RPC namespace implementation of the clearing row node.
+    /// None 表示本节点未以清算行角色启动,跳过 `offchain_*` RPC 注入。 / None means that this node is not started with the clearing line role and skips the `offchain_*` RPC injection.
     pub offchain_clearing_rpc: Option<Arc<nodeoffchain::rpc::OffchainClearingRpcImpl>>,
 }
 
-/// 矿工 RPC 与桌面维护共用 V5 签名及正常入池路径；返回官方交易状态流。
+/// 矿工 RPC 与桌面维护共用 V5 签名及正常入池路径；返回官方交易状态流。 / Miner RPC and desktop maintenance share V5 signature and normal pool path; return to the official transaction status flow.
 pub(crate) fn submit_powr_signed_tx<C, P>(
     client: &Arc<C>,
     pool: &Arc<P>,
@@ -157,25 +157,25 @@ where
     use jsonrpsee::types::error::ErrorObject;
     use substrate_frame_rpc_system::{System, SystemApiServer};
 
-    // 持锁直到正常交易池确认接收，防止热钱包与维护备注同时取得同一 nonce。
+    // 持锁直到正常交易池确认接收，防止热钱包与维护备注同时取得同一 nonce。 / Hold the lock until the normal trading pool confirms the receipt to prevent the hot wallet and the maintenance notes from obtaining the same nonce at the same time.
     let _signing = miner_signing
         .lock()
         .map_err(|_| ErrorObject::owned(-1, "矿工签名锁异常", None::<()>))?;
 
-    // 1. 从 keystore 取 powr 公钥
+    // 1. 从 keystore 取 powr 公钥 / 1. Take powr public key from keystore
     let keys = keystore.sr25519_public_keys(POW_AUTHOR_KEY_TYPE);
     let public = keys
         .first()
         .copied()
         .ok_or_else(|| ErrorObject::owned(-1, "未找到矿工密钥，请先启动节点", None::<()>))?;
 
-    // 2. 推导 AccountId
+    // 2. 推导 AccountId / 2. Derive AccountId
     let miner_account_id: AccountId = chain_signing::account_id_from_public(public);
     if expected_payer.is_some_and(|payer|payer!=&miner_account_id) {
         return Err(ErrorObject::owned(-1,"矿工签名账户已改变，请重新选择付款钱包",None::<()>));
     }
 
-    // 3. 查询链信息
+    // 3. 查询链信息 / 3. Query chain information
     let info = (*client).info();
     let best_hash = info.best_hash;
     let genesis_hash = client
@@ -183,19 +183,19 @@ where
         .map_err(|e| ErrorObject::owned(-1, format!("查询创世块哈希失败: {e}"), None::<()>))?
         .ok_or_else(|| ErrorObject::owned(-1, "创世块不存在", None::<()>))?;
 
-    // 4. 使用官方 System 接口，计入本账户在交易池中的连续 nonce。
+    // 4. 使用官方 System 接口，计入本账户在交易池中的连续 nonce。 / 4. Use the official System interface to count the continuous nonce of this account in the trading pool.
     let nonce = futures::executor::block_on(
         System::new(client.clone(), pool.clone()).nonce(miner_account_id),
     )?;
 
-    // 4b. 查询链上 WASM 运行时的版本号（不使用 native 编译时常量，
-    //     避免 spec_version 升级后 native 与链上 WASM 不一致导致 BadProof）
+    // 4b. 查询链上 WASM 运行时的版本号（不使用 native 编译时常量， / 4b. Query the on-chain WASM Runtime version, rather than native compile-time constants,
+    //     避免 spec_version 升级后 native 与链上 WASM 不一致导致 BadProof） / Avoid the inconsistency between native and WASM on the chain after the spec_version upgrade, resulting in BadProof)
     let on_chain_version = client
         .runtime_api()
         .version(best_hash)
         .map_err(|e| ErrorObject::owned(-1, format!("查询运行时版本失败: {e}"), None::<()>))?;
 
-    // 5. 使用共享签名材料，版本号取链上 WASM。
+    // 5. 使用共享签名材料，版本号取链上 WASM。 / 5. Use the shared signing material and obtain version numbers from the on-chain WASM Runtime.
     let material = chain_signing::build_signing_material_from_call(
         call,
         genesis_hash,
@@ -212,16 +212,16 @@ where
         .map_err(|e| ErrorObject::owned(-1, format!("keystore 签名失败: {e}"), None::<()>))?
         .ok_or_else(|| ErrorObject::owned(-1, "keystore 未返回签名", None::<()>))?;
 
-    // 6. 组装 UncheckedExtrinsic
+    // 6. 组装 UncheckedExtrinsic / 6. Assemble UncheckedExtrinsic
     let extrinsic = chain_signing::assemble_signed_extrinsic(material, public, signature);
 
-    // 7. 编码并提交到交易池
+    // 7. 编码并提交到交易池 / 7. Encode and submit to the transaction pool.
     let encoded = extrinsic.encode();
     let opaque = OpaqueExtrinsic::try_from_encoded_extrinsic(&encoded)
         .map_err(|_| ErrorObject::owned(-1, "交易编码失败", None::<()>))?;
 
     let tx_hash = pool.hash_of(&opaque);
-    // 官方状态流用于维护任务等待最终性；普通 RPC 返回后即可释放其观察者。
+    // 官方状态流用于维护任务等待最终性；普通 RPC 返回后即可释放其观察者。 / The official status stream is used to maintain tasks and wait for the finality; ordinary RPCs can release their observers after returning.
     let status = futures::executor::block_on(pool.submit_and_watch(
         best_hash,
         TransactionSource::Local,
@@ -232,7 +232,7 @@ where
     Ok((format!("{tx_hash:?}"), status))
 }
 
-/// 从唯一文本格式解析 AccountId：小写 `0x` + 64 位十六进制。
+/// 从唯一文本格式解析 AccountId：小写 `0x` + 64 位十六进制。 / Parse AccountId from a unique text format: lowercase `0x` + 64-bit hexadecimal.
 fn parse_account_id(account_id: &str) -> Result<AccountId, jsonrpsee::types::ErrorObjectOwned> {
     use jsonrpsee::types::error::ErrorObject;
     if account_id.len() != 66
@@ -255,11 +255,11 @@ fn parse_account_id(account_id: &str) -> Result<AccountId, jsonrpsee::types::Err
     Ok(AccountId::from(raw))
 }
 
-/// 构造 smoldot 轻节点 checkpoint。
+/// 构造 smoldot 轻节点 checkpoint。 / Construct smoldot light node checkpoint.
 ///
-/// CitizenApp 的 chainspec 只保留 `genesis.stateRootHash`,不携带完整创世存储。
-/// smoldot 因此还需要一个 finalized header + GRANDPA authority set 作为轻节点
-/// 启动锚点；这里只返回这两个字段,避免把完整 chainspec 塞进 RPC 响应触发大小限制。
+/// CitizenApp 的 chainspec 只保留 `genesis.stateRootHash`,不携带完整创世存储。 / CitizenApp's chainspec only retains `genesis.stateRootHash` and does not carry the complete Genesis storage.
+/// smoldot 因此还需要一个 finalized header + GRANDPA authority set 作为轻节点 / Smoldot therefore also needs a finalized header + GRANDPA authority set as a light node.
+/// 启动锚点；这里只返回这两个字段,避免把完整 chainspec 塞进 RPC 响应触发大小限制。 / Start the anchor point; only these two fields are returned here to avoid stuffing the complete chainspec into the RPC response trigger size limit.
 fn build_light_sync_state<C>(
     client: &Arc<C>,
 ) -> Result<serde_json::Value, jsonrpsee::types::ErrorObjectOwned>
@@ -277,7 +277,7 @@ where
         .ok_or_else(|| ErrorObject::owned(-1, "finalized header 不存在", None::<()>))?;
     let finalized_header_hex = format!("0x{}", hex::encode(finalized_header.encode()));
 
-    // Grandpa::CurrentSetId 的 storage key = twox_128("Grandpa") ++ twox_128("CurrentSetId")。
+    // Grandpa::CurrentSetId 的 storage key = twox_128("Grandpa") ++ twox_128("CurrentSetId")。 / Grandpa::CurrentSetId's storage key = twox_128("Grandpa") ++ twox_128("CurrentSetId").
     let grandpa_set_id_key = {
         let mut k = Vec::new();
         k.extend_from_slice(&sp_io::hashing::twox_128(b"Grandpa"));
@@ -292,7 +292,7 @@ where
         ErrorObject::owned(-1, format!("解码 GRANDPA set_id 失败: {e}"), None::<()>)
     })?;
 
-    // Grandpa::Authorities 已经是 Vec<(AuthorityId, u64)> 的 SCALE 编码。
+    // Grandpa::Authorities 已经是 Vec<(AuthorityId, u64)> 的 SCALE 编码。 / Grandpa::Authorities is already the SCALE code of Vec<(AuthorityId, u64)>.
     let grandpa_authorities_key = {
         let mut k = Vec::new();
         k.extend_from_slice(&sp_io::hashing::twox_128(b"Grandpa"));
@@ -320,8 +320,8 @@ where
         ));
     }
 
-    // smoldot 的 grandpaAuthoritySet 期望完整 AuthoritySet 编码:
-    // Vec<(AuthorityId, u64)> + set_id + 空 pending_standard_changes/
+    // smoldot 的 grandpaAuthoritySet 期望完整 AuthoritySet 编码: / Smoldot's grandpaAuthoritySet expects the complete AuthoritySet encoding:
+    // Vec<(AuthorityId, u64)> + set_id + 空 pending_standard_changes/ / Vec<(AuthorityId, u64)> + set_id + empty pending_standard_changes/
     // pending_forced_changes/authority_set_changes。
     let set_id_encoded = set_id.encode();
     let mut combined = Vec::with_capacity(auth_bytes.0.len() + set_id_encoded.len() + 4);
@@ -338,7 +338,7 @@ where
     }))
 }
 
-/// Instantiate all full RPC extensions.
+/// 创建全部全节点 RPC 扩展。 / Instantiate all full RPC extensions.
 pub(crate) fn create_full<C, P>(
     deps: FullDeps<C, P>,
 ) -> Result<RpcModule<()>, Box<dyn std::error::Error + Send + Sync>>
@@ -367,7 +367,7 @@ where
         offchain_clearing_rpc,
     } = deps;
 
-    // 若清算行组件已启动,合并 offchain_* RPC 命名空间。
+    // 若清算行组件已启动,合并 offchain_* RPC 命名空间。 / If the clearing line component has been started, merge the offchain_* RPC namespace.
     if let Some(impl_) = offchain_clearing_rpc {
         use nodeoffchain::rpc::OffchainClearingRpcServer;
         module
@@ -379,7 +379,7 @@ where
             })?;
     }
 
-    // 此只读方法只聚合本地既有存储；不增加端口、不改变共识或最终性规则。
+    // 此只读方法只聚合本地既有存储；不增加端口、不改变共识或最终性规则。 / This read-only method aggregates existing local storage only; it adds no ports and changes neither consensus nor finality rules.
     {
         let client = client.clone();
         module.register_method("identity_getBinding", move |params, _, _| {
@@ -424,10 +424,10 @@ where
     module.merge(System::new(client.clone(), pool.clone()).into_rpc())?;
     module.merge(TransactionPayment::new(client.clone()).into_rpc())?;
 
-    // 公民宪法 RPC：直接 RAW 读链上立法院模块存储(law_id=0,tier=宪法)的**当前生效版本**,
-    // 据 章>节>条>款 + 中英双语重建为 HTML(复用原 CSS 外壳,样式与迁移前一致)。
-    // 故意不走 runtime API —— API 属可升级 runtime,恶意升级可伪造返回;RAW 读的正是 L2 守卫
-    // 所保护的存储。读显式 effective_version,避免提前展示修宪待生效版(立法与宪法协议)。
+    // 公民宪法 RPC：直接 RAW 读链上立法院模块存储(law_id=0,tier=宪法)的**当前生效版本**, / Civic Constitution RPC: **Current effective version** of the Legislative Yuan module storage (law_id=0, tier=constitution) on the direct RAW reading chain**,
+    // 据 章>节>条>款 + 中英双语重建为 HTML(复用原 CSS 外壳,样式与迁移前一致)。 / According to Chapter > Section > Article > Paragraph + Chinese and English Bilingual Reconstruction to HTML (reuse the original CSS shell, the style is the same as before migration).
+    // 故意不走 runtime API —— API 属可升级 runtime,恶意升级可伪造返回;RAW 读的正是 L2 守卫 / Deliberately do not go to runtime API - API belongs to upgradeable runtime, malicious upgrade can be forged return; RAW reads exactly L2 guard
+    // 所保护的存储。读显式 effective_version,避免提前展示修宪待生效版(立法与宪法协议)。 / Protected storage. Read the explicit effective_version and avoid showing the pending version of the constitutional amendment (legislation and constitutional agreement) in advance.
     {
         let client = client.clone();
         use nodeguard::constitution::{self, CONSTITUTION_LAW_ID};
@@ -446,7 +446,7 @@ where
                         })
                 };
 
-            // 1. RAW 读 Law(0),解出显式 effective_version。
+            // 1. RAW 读 Law(0),解出显式 effective_version。 / 1. RAW read Law(0), and solve the explicit effective_version.
             let law_bytes =
                 raw(constitution::storage_key::law(CONSTITUTION_LAW_ID))?.ok_or_else(|| {
                     ErrorObject::owned(-1, "链上宪法 Law 不存在(law_id=0)", None::<()>)
@@ -454,7 +454,7 @@ where
             let version = nodeguard::constitution::render::effective_version_of_law(&law_bytes)
                 .map_err(|e| ErrorObject::owned(-1, e, None::<()>))?;
 
-            // 2. RAW 读该版本 LawVersion 字节。
+            // 2. RAW 读该版本 LawVersion 字节。 / 2. RAW reads this version of LawVersion bytes.
             let version_bytes = raw(constitution::storage_key::law_version(
                 CONSTITUTION_LAW_ID,
                 version,
@@ -467,7 +467,7 @@ where
                 version,
             ))?;
 
-            // 3. RAW 读不可修改条款 manifest,用于展示「不可修改条款」徽章。
+            // 3. RAW 读不可修改条款 manifest,用于展示「不可修改条款」徽章。 / 3. RAW reads the non-modifying clause manifest, which is used to display the "non-modifying clause" badge.
             let manifest_bytes = raw(constitution::storage_key::manifest())?.ok_or_else(|| {
                 ErrorObject::owned(-1, "链上宪法不可修改条款 manifest 不存在", None::<()>)
             })?;
@@ -475,7 +475,7 @@ where
                 nodeguard::constitution::render::immutable_article_numbers(&manifest_bytes)
                     .map_err(|e| ErrorObject::owned(-1, e, None::<()>))?;
 
-            // 4. 重建 HTML 并按内容计算摘要。
+            // 4. 重建 HTML 并按内容计算摘要。 / 4. Rebuild HTML and calculate the summary by content.
             let html = nodeguard::constitution::render::render_constitution_html(
                 &version_bytes,
                 &immutable_article_numbers,
@@ -492,8 +492,8 @@ where
         })?;
     }
 
-    // sync_state_genLightSyncState: 返回小体积 checkpoint,供 CitizenApp 注入
-    // smoldot chainspec。旧的 full spec 响应会超过 RPC 限制,这里不再返回完整 chainspec。
+    // sync_state_genLightSyncState: 返回小体积 checkpoint,供 CitizenApp 注入 / sync_state_genLightSyncState: Returns a small-volume checkpoint for CitizenApp injection
+    // smoldot chainspec。旧的 full spec 响应会超过 RPC 限制,这里不再返回完整 chainspec。 / Smoldot chainspec. The old full spec response will exceed the RPC limit, and the complete chainspec will no longer be returned here.
     {
         let client = client.clone();
         module.register_method("sync_state_genLightSyncState", move |_params, _, _| {
@@ -501,20 +501,20 @@ where
         })?;
     }
 
-    // CPU 哈希率 RPC：mining_cpuHashrate
-    // 返回值：当前 CPU 全线程合计哈希率（hashes/sec），u64 整数。
+    // CPU 哈希率 RPC：mining_cpuHashrate / CPU hash rate RPC: mining_cpuHashrate
+    // 返回值：当前 CPU 全线程合计哈希率（hashes/sec），u64 整数。 / Return value: the current CPU full-thread total hash rate (hashes/sec), u64 integer.
     module.register_method("mining_cpuHashrate", move |_, _, _| {
         cpu_hashrate_fn() as u64
     })?;
 
-    // GPU 哈希率 RPC：mining_gpuHashrate
-    // 返回值：当前 GPU 哈希率（hashes/sec），u64 整数。
+    // GPU 哈希率 RPC：mining_gpuHashrate / GPU hash rate RPC: mining_gpuHashrate
+    // 返回值：当前 GPU 哈希率（hashes/sec），u64 整数。 / Return value: current GPU hash rate (hashes/sec), u64 integer.
     if let Some(get_hashrate) = gpu_hashrate_fn {
         module.register_method("mining_gpuHashrate", move |_, _, _| get_hashrate() as u64)?;
     }
 
     // reward_bindAccount(reward_account_id: String)
-    // 由 node 端签名并提交 bind_reward_account 交易。
+    // 由 node 端签名并提交 bind_reward_account 交易。 / Signed by the node side and submit the bind_reward_account transaction.
     {
         let client = client.clone();
         let pool = pool.clone();
@@ -533,7 +533,7 @@ where
     }
 
     // reward_rebindAccount(new_reward_account_id: String)
-    // 由 node 端签名并提交 rebind_reward_account 交易。
+    // 由 node 端签名并提交 rebind_reward_account 交易。 / Signed by the node side and submit the rebind_reward_account transaction.
     {
         let client = client.clone();
         let pool = pool.clone();
@@ -554,7 +554,7 @@ where
     }
 
     // transaction_submitMinerTransfer(account_id, mode, transfers, token) -> tx_hash
-    // 复用唯一调用构造器及本机powr签名器，清单只有一次外层签名。
+    // 复用唯一调用构造器及本机powr签名器，清单只有一次外层签名。 / Reuse the unique call constructor and the local powr signer, and there is only one outer signature in the list.
     {
         let client = client.clone();
         let pool = pool.clone();
@@ -594,7 +594,7 @@ where
         })?;
     }
 
-    // 最终块分页查询；不新建索引、不签名、不重发。
+    // 最终块分页查询；不新建索引、不签名、不重发。 / Final block paging query; no new index, no signature, no resend.
     {
         let client = client.clone();
         module.register_method("transaction_getTransferResult", move |params, _, _| {
@@ -626,7 +626,7 @@ where
         })?;
     }
 
-    // 从本机最终链倒序读取钱包记录；有界分页，无本地索引或写入。
+    // 从本机最终链倒序读取钱包记录；有界分页，无本地索引或写入。 / Read the wallet record from the final chain of the machine in reverse order; bounded paging, no local index or write.
     {
         let client = client.clone();
         module.register_method("transaction_getHistory", move |params, _, _| {
@@ -664,8 +664,8 @@ where
     }
 
     // fee_blockFees(block_hash_hex: String) -> u128
-    // 读取指定区块的 System::Events，累加所有 FeePaid.fee。
-    // tip 在协议层强制为零，不再读取框架 TransactionFeePaid 事件拼接第二种口径。
+    // 读取指定区块的 System::Events，累加所有 FeePaid.fee。 / Read the System::Events of the specified block and add all FeePaid.fee.
+    // tip 在协议层强制为零，不再读取框架 TransactionFeePaid 事件拼接第二种口径。 / Tip is forced to be zero at the protocol layer, and the second caliber of the framework TransactionFeePaid event splicing is no longer read.
     {
         let client = client.clone();
         module.register_method("fee_blockFees", move |params, _, _| {
@@ -679,7 +679,7 @@ where
             }
             let block_hash = sp_core::H256::from_slice(&hash_bytes);
 
-            // System::Events 的 storage key = twox_128("System") ++ twox_128("Events")
+            // System::Events 的 storage key = twox_128("System") ++ twox_128("Events") / System::Events' storage key = twox_128("System") ++ twox_128("Events")
             let key = {
                 let mut k = Vec::with_capacity(32);
                 k.extend_from_slice(&sp_io::hashing::twox_128(b"System"));
@@ -704,7 +704,7 @@ where
                     fee, ..
                 }) = &record.event
                 {
-                    // FeePaid.fee 就是完整链上交易费或投票费。
+                    // FeePaid.fee 就是完整链上交易费或投票费。 / FeePaid.fee is the full on-chain transaction fee or voting fee.
                     total_fee = total_fee.saturating_add(*fee);
                 }
             }
@@ -717,13 +717,13 @@ where
 }
 
 
-/// 一次块读取的原始事件数及相关收支，仅用于本机历史分页。
+/// 一次块读取的原始事件数及相关收支，仅用于本机历史分页。 / The number of original events and related income and expenditure read by a block are only used for local history paging.
 pub(crate) struct HistoryBlock {
     pub event_count: usize,
     pub records: Vec<(u32, nodeonchain::types::TransactionRecord)>,
 }
 
-/// 最多读取16个最终块；约20条收支为一页，同一事件的收支两侧不会在边界漏掉。
+/// 最多读取16个最终块；约20条收支为一页，同一事件的收支两侧不会在边界漏掉。 / Read up to 16 final blocks; about 20 income and expenditure on one page, and both sides of the income and expenditure of the same event will not be missed at the boundary.
 pub(crate) fn transaction_history_page(
     finalized: u32, cursor: Option<nodeonchain::types::TransactionCursor>,
     mut read: impl FnMut(u32) -> Result<HistoryBlock,String>,

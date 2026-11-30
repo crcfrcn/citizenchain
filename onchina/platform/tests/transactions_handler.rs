@@ -1,4 +1,4 @@
-//! 验证交易恢复阶段及首次提交和安全重提的同一授权。
+//! 验证交易恢复阶段及首次提交和安全重提的同一授权。 / Verify the same authorization in the transaction recovery stage and the first submission and security re-up.
 
 use super::*;
 
@@ -65,7 +65,7 @@ fn retry_phase_is_projection_only_after_finalized_marker() {
     assert!(chain_resume_phase(&damaged_cursor).is_err());
 }
 
-// 两个提交阶段都调用同一所属模块回调；未登记业务和卸载模块必须拒绝。
+// 两个提交阶段都调用同一所属模块回调；未登记业务和卸载模块必须拒绝。 / Both submission stages call the same module callback; unregistered business and uninstalled modules must be rejected.
 #[tokio::test]
 async fn first_submit_and_safe_resubmit_share_registered_authorization() {
     use crate::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};
@@ -256,7 +256,7 @@ async fn stale_signing_revision_is_rejected_before_any_business_or_chain_call() 
 fn institution_write_allowlist_requires_exact_current_encoding_and_actor() {
     use codec::Encode;
     for pallet in [30, 31] {
-        // 退役钱包操作call 10始终拒绝，空治理动作也不能通过写入门。
+        // 退役钱包操作call 10始终拒绝，空治理动作也不能通过写入门。 / The retired wallet operation call 10 has always been rejected, and the empty governance action cannot be written through the introduction.
         assert!(validate_institution_write(&[pallet, 10, 0]).is_err());
         let empty = entitybase::InstitutionGovernanceAction {
             role_mutations: vec![],

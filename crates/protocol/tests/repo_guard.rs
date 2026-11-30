@@ -1,4 +1,4 @@
-//! 验证协议样例和生成文件的仓库归属及源码扫描边界。
+//! 验证协议样例和生成文件的仓库归属及源码扫描边界。 / Verify the protocol sample and the repository attribution of the generated file and the source code scanning boundary.
 
 use std::collections::BTreeSet;
 use std::error::Error;
@@ -14,7 +14,7 @@ fn repository_root() -> Result<PathBuf, Box<dyn Error>> {
         .to_path_buf())
 }
 
-// 检查当前工作树：跟踪文件及未忽略的新源码均参与，Git确认删除的旧路径退出清单。
+// 检查当前工作树：跟踪文件及未忽略的新源码均参与，Git确认删除的旧路径退出清单。 / Check the current work tree: the tracking file and the new source code that has not been ignored are involved, and Git confirms the deleted old path exit list.
 fn collect_files(
     repository: &Path,
     root: &Path,
@@ -108,7 +108,7 @@ fn source_file(path: &Path) -> bool {
     )
 }
 
-// 扫描范围不能扩展到仓库外；拒绝必须发生在调用Git或读取其它目录之前。
+// 扫描范围不能扩展到仓库外；拒绝必须发生在调用Git或读取其它目录之前。 / The scan must stay within the repository; reject an out-of-scope path before invoking Git or reading any other directory.
 #[test]
 fn tracked_source_scope_rejects_repository_parent() -> Result<(), Box<dyn Error>> {
     let root = repository_root()?;
@@ -118,7 +118,7 @@ fn tracked_source_scope_rejects_repository_parent() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-// 临时Git仓库只在本轮显式交付的现场创建，真实源码索引不会被测试改写。
+// 临时Git仓库只在本轮显式交付的现场创建，真实源码索引不会被测试改写。 / The temporary Git repository is only created in the workspace of this round of explicit delivery, and the real source code index will not be tested and rewritten.
 struct RepositoryFixture(PathBuf);
 impl RepositoryFixture {
     fn new() -> Result<Self, Box<dyn Error>> {
@@ -221,7 +221,7 @@ fn working_tree_scan_rejects_escaping_and_broken_links() -> Result<(), Box<dyn E
     Ok(())
 }
 
-// 节点四端各自使用原编译Run；历史步骤不能另派、重编、取消或吞掉错误。
+// 节点四端各自使用原编译Run；历史步骤不能另派、重编、取消或吞掉错误。 / Each of the four node platforms uses its original compilation Run; history steps must not dispatch another run, rebuild, cancel, or swallow errors.
 fn validate_workflow_stages(
     document: &serde_yaml::Value,
     platform: &str,
@@ -233,7 +233,7 @@ fn validate_workflow_stages(
     let triggers = document["on"].as_mapping().ok_or("缺少触发声明")?;
     let cleanup = &document["jobs"]["cleanup"];
     let dependencies = cleanup["needs"].as_sequence().ok_or("清理缺少依赖")?;
-    // 发布直接消费prepare的版本和build的产物，两个前置阶段必须同时保留。
+    // 发布直接消费prepare的版本和build的产物，两个前置阶段必须同时保留。 / Release the version that directly consumes prepare and the artifacts of build, and the two pre-stages must be kept at the same time.
     let release = &document["jobs"]["release"]["needs"];
     let release_connected = release
         .as_sequence()
@@ -266,7 +266,7 @@ fn validate_workflow_stages(
         for step in steps {
             let run = step["run"].as_str().unwrap_or("");
             let script = step["with"]["script"].as_str().unwrap_or("");
-            // 同一产品入口的准确资源准备命令不计作编译；其它Job和混入的调用仍拒绝。
+            // 同一产品入口的准确资源准备命令不计作编译；其它Job和混入的调用仍拒绝。 / The exact resource-preparation command for the same product entry point is not compilation; still reject other Jobs and mixed-in invocations.
             let compilation = run
                 .lines()
                 .filter(|line| {
@@ -317,7 +317,7 @@ fn validate_workflow_stages(
     Ok(())
 }
 
-// 节点四端GitHub任务均归自身YAML；编译文件只接受实际编译调用。
+// 节点四端GitHub任务均归自身YAML；编译文件只接受实际编译调用。 / The GitHub tasks at the four ends of the node belong to their own YAML; the compilation file only accepts actual compilation calls.
 fn validate_workflow(document: &serde_yaml::Value, platform: &str) -> Result<(), Box<dyn Error>> {
     validate_workflow_stages(document, platform)?;
     let names = ["prepare", "build", "release", "cleanup"];
@@ -352,7 +352,7 @@ fn github_platform_workflows_keep_product_owned_stages() -> Result<(), Box<dyn E
         .filter(|entry| entry.path().is_file())
         .map(|entry| entry.file_name().to_string_lossy().to_string())
         .collect::<Vec<_>>();
-    // 这里只检查节点平台；WASM塔塔自动化不归协议测试。
+    // 这里只检查节点平台；WASM塔塔自动化不归协议测试。 / Only the node platform is checked here; WASM Tata automation does not belong to the protocol test.
     let entries = entries
         .into_iter()
         .filter(|name| {
@@ -409,7 +409,7 @@ fn github_platform_workflows_keep_product_owned_stages() -> Result<(), Box<dyn E
                     serde_yaml::Value::Mapping(Default::default()),
                 );
             assert!(validate_workflow(&detached, platform).is_err());
-            // 结构守卫与现有always收尾一致，拒绝恢复为取消时跳过清理的旧条件。
+            // 结构守卫与现有always收尾一致，拒绝恢复为取消时跳过清理的旧条件。 / The structural guard is consistent with the existing always, and refuses to restore to the old conditions of skipping cleaning when canceled.
             let mut cancelled = document.clone();
             cancelled["jobs"]["cleanup"]["if"] = serde_yaml::Value::String(
                 "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}".into(),
@@ -422,7 +422,7 @@ fn github_platform_workflows_keep_product_owned_stages() -> Result<(), Box<dyn E
             missing_need["jobs"]["cleanup"]["needs"] =
                 serde_yaml::Value::Sequence(vec![serde_yaml::Value::String("build".into())]);
             assert!(validate_workflow(&missing_need, platform).is_err());
-            // 不能只等待编译而丢失版本依赖，也不能只取版本而绕过编译。
+            // 不能只等待编译而丢失版本依赖，也不能只取版本而绕过编译。 / Do not wait only for compilation and lose the version dependency, or fetch only the version and bypass compilation.
             for missing in ["prepare", "build"] {
                 let mut missing_release_need = document.clone();
                 missing_release_need["jobs"]["release"]["needs"]
@@ -435,7 +435,7 @@ fn github_platform_workflows_keep_product_owned_stages() -> Result<(), Box<dyn E
                 );
             }
         }
-        // 缺阶段、发布绕过编译、收尾误编译都必须继续被守卫拒绝。
+        // 缺阶段、发布绕过编译、收尾误编译都必须继续被守卫拒绝。 / The guard must continue rejecting missing stages, releases that bypass compilation, and compilation mistakenly invoked during cleanup.
         let mut missing = document.clone();
         missing["jobs"]
             .as_mapping_mut()
@@ -493,7 +493,7 @@ fn product_sources_do_not_depend_on_the_control_program() -> Result<(), Box<dyn 
     collect_files(&root, &root, &mut files)?;
     let mut violations = Vec::new();
     for path in files {
-        // 技术文档可以描述控制台如何调用产品；依赖检查只针对可执行源码。
+        // 技术文档可以描述控制台如何调用产品；依赖检查只针对可执行源码。 / Technical documents can describe how the console calls the product; dependency check is only for executable source code.
         if path.starts_with(&protected_runtime)
             || path == root.join("crates/protocol/tests/repo_guard.rs")
             || path.extension().and_then(|value| value.to_str()) == Some("md")

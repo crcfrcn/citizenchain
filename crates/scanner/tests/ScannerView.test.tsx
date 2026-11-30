@@ -1,4 +1,4 @@
-// 在浏览器模拟环境验证扫码预览组件及控制器交互。
+// 在浏览器模拟环境验证扫码预览组件及控制器交互。 / Verify the scanning preview component and controller interaction in the browser simulation environment.
 
 // @vitest-environment jsdom
 

@@ -1,4 +1,4 @@
-// 验证机构和提案入口按同一CID调用各自所属命令。
+// 验证机构和提案入口按同一CID调用各自所属命令。 / The verification agency and the proposal entrance call their respective commands according to the same CID.
 
 import {expect,it,vi} from 'vitest';
 import {councilApi} from '../institution/council';

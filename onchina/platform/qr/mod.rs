@@ -1,4 +1,4 @@
-//! 定义平台QR_V1信封及签名请求模型，引用共享码型和动作注册表。
+//! 定义平台QR_V1信封及签名请求模型，引用共享码型和动作注册表。 / Define the platform QR_V1 envelope and signature request model, and refer to the shared code type and action registration form.
 
 #[path = "generated.rs"]
 mod generated;
@@ -41,57 +41,57 @@ pub(crate) fn action_login() -> u16 {
     *ACTION_LOGIN_CODE
 }
 
-/// 公民链上身份 payload 确认(非链交易,b.d=VotingIdentityPayload SCALE bytes),
-/// 公民钱包对 `signing_message(OP_SIGN_CITIZEN_IDENTITY, b.d)` 签名。
+/// 公民链上身份 payload 确认(非链交易,b.d=VotingIdentityPayload SCALE bytes), / Identity payload confirmation on CitizenChain (non-chain transaction, b.d=VotingIdentityPayload SCALE bytes),
+/// 公民钱包对 `signing_message(OP_SIGN_CITIZEN_IDENTITY, b.d)` 签名。 / CitizenWallet signs `signing_message(OP_SIGN_CITIZEN_IDENTITY, b.d)`.
 pub fn action_citizen_identity() -> u16 {
     *ACTION_CITIZEN_IDENTITY_CODE
 }
 
-/// 链上中国操作文本确认(非链动作,b.d=onchina_admin_governance canonical JSON),
-/// 对应 qr-action-registry.md 非链动作码 a=3。
+/// 链上中国操作文本确认(非链动作,b.d=onchina_admin_governance canonical JSON), / On-chain Chinese operation text confirmation (non-chain action, b.d=onchina_admin_governance canonical JSON),
+/// 对应 qr-action-registry.md 非链动作码 a=3。 / Corresponding to qr-action-registry.md non-chain action code a=3.
 pub(crate) fn action_onchina_confirm() -> u16 {
     *ACTION_ONCHINA_CONFIRM_CODE
 }
 
-/// 注册局代办首次绑定的公民域签名。b.d 是含零 account_id 槽的
-/// CidOccupyAuthorization 模板，公民钱包替换该槽后按 OP_SIGN_CID_OCCUPY 签名。
+/// 注册局代办首次绑定的公民域签名。b.d 是含零 account_id 槽的 / The registration bureau handles the signature of the first bound citizen domain. B.d contains zero account_id slots
+/// CidOccupyAuthorization 模板，公民钱包替换该槽后按 OP_SIGN_CID_OCCUPY 签名。 / CidOccupyAuthorization template, CitizenWallet replaces the slot and signs according to OP_SIGN_CID_OCCUPY.
 pub fn action_occupy() -> u16 {
     *ACTION_CITIZEN_OCCUPY_CODE
 }
 
-/// 注册局代办换绑钱包的新账户域签名。b.d 是含零 new_account_id 槽的
-/// CidRebindAuthorization 模板，域为 OP_SIGN_CID_REGISTRAR_REBIND。
+/// 注册局代办换绑钱包的新账户域签名。b.d 是含零 new_account_id 槽的 / The registry office replaces the new account domain signature of the wallet. B.d contains zero new_account_id slot
+/// CidRebindAuthorization 模板，域为 OP_SIGN_CID_REGISTRAR_REBIND。 / CidRebindAuthorization template, the domain is OP_SIGN_CID_REGISTRAR_REBIND.
 pub fn action_rebind() -> u16 {
     *ACTION_CITIZEN_REBIND_CODE
 }
-// 链交易动作码不另设扁平常量：
-// 统一用 `crate::institutions::chain_action_code(pallet,call)` 派生(b.a 与 b.d 同源),
-// 正常岗位任免由实体治理入口执行，不存在独立机构管理员集合动作。
-// 详见 qr-action-registry.md「链交易动作码」。
+// 链交易动作码不另设扁平常量： / There is no flat constant for the chain transaction action code:
+// 统一用 `crate::institutions::chain_action_code(pallet,call)` 派生(b.a 与 b.d 同源), / Uniformly use `crate::institutions::chain_action_code(pallet,call)` derived (b.a and b.d are the same source),
+// 正常岗位任免由实体治理入口执行，不存在独立机构管理员集合动作。 / The appointment and dismissal of normal positions is carried out by the entrance of entity governance, and there is no collective action of independent institutional administrators.
+// 详见 qr-action-registry.md「链交易动作码」。 / For details, please refer to qr-action-registry.md "Chain Transaction Action Code".
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SignRequestBody {
-    /// a:动作码。登录=1,公民绑定=2,链上中国操作确认=3。
+    /// a:动作码。登录=1,公民绑定=2,链上中国操作确认=3。 / A: Action code. Login = 1, citizen binding = 2, Chinese operation confirmation on the chain = 3.
     #[serde(rename = "a")]
     pub action: u16,
-    /// g:算法提示。0 按账户选择，1 为 sr25519，2 为 ML-DSA-65。
+    /// g:算法提示。0 按账户选择，1 为 sr25519，2 为 ML-DSA-65。 / G: algorithm prompt. 0 Select by account, 1 is sr25519, 2 is ML-DSA-65.
     #[serde(rename = "g")]
     pub sig_alg: u8,
-    /// u:目标或实际签名账户的 AccountId，32 字节 base64url 无填充编码。
+    /// u:目标或实际签名账户的 AccountId，32 字节 base64url 无填充编码。 / U: AccountId of the target or actual signature account, 32-byte base64url without filling code.
     #[serde(rename = "u")]
     pub account_id: String,
-    /// d:待签 payload bytes 的 base64url(no padding)。
+    /// d:待签 payload bytes 的 base64url(no padding)。 / D: base64url(no padding) of payload bytes to be signed.
     #[serde(rename = "d")]
     pub payload: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct SignResponseBody {
-    /// 32 字节 AccountId 的规范十六进制，由 b.u 解码得到。
+    /// 32 字节 AccountId 的规范十六进制，由 b.u 解码得到。 / The standard hexadecimal system of 32-byte AccountId is obtained by decoding b.u.
     pub account_id: String,
-    /// 规范十六进制签名信封：sr 为 64 字节，PQ 为公钥与签名共 5261 字节。
+    /// 规范十六进制签名信封：sr 为 64 字节，PQ 为公钥与签名共 5261 字节。 / Standard hexadecimal signature envelope: sr is 64 bytes, PQ is public key and a total of 5261 bytes with signature.
     pub signature: String,
-    /// 换绑数据交接的当前账户签名；注册局授权换绑本身不依赖这两个可选字段。
+    /// 换绑数据交接的当前账户签名；注册局授权换绑本身不依赖这两个可选字段。 / The current account signature of the handover of the binding data; the registry authorization of the binding itself does not depend on these two optional fields.
     #[allow(dead_code)]
     pub current_account_id: Option<String>,
     #[allow(dead_code)]
@@ -100,19 +100,19 @@ pub struct SignResponseBody {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QrEnvelope<B> {
-    /// p:协议版本,固定 QR_V1。
+    /// p:协议版本,固定 QR_V1。 / P: Protocol version, fixed QR_V1.
     #[serde(rename = "p")]
     pub proto: String,
-    /// k:二维码场景数字码。
+    /// k:二维码场景数字码。 / K: QR code scene digital code.
     #[serde(rename = "k")]
     pub kind: u8,
-    /// i:临时二维码一次性 id。
+    /// i:临时二维码一次性 id。 / I: Temporary QR code disposable id.
     #[serde(rename = "i", skip_serializing_if = "Option::is_none", default)]
     pub id: Option<String>,
-    /// e:过期秒级时间戳。
+    /// e:过期秒级时间戳。 / E: Expired second-level timestamp.
     #[serde(rename = "e", skip_serializing_if = "Option::is_none", default)]
     pub expires_at: Option<i64>,
-    /// b:场景 body。
+    /// b:场景 body。 / B: Scene body.
     #[serde(rename = "b")]
     pub body: B,
 }
@@ -132,9 +132,9 @@ impl SignRequestEnvelope {
     }
 }
 
-/// 登录签名请求 payload 固定为 `system` 的 UTF-8 字节。
+/// 登录签名请求 payload 固定为 `system` 的 UTF-8 字节。 / The payload of the login signature request is fixed to the UTF-8 byte of `system`.
 ///
-/// `u` 必须是钱包码预先确定的目标账户公钥；登录请求不允许存在空目标或任意钱包签名。
+/// `u` 必须是钱包码预先确定的目标账户公钥；登录请求不允许存在空目标或任意钱包签名。 / `u` must be the public key of the target account pre-determined by the wallet code; the login request does not allow empty targets or arbitrary wallet signatures.
 pub fn login_request_body(
     system: &str,
     target_account_id: &str,
@@ -149,13 +149,14 @@ pub fn login_request_body(
     })
 }
 
-/// 唯一的签名原文拼接函数。
+/// 唯一的签名原文拼接函数。 / The unique signature original text splicing function.
 ///
-/// 格式(与 Dart/TS 逐字节一致):
+/// 格式(与 Dart/TS 逐字节一致): / Format (consistent with Dart/TS by byte):
 /// ```text
 /// QR_V1|<k>|<id>|<system 或空>|<expires_at 或 0>|<principal>
 /// ```
-/// `principal` 去掉 `0x` 前缀,小写。
+/// The signature preimage format is QR_V1|<k>|<id>|<system-or-empty>|<expires_at-or-0>|<principal>.
+/// `principal` 去掉 `0x` 前缀,小写。 / Remove the prefix `0x` from `principal`, lowercase.
 pub fn build_signature_message(
     kind: QrKind,
     id: &str,
@@ -170,7 +171,7 @@ pub fn build_signature_message(
 }
 
 #[derive(Debug)]
-// 四个错误名与对外诊断文案逐项对应，统一前缀用于明确它们都是拒绝原因而非可恢复状态。
+// 四个错误名与对外诊断文案逐项对应，统一前缀用于明确它们都是拒绝原因而非可恢复状态。 / The four error names correspond to the external diagnosis copy one by one, and the unified prefix is used to clarify that they are the reason for rejection rather than the status of recovery.
 #[allow(clippy::enum_variant_names)]
 pub enum QrParseError {
     BadJson(String),
@@ -192,8 +193,8 @@ impl std::fmt::Display for QrParseError {
 
 impl std::error::Error for QrParseError {}
 
-// 未知字段一律拒绝:与同文件 AccountIdCodeBody 同口径。k=2 是权限最高的码型之一,
-// 此前是本文件唯一没有这道闸的 body,已废止字段能从这里悄悄混进来。
+// 未知字段一律拒绝:与同文件 AccountIdCodeBody 同口径。k=2 是权限最高的码型之一, / All unknown fields are rejected: the same caliber as the same file AccountIdCodeBody. K=2 is one of the code types with the highest authority,
+// 此前是本文件唯一没有这道闸的 body,已废止字段能从这里悄悄混进来。 / Previously, it was the only body in this document without this gate, and the abolished field can be sneaked in from here.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CompactResponseBody {
@@ -218,21 +219,21 @@ struct AccountIdCodeEnvelope {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AccountIdCodeBody {
-    /// 单字母键 `n` = `account_id`，全码型统一规则见共享 QR registry。
+    /// 单字母键 `n` = `account_id`，全码型统一规则见共享 QR registry。 / Single-letter key `n` = `account_id`, see the shared QR registry for the full-code unified rules.
     #[serde(rename = "n")]
     account_id: String,
 }
 
-/// 严格解析 QR_V1/k=5 账户码，返回规范 `account_id`。
+/// 严格解析 QR_V1/k=5 账户码，返回规范 `account_id`。 / Strictly parse the QR_V1/k=5 account code and return the specification `account_id`.
 ///
-/// **钱包没有码,账户才有码** —— 一个钱包由多个账户组成,码描述的始终是某一个账户。
+/// **钱包没有码,账户才有码** —— 一个钱包由多个账户组成,码描述的始终是某一个账户。 / **The wallet has no code, but the account has the code** - A wallet consists of multiple accounts, and the code always describes a certain account.
 ///
-/// 只接受 `p/k/b.n`；裸 CC58、裸公钥、字段别名、临时码字段（`i`/`e`）和
-/// 未知字段全部拒绝。已废止的旧 `k=5 chat_node_pairing` 载荷会因 body 字段集不匹配
-/// 被 `deny_unknown_fields` 拒掉，不需要专门的拒绝分支。
+/// 只接受 `p/k/b.n`；裸 CC58、裸公钥、字段别名、临时码字段（`i`/`e`）和 / Only `p/k/b.n` is accepted; naked CC58, naked public key, field alias, temporary code field (`i`/`e`) and
+/// 未知字段全部拒绝。已废止的旧 `k=5 chat_node_pairing` 载荷会因 body 字段集不匹配 / All unknown fields are rejected. The old `k=5 chat_node_pairing` load that has been abolished will be mismatched due to the body field set.
+/// 被 `deny_unknown_fields` 拒掉，不需要专门的拒绝分支。 / Rejected by `deny_unknown_fields`, no special rejection branch is required.
 ///
-/// 账户码只表达钱包账户；后端在同一finalized块解析identity绑定、人员CID及有效岗位。
-/// 账户码和二维码均不提供独立机构名单，私钥保留在离线钱包。
+/// 账户码只表达钱包账户；后端在同一finalized块解析identity绑定、人员CID及有效岗位。 / The account code only expresses the wallet account; the back-end analyzes identity binding, personnel CID and valid positions in the same finalized block.
+/// 账户码和二维码均不提供独立机构名单，私钥保留在离线钱包。 / The account code and QR code do not provide a list of independent institutions, and the private key is kept in the offline wallet.
 pub(crate) fn parse_account_id_code(raw: &str) -> Result<String, QrParseError> {
     let value: serde_json::Value =
         serde_json::from_str(raw).map_err(|error| QrParseError::BadJson(error.to_string()))?;
@@ -259,7 +260,7 @@ pub(crate) fn parse_account_id_code(raw: &str) -> Result<String, QrParseError> {
     Ok(normalized)
 }
 
-/// 解析 QR_V1/k=2 签名响应。后端收到签名方响应后使用。
+/// 解析 QR_V1/k=2 签名响应。后端收到签名方响应后使用。 / Analyze QR_V1/k=2 signature response. The back-end uses it after receiving the response of the signatory.
 pub fn parse_sign_response(raw: &str) -> Result<SignResponseEnvelope, QrParseError> {
     let value: serde_json::Value =
         serde_json::from_str(raw).map_err(|e| QrParseError::BadJson(e.to_string()))?;
@@ -345,8 +346,8 @@ pub(crate) fn bytes_to_b64(bytes: &[u8]) -> String {
     qr_protocol::bytes_to_b64(bytes)
 }
 
-/// QR body 定长字段解码。实现在 qr-protocol 单源,这里只把错误映射成本模块错误类型;
-/// 不得在此重写解码逻辑(与 node 端分裂会导致同一二维码一端过一端拒)。
+/// QR body 定长字段解码。实现在 qr-protocol 单源,这里只把错误映射成本模块错误类型; / QR body fixed-length field decoding. Realize in the qr-protocol single source, here only the error is mapped to the cost module error type;
+/// 不得在此重写解码逻辑(与 node 端分裂会导致同一二维码一端过一端拒)。 / The decoding logic must not be rewritten here (splitting with the node end will cause the same QR code to be rejected at one end).
 fn b64_to_prefixed_hex(value: &str, len: usize, field: &str) -> Result<String, QrParseError> {
     qr_protocol::b64_to_prefixed_hex(value, len, field)
         .map_err(|error| QrParseError::BadField(error.to_string()))

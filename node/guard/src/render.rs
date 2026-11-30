@@ -1,16 +1,16 @@
-//! 转义并渲染节点守卫页面的文本、背景和状态资料。
+//! 转义并渲染节点守卫页面的文本、背景和状态资料。 / Escape and render the text, background and status data of the node guard page.
 
 use super::*;
 
 use crate::constitution::decode_law_head;
 use crate::constitution::MLawVersionLabel;
 
-/// 完整 HTML 外壳模板，内含版本、目录和正文占位标记。
+/// 完整 HTML 外壳模板，内含版本、目录和正文占位标记。 / Complete HTML shell template, including version, table of contents and body placehag.
 const SHELL: &str = include_str!("shell.html");
 
 const BACKGROUND: &[u8] = include_bytes!("../../../icons/constitution.png");
 
-// 只编码本仓固定PNG原件；不读取用户上传或网络输入。
+// 只编码本仓固定PNG原件；不读取用户上传或网络输入。 / Only encode the fixed PNG original of this warehouse; do not read the user's upload or network input.
 fn background_data_uri() -> String {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::from("data:image/png;base64,");
@@ -48,7 +48,7 @@ fn opt_text(bytes: &Option<Vec<u8>>) -> String {
     bytes.as_ref().map(|b| text(b)).unwrap_or_default()
 }
 
-/// HTML 文本转义；链上立法文本仍不得直接破坏桌面端文档外壳。
+/// HTML 文本转义；链上立法文本仍不得直接破坏桌面端文档外壳。 / HTML text escape; the legislative text on the chain must not directly destroy the desktop document shell.
 fn esc(raw: &str) -> String {
     raw.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -57,21 +57,21 @@ fn esc(raw: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-/// 当前生效版本号，桌面端不得提前展示待生效版本。
+/// 当前生效版本号，桌面端不得提前展示待生效版本。 / The current effective version number, the desktop terminal shall not display the version to be effective in advance.
 pub fn effective_version_of_law(law_scale: &[u8]) -> Result<u32, String> {
     let law = decode_law_head(law_scale).map_err(|e| format!("宪法 Law 解码失败:{e:?}"))?;
     law.effective_version
         .ok_or_else(|| "宪法尚无生效版本".to_string())
 }
 
-/// 解码链上不可修改条款 manifest，供桌面端展示徽章。
+/// 解码链上不可修改条款 manifest，供桌面端展示徽章。 / The clause manifest cannot be modified on the decoding chain for the desktop to display the badge.
 pub fn immutable_article_numbers(manifest_scale: &[u8]) -> Result<Vec<u32>, String> {
     let manifest = crate::constitution::MImmutableManifest::decode(&mut &manifest_scale[..])
         .map_err(|e| format!("宪法不可修改条款 manifest 解码失败:{e}"))?;
     Ok(manifest.article_numbers)
 }
 
-/// 把链上结构化宪法 SCALE 字节重建为完整 HTML 文档。
+/// 把链上结构化宪法 SCALE 字节重建为完整 HTML 文档。 / Reconstruct the structured constitution SCALE byte on the chain into a complete HTML document.
 pub fn render_constitution_html(
     law_version_scale: &[u8],
     immutable_article_numbers: &[u32],

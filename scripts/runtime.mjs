@@ -5,6 +5,19 @@ import {zstdDecompressSync} from 'node:zlib'; import {product} from './config.mj
 const root = resolve(import.meta.dirname, '..'), name = product.id, {SKIP_WASM_BUILD: _skip, ...env} = process.env;
 const genesis = '0x' + readFileSync(join(root, 'runtime/primitives/src/genesis.rs'), 'utf8').match(/GENESIS_HASH:[^=]+=\s*hex_literal::hex!\("([a-f0-9]{64})"\)/u)[1];
 const hash = value => /^0x[0-9a-f]{64}$/u.test(value), version = value => Number.isInteger(value) && value >= 0 && value < 0xffffffff;
+// 每次自动化只选择一次Release最新版，随后沿用Cargo.lock构建。 / Each time for automation, only select the latest version of Release, and then use Cargo.lock to build.
+export async function prepareCc58({fetchImpl=fetch,run=execFileSync,read=readFileSync,write=writeFileSync}={}) {
+  const manifest=join(root,'Cargo.toml'), original=read(manifest,'utf8');
+  const line=original.match(/^cc58\s*=\s*\{[^\n]+\}/mu)?.[0];
+  if(!line) throw Error('Cargo.toml缺少cc58来源');
+  const upstream=new URL(JSON.parse(line.match(/git\s*=\s*("[^"]+")/u)[1])).pathname.slice(1).replace(/\.git$/u,'');
+  const response=await fetchImpl(`https://api.github.com/repos/${upstream}/releases/latest`,{headers:{Accept:'application/vnd.github+json',...(process.env.GH_TOKEN?{Authorization:`Bearer ${process.env.GH_TOKEN}`}:{})}});
+  if(!response.ok) throw Error(`读取CC58最新正式Release失败：${response.status}`);
+  const {tag_name:tag}=await response.json();
+  write(manifest,original.replace(line,line.replace(/\b(?:rev|tag)\s*=\s*"[^"]*"/u,()=>`tag = ${JSON.stringify(tag)}`)));
+  run('cargo',['--config','config.toml','update','-p','cc58'],{cwd:root,env,stdio:'inherit'});
+  console.log(`CC58 Release: ${tag}`);return tag;
+}
 export async function rpcRequest(endpoint, method, params, {certificate} = {}) {
   const url = new URL(endpoint); ok(/^https:\/\/127\.0\.0\.1:\d+\/$/u.test(url.href) && certificate);
   return new Promise((resolve, reject) => {
@@ -20,7 +33,14 @@ export async function fetchRuntimeBase(rpc, expected = genesis) {
   ok(specName === name && version(specVersion) && version(transactionVersion));
   return {genesisHash: expected, blockHash, specName, specVersion, transactionVersion};
 }
-export function readRuntimeCertificate(directory = join(homedir(), 'Library/Application Support/gmb')) {
+// 与桌面正式数据目录保持一致，兼容四个平台。 / Match the desktop production data root on all four platforms.
+export function runtimeDataDirectory(platform = process.platform, environment = process.env, home = homedir()) {
+  const parent = platform === 'darwin' ? join(home, 'Library/Application Support')
+    : platform === 'win32' ? environment.APPDATA || join(home, 'AppData/Roaming')
+    : environment.XDG_DATA_HOME || join(home, '.local/share');
+  return join(parent, 'chains');
+}
+export function readRuntimeCertificate(directory = runtimeDataDirectory()) {
   const hex = readFileSync(join(directory, 'rpc-certificate.hex'), 'utf8'); ok(/^(?:[a-f0-9]{2})+$/u.test(hex) && hex.length <= 65536); const der = Buffer.from(hex, 'hex'), cert = new X509Certificate(der); deepEqual(cert.raw, der); return cert.toString();
 }
 export async function automationInputs() {
@@ -42,7 +62,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     String(target.specVersion) === env.CITIZENCHAIN_RELEASE_VERSION && String(target.transactionVersion) === env.CITIZENCHAIN_RUNTIME_TRANSACTION_VERSION);
   const source = join(root, 'runtime/src/lib.rs'), original = base && readFileSync(source, 'utf8');
   if (original) writeFileSync(source, original.replace(/^(    spec_version: )\d+,/m, (_, prefix) => prefix + target.specVersion + ",").replace(/^(    transaction_version: )\d+,/m, (_, prefix) => prefix + target.transactionVersion + ","));
-  try { execFileSync('cargo', ['--config', 'config.toml', 'build', '--locked', '--release', '-p', 'runtime', '--no-default-features', '--features', 'std'],
+  try { execFileSync('cargo', ['--config', 'config.toml', 'build', '--locked', '--release', '-p', 'runtime', '--no-default-features', '--features', fixture && env.CITIZENCHAIN_CROSSCHAIN_TEST_FIXTURE==='1' ? 'std,crosschain-test-fixtures' : 'std'],
     {cwd: root, stdio: 'inherit', env: {...env, CARGO_TARGET_DIR: cargo, CITIZENCHAIN_BUILD_RUNTIME_WASM: '1'}}); } finally { if (original) writeFileSync(source, original); }
   const output = join(work, fixture ? 'fixture' : 'artifact'); mkdirSync(output, {recursive: true}); for (const file of fixture ? ['runtime.wasm'] : product.platforms.wasm.files) {
     const source = join(cargo, 'release/wbuild/runtime', file); if (target) deepEqual(readRuntimeWasmVersion(readFileSync(source)), target); cpSync(source, join(output, file));

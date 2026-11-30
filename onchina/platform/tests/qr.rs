@@ -1,4 +1,4 @@
-//! 验证固定账户码的规范字段、账户文本及临时字段拒绝。
+//! 验证固定账户码的规范字段、账户文本及临时字段拒绝。 / Verify the rejection of the standard fields, account text and temporary fields of the fixed account code.
 
 use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -22,7 +22,7 @@ fn account_id_code_parser_returns_canonical_account_id() {
 
 #[test]
 fn account_id_code_parser_rejects_aliases_extra_and_temporary_fields() {
-    // 字段别名。
+    // 字段别名。 / Field alias.
     let mut alias: serde_json::Value =
         serde_json::from_str(&account_id_code_json()).expect("测试 JSON");
     let body = alias["b"].as_object_mut().expect("测试 body");
@@ -30,13 +30,13 @@ fn account_id_code_parser_rejects_aliases_extra_and_temporary_fields() {
     body.insert("account".into(), account_id);
     assert!(parse_account_id_code(&alias.to_string()).is_err());
 
-    // 固定码不得带时效字段。
+    // 固定码不得带时效字段。 / The fixed code must not have a time limit field.
     let mut temporary: serde_json::Value =
         serde_json::from_str(&account_id_code_json()).expect("测试 JSON");
     temporary["i"] = serde_json::json!("forbidden");
     assert!(parse_account_id_code(&temporary.to_string()).is_err());
 
-    // 钱包码只声明账户,不得夹带身份字段。
+    // 钱包码只声明账户,不得夹带身份字段。 / The wallet code only declares the account and must not be in the identity field.
     let mut extra: serde_json::Value =
         serde_json::from_str(&account_id_code_json()).expect("测试 JSON");
     extra["b"]["display_name"] = serde_json::json!("测试管理员");
@@ -50,7 +50,7 @@ fn account_id_code_parser_rejects_aliases_extra_and_temporary_fields() {
 
 #[test]
 fn account_id_code_parser_rejects_noncanonical_account_id() {
-    // CC58 不是授权主键,钱包码只收 account_id。
+    // CC58 不是授权主键,钱包码只收 account_id。 / CC58 is not an authorized primary key, and the wallet code only accepts account_id.
     let cc58_address =
         crate::crypto::pubkey::account_id_to_cc58(ACCOUNT_ID).expect("测试账户可转 CC58");
     let mut as_cc58: serde_json::Value =
@@ -58,7 +58,7 @@ fn account_id_code_parser_rejects_noncanonical_account_id() {
     as_cc58["b"]["n"] = serde_json::json!(cc58_address);
     assert!(parse_account_id_code(&as_cc58.to_string()).is_err());
 
-    // 大写 hex、缺 0x、首尾空格全部拒绝。
+    // 大写 hex、缺 0x、首尾空格全部拒绝。 / All capital hex, missing 0x, and the first and last spaces are all rejected.
     for bad in [
         ACCOUNT_ID.to_uppercase(),
         ACCOUNT_ID.trim_start_matches("0x").to_string(),
@@ -73,7 +73,7 @@ fn account_id_code_parser_rejects_noncanonical_account_id() {
 
 #[test]
 fn account_id_code_parser_rejects_legacy_chat_node_pairing_payload() {
-    // k=5 已从已废止的 chat_node_pairing 回收给钱包码;旧载荷靠 body 字段集拒绝。
+    // k=5 已从已废止的 chat_node_pairing 回收给钱包码;旧载荷靠 body 字段集拒绝。 / K=5 has been recycled from the abandoned chat_node_pairing to the wallet code; the old load is rejected by the body field set.
     let legacy = serde_json::json!({
         "p": QR_V1,
         "k": 5,
@@ -151,7 +151,7 @@ fn sign_response_parses_paired_current_account_handover_signature() {
 
 #[test]
 fn domain_sign_request_leaves_account_empty_and_carries_exact_authorization_template() {
-    // b.u 留空；b.d 必须原样携带完整授权模板，构造器不得重排或补写业务字段。
+    // b.u 留空；b.d 必须原样携带完整授权模板，构造器不得重排或补写业务字段。 / B.u remains blank; b.d must carry the complete authorization template as it is, and the constructor must not rearrend or rewrite the business fields.
     let mut authorization_template = vec![0xaau8; 32];
     authorization_template.extend_from_slice(b"\x68CN220-CTZN2-198805200-2026");
     authorization_template.extend_from_slice(&[0u8; 32]);

@@ -1,4 +1,4 @@
-//! 验证规范账户文本、准确比较及CC58展示转换。
+//! 验证规范账户文本、准确比较及CC58展示转换。 / Verify the standard account text, accurate comparison and CC58 display conversion.
 
 use super::*;
 

@@ -1,4 +1,4 @@
-// 工程结构使用真实声明与公开入口，类型检查由本仓公开命令实际执行。
+// 工程结构使用真实声明与公开入口，类型检查由本仓公开命令实际执行。 / The project structure uses true declarations and public entrances, and the type check is actually executed by the public order of the warehouse.
 import { expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -18,7 +18,7 @@ it('独立前端只保留必需根文件，公开入口指向当前唯一实现'
     expect(command).toHaveLength(4);
     expect(existsSync(resolve(frontend, command[3]))).toBe(true);
     for (const target of Object.values(declared.exports)) {
-      // 仅供共享类型的入口使用标准types条件，不声明不存在的运行时对象。
+      // 仅供共享类型的入口使用标准types条件，不声明不存在的运行时对象。 / Only for the entrance of the shared type to use the standard types condition, do not declare non-existent runtime objects.
       if (typeof target !== 'string') expect(Object.keys(target as object)).toEqual(['types']);
       const source = typeof target === 'string' ? target : (target as { types: string }).types;
       expect(source.startsWith('./')).toBe(true);
@@ -29,7 +29,7 @@ it('独立前端只保留必需根文件，公开入口指向当前唯一实现'
   expect(existsSync(join(root, 'tsconfig.json'))).toBe(false);
 });
 
-// 配置只从公开声明读取，不导入已删除的编译实现或启动宿主。
+// 配置只从公开声明读取，不导入已删除的编译实现或启动宿主。 / The configuration is only read from the public declaration, and does not import the deleted compilation implementation or start the host.
 it('办证授权只属于运行期，公开配置不读取构建环境或配置代理', async () => {
   const file = pathToFileURL(resolve(import.meta.dirname, '../../../scripts/config.mjs')).href;
   const {manifest, describeConfiguration} = await import(/* @vite-ignore */ file);

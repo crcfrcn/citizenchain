@@ -1,6 +1,6 @@
-//! 构造普通多签转账、安全基金和归集提案的冷签请求。
+//! 构造普通多签转账、安全基金和归集提案的冷签请求。 / Construct ordinary multi-sign transfer, safety fund and cold sign request for collection proposals.
 
-/// 构建 propose_transfer 签名请求（创建转账提案：pallet=17, call=0）。
+/// 构建 propose_transfer 签名请求（创建转账提案：pallet=17, call=0）。 / Build a proposal_transfer signature request (create a transfer proposal: pallet=17, call=0).
 
 pub(crate) fn build_propose_transfer_sign_request(
     signer_public_key: &str,
@@ -53,7 +53,7 @@ pub(crate) fn build_propose_transfer_sign_request(
     )
 }
 
-/// 构建安全基金转账提案签名请求（pallet=17, call=1）。
+/// 构建安全基金转账提案签名请求（pallet=17, call=1）。 / Build a safety fund transfer proposal signature request (pallet=17, call=1).
 pub(crate) fn build_propose_safety_fund_sign_request(
     signer_public_key: &str,
     actor_cid_number: &str,
@@ -82,7 +82,7 @@ pub(crate) fn build_propose_safety_fund_sign_request(
     )
 }
 
-/// 构建手续费划转提案签名请求（pallet=17, call=2）。
+/// 构建手续费划转提案签名请求（pallet=17, call=2）。 / Construction fee transfer proposal signature request (pallet=17, call=2).
 pub(crate) fn build_propose_sweep_sign_request(
     signer_public_key: &str,
     actor_cid_number: &str,
@@ -107,7 +107,7 @@ pub(crate) fn build_propose_sweep_sign_request(
     )
 }
 
-/// 安全基金转账 call_data，供签名构造和签名响应提交复用。
+/// 安全基金转账 call_data，供签名构造和签名响应提交复用。 / Safety fund transfer call_data for signature construction and signature response submission and reuse.
 pub(crate) fn build_safety_fund_call_data(
     actor_cid_number: &str,
     proposer_role_code: &str,
@@ -156,7 +156,7 @@ pub(crate) fn build_safety_fund_call_data(
     Ok(call_data)
 }
 
-/// 普通机构多签转账 call_data，供签名构造和签名响应提交复用。
+/// 普通机构多签转账 call_data，供签名构造和签名响应提交复用。 / Ordinary institutions sign multiple transfers call_data for signature construction and signature response submission and reuse.
 pub(crate) fn build_transfer_call_data(
     actor_cid_number: &str,
     proposer_role_code: &str,
@@ -187,10 +187,10 @@ pub(crate) fn build_transfer_call_data(
     );
     call_data.push(17u8);
     call_data.push(0u8);
-    // Option<CidNumber>::Some 判别值 + CID，再跟明确的资金账户。
+    // Option<CidNumber>::Some 判别值 + CID，再跟明确的资金账户。 / Option<CidNumber>::Some distinguish the value + CID, and then follow the clear fund account.
     call_data.push(1u8);
     call_data.extend_from_slice(&actor_cid);
-    // 机构转账必须同时携带 Option<RoleCode>::Some。
+    // 机构转账必须同时携带 Option<RoleCode>::Some。 / Institutional transfers must also carry Option<RoleCode>::Some.
     call_data.push(1u8);
     call_data.extend_from_slice(&proposer_role);
     call_data.extend_from_slice(institution_account_id);
@@ -201,7 +201,7 @@ pub(crate) fn build_transfer_call_data(
     Ok(call_data)
 }
 
-/// 手续费划转 call_data，供签名构造和签名响应提交复用。
+/// 手续费划转 call_data，供签名构造和签名响应提交复用。 / The handling fee is transferred to call_data for signature construction and signature response submission and reuse.
 pub(crate) fn build_sweep_call_data(
     actor_cid_number: &str,
     proposer_role_code: &str,
@@ -227,7 +227,7 @@ pub(crate) fn build_sweep_call_data(
     Ok(call_data)
 }
 
-/// 按链上 `CID_NUMBER_MAX_BYTES` 约束 SCALE 编码机构交易唯一主键。
+/// 按链上 `CID_NUMBER_MAX_BYTES` 约束 SCALE 编码机构交易唯一主键。 / PRESS THE `CID_NUMBER_MAX_BYTES` ON THE CHAIN TO CONSTRAIN THE SCALE ENCODING AGENCY TO TRADE THE UNIQUE PRIMARY KEY.
 fn encode_actor_cid(actor_cid_number: &str) -> Result<Vec<u8>, String> {
     if actor_cid_number.is_empty()
         || actor_cid_number.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize
@@ -239,7 +239,7 @@ fn encode_actor_cid(actor_cid_number: &str) -> Result<Vec<u8>, String> {
     Ok(encoded)
 }
 
-/// 按链上 `RoleCode` 上限编码岗位码；管理员账户本身不代表业务权限。
+/// 按链上 `RoleCode` 上限编码岗位码；管理员账户本身不代表业务权限。 / Code the post code according to the upper limit of `RoleCode` on the chain; the administrator account itself does not represent business authority.
 fn encode_proposer_role_code(proposer_role_code: &str) -> Result<Vec<u8>, String> {
     let proposer_role_code = proposer_role_code.trim();
     if proposer_role_code.is_empty() || proposer_role_code.len() > 64 {

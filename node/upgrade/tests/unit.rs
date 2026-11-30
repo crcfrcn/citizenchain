@@ -1,4 +1,4 @@
-//! 验证升级原因和CID容量，以及PoW版本、算法和窗口边界。
+//! 验证升级原因和CID容量，以及PoW版本、算法和窗口边界。 / Verify the reason for the upgrade and CID capacity, as well as the PoW version, algorithm and window boundary.
 
 use super::*;
 

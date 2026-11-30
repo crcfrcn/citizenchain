@@ -1,4 +1,4 @@
-// 法代始终对应唯一LR岗位，以人员CID任免，不编辑独立机构钱包。
+// 法代始终对应唯一LR岗位，以人员CID任免，不编辑独立机构钱包。 / The legal representative always corresponds to the only LR position, appoints and dismisses according to personnel CID, and does not edit the wallet of independent institutions.
 import { useState } from 'react';
 import { Alert, Button, Card, Descriptions, Input, Modal, Space } from 'antd';
 import { IdentityCidInput } from '../controls/IdentityCidInput';

@@ -1,4 +1,4 @@
-//! 解码决议发行提案及其分配明细。
+//! 解码决议发行提案及其分配明细。 / Decode the proposal of the resolution and its distribution details.
 
 use crate::types::IssuanceAllocationItem;
 use crate::types::ResolutionIssuanceDetail;
@@ -13,7 +13,7 @@ pub fn decode_resolution_issuance_action(
     proposal_id: u128,
     data: &[u8],
 ) -> Option<ResolutionIssuanceDetail> {
-    // SCALE 布局：MODULE_TAG("res-iss":7) + actor_cid_number + proposer_role_code
+    // SCALE 布局：MODULE_TAG("res-iss":7) + actor_cid_number + proposer_role_code / SCALE Layout: MODULE_TAG("res-iss":7) + actor_cid_number + proposer_role_code
     //            + proposer(32) + reason(Compact+bytes) + total_amount(u128:16)
     //            + allocations(Compact<count> + N × (recipient(32) + amount(u128:16)))
     let tag = TAG_RESOLUTION_ISSUANCE;

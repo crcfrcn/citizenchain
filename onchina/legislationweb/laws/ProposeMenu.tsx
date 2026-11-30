@@ -1,4 +1,4 @@
-// 按后端候选呈现可发起法律动作和表决类型，打开对应编辑器。
+// 按后端候选呈现可发起法律动作和表决类型，打开对应编辑器。 / According to the back-end candidate to present the types of legal actions and voting that can be initiated, and open the corresponding editor.
 
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Select, Space } from 'antd';

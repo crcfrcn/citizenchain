@@ -1,4 +1,4 @@
-//! 将议员名册、活跃提案和逐席投票装配为只读看板。
+//! 将议员名册、活跃提案和逐席投票装配为只读看板。 / The list of members, active proposals and seat-by-seat voting are assembled into read-only boards.
 
 use std::collections::HashMap;
 
@@ -12,13 +12,13 @@ use super::chain_read::{
 };
 use super::model::{ActiveProposalView, DisplayBoard, SeatView};
 
-/// 立法提案种类判别式(对齐链端 engingcore `PROPOSAL_KIND_LEGISLATION`)。
+/// 立法提案种类判别式(对齐链端 engingcore `PROPOSAL_KIND_LEGISLATION`)。 / Legislative proposal type discrimination (align chain end engingcore `PROPOSAL_KIND_LEGISLATION`).
 const PROPOSAL_KIND_LEGISLATION: u8 = 2;
 
-/// 装配本节点机构的大屏看板:名册 + 活跃立法提案(逐席投票)。
+/// 装配本节点机构的大屏看板:名册 + 活跃立法提案(逐席投票)。 / Assemble the large-screen billboard of this node institution: roster + active legislative proposal (voting one-by-seat).
 ///
-/// 活跃提案来自 `ActiveProposalsBySubject[InstitutionCid(cid_number)]`;逐个取进度投影,
-/// 非法律提案（无 `LegislationMetas`）或已清理者跳过。
+/// 活跃提案来自 `ActiveProposalsBySubject[InstitutionCid(cid_number)]`;逐个取进度投影, / Active proposals come from `ActiveProposalsBySubject[InstitutionCid(cid_number)]`; take the progress projection one by one,
+/// 非法律提案（无 `LegislationMetas`）或已清理者跳过。 / Non-legal proposals (no `LegislationMetas`) or those who have been cleaned up should skip.
 pub(crate) async fn build_display_board(
     identity: &NodeInstitutionIdentity,
     institution_code: String,
@@ -29,7 +29,7 @@ pub(crate) async fn build_display_board(
     let roster = fetch_active_assignments_onchain(identity)
         .await?
         .unwrap_or_default();
-    // FRG 是唯一机构身份；其任职地域不产生立法提案。
+    // FRG 是唯一机构身份；其任职地域不产生立法提案。 / FRG is the only institutional identity; its area of office does not produce legislative proposals.
     let active_ids = if onchina::chain_runtime::is_tier1_registry(&institution_code) {
         Vec::new()
     } else {
@@ -77,7 +77,7 @@ pub(crate) async fn build_display_board(
     })
 }
 
-/// 名册左连接逐席投票 → 席位板 + 聚合计数(纯装配,可单测)。
+/// 名册左连接逐席投票 → 席位板 + 聚合计数(纯装配,可单测)。 / The left link of the roster is seat-by-seat voting → seat board + aggregate counting (pure assembly, can be tested alone).
 fn build_active_proposal_view(
     state: LegProposalState,
     institution_cid: &str,

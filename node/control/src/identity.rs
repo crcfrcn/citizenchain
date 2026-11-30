@@ -1,4 +1,4 @@
-//! 从实际PeerID推导节点身份及当前运行状态。
+//! 从实际PeerID推导节点身份及当前运行状态。 / Derive the node identity and current operating status from the actual PeerID.
 
 use crate::rpc::rpc_post;
 use crate::state::AppState;
@@ -9,7 +9,7 @@ use tauri::Manager;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 首页展示的节点运行状态。
+/// 首页展示的节点运行状态。 / The operation status of the node displayed on the home page.
 pub struct NodeStatus {
     pub running: bool,
     pub state: String,
@@ -19,15 +19,22 @@ pub struct NodeStatus {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 首页展示的节点身份信息。
+/// 首页展示的节点身份信息。 / The node identity information displayed on the home page.
 pub struct NodeIdentity {
     pub peer_id: Option<String>,
     pub role: Option<String>,
-    /// 本节点启动链的创世哈希，统一取自本机 RPC 的 block #0 哈希缓存。
+    /// 本节点启动链的创世哈希，统一取自本机 RPC 的 block #0 哈希缓存。 / The creation hash of this node startup chain is uniformly taken from the block #0 hash cache of the local RPC.
     pub genesis_hash: Option<String>,
+    pub country_code: Option<String>,
 }
 
-// 角色由 bootnode 对应机构的 `cid_short_name` 映射得出，未命中时统一按“全节点”展示。
+// 国家码来自实际运行节点的链规属性。 / Country code comes from the running node's specification properties.
+fn country_code_from_properties(properties: &Value) -> Option<String> {
+    let code = properties.get("countryCode")?.as_str()?;
+    (code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase())).then(|| code.to_owned())
+}
+
+// 角色由 bootnode 对应机构的 `cid_short_name` 映射得出，未命中时统一按“全节点”展示。 / The role is mapped by the `cid_short_name` of the corresponding mechanism of the bootnode, and when it is not hit, it is displayed under the "full node".
 fn role_from_peer_id(peer_id: Option<&str>) -> String {
     if let Some(pid) = peer_id {
         if let Ok(Some(cid_short_name)) =
@@ -63,8 +70,8 @@ pub fn current_status(app: &AppHandle) -> Result<NodeStatus, String> {
             state.node_handle.take()
         } else {
             if state.node_handle.is_some() {
-                // 线程存活不代表 RPC 已可用。保留 starting / initializing /
-                // restarting 等中间态,只修正“不一致的 stopped + handle 存在”状态。
+                // 线程存活不代表 RPC 已可用。保留 starting / initializing / / Thread survival does not mean that RPC is available. Keep starting / initializing /
+                // restarting 等中间态,只修正“不一致的 stopped + handle 存在”状态。 / The intermediate state such as restarting only corrects the state of "inconsistent stopped + handle existence".
                 if state.node_state == crate::state::NodeLifecycleState::Stopped {
                     state.node_state = crate::state::NodeLifecycleState::Running;
                     state.last_error = None;
@@ -73,7 +80,7 @@ pub fn current_status(app: &AppHandle) -> Result<NodeStatus, String> {
             None
         }
     };
-    // 异常退出的线程句柄在释放 state 锁后 drop，避免状态查询阻塞其它命令。
+    // 异常退出的线程句柄在释放 state 锁后 drop，避免状态查询阻塞其它命令。 / The abnormally exited thread handle drops after releasing the state lock to avoid the state query blocking other commands.
     drop(stale_handle);
 
     let (managed_running, state_label, last_error) = {
@@ -114,11 +121,12 @@ fn get_node_identity_sync(app: AppHandle) -> Result<NodeIdentity, String> {
             peer_id: None,
             role: Some("全节点".to_string()),
             genesis_hash: None,
+            country_code: None,
         });
     }
 
-    // 节点进入 Running 前已经完成 block #0 RPC 就绪校验；这里复用同一缓存，
-    // 不硬编码链指纹，也不为首页三秒刷新重复请求 block #0。
+    // 节点进入 Running 前已经完成 block #0 RPC 就绪校验；这里复用同一缓存， / The node has completed the block #0 RPC readiness check before entering Running; the same cache is reused here,
+    // 不硬编码链指纹，也不为首页三秒刷新重复请求 block #0。 / Do not hard code the chain fingerprint, and do not refresh the duplicate request block #0 for the homepage in three seconds.
     let genesis_hash = nodedesktop::rpc::cached_genesis_hash()?;
     let local_peer_id = rpc_post("system_localPeerId", Value::Array(vec![]))
         .ok()
@@ -129,6 +137,10 @@ fn get_node_identity_sync(app: AppHandle) -> Result<NodeIdentity, String> {
         peer_id: local_peer_id,
         role: Some(role),
         genesis_hash: Some(genesis_hash),
+        country_code: rpc_post("system_properties", Value::Array(vec![]))
+            .ok()
+            .as_ref()
+            .and_then(country_code_from_properties),
     })
 }
 

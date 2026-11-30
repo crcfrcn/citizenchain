@@ -1,4 +1,4 @@
-//! 验证注册协会实例营利属性及其他机构固定属性。
+//! 验证注册协会实例营利属性及其他机构固定属性。 / Verify the profit-tor-profit attributes of the registered association instance and the fixed attributes of other institutions.
 
 use super::*;
 

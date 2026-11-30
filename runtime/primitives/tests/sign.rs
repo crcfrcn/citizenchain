@@ -1,4 +1,4 @@
-//! 验证公民业务签名原语及最大年份CID的固定槽位。
+//! 验证公民业务签名原语及最大年份CID的固定槽位。 / Verify the original language of the citizen business signature and the fixed slot of the maximum year CID.
 
 mod sign {
 

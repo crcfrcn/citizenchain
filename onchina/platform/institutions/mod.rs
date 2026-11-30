@@ -1,4 +1,4 @@
-//! 统一公开机构接口，查询本机构资料，并维护机构投影。
+//! 统一公开机构接口，查询本机构资料，并维护机构投影。 / Unify and disclose the institutional interface, query the institutional information, and maintain the institutional projection.
 
 #[path = "accounts.rs"]
 mod accounts;
@@ -110,9 +110,9 @@ pub fn balance_fen(
         .flatten()
 }
 
-/// 当前登录机构详情。
+/// 当前登录机构详情。 / Current login institution details.
 ///
-/// 只读取本次有效任职选择的机构CID；不接受客户端另传机构，不改宿主绑定。
+/// 只读取本次有效任职选择的机构CID；不接受客户端另传机构，不改宿主绑定。 / Read only the institution CID selected through the current active appointment; accept no separate institution supplied by the client and do not change the host binding.
 pub(crate) async fn get_own_institution(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -121,7 +121,7 @@ pub(crate) async fn get_own_institution(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    // 本机构来自本次已验证的任职选择，宿主绑定只管理本机生命周期。
+    // 本机构来自本次已验证的任职选择，宿主绑定只管理本机生命周期。 / This institution comes from the verified job selection, and the host binding only manages the local lifecycle.
     let cid_number = ctx.institution_cid_number.clone();
     let local = match state.db.get_institution_with_accounts(&cid_number) {
         Ok(row) => row.map(|(inst, _)| inst),
@@ -187,7 +187,7 @@ pub(crate) async fn get_own_institution(
     .into_response()
 }
 
-/// 绑定机构及公共机构字段的原投影实现；仅调整归属，不改CID地域规则。
+/// 绑定机构及公共机构字段的原投影实现；仅调整归属，不改CID地域规则。 / The original projection of the fields of binding institutions and public institutions is realized; only the affiliation is adjusted, and the CID geographical rules are not changed.
 mod projection {
     use crate::chain_runtime::{institution_lookup_at, is_tier1_registry, OnChainInstitution};
     use crate::codes::InstitutionCategory;
@@ -197,13 +197,13 @@ mod projection {
     use chrono::{DateTime, Utc};
     use primitives::cid::code::is_private_legal_code;
     use primitives::cid::number::{cid_scope_codes, parse_cid_number_parts};
-    /// 链上机构数据(公权/私权;由 chain_read 层从 Institutions 读出)。
+    /// 链上机构数据(公权/私权;由 chain_read 层从 Institutions 读出)。 / On-chain institutional data (public/private rights; read from Institutions by the chain_read layer).
     #[derive(Debug, Clone)]
     pub struct ChainInstitution {
         pub cid_number: String,
-        /// CID 省码(= 归属省)。
+        /// CID 省码(= 归属省)。 / CID province code (= belongs to the province).
         pub province_code: String,
-        /// CID 市码(= 归属市)。机构按 CID 市码归属,不依赖 residence。
+        /// CID 市码(= 归属市)。机构按 CID 市码归属,不依赖 residence。 / CID city code (= belonging city). The institution belongs according to the CID city code and does not rely on residence.
         pub city_code: String,
         pub town_code: String,
         pub cid_full_name: String,
@@ -214,21 +214,21 @@ mod projection {
         pub legal_representative: Option<LegalRepresentative>,
     }
     #[derive(Debug, Clone, PartialEq, Eq)]
-    /// 本节点作用域，沿用原省代码及省内市编号。
+    /// 本节点作用域，沿用原省代码及省内市编号。 / The scope of this node uses the original provincial code and the provincial city number.
     pub struct NodeScope {
         pub province_code: String,
         pub city_code: String,
     }
-    /// 链上字段优先；缺失时保留本地正本，其后才为空串。
+    /// 链上字段优先；缺失时保留本地正本，其后才为空串。 / On-chain fields take precedence; keep the local original when missing, and then empty strings.
     pub fn chain_or_local_str(chain: &Option<String>, local: Option<&str>) -> String {
         chain
             .clone()
             .or_else(|| local.map(str::to_string))
             .unwrap_or_default()
     }
-    /// 从机构 CID 唯一解析 (province_code, city_code)。复用 primitives 权威单源
-    /// `cid_scope_codes`;人主体 CID(去地域化、R5 不载省市)传入即 fail-closed 返回 Err。
-    /// 本函数仅应收机构 CID(节点自身机构 / 公私权机构投影)。
+    /// 从机构 CID 唯一解析 (province_code, city_code)。复用 primitives 权威单源 / Unique analysis from the agency CID (province_code, city_code). Reuse primitives authoritative single source
+    /// `cid_scope_codes`;人主体 CID(去地域化、R5 不载省市)传入即 fail-closed 返回 Err。 / `cid_scope_codes`; human subject CID (de-regionalization, R5 does not contain provinces and cities) is fail-closed and returns to Err.
+    /// 本函数仅应收机构 CID(节点自身机构 / 公私权机构投影)。 / This function is only the receivable agency CID (node's own institution/public and private rights institution projection).
     pub fn r5_province_city(cid_number: &str) -> Result<(String, String), String> {
         let (province, city) = cid_scope_codes(cid_number.as_bytes())
             .map_err(|e| format!("cid {cid_number} scope invalid: {e}"))?;
@@ -237,8 +237,8 @@ mod projection {
             String::from_utf8_lossy(&city).into_owned(),
         ))
     }
-    /// 解析本节点作用域:`Ok(None)` = 未绑定机构;`Ok(Some((is_federal, scope)))`。
-    /// 城市/省注册局 scope = 其自身机构 CID 的 (省,市);联邦(Tier1)只用 is_federal 标记。
+    /// 解析本节点作用域:`Ok(None)` = 未绑定机构;`Ok(Some((is_federal, scope)))`。 / Parse the scope of this node: `Ok(None)` = unbound institution; `Ok(Some((is_federal, scope)))`.
+    /// 城市/省注册局 scope = 其自身机构 CID 的 (省,市);联邦(Tier1)只用 is_federal 标记。 / City/provincial registry scope = its own institution CID's (provincial, city); the federal (Tier1) only uses the is_federal mark.
     pub fn resolve_node_scope(db: &Db) -> Result<Option<(bool, NodeScope)>, String> {
         let Some(binding) = crate::authentication::repo::active_node_binding(db)? else {
             return Ok(None);
@@ -296,12 +296,12 @@ mod projection {
             legal_representative,
         })
     }
-    /// 计算机构投影要写回的最终行;`None` = 不在本作用域,跳过。
+    /// 计算机构投影要写回的最终行;`None` = 不在本作用域,跳过。 / The final line to be written back by the calculation mechanism projection; `None` = not in this scope, skip.
     ///
-    /// - **作用域**:机构按 CID 的 (省,市) 归属;不匹配本节点则跳过。
-    /// - **链上来源列**(投影权威):全称/简称、省/市/镇码、机构码、盈利位、法人标记、法定代表人。
-    /// - **链下正本列**(绝不覆盖,从 existing 保留):法定代表人证件照、机构业务分类(private_type/
-    ///   partnership_kind/education_type,由市补录)、创建人、创建时间。
+    /// - **作用域**:机构按 CID 的 (省,市) 归属;不匹配本节点则跳过。 / - **Scope**: The institution belongs according to the (provincial, city) of CID; if it does not match this node, it will be skipped.
+    /// - **链上来源列**(投影权威):全称/简称、省/市/镇码、机构码、盈利位、法人标记、法定代表人。 / - **Source column on the chain** (projection authority): full name/abbreviation, province/city/town code, institution code, profit bit, legal person mark, legal representative.
+    /// - **链下正本列**(绝不覆盖,从 existing 保留):法定代表人证件照、机构业务分类(private_type/ / - **The original column under the chain** (never covered, reserved from existing): legal representative's ID photo, institutional business classification (private_type/
+    ///   partnership_kind/education_type,由市补录)、创建人、创建时间。 / partnership_kind/education_type, supplemented by the city), creator, creation time.
     pub fn merge_institution_record(
         chain: &ChainInstitution,
         existing: Option<&Institution>,
@@ -325,7 +325,7 @@ mod projection {
                 InstitutionCategory::GovInstitution
             },
             p1: if chain.profit { "1" } else { "0" }.to_string(),
-            // 行政区名字不入库(china.sqlite 单源,读时派生),只存代码。
+            // 行政区名字不入库(china.sqlite 单源,读时派生),只存代码。 / The name of the administrative district is not included in the library (china.sqlite single source, derived when reading), only the code is stored.
             province_name: String::new(),
             city_name: String::new(),
             town_name: String::new(),
@@ -333,10 +333,10 @@ mod projection {
             city_code: chain.city_code.clone(),
             town_code: chain.town_code.clone(),
             institution_code: chain.institution_code.clone(),
-            // ── 链下正本 / 市补录业务分类:保留 existing ──
+            // ── 链下正本 / 市补录业务分类:保留 existing ── / ── Under-chain original / Municipal supplementary business classification: keep existing ──
             education_type: existing.and_then(|e| e.education_type.clone()),
-            // private_type 优先保留本地既有(市补录可能更细),纯链上投影(existing=None)按机构码
-            // 确定性派生,否则私权列表 SQL 的 `private_type IS NOT NULL` 会漏掉纯投影的私权机构。
+            // private_type 优先保留本地既有(市补录可能更细),纯链上投影(existing=None)按机构码 / private_type gives priority to retaining the local existing (the city's supplementary recording may be finer), and the pure on-chain projection (existing=None) according to the institutional code
+            // 确定性派生,否则私权列表 SQL 的 `private_type IS NOT NULL` 会漏掉纯投影的私权机构。 / Deterministic derivation, otherwise the `private_type IS NOT NULL` of the private rights list SQL will miss the private rights mechanism of pure projection.
             private_type: existing.and_then(|e| e.private_type.clone()).or_else(|| {
                 crate::institutions::private_type_code_from_institution_code(
                     &chain.institution_code,
@@ -345,14 +345,14 @@ mod projection {
             }),
             partnership_kind: existing.and_then(|e| e.partnership_kind.clone()),
             has_legal_personality: if chain.is_private {
-                Some(true) // 私权法人
+                Some(true) // 私权法人 / Private legal person
             } else {
                 existing.and_then(|e| e.has_legal_personality)
             },
             parent_cid_number: existing.and_then(|e| e.parent_cid_number.clone()),
-            // ── 链上来源:法定代表人(姓名/CID/账户)投影权威 ──
+            // ── 链上来源:法定代表人(姓名/CID/账户)投影权威 ── / ── On-chain source: legal representative (name/CID/account) projection authority ──
             legal_representative: chain.legal_representative.clone(),
-            // ── 链下正本:证件照保留 existing ──
+            // ── 链下正本:证件照保留 existing ── / ── Under-chain original: ID photo retention existing ──
             photo_path: existing.and_then(|e| e.photo_path.clone()),
             photo_name: existing.and_then(|e| e.photo_name.clone()),
             photo_mime: existing.and_then(|e| e.photo_mime.clone()),
@@ -366,7 +366,7 @@ mod projection {
         chain: &ChainInstitution,
         scope: &NodeScope,
     ) -> Result<bool, String> {
-        // 照片更新也锁定 subjects 行；锁后再读取并保留链下字段。
+        // 照片更新也锁定 subjects 行；锁后再读取并保留链下字段。 / The photo update also pinned subjects line; read and keep the under-chain field after locking.
         conn.query_opt(
             "SELECT cid_number FROM subject WHERE cid_number=$1 FOR UPDATE",
             &[&chain.cid_number],
@@ -381,8 +381,8 @@ mod projection {
         Db::upsert_target_subject_rows(conn, &row)?;
         Ok(true)
     }
-    /// 绑定机构不局限于创世基金会或 CREG：准确 CID 的机构及账户在固定 finalized 区块投影。
-    /// 网络读在事务外；落库时复核原绑定并保留照片、创建人等链下正本。
+    /// 绑定机构不局限于创世基金会或 CREG：准确 CID 的机构及账户在固定 finalized 区块投影。 / Binding institutions are not limited to Genesis Foundation or CREG: the institutions and accounts of accurate CID are projected in the fixed finalized block.
+    /// 网络读在事务外；落库时复核原绑定并保留照片、创建人等链下正本。 / The network reads outside the transaction; when it is stored, review the original binding and keep the original under the chain such as photos and creators.
     pub(crate) async fn refresh_bound_institution(db: &Db) -> Result<bool, String> {
         let Some(binding) = crate::authentication::repo::active_node_binding(db)? else {
             return Ok(false);
@@ -437,7 +437,7 @@ mod projection {
                 &[&binding.institution_cid_number,&province,&city,&name,&account_id]).map_err(|e| e.to_string())?;
             names.push(name);
         }
-        // 仅清理由链同步拥有的账户查询行；机构档案与附件均保留。
+        // 仅清理由链同步拥有的账户查询行；机构档案与附件均保留。 / Only clear the account inquiry line owned synchronously by the reason chain; institutional files and attachments are retained.
         tx.execute("DELETE FROM account WHERE cid_number=$1 AND NOT(account_name=ANY($2))", &[&binding.institution_cid_number,&names]).map_err(|e| e.to_string())?;
         tx.execute("INSERT INTO projection(projection_key,genesis_hash,block_hash,block_number,item_count,account_count,state_code,synced_at) VALUES($1,$2,$3,$4,$5,$6,'OK',now()) ON CONFLICT(projection_key) DO UPDATE SET genesis_hash=EXCLUDED.genesis_hash,block_hash=EXCLUDED.block_hash,block_number=EXCLUDED.block_number,item_count=EXCLUDED.item_count,account_count=EXCLUDED.account_count,state_code='OK',synced_at=now()",
             &[&key,&genesis,&hash,&i64::from(finalized.block_number),&(if chain.is_some() { 1i64 } else { 0i64 }),&i64::try_from(accounts.len()).map_err(|_| "account count exceeds i64")?]).map_err(|e| e.to_string())?;
@@ -447,7 +447,7 @@ mod projection {
     }
 }
 
-/// 公共机构治理只读的身份字段；完整公民档案与投影仍由注册局维护。
+/// 公共机构治理只读的身份字段；完整公民档案与投影仍由注册局维护。 / Public institutions manage read-only identity fields; complete citizen files and projections are still maintained by the registry.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct GovernanceCitizen {
     pub(crate) cid_number: String,
@@ -455,7 +455,7 @@ pub(crate) struct GovernanceCitizen {
     pub(crate) given_name: String,
     pub(crate) account_id: Option<String>,
 }
-// 私权机构类别字符串真源，既有值不变；此处不解析CID或地区。
+// 私权机构类别字符串真源，既有值不变；此处不解析CID或地区。 / The original source of the private rights institution category string, the existing value remains unchanged; CID or region is not parsed here.
 pub const PRIVATE_TYPE_SOLE: &str = "SOLE";
 pub const PRIVATE_TYPE_PARTNERSHIP: &str = "PARTNERSHIP";
 pub const PRIVATE_TYPE_COMPANY: &str = "COMPANY";
@@ -463,12 +463,12 @@ pub const PRIVATE_TYPE_CORPORATION: &str = "CORPORATION";
 pub const PRIVATE_TYPE_WELFARE: &str = "WELFARE";
 pub const PRIVATE_TYPE_ASSOCIATION: &str = "ASSOCIATION";
 
-/// 由私权机构码反推 private_type 展示码(如 `SFGY` → `WELFARE`)。
+/// 由私权机构码反推 private_type 展示码(如 `SFGY` → `WELFARE`)。 / Push back the private_type display code (such as `SFGY` → `WELFARE`) by the private rights institution code.
 ///
-/// 链上 Institutions 只存机构码,不存 private_type —— 后者是按机构码确定性派生的业务分类。
-/// 联邦 drill-in 把纯链上私权机构投影进本地库时,本地无既有行可继承 private_type,必须据机构码
-/// 回填,否则私权列表 SQL 的 `private_type IS NOT NULL` 会把纯投影的私权机构(如创世公民链
-/// 技术发展基金会 SFGY)挡在列表外。非私权机构码返回 `None`(不写 private_type)。
+/// 链上 Institutions 只存机构码,不存 private_type —— 后者是按机构码确定性派生的业务分类。 / On the chain, Institutions only store the institution code, not private_type - the latter is a business classification derived from the certainty of the institution code.
+/// 联邦 drill-in 把纯链上私权机构投影进本地库时,本地无既有行可继承 private_type,必须据机构码 / Federal drill-in When the private authority on the pure chain is projected into the local library, there is no local existing line to inherit private_type, which must be based on the institution code.
+/// 回填,否则私权列表 SQL 的 `private_type IS NOT NULL` 会把纯投影的私权机构(如创世公民链 / Fill back, otherwise the `private_type IS NOT NULL` of the private rights list SQL will put the purely projected private rights institutions (such as Genesis CitizenChain)
+/// 技术发展基金会 SFGY)挡在列表外。非私权机构码返回 `None`(不写 private_type)。 / Technology Development Foundation SFGY) is out of the list. The non-private institution code returns `None` (not write private_type).
 pub fn private_type_code_from_institution_code(institution_code: &str) -> Option<&'static str> {
     match institution_code {
         "SFGT" => Some(PRIVATE_TYPE_SOLE),

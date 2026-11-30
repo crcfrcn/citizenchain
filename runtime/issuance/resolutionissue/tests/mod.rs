@@ -1,4 +1,4 @@
-//! 装配决议发行测试Runtime和联合投票执行夹具。
+//! 装配决议发行测试Runtime和联合投票执行夹具。 / Assembly resolution release test Runtime and joint vote to execute fixtures.
 
 #![cfg(test)]
 
@@ -186,8 +186,8 @@ impl TestInternalVoteProvider {
         who: &AccountId32,
     ) -> bool {
         let expected_cid = match institution_code {
-            engingcore::types::NRC => primitives::cid::china::china_cb::CHINA_CB[0].cid_number,
-            engingcore::types::PRC => primitives::cid::china::china_cb::CHINA_CB[1].cid_number,
+            engingcore::types::NRC => primitives::cid::country::country_cb::COUNTRY_CB[0].cid_number,
+            engingcore::types::PRC => primitives::cid::country::country_cb::COUNTRY_CB[1].cid_number,
             _ => return false,
         };
         cid_number == expected_cid.as_bytes() && who == &AccountId32::new([1u8; 32])
@@ -218,10 +218,10 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
         operation: entitybase::RolePermissionOperation,
     ) -> bool {
         let valid_cid = [
-            primitives::cid::china::china_cb::CHINA_CB[0]
+            primitives::cid::country::country_cb::COUNTRY_CB[0]
                 .cid_number
                 .as_bytes(),
-            primitives::cid::china::china_cb::CHINA_CB[1]
+            primitives::cid::country::country_cb::COUNTRY_CB[1]
                 .cid_number
                 .as_bytes(),
         ]
@@ -318,7 +318,7 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -465,7 +465,7 @@ fn reason_ok() -> pallet::ReasonOf<Test> {
 }
 
 fn actor_cid_number() -> engingcore::types::CidNumber {
-    primitives::cid::china::china_cb::CHINA_CB[0]
+    primitives::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -488,7 +488,7 @@ fn director_role_code() -> engingcore::types::RoleCode {
 }
 
 fn reserve_council_accounts() -> Vec<AccountId32> {
-    primitives::cid::china::china_cb::CHINA_CB
+    primitives::cid::country::country_cb::COUNTRY_CB
         .iter()
         .skip(1)
         .map(|n| AccountId32::new(n.main_account))

@@ -1,4 +1,4 @@
-// 实体岗位及人员CID任职；钱包只表达identity当前绑定。
+// 实体岗位及人员CID任职；钱包只表达identity当前绑定。 / CID positions of physical positions and personnel; the wallet only expresses the current binding of identity.
 export type RolePermission={moduleTag:string;actionCode:number;operation:number;operationLabel:string};
 export type InstitutionAssignmentInfo={personCid:string;accountId:string|null;bindingRevision:string|null;familyName:string;givenName:string;termStart:number;termEnd:number;assignmentSource:number;assignmentSourceLabel:string;assignmentSourceRef:string;active:boolean;effective:boolean};
 export type InstitutionRoleInfo={roleCode:string;roleName:string;termRequired:boolean;seats:number;active:boolean;permissions:RolePermission[];assignments:InstitutionAssignmentInfo[]};

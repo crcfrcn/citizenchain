@@ -1,4 +1,4 @@
-//! 验证规范公钥、真实签名及错误账户、篡改和长度拒绝。
+//! 验证规范公钥、真实签名及错误账户、篡改和长度拒绝。 / Verify canonical public keys and real signatures, including rejection of incorrect accounts, tampering, and invalid lengths.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use chain_signing::*;

@@ -1,4 +1,4 @@
-// 封装机构提案分页、详情、计票和投票签名提交命令。
+// 封装机构提案分页、详情、计票和投票签名提交命令。 / Encapsulation agency proposal paging, details, vote counting and voting signature submission orders.
 
 import { invoke } from "../client/tauri";
 import type { GovernanceOverview, InstitutionDetail } from "../institution/council";
@@ -21,7 +21,7 @@ export const proposalApi = {
   getInstitutionProposalPage: (cidNumber: string, startId: string, count: number) =>
     invoke<ProposalPageResult>('get_institution_proposal_page', { cidNumber, startId, count }),
 
-  // 双层 ID + 反向索引
+  // 双层 ID + 反向索引 / Double-layer ID + reverse index
   getProposalDisplay: (proposalId: string) =>
     invoke<ProposalDisplayMeta | null>('get_proposal_display', { proposalId }),
 

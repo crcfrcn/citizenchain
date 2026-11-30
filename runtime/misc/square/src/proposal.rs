@@ -1,4 +1,4 @@
-//! 通过统一投票引擎发起平台调价，并处理终态业务回调。
+//! 通过统一投票引擎发起平台调价，并处理终态业务回调。 / Launch the platform price adjustment through the unified voting engine and handle the end-state business callback.
 
 use crate::{
     pallet::{Config, Error, Event, Pallet, PlatformPrice},
@@ -39,9 +39,9 @@ pub(crate) fn propose_price_change<T: Config>(
         .map_err(|_| Error::<T>::InvalidInstitution)?;
     let institution_code = engingcore::types::institution_code_from_cid_number(actor_text)
         .ok_or(Error::<T>::InvalidInstitution)?;
-    // 平台机构永久固定为公民链基金会，直接以创世常量断言（机构码 SFGY + 准确 CID）。
+    // 平台机构永久固定为公民链基金会，直接以创世常量断言（机构码 SFGY + 准确 CID）。 / The platform institution is permanently fixed as the CitizenChain Foundation, directly with the creation constant assertions (institution code SFGY + accurate CID).
     ensure!(
-        primitives::cid::china::citizenchain::is_citizenchain_foundation_identity(
+        primitives::cid::country::citizenchain::is_citizenchain_foundation_identity(
             institution_code,
             actor_cid_number.as_slice(),
         ),
@@ -127,7 +127,7 @@ pub(crate) fn propose_price_change<T: Config>(
     Ok(())
 }
 
-/// 平台调价终态执行器。业务模块只接收统一投票引擎广播的最终结果。
+/// 平台调价终态执行器。业务模块只接收统一投票引擎广播的最终结果。 / Platform price adjustment terminal actuator. The business module only receives the final results of the unified voting engine broadcast.
 pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
 
 impl<T> engingcore::InternalVoteResultCallback for InternalVoteExecutor<T>
@@ -164,9 +164,9 @@ where
                 && proposal.status == STATUS_PASSED
                 && proposal.actor_cid_number.as_ref().map(|cid| cid.as_slice())
                     == Some(action.actor_cid_number.as_slice())
-                // 平台机构永久固定为公民链基金会，以创世常量 CID 断言，不读可写存储。
+                // 平台机构永久固定为公民链基金会，以创世常量 CID 断言，不读可写存储。 / The platform organization is permanently fixed as the CitizenChain Foundation, with the creation constant CID assertions, which can be stored without reading and writing.
                 && action.actor_cid_number.as_slice()
-                    == primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION
+                    == primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION
                         .cid_number
                         .as_bytes()
                 && proposal.execution_account_id.is_none(),

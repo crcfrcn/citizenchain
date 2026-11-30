@@ -1,4 +1,4 @@
-//! 发起并执行公权机构自定义账户新增的内部投票。
+//! 发起并执行公权机构自定义账户新增的内部投票。 / Initiate and execute the internal voting of the new custom account of the public authority.
 
 extern crate alloc;
 
@@ -19,11 +19,11 @@ use crate::pallet::{
 use crate::traits::{AccountValidator, ProtectedSourceChecker, ReservedAccountGuard};
 use crate::{BalanceOf, RegisteredInstitution, RoleCodeOf};
 
-/// 发起"新增公权机构自定义命名账户"提案。
+/// 发起"新增公权机构自定义命名账户"提案。 / Launch the proposal of "New Custom Named Account for Public Institutions".
 ///
-/// 授权改为机构自身:`build_institution_vote_plan` 一次校验人员 CID、有效任职和岗位业务权限
-/// (与关闭账户同源、复用 `ACTION_INSTITUTION_CLOSE` 账户生命周期能力,不虚构岗位数据)。
-/// 保留登记同款派生+校验链;派生好的账户冻结进提案载荷,不立即插入。
+/// 授权改为机构自身:`build_institution_vote_plan` 一次校验人员 CID、有效任职和岗位业务权限 / The authorization is changed to the institution itself: `build_institution_vote_plan` one-time verification personnel CID, effective tenure and post business authority
+/// (与关闭账户同源、复用 `ACTION_INSTITUTION_CLOSE` 账户生命周期能力,不虚构岗位数据)。 / (The same source as closing the account, reuse the lifecycle ability of `ACTION_INSTITUTION_CLOSE` account, and do not fictitious job data).
+/// 保留登记同款派生+校验链;派生好的账户冻结进提案载荷,不立即插入。 / Keep the registration of the same derivative + verification chain; the derived account is frozen into the proposal payload and will not be inserted immediately.
 pub(crate) fn do_propose_add_institution_account<T: Config>(
     who: T::AccountId,
     cid_number: CidNumberOf<T>,
@@ -35,13 +35,13 @@ pub(crate) fn do_propose_add_institution_account<T: Config>(
 
     let info = Institutions::<T>::get(&cid_number).ok_or(Error::<T>::InstitutionNotFound)?;
 
-    // 防重放:同一机构同一时刻只允许一笔进行中的新增账户提案。
+    // 防重放:同一机构同一时刻只允许一笔进行中的新增账户提案。 / Prevent replay: permit only one active account-addition proposal per institution at a time.
     ensure!(
         !InstitutionPendingAdd::<T>::contains_key(&cid_number),
         Error::<T>::AddAlreadyPending
     );
 
-    // 派生 + 校验(与登记同链):保留名/重复/占用/非法/保护。
+    // 派生 + 校验(与登记同链):保留名/重复/占用/非法/保护。 / Derivation + verification (same chain as registration): retain name/duplicate/occupy/illegal/protection.
     let mut derived: Vec<(AccountNameOf<T>, T::AccountId)> =
         Vec::with_capacity(account_names.len());
     let mut seen = BTreeSet::<Vec<u8>>::new();
@@ -90,8 +90,8 @@ pub(crate) fn do_propose_add_institution_account<T: Config>(
     let mut data = Vec::from(crate::MODULE_TAG);
     data.push(ACTION_ADD_ACCOUNT);
     data.extend_from_slice(&action.encode());
-    // 授权与关闭账户同源:复用 `ACTION_INSTITUTION_CLOSE` 账户生命周期业务能力,
-    // 让能提案关闭账户的同一岗位也能提案新增账户,不虚构新岗位/新能力。
+    // 授权与关闭账户同源:复用 `ACTION_INSTITUTION_CLOSE` 账户生命周期业务能力, / Authorization and closing the same source: reuse `ACTION_INSTITUTION_CLOSE` account lifecycle business capability,
+    // 让能提案关闭账户的同一岗位也能提案新增账户,不虚构新岗位/新能力。 / So that the same position that can propose to close the account can also propose a new account, without fictitious new positions/new abilities.
     let vote_plan = Pallet::<T>::build_institution_vote_plan(
         &who,
         cid_number.as_slice(),
@@ -118,7 +118,7 @@ pub(crate) fn do_propose_add_institution_account<T: Config>(
     Ok(())
 }
 
-/// 投票通过回调执行体:与关闭账户 finalizer 同样的重校验后落库派生账户。
+/// 投票通过回调执行体:与关闭账户 finalizer 同样的重校验后落库派生账户。 / Vote through the callback execution body: the same as closing the account finalizer after re-checking the library derived account.
 pub(crate) fn execute_institution_add_account_with_finalizer<T: Config>(
     proposal_id: u128,
     action: &AddInstitutionAccountAction<T::AccountId, CidNumberOf<T>, AccountNameOf<T>>,
@@ -142,14 +142,14 @@ pub(crate) fn execute_institution_add_account_with_finalizer<T: Config>(
         Error::<T>::ProposalActionNotFound
     );
 
-    // 逐项重校验状态相关约束(发起与执行之间不得被占用),全部通过后再一次性落库。
+    // 逐项重校验状态相关约束(发起与执行之间不得被占用),全部通过后再一次性落库。 / Recheck every state-dependent constraint, including anything that may have been taken between initiation and execution; write everything together only after all checks pass.
     for (account_name, account_id) in action.derived.iter() {
         ensure!(!account_name.is_empty(), Error::<T>::EmptyAccountName);
         ensure!(
             primitives::account_derive::is_registrable_custom_name(account_name.as_slice()),
             Error::<T>::ReservedAccountName
         );
-        // 派生确定性:同 (cid, 账户名) 必派生同址,复核冻结载荷未被篡改。
+        // 派生确定性:同 (cid, 账户名) 必派生同址,复核冻结载荷未被篡改。 / Derivation certainty: the same (cid, account name) must be derived from the same address, and the review freeze load has not been tampered with.
         let (derived_account, _kind) = Pallet::<T>::derive_institution_account(
             action.actor_cid_number.as_slice(),
             account_name.as_slice(),

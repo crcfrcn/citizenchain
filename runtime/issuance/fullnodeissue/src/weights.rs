@@ -1,4 +1,4 @@
-//! 定义全节点奖励账户和发行的执行及数据库读写权重。
+//! 定义全节点奖励账户和发行的执行及数据库读写权重。 / Define the execution and database read and write weights of full-node reward accounts and issuances.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
@@ -8,7 +8,7 @@
 use frame_support::{traits::Get, weights::{constants::RocksDbWeight, Weight}};
 use core::marker::PhantomData;
 
-/// FRAME实测权重接口。
+/// FRAME实测权重接口。 / FRAME actual measurement weight interface.
 pub trait WeightInfo {
     fn bind_reward_account() -> Weight;
     fn rebind_reward_account() -> Weight;

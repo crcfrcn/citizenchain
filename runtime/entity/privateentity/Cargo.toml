@@ -1,7 +1,7 @@
 [package]
-# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。
+# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。 / Root tests store unit tests uniformly, and independent integration targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "privateentity"  # 私权机构生命周期模块
+name = "privateentity"  # 私权机构生命周期模块 / Private rights institution lifecycle module
 edition.workspace = true
 version.workspace = true
 authors.workspace = true

@@ -1,4 +1,4 @@
-# 校验节点执行的宪法、制度及业务约束。
+# 校验节点执行的宪法、制度及业务约束。 / Check the constitution, system and business constraints implemented by the node.
 [package]
 name = "nodeguard"
 description = "CitizenChain nodeguard"

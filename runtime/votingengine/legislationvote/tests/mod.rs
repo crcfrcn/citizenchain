@@ -1,13 +1,13 @@
-//! 装配立法投票测试Runtime、身份范围及代表机构夹具。
+//! 装配立法投票测试Runtime、身份范围及代表机构夹具。 / Assembly legislative voting test Runtime, identity scope and representative agency fixtures.
 
 #![cfg(test)]
 
-//! 立法投票 sub-pallet 单测 mock runtime。
+//! 立法投票 sub-pallet 单测 mock runtime。 / Legislative voting sub-pallet single test mock runtime.
 //!
-//! System + VotingEngine + InternalVote(供 engingcore 必填 finalizer)+ LegislationVote。
-//! engingcore::Config 通过 TrackHandlers 注册 LegislationVote，
-//! LegislationVoteResultCallback 装 `()`(本 sub-pallet 单测只验投票机制,不验业务写法律)。
-//! TestInternalVoteProvider 定义两院议员名册;公投公民资格从测试用 CitizenIdentityReader 返回。
+//! System + VotingEngine + InternalVote(供 engingcore 必填 finalizer)+ LegislationVote。 / System + VotingEngine + InternalVote (required finalizer for engingcore) + LegislationVote.
+//! engingcore::Config 通过 TrackHandlers 注册 LegislationVote， / engingcore::Config Register LegislationVote through TrackHandlers,
+//! LegislationVoteResultCallback 装 `()`(本 sub-pallet 单测只验投票机制,不验业务写法律)。 / LegislationVoteResultCallback install `()` (this sub-pallet only tests the voting mechanism, not the business to write the law).
+//! TestInternalVoteProvider 定义两院议员名册;公投公民资格从测试用 CitizenIdentityReader 返回。 / TestInternalVoteProvider defines the roster of members of both houses; referendum citizenship is returned from the test CitizenIdentityReader.
 
 use codec::{Decode, Encode};
 use frame_support::{
@@ -16,7 +16,7 @@ use frame_support::{
 };
 use frame_system as system;
 use primitives::cid::{
-    china::{china_jy::CHINA_JY, china_lf::CHINA_LF, china_sf::CHINA_SF, china_zf::CHINA_ZF},
+    country::{country_jy::COUNTRY_JY, country_lf::COUNTRY_LF, country_sf::COUNTRY_SF, country_zf::COUNTRY_ZF},
     code::institution_code_from_cid_number,
 };
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
@@ -61,7 +61,7 @@ impl system::Config for Test {
     type Lookup = IdentityLookup<Self::AccountId>;
 }
 
-// ───────── 测试机构 CID / 议员名册 ─────────
+// ───────── 测试机构 CID / 议员名册 ───────── / ───────── Testing Institution CID / Member's List ─────────
 fn bounded_cid(cid_number: &str) -> engingcore::types::CidNumber {
     cid_number
         .as_bytes()
@@ -70,21 +70,21 @@ fn bounded_cid(cid_number: &str) -> engingcore::types::CidNumber {
         .expect("built-in institution CID should fit")
 }
 
-/// 业务发起机构与代表表决机构分离，权限统一按 actor CID 下的 admins 校验。
+/// 业务发起机构与代表表决机构分离，权限统一按 actor CID 下的 admins 校验。 / The business initiator is separated from the representative voting agency, and the authority is unified according to the admins check under the actor CID.
 pub fn actor_cid_number() -> engingcore::types::CidNumber {
-    bounded_cid(CHINA_LF[2].cid_number)
+    bounded_cid(COUNTRY_LF[2].cid_number)
 }
 
 pub fn house1_cid() -> engingcore::types::CidNumber {
-    bounded_cid(CHINA_LF[2].cid_number)
+    bounded_cid(COUNTRY_LF[2].cid_number)
 }
 pub fn house2_cid() -> engingcore::types::CidNumber {
-    bounded_cid(CHINA_LF[1].cid_number)
+    bounded_cid(COUNTRY_LF[1].cid_number)
 }
 pub fn house3_cid() -> engingcore::types::CidNumber {
-    bounded_cid(CHINA_JY[0].cid_number)
+    bounded_cid(COUNTRY_JY[0].cid_number)
 }
-/// house1 议员 = 账户 [1..=10];house2 议员 = 账户 [11..=20]。
+/// house1 议员 = 账户 [1..=10];house2 议员 = 账户 [11..=20]。 / house1 members use accounts [1..=10]; house2 members use accounts [11..=20].
 pub fn member(idx: u8) -> AccountId32 {
     AccountId32::new([idx; 32])
 }
@@ -102,24 +102,24 @@ pub fn set_guard_member_ids(ids: &[u8]) {
     });
 }
 
-// 签署机构(立法与宪法协议 修订):行政机构 + 立法院(两院级,供院长)。
+// 签署机构(立法与宪法协议 修订):行政机构 + 立法院(两院级,供院长)。 / Signing agency (legislation and constitutional agreement revision): administrative agency + legislative house (two-court level, for the president).
 pub fn exec_body_cid() -> engingcore::types::CidNumber {
-    bounded_cid(CHINA_ZF[0].cid_number)
+    bounded_cid(COUNTRY_ZF[0].cid_number)
 }
-/// 行政首长(市长/省长/总统)= 行政机构法定代表人。
+/// 行政首长(市长/省长/总统)= 行政机构法定代表人。 / Chief Executive (Mayor/Provincial Governor/President) = Legal Representative of the Executive Organ.
 pub fn exec_rep() -> AccountId32 {
     AccountId32::new([81u8; 32])
 }
 pub fn leg_body_cid() -> engingcore::types::CidNumber {
-    bounded_cid(CHINA_LF[0].cid_number)
+    bounded_cid(COUNTRY_LF[0].cid_number)
 }
-/// 立法院院长 = 立法院法定代表人。
+/// 立法院院长 = 立法院法定代表人。 / President of the Legislative Yuan = the legal representative of the Legislative Yuan.
 pub fn leg_rep() -> AccountId32 {
     AccountId32::new([71u8; 32])
 }
 pub fn guard_body_cid() -> engingcore::types::CidNumber {
     bounded_cid(
-        CHINA_SF
+        COUNTRY_SF
             .iter()
             .find(|entry| institution_code_from_cid_number(entry.cid_number) == Some(*b"NJD\0"))
             .expect("NJD exists")
@@ -209,7 +209,7 @@ impl engingcore::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReade
     }
 }
 
-/// 账户 201 模拟账户 100 更换后的新绑定账户，两者共用同一永久 CID。
+/// 账户 201 模拟账户 100 更换后的新绑定账户，两者共用同一永久 CID。 / Account 201 demo account 100 is a new binding account after replacement, and the two share the same permanent CID.
 fn test_citizen_subject(who: &AccountId32) -> engingcore::CitizenSubject<AccountId32> {
     let cid_source = if who == &member(201) {
         member(100)
@@ -225,9 +225,9 @@ fn test_citizen_subject(who: &AccountId32) -> engingcore::CitizenSubject<Account
     }
 }
 
-/// 按机构 CID 查询测试法定代表人。
+/// 按机构 CID 查询测试法定代表人。 / Query and test the legal representative by institutional CID.
 impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
-    /// 法定代表人:众议长=house1[member 1] / 参议长=house2[member 11] / 院长=leg_rep / 行政首长=exec_rep。
+    /// 法定代表人:众议长=house1[member 1] / 参议长=house2[member 11] / 院长=leg_rep / 行政首长=exec_rep。 / Legal representative: Speaker of the House = house1 [member 1] / Speaker of the Council = house2 [member 11] / President = leg_rep / Chief Executive = exec_rep.
     fn legal_representative(cid_number: &[u8]) -> Option<AccountId32> {
         if cid_number == house1_cid().as_slice() {
             Some(member(1))
@@ -296,7 +296,7 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-/// 测试业务回调:模拟业务壳认领立法提案并返回 Executed(真实 runtime 接 Legislation)。
+/// 测试业务回调:模拟业务壳认领立法提案并返回 Executed(真实 runtime 接 Legislation)。 / Test business callback: simulate the business shell to claim the legislative proposal and return to Executed (real runtime to Legislation).
 pub struct TestLegislationCallback;
 impl engingcore::LegislationVoteResultCallback for TestLegislationCallback {
     fn on_legislation_vote_finalized(
@@ -307,7 +307,7 @@ impl engingcore::LegislationVoteResultCallback for TestLegislationCallback {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -367,12 +367,12 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
     ext
 }
 
-// ───────── 测试 helper ─────────
+// ───────── 测试 helper ───────── / ───────── Test helper ────────
 pub type Lib = crate::pallet::Pallet<Test>;
 pub use crate::pallet::RepresentativeMetas;
 use crate::{RepresentativeBodies, RepresentativeRoute, RepresentativeVoteRule, VoteProcedure};
 
-/// 创建立法提案并注册 ProposalData(设置 ProposalOwner,终态回调需要),不自动投票。
+/// 创建立法提案并注册 ProposalData(设置 ProposalOwner,终态回调需要),不自动投票。 / Create a legislative proposal and register ProposalData (set ProposalOwner, terminal callback required), no automatic voting.
 pub fn create(
     proposer_account_id: AccountId32,
     bodies: sp_runtime::sp_std::vec::Vec<engingcore::types::CidNumber>,
@@ -381,7 +381,7 @@ pub fn create(
     create_inner(proposer_account_id, bodies, rule, false)
 }
 
-/// 修宪提案(needs_guard=true):现有流程通过后进护宪大法官终审。
+/// 修宪提案(needs_guard=true):现有流程通过后进护宪大法官终审。 / Constitutional amendment proposal (needs_guard=true): The existing process is passed and the final judgment of the constitutional protection judge.
 pub fn create_guard(
     proposer_account_id: AccountId32,
     bodies: sp_runtime::sp_std::vec::Vec<engingcore::types::CidNumber>,
@@ -515,21 +515,21 @@ pub fn test_vote_plan_with_owner(
     .expect("test legislation plan")
 }
 
-/// 单院院序列 [house1]。
+/// 单院院序列 [house1]。 / Single courtyard sequence [house1].
 pub fn single_house() -> sp_runtime::sp_std::vec::Vec<engingcore::types::CidNumber> {
     sp_runtime::sp_std::vec![house1_cid()]
 }
-/// 两院院序列 [house1, house2]。
+/// 两院院序列 [house1, house2]。 / The sequence of the two houses [house1, house2].
 pub fn two_houses() -> sp_runtime::sp_std::vec::Vec<engingcore::types::CidNumber> {
     sp_runtime::sp_std::vec![house1_cid(), house2_cid()]
 }
 
-/// 两个管理员名册重叠的代表机构，用于验证同一账户按机构席位分别投票。
+/// 两个管理员名册重叠的代表机构，用于验证同一账户按机构席位分别投票。 / Two overlapping representative institutions with administrator rosters are used to verify that the same account votes separately according to institutional seats.
 pub fn overlapping_bodies() -> sp_runtime::sp_std::vec::Vec<engingcore::types::CidNumber> {
     sp_runtime::sp_std::vec![house1_cid(), house3_cid()]
 }
 
-/// 当前提案状态(从核心读)。
+/// 当前提案状态(从核心读)。 / Current proposal status (read from the core).
 pub fn status(pid: u128) -> u8 {
     engingcore::pallet::Proposals::<Test>::get(pid)
         .expect("proposal exists")
@@ -541,7 +541,7 @@ pub fn stage(pid: u128) -> u8 {
         .stage
 }
 
-/// 投一票(事务内,因 set_status_and_emit 需在事务中)。
+/// 投一票(事务内,因 set_status_and_emit 需在事务中)。 / Vote (in the transaction, because set_status_and_emit needs to be in the transaction).
 pub fn cast(who: AccountId32, pid: u128, approve: bool) -> sp_runtime::DispatchResult {
     let meta = RepresentativeMetas::<Test>::get(pid).expect("representative meta exists");
     let voter_role_code = meta
@@ -573,7 +573,7 @@ pub fn representative_ticket(
     }
 }
 
-/// 行政签署(事务内)。
+/// 行政签署(事务内)。 / Administrative signature (in the affairs).
 pub fn exec_sign(who: AccountId32, pid: u128, approve: bool) -> sp_runtime::DispatchResult {
     let result = frame_support::storage::with_transaction(
         || -> frame_support::storage::TransactionOutcome<sp_runtime::DispatchResult> {
@@ -589,7 +589,7 @@ pub fn exec_sign(who: AccountId32, pid: u128, approve: bool) -> sp_runtime::Disp
     result
 }
 
-/// 三人会签(事务内)。
+/// 三人会签(事务内)。 / Three people will sign (in the affairs).
 pub fn override_sign(who: AccountId32, pid: u128, approve: bool) -> sp_runtime::DispatchResult {
     let result = frame_support::storage::with_transaction(
         || -> frame_support::storage::TransactionOutcome<sp_runtime::DispatchResult> {
@@ -605,7 +605,7 @@ pub fn override_sign(who: AccountId32, pid: u128, approve: bool) -> sp_runtime::
     result
 }
 
-/// 护宪大法官终审表决(事务内)。
+/// 护宪大法官终审表决(事务内)。 / The final vote of the Constitutional Court Justice (in the affairs).
 pub fn guard_vote(who: AccountId32, pid: u128, approve: bool) -> sp_runtime::DispatchResult {
     let result = frame_support::storage::with_transaction(
         || -> frame_support::storage::TransactionOutcome<sp_runtime::DispatchResult> {
@@ -621,25 +621,25 @@ pub fn guard_vote(who: AccountId32, pid: u128, approve: bool) -> sp_runtime::Dis
     result
 }
 
-/// 执行当前区块维护钩子，让 PASSED 立法提案完成一次异步业务执行。
+/// 执行当前区块维护钩子，让 PASSED 立法提案完成一次异步业务执行。 / Implement the current block maintenance hook to complete an asynchronous business execution of the PASSED legislative proposal.
 pub fn process_current_block() {
     let now = System::block_number();
     engingcore::Pallet::<Test>::on_initialize(now);
 }
 
-/// 推进到提案 end 之后并触发到期结算(用于签署/会签超时测试)。
+/// 推进到提案 end 之后并触发到期结算(用于签署/会签超时测试)。 / After the end of the proposal and trigger the due settlement (used for signing/signing timeout test).
 pub fn run_to_expiry(pid: u128) {
     let end = engingcore::pallet::Proposals::<Test>::get(pid)
         .expect("proposal exists")
         .end;
-    // 到期桶挂在 end+1;推进到 end+1 并触发 on_initialize 自动结算。
+    // 到期桶挂在 end+1;推进到 end+1 并触发 on_initialize 自动结算。 / The expiration bucket hangs at end+1; advance to end+1 and triggers on_initialize automatic settlement.
     System::set_block_number(end + 1);
     engingcore::Pallet::<Test>::on_initialize(end + 1);
 }
 
 mod cases;
 
-/// 在夹具中替换人员 CID 的双向绑定，岗位继续保存同一人员 CID。
+/// 在夹具中替换人员 CID 的双向绑定，岗位继续保存同一人员 CID。 / Replace the two-way binding of personnel CID in fixtures, and the position continues to save the same personnel CID.
 fn rebind_fixture_person(reference: &AccountId32, wallet: &AccountId32) {
     use engingcore::CitizenIdentityReader;
 

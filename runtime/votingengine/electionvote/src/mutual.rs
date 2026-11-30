@@ -1,4 +1,4 @@
-//! 从岗位有效任职冻结互选资格，创建互选并执行投票。
+//! 从岗位有效任职冻结互选资格，创建互选并执行投票。 / Freeze the qualification of mutual selection from the effective position, create mutual election and execute voting.
 
 use frame_support::pallet_prelude::DispatchResult;
 

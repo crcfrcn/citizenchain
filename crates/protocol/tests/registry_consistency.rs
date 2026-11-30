@@ -1,4 +1,4 @@
-//! 验证动作码、中文标签、审阅字段及跨端生成注册表一致性。
+//! 验证动作码、中文标签、审阅字段及跨端生成注册表一致性。 / Verify the consistency of the action code, Chinese label, review field and cross-end generation registry.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -11,11 +11,11 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-/// decoder 按条件发射、但不进任何 action `required_fields` 的字段。
+/// decoder 按条件发射、但不进任何 action `required_fields` 的字段。 / Decoder launches by condition but does not enter any action `required_fields` field.
 ///
-/// 这些 key 由 `citizenwallet/lib/signing/decoder.dart` 在 Option 字段命中时才发射,
-/// Rust 侧无法从 registry 推出,只能在此显式登记。新增前必须先确认 decoder 真的发射该 key,
-/// 不得拿本表豁免死标签。
+/// 这些 key 由 `citizenwallet/lib/signing/decoder.dart` 在 Option 字段命中时才发射, / These keys are only launched by `citizenwallet/lib/signing/decoder.dart` when the Option field is hit,
+/// Rust 侧无法从 registry 推出,只能在此显式登记。新增前必须先确认 decoder 真的发射该 key, / The Rust side cannot be launched from the registry and can only be registered explicitly here. Before adding, it must be confirmed that the decoder really launches the key,
+/// 不得拿本表豁免死标签。 / Do not take this form to exempt the dead label.
 const DECODER_ONLY_FIELDS: &[&str] = &[
     "birth_date",
     "executive_cid_number",
@@ -113,7 +113,7 @@ fn node_deploy_is_offchain_and_has_distinct_review_fields() {
     }
 }
 
-/// 公民服务端配置摘要只属于专用冷签动作，共用发布动作保持原字段集。
+/// 公民服务端配置摘要只属于专用冷签动作，共用发布动作保持原字段集。 / The CitizenServe configuration summary only belongs to the special cold signature action, and the shared release action maintains the original field set.
 #[test]
 fn citizenserve_cloudflare_publish_requires_final_configuration_digest() {
     let entries = actions().expect("动作登记可解析");
@@ -135,7 +135,7 @@ fn citizenserve_cloudflare_publish_requires_final_configuration_digest() {
         .contains(&"config_sha256".to_string()));
 }
 
-/// 自助占号必须是完整链交易，并与现有Runtime call5保持唯一动作登记。
+/// 自助占号必须是完整链交易，并与现有Runtime call5保持唯一动作登记。 / The self-service account must be a complete chain transaction and maintain a unique action registration with the existing Runtime call5.
 #[test]
 fn self_occupy_cid_is_a_full_chain_transaction() {
     let entries = actions().expect("动作登记可解析");
@@ -150,7 +150,7 @@ fn self_occupy_cid_is_a_full_chain_transaction() {
     assert_eq!(action.required_fields, vec!["cid_number"]);
 }
 
-/// 操作确认沿用真实OperationPayload的account_id，不新增签名JSON字段或字段别名。
+/// 操作确认沿用真实OperationPayload的account_id，不新增签名JSON字段或字段别名。 / Operation confirmation uses account_id from the real OperationPayload without adding signing JSON fields or field aliases.
 #[test]
 fn onchina_confirmation_exports_the_existing_account_id_field() {
     let generated: serde_json::Value =
@@ -186,7 +186,7 @@ fn onchina_confirmation_exports_the_existing_account_id_field() {
         .any(|field| field["field_key"] == "actor_public_key"));
 }
 
-/// 两阶段自助换绑与注册局动作、发布动作严格区分。
+/// 两阶段自助换绑与注册局动作、发布动作严格区分。 / The two-stage self-service tying is strictly distinguished from the action and release action of the registry.
 #[test]
 fn self_rebind_has_distinct_authorization_and_chain_transaction() {
     let entries = actions().expect("动作登记可解析");
@@ -351,10 +351,10 @@ fn hash_only_is_limited_to_runtime_upgrade() {
     }
 }
 
-/// 反向校验:fields.yaml 不得积累无人引用的孤儿中文名。
+/// 反向校验:fields.yaml 不得积累无人引用的孤儿中文名。 / Reverse validation: fields.yaml must not accumulate orphaned Chinese names that nothing references.
 ///
-/// `required_fields_all_have_chinese_labels` 只做 actions → fields 单向校验,
-/// 缺这条反向校验正是历史孤儿标签堆积的成因。
+/// `required_fields_all_have_chinese_labels` 只做 actions → fields 单向校验, / `required_fields_all_have_chinese_labels` only do actions → fields one-way check,
+/// 缺这条反向校验正是历史孤儿标签堆积的成因。 / The lack of this reverse check is the cause of the accumulation of historical orphan labels.
 #[test]
 fn fields_yaml_has_no_orphan_entries() {
     let actions = actions().expect("actions.yaml 必须可解析");
@@ -377,7 +377,7 @@ fn fields_yaml_has_no_orphan_entries() {
     }
 }
 
-// 中文注释：生成器金标固定当前注册表正式导出的完整字节，不读取未发布邻仓。
+// 中文注释：生成器金标固定当前注册表正式导出的完整字节，不读取未发布邻仓。 / Chinese annotation: The generator golden fixtures fixes the full byte officially exported by the current registry, and does not read the unpublished neighboring warehouse.
 fn generated_sha256(source: &str) -> Result<String, Box<dyn std::error::Error>> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -410,7 +410,7 @@ fn generated_dart_registries_are_current() {
     );
 }
 
-/// 命名同步沿用原二维码动作码、原链上调用坐标及原解码字段。
+/// 命名同步沿用原二维码动作码、原链上调用坐标及原解码字段。 / The naming synchronization follows the original QR code action code, the call coordinates on the original chain and the original decoding field.
 #[test]
 fn role_and_registrar_names_preserve_action_coordinates() {
     let entries = actions().unwrap();
@@ -443,7 +443,7 @@ fn role_and_registrar_names_preserve_action_coordinates() {
         .any(|entry| entry.pallet.as_deref() == Some("VotingEngine")));
 }
 
-/// GRANDPA 统一注册名后继续使用既有签名动作码和解码器。
+/// GRANDPA 统一注册名后继续使用既有签名动作码和解码器。 / After unifying GRANDPA registration names, retain the existing signing action codes and decoders.
 #[test]
 fn grandpa_key_registry_keeps_pallet_and_call_coordinates() {
     let actions = actions().unwrap();
@@ -458,7 +458,7 @@ fn grandpa_key_registry_keeps_pallet_and_call_coordinates() {
     }
 }
 
-/// 注册名变化时，现有公私权动作仍使用原 pallet 和 call 坐标。
+/// 注册名变化时，现有公私权动作仍使用原 pallet 和 call 坐标。 / When the registered name changes, the existing public and private actions still use the original pallet and call coordinates.
 #[test]
 fn institution_registry_uses_entity_names_and_preserves_coordinates() {
     let rows = actions().expect("actions.yaml 必须可解析");
@@ -521,7 +521,7 @@ fn qr_kinds_are_unique_and_constraints_are_closed() {
     assert_eq!(kind_codes, HashSet::from([1, 2, 3, 4, 5]));
 }
 
-/// MLS登记只保留动作13与同一public_key；未登记动作和码型必须拒绝。
+/// MLS登记只保留动作13与同一public_key；未登记动作和码型必须拒绝。 / MLS registration retains only action 13 and the same public_key; reject unregistered actions and code types.
 #[test]
 fn mls_device_bind_is_the_only_public_key_registration() {
     let entries = actions().expect("动作登记可解析");

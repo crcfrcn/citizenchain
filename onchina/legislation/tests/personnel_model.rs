@@ -1,4 +1,4 @@
-//! 验证人事任免数据的字段序列化和提案分类。
+//! 验证人事任免数据的字段序列化和提案分类。 / Verify the field serialization and proposal classification of personnel appointment and dismissal data.
 
 use super::*;
 
@@ -16,7 +16,7 @@ fn sample_decision() -> PersonnelDecision {
     }
 }
 
-/// 任免职书序列化为 camelCase + action 为 snake_case 枚举文案(锁定 CitizenApp 契约)。
+/// 任免职书序列化为 camelCase + action 为 snake_case 枚举文案(锁定 CitizenApp 契约)。 / The appointment and dismissal letter is serialized into camelCase + action for snake_case enumeration copy (pinned CitizenApp contract).
 #[test]
 fn personnel_decision_serializes_camel_case() {
     let json = serde_json::to_string(&sample_decision()).expect("serialize decision");
@@ -24,11 +24,11 @@ fn personnel_decision_serializes_camel_case() {
     assert!(json.contains("\"officeInstitutionCode\":\"NRP\""));
     assert!(json.contains("\"nomineeCidNumber\":"));
     assert!(json.contains("\"termYears\":5"));
-    // 不得出现 snake_case 字段名。
+    // 不得出现 snake_case 字段名。 / snake_case field names must not appear.
     assert!(!json.contains("office_institution_code"));
 }
 
-/// ProposePersonnelInput 从 camelCase JSON 反序列化,并携正确提案类型判别。
+/// ProposePersonnelInput 从 camelCase JSON 反序列化,并携正确提案类型判别。 / ProposePersonnelInput is deserialized from camelCase JSON and identified with the correct proposal type.
 #[test]
 fn propose_personnel_input_roundtrips_and_categorizes() {
     let input = ProposePersonnelInput {
@@ -36,7 +36,7 @@ fn propose_personnel_input_roundtrips_and_categorizes() {
         vote_type: 0,
         decision: sample_decision(),
     };
-    // 原请求夹具不再携数字地域；完整 DTO 仍能按原业务字段反序列化。
+    // 原请求夹具不再携数字地域；完整 DTO 仍能按原业务字段反序列化。 / The original request fixtures no longer carries the digital region; the complete DTO can still be deserialized according to the original business field.
     let request = serde_json::json!({
         "tier": input.tier, "voteType": input.vote_type, "decision": &input.decision,
     });

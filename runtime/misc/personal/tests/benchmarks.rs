@@ -1,4 +1,4 @@
-//! 个人账户创建、关闭和成员变更的真实提案基准；准备阶段只写测试状态。
+//! 个人账户创建、关闭和成员变更的真实提案基准；准备阶段只写测试状态。 / The real proposal benchmark for personal account creation, closure and member change; only write the test status in the preparation stage.
 #![cfg(feature = "runtime-benchmarks")]
 extern crate alloc;
 use crate::{
@@ -104,7 +104,7 @@ mod benchmarks {
         assert!(PendingCloseProposal::<T>::contains_key(owner));
         Ok(())
     }
-    /// 原成员变更基准，与生命周期共用同一个pallet。
+    /// 原成员变更基准，与生命周期共用同一个pallet。 / The original member changes the benchmark and shares the same pallet with lifecycle.
     #[benchmark]
     fn propose_admin_set_change(n: Linear<2, 64>) -> Result<(), BenchmarkError> {
         frame_system::Pallet::<T>::set_block_number(1u32.into());

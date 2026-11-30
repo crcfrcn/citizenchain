@@ -1,4 +1,4 @@
-//! 从现行Runtime和共享类型编码跨端金标，保留历史拒绝样本及全部调用场景。
+//! 从现行Runtime和共享类型编码跨端金标，保留历史拒绝样本及全部调用场景。 / From the current Runtime and shared type coding cross-end golden fixtures, keep the historical rejection sample and all call scenarios.
 
 use super::*;
 use codec::{DecodeAll, Encode};

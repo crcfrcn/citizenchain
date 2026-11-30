@@ -1,4 +1,4 @@
-//! 冻结普选候选与人口范围，创建普选并执行公民投票。
+//! 冻结普选候选与人口范围，创建普选并执行公民投票。 / Freeze the candidates for universal election and the scope of the population, create universal selection and carry out referendums.
 
 use frame_support::pallet_prelude::DispatchResult;
 

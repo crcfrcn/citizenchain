@@ -1,4 +1,4 @@
-// 从公民链图标原件生成平台图标，并处理PNG校验和编码。
+// 从公民链图标原件生成平台图标，并处理PNG校验和编码。 / Generate the platform icon from the original CitizenChain icon and process the PNG checksum encoding.
 
 const directEntry = process.argv[1] === import.meta.filename && !process.execArgv.some(value => /^(?:-e|-p|--eval|--print)(?:=|$)/u.test(value));
 const inlineTestEntry = directEntry && Boolean(process.env.NODE_TEST_CONTEXT) && process.argv.length === 2;
@@ -9,8 +9,8 @@ import process from 'node:process';
 import { deflateSync, inflateSync } from 'node:zlib';
 export async function generateIcons(args=process.argv.slice(2)){
 
-// 公民产品 Logo 唯一派生器。
-// 唯一设计真源是 citizenchain/icons/logo.png；产品目录里的 PNG/ICNS/ICO 都只是生成物。
+// 公民产品 Logo 唯一派生器。 / The only derivative of the citizen product Logo.
+// 唯一设计真源是 citizenchain/icons/logo.png；产品目录里的 PNG/ICNS/ICO 都只是生成物。 / The only design source is citizenchain/icons/logo.png; PNG/ICNS/ICO in the product catalog are just products.
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const masterPath = path.join(repoRoot, 'icons/logo.png');
@@ -235,8 +235,8 @@ function platformIcon(master, size) {
 }
 
 function adaptiveForeground(master, size) {
-  // Android 只把米白图案放在前景安全区，青色背景由 adaptive icon 背景层铺满。
-  // 因而圆形、方形、圆角方形等系统遮罩都不会露出透明空白。
+  // Android 只把米白图案放在前景安全区，青色背景由 adaptive icon 背景层铺满。 / Android only puts the beige pattern in the foreground safe zone, and the blue background is covered by the adaptive icon background layer.
+  // 因而圆形、方形、圆角方形等系统遮罩都不会露出透明空白。 / Therefore, the system masks such as round, square, rounded square, etc. will not reveal transparent blanks.
   const source = resizePremultiplied(master, Math.round(size * 0.66));
   const motif = transparentImage(source.width);
   for (let offset = 0; offset < source.pixels.length; offset += 4) {
@@ -301,8 +301,8 @@ function sanitizeMasterOuterEdge(image) {
   }
   assert(occupiedRows.length > 2, 'Logo 母版没有有效主体');
 
-  // 旧母版的最上、最下像素行混入了不透明白线。用相邻主体行建立一层低透明度
-  // 青色抗锯齿，既去掉白点，也不使用二值硬切造成锯齿。
+  // 旧母版的最上、最下像素行混入了不透明白线。用相邻主体行建立一层低透明度 / The top and bottom pixels of the old master are mixed with opaque white lines. Establish a layer of low transparency with adjacent subject rows
+  // 青色抗锯齿，既去掉白点，也不使用二值硬切造成锯齿。 / Cyan anti-aliasing not only removes white dots, but also does not use binary hard cutting to create serrations.
   for (const [edgeY, innerY] of [
     [occupiedRows[0], occupiedRows[0] + 1],
     [occupiedRows.at(-1), occupiedRows.at(-1) - 1],
@@ -317,9 +317,9 @@ function sanitizeMasterOuterEdge(image) {
     }
   }
 
-  // 透明像素中的隐藏 RGB 也必须清零，否则某些平台缩放器仍会把隐藏白色采样进边缘。
-  // 外轮廓不得刷成单一色带；每个边缘像素沿圆角中心方向取相邻内侧的原图青色，
-  // 因而纹理和明暗能连续衔接。只替换 RGB，原 Alpha 完全不变，圆角仍保持平滑。
+  // 透明像素中的隐藏 RGB 也必须清零，否则某些平台缩放器仍会把隐藏白色采样进边缘。 / The hidden RGB in transparent pixels must also be reset to zero, otherwise some platform scalers will still sample the hidden white into the edge.
+  // 外轮廓不得刷成单一色带；每个边缘像素沿圆角中心方向取相邻内侧的原图青色， / The outer contour must not be brushed into a single color strip; each edge pixel should take the original cyan of the adjacent inner side along the center of the rounded corner.
+  // 因而纹理和明暗能连续衔接。只替换 RGB，原 Alpha 完全不变，圆角仍保持平滑。 / Therefore, texture and light and dark can be connected continuously. Only replace RGB, the original Alpha remains completely unchanged, and the rounded corners remain smooth.
   const alphaShape = { ...result, pixels: Buffer.from(result.pixels) };
   const centerX = (image.width - 1) / 2;
   const centerY = (image.height - 1) / 2;
@@ -411,11 +411,11 @@ async function buildOutputs() {
   assert.equal(invalidOuterEdgeCount(master), 0, 'Logo 母版外轮廓颜色或透明像素 RGB 不干净');
 
   const desktopSizes = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
-  // Tauri 的 generate_context! 会在编译期拒绝 RGB PNG，即使图像视觉上完全不透明，
-  // 桌面 PNG 也必须保留 RGBA 色彩类型。ICNS/ICO 继续复用同一组 RGBA PNG，禁止
-  // 为不同打包格式另造第二套像素派生路径。
+  // Tauri 的 generate_context! 会在编译期拒绝 RGB PNG，即使图像视觉上完全不透明， / Tauri's generate_context! RGB PNG will be rejected during the compilation period, even if the image is visually completely transparent,
+  // 桌面 PNG 也必须保留 RGBA 色彩类型。ICNS/ICO 继续复用同一组 RGBA PNG，禁止 / Desktop PNG must also retain the RGBA color type. ICNS/ICO continues to reuse the same group of RGBA PNG, prohibiting
+  // 为不同打包格式另造第二套像素派生路径。 / Create a second set of pixel derivation paths for different packaging formats.
   const desktopPng = new Map(desktopSizes.map((size) => [size, encodePng(platformIcon(master, size))]));
-  // icons/logo.png 是母版，只读取；派生文件不得覆盖它。
+  // icons/logo.png 是母版，只读取；派生文件不得覆盖它。 / icons/logo.png is the read-only master image; derived files must not overwrite it.
   const desktopNames = new Map([
     ['32x32.png', 32], ['32x32@2x.png', 64], ['128x128.png', 128],
     ['128x128@2x.png', 256], ['256x256.png', 256], ['256x256@2x.png', 512],
@@ -423,8 +423,8 @@ async function buildOutputs() {
   ]);
   for (const [name, size] of desktopNames) {
     const png = desktopPng.get(size);
-    // PNG 固定头之后，IHDR 数据的第 10 字节是 color type；6 表示 RGBA。
-    // 该断言钉住 Tauri 的真实编译前提，避免生成器与错误 RGB 派生物一起“自洽通过”。
+    // PNG 固定头之后，IHDR 数据的第 10 字节是 color type；6 表示 RGBA。 / After the PNG fixed header, the 10th byte of the IHDR data is color type; 6 represents RGBA.
+    // 该断言钉住 Tauri 的真实编译前提，避免生成器与错误 RGB 派生物一起“自洽通过”。 / The assertions pin the real compilation premise of Tauri to avoid the generator "self-passing" with the wrong RGB derivative.
     assert.equal(png[25], 6, `CitizenChain Tauri 图标 ${name} 必须是 RGBA PNG`);
     outputs.set(`citizenchain/icons/${name}`, png);
   }
@@ -465,7 +465,7 @@ async function writeOrCheck() {
         await access(absolutePath);
         legacyAssets.push(relativePath);
       } catch {
-        // 不存在才是唯一真源目标态。
+        // 不存在才是唯一真源目标态。 / Non-existence is the only true source target state.
       }
     }
     if (legacyAssets.length > 0) {
@@ -492,5 +492,5 @@ await writeOrCheck();
 }
 if(!inlineTestEntry&&directEntry){void generateIcons().catch(e=>{console.error(e.message);process.exitCode=1;});}
 
-// 原图派生与参数拒绝使用同一正式生成器，测试不会写源码资源。
+// 原图派生与参数拒绝使用同一正式生成器，测试不会写源码资源。 / Image derivation and parameter-rejection checks use the same release generator; tests do not write source assets.
 if(inlineTestEntry){void(async()=>{const {test}=await import('node:test');const {default:assert}=await import('node:assert/strict');test('唯一原图与保留尺寸、ICNS及ICO实际检查通过',async()=>{await generateIcons(['--check']);});test('跨产品根参数不能进入公民链图标入口',async()=>{await assert.rejects(generateIcons(['--check','--citizenapp-root','/other']),/参数无效/);});})();}

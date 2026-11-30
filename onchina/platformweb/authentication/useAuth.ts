@@ -1,4 +1,4 @@
-// 向业务组件暴露同一认证Context中的登录态和能力。
+// 向业务组件暴露同一认证Context中的登录态和能力。 / Expose the login status and capabilities in the same authentication Context to business components.
 
 import { useAuthContext, type AuthContextValue } from './Context';
 

@@ -1,20 +1,20 @@
-//! 读取并解码多签转账动作，生成详情及中文摘要。
+//! 读取并解码多签转账动作，生成详情及中文摘要。 / Read and decode the multi-sign transfer action, and generate details and Chinese abstracts.
 
 use crate::types::ProposalAction;
 use crate::types::SafetyFundProposalDetail;
 use crate::types::SweepProposalDetail;
 use crate::types::TransferProposalDetail;
 
-/// MODULE_TAG 前缀（必须与 runtime `multisig` pallet 保持一致）。
+/// MODULE_TAG 前缀（必须与 runtime `multisig` pallet 保持一致）。 / MODULE_TAG prefix (must be consistent with runtime `multisig` pallet).
 const TAG_TRANSFER: &[u8] = b"multisig";
 
-/// 从 `VotingEngine::ProposalData` 的业务 payload 解码普通多签转账动作。
+/// 从 `VotingEngine::ProposalData` 的业务 payload 解码普通多签转账动作。 / Decode ordinary multi-sign transfer actions from the business payload of `VotingEngine::ProposalData`.
 pub fn decode_proposal_data_action(proposal_id: u128, data: &[u8]) -> Option<ProposalAction> {
     decode_transfer_action(proposal_id, data)
         .map(|detail| crate::types::ProposalAction::Transfer(Box::new(detail)))
 }
 
-/// 从 multisig-transfer 独立 storage 查询安全基金转账或手续费划转动作。
+/// 从 multisig-transfer 独立 storage 查询安全基金转账或手续费划转动作。 / Query safety fund transfer or handling fee transfer action from multisig-transfer independent storage.
 pub fn fetch_stored_action(proposal_id: u128) -> Result<Option<ProposalAction>, String> {
     if let Some(detail) = fetch_safety_fund_proposal_action(proposal_id)? {
         return Ok(Some(crate::types::ProposalAction::SafetyFund(Box::new(
@@ -27,7 +27,7 @@ pub fn fetch_stored_action(proposal_id: u128) -> Result<Option<ProposalAction>, 
     Ok(None)
 }
 
-/// 生成 multisig-transfer 列表摘要。
+/// 生成 multisig-transfer 列表摘要。 / Generate a multisig-transfer list summary.
 pub fn format_summary<F>(action: &ProposalAction, resolve_cid_full_name: F) -> String
 where
     F: Fn(&str) -> Option<String>,
@@ -116,7 +116,7 @@ fn fetch_safety_fund_proposal_action(
         "SafetyFundProposalActions",
         &proposal_id.to_le_bytes(),
     );
-    // 多签转账动作的金额展示以 finalized storage 为准(最终确认块读取 收口)。
+    // 多签转账动作的金额展示以 finalized storage 为准(最终确认块读取 收口)。 / The display of the amount of the multi-sign transfer action shall be subject to the finalized storage (final confirmation block reading and closing).
     match nodeclient::query::fetch_finalized_storage(&key)? {
         None => Ok(None),
         Some(hex_data) => {
@@ -166,7 +166,7 @@ fn fetch_sweep_proposal_action(proposal_id: u128) -> Result<Option<SweepProposal
         "SweepProposalActions",
         &proposal_id.to_le_bytes(),
     );
-    // 多签转账动作的金额展示以 finalized storage 为准(最终确认块读取 收口)。
+    // 多签转账动作的金额展示以 finalized storage 为准(最终确认块读取 收口)。 / The display of the amount of the multi-sign transfer action shall be subject to the finalized storage (final confirmation block reading and closing).
     match nodeclient::query::fetch_finalized_storage(&key)? {
         None => Ok(None),
         Some(hex_data) => {

@@ -1,4 +1,4 @@
-//! 全节点发行模块 Benchmark 定义。
+//! 全节点发行模块 Benchmark 定义。 / Full node distribution module Benchmark definition.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -26,13 +26,13 @@ mod benchmarks {
         let new_reward_account_id: T::AccountId =
             frame_benchmarking::account("new-reward-account", 0, 0);
 
-        // 前置：先绑定一次
+        // 前置：先绑定一次 / Preposition: bind once first
         pallet::RewardAccountIdByMiner::<T>::insert(&miner_account_id, &reward_account_id);
 
         #[extrinsic_call]
         rebind_reward_account(RawOrigin::Signed(miner_account_id), new_reward_account_id);
     }
-    /// 真实PoW作者、绑定接收方和新账户铸发的finalize最重路径。
+    /// 真实PoW作者、绑定接收方和新账户铸发的finalize最重路径。 / The real PoW author, the binding recipient and the finale of the new account cast the most important path.
     #[benchmark]
     fn on_finalize_reward() {
         use codec::Encode;

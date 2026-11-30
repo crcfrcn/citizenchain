@@ -1,4 +1,4 @@
-//! 监视同步与网络状态，判断异常并维护恢复守卫状态。
+//! 监视同步与网络状态，判断异常并维护恢复守卫状态。 / Monitor the synchronization and network status, judge abnormalities and maintain the recovery guard status.
 
 use crate::identity::current_status;
 use crate::network::local_network_reader;
@@ -24,7 +24,7 @@ const REQUIRED_SUSPECT_SAMPLES: u32 = 6;
 
 const DEGRADED_AUDIT_WINDOW: Duration = Duration::from_secs(10 * 60);
 
-// 守护线程与前端状态分别持有独立互斥量，避免诊断读取阻塞停止信号。
+// 守护线程与前端状态分别持有独立互斥量，避免诊断读取阻塞停止信号。 / The daemon thread and the front-end state hold independent mutual exclusions respectively to avoid diagnostic reading blocking stop signals.
 static GUARD_RUNTIME: OnceLock<Mutex<Option<SyncGuardRuntime>>> = OnceLock::new();
 
 static GUARD_STATUS: OnceLock<Mutex<SyncGuardStatus>> = OnceLock::new();
@@ -36,7 +36,7 @@ struct SyncGuardRuntime {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 前端/诊断读取的同步守护状态。
+/// 前端/诊断读取的同步守护状态。 / The synchronous daemon state of front-end/diagnostic reading.
 pub struct SyncGuardStatus {
     pub running: bool,
     pub state: String,
@@ -297,7 +297,7 @@ fn guard_loop(app: AppHandle, stop_rx: mpsc::Receiver<()>) {
     }
 }
 
-/// 启动同步守护线程。重复调用会被忽略。
+/// 启动同步守护线程。重复调用会被忽略。 / Start the synchronous daemon thread. Repeated calls will be ignored.
 pub fn start_sync_guard(app: AppHandle) {
     let mut runtime = guard_runtime()
         .lock()
@@ -331,7 +331,7 @@ pub fn start_sync_guard(app: AppHandle) {
     });
 }
 
-/// 停止同步守护线程，App 退出时必须先停守护器再停节点。
+/// 停止同步守护线程，App 退出时必须先停守护器再停节点。 / Stop synchronizing the daemon thread. When the App exits, you must first stop the daemon and then stop the node.
 pub fn stop_sync_guard() {
     let runtime = {
         let mut guard = guard_runtime()

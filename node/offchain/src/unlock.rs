@@ -1,4 +1,4 @@
-//! 管理清算行密钥解锁挑战、冷签请求及短时内存解密状态。
+//! 管理清算行密钥解锁挑战、冷签请求及短时内存解密状态。 / Manage the clearing bank key unlock challenge, cold signature request and short-term memory decryption status.
 
 use crate::types::ClearingDecryptInfo;
 use crate::types::ClearingDecryptRequest;
@@ -30,13 +30,13 @@ use std::time::UNIX_EPOCH;
 
 const DEFAULT_TTL_SECS: u64 = 300;
 
-/// 当前正在内存中"已解密"的清算行授权表(节点重启清空)。
+/// 当前正在内存中"已解密"的清算行授权表(节点重启清空)。 / The clearing line authorization table that is currently being "decrypted" in the memory (node restarted and cleared).
 ///
-/// key = 小写 `0x` + 64 位十六进制签名公钥，value = (cid_number, decrypted_at_ms)。
+/// key = 小写 `0x` + 64 位十六进制签名公钥，value = (cid_number, decrypted_at_ms)。 / Key = laxed `0x` + 64-bit hexadecimal signature public key, value = (cid_number, decrypted_at_ms).
 static CLEARING_DECRYPTIONS: OnceLock<Mutex<HashMap<String, MemoryEntry>>> = OnceLock::new();
 
-/// 等待"解密"响应的进行中 challenge 上下文。前端拿到 request_id,扫描签名响应时
-/// 由 verify 阶段从此表查回 payload 做本地验签。
+/// 等待"解密"响应的进行中 challenge 上下文。前端拿到 request_id,扫描签名响应时 / Waiting for the "decryption" response of the in progress challenge context. When the front-end gets request_id and scans the signature response
+/// 由 verify 阶段从此表查回 payload 做本地验签。 / From the verify stage, check back the payload from this table for local signature verification.
 static PENDING_CHALLENGES: OnceLock<Mutex<HashMap<String, ChallengeContext>>> = OnceLock::new();
 
 #[derive(Clone)]
@@ -76,7 +76,7 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// 复用 primitives 唯一原语拼装固定 92B challenge payload。
+/// 复用 primitives 唯一原语拼装固定 92B challenge payload。 / Reuse primitives unique primitive assembly fixed 92B challenge payload.
 fn build_challenge_payload(
     public_key_bytes: &[u8; 32],
     cid_number: &str,
@@ -86,7 +86,7 @@ fn build_challenge_payload(
     clearing_decrypt_payload(cid_number.as_bytes(), public_key_bytes, timestamp, &nonce)
 }
 
-/// 验签前锁死当前共享协议长度与二进制域，旧 108B 布局直接拒绝。
+/// 验签前锁死当前共享协议长度与二进制域，旧 108B 布局直接拒绝。 / Lock the current shared protocol length and binary domain before signature verification, and the old 108B layout directly rejects it.
 fn validate_challenge_payload(payload: &[u8]) -> Result<(), String> {
     if payload.len() != CLEARING_DECRYPT_PAYLOAD_LEN {
         return Err(format!(
@@ -105,7 +105,7 @@ fn generate_request_id() -> String {
     format!("decrypt-{}", hex::encode(bytes))
 }
 
-/// 构造解密请求 QR JSON,把 ChallengeContext 暂存以备验签。
+/// 构造解密请求 QR JSON,把 ChallengeContext 暂存以备验签。 / Construct the decryption request QR JSON and temporarily store ChallengeContext for signature verification.
 pub(crate) fn build_clearing_decrypt_request(
     signer_public_key: &str,
     cid_number: &str,
@@ -178,7 +178,7 @@ pub(crate) struct VerifyClearingDecryptInput {
     pub response_json: String,
 }
 
-/// 验证 CitizenWallet 签名响应，通过则把 `(signer_public_key, cid_number)` 写入内存解密表。
+/// 验证 CitizenWallet 签名响应，通过则把 `(signer_public_key, cid_number)` 写入内存解密表。 / Verify the CitizenWallet signature response, and write `(signer_public_key, cid_number)` to the memory decryption table.
 pub(crate) fn verify_clearing_decrypt(
     input: VerifyClearingDecryptInput,
 ) -> Result<ClearingDecryptInfo, String> {
@@ -216,7 +216,7 @@ pub(crate) fn verify_clearing_decrypt(
         return Err("本地签名 session 缺少 payload hash".to_string());
     }
 
-    // 一次性取回原挑战，按冻结账户和原始载荷验证现有两种钱包算法。
+    // 一次性取回原挑战，按冻结账户和原始载荷验证现有两种钱包算法。 / Retrieve the original challenge at one time and verify the existing two wallet algorithms according to the frozen account and the original payload.
     let context = {
         let mut guard = pending_map()
             .lock()
@@ -230,7 +230,7 @@ pub(crate) fn verify_clearing_decrypt(
     }
     validate_challenge_payload(&context.payload)?;
 
-    // expected_payload_hash 必须等于 SHA-256(payload)
+    // expected_payload_hash 必须等于 SHA-256(payload) / expected_payload_hash must be equal to SHA-256(payload)
     let local_hash = {
         let mut h = Sha256::new();
         h.update(&context.payload);
@@ -280,7 +280,7 @@ pub(crate) fn verify_clearing_decrypt(
     })
 }
 
-/// 列出该机构当前内存中的清算行解密授权。
+/// 列出该机构当前内存中的清算行解密授权。 / List the clearing line decryption authorization in the current memory of the institution.
 pub(crate) fn list_clearing_decrypt(cid_number: &str) -> Vec<ClearingDecryptInfo> {
     let guard = match decrypted_map().lock() {
         Ok(g) => g,
@@ -297,7 +297,7 @@ pub(crate) fn list_clearing_decrypt(cid_number: &str) -> Vec<ClearingDecryptInfo
         .collect()
 }
 
-/// 将某清算行授权账户从内存解密表移除。前端"重新加锁"用。
+/// 将某清算行授权账户从内存解密表移除。前端"重新加锁"用。 / Remove the authorized account of a clearing bank from the memory decryption table. For "re-locking" on the front end.
 pub(crate) fn lock_clearing_decrypt(signer_public_key: &str) -> Result<(), String> {
     let signer_public_key = nodedesktop::validation::normalize_public_key(signer_public_key)?;
     let mut guard = decrypted_map()

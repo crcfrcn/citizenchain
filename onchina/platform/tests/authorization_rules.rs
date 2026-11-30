@@ -1,4 +1,4 @@
-//! 验证国家、省、市、镇管理员的数据可见范围。
+//! 验证国家、省、市、镇管理员的数据可见范围。 / Verify the data visible range of national, provincial, municipal and town administrators.
 
 use super::*;
 
@@ -44,7 +44,7 @@ fn town_limited_to_own_town() {
     assert!(s.includes_city("合肥市"));
     assert!(s.includes_town("三十岗镇"));
     assert!(!s.includes_town("董铺镇"));
-    // 无镇维度记录(town 空,如手动创建机构)对镇级管理员仍可见,不被误锁。
+    // 无镇维度记录(town 空,如手动创建机构)对镇级管理员仍可见,不被误锁。 / No town dimension record (town empty, such as manually creating institutions) is still visible to the town administrator and is not locked by mistake.
     assert!(s.includes_town(""));
     assert!(s.skip_town_list);
 }
@@ -83,7 +83,7 @@ fn ctx(
 
 #[test]
 fn frg_is_province_scoped_despite_national_level() {
-    // 安全关键:FRG 码 admin_level 为 NATIONAL,但必须特判为省级,绝不给全国范围。
+    // 安全关键:FRG 码 admin_level 为 NATIONAL,但必须特判为省级,绝不给全国范围。 / Security key: FRG code admin_level is NATIONAL, but it must be specially judged as provincial, and never nationwide.
     let s = get_visible_scope(&ctx("FRG", Some("NATIONAL"), Some("安徽省"), None, None));
     assert!(!s.nationwide);
     assert!(s.includes_province("安徽省"));

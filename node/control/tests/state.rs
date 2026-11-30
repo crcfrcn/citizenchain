@@ -1,4 +1,4 @@
-//! 验证九种节点生命周期状态及互斥锁所有权。
+//! 验证九种节点生命周期状态及互斥锁所有权。 / Verify the lifecycle status of nine nodes and the ownership of mutually exclusive locks.
 
 use super::*;
 

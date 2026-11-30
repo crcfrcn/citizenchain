@@ -1,4 +1,4 @@
-//! 从主体和账户结构化表提供公民端机构搜索及详情查询。
+//! 从主体和账户结构化表提供公民端机构搜索及详情查询。 / Provide citizen-end agency search and detailed inquiry from the main body and account structure table.
 
 use crate::institutions::institution_account_kind_label;
 use crate::response::ApiResponse;
@@ -96,8 +96,8 @@ pub(crate) async fn app_search_institutions(
     let rows = match state.db.with_client(move |conn| {
         let rows = conn
             .query(
-                // 行政区名字按 code 现场从 china.sqlite 派生,DTO 仍带省/市名字;
-                // 库里只存 province_code/city_code,排序也按 code(同省/市稳定有序)。
+                // 行政区名字按 code 现场从 china.sqlite 派生,DTO 仍带省/市名字; / The name of the administrative district is derived from china.sqlite according to code workspace, and DTO still has the name of the province/city;
+                // 库里只存 province_code/city_code,排序也按 code(同省/市稳定有序)。 / Only province_code/city_code is stored in the library, and the sorting is also by code (stable and orderly in the same province/city).
                 "SELECT cid_number, full_name, short_name, subject_kind, province_code, city_code
                  FROM subject
                  WHERE record_kind IN ('PUBLIC', 'PRIVATE')
@@ -203,7 +203,7 @@ pub(crate) async fn app_list_accounts(
     if cid_number.is_empty() {
         return api_error(StatusCode::BAD_REQUEST, 1001, "cid_number is required");
     }
-    // 机构展示名仍取本地 subjects 投影;账户明细从链上真源(InstitutionAccounts)读取。
+    // 机构展示名仍取本地 subjects 投影;账户明细从链上真源(InstitutionAccounts)读取。 / The display name of the institution is still projected by local subjects; the account details are read from the institutionAccounts on the chain.
     let Some((inst, _)) = (match state.db.get_institution_with_accounts(&cid_number) {
         Ok(v) => v,
         Err(err) => {

@@ -1,4 +1,4 @@
-//! 验证首次身份奖励的精确发行及奖励档位和数量边界。
+//! 验证首次身份奖励的精确发行及奖励档位和数量边界。 / Verify the exact distribution of the first identity reward and the reward gear and quantity boundary.
 
 use super::*;
 use codec::Encode;

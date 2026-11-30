@@ -90,7 +90,7 @@ impl<Block: BlockT> WarpSyncProof<Block> {
     where
         Backend: ClientBackend<Block>,
     {
-        // 按请求起点即时生成证明，避免缓存把不同 finalized 起点的响应混用。
+        // 按请求起点即时生成证明，避免缓存把不同 finalized 起点的响应混用。 / Generate certificates instantly according to the starting point of the request to avoid the cache mixing the responses of different finalized starting points.
         let blockchain = backend.blockchain();
 
         let begin_number = blockchain
@@ -293,14 +293,14 @@ where
     }
 }
 
-/// GRANDPA warp sync 验证器状态。
+/// GRANDPA warp sync 验证器状态。 / GRANDPA warp sync validator status.
 struct VerifierState<Block: BlockT> {
     set_id: SetId,
     authorities: AuthorityList,
     next_proof_context: Block::Hash,
 }
 
-/// GRANDPA warp sync 验证器。
+/// GRANDPA warp sync 验证器。 / GRANDPA warp sync validator.
 struct GrandpaVerifier<Block: BlockT> {
     state: VerifierState<Block>,
     hard_forks: HashMap<(Block::Hash, NumberFor<Block>), (SetId, AuthorityList)>,

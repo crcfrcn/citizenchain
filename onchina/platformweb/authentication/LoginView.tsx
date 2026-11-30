@@ -1,9 +1,9 @@
-// 呈现管理员二维码登录及任职机构和岗位选择。
+// 呈现管理员二维码登录及任职机构和岗位选择。 / Present the administrator's QR code login and the choice of the institution and position.
 
 import { IdentityCidText } from '../codes/identityCid';
-// 独立的登录页组件:渲染未登录态(QR 扫码登录 + 签名请求/响应),
-// 持有登录相关 state / handler / useEffect / videoRef,
-// 登录成功后通过 useAuth().setAuth 写入全局,App.tsx 只负责在 !auth 时渲染 <LoginView />。
+// 独立的登录页组件:渲染未登录态(QR 扫码登录 + 签名请求/响应), / Independent login page component: render unlogged state (QR scan login + signature request/response),
+// 持有登录相关 state / handler / useEffect / videoRef, / Hold the login-related state / handler / useEffect / videoRef,
+// 登录成功后通过 useAuth().setAuth 写入全局,App.tsx 只负责在 !auth 时渲染 <LoginView />。 / After logging in successfully, write to the global through useAuth().setAuth, App.tsx is only responsible for ! Render <LoginView /> when auth.
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Modal, Radio, Space, Typography } from 'antd';
@@ -70,8 +70,8 @@ export function LoginView() {
     notice.success('登录成功');
   }, [setAuth]);
 
-  // 登录第 1 步只收账户码：管理员私钥保管在离线的 CitizenWallet，账户码由它自己就能
-  // 出示，不需要联网热钱包参与。CID 与管理员姓名一律由链上反查，不信二维码自述。
+  // 登录第 1 步只收账户码：管理员私钥保管在离线的 CitizenWallet，账户码由它自己就能 / Log in step 1 Only receive the account code: the administrator's private key is kept in the offline CitizenWallet, and the account code can be done by itself.
+  // 出示，不需要联网热钱包参与。CID 与管理员姓名一律由链上反查，不信二维码自述。 / Show it, you don't need to participate in the online hot wallet. CID and the administrator's name are all checked on the chain. If you don't believe the QR code, it will be self-reported.
   const onScanIdentity = useCallback(async (raw: string) => {
     setChallengeLoading(true);
     try {
@@ -162,7 +162,7 @@ export function LoginView() {
     }
   };
 
-  // 倒计时只读服务端截止时间；网络重试不会延长挑战的有效期。
+  // 倒计时只读服务端截止时间；网络重试不会延长挑战的有效期。 / The countdown is read-only server deadline; network retry will not extend the validity of the challenge.
   useEffect(() => {
     if (!pendingQrLogin) return;
     const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
@@ -174,7 +174,7 @@ export function LoginView() {
     notice.warning('二维码已过期，请重新识别账户码');
   }, [pendingQrLogin, remainingSeconds]);
 
-  // QR 后台轮询 effect
+  // QR 后台轮询 effect / QR background polling effect
   useEffect(() => {
     if (auth || !pendingQrLogin) return;
     let cancelled = false;
@@ -205,7 +205,7 @@ export function LoginView() {
           setPendingQrLogin(null);
           notice.error(error, '登录状态查询失败，请重新识别账户码');
         }
-        // 网络暂时失败或限流时沿用轮询；参数及鉴权拒绝不能无限重试。
+        // 网络暂时失败或限流时沿用轮询；参数及鉴权拒绝不能无限重试。 / When the network temporarily fails or the flow is limited, the polling will be followed; parameters and authentication rejections cannot be retried indefinitely.
       } finally {
         polling = false;
       }
@@ -229,7 +229,7 @@ export function LoginView() {
         overflow: 'hidden',
       }}
     >
-      {/* 登录卡片顶部 */}
+      {/* 登录卡片顶部 / Login to the top of the card */}
       <div
         style={{
           background: 'linear-gradient(135deg, #0d9488 0%, #0f766e 50%, #115e59 100%)',
@@ -263,7 +263,7 @@ export function LoginView() {
         </Typography.Text>
       </div>
 
-      {/* 登录内容区域 */}
+      {/* 登录内容区域 / Log in to the content area */}
       <div style={{ padding: '32px 36px 36px' }}>
         <CitizenSignaturePanel
           qrTitle={pendingQrLogin ? '定向登录二维码' : '登录请求'}

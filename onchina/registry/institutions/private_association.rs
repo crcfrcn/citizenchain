@@ -1,4 +1,4 @@
-//! 定义注册协会资料和参与角色，处理登记与列表并保留实例营利属性。
+//! 定义注册协会资料和参与角色，处理登记与列表并保留实例营利属性。 / Define the registration association information and participation roles, handle registration and list, and retain the profit attributes of the instance.
 
 use axum::{
     extract::{Query, State},

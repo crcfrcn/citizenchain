@@ -1,4 +1,4 @@
-//! 验证官方RPC字段、人员任职及平台链状态的解码合同。
+//! 验证官方RPC字段、人员任职及平台链状态的解码合同。 / Verify the decoding contract of the official RPC field, personnel position and platform chain status.
 
 use super::{
     decode_scale_u128, is_production_mode, parse_hex_hash32, trusted_production_chain_by_hash,
@@ -7,7 +7,7 @@ use super::{
 
 #[test]
 fn upstream_rpc_envelopes_keep_official_jsonrpc_fields() {
-    // JSON-RPC 的 jsonrpc/id 属于上游封装，局部投影不得拒绝未使用的官方字段。
+    // JSON-RPC 的 jsonrpc/id 属于上游封装，局部投影不得拒绝未使用的官方字段。 / The jsonrpc/id of JSON-RPC belongs to the upstream encapsulation, and the local projection must not reject unused official fields.
     let hash: super::ChainGetBlockHashResponse = serde_json::from_value(serde_json::json!({
         "jsonrpc":"2.0", "id":1, "result":"0x11"
     }))
@@ -51,7 +51,7 @@ fn candidate_identifies_institution_and_selected_role() {
 
 #[test]
 fn platform_price_storage_values_decode_strictly() {
-    // 平台 CID 已是创世常量，不再从链上解码；仅严格校验三档价格 u128 解码。
+    // 平台 CID 已是创世常量，不再从链上解码；仅严格校验三档价格 u128 解码。 / The platform CID is already a Genesis constant and is no longer decoded from the chain; only strictly check the three-speed price u128 decoding.
     let price = 123_456_u128;
     assert_eq!(
         decode_scale_u128(&format!("0x{}", hex::encode(price.to_le_bytes()))).unwrap(),
@@ -94,7 +94,7 @@ fn storage_names_are_resolved_from_executing_metadata_without_name_fallbacks() {
 #[test]
 fn institution_projection_rejects_wallet_layout_instead_of_reading_wallet_as_code() {
     use codec::{Decode, DecodeAll, Encode};
-    // 原格式在永久CID后仍有32字节账户；即使账户字节恰好可当作机构码，也必须拒绝。
+    // 原格式在永久CID后仍有32字节账户；即使账户字节恰好可当作机构码，也必须拒绝。 / The original format still has a 32-byte account after the permanent CID; even if the account byte can be used as an institution code, it must be rejected.
     let representative = (b"family".to_vec(), b"given".to_vec(),
         crate::testing::person_cid().into_bytes(), [b'A'; 32]);
     let bytes = (b"institution".to_vec(), b"short".to_vec(), Vec::<u8>::new(),

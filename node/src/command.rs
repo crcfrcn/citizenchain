@@ -1,4 +1,4 @@
-//! 实现Substrate节点命令行身份及各子命令运行分派。
+//! 实现Substrate节点命令行身份及各子命令运行分派。 / Realize the command line identity of the Substrate node and the execution distribution of each sub-command.
 
 #![allow(clippy::result_large_err)]
 #[cfg(feature = "runtime-benchmarks")]
@@ -10,8 +10,8 @@ use frame_benchmarking_cli::BenchmarkCmd;
 use frame_benchmarking_cli::ExtrinsicFactory;
 #[cfg(feature = "runtime-benchmarks")]
 use frame_benchmarking_cli::SUBSTRATE_REFERENCE_HARDWARE;
-use primitives::core_const::CC58_FORMAT;
 use primitives::core_const::SUPPORT_URL;
+use primitives::core_const::{CC58_FORMAT, CHAIN_ID};
 use runtime::Block;
 #[cfg(feature = "runtime-benchmarks")]
 use runtime::EXISTENTIAL_DEPOSIT;
@@ -49,40 +49,81 @@ impl SubstrateCli for Cli {
 
     fn load_spec(&self, id: &str) -> Result<Box<dyn sc_service::ChainSpec>, String> {
         Ok(match id {
-            // Substrate CLI 的 benchmark 默认传入 dev/local/staging 等内置别名。
-            // CitizenChain 不维护独立临时 dev genesis,这些别名统一落到冻结 chainspec。
-            "" | "citizenchain" | "dev" | "local" | "staging" => {
-                Box::new(crate::chain::chain_config()?)
-            }
-            // 仅供本机 clean-run / bake 流程导出隔离 fresh plain chainspec 使用。
+            // Substrate CLI 的 benchmark 默认传入 dev/local/staging 等内置别名。 / The benchmark of Substrate CLI defaults to built-in aliases such as dev/local/staging.
+            // CitizenChain 不维护独立临时 dev genesis,这些别名统一落到冻结 chainspec。 / CitizenChain does not maintain independent temporary dev genesis, and these aliases are uniformly frozen chainspec.
+            "" | CHAIN_ID | "dev" | "local" | "staging" => Box::new(crate::chain::chain_config()?),
+            // 仅供本机 clean-run / bake 流程导出隔离 fresh plain chainspec 使用。 / Only for the local clean-run / bake process export isolation fresh plain chainspec.
             "citizenchain-fresh" => Box::new(crate::chain::fresh_genesis_config()?),
-            path => Box::new(crate::chain::ChainSpec::from_json_file(
-                std::path::PathBuf::from(path),
+            path => Box::new(crate::chain::chain_config_from_bytes(
+                &std::fs::read(path).map_err(|error| format!("读取链规 {path} 失败: {error}"))?,
             )?),
         })
     }
 }
 
-/// Parse and run command line arguments
+/// 解析并执行命令行参数。 / Parse and run command line arguments
 pub fn run() -> sc_cli::Result<()> {
-    // 统一 CLI/chain-spec 序列化时的地址显示前缀，避免默认回落到 42。
+    // 统一 CLI/chain-spec 序列化时的地址显示前缀，避免默认回落到 42。 / Unify the address display prefix when serializing CLI/chain-spec to avoid defaulting back to 42.
     set_default_cc58_version(Cc58AddressFormat::custom(CC58_FORMAT));
 
     let mut cli = crate::cli::Cli::parse_archive_from(std::env::args_os())
         .unwrap_or_else(|error| error.exit());
+    if cli.subcommand.is_none() {
+        cli.prepare_run_paths().map_err(sc_cli::Error::Input)?;
+    }
     let pool_type_explicit =
         std::env::args().any(|arg| arg == "--pool-type" || arg.starts_with("--pool-type="));
     if !pool_type_explicit {
-        // 当前本链普通节点默认不需要 fork-aware 多视图交易池。
-        // 上游 fork-aware 后台子任务在本链 fresh/普通启动场景会提前结束并触发
-        // `txpool-background` essential task 关闭服务；默认固定为更稳定的 SingleState。
+        // 当前本链普通节点默认不需要 fork-aware 多视图交易池。 / At present, the ordinary node of this chain does not need the fork-aware multi-view trading pool by default.
+        // 上游 fork-aware 后台子任务在本链 fresh/普通启动场景会提前结束并触发 / The upstream fork-aware background sub-task in this chain fresh/ordinary startup scenario will end and trigger in advance.
+        // `txpool-background` essential task 关闭服务；默认固定为更稳定的 SingleState。 / `txpool-background` essential task shuts down the service; the default is fixed to a more stable SingleState.
         cli.run.pool_config.pool_type = sc_cli::TransactionPoolType::SingleState;
     }
 
     match &cli.subcommand {
-        Some(crate::cli::Subcommand::Key(cmd)) => cmd.run(&cli),
+        Some(crate::cli::Subcommand::CrosschainRelay {
+            rpc,
+            once,
+            interval_secs,
+        }) => {
+            nodeclient::crosschain::relay(rpc, *once, *interval_secs).map_err(sc_cli::Error::Input)
+        }
+        Some(crate::cli::Subcommand::Crosschain(cmd)) => cmd.run().map_err(sc_cli::Error::Input),
+        Some(crate::cli::Subcommand::Key(cmd)) => {
+            if let Some(output) = &cli.node_key_output {
+                return crate::cli::generate_node_key(output).map_err(sc_cli::Error::Input);
+            }
+            if let sc_cli::KeySubcommand::Insert(insert) = cmd {
+                let mut insert = insert.clone();
+                if insert.keystore_params.keystore_path.is_none() {
+                    let base = insert
+                        .shared_params
+                        .base_path()?
+                        .map(|p| p.path().to_path_buf())
+                        .unwrap_or(
+                            nodedesktop::security::default_data_root()
+                                .map_err(sc_cli::Error::Input)?,
+                        );
+                    let spec = cli
+                        .load_spec(&insert.shared_params.chain_id(insert.shared_params.is_dev()))?;
+                    insert.keystore_params.keystore_path = Some(
+                        nodedesktop::security::chain_data_dir(&base, spec.id())
+                            .map_err(sc_cli::Error::Input)?
+                            .join("keystore"),
+                    );
+                }
+                let _directory = private::Directory::open(
+                    insert.keystore_params.keystore_path.as_ref().unwrap(),
+                    true,
+                )
+                .map_err(sc_cli::Error::Input)?;
+                insert.run(&cli)
+            } else {
+                cmd.run(&cli)
+            }
+        }
         Some(crate::cli::Subcommand::CheckBlock(cmd)) => {
-            let runner = cli.create_runner(cmd)?;
+            let (runner, _lease) = cli.chain_runner(cmd)?;
             runner.async_run(|config| {
                 let PartialComponents {
                     client,
@@ -98,7 +139,7 @@ pub fn run() -> sc_cli::Result<()> {
             cmd.run(chain_spec)
         }
         Some(crate::cli::Subcommand::ExportBlocks(cmd)) => {
-            let runner = cli.create_runner(cmd)?;
+            let (runner, _lease) = cli.chain_runner(cmd)?;
             runner.async_run(|config| {
                 let PartialComponents {
                     client,
@@ -109,7 +150,7 @@ pub fn run() -> sc_cli::Result<()> {
             })
         }
         Some(crate::cli::Subcommand::ExportState(cmd)) => {
-            let runner = cli.create_runner(cmd)?;
+            let (runner, _lease) = cli.chain_runner(cmd)?;
             runner.async_run(|config| {
                 let PartialComponents {
                     client,
@@ -120,7 +161,7 @@ pub fn run() -> sc_cli::Result<()> {
             })
         }
         Some(crate::cli::Subcommand::ImportBlocks(cmd)) => {
-            let runner = cli.create_runner(cmd)?;
+            let (runner, _lease) = cli.chain_runner(cmd)?;
             runner.async_run(|config| {
                 let PartialComponents {
                     client,
@@ -132,11 +173,30 @@ pub fn run() -> sc_cli::Result<()> {
             })
         }
         Some(crate::cli::Subcommand::PurgeChain(cmd)) => {
-            let runner = cli.create_runner(cmd)?;
-            runner.sync_run(|config| cmd.run(config.database))
+            let (runner, _lease) = cli.chain_runner(cmd)?;
+            runner.sync_run(|config| {
+                use std::io::Write;
+                let path = config
+                    .database
+                    .path()
+                    .ok_or_else(|| sc_cli::Error::Input("无账本目录".into()))?;
+                if !cmd.yes {
+                    print!("仅删除账本 {:?}，保留密钥和P2P数据。继续？[y/N]: ", path);
+                    std::io::stdout().flush()?;
+                    let mut answer = String::new();
+                    std::io::stdin().read_line(&mut answer)?;
+                    if !matches!(answer.trim(), "y" | "Y") {
+                        return Ok(());
+                    }
+                }
+                _lease
+                    .directory
+                    .clear_ledger()
+                    .map_err(sc_cli::Error::Input)
+            })
         }
         Some(crate::cli::Subcommand::Revert(cmd)) => {
-            let runner = cli.create_runner(cmd)?;
+            let (runner, _lease) = cli.chain_runner(cmd)?;
             runner.async_run(|config| {
                 let PartialComponents {
                     client,
@@ -149,9 +209,10 @@ pub fn run() -> sc_cli::Result<()> {
         }
         #[cfg(feature = "runtime-benchmarks")]
         Some(crate::cli::Subcommand::Benchmark(cmd)) => {
-            let runner = cli.create_runner(cmd)?;
+            let (runner, _lease) = cli.chain_runner(cmd)?;
 
             runner.sync_run(|config| {
+                // 此分支必须由客户端处理，因为客户端决定支持哪些子命令。
                 // This switch needs to be in the client, since the client decides
                 // which sub-commands it wants to support.
                 match cmd {
@@ -191,7 +252,7 @@ pub fn run() -> sc_cli::Result<()> {
                     BenchmarkCmd::Extrinsic(cmd) => {
                         let PartialComponents { client, .. } =
                             crate::service::new_partial(&config)?;
-                        // 注册 System::remark 与普通带备注转账 benchmark 构造器。
+                        // 注册 System::remark 与普通带备注转账 benchmark 构造器。 / Register System::remark and ordinary transfer benchmark constructor with notes.
                         let ext_factory = ExtrinsicFactory(vec![
                             Box::new(crate::benchmarks::RemarkBuilder::new(client.clone())),
                             Box::new(crate::benchmarks::TransferWithRemarkBuilder::new(
@@ -210,7 +271,7 @@ pub fn run() -> sc_cli::Result<()> {
             })
         }
         Some(crate::cli::Subcommand::ChainInfo(cmd)) => {
-            let runner = cli.create_runner(cmd)?;
+            let (runner, _lease) = cli.chain_runner(cmd)?;
             runner.sync_run(|config| cmd.run::<Block>(&config))
         }
         None => {
@@ -224,9 +285,11 @@ pub fn run() -> sc_cli::Result<()> {
             } else {
                 Some(cli.gpu_device.unwrap_or(0))
             };
-            let runner = cli.create_runner(&cli.run)?;
-            // 固定使用 libp2p 后端承载 WSS；P2P 身份由 Noise 固定 peer ID 验证。
-            // 把清算行 CLI 参数透传给 service::new_full
+            let (runner, _lease) = cli.chain_runner(&cli.run)?;
+            // CLI节点是独立进程，锁由OS在进程退出时释放，覆盖SDK超时清理及panic。 / Keep the node lease until process exit, including SDK timed cleanup and panic.
+            std::mem::forget(_lease);
+            // 固定使用 libp2p 后端承载 WSS；P2P 身份由 Noise 固定 peer ID 验证。 / Fixed use libp2p back-end to carry WSS; P2P identity is verified by Noise fixed peer ID.
+            // 把清算行 CLI 参数透传给 service::new_full / Transfer the CLI parameters of the clearing line to service::new_full
             let bank_cid = cli.bank_cid.clone();
             let bank_role = cli.bank_role.clone();
             let clearing_bank_password = cli.clearing_bank_password.clone();

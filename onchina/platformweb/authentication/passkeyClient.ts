@@ -1,4 +1,4 @@
-// 执行浏览器WebAuthn注册和断言，将结果换取一次性授权。
+// 执行浏览器WebAuthn注册和断言，将结果换取一次性授权。 / Execute browser WebAuthn registration and assertions, and exchange the results for one-time authorization.
 
 import { adminRequest } from "../workspace/http";
 import type { AdminAuth } from "./types";
@@ -106,10 +106,10 @@ function passkeyBrowserError(error: unknown, fallback: string): Error {
   return new Error(error.message || fallback);
 }
 
-/** 注册一个新的 passkey 到当前管理员账户。 */
+/** 注册一个新的 passkey 到当前管理员账户。 / Register a new passkey to the current administrator account. */
 export async function registerPasskey(auth: AdminAuth): Promise<void> {
   ensurePasskeyAvailable();
-  // 首次强制初始化不能要求尚不存在的旧密钥；已有凭证变更验证一次现有Passkey。
+  // 首次强制初始化不能要求尚不存在的旧密钥；已有凭证变更验证一次现有Passkey。 / The first forced initialization cannot require an old key that does not exist; the existing pass is changed to verify the existing Passkey once.
   const assertion = auth.setupRequired ? null : await assertPasskey(auth);
   const begin = await adminRequest<PasskeyBeginResponse<ServerCreationOptions>>(
     "/api/admin/auth/passkey/register/begin",
@@ -161,7 +161,7 @@ export async function registerPasskey(auth: AdminAuth): Promise<void> {
   });
 }
 
-/** 完成一次 passkey 断言,返回一次性 assertion_id(作为 X-Passkey-Assertion 头)。 */
+/** 完成一次 passkey 断言,返回一次性 assertion_id(作为 X-Passkey-Assertion 头)。 / Complete a passkey assertions and return a single assertion_id (as an X-Passkey-Assertion header). */
 export async function assertPasskey(auth: AdminAuth): Promise<string> {
   ensurePasskeyAvailable();
   const begin = await adminRequest<PasskeyBeginResponse<ServerRequestOptions>>(
@@ -218,7 +218,7 @@ interface PasskeyStatusResponse {
   registered: boolean;
 }
 
-/** 查询当前管理员是否已注册 passkey(驱动操作列红点 / 登录默认跳转)。 */
+/** 查询当前管理员是否已注册 passkey(驱动操作列红点 / 登录默认跳转)。 / Query whether the current administrator has registered passkey (driver operation column red dot / login default jump). */
 export async function getPasskeyStatus(auth: AdminAuth): Promise<boolean> {
   const result = await adminRequest<PasskeyStatusResponse>(
     "/api/admin/auth/passkey/status",
@@ -229,8 +229,8 @@ export async function getPasskeyStatus(auth: AdminAuth): Promise<boolean> {
   return result.registered;
 }
 
-/** 重要/特殊操作提交头:断言令牌随此头发送给后端消费。 */
-/// passkey 断言请求头名。
-/// 全仓统一小写:后端 `platform/security/http.rs` 用 `HeaderName::from_static` 注册,
-/// 该 API 只接受小写、否则 panic;`onchina/platform/authentication/passkey.rs` 同名常量亦为小写。
+/** 重要/特殊操作提交头:断言令牌随此头发送给后端消费。 / Important/special operation submission header: the assertions token is sent to the back-end for consumption with this header. */
+/// passkey 断言请求头名。 / Passkey assertions request the first name.
+/// 全仓统一小写:后端 `platform/security/http.rs` 用 `HeaderName::from_static` 注册, / All warehouse unified lowercase: back-end `platform/security/http.rs` register with `HeaderName::from_static`,
+/// 该 API 只接受小写、否则 panic;`onchina/platform/authentication/passkey.rs` 同名常量亦为小写。 / This API only accepts lowercase, otherwise panic;`onchina/platform/authentication/passkey.rs` constants of the same name are also lowercase.
 export const PASSKEY_ASSERTION_HEADER = "x-passkey-assertion";

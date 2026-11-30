@@ -1,10 +1,10 @@
-//! 链节点连接只使用显式 ONCHAIN_WS_URL 的 WSS 入口；HTTPS 查询从同一地址转换，不回退明文。
+//! 链节点连接只使用显式 ONCHAIN_WS_URL 的 WSS 入口；HTTPS 查询从同一地址转换，不回退明文。 / The chain node connection only uses the WSS entrance of the explicit ONCHAIN_WS_URL; HTTPS queries are converted from the same address without returning the plaintext.
 
 use std::sync::Arc;
 use subxt::backend::rpc::RpcClient;
 use subxt::{OnlineClient, PolkadotConfig};
 
-/// 桌面父进程只交付公开证书DER；生产服务没有此变量，继续验证系统信任链。
+/// 桌面父进程只交付公开证书DER；生产服务没有此变量，继续验证系统信任链。 / The desktop parent process only delivers the public certificate DER; the production service does not have this variable, and continues to verify the system trust chain.
 fn desktop_rpc_certificate(url: &str) -> Result<Option<Vec<u8>>, String> {
     let value = match std::env::var("ONCHAIN_LOCAL_RPC_CERTIFICATE") {
         Ok(value) => value,
@@ -45,7 +45,7 @@ pub(crate) fn chain_http_url() -> Result<String, String> {
     Ok(url.to_string())
 }
 
-// 中文注释：远端使用系统信任根；桌面本机地址只信任父进程交付的公开证书。
+// 中文注释：远端使用系统信任根；桌面本机地址只信任父进程交付的公开证书。 / Chinese annotation: The remote end uses the system trust root; the desktop local address only trusts the public certificate delivered by the parent process.
 pub(crate) fn rpc_http_client() -> Result<reqwest::Client, String> {
     let certificate = if std::env::var_os("ONCHAIN_LOCAL_RPC_CERTIFICATE").is_some() {
         desktop_rpc_certificate(&chain_http_url()?)?
@@ -69,7 +69,7 @@ fn build_rpc_http_client(certificate: Option<Vec<u8>>) -> Result<reqwest::Client
         .map_err(|e| format!("build TLS RPC client failed: {e}"))
 }
 
-/// 所有链WSS调用共用此入口；桌面连接只信任父进程交付的本次公开证书。
+/// 所有链WSS调用共用此入口；桌面连接只信任父进程交付的本次公开证书。 / All chain WSS calls share this entrance; desktop connections only trust this public certificate delivered by the parent process.
 pub async fn rpc_client(ws_url: &str) -> Result<RpcClient, String> {
     let Some(certificate) = desktop_rpc_certificate(ws_url)? else {
         return RpcClient::from_insecure_url(ws_url)
@@ -83,7 +83,7 @@ pub async fn rpc_client(ws_url: &str) -> Result<RpcClient, String> {
     Ok(RpcClient::new(client))
 }
 
-// jsonrpsee 0.24的此预算包含初次连接；1允许连接原地址，但不进行第二次重定向连接。
+// jsonrpsee 0.24的此预算包含初次连接；1允许连接原地址，但不进行第二次重定向连接。 / This budget of jsonrpsee 0.24 includes the initial connection; 1 allows the connection to the original address, but does not make the second redirection connection.
 fn desktop_websocket_builder(
     certificate: Vec<u8>,
 ) -> Result<subxt::ext::jsonrpsee::ws_client::WsClientBuilder, String> {

@@ -1,4 +1,4 @@
-//! 读取机构目录并管理本机GRANDPA密钥元数据。
+//! 读取机构目录并管理本机GRANDPA密钥元数据。 / Read the institutional directory and manage the local GRANDPA key metadata.
 
 use codec::{DecodeAll, Encode};
 use libp2p_identity::PeerId;
@@ -21,7 +21,7 @@ use zeroize::Zeroizing;
 
 const GRANDPA_KEY_TYPE_HEX_PREFIX: &str = "6772616e";
 
-const INSTITUTION_CATALOG_SRC: &str = include_str!("catalog.json");
+const CHAIN_SPEC_SRC: &str = include_str!("../../../chains/citizenchain-cn.json");
 
 const AUTHORITY_ROLE_WAIT_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -29,11 +29,11 @@ const STATUS_POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 前端展示的 GRANDPA 私钥绑定状态。
+/// 前端展示的 GRANDPA 私钥绑定状态。 / The binding status of the GRANDPA private key displayed on the front end.
 pub struct GrandpaKey {
-    /// 不向前端回传私钥，该字段保持原空值。
+    /// 不向前端回传私钥，该字段保持原空值。 / Do not send back the private key to the front-end, and the field keeps the original empty value.
     pub key: Option<String>,
-    /// 所属机构的规范简称。
+    /// 所属机构的规范简称。 / The abbreviation of the standard of the affiliated institution.
     pub cid_short_name: Option<String>,
 }
 
@@ -53,46 +53,46 @@ struct GrandpaKeystoreBackupEntry {
 }
 
 #[derive(Debug, Clone)]
-/// 在同次设置失败时恢复原本机密钥与元数据。
+/// 在同次设置失败时恢复原本机密钥与元数据。 / Restore the original machine key and metadata when the same setting fails.
 pub struct GrandpaPersistedStateBackup {
     meta: Option<StoredGrandpaMeta>,
     keystore_files: Vec<GrandpaKeystoreBackupEntry>,
 }
 
 #[derive(Debug, Clone)]
-/// 节点运行目录条目；机构简称只允许由 `CHINA_CB.cid_short_name` 派生，
-/// 节点目录不保存第二份名称或链上公钥副本。
+/// 节点运行目录条目；机构简称只允许由 `COUNTRY_CB.cid_short_name` 派生， / The node runs the directory entry; the abbreviation of the institution is only allowed to be derived from `COUNTRY_CB.cid_short_name`,
+/// 节点目录不保存第二份名称或链上公钥副本。 / The node directory does not save the second name or a copy of the public key on the chain.
 pub struct InstitutionCatalogEntry {
-    /// 所属机构的规范简称。
+    /// 所属机构的规范简称。 / The abbreviation of the standard of the affiliated institution.
     pub cid_short_name: String,
-    /// 节点原有角色。
+    /// 节点原有角色。 / The original role of the node.
     pub role: String,
-    /// 节点公开P2P标识。
+    /// 节点公开P2P标识。 / The node discloses the P2P identification.
     pub peer_id: String,
-    /// 所属机构完整CID。
+    /// 所属机构完整CID。 / The complete CID of the affiliated institution.
     pub cid_number: String,
-    /// 节点原有RPC域名。
+    /// 节点原有RPC域名。 / The original RPC domain name of the node.
     pub domain: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct StoredInstitutionCatalogEntry {
-    /// 权威节点角色：`nrc` | `prc` | `prb`
+    /// 权威节点角色：`nrc` | `prc` | `prb` / Authoritative node role: `nrc` | `prc` | `prb`
     #[serde(default)]
     pub role: String,
-    /// 节点公开P2P标识。
+    /// 节点公开P2P标识。 / The node discloses the P2P identification.
     pub peer_id: String,
-    /// 所属机构完整CID。
+    /// 所属机构完整CID。 / The complete CID of the affiliated institution.
     pub cid_number: String,
-    /// 引导节点域名（如 `nrcgch.crcfrcn.com`），用于远程 RPC 查询。
+    /// 引导节点域名（如 `nrcgch.crcfrcn.com`），用于远程 RPC 查询。 / The boot node domain name (such as `nrcgch.crcfrcn.com`) is used for remote RPC query.
     #[serde(default)]
     pub domain: String,
 }
 
 static INSTITUTION_CATALOG: OnceLock<Vec<InstitutionCatalogEntry>> = OnceLock::new();
 
-/// 获取权威节点清单（OnceLock 惰性初始化，编译期内嵌 JSON 只解析一次）。
+/// 获取权威节点清单（OnceLock 惰性初始化，编译期内嵌 JSON 只解析一次）。 / Obtain the authoritative node list (OnceLock lazy initialization, embedded JSON only parsed once during compilation).
 pub fn load_institution_catalog() -> Result<Vec<InstitutionCatalogEntry>, String> {
     if let Some(catalog) = INSTITUTION_CATALOG.get() {
         return Ok(catalog.clone());
@@ -105,13 +105,24 @@ pub fn load_institution_catalog() -> Result<Vec<InstitutionCatalogEntry>, String
         .ok_or_else(|| "初始化权威节点清单失败".to_string())
 }
 
-// 节点目录只按机构CID关联运行参数，GRANDPA公钥另从链上查询。
-// 加载时统一做 trim / 去重 / 格式校验，避免配置里的空格或脏数据影响运行时判断。
+// 节点目录只按机构CID关联运行参数，GRANDPA公钥另从链上查询。 / The node directory only associates the operating parameters according to the institutional CID, and the GRANDPA public key is queried from the chain.
+// 加载时统一做 trim / 去重 / 格式校验，避免配置里的空格或脏数据影响运行时判断。 / When loading, trim / de-weighting / format check should be done uniformly to avoid spaces or dirty data in the configuration affecting the runtime judgment.
 fn parse_institution_catalog() -> Result<Vec<InstitutionCatalogEntry>, String> {
-    let entries: Vec<StoredInstitutionCatalogEntry> = serde_json::from_str(INSTITUTION_CATALOG_SRC)
-        .map_err(|e| format!("parse institution-catalog.json failed: {e}"))?;
+    parse_institution_catalog_from_spec(CHAIN_SPEC_SRC)
+}
+
+fn parse_institution_catalog_from_spec(source: &str) -> Result<Vec<InstitutionCatalogEntry>, String> {
+    let document: Value = serde_json::from_str(source)
+        .map_err(|error| format!("国家链规JSON无效: {error}"))?;
+    if document["properties"]["enabled"] != true || document["id"] != primitives::core_const::CHAIN_ID
+        || document["properties"]["countryCode"] != primitives::core_const::CHAIN_ID.strip_prefix("citizenchain-").ok_or("编译链ID无效")?.to_ascii_uppercase() {
+        return Err("国家链规未启用或身份不一致".into());
+    }
+    let entries: Vec<StoredInstitutionCatalogEntry> = serde_json::from_value(
+        document.pointer("/properties/institutionCatalog").cloned().ok_or("国家链规缺少机构目录")?
+    ).map_err(|error| format!("国家链规机构目录无效: {error}"))?;
     if entries.is_empty() {
-        return Err("institution-catalog.json 为空".to_string());
+        return Err("国家链规机构目录 为空".to_string());
     }
 
     let mut seen_cid_short_names = HashSet::new();
@@ -123,27 +134,27 @@ fn parse_institution_catalog() -> Result<Vec<InstitutionCatalogEntry>, String> {
         let peer_id = entry.peer_id.trim();
         if peer_id.is_empty() {
             return Err(format!(
-                "institution-catalog.json 第 {line} 项 peerId 不能为空"
+                "国家链规机构目录 第 {line} 项 peerId 不能为空"
             ));
         }
         PeerId::from_str(peer_id)
-            .map_err(|_| format!("institution-catalog.json 第 {line} 项 peerId 无效"))?;
+            .map_err(|_| format!("国家链规机构目录 第 {line} 项 peerId 无效"))?;
         if !seen_peer_ids.insert(peer_id.to_string()) {
-            return Err(format!("institution-catalog.json peerId 重复: {peer_id}"));
+            return Err(format!("国家链规机构目录 peerId 重复: {peer_id}"));
         }
 
         if !seen_cids.insert(entry.cid_number.clone()) {
             return Err("节点目录机构CID重复".into());
         }
-        // 节点运行参数只按稳定机构CID关联名称，不保存或匹配静态公钥副本。
-        let institution = primitives::cid::china::china_cb::CHINA_CB
+        // 节点运行参数只按稳定机构CID关联名称，不保存或匹配静态公钥副本。 / The node running parameters only follow the CID associated name of the stable mechanism, and do not save or match the static public key copy.
+        let institution = primitives::cid::country::country_cb::COUNTRY_CB
             .iter()
             .find(|i| i.cid_number == entry.cid_number)
             .ok_or_else(|| format!("节点目录第{line}项机构CID未匹配固定储委会"))?;
         let cid_short_name = institution.cid_short_name;
         if !seen_cid_short_names.insert(cid_short_name.to_string()) {
             return Err(format!(
-                "institution-catalog.json 机构简称重复: {cid_short_name}"
+                "国家链规机构目录 机构简称重复: {cid_short_name}"
             ));
         }
         let expected_role = if institution.cid_number.contains("-NRC") {
@@ -153,7 +164,7 @@ fn parse_institution_catalog() -> Result<Vec<InstitutionCatalogEntry>, String> {
         };
         if entry.role != expected_role {
             return Err(format!(
-                "institution-catalog.json 第 {line} 项角色与 {cid_short_name} 不一致"
+                "国家链规机构目录 第 {line} 项角色与 {cid_short_name} 不一致"
             ));
         }
 
@@ -170,22 +181,18 @@ fn parse_institution_catalog() -> Result<Vec<InstitutionCatalogEntry>, String> {
 }
 
 fn grandpa_meta_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(nodedesktop::security::app_data_dir(app)?.join("grandpa-meta.json"))
+    Ok(nodedesktop::security::national_data_dir(app)?.join("grandpa-meta.json"))
 }
 
 fn load_grandpa_meta(app: &AppHandle) -> Result<Option<StoredGrandpaMeta>, String> {
     let path = grandpa_meta_path(app)?;
-    let raw = match fs::read_to_string(path) {
-        Ok(v) => v,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("read grandpa meta failed: {e}")),
-    };
+    let Some(raw) = nodedesktop::security::read_text(&path)? else { return Ok(None) };
     let record: StoredGrandpaMeta =
         serde_json::from_str(&raw).map_err(|e| format!("parse grandpa meta failed: {e}"))?;
     Ok(Some(record))
 }
 
-/// 原子保存本机GRANDPA机构与公钥元数据。
+/// 原子保存本机GRANDPA机构与公钥元数据。 / Atomicly saves the local GRANDPA mechanism and public key metadata.
 pub fn save_grandpa_meta(
     app: &AppHandle,
     cid_short_name: Option<String>,
@@ -208,7 +215,7 @@ fn clear_grandpa_meta(app: &AppHandle) -> Result<(), String> {
     }
 }
 
-/// 为本次设置保存原元数据及keystore回滚快照。
+/// 为本次设置保存原元数据及keystore回滚快照。 / Save the original metadata and keystore rollback snapshots for this setting.
 pub fn snapshot_grandpa_persisted_state(
     app: &AppHandle,
 ) -> Result<GrandpaPersistedStateBackup, String> {
@@ -216,12 +223,7 @@ pub fn snapshot_grandpa_persisted_state(
     let dirs = nodedesktop::keystore::keystore_dirs(app)?;
     let mut keystore_files = Vec::new();
     for path in nodedesktop::keystore::scan_keystore_files(&dirs, GRANDPA_KEY_TYPE_HEX_PREFIX)? {
-        let content = fs::read_to_string(&path).map_err(|e| {
-            format!(
-                "read grandpa keystore backup failed ({}): {e}",
-                nodedesktop::security::sanitize_path(&path)
-            )
-        })?;
+        let content = nodedesktop::security::read_text(&path)?.ok_or("grandpa backup file disappeared")?;
         keystore_files.push(GrandpaKeystoreBackupEntry { path, content });
     }
     Ok(GrandpaPersistedStateBackup {
@@ -247,7 +249,7 @@ fn remove_all_grandpa_keystore_files(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 恢复本次设置前的原元数据和keystore。
+/// 恢复本次设置前的原元数据和keystore。 / Restore the original metadata and keystore before this setting.
 pub fn restore_grandpa_persisted_state(
     app: &AppHandle,
     backup: &GrandpaPersistedStateBackup,
@@ -271,7 +273,7 @@ pub fn restore_grandpa_persisted_state(
     Ok(())
 }
 
-/// 按原单钥设置规则写入GRANDPA私钥。
+/// 按原单钥设置规则写入GRANDPA私钥。 / Write to GRANDPA private key according to the original single key setting rules.
 pub fn write_grandpa_key_to_keystore(
     app: &AppHandle,
     private_hex: &str,
@@ -282,7 +284,7 @@ pub fn write_grandpa_key_to_keystore(
         .map_err(|e| format!("encode grandpa keystore secret failed: {e}"))?;
     let content = Zeroizing::new(format!("{encoded}\n"));
     let dirs = nodedesktop::keystore::keystore_dirs(app)?;
-    // 初次配置只保留一把 gran 密钥；治理换钥必须改走 rotation 专用的双钥保留函数。
+    // 初次配置只保留一把 gran 密钥；治理换钥必须改走 rotation 专用的双钥保留函数。 / Only one gran key is retained for the initial configuration; the governance key change must be changed to the dual-key retention function dedicated to rotation.
     nodedesktop::keystore::write_key_to_keystore(
         &dirs,
         GRANDPA_KEY_TYPE_HEX_PREFIX,
@@ -291,7 +293,7 @@ pub fn write_grandpa_key_to_keystore(
     )
 }
 
-/// 导入治理换钥候选私钥，同时保留旧 GRANDPA 私钥。
+/// 导入治理换钥候选私钥，同时保留旧 GRANDPA 私钥。 / Import the governance key replacement candidate private key, and keep the old GRANDPA private key at the same time.
 pub fn import_rotation_candidate(
     app: &AppHandle,
     private_key: &[u8; 32],
@@ -310,7 +312,7 @@ pub fn import_rotation_candidate(
     )
 }
 
-/// 使用本机准确公钥对应的 GRANDPA 私钥签名证明摘要。
+/// 使用本机准确公钥对应的 GRANDPA 私钥签名证明摘要。 / Use the GRANDPA private key signature certificate summary corresponding to the local public key.
 pub fn sign_rotation_proof(
     app: &AppHandle,
     public_key: &[u8; 32],
@@ -351,7 +353,7 @@ fn ensure_public_key_matches(
     Ok(())
 }
 
-/// 在新 authority 已 finalized 后删除旧私钥，并把节点元数据切到新公钥。
+/// 在新 authority 已 finalized 后删除旧私钥，并把节点元数据切到新公钥。 / Delete the old private key after the new authority has been finalized, and cut the node metadata to the new public key.
 pub fn finalize_rotation_key(
     app: &AppHandle,
     cid_short_name: &str,
@@ -381,7 +383,7 @@ pub fn finalize_rotation_key(
     )
 }
 
-/// 放弃尚未提交的候选新私钥，不触碰当前旧私钥和节点元数据。
+/// 放弃尚未提交的候选新私钥，不触碰当前旧私钥和节点元数据。 / Give up the new candidate private key that has not been submitted, and do not touch the current old private key and node metadata.
 pub fn discard_rotation_candidate(
     app: &AppHandle,
     new_public_key: &[u8; 32],
@@ -394,7 +396,7 @@ pub fn discard_rotation_candidate(
     )
 }
 
-/// 由机构 CID 定位正式机构简称，不依赖会被治理更换的 GRANDPA 公钥。
+/// 由机构 CID 定位正式机构简称，不依赖会被治理更换的 GRANDPA 公钥。 / It is abbreviated as the official institution by the institution CID positioning, and does not rely on the GRANDPA public key that will be replaced by governance.
 pub fn cid_short_name_for_cid(actor_cid_number: &str) -> Result<String, String> {
     load_institution_catalog()?
         .into_iter()
@@ -414,7 +416,7 @@ fn has_grandpa_key_in_keystore(app: &AppHandle, public_key: &str) -> Result<bool
     ))
 }
 
-/// 公钥唯一归属只从同一最终块的GrandpaKey正反索引闭环读取。
+/// 公钥唯一归属只从同一最终块的GrandpaKey正反索引闭环读取。 / The unique attribution of public key is only read in a closed loop from the GrandpaKey positive and negative index of the same final block.
 fn registered_owner(
     public_key: &str,
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,
@@ -460,7 +462,7 @@ fn registered_owner(
     }
     Ok(Some(cid))
 }
-/// 通过同一最终块的公钥正反索引读取所属机构简称。
+/// 通过同一最终块的公钥正反索引读取所属机构简称。 / Read the abbreviation of the agency through the positive and negative index of the public key of the same final block.
 pub fn cid_short_name_by_grandpa_public_key(public_key: &str) -> Result<Option<String>, String> {
     let at = rpc_post("chain_getFinalizedHead", serde_json::json!([]))?
         .as_str()
@@ -476,7 +478,7 @@ pub fn cid_short_name_by_grandpa_public_key(public_key: &str) -> Result<Option<S
     owner.map(|cid| cid_short_name_for_cid(&cid)).transpose()
 }
 
-/// 从给定Ed25519私钥计算对应公开密钥。
+/// 从给定Ed25519私钥计算对应公开密钥。 / Calculate the corresponding public key from the given Ed25519 private key.
 pub fn grandpa_public_key_from_private_hex(key_hex: &str) -> Result<String, String> {
     let secret = decode_hex_32_strict(key_hex)
         .map_err(|_| "GRANDPA 私钥格式无效，应为 64 位十六进制".to_string())?;
@@ -535,7 +537,7 @@ fn wait_for_authority_role() -> Result<(), String> {
     ))
 }
 
-/// 按原元数据及keystore检查节点启动时的密钥状态。
+/// 按原元数据及keystore检查节点启动时的密钥状态。 / Check the key status when the node starts according to the original metadata and keystore.
 pub fn prepare_grandpa_for_start(app: &AppHandle) -> Result<bool, String> {
     let Some(meta) = load_grandpa_meta(app)? else {
         return Ok(false);
@@ -547,10 +549,10 @@ pub fn prepare_grandpa_for_start(app: &AppHandle) -> Result<bool, String> {
         return Ok(false);
     };
 
-    // 治理换钥后的公钥不会继续出现在静态创世清单中；启动资格以本机元数据、keystore
-    // 和 service 对当前链上 authority set 的真实匹配为准，不能退回静态公钥白名单。
-    // 确认 keystore 文件存在（初次配置或治理换钥时已写入）。
-    // 若 keystore 缺失（如链数据被清除），自动清除过期的 meta，以普通节点启动。
+    // 治理换钥后的公钥不会继续出现在静态创世清单中；启动资格以本机元数据、keystore / The public key after the governance key change will not continue to appear in the static creation list; the activation qualification is based on the local metadata, keystore
+    // 和 service 对当前链上 authority set 的真实匹配为准，不能退回静态公钥白名单。 / The real match of the authority set on the current chain with service shall prevail, and the static public key white list cannot be returned.
+    // 确认 keystore 文件存在（初次配置或治理换钥时已写入）。 / Confirm the existence of the keystore file (written in the initial configuration or governance key replacement).
+    // 若 keystore 缺失（如链数据被清除），自动清除过期的 meta，以普通节点启动。 / If the keystore is missing (such as the chain data is cleared), the expired meta will be automatically cleared and started with the ordinary node.
     if !has_grandpa_key_in_keystore(app, public_key)? {
         eprintln!("[GRANDPA] keystore 缺失，自动清除 grandpa-meta.json，以普通节点启动");
         clear_grandpa_meta(app)?;
@@ -559,7 +561,7 @@ pub fn prepare_grandpa_for_start(app: &AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
-/// 核对启动后的权威角色及原密钥文件。
+/// 核对启动后的权威角色及原密钥文件。 / Check the authoritative role and the original key file after activation.
 pub fn verify_grandpa_after_start(app: &AppHandle) -> Result<(), String> {
     let Some(meta) = load_grandpa_meta(app)? else {
         return Ok(());
@@ -578,7 +580,7 @@ pub fn verify_grandpa_after_start(app: &AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-/// 返回当前本机GRANDPA配置状态，不返回私钥。
+/// 返回当前本机GRANDPA配置状态，不返回私钥。 / Return the current local GRANDPA configuration status and do not return the private key.
 pub fn get_grandpa_key(app: AppHandle) -> Result<GrandpaKey, String> {
     let meta = load_grandpa_meta(&app)?;
     let cid_short_name = meta.as_ref().and_then(|v| v.cid_short_name.clone());
@@ -588,8 +590,8 @@ pub fn get_grandpa_key(app: AppHandle) -> Result<GrandpaKey, String> {
             cid_short_name: None,
         });
     }
-    // 若 meta 记录了机构简称但 keystore 文件已不存在（如链数据被清除），
-    // 自动清除过期 meta，返回空状态（等同全新安装）。
+    // 若 meta 记录了机构简称但 keystore 文件已不存在（如链数据被清除）， / If the meta records the abbreviation of the institution but the keystore file no longer exists (such as the chain data is cleared),
+    // 自动清除过期 meta，返回空状态（等同全新安装）。 / Automatically clear the expired meta and return to the empty state (equivaled to a new installation).
     if let Some(public_key) = meta.as_ref().and_then(|v| v.public_key.as_deref()) {
         if !has_grandpa_key_in_keystore(&app, public_key)? {
             eprintln!("[GRANDPA] get_grandpa_key: keystore 缺失，自动清除 grandpa-meta.json");
@@ -601,7 +603,7 @@ pub fn get_grandpa_key(app: AppHandle) -> Result<GrandpaKey, String> {
         }
     }
     Ok(GrandpaKey {
-        // 私钥不回传给前端，避免二次暴露。
+        // 私钥不回传给前端，避免二次暴露。 / Private key is not returned to the front-end to avoid secondary exposure.
         key: None,
         cid_short_name,
     })

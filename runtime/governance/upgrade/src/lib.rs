@@ -1,4 +1,4 @@
-//! 管理运行时升级提案和开发者直升，执行获准代码变更。
+//! 管理运行时升级提案和开发者直升，执行获准代码变更。 / Manage runtime upgrade proposals and developer helicopters, and execute approved code changes.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -11,11 +11,11 @@ use frame_support::pallet_prelude::DispatchResult;
 pub use pallet::*;
 use engingcore::JointVoteResultCallback;
 
-/// 模块标识前缀，用于在 ProposalData 中区分不同业务模块，防止跨模块误解码。
+/// 模块标识前缀，用于在 ProposalData 中区分不同业务模块，防止跨模块误解码。 / The module identification prefix is used to distinguish different business modules in ProposalData to prevent cross-module misunderstanding codes.
 pub const MODULE_TAG: &[u8] = b"rt-upg";
 
 pub trait RuntimeCodeExecutor {
-    /// 由 Runtime 原子暂存 PoW 参数并执行 set_code。
+    /// 由 Runtime 原子暂存 PoW 参数并执行 set_code。 / The Runtime atom temporarily stores the PoW parameter and executes set_code.
     fn execute_runtime_code(
         code: &[u8],
         pow_params: difficulty::PowDifficultyParams,
@@ -34,7 +34,7 @@ pub mod pallet {
     use frame_support::pallet_prelude::*;
     use frame_system::pallet_prelude::*;
     use primitives::{
-        cid::{china::china_cb::CHINA_CB, china::china_ch::CHINA_CH},
+        cid::{country::country_cb::COUNTRY_CB, country::country_ch::COUNTRY_CH},
         governance_skeleton::{ROLE_CODE_COMMITTEE_MEMBER, ROLE_CODE_DIRECTOR},
     };
     use sp_runtime::{
@@ -79,25 +79,25 @@ pub mod pallet {
         pub developer: Option<T::AccountId>,
     }
 
-    /// 提案摘要数据：序列化后存入 engingcore 的 ProposalData。
-    /// 大对象 wasm code 单独写入 engingcore 的 ProposalObject。
+    /// 提案摘要数据：序列化后存入 engingcore 的 ProposalData。 / Proposal summary data: After serialization, it is stored in the ProposalData of engingcore.
+    /// 大对象 wasm code 单独写入 engingcore 的 ProposalObject。 / The large object wasm code is written separately to the ProposalObject of engingcore.
     #[derive(
         Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, MaxEncodedLen, PartialEq, Eq,
     )]
     #[scale_info(skip_type_params(T))]
     pub struct Proposal<T: Config> {
         pub actor_cid_number: engingcore::types::CidNumber,
-        /// 提案发起岗位码；与机构 CID、签名账户共同形成完整授权主体。
+        /// 提案发起岗位码；与机构 CID、签名账户共同形成完整授权主体。 / The proposal initiates the job code; together with the CID and signature account of the institution to form a complete authorized subject.
         pub actor_role_code: engingcore::types::RoleCode,
-        /// 提案发起人（国家储委会或省储委会对应岗位的任职管理员）
+        /// 提案发起人（国家储委会或省储委会对应岗位的任职管理员） / Proposal initiator (administrator of the corresponding position of the National Reserve Committee or the Provincial Reserve Committee)
         pub proposer_account_id: T::AccountId,
-        /// 升级理由
+        /// 升级理由 / Reasons for upgrading
         pub reason: ReasonOf<T>,
-        /// 代码哈希，便于事件与链下审计对齐
+        /// 代码哈希，便于事件与链下审计对齐 / Code hash, which facilitates the alignment of events with off-chain audits
         pub code_hash: T::Hash,
-        /// 提案创建时生效参数的哈希，防止投票期间参数基线被替换。
+        /// 提案创建时生效参数的哈希，防止投票期间参数基线被替换。 / The hash of the effective parameter when the proposal is created to prevent the parameter baseline from being replaced during the voting.
         pub expected_pow_params_hash: T::Hash,
-        /// 与 runtime code 一起表决的完整 PoW 参数。
+        /// 与 runtime code 一起表决的完整 PoW 参数。 / The complete PoW parameters voted with the runtime code.
         pub new_pow_params: difficulty::PowDifficultyParams,
     }
 
@@ -108,18 +108,18 @@ pub mod pallet {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
 
-        /// 只完成签名来源校验；协议升级业务权限随后按机构 CID + 委员岗位校验。
+        /// 只完成签名来源校验；协议升级业务权限随后按机构 CID + 委员岗位校验。 / Only complete the verification of the signature source; the agreement upgrades the business authority and then checks according to the CID + member position of the institution.
         type ProposeOrigin: EnsureOrigin<Self::RuntimeOrigin, Success = Self::AccountId>;
 
-        /// 开发期直接升级权限：只允许国家储委会管理员绕过投票执行 set_code。
+        /// 开发期直接升级权限：只允许国家储委会管理员绕过投票执行 set_code。 / Direct upgrade permissions during the development period: only the administrator of the National Reserve Committee is allowed to bypass the vote to execute set_code.
         type DeveloperUpgradeOrigin: EnsureOrigin<Self::RuntimeOrigin, Success = Self::AccountId>;
 
         type JointVoteEngine: JointVoteEngine<Self::AccountId>;
-        /// 协议升级业务按“机构 CID + 委员岗位”校验提案权限。
+        /// 协议升级业务按“机构 CID + 委员岗位”校验提案权限。 / The agreement upgrade business checks the proposal authority according to the "Institutional CID + Member Position".
         type InstitutionRoleAuthorization: InstitutionRoleAuthorizationQuery<Self::AccountId>;
         type RuntimeCodeExecutor: RuntimeCodeExecutor;
 
-        /// 开发者直升 runtime 开关检查（由 genesis 注入）。
+        /// 开发者直升 runtime 开关检查（由 genesis 注入）。 / Developer helicopter runtime switch check (injected by genesis).
         type DeveloperUpgradeCheck: ::genesis::DeveloperUpgradeCheck;
 
         #[pallet::constant]
@@ -134,7 +134,7 @@ pub mod pallet {
     #[pallet::pallet]
     pub struct Pallet<T>(_);
 
-    /// 最近一次成功升级的永久审计；NodeGuard 用它把 :code 与 PoW 参数原子绑定。
+    /// 最近一次成功升级的永久审计；NodeGuard 用它把 :code 与 PoW 参数原子绑定。 / The permanent audit of the latest successful upgrade; NodeGuard uses it to bind :code and PoW parameters atomically.
     #[pallet::storage]
     pub type LastRuntimeUpgradeAudit<T: Config> =
         StorageValue<_, RuntimeUpgradeAudit<T>, OptionQuery>;
@@ -162,7 +162,7 @@ pub mod pallet {
             proposal_id: u128,
             code_hash: T::Hash,
         },
-        /// 开发期直接升级成功（不走投票）。
+        /// 开发期直接升级成功（不走投票）。 / Direct upgrade success during the development period (no voting).
         DeveloperDirectUpgradeExecuted {
             who: T::AccountId,
             code_hash: T::Hash,
@@ -175,21 +175,21 @@ pub mod pallet {
         EmptyRuntimeCode,
         InvalidActorCid,
         UnauthorizedActorAdmin,
-        /// 发起人没有目标机构委员岗位的协议升级提案权限。
+        /// 发起人没有目标机构委员岗位的协议升级提案权限。 / The promoter does not have the authority to upgrade the proposal for the position of the member of the target institution.
         UnauthorizedActorRole,
         ProposalNotFound,
         ProposalNotVoting,
         JointVoteCreateFailed,
         RuntimeCodeMissing,
-        /// 开发者直升已关闭（链已进入运行期）。
+        /// 开发者直升已关闭（链已进入运行期）。 / The developer helicopter has been closed (the chain has entered the running period).
         DeveloperUpgradeDisabled,
     }
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
-        /// NRC/PRC 委员岗位任职人发起 runtime 升级提案，升级流程走联合投票。
-        /// 本模块只提交协议升级业务内容；人口快照、联合签名、
-        /// 投票资格和计票流程全部由 engingcore 负责。
+        /// NRC/PRC 委员岗位任职人发起 runtime 升级提案，升级流程走联合投票。 / The person in the position of NRC/PRC committee launched a runtime upgrade proposal, and the upgrade process went through a joint vote.
+        /// 本模块只提交协议升级业务内容；人口快照、联合签名、 / This module only submits the agreement upgrade business content; population snapshots, joint signatures,
+        /// 投票资格和计票流程全部由 engingcore 负责。 / Engingcore is responsible for the voting qualification and counting process.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as Config>::WeightInfo::propose_runtime_upgrade())]
         pub fn propose_runtime_upgrade(
@@ -274,9 +274,9 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 开发期快捷通道：仅国家储委会委员岗位任职人可直接 set_code，不走投票。
-        /// 仅在 genesis 的 DeveloperUpgradeEnabled 为 true 时可用。
-        /// 链进入运行期后此调用永久失效，升级必须走 propose_runtime_upgrade 联合投票。
+        /// 开发期快捷通道：仅国家储委会委员岗位任职人可直接 set_code，不走投票。 / Fast channel during the development period: Only those who are members of the National Reserve Committee can directly set_code without voting.
+        /// 仅在 genesis 的 DeveloperUpgradeEnabled 为 true 时可用。 / It is only available when the DeveloperUpgradeEnabled of genesis is true.
+        /// 链进入运行期后此调用永久失效，升级必须走 propose_runtime_upgrade 联合投票。 / After the chain enters the running period, this call is permanently invalid, and the upgrade must go through the proposal_runtime_upgrade joint vote.
         #[pallet::call_index(2)]
         #[pallet::weight(
             <<T as frame_system::Config>::SystemWeightInfo as frame_system::weights::WeightInfo>::set_code().saturating_add(<T as Config>::WeightInfo::developer_overhead())
@@ -333,8 +333,8 @@ pub mod pallet {
             Ok(())
         }
 
-        // call_index = 1 保持空缺：联合投票终结只能由 engingcore 回调进入，
-        // 不再暴露 Root 手工回放 extrinsic，避免形成第二条执行入口。
+        // call_index = 1 保持空缺：联合投票终结只能由 engingcore 回调进入， / call_index = 1 Keep vacant: The end of the joint vote can only be entered by engingcore callback,
+        // 不再暴露 Root 手工回放 extrinsic，避免形成第二条执行入口。 / No longer expose Root manual playback extrinsic to avoid forming a second execution entrance.
     }
 
     impl<T: Config> Pallet<T> {
@@ -357,7 +357,7 @@ pub mod pallet {
             })
         }
 
-        /// 协议升级固定使用 NRC/PRC 委员与 PRB 董事组成的联合投票计划。
+        /// 协议升级固定使用 NRC/PRC 委员与 PRB 董事组成的联合投票计划。 / The agreement is upgraded to a joint voting plan composed of NRC/PRC members and PRB directors.
         fn build_vote_plan(
             actor_cid_number: &engingcore::types::CidNumber,
             business_object_hash: [u8; 32],
@@ -367,7 +367,7 @@ pub mod pallet {
                 ROLE_CODE_COMMITTEE_MEMBER,
             )?;
             let mut voters = sp_runtime::sp_std::vec::Vec::new();
-            for entry in CHINA_CB.iter() {
+            for entry in COUNTRY_CB.iter() {
                 voters.push(AuthorizationSubject::Institution(
                     Self::bounded_role_subject(
                         entry.cid_number.as_bytes(),
@@ -375,7 +375,7 @@ pub mod pallet {
                     )?,
                 ));
             }
-            for entry in CHINA_CH.iter() {
+            for entry in COUNTRY_CH.iter() {
                 voters.push(AuthorizationSubject::Institution(
                     Self::bounded_role_subject(entry.cid_number.as_bytes(), ROLE_CODE_DIRECTOR)?,
                 ));
@@ -431,13 +431,13 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 快速判断 proposal_id 是否属于本模块（通过 ProposalOwner 匹配）。
+        /// 快速判断 proposal_id 是否属于本模块（通过 ProposalOwner 匹配）。 / Quickly determine whether proposal_id belongs to this module (matched by ProposalOwner).
         pub fn owns_proposal(proposal_id: u128) -> bool {
             engingcore::Pallet::<T>::is_proposal_owner(proposal_id, crate::MODULE_TAG)
         }
 
-        /// 从投票引擎 ProposalData 中读取并解码本模块的提案摘要。
-        /// 先校验 MODULE_TAG 前缀，防止跨模块误解码。
+        /// 从投票引擎 ProposalData 中读取并解码本模块的提案摘要。 / Read and decode the proposal summary of this module from the Voting Engine ProposalData.
+        /// 先校验 MODULE_TAG 前缀，防止跨模块误解码。 / Check the MODULE_TAG prefix first to prevent cross-module misunderstanding code.
         pub(crate) fn load_proposal(proposal_id: u128) -> Result<Proposal<T>, DispatchError> {
             let raw = engingcore::Pallet::<T>::get_proposal_data(proposal_id)
                 .ok_or(Error::<T>::ProposalNotFound)?;
@@ -462,12 +462,12 @@ pub mod pallet {
                 .map_err(|_| Error::<T>::RuntimeCodeMissing.into())
         }
 
-        /// 联合投票结果回调（由 engingcore 的 set_status_and_emit 在事务内调用）。
+        /// 联合投票结果回调（由 engingcore 的 set_status_and_emit 在事务内调用）。 / Joint voting result callback (called in the transaction by engingcore's set_status_and_emit).
         ///
-        /// 状态处理模式与 engingcore 对齐：
-        /// - approved + 执行成功 → 返回 `Executed`，由投票引擎写 STATUS_EXECUTED。
-        /// - approved + 执行失败 → 返回 `FatalFailed`，由投票引擎写 STATUS_EXECUTION_FAILED。
-        /// - rejected → 返回 `Executed`，投票引擎保留 STATUS_REJECTED。
+        /// 状态处理模式与 engingcore 对齐： / The state processing mode is aligned with engingcore:
+        /// - approved + 执行成功 → 返回 `Executed`，由投票引擎写 STATUS_EXECUTED。 / - approved + executed successfully → return to `Executed` and write STATUS_EXECUTED by the voting engine.
+        /// - approved + 执行失败 → 返回 `FatalFailed`，由投票引擎写 STATUS_EXECUTION_FAILED。 / - approved + execution failure → return `FatalFailed`, and write STATUS_EXECUTION_FAILED by the voting engine.
+        /// - rejected → 返回 `Executed`，投票引擎保留 STATUS_REJECTED。 / - rejected → Return to `Executed`, and the voting engine keeps STATUS_REJECTED.
         pub(crate) fn apply_joint_vote_result(
             proposal_id: u128,
             approved: bool,
@@ -552,7 +552,7 @@ impl<T: pallet::Config> JointVoteResultCallback for pallet::Pallet<T> {
         vote_proposal_id: u128,
         approved: bool,
     ) -> Result<engingcore::ProposalExecutionOutcome, sp_runtime::DispatchError> {
-        // 统一使用 voting engine 的 proposal_id，不再需要反查映射。
+        // 统一使用 voting engine 的 proposal_id，不再需要反查映射。 / With the unified use of the proposal_id of voting engine, there is no need to reverse the mapping.
         pallet::Pallet::<T>::apply_joint_vote_result(vote_proposal_id, approved)
     }
 }

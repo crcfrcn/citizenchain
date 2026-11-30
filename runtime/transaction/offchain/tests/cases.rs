@@ -1,17 +1,17 @@
-//! 验证清算行开户、存取款、切换、费率及支付批次结算。
+//! 验证清算行开户、存取款、切换、费率及支付批次结算。 / Verify the account opening, deposit and withdrawal, switching, rate and payment batch settlement of the clearing bank.
 
 #![cfg(test)]
 
 use super::*;
 
-// ─── 测试:绑定 / 存取 / 切换 ─────────────────────────────────────────────
+// ─── 测试:绑定 / 存取 / 切换 ───────────────────────────────────────────── / ─── Test: Binding / Access / Switching ────────────────────────────────────────
 
 #[test]
 fn bind_deposit_withdraw_full_cycle() {
     new_test_ext().execute_with(|| {
         let (alice, _) = new_l3_user(&[1u8; 32], 1_000_000);
 
-        // 1. 绑定清算行
+        // 1. 绑定清算行 / 1. Bind the clearing line
         assert_ok!(OffchainTx::bind_clearing_bank(
             RuntimeOrigin::signed(alice.clone()),
             bank_cid()
@@ -19,7 +19,7 @@ fn bind_deposit_withdraw_full_cycle() {
         assert_eq!(UserBank::<Test>::get(&alice), Some(bank_cid()));
         assert_eq!(DepositBalance::<Test>::get(bank_cid(), &alice), 0);
 
-        // 2. 充值 10_000 分
+        // 2. 充值 10_000 分 / 2. Recharge 10_000 points
         assert_ok!(OffchainTx::deposit(
             RuntimeOrigin::signed(alice.clone()),
             10_000
@@ -27,7 +27,7 @@ fn bind_deposit_withdraw_full_cycle() {
         assert_eq!(DepositBalance::<Test>::get(bank_cid(), &alice), 10_000);
         assert_eq!(BankTotalDeposits::<Test>::get(bank_cid()), 10_000);
 
-        // 3. 提现 3_000
+        // 3. 提现 3_000 / 3. Withdraw money 3_000
         assert_ok!(OffchainTx::withdraw(
             RuntimeOrigin::signed(alice.clone()),
             3_000
@@ -35,7 +35,7 @@ fn bind_deposit_withdraw_full_cycle() {
         assert_eq!(DepositBalance::<Test>::get(bank_cid(), &alice), 7_000);
         assert_eq!(BankTotalDeposits::<Test>::get(bank_cid()), 7_000);
 
-        // 4. 提现过量应拒绝
+        // 4. 提现过量应拒绝 / 4. Overpayment should be refused.
         assert_noop!(
             OffchainTx::withdraw(RuntimeOrigin::signed(alice.clone()), 1_000_000),
             Error::<Test>::InsufficientDepositBalance
@@ -155,13 +155,13 @@ fn switch_after_withdraw_all_works() {
     });
 }
 
-// ─── 测试:submit_offchain_batch ────────────────────────────────────────
+// ─── 测试:submit_offchain_batch ──────────────────────────────────────── / ─── Test: submit_offchain_batch ────────────────────────────────────
 
 fn seed_fee_rate(bank_cid: &crate::InstitutionCidNumber, bp: u32) {
     L2FeeRateBp::<Test>::insert(bank_cid, bp);
 }
 
-/// 用 `pair` 对 `PaymentIntent::signing_hash` 签名,返回 64 字节数组。
+/// 用 `pair` 对 `PaymentIntent::signing_hash` 签名,返回 64 字节数组。 / Sign `PaymentIntent::signing_hash` with `pair` to return a 64-byte array.
 fn sign_intent(
     pair: &sr25519::Pair,
     intent: &crate::batch_item::PaymentIntent<AccountId32, u64>,
@@ -169,7 +169,7 @@ fn sign_intent(
     sign_intent_with_op_tag(pair, intent, primitives::sign::OP_SIGN_L3_PAY)
 }
 
-/// 测试专用：允许用指定操作码签署同一 `PaymentIntent` 编码，验证跨场景重放被拒。
+/// 测试专用：允许用指定操作码签署同一 `PaymentIntent` 编码，验证跨场景重放被拒。 / For testing only: It is allowed to sign the same `PaymentIntent` code with the specified operation code to verify that the cross-scene playback is rejected.
 fn sign_intent_with_op_tag(
     pair: &sr25519::Pair,
     intent: &crate::batch_item::PaymentIntent<AccountId32, u64>,
@@ -182,7 +182,7 @@ fn sign_intent_with_op_tag(
     bytes
 }
 
-/// 用清算行管理员密钥对 `(actor_cid_number, institution_account_id, batch_seq, batch)` 签名。
+/// 用清算行管理员密钥对 `(actor_cid_number, institution_account_id, batch_seq, batch)` 签名。 / Sign the `(actor_cid_number, institution_account_id, batch_seq, batch)` with the clearing bank administrator key.
 fn sign_batch(
     institution_account_id: &AccountId32,
     batch_seq: u64,
@@ -250,7 +250,7 @@ fn submit_batch_rejects_non_admin() {
         };
         let batch: BoundedVec<_, _> = sp_std::vec![item].try_into().unwrap();
 
-        // 用非管理员账户提交 → UnauthorizedAdmin
+        // 用非管理员账户提交 → UnauthorizedAdmin / Submit with a non-administrator account → UnauthorizedAdmin
         assert_noop!(
             OffchainTx::submit_offchain_batch(
                 RuntimeOrigin::signed(alice.clone()),
@@ -371,7 +371,7 @@ fn submit_batch_rejects_wrong_l3_signer_and_tampered_intent() {
             recipient_bank_cid: wrong_signer_intent.recipient_bank_cid.clone(),
             transfer_amount: wrong_signer_intent.amount,
             fee_amount: wrong_signer_intent.fee,
-            // 64字节格式正确，但签名密钥不属于 payer_account_id，必须失败关闭。
+            // 64字节格式正确，但签名密钥不属于 payer_account_id，必须失败关闭。 / The 64-byte format is correct, but the signature key does not belong to payer_account_id and must fail to close.
             payer_sig: sign_intent(&other_pair, &wrong_signer_intent),
             payer_nonce: wrong_signer_intent.nonce,
             expires_at: wrong_signer_intent.expires_at,
@@ -406,7 +406,7 @@ fn submit_batch_rejects_wrong_l3_signer_and_tampered_intent() {
             tx_id: signed_intent.tx_id,
             payer_account_id: signed_intent.payer_account_id.clone(),
             payer_bank_cid: signed_intent.payer_bank_cid.clone(),
-            // 签名完成后把收款账户改成另一有效账户，重算出的签名消息必须不匹配。
+            // 签名完成后把收款账户改成另一有效账户，重算出的签名消息必须不匹配。 / After the signature is completed, change the collection account to another valid account, and the recalculated signature message must not match.
             recipient_account_id: charlie,
             recipient_bank_cid: signed_intent.recipient_bank_cid.clone(),
             transfer_amount: signed_intent.amount,
@@ -448,7 +448,7 @@ fn submit_batch_rejects_wrong_l3_signer_and_tampered_intent() {
             recipient_bank_cid: cross_operation_intent.recipient_bank_cid.clone(),
             transfer_amount: cross_operation_intent.amount,
             fee_amount: cross_operation_intent.fee,
-            // 相同账户和载荷改用批次操作码签名，不能重放为 L3 支付授权。
+            // 相同账户和载荷改用批次操作码签名，不能重放为 L3 支付授权。 / The same account and payload are signed with a batch operation code, and cannot be replayed for L3 payment authorization.
             payer_sig: sign_intent_with_op_tag(
                 &alice_pair,
                 &cross_operation_intent,
@@ -472,7 +472,7 @@ fn submit_batch_rejects_wrong_l3_signer_and_tampered_intent() {
             Error::<Test>::InvalidL3Signature
         );
 
-        // 三次失败都必须整批回滚，不消费 nonce、序号或存款余额。
+        // 三次失败都必须整批回滚，不消费 nonce、序号或存款余额。 / Three failures must be rolled back in a whole batch, and nonce, serial number or deposit balance must not be consumed.
         assert_eq!(L3PaymentNonce::<Test>::get(&alice), 0);
         assert_eq!(LastClearingBatchSeq::<Test>::get(bank_cid()), 0);
         assert_eq!(
@@ -562,7 +562,7 @@ fn submit_batch_same_bank_end_to_end() {
             1_000_000
         ));
 
-        // 10_000 分 × 5 bp / 10000 = 5 分,但按 runtime fee_config 最低 1 分,5 ≥ 1 → 5 分
+        // 10_000 分 × 5 bp / 10000 = 5 分,但按 runtime fee_config 最低 1 分,5 ≥ 1 → 5 分 / 10_000 points × 5 bp / 10000 = 5 points, but according to runtime fee_config minimum 1 point, 5 ≥ 1 → 5 points
         let transfer_amount = 10_000u128;
         let expected_fee = 5u128;
 
@@ -592,7 +592,7 @@ fn submit_batch_same_bank_end_to_end() {
         };
         let batch: BoundedVec<_, _> = sp_std::vec![item].try_into().unwrap();
 
-        // 由管理员提交
+        // 由管理员提交 / Submitted by the administrator
         let bank_total_before = BankTotalDeposits::<Test>::get(bank_cid());
         let fee_account_before = Balances::free_balance(bank_fee());
         let bank_clearing_balance_before = Balances::free_balance(bank_clearing());
@@ -608,22 +608,22 @@ fn submit_batch_same_bank_end_to_end() {
             sign_batch(&bank_main(), 1, &batch)
         ));
 
-        // 付款方 DepositBalance 扣 (transfer + fee)
+        // 付款方 DepositBalance 扣 (transfer + fee) / Payer DepositBalance deduction (transfer + fee)
         assert_eq!(
             DepositBalance::<Test>::get(bank_cid(), &alice),
             1_000_000 - (transfer_amount + expected_fee)
         );
-        // 收款方 DepositBalance 加 transfer
+        // 收款方 DepositBalance 加 transfer / Receiver DepositBalance plus transfer
         assert_eq!(
             DepositBalance::<Test>::get(bank_cid(), &bob),
             transfer_amount
         );
-        // 同行场景:BankTotalDeposits 下降 fee(fee 流出到 fee_account)
+        // 同行场景:BankTotalDeposits 下降 fee(fee 流出到 fee_account) / Peer scenario: BankTotalDeposits decline fee (fee outflow to fee_account)
         assert_eq!(
             BankTotalDeposits::<Test>::get(bank_cid()),
             bank_total_before - expected_fee
         );
-        // 清算账户 Balances 减 fee(转到 fee_account);主账户身份锚不受影响。
+        // 清算账户 Balances 减 fee(转到 fee_account);主账户身份锚不受影响。 / Liquidation account Balances minus fee (transfer to fee_account); main account identity anchor is not affected.
         assert_eq!(
             Balances::free_balance(bank_clearing()),
             bank_clearing_balance_before - expected_fee
@@ -632,19 +632,19 @@ fn submit_batch_same_bank_end_to_end() {
             Balances::free_balance(bank_main()),
             bank_main_balance_before
         );
-        // 费用账户先收本批手续费,再为这批手续费收益支付一次链上费(Step 3)。
-        // 本批累计手续费 = 单笔 fee = 5 → 链上费 max(round(5×0.1%),10) = 10 FEN。
+        // 费用账户先收本批手续费,再为这批手续费收益支付一次链上费(Step 3)。 / Fee account charges this batch of handling fee first, and then pays an on-chain fee for this batch of handling fee income (Step 3).
+        // 本批累计手续费 = 单笔 fee = 5 → 链上费 max(round(5×0.1%),10) = 10 FEN。 / The cumulative handling fee of this batch = single fee = 5 → on-chain fee max(round(5×0.1%),10) = 10 FEN.
         let onchain_fee = primitives::fee_policy::calculate_onchain_fee(expected_fee);
         assert_eq!(
             Balances::free_balance(bank_fee()),
             fee_account_before + expected_fee - onchain_fee
         );
-        // nonce 已消费
+        // nonce 已消费 / Nonce has been consumed
         assert_eq!(L3PaymentNonce::<Test>::get(&alice), 1);
-        // 批次序号只在 settlement 成功后推进。
+        // 批次序号只在 settlement 成功后推进。 / The batch serial number is only promoted after the settlement is successful.
         assert_eq!(LastClearingBatchSeq::<Test>::get(bank_cid()), 1);
 
-        // 事件断言:最后几条里应有 PaymentSettled + ClearingBankBatchSettled
+        // 事件断言:最后几条里应有 PaymentSettled + ClearingBankBatchSettled / Event assertions: PaymentSettled + ClearingBankBatchSettled should be in the last few
         let events = frame_system::Pallet::<Test>::events();
         let event_names: sp_std::vec::Vec<_> =
             events.iter().map(|r| format!("{:?}", r.event)).collect();
@@ -661,9 +661,9 @@ fn submit_batch_same_bank_end_to_end() {
             event_names
         );
 
-        // 防重放:同一 tx_id 再次提交应被拒 TxAlreadyProcessed。
-        // 注意 nonce 必须递增(否则会先撞 `InvalidL3Nonce`),且 sig 重新
-        // 基于 nonce=2 的 signing_hash 签名,否则先撞 `InvalidL3Signature`。
+        // 防重放:同一 tx_id 再次提交应被拒 TxAlreadyProcessed。 / Anti-replay: The same tx_id resubmission should be rejected TxAlreadyProcessed.
+        // 注意 nonce 必须递增(否则会先撞 `InvalidL3Nonce`),且 sig 重新 / Note that nonce must be incremented (otherwise it will hit `InvalidL3Nonce`) first, and sig again
+        // 基于 nonce=2 的 signing_hash 签名,否则先撞 `InvalidL3Signature`。 / Based on the signing_hash signature of nonce=2, otherwise hit `InvalidL3Signature` first.
         let replay_intent = crate::batch_item::PaymentIntent::<AccountId32, u64> {
             nonce: 2,
             ..intent.clone()
@@ -701,7 +701,7 @@ fn submit_batch_same_bank_end_to_end() {
 fn batch_rejected_when_fee_account_cannot_pay_onchain_fee() {
     new_test_ext().execute_with(|| {
         seed_fee_rate(&bank_cid(), 5);
-        // 费用账户清零:本批手续费入账后仍不足以支付链上费(10 FEN)→ 整批 fail-closed。
+        // 费用账户清零:本批手续费入账后仍不足以支付链上费(10 FEN)→ 整批 fail-closed。 / Fee account zeroing: After this batch of handling fees is entered into the account, it is still not enough to pay the on-chain fee (10 FEN) → the whole batch fail-closed.
         Balances::make_free_balance_be(&bank_fee(), 0);
 
         let (alice, alice_pair) = new_l3_user(&[1u8; 32], 2_000_000);
@@ -747,7 +747,7 @@ fn batch_rejected_when_fee_account_cannot_pay_onchain_fee() {
         };
         let batch: BoundedVec<_, _> = sp_std::vec![item].try_into().unwrap();
 
-        // 链上费从费用账户扣款失败 → 整批拒绝并回滚(账本/总存款/nonce/批次序号均无变化)。
+        // 链上费从费用账户扣款失败 → 整批拒绝并回滚(账本/总存款/nonce/批次序号均无变化)。 / The on-chain fee failed to be deducted from the fee account → the whole batch was rejected and rolled back (the account book/total deposit/nonce/batch serial number has not changed).
         assert_noop!(
             OffchainTx::submit_offchain_batch(
                 RuntimeOrigin::signed(bank_admin()),
@@ -785,7 +785,7 @@ fn submit_batch_rejects_user_bank_mismatch() {
             RuntimeOrigin::signed(alice.clone()),
             100_000
         ));
-        // 直接制造链上绑定与 item 声明不一致的状态,验证 settlement 会早拒。
+        // 直接制造链上绑定与 item 声明不一致的状态,验证 settlement 会早拒。 / If the binding on the chain is inconsistent with the item declaration, the verification settlement will be rejected early.
         let other_bank_cid: crate::InstitutionCidNumber =
             b"OT999-SCB00-000000000-2026".to_vec().try_into().unwrap();
         UserBank::<Test>::insert(&bob, other_bank_cid);
@@ -849,7 +849,7 @@ fn submit_batch_expired_intent_rejected() {
             100_000
         ));
 
-        // 故意把块高推到 expires_at 之后
+        // 故意把块高推到 expires_at 之后 / Deliberately push the block high to after expires_at
         System::set_block_number(200);
 
         let intent = crate::batch_item::PaymentIntent::<AccountId32, u64> {
@@ -861,7 +861,7 @@ fn submit_batch_expired_intent_rejected() {
             amount: 10_000,
             fee: 5,
             nonce: 1,
-            expires_at: 100, // 已过
+            expires_at: 100, // 已过 / It has passed
         };
         let sig = sign_intent(&alice_pair, &intent);
         let item = OffchainBatchItem::<AccountId32, u64> {
@@ -893,15 +893,15 @@ fn submit_batch_expired_intent_rejected() {
     });
 }
 
-// ─── 测试:跨行结算 + 偿付护栏 ─────────────────────────────────────────────
+// ─── 测试:跨行结算 + 偿付护栏 ───────────────────────────────────────────── / ─── Test: Interbank settlement + repayment guardrail ───────────────────────────────────────
 
 #[test]
 fn submit_batch_cross_bank_end_to_end() {
     new_test_ext().execute_with(|| {
-        // 费率按收款方清算行(BANK)取。
-        seed_fee_rate(&bank_cid(), 5); // 5 bp
+        // 费率按收款方清算行(BANK)取。 / THE RATE IS TAKEN ACCORDING TO THE RECIPIENT'S CLEARING BANK (BANK).
+        seed_fee_rate(&bank_cid(), 5); // 5 个基点。 / 5 bp
 
-        // 付款方 alice 绑第二家清算行 BANK2 并向其清算账户充值;收款方 bob 绑本行 BANK。
+        // 付款方 alice 绑第二家清算行 BANK2 并向其清算账户充值;收款方 bob 绑本行 BANK。 / The payer Alice binds the second clearing bank BANK2 and recharges to its clearing account; the recipient bob binds the bank's BANK.
         let (alice, alice_pair) = new_l3_user(&[1u8; 32], 2_000_000);
         let (bob, _) = new_l3_user(&[2u8; 32], 1_000_000);
         assert_ok!(OffchainTx::bind_clearing_bank(
@@ -947,7 +947,7 @@ fn submit_batch_cross_bank_end_to_end() {
         };
         let batch: BoundedVec<_, _> = sp_std::vec![item].try_into().unwrap();
 
-        // settlement 前基线(充值后):付款方行 BANK2 / 收款方行 BANK。
+        // settlement 前基线(充值后):付款方行 BANK2 / 收款方行 BANK。 / Baseline before settlement (after recharge): BANK2 of the paying party / BANK of the receiving party.
         let payer_deposit_before = DepositBalance::<Test>::get(bank2_cid(), &alice);
         let bank2_total_before = BankTotalDeposits::<Test>::get(bank2_cid());
         let bank_total_before = BankTotalDeposits::<Test>::get(bank_cid());
@@ -955,7 +955,7 @@ fn submit_batch_cross_bank_end_to_end() {
         let recipient_clearing_before = Balances::free_balance(bank_clearing());
         let recipient_fee_before = Balances::free_balance(bank_fee());
 
-        // 批次提交给收款方清算行 BANK(收款方主导清算),由 BANK 管理员签名。
+        // 批次提交给收款方清算行 BANK(收款方主导清算),由 BANK 管理员签名。 / Submit the batch to the payee's clearing bank BANK (payee-led clearing) and signed by the BANK administrator.
         assert_ok!(OffchainTx::submit_offchain_batch(
             RuntimeOrigin::signed(bank_admin()),
             bank_cid(),
@@ -966,7 +966,7 @@ fn submit_batch_cross_bank_end_to_end() {
             sign_batch(&bank_main(), 1, &batch)
         ));
 
-        // 账本:付款方行(BANK2)扣 本金+fee;收款方行(BANK)加 本金。
+        // 账本:付款方行(BANK2)扣 本金+fee;收款方行(BANK)加 本金。 / Ledger: The paying bank (BANK2) deducts the principal + fee; the receiving bank (BANK) deducts the principal.
         assert_eq!(
             DepositBalance::<Test>::get(bank2_cid(), &alice),
             payer_deposit_before - (transfer_amount + expected_fee)
@@ -984,7 +984,7 @@ fn submit_batch_cross_bank_end_to_end() {
             bank_total_before + transfer_amount
         );
 
-        // 资金:付款方清算账户流出 本金+fee;收款方清算账户收本金;收款方费用账户收 fee 再付链上费。
+        // 资金:付款方清算账户流出 本金+fee;收款方清算账户收本金;收款方费用账户收 fee 再付链上费。 / Funds: the principal + fee is withdrawn from the clearing account of the payer; the principal is collected from the clearing account of the receiving party; the fee account of the receiving party collects the fee and then pays the on-chain fee.
         assert_eq!(
             Balances::free_balance(bank2_clearing()),
             payer_clearing_before - (transfer_amount + expected_fee)
@@ -997,11 +997,11 @@ fn submit_batch_cross_bank_end_to_end() {
             Balances::free_balance(bank_fee()),
             recipient_fee_before + expected_fee - onchain_fee
         );
-        // 跨行 fee 落收款方费用账户,付款方费用账户(BANK2)不参与。
+        // 跨行 fee 落收款方费用账户,付款方费用账户(BANK2)不参与。 / Cross-bank fee falls into the recipient's fee account, and the payer's fee account (BANK2) does not participate.
         assert_eq!(Balances::free_balance(bank2_fee()), 1_000_000);
 
         assert_eq!(L3PaymentNonce::<Test>::get(&alice), 1);
-        // 批次序号按 actor(收款方 BANK)推进。
+        // 批次序号按 actor(收款方 BANK)推进。 / The batch serial number is promoted according to actor (payee BANK).
         assert_eq!(LastClearingBatchSeq::<Test>::get(bank_cid()), 1);
 
         let events = frame_system::Pallet::<Test>::events();
@@ -1033,8 +1033,8 @@ fn submit_batch_rejected_when_solvency_breached() {
             1_000_000
         ));
 
-        // 同行 debit = fee = 5;总存款 = 1_000_000。把清算账户压到 (总存款 + fee - 1),
-        // 扣款后 = 总存款 - 1 < 总存款 → 触发 SolvencyProtected(全额准备金护栏)。
+        // 同行 debit = fee = 5;总存款 = 1_000_000。把清算账户压到 (总存款 + fee - 1), / Peer debit = fee = 5; total deposit = 1_000_000. Press the clearing account to (total deposit + fee - 1),
+        // 扣款后 = 总存款 - 1 < 总存款 → 触发 SolvencyProtected(全额准备金护栏)。 / After deduction = total deposit - 1 < total deposit → trigger SolvencyProtected (full reserve guardrail).
         let total_deposits = BankTotalDeposits::<Test>::get(bank_cid());
         assert_eq!(total_deposits, 1_000_000);
         Balances::make_free_balance_be(&bank_clearing(), total_deposits + 5 - 1);
@@ -1079,7 +1079,7 @@ fn submit_batch_rejected_when_solvency_breached() {
             ),
             Error::<Test>::SolvencyProtected
         );
-        // 整批回滚:账本 / 总存款 / nonce / 批次序号均无变化。
+        // 整批回滚:账本 / 总存款 / nonce / 批次序号均无变化。 / The whole batch rollback: the account book / total deposit / nonce / batch serial number has not changed.
         assert_eq!(DepositBalance::<Test>::get(bank_cid(), &alice), 1_000_000);
         assert_eq!(BankTotalDeposits::<Test>::get(bank_cid()), 1_000_000);
         assert_eq!(LastClearingBatchSeq::<Test>::get(bank_cid()), 0);
@@ -1106,7 +1106,7 @@ fn submit_batch_solvency_boundary_exact_pass() {
             1_000_000
         ));
 
-        // 边界:清算账户 = 总存款 + fee → 扣 fee 后恰好 == 总存款,`>=` 通过。
+        // 边界:清算账户 = 总存款 + fee → 扣 fee 后恰好 == 总存款,`>=` 通过。 / Boundary: Clearing account = total deposit + fee → After deducting fee, exactly == total deposit, `>=` pass.
         let total_deposits = BankTotalDeposits::<Test>::get(bank_cid());
         Balances::make_free_balance_be(&bank_clearing(), total_deposits + 5);
 
@@ -1249,22 +1249,22 @@ mod batch {
         );
     }
 
-    // ─── golden vectors ────────────────────────────
+    // 金标向量。 / ─── golden vectors ────────────────────────────
     //
-    // 目的:锁定 `PaymentIntent` 的 SCALE 编码布局 + signing_hash 算法,使
-    // citizenapp `payment_intent.dart::NodePaymentIntent` 端的编码/哈希必须逐
-    // 字节一致。citizenapp 端 `test/trade/payment_intent_golden_test.dart` 写入
-    // **相同的 fixture + 相同的期望 hex**,任一端实现漂移 → 两端 CI 同时红。
+    // 目的:锁定 `PaymentIntent` 的 SCALE 编码布局 + signing_hash 算法,使 / Purpose: Pinned SCALE coding layout of `PaymentIntent` + signing_hash algorithm, so that
+    // citizenapp `offchain/lib/data.dart::NodePaymentIntent` 端的编码/哈希必须逐 / The encoding and hash of citizenapp offchain/lib/data.dart::NodePaymentIntent must match
+    // 字节一致。citizenapp 端 `offchain/test/payment_test.dart` 写入 / byte for byte. The citizenapp tests in offchain/test/payment_test.dart contain
+    // **相同的 fixture + 相同的期望 hex**,任一端实现漂移 → 两端 CI 同时红。 / **The same fixture + the same expectation hex**, drift at any end → CI at both ends is red at the same time.
     //
-    // 布局(变长,payer_bank_cid/recipient_bank_cid = Compact(len)||bytes CID):
-    //   tx_id(32) || payer_account_id(32) || payer_bank_cid(变长) || recipient_account_id(32) ||
-    //   recipient_bank_cid(变长) || amount(u128 LE,16) || fee(u128 LE,16) ||
+    // 布局(变长,payer_bank_cid/recipient_bank_cid = Compact(len)||bytes CID): / Layout (length, payer_bank_cid/recipient_bank_cid = Compact(len)||bytes CID):
+    //   tx_id(32) || payer_account_id(32) || payer_bank_cid(变长) || recipient_account_id(32) || / tx_id(32) || payer_account_id(32) || payer_bank_cid (length) || recipient_account_id(32) ||
+    //   recipient_bank_cid(变长) || amount(u128 LE,16) || fee(u128 LE,16) || / recipient_bank_cid (lengthen) || amount(u128 LE,16) || fee(u128 LE,16) ||
     //   nonce(u64 LE,8) || expires_at(u32 LE,4)
     //
-    // 签名域 = 4B 域头 `GMB(3B) || OP_SIGN_L3_PAY(0x15)` || encoded
-    // → blake2_256 = 32 字节。CID 变长故无固定总长;金标锁 hash 而非长度。
+    // 签名域 = 4B 域头 `GMB(3B) || OP_SIGN_L3_PAY(0x15)` || encoded / Signature domain = 4B domain header `GMB(3B) || OP_SIGN_L3_PAY(0x15)` || encoded
+    // → blake2_256 = 32 字节。CID 变长故无固定总长;金标锁 hash 而非长度。 / → blake2_256 = 32 bytes. CID becomes longer, so there is no fixed total length; golden fixtures lock hash instead of length.
 
-    /// 把 `&[u8]` 转 hex(无 `0x` 前缀,小写),测试断言格式。
+    /// 把 `&[u8]` 转 hex(无 `0x` 前缀,小写),测试断言格式。 / Convert `&[u8]` to hex (no `0x` prefix, lowercase) to test the assertions format.
     fn hex_lower(bytes: &[u8]) -> sp_std::vec::Vec<u8> {
         let mut out = sp_std::vec::Vec::with_capacity(bytes.len() * 2);
         const HEX: &[u8; 16] = b"0123456789abcdef";
@@ -1281,12 +1281,12 @@ mod batch {
         assert_eq!(got_str, expected, "{label} hex mismatch");
     }
 
-    /// Fixture 1:简单同行支付。所有定长字段用重复字节、金额 10_000 分 / 费 5 分
+    /// Fixture 1:简单同行支付。所有定长字段用重复字节、金额 10_000 分 / 费 5 分 / Fixture 1: Simple peer payment. All fixed-length fields use duplicate bytes, the amount is 10_000 points / fee 5 points
     /// / nonce 1 / expires_at 100。
     #[test]
     fn golden_fixture1_simple_same_bank() {
-        // 同行:payer_account_id/recipient_account_id 绑同一清算行 CID。signing_hash 是跨语言字节锁,
-        // Dart `payment_intent_golden_test.dart` 用同一 CID fixture + 同一期望 hex。
+        // 同行:payer_account_id/recipient_account_id 绑同一清算行 CID。signing_hash 是跨语言字节锁, / Peer: payer_account_id/recipient_account_id is tied to the same clearing line CID. signing_hash is a cross-language byte lock,
+        // Dart `offchain/test/payment_test.dart` 用同一 CID fixture + 同一期望 hex。 / Dart offchain/test/payment_test.dart uses the same CID fixture and expected hex.
         let intent = PaymentIntent::<AccountId32, u32> {
             tx_id: H256::zero(),
             payer_account_id: acc(1),
@@ -1305,10 +1305,10 @@ mod batch {
         );
     }
 
-    /// Fixture 2:跨行 + 大金额 + 大 nonce + 大 expires_at。锁字节序与字段位置。
+    /// Fixture 2:跨行 + 大金额 + 大 nonce + 大 expires_at。锁字节序与字段位置。 / Fixture 2: Cross-bank + large amount + large nonce + large expires_at. Lock the byte order and the field position.
     #[test]
     fn golden_fixture2_cross_bank_big_values() {
-        // 跨行 + 极值:payer_account_id/recipient_account_id 绑不同清算行 CID。
+        // 跨行 + 极值:payer_account_id/recipient_account_id 绑不同清算行 CID。 / Cross-bank + extreme value: payer_account_id/recipient_account_id binds different clearing line CID.
         let intent = PaymentIntent::<AccountId32, u32> {
             tx_id: H256::repeat_byte(0xFF),
             payer_account_id: acc(0x11),
@@ -1327,7 +1327,7 @@ mod batch {
         );
     }
 
-    /// Fixture 3:零金额边界。tx_id 递增字节,其他保守。
+    /// Fixture 3:零金额边界。tx_id 递增字节,其他保守。 / Fixture 3: Zero amount boundary. tx_id incremental bytes, others are conservative.
     #[test]
     fn golden_fixture3_zero_amount_incrementing_tx() {
         let mut tx_bytes = [0u8; 32];
@@ -1355,7 +1355,7 @@ mod batch {
 
 mod bank {
     use super::super::{Test, PROPERTY_ACCOUNT, PROPERTY_CID};
-    // 使用实际公开入口检查同一组CID输入，不扩大生产私有函数可见性。
+    // 使用实际公开入口检查同一组CID输入，不扩大生产私有函数可见性。 / Use the actual public entrance to check the same set of CID inputs without expanding the visibility of the production private function.
     fn accepts(cid: &[u8]) -> bool {
         PROPERTY_CID.with(|value| *value.borrow_mut() = Some(cid.to_vec()));
         let result = crate::bank_check::is_clearing_bank_account::<Test>(

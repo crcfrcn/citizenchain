@@ -1,11 +1,11 @@
-//! 验证映射审计写入、并发追加及受控路径边界。
+//! 验证映射审计写入、并发追加及受控路径边界。 / Verify mapping audit write, concurrent addition and controlled path boundary.
 
 use crate::validation::normalize_account_id;
 use crate::validation::normalize_grandpa_key;
 use crate::validation::normalize_node_key;
 use crate::validation::normalize_public_key;
 
-/// 审计回归只使用本用例独占的临时目录。
+/// 审计回归只使用本用例独占的临时目录。 / Audit regression testing only uses the temporary directory exclusive to this use case.
 struct AuditDirectory(std::path::PathBuf);
 
 impl AuditDirectory {

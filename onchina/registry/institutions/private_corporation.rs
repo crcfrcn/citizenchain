@@ -1,4 +1,4 @@
-//! 定义股份公司资料、股份参与关系及登记和列表入口。
+//! 定义股份公司资料、股份参与关系及登记和列表入口。 / Define joint stock company information, share participation relationship and registration and list entrance.
 
 use axum::{
     extract::{Query, State},

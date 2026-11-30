@@ -37,7 +37,7 @@ name = "crypto"
 path = "tests/crypto.rs"
 required-features = ["signing"]
 
-# 真实运行时夹具与互操作样例均由本模块登记和构建。
+# 真实运行时夹具与互操作样例均由本模块登记和构建。 / Real runtime fixtures and interoperability samples are registered and built by this module.
 [dev-dependencies]
 qr-protocol = { path = "../../../crates/protocol", default-features = false, features = ["transport"] }
 runtime = { path = "../..", default-features = true }

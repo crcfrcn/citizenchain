@@ -1,4 +1,4 @@
-//! 验证以太坊查询绑定准确执行区块及独立Runtime上下文。
+//! 验证以太坊查询绑定准确执行区块及独立Runtime上下文。 / Verify that the Ethereum query binding accurately executes the block and the independent Runtime context.
 
 use super::*;
 
@@ -70,7 +70,7 @@ fn reader_error(error: ClientError) -> ErrorObjectOwned {
     }
 }
 
-/// Ethereum接入回归：仅公开RPC模型和元数据，不生产区块、不提交交易。
+/// Ethereum接入回归：仅公开RPC模型和元数据，不生产区块、不提交交易。 / Ethereum access regression testing: only disclose RPC models and metadata, do not produce blocks and do not submit transactions.
 fn reader_model(unavailable: bool) -> (RpcModule<()>, Arc<std::sync::Mutex<Vec<H256>>>) {
     let old: Vec<u8> = runtime::Runtime::metadata().into();
     let current: Vec<u8> = runtime::Runtime::metadata_at_version(16).unwrap().to_vec();
@@ -151,7 +151,7 @@ fn reader_model(unavailable: bool) -> (RpcModule<()>, Arc<std::sync::Mutex<Vec<H
     module.register_method("chain_getBlock", move |params,_,_| {
         let values: Vec<serde_json::Value> = params.parse()?;
         let n=values.first().filter(|v| !v.is_null()).map(|v| number(serde_json::from_value(v.clone()).unwrap())).unwrap_or(80);
-        // 读取向量保留实测旧签名边界及末字节0x8f；固定测试备注，不宣称是真实交易hash。
+        // 读取向量保留实测旧签名边界及末字节0x8f；固定测试备注，不宣称是真实交易hash。 / The reading vector retains the actual measurement of the old signature boundary and the last byte 0x8f; fixed test notes, not claiming to be real transaction hash.
         let historical = concat!(
             "650384002837cdcbf8876af4cbea8bd2a2025cf978a10cd82d7c2abf1dc75ed7",
             "530467020184ba17c706d7e2d120d1fc2728446e83a847bbae22742982320d6d",
@@ -166,7 +166,7 @@ fn reader_model(unavailable: bool) -> (RpcModule<()>, Arc<std::sync::Mutex<Vec<H
             let call=runtime::RuntimeCall::System(frame_system::Call::remark{remark:b"reader".to_vec()});
             let xt=chain_signing::build_signed_extrinsic_with_pair(call.clone(),genesis,0,5,4,&Sr25519Keyring::Alice.pair());
             body.push(format!("0x{}",hex::encode(xt.encode())));
-            // 公开固定测试种子；只验证读取First/Stored布局，不触达链上状态。
+            // 公开固定测试种子；只验证读取First/Stored布局，不触达链上状态。 / Open fixed test seeds; only verify and read the First/Stored layout, and do not touch the status on the chain.
             for (nonce,first) in [(0,true),(1,false)] {
                 let xt=chain_signing::build_pq_signed_extrinsic(call.clone(),genesis,nonce,5,4,&[7;32],first);
                 body.push(format!("0x{}",hex::encode(xt.encode())));
@@ -291,7 +291,7 @@ fn reader_model(unavailable: bool) -> (RpcModule<()>, Arc<std::sync::Mutex<Vec<H
     (module, reads)
 }
 
-/// 仅测试夹具等到索引就绪；生产监听不等待该任务。
+/// 仅测试夹具等到索引就绪；生产监听不等待该任务。 / Only test fixtures until the index is ready; production monitoring does not wait for the task.
 async fn initialized_reader(
     native: RpcModule<()>,
 ) -> (RpcModule<()>, BoxFuture<'static, Result<()>>) {
@@ -377,7 +377,7 @@ async fn ethereum_reader_decodes_extension_one_without_stale_global_metadata() {
     let (module, _) = reader_model(false);
     let rpc = RpcClient::new(Native(Arc::new(module)));
     let genesis = H256::from(primitives::genesis::GENESIS_HASH);
-    // V15只有扩展版本0；长驻旧上下文必须准确复现现网的版本1解码错误。
+    // V15只有扩展版本0；长驻旧上下文必须准确复现现网的版本1解码错误。 / V15 only has extended version 0; the long-term old context must accurately reproduce the version 1 decoding error of the network.
     let old: Vec<u8> = runtime::Runtime::metadata().into();
     let stale = OnlineClient::<SrcChainConfig>::from_rpc_client_with(
         genesis,
@@ -480,7 +480,7 @@ async fn ethereum_reader_advances_finality_and_default_estimation_together() {
         .unwrap()
         .unwrap();
     ethereum.finalized(next.clone()).await.unwrap();
-    // 重复最终性通知幂等；较旧通知不能把指针退回历史迁移状态。
+    // 重复最终性通知幂等；较旧通知不能把指针退回历史迁移状态。 / Repeated finality notifications are idempotent; older notifications must not move the pointer back to an earlier migration state.
     ethereum.finalized(next).await.unwrap();
     let old = ethereum
         .blocks
@@ -612,7 +612,7 @@ fn ethereum_reader_preserves_raw_json_error_data_and_large_numbers() {
     assert!(error.to_string().contains("denied"));
 }
 
-/// 地址映射与账户快照共同钉块；缺失账户才为零，错误不得伪装成零余额。
+/// 地址映射与账户快照共同钉块；缺失账户才为零，错误不得伪装成零余额。 / Address mapping and account snapshots are pinned together; the missing account is zero, and the error must not be disguised as zero balance.
 #[tokio::test]
 async fn ethereum_balance_uses_total_at_same_block_and_propagates_errors() {
     let (mut native, _) = reader_model(false);
@@ -908,7 +908,7 @@ async fn ethereum_reader_keeps_all_rpc_methods_and_standard_newheads_subscriptio
         .await
         .is_err());
     drop(task);
-    // 同一Native会话若在初始化途中换链，必须拒绝；冻结身份仍由原NodeGuard负责。
+    // 同一Native会话若在初始化途中换链，必须拒绝；冻结身份仍由原NodeGuard负责。 / If the same Native session changes the chain during initialization, it must be rejected; the original NodeGuard is still responsible for freezing the identity.
     let (mut native, _) = reader_model(false);
     native.remove_method("chain_getBlockHash");
     let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -937,14 +937,14 @@ async fn ethereum_reader_keeps_all_rpc_methods_and_standard_newheads_subscriptio
     );
 }
 
-/// 只在测试创世中预置公开签名夹具；原生账户继续使用官方 Revive 映射。
+/// 只在测试创世中预置公开签名夹具；原生账户继续使用官方 Revive 映射。 / Only preset public signature fixtures in the test creation; native accounts continue to use the official Revive mapping.
 fn chain_spec_with_accounts(
     accounts: &[(sp_runtime::AccountId32, u128)],
 ) -> crate::chain::ChainSpec {
     let wasm = runtime::WASM_BINARY.expect("必须执行真实源码 WASM，禁止跳过");
     let mut genesis = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
-    // 仅替换隔离夹具的 GRANDPA 权威，使用公开测试密钥完成真实投票。
-    // 正式创世、链身份和 Runtime 源码不从此测试配置取得。
+    // 仅替换隔离夹具的 GRANDPA 权威，使用公开测试密钥完成真实投票。 / Only replace the GRANDPA authority of isolated fixtures, and use the public test key to complete the real vote.
+    // 正式创世、链身份和 Runtime 源码不从此测试配置取得。 / The official creation, chain identity and Runtime source code are not obtained from this test configuration.
     let authority = sp_consensus_grandpa::AuthorityId::from(Ed25519Keyring::Alice.public());
     genesis["grandpa"]["authorities"] = serde_json::json!([[
         authority.to_cc58check_with_version(Cc58AddressFormat::custom(
@@ -955,7 +955,7 @@ fn chain_spec_with_accounts(
     for account in [
         Account::default().substrate_account(),
         Sr25519Keyring::Alice.to_account_id(),
-        // Native receive-only fixture, separate from every miner/fee account.
+        // 仅用于原生收款的夹具，与所有矿工账户和费用账户分离。 / Native receive-only fixture, separate from every miner/fee account.
         sp_runtime::AccountId32::new([0xa7; 32]),
     ] {
         genesis["balances"]["balances"]
@@ -998,14 +998,14 @@ fn test_config(node_name: &str, tokio_handle: tokio::runtime::Handle) -> Configu
         .duration_since(std::time::UNIX_EPOCH)
         .expect("system time after unix epoch")
         .as_nanos();
-    let root = std::env::temp_dir().join(format!(
+    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
         "gmb-ethereum-rpc-{node_name}-{}-{unique}",
         std::process::id()
     ));
     test_config_at(node_name, tokio_handle, root)
 }
 
-/// 调用方交付本产品生成目录；每个节点仍拥有独立数据库与网络身份。
+/// 调用方交付本产品生成目录；每个节点仍拥有独立数据库与网络身份。 / The caller delivers the product to generate a directory; each node still has an independent database and network identity.
 fn test_config_at(
     node_name: &str,
     tokio_handle: tokio::runtime::Handle,
@@ -1141,7 +1141,7 @@ async fn serve(
     serve_on_port(partial, credentials, 0).await
 }
 
-/// 显式会话使用固定端口；占用时失败，普通自动化夹具继续使用随机端口。
+/// 显式会话使用固定端口；占用时失败，普通自动化夹具继续使用随机端口。 / The explicit session uses a fixed port; it fails when it is occupied, and ordinary automated fixtures continue to use random ports.
 async fn serve_on_port(
     partial: &Service,
     credentials: &rcgen::CertifiedKey,
@@ -1160,7 +1160,7 @@ async fn serve_on_port(
     drop(listener);
     let server_name = session_server_name().unwrap();
     let mut tls = if server_name.is_some() {
-        // 服务器会话原位读取部署方的可信证书，不复制、导出或打印私钥。
+        // 服务器会话原位读取部署方的可信证书，不复制、导出或打印私钥。 / The server session reads the trusted certificate of the deployer in site, and does not copy, export or print the private key.
         nodedesktop::tls::RpcTls::load().unwrap()
     } else {
         nodedesktop::tls::RpcTls::from_der(
@@ -1193,7 +1193,7 @@ async fn serve_on_port(
             "隔离页面路径不能经过链接"
         );
         let page = std::fs::read(&path).unwrap();
-        // 隔离页面的唯一受信 Origin 来自已核对的完整视图，不能放开任意网页。
+        // 隔离页面的唯一受信 Origin 来自已核对的完整视图，不能放开任意网页。 / The only trusted Origin of the isolated page comes from the checked full view, and any web page cannot be released.
         rpc_endpoint.cors = Some(vec![session_page(&page).unwrap()]);
         tls = tls.with_test_page(page).unwrap();
     }
@@ -1229,7 +1229,7 @@ async fn response(
             let target = reqwest::Url::parse(url).unwrap();
             let mut request = http.post(url);
             if target.host_str() != Some("localhost") {
-                // SNI 保留证书名，HTTP Host 使用既有回环白名单，两者职责独立。
+                // SNI 保留证书名，HTTP Host 使用既有回环白名单，两者职责独立。 / SNI retains the certificate name, HTTP Host uses the existing loop whitelist, and the two are independent.
                 request = request.header("Host", format!("127.0.0.1:{}", target.port().unwrap()));
             }
             match request
@@ -1295,7 +1295,7 @@ fn transaction_from(
         nonce: Some(nonce.into()),
         chain_id: Some(primitives::core_const::ETHEREUM_CHAIN_ID.into()),
         gas: Some(100_000_000u64.max(fee_gas).into()),
-        // 测试签名复用已消费 SDK 的钱包报价，不能手填旧的一分 gas 价格掩盖问题。
+        // 测试签名复用已消费 SDK 的钱包报价，不能手填旧的一分 gas 价格掩盖问题。 / Test the signature reuses the wallet quotation of the consumed SDK, and can't hand fill in the old one-point gas price to cover up the problem.
         gas_price: Some(pallet_revive::Pallet::<runtime::Runtime>::evm_base_fee()),
         value: Some(U256::from(value) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)),
         input: Bytes(input).into(),
@@ -1305,7 +1305,7 @@ fn transaction_from(
     signed_transaction(account, tx)
 }
 
-/// 同一真实签名与原生包装供固定夹具及钱包 RPC 报价交易使用。
+/// 同一真实签名与原生包装供固定夹具及钱包 RPC 报价交易使用。 / The same real signature and original packaging are used for fixed fixtures and wallet RPC quotation transactions.
 fn signed_transaction(account: &Account, tx: GenericTransaction) -> (String, OpaqueExtrinsic) {
     let payload = account
         .sign_transaction(tx.try_into_unsigned().unwrap())
@@ -1319,7 +1319,7 @@ fn signed_transaction(account: &Account, tx: GenericTransaction) -> (String, Opa
     (format!("0x{}", hex::encode(payload)), xt.into())
 }
 
-/// 按实际区块读取 Runtime 事件，费用与新合约 ED 转移分别验证。
+/// 按实际区块读取 Runtime 事件，费用与新合约 ED 转移分别验证。 / Read the Runtime event according to the actual block, and verify the cost and the new contract ED transfer separately.
 fn paid_fees(client: &FullClient, hash: sp_core::H256) -> Vec<(sp_runtime::AccountId32, u128)> {
     use sc_client_api::StorageProvider;
     let key = frame_support::storage::storage_prefix(b"System", b"Events");
@@ -1341,7 +1341,7 @@ fn paid_fees(client: &FullClient, hash: sp_core::H256) -> Vec<(sp_runtime::Accou
     .collect()
 }
 
-/// 重组分支也必须包含合法用户交易，不能用空块绕过正式导入约束。
+/// 重组分支也必须包含合法用户交易，不能用空块绕过正式导入约束。 / Reorganization branches must also include legal user transactions, and empty blocks cannot be used to bypass formal import constraints.
 fn native_remark(client: &Arc<FullClient>, nonce: u32) -> OpaqueExtrinsic {
     let hex = blockchain_harness::alice_system_remark_extrinsic_hex(
         &format!("{:?}", client.info().genesis_hash),
@@ -1355,7 +1355,7 @@ fn native_remark(client: &Arc<FullClient>, nonce: u32) -> OpaqueExtrinsic {
         .unwrap()
 }
 
-/// 同一矿工的维护与热钱包提交共用锁，真实V5验证和交易池nonce不得互相覆盖。
+/// 同一矿工的维护与热钱包提交共用锁，真实V5验证和交易池nonce不得互相覆盖。 / The maintenance of the same miner and the hot wallet submission share the lock, and the real V5 verification and the trading pool nonce shall not overwrite each other.
 #[cfg(feature = "runtime-tests")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn mapping_backfill_v5_pool_nonce_and_signing_are_shared() {
@@ -1410,7 +1410,7 @@ async fn mapping_backfill_v5_pool_nonce_and_signing_are_shared() {
     }
     nonces.sort();
     assert_eq!(nonces, vec![0, 1]);
-    // 仅本测试现场；不触碰任何正式链数据库。
+    // 仅本测试现场；不触碰任何正式链数据库。 / Only this test workspace; do not touch any official chain database.
     drop(keystore);
     let backend = Arc::downgrade(&partial.backend);
     let tasks = stop_partial(partial);
@@ -1459,7 +1459,7 @@ fn proposal(
         BlockImportParams::new(sp_consensus::BlockOrigin::Own, header);
     params.body = Some(body);
     params.state_action = StateAction::ApplyChanges(StorageChanges::Changes(changes));
-    // 真实 PoW seal 与两层守卫一起验收，不使用跳过签名或导入规则的测试后端。
+    // 真实 PoW seal 与两层守卫一起验收，不使用跳过签名或导入规则的测试后端。 / The real PoW seal is accepted with the two-layer guard, and does not use the test back-end to skip the signature or import rules.
     let prehash = params.header.hash();
     let difficulty = nodemining::pow::SimplePow::new(client.clone())
         .difficulty(parent)
@@ -1485,7 +1485,7 @@ fn proposal(
     params
 }
 
-/// 保留真实网络与数据库生命周期；同步只能经过生产导入队列执行 WASM 和两层守卫。
+/// 保留真实网络与数据库生命周期；同步只能经过生产导入队列执行 WASM 和两层守卫。 / Keep the real network and database lifecycle; synchronization can only be carried out through the production import queue to execute WASM and two-layer guard.
 struct TestNode {
     client: Arc<FullClient>,
     backend: Arc<FullBackend>,
@@ -1496,7 +1496,7 @@ struct TestNode {
 }
 
 impl TestNode {
-    // 消费节点并保留官方任务登记表，调用方继续核对Backend真正释放。
+    // 消费节点并保留官方任务登记表，调用方继续核对Backend真正释放。 / Consume the node and keep the official task registration form, and the caller continues to check the real release of Backend.
     fn stop(self) -> sc_service::TaskRegistry {
         self._task_manager.into_task_registry()
     }
@@ -1508,14 +1508,14 @@ impl TestNode {
     }
 }
 
-// 未启动网络的重开验收同样先释放全部Service持有者，再等待后台任务退出。
+// 未启动网络的重开验收同样先释放全部Service持有者，再等待后台任务退出。 / The restart acceptance of the unstarted network also releases all Service holders first, and then waits for the background task to exit.
 fn stop_partial(service: Service) -> sc_service::TaskRegistry {
     service.task_manager.into_task_registry()
 }
 
-/// 将真实Wasm排演的受信离线检查点装入独立节点，只验收生产HTTPS/RPC读取链路。
-/// 排演头没有PoW seal；它们不经过共识导入，也不作为PoW或GRANDPA有效性的证据。
-/// 共识安全由本文件已有真实出块、坏块拒绝、分叉及重启测试分别验证。
+/// 将真实Wasm排演的受信离线检查点装入独立节点，只验收生产HTTPS/RPC读取链路。 / Install the trusted offline checkpoint of the real Wasm rehearsal into the independent node, and only accept the production of HTTPS/RPC reading links.
+/// 排演头没有PoW seal；它们不经过共识导入，也不作为PoW或GRANDPA有效性的证据。 / The rehearsal head does not have a PoW seal; they are not introduced by consensus and do not serve as evidence of the effectiveness of PoW or GRANDPA.
+/// 共识安全由本文件已有真实出块、坏块拒绝、分叉及重启测试分别验证。 / Consensus security is verified by the real block, bad block rejection, fork and restart tests in this file.
 #[cfg(feature = "runtime-tests")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "通过塔塔控制台交付已对账Wasm归档、原链头部及Runtime端到端程序"]
@@ -1567,7 +1567,7 @@ async fn replay_checkpoint_serves_exact_candidate_over_verified_https() {
         config.network.boot_nodes.is_empty(),
         "隔离测试不得连接主链引导节点"
     );
-    // 固定主网创世必须走生产入口；测试创世助手刻意只接受本次内置Wasm。
+    // 固定主网创世必须走生产入口；测试创世助手刻意只接受本次内置Wasm。 / Fixed main network creation must go through the production entrance; the test creation assistant deliberately only accepts this built-in Wasm.
     let partial = crate::service::new_partial(&config).unwrap();
     eprintln!("原冻结创世已装入本轮隔离数据库");
     assert_eq!(
@@ -1694,7 +1694,7 @@ async fn replay_checkpoint_serves_exact_candidate_over_verified_https() {
         "必须完成全部对账且覆盖近期执行父状态"
     );
     eprintln!("已逐块重算 {imported} 个近期归档状态与正文根");
-    // 官方后端要求按父子顺序最终化；批量提交仍保留每个真实头的顺序。
+    // 官方后端要求按父子顺序最终化；批量提交仍保留每个真实头的顺序。 / The official back-end requires finalization in parent-child order; batch submission still retains the order of each real header.
     let mut op = partial.backend.begin_operation().unwrap();
     for height in 1..=number {
         op.mark_finalized(
@@ -1716,7 +1716,7 @@ async fn replay_checkpoint_serves_exact_candidate_over_verified_https() {
     .expect("检查点写入服务必须释放数据库");
     eprintln!("检查点写入服务和数据库已释放，开始重开生产节点");
 
-    // 重新打开生产服务；真实System RPC、Runtime API、Ethereum装配及TLS均不替换。
+    // 重新打开生产服务；真实System RPC、Runtime API、Ethereum装配及TLS均不替换。 / Reopen the production service; the real System RPC, Runtime API, Ethereum assembly and TLS are not replaced.
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
     let address = listener.local_addr().unwrap();
     drop(listener);
@@ -1730,10 +1730,10 @@ async fn replay_checkpoint_serves_exact_candidate_over_verified_https() {
     )
     .unwrap();
     let certificate = root.join("public-certificate.hex");
-    // 此文件只有公开证书，私钥不导出、不写日志或环境变量。
+    // 此文件只有公开证书，私钥不导出、不写日志或环境变量。 / This file only has a public certificate, and the private key does not export, does not write logs or environment variables.
     std::fs::write(&certificate, hex::encode(credentials.cert.der())).unwrap();
     let failure = Arc::new(std::sync::Mutex::new(None));
-    // 服务装配会创建同步客户端；在阻塞线程调用公开入口，保留当前Tokio Handle。
+    // 服务装配会创建同步客户端；在阻塞线程调用公开入口，保留当前Tokio Handle。 / The service assembly will create a synchronous client; call the public entrance in the blocking thread and keep the current Tokio Handle.
     let feedback = failure.clone();
     let mut manager = tokio::task::spawn_blocking(move || {
         crate::service::new_full(
@@ -1888,7 +1888,7 @@ fn start_test_network(config: &mut Configuration, partial: Service, voter: bool)
     let grandpa_sync = sync.clone();
     let spawn = task_manager.spawn_handle();
     let essential = task_manager.spawn_essential_handle();
-    // 保留真实通知服务与导入链接，先完成未最终化分叉，再启动官方投票/观察任务。
+    // 保留真实通知服务与导入链接，先完成未最终化分叉，再启动官方投票/观察任务。 / Keep the real notification service and import link, complete the unfinished fork first, and then start the official voting/observation task.
     let pending_finality = Some(Box::new(move || {
         if voter {
             let params = sc_consensus_grandpa::GrandpaParams {
@@ -2006,7 +2006,7 @@ async fn wait_peer(peer: &TestNode, hash: sp_core::H256) {
     .expect("节点必须通过 P2P 导入同一规范块，禁止直接写入跟随节点");
 }
 
-/// 逐字段比较独立节点的真实 HTTPS 结果，禁止仅凭高度一致宣称状态同步。
+/// 逐字段比较独立节点的真实 HTTPS 结果，禁止仅凭高度一致宣称状态同步。 / Compare the real HTTPS results of independent nodes field by field, and prohibit state synchronization based on highly consistent declaration.
 async fn assert_peer_state(
     http: &reqwest::Client,
     source: &str,
@@ -2048,7 +2048,7 @@ async fn assert_peer_state(
     }
 }
 
-/// 自动回归也真实运行会话；只有显式参数延长就绪后的保留时间，不忽略测试。
+/// 自动回归也真实运行会话；只有显式参数延长就绪后的保留时间，不忽略测试。 / Automatic regression testing also actually runs the session; only explicit parameters extend the retention time after readiness, and do not ignore the test.
 fn session_seconds(value: &str) -> Result<u64, &'static str> {
     match value.parse::<u64>() {
         Ok(seconds @ 1..=1800) => Ok(seconds),
@@ -2063,7 +2063,7 @@ fn session_port(value: &str) -> Result<u16, &'static str> {
     }
 }
 
-/// 消费者核对完整隔离视图，不能仅凭标题接受仍指向正式资产的页面。
+/// 消费者核对完整隔离视图，不能仅凭标题接受仍指向正式资产的页面。 / Consumers check the complete isolated view and cannot accept pages that still point to official assets based on the title alone.
 fn session_page(page: &[u8]) -> Result<String, &'static str> {
     let page = std::str::from_utf8(page).map_err(|_| "隔离页面不是 UTF-8")?;
     let original = std::str::from_utf8(nodedesktop::tls::INSTALL_PAGE).unwrap();
@@ -2129,7 +2129,7 @@ fn session_server_name() -> Result<Option<String>, &'static str> {
     Ok(Some(value))
 }
 
-/// 测试失败、超时或取消时也关闭监听与出块任务，避免占用后续验收资源。
+/// 测试失败、超时或取消时也关闭监听与出块任务，避免占用后续验收资源。 / When the test fails, timeout or is canceled, the monitoring and blocking tasks are also closed to avoid occupying subsequent acceptance resources.
 struct AbortSessionTask<T>(tokio::task::JoinHandle<T>);
 
 impl<T> Drop for AbortSessionTask<T> {
@@ -2207,7 +2207,7 @@ async fn session_receipt(
     .expect("交易池中的签名交易必须经真实出块取得成功回执")
 }
 
-/// 独立读取同一原生账本总余额，与 Ethereum 展示核对；实际可支配金额另行校验。
+/// 独立读取同一原生账本总余额，与 Ethereum 展示核对；实际可支配金额另行校验。 / Read the total balance of the same native ledger independently and check it with the Ethereum display; the actual disposable amount is verified separately.
 fn session_native_balance(client: &FullClient, account: &sp_runtime::AccountId32) -> u128 {
     use sc_client_api::StorageProvider;
     let key = frame_system::Account::<runtime::Runtime>::hashed_key_for(account);
@@ -2227,7 +2227,7 @@ fn session_native_balance(client: &FullClient, account: &sp_runtime::AccountId32
         .unwrap()
 }
 
-// Runtime专项消费自身已生成的WASM；节点默认测试不创建整链会话。
+// Runtime专项消费自身已生成的WASM；节点默认测试不创建整链会话。 / Runtime specially consumes the WASM that has been generated by itself; the default test of the node does not create a whole chain session.
 #[cfg(feature = "runtime-tests")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
@@ -2236,12 +2236,12 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
     };
     use sp_runtime::transaction_validity::TransactionSource;
     let explicit_root = std::env::var_os("CITIZENCHAIN_TEST_SESSION_ROOT");
-    // 普通自动化直接使用标准库默认临时目录；沿用本轮唯一子目录及排他创建。
+    // 普通自动化直接使用标准库默认临时目录；沿用本轮唯一子目录及排他创建。 / Ordinary automation directly uses the default temporary directory of the standard library; follow the unique subdirectory and exclusive creation of this round.
     let root = explicit_root
         .as_ref()
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
-            std::env::temp_dir().join(format!(
+            std::env::temp_dir().canonicalize().unwrap().join(format!(
                 "citizenchain-session-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()
@@ -2264,12 +2264,12 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
     };
     let server_name = session_server_name().unwrap();
     std::fs::create_dir(&root).expect("只创建本轮全新会话，禁止覆盖旧数据库");
-    // 这两个固定密钥是公开、可复现的测试向量，永远不能控制正式资产。
+    // 这两个固定密钥是公开、可复现的测试向量，永远不能控制正式资产。 / These two fixed keys are public and reducible test vectors and can never control official assets.
     let accounts = [
         Account::from_secret_key([1; 32]),
         Account::from_secret_key([2; 32]),
     ];
-    let initial = 1_000_000u128; // 每个账户 10000 GMB，真实账本按分保存。
+    let initial = 1_000_000u128; // 每个账户 10000 GMB，真实账本按分保存。 / Each account holds 10000 GMB; the actual ledger stores amounts in fen.
     let endowed = accounts
         .iter()
         .map(|account| (account.substrate_account(), initial))
@@ -2286,7 +2286,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
         runtime::WASM_BINARY,
         "测试创世必须包含本轮准确源码 WASM"
     );
-    // 同一会话只执行一次创世构造；三个数据库独立导入相同、已核对源码的 storage。
+    // 同一会话只执行一次创世构造；三个数据库独立导入相同、已核对源码的 storage。 / The same session only executes the creation construction once; the three databases independently import the same and checked source code storage.
     session_spec.set_storage(storage);
     let mut configs = ["primary", "peer-two", "peer-three"].map(|name| {
         let mut config = test_config_at(name, tokio::runtime::Handle::current(), root.join(name));
@@ -2327,7 +2327,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
         genesis,
     );
     let credentials = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-    // 只导出公开测试证书。RPC 私钥始终保留内存，浏览器信任在后续步骤配置。
+    // 只导出公开测试证书。RPC 私钥始终保留内存，浏览器信任在后续步骤配置。 / Only export the public test certificate. RPC private key always retains memory, and the browser trust is configured in the next step.
     let mut builder = reqwest::Client::builder().https_only(true).no_proxy();
     if let Some(name) = &server_name {
         let ca_path =
@@ -2426,7 +2426,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
             if timestamp < previous_timestamp + 12_000 {
                 continue;
             }
-            // 只消费真实交易池中的 ready 交易；空池不制造空块或修改账户 nonce。
+            // 只消费真实交易池中的 ready 交易；空池不制造空块或修改账户 nonce。 / Only consume ready transactions in the real trading pool; the empty pool does not create empty blocks or modify the account nonce.
             let body = author_pool
                 .ready()
                 .take(1)
@@ -2473,7 +2473,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
         .await,
         "0x0"
     );
-    // 非整分金额和无效价格参数必须在真实 WASM 报价阶段拒绝，不能进入交易池。
+    // 非整分金额和无效价格参数必须在真实 WASM 报价阶段拒绝，不能进入交易池。 / Non-integral amount and invalid price parameters must be rejected at the real WASM quotation stage and cannot enter the trading pool.
     for invalid in [
         serde_json::json!({"value":U256::one()}),
         serde_json::json!({"gasPrice":price - U256::one()}),
@@ -2515,7 +2515,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
     let mut nonces = [0u32; 2];
     for (index, &(sender, recipient, value, fee)) in transfers.iter().enumerate() {
         println!("三节点会话：广播并等待第 {} 笔真实转账回执", index + 1);
-        // 报价和签名携带同一钱包字段；非零优先费不能仅在签名替身中覆盖。
+        // 报价和签名携带同一钱包字段；非零优先费不能仅在签名替身中覆盖。 / The quotation and signature carry the same wallet field; the non-zero priority fee cannot be covered only in the signature double.
         let eip1559 = index % 2 == 1;
         let priority = if index == 1 {
             U256::one()
@@ -2539,7 +2539,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
             estimate * price
                 >= U256::from(fee) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
         );
-        // 真实钱包按报价增加 gas 缓冲；Legacy 与 EIP-1559 均不能改变实际业务费。
+        // 真实钱包按报价增加 gas 缓冲；Legacy 与 EIP-1559 均不能改变实际业务费。 / The real wallet adds gas buffer according to the quotation; Legacy and EIP-1559 cannot change the actual business fee.
         let tx = GenericTransaction {
             from: Some(accounts[sender].address()),
             to: Some(accounts[recipient].address()),
@@ -2582,7 +2582,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
         transactions.push(hash);
         nonces[sender] += 1;
     }
-    // 用独立的公开 Alice 账户产生第三个合法块，验证真实最终性且不扰动测试账户。
+    // 用独立的公开 Alice 账户产生第三个合法块，验证真实最终性且不扰动测试账户。 / Use a separate public Alice account to produce a third valid block, verify actual finality, and leave the test account undisturbed.
     pool.submit_one(
         client.info().best_hash,
         TransactionSource::Local,
@@ -2612,7 +2612,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
     let mut fees = [0u128; 2];
     let mut expected = [initial; 2];
     for (index, receipt) in receipts.iter().enumerate() {
-        // Ethereum 回执哈希与原生头哈希不同；按已验证的同一高度读取原生费用事件。
+        // Ethereum 回执哈希与原生头哈希不同；按已验证的同一高度读取原生费用事件。 / The Ethereum receipt hash is different from the native header hash; it reads native cost events at the same height as verified.
         let number = (index + 1) as u32;
         assert_eq!(receipt["blockNumber"], format!("0x{number:x}"));
         let ethereum_block = rpc(
@@ -2750,7 +2750,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
         task.0.abort();
         let _ = (&mut task.0).await;
     }
-    // 出块任务已持有并释放importer；这里释放外部交易池和客户端持有者。
+    // 出块任务已持有并释放importer；这里释放外部交易池和客户端持有者。 / The block task has been held and the importer has been released; the external trading pool and client holders are released here.
     drop(pool);
     drop(client);
     for node in peers.into_iter().chain([primary]) {
@@ -2809,7 +2809,7 @@ fn standard_subscription_kinds_and_parameter_boundaries_are_enforced() {
 async fn pending_mapping_reads_native_storage_and_rejects_corrupt_accounts() {
     let address = H160::from_low_u64_be(42);
     let mapped = sp_runtime::AccountId32::new([7; 32]);
-    // 没有 Externalities 的宿主环境也必须正确读取已有映射，并对损坏编码拒绝服务。
+    // 没有 Externalities 的宿主环境也必须正确读取已有映射，并对损坏编码拒绝服务。 / The host environment without Externalities must also read the existing mapping correctly and refuse service for damaged coding.
     for (raw, expected) in [
         (
             None,
@@ -3045,7 +3045,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
         session_native_balance(&partial.client, &native_contract),
         200 + runtime::EXISTENTIAL_DEPOSIT
     );
-    // 保留原2.00 GMB可支出额断言，直接核对未改动的执行API；总额展示不释放ED。
+    // 保留原2.00 GMB可支出额断言，直接核对未改动的执行API；总额展示不释放ED。 / Keep the original 2.00 GMB expendable amount assertions, and directly check the unchanged execution API; the total amount display does not release ED.
     let execution: sp_core::Bytes = serde_json::from_value(
         rpc(
             &http,
@@ -3150,7 +3150,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
         &[deployment.clone(), call_hash.clone()],
     )
     .await;
-    // 同高不同最佳链真实重组：替换后旧回执、日志与状态必须消失。
+    // 同高不同最佳链真实重组：替换后旧回执、日志与状态必须消失。 / Real reorganization of the best chain at the same height: the old receipt, log and status must disappear after replacement.
     let branch_b = proposal(
         &partial.client,
         hash1,
@@ -3232,7 +3232,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
     let hash3 = block3.post_hash();
     importer.import_block(block3).await.unwrap();
     wait_block(&http, &url, 3).await;
-    // 同高分支不强迫跟随节点切换；更重分支经网络导入后才验证旧回执替换。
+    // 同高分支不强迫跟随节点切换；更重分支经网络导入后才验证旧回执替换。 / The same high branch is not forced to switch with the node; the heavier branch is imported from the network before verifying the old receipt replacement.
     partial.sync.announce_block(hash3, None);
     wait_peer(&peer, hash3).await;
     wait_block(&http, &peer_url, 3).await;
@@ -3287,7 +3287,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
         serde_json::from_value::<U256>(failure["cumulativeGasUsed"].clone()).unwrap(),
         first + second
     );
-    // 分叉验收完成之前不能固化旧分支；最佳块通知不构成最终性证明。
+    // 分叉验收完成之前不能固化旧分支；最佳块通知不构成最终性证明。 / Do not finalize the old branch before fork validation completes; a best-block notification is not a finality proof.
     assert_eq!(partial.client.info().finalized_number, 0);
     assert_eq!(peer.client.info().finalized_number, 0);
     peer.start_finality();
@@ -3354,7 +3354,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
         ],
         "成功调用和失败部署均只收一次既有原生费用"
     );
-    // 迟到的第三个独立数据库从块0追块，不能复用前两个节点的数据库或索引。
+    // 迟到的第三个独立数据库从块0追块，不能复用前两个节点的数据库或索引。 / The late third independent database follows the block from block 0, and the database or index of the first two nodes cannot be reused.
     let mut late_config = test_config("ethereum-late", tokio::runtime::Handle::current());
     let late_root = late_config.base_path.path().to_path_buf();
     let late_partial = crate::service::testing::new_partial_for_test(&late_config).unwrap();
@@ -3378,7 +3378,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
     )
     .await;
 
-    // 真正断开第二节点并释放 RocksDB；离线期间的新调用只在源节点执行和收费。
+    // 真正断开第二节点并释放 RocksDB；离线期间的新调用只在源节点执行和收费。 / Really disconnect the second node and release RocksDB; new calls during offline are only executed and charged at the source node.
     peer_server.abort();
     let _ = peer_server.await;
     let peer_backend = Arc::downgrade(&peer.backend);
@@ -3466,6 +3466,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
         U256::from(primitives::fee_policy::calculate_onchain_fee(0))
             * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
     );
+    // 使用真实已签名 Ethereum 交易，通过原生账户的 Ethereum 别名收款。所有对等节点上该 CC58/AccountId 的余额都必须随之变化。
     // Receive through a native account's Ethereum alias, using a real signed
     // Ethereum transaction. The CC58/AccountId balance must change on all peers.
     let native_recipient = sp_runtime::AccountId32::new([0xa7; 32]);
@@ -3532,7 +3533,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
     drop(late_config);
     std::fs::remove_dir_all(peer_root).unwrap();
     std::fs::remove_dir_all(late_root).unwrap();
-    // 真正关闭监听、同步任务和链数据库，再重新打开同一数据库重建近期索引。
+    // 真正关闭监听、同步任务和链数据库，再重新打开同一数据库重建近期索引。 / Really turn off the listening, synchronization tasks and chain database, and then reopen the same database to rebuild the recent index.
     drop(heads);
     drop(logs);
     drop(ws);
@@ -3624,7 +3625,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
 
 #[tokio::test]
 async fn ethereum_filtered_outer_call_keeps_empty_receipts_and_rejects_inconsistent_data() {
-    // 真实756块中被CallFiltered拒绝的公开Ethereum外层调用；不签名、不提交。
+    // 真实756块中被CallFiltered拒绝的公开Ethereum外层调用；不签名、不提交。 / The public Ethereum outer call rejected by CallFiltered in the real 756 block; no signature, no submission.
     let filtered = "0xfd01052300e90102f8778207eb02843b9aca00843b9aca0084060db884946d66a0cb155051055f3fb3cc73d9230d3fb4d5b589056bc75e2d6310000080c080a05f1d9b34d239b26bf6fb81c0b2e05aa637a916a66017844e28f251eea894ed96a02003b7d7ac96e99e0d0efc61b04dad8a5b6e2aaa8a956f12ab1e6fcc3a5a6480";
     let decoded = runtime::UncheckedExtrinsic::decode_all(
         &mut hex::decode(filtered.trim_start_matches("0x"))
@@ -3818,53 +3819,198 @@ async fn ethereum_before_first_block_reports_absence_without_inventing_a_height(
     drop(task);
 }
 
-
-/// 官方批次、真实V5签名、交易池、Wasm、两层守卫、TLS与GRANDPA共同验收。
+/// 官方批次、真实V5签名、交易池、Wasm、两层守卫、TLS与GRANDPA共同验收。 / Official batch, real V5 signature, trading pool, Wasm, two-layer guard, TLS and GRANDPA joint acceptance.
 #[cfg(feature = "runtime-tests")]
-#[tokio::test(flavor = "multi_thread",worker_threads=4)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn native_batch_success_fees_over_real_tls_wasm() {
-    use sc_transaction_pool_api::{InPoolTransaction,TransactionPool};
+    use sc_transaction_pool_api::{InPoolTransaction, TransactionPool};
     use sp_keystore::Keystore;
-    let mut config=test_config("native-utility",tokio::runtime::Handle::current());
-    config.role=Role::Authority;
-    let root=config.base_path.path().to_path_buf();
-    let identity=nodeguard::guard::testing::TestGenesisIdentity::from_chain_spec(config.chain_spec.as_ref()).unwrap();
-    let partial=crate::service::testing::new_partial_for_test(&config).unwrap();
-    let keystore=partial.keystore_container.keystore();
-    keystore.sr25519_generate_new(nodemining::pow::POW_AUTHOR_KEY_TYPE,Some("//Alice")).unwrap();
-    let pool=partial.transaction_pool.clone();
-    let raw=sc_consensus_pow::PowBlockImport::new(partial.other.0.clone(),partial.client.clone(),nodemining::pow::SimplePow::new(partial.client.clone()),0,partial.select_chain.clone(),|_,()|async{Ok((sp_timestamp::InherentDataProvider::from_system_time(),))});
-    let genesis=nodeguard::guard::testing::TestGenesisIdentity::genesis_state(config.chain_spec.as_ref());
-    let guarded=nodeguard::guard::NodeGuard::new_for_test(raw,partial.client.clone(),partial.backend.clone(),identity,genesis.clone());
-    let importer=nodeguard::constitution::guard::ConstitutionGuard::new(guarded,partial.client.clone(),partial.backend.clone(),genesis);
-    let credentials=rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
-    let http=reqwest::Client::builder().https_only(true).no_proxy().add_root_certificate(reqwest::Certificate::from_der(credentials.cert.der().as_ref()).unwrap()).timeout(Duration::from_secs(15)).build().unwrap();
-    let (url,server)=serve(&partial,&credentials).await;
-    let mut node=start_test_network(&mut config,partial,true);node.start_finality();
-    assert_eq!(rpc(&http,&url,"transaction_transferPolicy",serde_json::json!([])).await,serde_json::json!({"executionFee":true,"batchEnabled":true}));
-    let to=nodeclient::signing::account_id_to_cc58(&[0xa7;32]).unwrap();
-    let missing=nodeclient::signing::account_id_to_cc58(&[0xa8;32]).unwrap();
-    for (offset,(mode,all_failed,expected,fee)) in [("force_batch",false,vec!["success","failed","success"],"21"),("batch_all",false,vec!["rolled_back","rolled_back","rolled_back"],"0"),("batch",false,vec!["success","failed","not_executed"],"10"),("transfer",false,vec!["failed"],"0"),("force_batch",true,vec!["failed","failed"],"0")].into_iter().enumerate() {
-        let items=if all_failed {serde_json::json!([{"toAddress":missing,"amountFen":"1","remark":""},{"toAddress":missing,"amountFen":"1","remark":""}])} else if mode=="transfer" {serde_json::json!([{"toAddress":missing,"amountFen":"1","remark":""}])} else {serde_json::json!([{ "toAddress":to,"amountFen":"100","remark":""},{"toAddress":missing,"amountFen":"1","remark":""},{"toAddress":to,"amountFen":"10500","remark":""}])};
-        let wrong=nodedesktop::security::issue_miner_transfer_token().unwrap();
-        let rejected=response(&http,&url,"transaction_submitMinerTransfer",serde_json::json!([format!("0x{}","11".repeat(32)),mode,items,wrong])).await;
-        assert!(rejected.get("error").is_some(),"付款钱包必须与实际签名账户一致");
-        let token=nodedesktop::security::issue_miner_transfer_token().unwrap();
-        let params=serde_json::json!([format!("0x{}",hex::encode(Sr25519Keyring::Alice.to_account_id())),mode,items,token]);
-        let hash=rpc(&http,&url,"transaction_submitMinerTransfer",params.clone()).await;
-        assert!(response(&http,&url,"transaction_submitMinerTransfer",params).await.get("error").is_some(),"一次性令牌不能重复签名");
-        let tx=pool.ready().find(|tx|format!("0x{}",hex::encode(sp_crypto_hashing::blake2_256(&tx.data().encode())))==hash.as_str().unwrap()).expect("真实交易池中必须存在这一笔合法签名").data().clone();
-        let block=proposal(&node.client,node.client.info().best_hash,vec![(*tx).clone()],1_782_950_406_000+offset as u64*6_000);
-        let block_hash=block.post_hash();
-        assert!(matches!(importer.import_block(block).await.unwrap(),ImportResult::Imported(_)));
-        wait_finalized(&node,block_hash,offset as u32+1).await;
-        let result=rpc(&http,&url,"transaction_getTransferResult",serde_json::json!([hash,0,16])).await;
-        assert_eq!(result["feeFen"],fee);
-        if all_failed {assert_eq!(result["state"],"failed","全部失败不能显示部分成功");}
-        assert_eq!(result["items"].as_array().unwrap().iter().map(|v|v["state"].as_str().unwrap()).collect::<Vec<_>>(),expected);
+    let mut config = test_config("native-utility", tokio::runtime::Handle::current());
+    config.role = Role::Authority;
+    let root = config.base_path.path().to_path_buf();
+    let identity =
+        nodeguard::guard::testing::TestGenesisIdentity::from_chain_spec(config.chain_spec.as_ref())
+            .unwrap();
+    let partial = crate::service::testing::new_partial_for_test(&config).unwrap();
+    let keystore = partial.keystore_container.keystore();
+    keystore
+        .sr25519_generate_new(nodemining::pow::POW_AUTHOR_KEY_TYPE, Some("//Alice"))
+        .unwrap();
+    let pool = partial.transaction_pool.clone();
+    let raw = sc_consensus_pow::PowBlockImport::new(
+        partial.other.0.clone(),
+        partial.client.clone(),
+        nodemining::pow::SimplePow::new(partial.client.clone()),
+        0,
+        partial.select_chain.clone(),
+        |_, ()| async { Ok((sp_timestamp::InherentDataProvider::from_system_time(),)) },
+    );
+    let genesis =
+        nodeguard::guard::testing::TestGenesisIdentity::genesis_state(config.chain_spec.as_ref());
+    let guarded = nodeguard::guard::NodeGuard::new_for_test(
+        raw,
+        partial.client.clone(),
+        partial.backend.clone(),
+        identity,
+        genesis.clone(),
+    );
+    let importer = nodeguard::constitution::guard::ConstitutionGuard::new(
+        guarded,
+        partial.client.clone(),
+        partial.backend.clone(),
+        genesis,
+    );
+    let credentials = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let http = reqwest::Client::builder()
+        .https_only(true)
+        .no_proxy()
+        .add_root_certificate(
+            reqwest::Certificate::from_der(credentials.cert.der().as_ref()).unwrap(),
+        )
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap();
+    let (url, server) = serve(&partial, &credentials).await;
+    let mut node = start_test_network(&mut config, partial, true);
+    node.start_finality();
+    assert_eq!(
+        rpc(
+            &http,
+            &url,
+            "transaction_transferPolicy",
+            serde_json::json!([])
+        )
+        .await,
+        serde_json::json!({"executionFee":true,"batchEnabled":true})
+    );
+    let to = nodeclient::signing::account_id_to_cc58(&[0xa7; 32]).unwrap();
+    let missing = nodeclient::signing::account_id_to_cc58(&[0xa8; 32]).unwrap();
+    for (offset, (mode, all_failed, expected, fee)) in [
+        (
+            "force_batch",
+            false,
+            vec!["success", "failed", "success"],
+            "21",
+        ),
+        (
+            "batch_all",
+            false,
+            vec!["rolled_back", "rolled_back", "rolled_back"],
+            "0",
+        ),
+        (
+            "batch",
+            false,
+            vec!["success", "failed", "not_executed"],
+            "10",
+        ),
+        ("transfer", false, vec!["failed"], "0"),
+        ("force_batch", true, vec!["failed", "failed"], "0"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let items = if all_failed {
+            serde_json::json!([{"toAddress":missing,"amountFen":"1","remark":""},{"toAddress":missing,"amountFen":"1","remark":""}])
+        } else if mode == "transfer" {
+            serde_json::json!([{"toAddress":missing,"amountFen":"1","remark":""}])
+        } else {
+            serde_json::json!([{ "toAddress":to,"amountFen":"100","remark":""},{"toAddress":missing,"amountFen":"1","remark":""},{"toAddress":to,"amountFen":"10500","remark":""}])
+        };
+        let wrong = nodedesktop::security::issue_miner_transfer_token().unwrap();
+        let rejected = response(
+            &http,
+            &url,
+            "transaction_submitMinerTransfer",
+            serde_json::json!([format!("0x{}", "11".repeat(32)), mode, items, wrong]),
+        )
+        .await;
+        assert!(
+            rejected.get("error").is_some(),
+            "付款钱包必须与实际签名账户一致"
+        );
+        let token = nodedesktop::security::issue_miner_transfer_token().unwrap();
+        let params = serde_json::json!([
+            format!("0x{}", hex::encode(Sr25519Keyring::Alice.to_account_id())),
+            mode,
+            items,
+            token
+        ]);
+        let hash = rpc(
+            &http,
+            &url,
+            "transaction_submitMinerTransfer",
+            params.clone(),
+        )
+        .await;
+        assert!(
+            response(&http, &url, "transaction_submitMinerTransfer", params)
+                .await
+                .get("error")
+                .is_some(),
+            "一次性令牌不能重复签名"
+        );
+        let tx = pool
+            .ready()
+            .find(|tx| {
+                format!(
+                    "0x{}",
+                    hex::encode(sp_crypto_hashing::blake2_256(&tx.data().encode()))
+                ) == hash.as_str().unwrap()
+            })
+            .expect("真实交易池中必须存在这一笔合法签名")
+            .data()
+            .clone();
+        let block = proposal(
+            &node.client,
+            node.client.info().best_hash,
+            vec![(*tx).clone()],
+            1_782_950_406_000 + offset as u64 * 6_000,
+        );
+        let block_hash = block.post_hash();
+        assert!(matches!(
+            importer.import_block(block).await.unwrap(),
+            ImportResult::Imported(_)
+        ));
+        wait_finalized(&node, block_hash, offset as u32 + 1).await;
+        let result = rpc(
+            &http,
+            &url,
+            "transaction_getTransferResult",
+            serde_json::json!([hash, 0, 16]),
+        )
+        .await;
+        assert_eq!(result["feeFen"], fee);
+        if all_failed {
+            assert_eq!(result["state"], "failed", "全部失败不能显示部分成功");
+        }
+        assert_eq!(
+            result["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v["state"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected
+        );
     }
-    server.abort();let _=server.await;drop(importer);drop(pool);drop(keystore);
-    let backend=Arc::downgrade(&node.backend);let tasks=node.stop();
-    tokio::time::timeout(Duration::from_secs(10),async{while !tasks.running_tasks().is_empty()||backend.upgrade().is_some(){tokio::time::sleep(Duration::from_millis(10)).await;}}).await.unwrap();
-    drop(config);std::fs::remove_dir_all(root).unwrap();
+    server.abort();
+    let _ = server.await;
+    drop(importer);
+    drop(pool);
+    drop(keystore);
+    let backend = Arc::downgrade(&node.backend);
+    let tasks = node.stop();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !tasks.running_tasks().is_empty() || backend.upgrade().is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(config);
+    std::fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "crosschain.rs"]
+mod crosschain_acceptance;

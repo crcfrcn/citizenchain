@@ -1,4 +1,4 @@
-# 提供提案查询、详情、计票和投票功能。
+# 提供提案查询、详情、计票和投票功能。 / Provide proposal inquiry, details, vote counting and voting functions.
 [package]
 name = "nodeproposal"
 description = "CitizenChain nodeproposal"

@@ -1,4 +1,4 @@
-//! 验证链版本、十六进制高度及u128余额的严格读取。
+//! 验证链版本、十六进制高度及u128余额的严格读取。 / Verify the strict reading of the chain version, hexadecimal height and u128 balance.
 
 use super::*;
 
@@ -138,7 +138,7 @@ impl FrozenFixture {
         if let Some(free) = free {
             let mut balance = vec![0u8; 16];
             balance.extend(free.to_le_bytes());
-            balance.extend([0u8; 48]); // reserved / frozen / flags 均为零，统计只使用实际 free。
+            balance.extend([0u8; 48]); // reserved / frozen / flags 均为零，统计只使用实际 free。 / Reserved / frozen / flags are all zero, and the statistics only use the actual free.
             self.values
                 .insert(balance_key.clone(), format!("0x{}", hex::encode(balance)));
         }
@@ -189,7 +189,7 @@ fn frozen_total_counts_only_unqualified_city_main_accounts_and_excludes_them_aft
     fixture.add(&cid, RESERVED_NAME_FEE, None, Some(999_999));
     fixture.add(&cid, "其他账户".as_bytes(), None, Some(999_999));
     fixture.add(
-        primitives::cid::china::china_cb::CHINA_CB[0].cid_number,
+        primitives::cid::country::country_cb::COUNTRY_CB[0].cid_number,
         RESERVED_NAME_MAIN,
         None,
         Some(999_999),

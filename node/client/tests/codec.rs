@@ -1,4 +1,4 @@
-//! 验证UTF-8截断、SCALE紧凑数及账户数据解码边界。
+//! 验证UTF-8截断、SCALE紧凑数及账户数据解码边界。 / Verify UTF-8 truncation, SCALE compact number and account data decoding boundary.
 
 use super::*;
 
@@ -219,7 +219,7 @@ fn migration_views_enumerate_both_sources_and_reject_conflicts_retired_keys_and_
     let table = nodedesktop::storage::prefix(b"PublicEntity", b"Institutions");
     let source = nodedesktop::storage::prefix(b"PublicManage", b"Institutions");
     assert_eq!(layout.physical_prefixes(&table), vec![table.clone()]);
-    // 测试阶段选择与Runtime实际进度编码的核验分开；后者在Runtime真实迁移测试覆盖。
+    // 测试阶段选择与Runtime实际进度编码的核验分开；后者在Runtime真实迁移测试覆盖。 / The test stage selection is separated from the verification of Runtime's actual progress coding; the latter is covered by the real migration test in Runtime.
     layout.migration = runtime::MigrationState::Running;
     assert_eq!(
         layout.physical_prefixes(&table),
@@ -312,9 +312,9 @@ fn truncate_chars_appends_ellipsis_when_over_limit() {
 
 #[test]
 fn truncate_chars_safe_for_multibyte_utf8() {
-    // 8 个汉字 ≤ 10 字符上限 → 不截断
+    // 8 个汉字 ≤ 10 字符上限 → 不截断 / 8 Chinese characters ≤ 10 characters upper limit → not truncated
     assert_eq!(truncate_chars("中华人民共和国家", 10), "中华人民共和国家");
-    // 8 个汉字 > 4 字符上限 → 保留前 4 字符 + …
+    // 8 个汉字 > 4 字符上限 → 保留前 4 字符 + … / 8 Chinese characters > 4 characters upper limit → keep the first 4 characters + ...
     assert_eq!(truncate_chars("中华人民共和国家", 4), "中华人民…");
 }
 
@@ -381,7 +381,7 @@ fn unicode_truncation_keeps_zero_exact_and_multi_byte_boundaries() {
     }
 }
 
-// 总额由真实 AccountInfo 编码回读，不能把冻结额重复算入资产。
+// 总额由真实 AccountInfo 编码回读，不能把冻结额重复算入资产。 / The total amount is read back by the real AccountInfo code, and the frozen amount cannot be duplicated into the assets.
 #[test]
 fn account_balance_decodes_total_and_rejects_invalid_storage() {
     let mut account = AccountInfo::default();

@@ -1,4 +1,4 @@
-// 验证机构提案分页、投票状态和签名提交IPC及失败不重放。
+// 验证机构提案分页、投票状态和签名提交IPC及失败不重放。 / Verify the agency's proposal paging, voting status and signature submission IPC and failure will not be replayed.
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
@@ -72,7 +72,7 @@ it.each([0, 1])('提案类型 %i 只允许链上确认未投票的人员岗位�
   expect(screen.getAllByRole('button', { name: '投票' })).toHaveLength(1);
 });
 
-// 四类业务详情共用元数据标题，顶部只保留返回与原状态。
+// 四类业务详情共用元数据标题，顶部只保留返回与原状态。 / The four types of business details share the metadata title, and only the return and original state are kept at the top.
 it.each(['transferDetail', 'safetyFundDetail', 'sweepDetail', 'runtimeUpgradeDetail'])(
   '%s 将提案信息放入详情卡片且保留返回与状态', async (detailKey) => {
     const accountId = '0x' + '01'.repeat(32);
@@ -123,7 +123,7 @@ const fixtureB64 = (value: number, length: number) => btoa(String.fromCharCode(.
 const oldWalletQr = fixtureB64(0x11,32);
 const originalExpiresAt = Math.floor(Date.now()/1000)+300;
 const originalRequest = { requestId: 'original-request', requestJson: JSON.stringify({p:'QR_V1',k:1,i:'original-request',e:originalExpiresAt,b:{a:20,g:1,u:oldWalletQr,d:'AQ'}}), callDataHex: '1400original-call', expectedPayloadHash: 'original-hash', signNonce: 8, signBlockNumber: 0 };
-// PQ公钥与账户ID刻意不同：冻结资格始终取32字节账户ID。
+// PQ公钥与账户ID刻意不同：冻结资格始终取32字节账户ID。 / PQ public key is deliberately different from the account ID: the freezing qualification always takes the 32-byte account ID.
 const originalResponse = JSON.stringify({p:'QR_V1',k:2,i:'original-request',e:originalExpiresAt,b:{u:oldWalletQr,s:fixtureB64(0x55,3309),q:fixtureB64(0x66,1952)}});
 
 function renderFrozenFlow(onSuccess=vi.fn(),onClose=vi.fn()) {

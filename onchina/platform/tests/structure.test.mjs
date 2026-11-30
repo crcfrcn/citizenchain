@@ -1,4 +1,4 @@
-// 验证链上中国源码职责布局、模块声明及已替代引用清理。
+// 验证链上中国源码职责布局、模块声明及已替代引用清理。 / Verify the layout of Chinese source code responsibilities, module declaration and replacement reference cleaning on the chain.
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ const source=path=>readFileSync(join(onchina,path),'utf8');
 const ignored=new Set(['.git','target','node_modules','dist','tasks']);
 function files(at){return readdirSync(at,{withFileTypes:true}).filter(entry=>!ignored.has(entry.name)&&!entry.isSymbolicLink()).flatMap(entry=>entry.isDirectory()?files(join(at,entry.name)):[join(at,entry.name)]);}
 function retiredReferences(text,onchinaContext=false){return [...layout.retiredPatterns,...(onchinaContext?layout.onchinaOnlyPatterns:[])].filter(pattern=>new RegExp(pattern,'u').test(text));}
-// 读取真实ModuleRoute声明；不执行Rust或生成路由。
+// 读取真实ModuleRoute声明；不执行Rust或生成路由。 / Read the real ModuleRoute declaration; do not execute Rust or generate routing.
 function routeRecords(text,owner){
  const result=[];
  for(const match of text.matchAll(/ModuleRoute::new\(\s*"([^"\n]+)"\s*,\s*"([^"\n]+)"\s*,\s*&\[([^\]]+)\]\s*,/gu)){
@@ -34,7 +34,7 @@ const routeSource=owner=>owner==='platform'?'platform/communication/routes.rs':o
 const ordered=routes=>routes.toSorted((a,b)=>(a.group+' '+a.path).localeCompare(b.group+' '+b.path));
 function definitionOwners(kind,name){
  const pattern=new RegExp('\\b'+kind+'\\s+'+name+'\\b','u');
- // 夹具使用统一斜线；源码读取仍保留原生平台路径。
+ // 夹具使用统一斜线；源码读取仍保留原生平台路径。 / Fixtures uses a unified slash; the source code reading still retains the native platform path.
  return files(onchina).filter(file=>file.endsWith('.rs')&&pattern.test(readFileSync(file,'utf8'))).map(file=>relative(onchina,file).split(sep).join('/'));
 }
 
@@ -95,7 +95,7 @@ test('显式Rust模块、include及前端相对导入都指向实际文件',()=>
   }
  }
  assert.match(source('platformweb/workspace/index.html'),/src="\/main\.tsx"/u);
- // 包根只保留工程必需文件；两个小前端仍原位且不创建子目录。
+ // 包根只保留工程必需文件；两个小前端仍原位且不创建子目录。 / The package root only retains the necessary files for the project; the two small front-ends are still in place and do not create subdirectories.
  for(const [owner,expectedFiles]of Object.entries(layout.packageRoots)){
   const directory=join(onchina,owner);
   const actual=readdirSync(directory,{withFileTypes:true}).filter(entry=>entry.isFile()).map(entry=>entry.name).sort();
@@ -137,17 +137,17 @@ test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致
  assert.deepEqual(global,expected.globalMiddleware);
 });
 
-// 跨目录消费者必须纳入扫描；负例夹具只在其所有者测试中解释。
+// 跨目录消费者必须纳入扫描；负例夹具只在其所有者测试中解释。 / Cross-directory consumers must be included in the scan; negative fixtures are only explained in their owner test.
 test('仓库消费者不再引用退役输入，Runtime继续使用既有冻结行政区产物',()=>{
  const paths=layout.consumerRoots.flatMap(path=>files(join(root,path))).filter(path=>/\.(?:rs|ts|tsx|py|mjs|json|toml|ya?ml|md)$/u.test(path));
  for(const file of paths){
   const text=readFileSync(file,'utf8');
   for(const pattern of layout.consumerPatterns)assert.doesNotMatch(text,new RegExp(pattern,'u'),relative(root,file));
  }
- const area=readFileSync(join(root,'runtime/primitives/src/china/area.rs'),'utf8');
+ const area=readFileSync(join(root,'runtime/primitives/src/country/area.rs'),'utf8');
  assert.match(area,/include_bytes!\("area_data\.bin"\)/u);
- assert.ok(statSync(join(root,'runtime/primitives/src/china/area_data.bin')).size>0);
- // 只断言退役工具不存在，不重建或改写冻结产物。
+ assert.ok(statSync(join(root,'runtime/primitives/src/country/area_data.bin')).size>0);
+ // 只断言退役工具不存在，不重建或改写冻结产物。 / Only assertions decommissioned tools do not exist, and do not rebuild or rewrite frozen artifacts.
  for(const name of ['gen_area_data.py','rederive_accounts.py'])assert.equal(existsSync(join(root,'runtime/primitives',name)),false);
 });
 
@@ -173,11 +173,11 @@ test('宿主生产装配和公开前端不再静态编译其他业务模块',()=
 });
 
 
-// 编译阶段显式登记此项；普通测试没有产物输入时跳过，不隐式构建或启动业务服务。
+// 编译阶段显式登记此项；普通测试没有产物输入时跳过，不隐式构建或启动业务服务。 / This item is explicitly registered in the compilation stage; the general test does not skip when there are artifacts input, and the business service is not implicitly built or started.
 test('实际模块产物的程序声明与JS/CSS首行逐项一致', {skip: !process.env.ONCHINA_TEST_MODULE_ROOT}, async()=>{
  const directory=process.env.ONCHINA_TEST_MODULE_ROOT;
  assert.ok(isAbsolute(directory));assert.equal(realpathSync(directory),directory);
- // Cargo及模块自己的--describe是产物真源，不重建已删除编译脚本的帮助函数。
+ // Cargo及模块自己的--describe是产物真源，不重建已删除编译脚本的帮助函数。 / Cargo and the module's own--describe is the true source of artifacts, which does not rebuild the help function of the deleted compiled script.
  const cargo=cargoMetadata();assert.equal(cargo.version,1);
  assert.ok(Array.isArray(cargo.workspace_members));
  const packages=cargo.packages;
@@ -234,7 +234,7 @@ test('默认节点保留基准命令开关、完整元数据依赖及生产防�
  assert.match(readFileSync(join(root,'node/guard/src/policy.rs'),'utf8'),/dyn frame_benchmarking::Benchmark<runtime::Block>/u);
 });
 
-// 机构公共入口必须同时承载真实业务，内部实现不能成为额外出口。
+// 机构公共入口必须同时承载真实业务，内部实现不能成为额外出口。 / The public entrance of the institution must carry real business at the same time, and the internal realization cannot be an additional export.
 test('机构只有一个公共入口，合并文件包含实际业务且旧层级不可达',()=>{
  const entry=source('platform/institutions/mod.rs');
  assert.doesNotMatch(entry,/pub(?:\(crate\))?\s+mod\s/u);

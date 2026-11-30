@@ -1,4 +1,4 @@
-//! 组织当前机构工作台的类型和前端可渲染清单。
+//! 组织当前机构工作台的类型和前端可渲染清单。 / Organize the type of workbench of the current institution and the front-end renderable list.
 
 #[path = "kind.rs"]
 mod kind;

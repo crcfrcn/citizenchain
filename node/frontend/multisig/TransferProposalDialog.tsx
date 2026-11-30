@@ -1,4 +1,4 @@
-// 协调多签转账表单、冷签二维码及提案提交步骤。
+// 协调多签转账表单、冷签二维码及提案提交步骤。 / Coordinate the multi-signing transfer form, cold-signing QR code and proposal submission steps.
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -6,7 +6,7 @@ import { MetricHelp } from '../desktop/MetricHelp';
 
 export type TransferProposalStep = 'form' | 'qr' | 'submit' | 'done' | 'error';
 
-// 按业务名称统一配置，现有及后续提案表单共用同一说明入口。
+// 按业务名称统一配置，现有及后续提案表单共用同一说明入口。 / It is uniformly configured according to the business name, and the existing and subsequent proposal forms share the same description entrance.
 const PROPOSAL_HELP: Record<string, { title: string; items: readonly string[] }> = {
   '转账': {
     title: '转账提案说明',

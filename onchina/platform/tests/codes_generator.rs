@@ -1,4 +1,4 @@
-//! 验证各类CID生成布局、国家前缀及真实行政区编码。
+//! 验证各类CID生成布局、国家前缀及真实行政区编码。 / Verify the layout, national prefix and real administrative region code of various CID generations.
 
 use super::*;
 
@@ -7,7 +7,7 @@ const ACCOUNT_ID_2: &str = "0x22222222222222222222222222222222222222222222222222
 
 #[test]
 fn citizen_cid_is_country_prefixed() {
-    // 公民(CTZN)去地域化:R5 = CN 国家码 + 号码高 3 位,不再是省码。
+    // 公民(CTZN)去地域化:R5 = CN 国家码 + 号码高 3 位,不再是省码。 / Citizen (CTZN) de-regionalization: R5 = CN country code + number 3 digits higher, no longer provincial code.
     let code = generate_cid_number(GenerateCidInput {
         seed: ACCOUNT_ID_1,
         p1: "1",

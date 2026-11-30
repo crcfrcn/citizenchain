@@ -1,44 +1,44 @@
-// 按登录机构行政层级派生前端可见范围及规范省名。
+// 按登录机构行政层级派生前端可见范围及规范省名。 / Derive the visible scope of the front-end and the standardized provincial name according to the administrative level of the registered institution.
 
 import { useMemo } from 'react';
 import type { AdminAuth } from '../authentication/types';
 import { isTier1Registry } from './registryTier';
 
 export interface VisibleScope {
-  /** 全国可见(NATIONAL 档);为 true 时写权限不再按 lockedProvinceName 收紧。 */
+  /** 全国可见(NATIONAL 档);为 true 时写权限不再按 lockedProvinceName 收紧。 / NATIONAL file; when it is true, the write permission is no longer tightened by lockedProvinceName. */
   nationwide: boolean;
-  /** 可见省份列表。空数组 = "无可见省 / 全国"。 */
+  /** 可见省份列表。空数组 = "无可见省 / 全国"。 / You can see the list of provinces. Empty array = "No visible province / national". */
   provinces: string[];
-  /** 可见市列表。空数组 = "不限市"(全国/省级)。 */
+  /** 可见市列表。空数组 = "不限市"(全国/省级)。 / The list of cities can be seen. Empty array = "unlimited city" (national/provincial). */
   cities: string[];
-  /** 可见镇列表。空数组 = "不限镇"(全国/省级/市级)。 */
+  /** 可见镇列表。空数组 = "不限镇"(全国/省级/市级)。 / You can see the list of towns. Empty array = "unlimited town" (national/provincial/municipal). */
   towns: string[];
-  /** 是否可以增删改(本辖区内才有写权限)。 */
+  /** 是否可以增删改(本辖区内才有写权限)。 / Can I add, delete or modify (only within this jurisdiction has the right to write). */
   canWrite: boolean;
-  /** 进 tab 时跳过省列表直接进入省详情(省级及以下)。 */
+  /** 进 tab 时跳过省列表直接进入省详情(省级及以下)。 / When entering the tab, skip the provincial list and directly enter the provincial details (provincial and below). */
   skipProvinceList: boolean;
-  /** 进 tab 时跳过市列表直接进入市详情(市级及以下)。 */
+  /** 进 tab 时跳过市列表直接进入市详情(市级及以下)。 / When entering the tab, skip the city list and go directly to the city details (city level and below). */
   skipCityList: boolean;
-  /** 进 tab 时跳过镇列表直接进入镇详情(仅镇级)。 */
+  /** 进 tab 时跳过镇列表直接进入镇详情(仅镇级)。 / When entering tab, skip the town list and go directly to the town details (town level only). */
   skipTownList: boolean;
-  /** 锁定的省名称(省级及以下必填)。 */
+  /** 锁定的省名称(省级及以下必填)。 / The name of the province of pinned (required at the provincial level and below). */
   lockedProvinceName: string | null;
-  /** 锁定的市名称(市级及以下必填)。 */
+  /** 锁定的市名称(市级及以下必填)。 / The name of the city pinned (required at the municipal level and below). */
   lockedCityName: string | null;
-  /** 锁定的镇名称(仅镇级必填)。 */
+  /** 锁定的镇名称(仅镇级必填)。 / The town name of pinned (only the town level is required). */
   lockedTownName: string | null;
 
-  /** 判断某省是否在可见范围内。 */
+  /** 判断某省是否在可见范围内。 / Judge whether a province is within the visible range. */
   includesProvince(provinceName: string): boolean;
-  /** 判断某市是否在可见范围内。 */
+  /** 判断某市是否在可见范围内。 / Judge whether a city is within the visible range. */
   includesCity(cityName: string): boolean;
-  /** 判断某镇是否在可见范围内。 */
+  /** 判断某镇是否在可见范围内。 / Judge whether a town is within the visible range. */
   includesTown(townName: string): boolean;
-  /** 判断某省是否允许写操作(跨辖区一律置灰)。 */
+  /** 判断某省是否允许写操作(跨辖区一律置灰)。 / Judge whether a province allows writing operations (all cross-jurisdictions are grayed up). */
   canWriteProvince(provinceName: string): boolean;
-  /** 判断某市是否允许写操作(跨市置灰;省级本省内任意市可写)。 */
+  /** 判断某市是否允许写操作(跨市置灰;省级本省内任意市可写)。 / Judge whether a city allows writing operations (cross-city ash; any city in the provincial province can write). */
   canWriteCity(provinceName: string, cityName: string): boolean;
-  /** 判断某镇是否允许写操作(跨镇置灰;市级及以上本辖区内任意镇可写)。 */
+  /** 判断某镇是否允许写操作(跨镇置灰;市级及以上本辖区内任意镇可写)。 / Judge whether a town is allowed to write operations (cross-town placement; any town within the jurisdiction of the city level and above can be written). */
   canWriteTown(provinceName: string, cityName: string, townName: string): boolean;
 }
 
@@ -55,7 +55,7 @@ type ScopeBase = Omit<
 function makeScope(base: ScopeBase): VisibleScope {
   return {
     ...base,
-    // 前端 Dashboard 全局视图:任意行政区都"可见",只是写权限按 locked* 收紧。
+    // 前端 Dashboard 全局视图:任意行政区都"可见",只是写权限按 locked* 收紧。 / Front-end Dashboard global view: Any administrative district is "visible", but the write permission is tightened by pressing locked*.
     includesProvince(_province: string) {
       return true;
     },
@@ -75,13 +75,13 @@ function makeScope(base: ScopeBase): VisibleScope {
       if (!base.canWrite) return false;
       if (base.nationwide) return true;
       if (!base.lockedProvinceName || provinceName !== base.lockedProvinceName) return false;
-      // 省级本省内任意市;市级及以下必须等于自己 lockedCityName。
+      // 省级本省内任意市;市级及以下必须等于自己 lockedCityName。 / Any city in the provincial province; the municipal level and below must be equal to its own lockedCityName.
       if (base.lockedCityName && cityName !== base.lockedCityName) return false;
       return true;
     },
     canWriteTown(provinceName: string, cityName: string, townName: string) {
       if (!this.canWriteCity(provinceName, cityName)) return false;
-      // 市级及以上本市内任意镇;镇级必须等于自己 lockedTownName。
+      // 市级及以上本市内任意镇;镇级必须等于自己 lockedTownName。 / Municipal level and above any town in the city; the town level must be equal to your own lockedTownName.
       if (base.lockedTownName && townName !== base.lockedTownName) return false;
       return true;
     },
@@ -133,7 +133,7 @@ function provinceScope(auth: AdminAuth): VisibleScope {
     provinces: provinceName ? [provinceName] : [],
     cities: [],
     towns: [],
-    // 缺省域是后端投影错误,前端进入只读错误态,不造伪省名。
+    // 缺省域是后端投影错误,前端进入只读错误态,不造伪省名。 / The missing province is a back-end projection error, and the front-end enters the read-only error state, and the pseudo-provincial name is not made.
     canWrite: !!provinceName,
     skipProvinceList: true,
     skipCityList: false,
@@ -184,7 +184,7 @@ function townScope(auth: AdminAuth): VisibleScope {
 export function useScope(auth: AdminAuth | null): VisibleScope {
   return useMemo<VisibleScope>(() => {
     if (!auth) return noAuthScope();
-    // Tier1 创世注册局特判:admin_level 虽为 NATIONAL,但管理员按省分区(每节点单省)→ 省级范围。
+    // Tier1 创世注册局特判:admin_level 虽为 NATIONAL,但管理员按省分区(每节点单省)→ 省级范围。 / Tier1 Genesis Registry Special Judgment: Although admin_level is NATIONAL, the administrator is divided by provincial subdivision (single province per node) → provincial scope.
     if (isTier1Registry(auth.institutionCode)) return provinceScope(auth);
     switch (auth.adminLevel) {
       case 'NATIONAL':
@@ -196,7 +196,7 @@ export function useScope(auth: AdminAuth | null): VisibleScope {
       case 'TOWN':
         return townScope(auth);
       default:
-        // 私权法人/非法人(无 admin_level):暂沿用本市范围(与后端决策一致)。
+        // 私权法人/非法人(无 admin_level):暂沿用本市范围(与后端决策一致)。 / Private legal person/unincorporated person (no admin_level): temporarily follow the scope of the city (consistent with the back-end decision-making).
         return cityScope(auth);
     }
   }, [

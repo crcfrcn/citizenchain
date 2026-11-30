@@ -1,10 +1,10 @@
-// 管理浏览器相机和图片识别、设备错误及单次扫码生命周期。
+// 管理浏览器相机和图片识别、设备错误及单次扫码生命周期。 / Manage browser camera and picture recognition, device errors and single scan lifecycle.
 
 
 const scanIntervalMs = 250;
 const cameraStartTimeoutMs = 10_000;
 
-/** 浏览器只使用官方ZXing-C++ 3.1.1 WASM接口；产品决定允许码型。 */
+/** 浏览器只使用官方ZXing-C++ 3.1.1 WASM接口；产品决定允许码型。 / The browser only uses the official ZXing-C++ 3.1.1 WASM interface; the product decides to allow the code type. */
 export type QrDecoder = (data: Uint8ClampedArray, width: number, height: number) => {data: string} | null;
 export type ImageResult = {text: string; format: string; position: unknown; bytes: Uint8Array};
 type Results = {size(): number; get(index: number): ImageResult & {error: string}; delete(): void};
@@ -50,7 +50,7 @@ function readPixels(module: ImageModule, data: Uint8ClampedArray, width: number,
   } finally {results?.delete(); module._free(pointer);}
 }
 
-/** Frappe等宿主复用同一识别入口；空formats保留原条码格式能力。 */
+/** Frappe等宿主复用同一识别入口；空formats保留原条码格式能力。 / Frappe and other hosts reuse the same identification entrance; empty formats retain the original barcode format ability. */
 export async function readImage(data: ImageData, options: {formats?: string; resources?: ImageResources} = {}): Promise<ImageResult[]> {
   return readPixels(await prepareImageReader(options.resources), data.data, data.width, data.height,
     options.formats ?? 'QRCodeModel2');
@@ -65,7 +65,7 @@ export type ScannerFailureKind =
   | 'disposed'
   | 'operation-failed';
 
-/** 统一扫码设备错误；二维码码型不符属于产品业务页面职责。 */
+/** 统一扫码设备错误；二维码码型不符属于产品业务页面职责。 / Unified scanning device error; the QR code type does not match the responsibility of the product business page. */
 export class ScannerFailure extends Error {
   readonly kind: ScannerFailureKind;
   readonly cause?: unknown;
@@ -79,14 +79,14 @@ export class ScannerFailure extends Error {
 }
 
 export interface ScannerCallbacks {
-  /** false 表示尚未收齐、继续扫描；void 表示结束。异步处理期间不识别下一帧。 */
+  /** false 表示尚未收齐、继续扫描；void 表示结束。异步处理期间不识别下一帧。 / False means that it has not been collected yet and continues to scan; void means end. The next frame is not recognized during asynchronous processing. */
   onRawValue: (raw: string) => void | false | Promise<void | false>;
   onReady?: () => void;
   onFailure?: (failure: ScannerFailure) => void;
 }
 
 /**
- * 依赖注入口只用于包测试和特殊宿主；业务页面不得注入第二套二维码解码器。
+ * 依赖注入口只用于包测试和特殊宿主；业务页面不得注入第二套二维码解码器。 / Dependency injection is reserved for package tests and special hosts; business pages must not inject a second QR decoder.
  */
 export interface ScannerControllerDependencies {
   decode?: QrDecoder;
@@ -99,7 +99,7 @@ export interface ScannerControllerDependencies {
   isSecureContext?: () => boolean;
 }
 
-/** React 组件所需的最小控制器接口，便于产品 Widget 测试注入假设备。 */
+/** React 组件所需的最小控制器接口，便于产品 Widget 测试注入假设备。 / The minimum controller interface required for React components is convenient for product Widget testing to inject fake devices. */
 export interface ScannerControllerLike {
   start(video: HTMLVideoElement, callbacks: ScannerCallbacks): Promise<void>;
   stop(): void;
@@ -107,10 +107,10 @@ export interface ScannerControllerLike {
 }
 
 /**
- * 浏览器扫码设备控制器。
+ * 浏览器扫码设备控制器。 / The browser scans the device controller.
  *
- * 摄像头和图片识别都严格使用 `canvas -> ImageData -> ZXing-C++ 3.1.1`。本类不引用
- * 浏览器原生检测 API，只负责设备生命周期、串行结果门控和统一错误。
+ * 摄像头和图片识别都严格使用 `canvas -> ImageData -> ZXing-C++ 3.1.1`。本类不引用 / Camera and picture recognition strictly use `canvas -> ImageData -> ZXing-C++ 3.1.1`. This category is not quoted.
+ * 浏览器原生检测 API，只负责设备生命周期、串行结果门控和统一错误。 / The browser's native detection API is only responsible for device lifecycle, serial result gate and unified error.
  */
 export class ScannerController implements ScannerControllerLike {
   private readonly decode: QrDecoder;
@@ -190,7 +190,7 @@ export class ScannerController implements ScannerControllerLike {
       );
     }
 
-    // 新会话先释放半启动的旧流；完成较晚的旧播放不再拥有当前设备。
+    // 新会话先释放半启动的旧流；完成较晚的旧播放不再拥有当前设备。 / The new session releases the semi-started old stream first; the old playback that is completed later will no longer have the current device.
     this.stop();
     const generation = ++this.generation;
     this.claimed = false;
@@ -241,7 +241,7 @@ export class ScannerController implements ScannerControllerLike {
       video.srcObject = stream;
       await video.play();
       if (this.disposed || generation !== this.generation) {
-        // 旧会话已由stop/dispose或新start清理，不能停止后来启动的设备。
+        // 旧会话已由stop/dispose或新start清理，不能停止后来启动的设备。 / The old session has been cleaned up by stop/dispose or new start, and the device that starts later cannot be stopped.
         return;
       }
 
@@ -266,7 +266,7 @@ export class ScannerController implements ScannerControllerLike {
             if (!this.running || generation !== this.generation) return;
             raw = frame === null ? null : this.decodeRaw(frame)?.trim() || null;
           } catch {
-            // 单帧读取失败不终止摄像头；下一帧继续识别。
+            // 单帧读取失败不终止摄像头；下一帧继续识别。 / If a single frame reading fails, the camera will not be terminated; the next frame will continue to be recognized.
           }
           if (raw !== null) {
             this.claimed = true;
@@ -331,7 +331,7 @@ export class ScannerController implements ScannerControllerLike {
     }
   }
 
-  /** 识别业务页面已经选择的本地图片，只返回二维码原始字符串。 */
+  /** 识别业务页面已经选择的本地图片，只返回二维码原始字符串。 / Identify the local pictures that have been selected on the business page, and only return the original string of the QR code. */
   async scanImage(file: File): Promise<string> {
     this.ensureActive();
     if (!isImageFile(file)) {
@@ -343,7 +343,7 @@ export class ScannerController implements ScannerControllerLike {
       await this.prepare();
       bitmap = await this.createBitmap(file);
       const canvas = this.createCanvas();
-      // 相册大图按比例取样，保留原入口可识别大照片的能力。
+      // 相册大图按比例取样，保留原入口可识别大照片的能力。 / The large picture of the album is sampled proportionally, retaining the ability of the original entrance to identify large photos.
       const scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height));
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));

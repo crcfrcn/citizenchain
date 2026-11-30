@@ -1,4 +1,4 @@
-//! 提供注册局管理员只读审计日志列表，按可见辖区过滤查询。
+//! 提供注册局管理员只读审计日志列表，按可见辖区过滤查询。 / Provide a list of read-only audit logs for the administrator of the registry, and filter the query by visible jurisdiction.
 
 use axum::{
     extract::{Query, State},
@@ -24,7 +24,7 @@ pub struct AuditLogEntry {
     #[serde(default)]
     pub actor_ip: Option<String>,
     pub result: String,
-    /// 结构化事实字段(JSON 对象,键小写蛇形,值为系统原值);人话翻译归前端渲染器。
+    /// 结构化事实字段(JSON 对象,键小写蛇形,值为系统原值);人话翻译归前端渲染器。 / Structured fact field (JSON object, key lowercase snake shape, value is the original value of the system); human language translation belongs to the front-end renderer.
     pub detail: serde_json::Value,
     pub created_at: DateTime<Utc>,
 }
@@ -40,7 +40,7 @@ pub struct AuditLogsQuery {
     pub limit: Option<usize>,
 }
 
-/// 联邦注册局管理员 / 市注册局管理员 均可访问审计日志(只读)。
+/// 联邦注册局管理员 / 市注册局管理员 均可访问审计日志(只读)。 / Federal Registry Administrators / Municipal Registry Administrators can access audit logs (read-only).
 pub async fn admin_list_audit_logs(
     State(state): State<AppState>,
     headers: HeaderMap,

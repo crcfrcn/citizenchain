@@ -1,4 +1,4 @@
-// 展示所选省的城市卡片，缓存城市清单并排除统一占位项。
+// 展示所选省的城市卡片，缓存城市清单并排除统一占位项。 / Display the city card of the selected province, cache the city list and exclude the unified place-occupier items.
 
 import React, { useEffect, useState } from 'react';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
@@ -86,7 +86,7 @@ export const CityGrid: React.FC<Props> = ({ auth, provinceName, onPick }) => {
               (e.currentTarget as HTMLDivElement).style.borderColor = 'rgba(15,23,42,0.22)';
             }}
           >
-            {/* 市名为空(字典/缓存未同步)时回退 city_code,绝不渲染空白细卡 */}
+            {/* 市名为空(字典/缓存未同步)时回退 city_code,绝不渲染空白细卡 / When the city name is empty (dictionary/cache is not synchronized), go back to city_code, and never render blank fine cards. */}
             <div style={{ fontSize: 15, fontWeight: 600, color: '#0f172a' }}>
               {c.cityName || c.cityCode}
             </div>

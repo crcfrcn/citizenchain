@@ -1,4 +1,4 @@
-//! 提供GRANDPA密钥更换请求、提交及状态查询的桌面命令。
+//! 提供GRANDPA密钥更换请求、提交及状态查询的桌面命令。 / Provide desktop commands for GRANDPA key replacement requests, submissions and status queries.
 
 use crate::key::request::build_request_sync;
 use crate::key::request::build_sessions;
@@ -10,7 +10,7 @@ use crate::key::types::GrandpaKeyChangeStatus;
 use tauri::AppHandle;
 
 #[tauri::command]
-/// 核对本机解锁及节点状态，构建原有换钥冷签请求。
+/// 核对本机解锁及节点状态，构建原有换钥冷签请求。 / Check the unlock and node status of the machine, and build the original key replacement cold sign request.
 pub async fn build_grandpa_key_change_request(
     app: AppHandle,
     actor_cid_number: String,
@@ -37,7 +37,7 @@ pub async fn build_grandpa_key_change_request(
 }
 
 #[tauri::command]
-/// 验证冷签响应并提交原有换钥交易，保存交易回执。
+/// 验证冷签响应并提交原有换钥交易，保存交易回执。 / Verify the cold signature response and submit the original key exchange transaction, and save the transaction receipt.
 pub async fn submit_grandpa_key_change(
     app: AppHandle,
     request_id: String,
@@ -82,7 +82,7 @@ pub async fn submit_grandpa_key_change(
 }
 
 #[tauri::command]
-/// 读取本机待生效的换钥状态。
+/// 读取本机待生效的换钥状态。 / Read the key change status to be effective on this machine.
 pub fn get_grandpa_key_change_status(app: AppHandle) -> Result<GrandpaKeyChangeStatus, String> {
     let Some(pending) = load_pending(&app)? else {
         return Ok(GrandpaKeyChangeStatus {

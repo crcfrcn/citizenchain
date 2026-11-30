@@ -1,13 +1,13 @@
-// 实现macOS安装交互、进度和取消及失败反馈。
+// 实现macOS安装交互、进度和取消及失败反馈。 / Realize macOS installation interaction, progress and cancellation and failure feedback.
 
 import AppKit
 import Darwin
 import MachO
 import os
 
-private let identifier = "macOS.citizenappchain"
+private let identifier = InstallerSigning.identifier
 private let files = FileManager.default
-private let log = Logger(subsystem: "macOS.citizenappchain", category: "installer")
+private let log = Logger(subsystem: identifier, category: "installer")
 
 private func installerData(_ section: String) -> Data? {
     guard let image = _dyld_get_image_header(0) else { return nil }
@@ -97,7 +97,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let installer = installerBundle
         let packaged = installer.appendingPathComponent("Contents/Helpers/citizenchain.app", isDirectory: true)
         let parent = installer.deletingLastPathComponent()
-        // 随公民链内置的入口在 Contents/Resources/installer 下。
+        // 随公民链内置的入口在 Contents/Resources/installer 下。 / The built-in entrance of CitizenChain is under Contents/Resources/installer.
         let resources = parent.deletingLastPathComponent()
         let contents = resources.deletingLastPathComponent()
         if parent.lastPathComponent == "installer", resources.lastPathComponent == "Resources",
@@ -229,8 +229,8 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard target.isFileURL, target.pathExtension == "app" else {
                 throw InstallError("安装位置无效。")
             }
-            // 构建时从公民链签名声明写入固定团队，校验内置应用及待替换的旧版本。
-            // codesign 的 -R 用等号区分内联规则和规则文件路径。
+            // 构建时从公民链签名声明写入固定团队，校验内置应用及待替换的旧版本。 / When building, write from the CitizenChain signature statement to the fixed team to check the built-in application and the old version to be replaced.
+            // codesign 的 -R 用等号区分内联规则和规则文件路径。 / The -R of codesign uses equal signs to distinguish between inline rules and rule file paths.
             let requirement = "=anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(InstallerSigning.team)\""
             if let state {
                 try "ready".write(to: state.appendingPathComponent("started"), atomically: true, encoding: .utf8)
@@ -255,7 +255,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 source = apps[0]
                 try installApp(source: source, target: target, requirement: requirement)
             } else {
-                // 从已运行的签名可执行文件读取内置应用，桌面启动时不依赖读取包目录。
+                // 从已运行的签名可执行文件读取内置应用，桌面启动时不依赖读取包目录。 / Read built-in applications from the executed signature executable file, and the desktop does not rely on the reading package directory when starting.
                 source = scratch.appendingPathComponent("citizenchain.app", isDirectory: true)
                 if let payload = installerData("__cc_payload") {
                     let archive = scratch.appendingPathComponent("payload.tar")
@@ -319,7 +319,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         try checkCancellation()
         show(45, "正在安装公民链")
-        // Let an active replacement finish so cancellation cannot leave half an app.
+        // 让已开始的替换完成，避免取消操作留下安装不完整的应用。 / Let an active replacement finish so cancellation cannot leave half an app.
         try replaceApp(from: source, to: target, requirement: requirement)
     }
 }

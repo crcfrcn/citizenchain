@@ -1,4 +1,4 @@
-//! 验证守卫链身份与规范区块头和客户端状态读取。
+//! 验证守卫链身份与规范区块头和客户端状态读取。 / Verify the identity of the guard chain and standardize the block header and client status reading.
 
 use super::*;
 
@@ -24,7 +24,7 @@ impl TestClient {
         Self {
             recorded_hash,
             indexed_hash: Some(recorded_hash),
-            // 冻结块 0：空 parent/digest，以及空 extrinsics trie 的实际根。
+            // 冻结块 0：空 parent/digest，以及空 extrinsics trie 的实际根。 / Freeze block 0: empty parent/digest, and the actual root of empty extrinsics trie.
             header: Some(runtime::opaque::Header::new(
                 0,
                 H256::from(hex_literal::hex!(

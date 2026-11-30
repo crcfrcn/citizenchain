@@ -1,4 +1,4 @@
-//! 登记并驱动机构治理余额监视，管理订阅退出。
+//! 登记并驱动机构治理余额监视，管理订阅退出。 / Register and drive the institutional governance balance monitoring, and manage the subscription withdrawal.
 
 use crate::council::build_institution_balance_update_sync;
 use std::collections::HashMap;

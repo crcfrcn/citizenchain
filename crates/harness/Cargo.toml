@@ -12,7 +12,7 @@ publish = false
 [lints]
 workspace = true
 
-# 入口直接归属 crate/src，避免单文件包装目录；公开 crate/命令名称不变。
+# 入口直接归属 crate/src，避免单文件包装目录；公开 crate/命令名称不变。 / The entrance belongs directly to crate/src, avoiding a single file packaging directory; the public crate/command name remains unchanged.
 [[bin]]
 name = "harness"
 path = "src/harness.rs"

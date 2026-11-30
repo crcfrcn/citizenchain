@@ -1,8 +1,8 @@
-//! 基准测量联合投票机构终票、公投写票和两类超时。
+//! 基准测量联合投票机构终票、公投写票和两类超时。 / Benchmark measurement of the final vote of the joint voting body, referendum writing and two types of timeout.
 
 #![cfg(feature = "runtime-benchmarks")]
 
-/// 清理基准只需有界且互异的票据键，无须配置身份。
+/// 清理基准只需有界且互异的票据键，无须配置身份。 / The cleaning benchmark only needs a bounded and different ticket key, and there is no need to configure the identity.
 fn cleanup_cid(index: u32) -> engingcore::types::CidNumber {
     let mut bytes = sp_runtime::sp_std::vec![b'C'; 32];
     bytes[..4].copy_from_slice(&index.to_le_bytes());
@@ -28,7 +28,7 @@ fn setup_proposal<T: Config>(
     engingcore::Proposal<frame_system::pallet_prelude::BlockNumberFor<T>, T::AccountId>,
 ) {
     let proposal_id = 0u128;
-    let nrc = &primitives::cid::china::china_cb::CHINA_CB[0];
+    let nrc = &primitives::cid::country::country_cb::COUNTRY_CB[0];
     let now = 1u32.saturated_into();
     frame_system::Pallet::<T>::set_block_number(now);
     let proposal = engingcore::Proposal {
@@ -59,7 +59,7 @@ mod benchmarks {
     #[benchmark]
     fn cast_role_vote() {
         let (proposal_id, _) = setup_proposal::<T>(engingcore::STAGE_JOINT);
-        let entry = &primitives::cid::china::china_cb::CHINA_CB[0];
+        let entry = &primitives::cid::country::country_cb::COUNTRY_CB[0];
         let actor_cid_number: engingcore::CidNumber = entry
             .cid_number
             .as_bytes()
@@ -312,7 +312,7 @@ mod benchmarks {
     }
 }
 
-// 清理阶段只消费键和值；计时区间始终执行所属真实清理路由。
+// 清理阶段只消费键和值；计时区间始终执行所属真实清理路由。 / The cleaning stage only consumes keys and values; the timing interval always executes the real cleaning route to which it belongs.
 fn benchmark_value<V: codec::Decode>() -> V {
     V::decode(&mut sp_runtime::traits::TrailingZeroInput::zeroes()).expect("基准类型必须可构造")
 }

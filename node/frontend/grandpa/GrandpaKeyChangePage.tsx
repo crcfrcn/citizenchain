@@ -1,4 +1,4 @@
-// 展示GRANDPA轮换或紧急恢复，协调冷签及生效状态读取。
+// 展示GRANDPA轮换或紧急恢复，协调冷签及生效状态读取。 / Show GRANDPA rotation or emergency recovery, and coordinate cold signature and effective status reading.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
 
@@ -30,7 +30,7 @@ export function GrandpaKeyChangePage({
   onBack,
   onSuccess,
 }: Props) {
-  // 正常轮换与紧急恢复共用一次管理员二维码签名流程，差异只由链端操作类型决定。
+  // 正常轮换与紧急恢复共用一次管理员二维码签名流程，差异只由链端操作类型决定。 / Normal rotation and emergency recovery share the administrator QR code signature process, and the difference is only determined by the chain operation type.
   const [changeKind, setChangeKind] = useState<GrandpaChangeKind>('routine_rotation');
   const [selectedSignerAccountId, setSelectedSignerAccountId] = useState(
     roleSigners.length === 1 ? roleSigners[0].accountId : '',

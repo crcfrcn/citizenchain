@@ -1,4 +1,4 @@
-//! 已实现的费率治理与批次签名成本基准；不打开Runtime禁用的链下业务。
+//! 已实现的费率治理与批次签名成本基准；不打开Runtime禁用的链下业务。 / Realized rate governance and batch signature cost benchmark; do not open the off-chain business disabled by Runtime.
 #![cfg(feature = "runtime-benchmarks")]
 use crate::{batch_item::batch_signing_hash, Call, Config, MaxL2FeeRateBp, Pallet};
 use frame_benchmarking::v2::*;

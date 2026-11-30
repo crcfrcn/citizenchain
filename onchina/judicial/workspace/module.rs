@@ -1,4 +1,4 @@
-//! 声明司法模块的能力、工作台、业务路由和回调。
+//! 声明司法模块的能力、工作台、业务路由和回调。 / Declare the capabilities, workbench, business routing and callback of the judicial module.
 
 use crate::*;
 use onchina::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};

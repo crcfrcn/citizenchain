@@ -1,4 +1,4 @@
-//! 验证数据库最终结构、无写重开及旧结构和损坏拒绝。
+//! 验证数据库最终结构、无写重开及旧结构和损坏拒绝。 / Verify the final structure of the database, write-free reopening and old structure and damage rejection.
 
 use super::*;
 
@@ -70,11 +70,11 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
     let sandbox = IsolatedTestDb::new();
     sandbox.db.with_client(|conn| {
             assert!(Db::schema_ready(conn)?);
-            // 只读事务内再次初始化必须只核验，不能执行CREATE或COMMENT。
+            // 只读事务内再次初始化必须只核验，不能执行CREATE或COMMENT。 / Re-initialization in the read-only transaction must only be verified, and CREATE or COMMENT cannot be executed.
             conn.batch_execute("BEGIN READ ONLY").map_err(|e| e.to_string())?;
             Db::init_current_schema(conn)?;
             conn.batch_execute("ROLLBACK").map_err(|e| e.to_string())?;
-            // 直接核对PostgreSQL目录，覆盖逻辑表、列、显式索引和全部省分区。
+            // 直接核对PostgreSQL目录，覆盖逻辑表、列、显式索引和全部省分区。 / Check the PostgreSQL directory directly, covering logical tables, columns, explicit indexes and all provincial partitions.
             let counts = conn.query_one(
                 "SELECT
                     (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relkind IN ('r','p') AND NOT c.relispartition),
@@ -181,7 +181,7 @@ fn private_subject_is_one_record_with_nullable_personality_and_atomic_constraint
         "institutionCode":"SFGQ","privateType":"COMPANY","createdAt":chrono::Utc::now()
     }))
     .unwrap();
-    // NULL、false、true均保持主体正本的实际读取语义。
+    // NULL、false、true均保持主体正本的实际读取语义。 / NULL, false and true all maintain the actual reading semantics of the original of the subject.
     for personality in [None, Some(false), Some(true)] {
         inst.has_legal_personality = personality;
         db.upsert_institution_row(&inst).unwrap();
@@ -189,7 +189,7 @@ fn private_subject_is_one_record_with_nullable_personality_and_atomic_constraint
         assert_eq!(actual.private_type.as_deref(), Some("COMPANY"));
         assert_eq!(actual.has_legal_personality, personality);
     }
-    // 每个失败都经过真实事务，身份索引和旧省主体不得被部分更新。
+    // 每个失败都经过真实事务，身份索引和旧省主体不得被部分更新。 / Each failure goes through real affairs, and the identity index and the old provincial body shall not be partially updated.
     for case in 0..5 {
         let mut invalid = inst.clone();
         match case {
@@ -220,7 +220,7 @@ fn private_subject_is_one_record_with_nullable_personality_and_atomic_constraint
         })
         .unwrap();
     }
-    // 未分类记录原本不写私权副表，不新增全部私权都必须分类的规则。
+    // 未分类记录原本不写私权副表，不新增全部私权都必须分类的规则。 / Unclassified records did not originally write a private rights sub-list, and did not add the rule that all private rights must be classified.
     inst.private_type = None;
     inst.city_code = "000".into();
     db.upsert_institution_row(&inst).unwrap();
@@ -247,7 +247,7 @@ fn private_maintenance_uses_subject_for_backup_and_cleanup() {
     }))
     .unwrap();
     db.upsert_institution_row(&inst).unwrap();
-    // dry_run真实遍历动态清理清单并回滚，不能引用已退役副表。
+    // dry_run真实遍历动态清理清单并回滚，不能引用已退役副表。 / dry_run traverses the actual dynamic cleanup list and rolls back; it must not reference retired auxiliary tables.
     db.purge_legacy_cid_rows(true).unwrap();
     assert!(db
         .get_institution_with_accounts(&inst.cid_number)

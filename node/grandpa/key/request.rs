@@ -1,4 +1,4 @@
-//! 管理本机密钥更换构建会话并生成冷签请求。
+//! 管理本机密钥更换构建会话并生成冷签请求。 / Manage the local key replacement build session and generate cold signature requests.
 
 use crate::key::proof::build_runtime_call;
 use crate::key::proof::decode_hex_32;
@@ -129,8 +129,8 @@ pub(crate) fn build_request_sync(
         proof_expires_at,
         tx_hash: None,
     };
-    // 先持久化不含私钥的恢复状态，再写候选私钥；这样即使进程在两步之间退出，
-    // 后台监视器仍能在证明过期后收口状态，不会留下无人管理的额外 gran 私钥。
+    // 先持久化不含私钥的恢复状态，再写候选私钥；这样即使进程在两步之间退出， / First, persist the recovery state without private key, and then write the candidate private key; in this way, even if the process exits between two steps,
+    // 后台监视器仍能在证明过期后收口状态，不会留下无人管理的额外 gran 私钥。 / The background monitor can still be closed after the certificate expires, leaving no unmanaged additional gran private key.
     save_pending(app, &pending)?;
     if let Err(error) =
         crate::key::local::import_rotation_candidate(app, &new_private_key, &new_public_key)

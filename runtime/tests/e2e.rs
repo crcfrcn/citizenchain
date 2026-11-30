@@ -1,5 +1,5 @@
-//! 真实节点的只读端到端：TLS -> RPC -> 同一finalized状态 -> 实际Runtime API与候选代码。
-//! 第5步由控制台交付隔离节点、公开证书和准确候选WASM；条件不足必须失败。
+//! 真实节点的只读端到端：TLS -> RPC -> 同一finalized状态 -> 实际Runtime API与候选代码。 / Read-only end-to-end of real nodes: TLS -> RPC -> the same finalized status -> actual Runtime API and candidate code.
+//! 第5步由控制台交付隔离节点、公开证书和准确候选WASM；条件不足必须失败。 / Step 5 The console delivers the quarantine node, public certificate and accurate candidate WASM; if the conditions are insufficient, it must fail.
 use std::{env, fs, path::Path, process::Command};
 
 const DRIVER: &str = r#"

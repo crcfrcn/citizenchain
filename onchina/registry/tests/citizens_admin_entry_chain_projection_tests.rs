@@ -1,4 +1,4 @@
-//! 验证公民录入的恢复租约、投影事务及CID种子和nonce传递。
+//! 验证公民录入的恢复租约、投影事务及CID种子和nonce传递。 / Verify the restoration of leases, projection transactions and CID seeds and nonce transmissions entered by citizens.
 
 use super::*;
 use crate::citizens::chain_identity::IdentityOperations;
@@ -43,10 +43,10 @@ async fn recovery_lease_and_projection_commit_survive_revocation_failure_and_ret
         crate::citizens::occupy::CITIZEN_IDENTITY_PALLET_INDEX,
         crate::citizens::occupy::OCCUPY_CID_CALL_INDEX,
     ];
-    session.expires_at = Utc::now() - Duration::hours(1); // 已提交事务恢复不受签名会话到期阻断。
+    session.expires_at = Utc::now() - Duration::hours(1); // 已提交事务恢复不受签名会话到期阻断。 / The recovery of the submitted transaction is not blocked by the expiration of the signature session.
     sandbox.db.with_client(|conn| {
         conn.execute("INSERT INTO signing(request_id,sign_purpose,account_id,call_data,nonce_value,signing_hash,context_json,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", &[&session.request_id,&session.purpose,&session.account_id,&hex::encode(&session.call_data),&i64::from(session.nonce),&session.signing_hash,&session.context,&session.expires_at]).unwrap();
-        // 没有当前管理员行，恢复依然只按已确认会话的原机构完成，不能用于发新交易。
+        // 没有当前管理员行，恢复依然只按已确认会话的原机构完成，不能用于发新交易。 / Without the current administrator line, the recovery is still only completed according to the original institution of the confirmed session, and cannot be used to send new transactions.
         assert!(conn.query_one("SELECT to_regclass(current_schema()||'.admin') IS NULL",&[]).unwrap().get::<_,bool>(0));
         Ok(())
     }).unwrap();
@@ -86,7 +86,7 @@ async fn recovery_lease_and_projection_commit_survive_revocation_failure_and_ret
     )
     .await
     .is_err());
-    assert!(sandbox.db.find_citizen_by_cid(&citizen).unwrap().is_none()); // 消费失败须回滚已写的公民/ID。
+    assert!(sandbox.db.find_citizen_by_cid(&citizen).unwrap().is_none()); // 消费失败须回滚已写的公民/ID。 / If you fail to consume, you must roll back the written citizen/ID.
     let hash = format!("0x{}", "55".repeat(32));
     finalized.tx_hash = hash.clone();
     let output =
@@ -122,7 +122,7 @@ async fn recovery_lease_and_projection_commit_survive_revocation_failure_and_ret
     );
     assert!(origin_matches_binding(&session, &binding));
     let mut another_assignment=chain_session_with_context(session.context.clone());another_assignment.context["origin_institution_cid"]="another-assignment".into();
-    assert!(origin_matches_binding(&another_assignment,&binding)); // 所选任职不改变宿主生命周期标识。
+    assert!(origin_matches_binding(&another_assignment,&binding)); // 所选任职不改变宿主生命周期标识。 / The selected position does not change the host lifecycle logo.
     let other = NodeInstitutionBinding {
         binding_id:"rebound-node".into(),
         institution_cid_number: "different-institution".into(),

@@ -1,7 +1,7 @@
 [package]
-# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。
+# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。 / Root tests store unit tests uniformly, and independent integration targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "square" # 广场动态链上发布索引模块
+name = "square" # 广场动态链上发布索引模块 / Release index module on the square dynamic chain
 edition.workspace = true
 version.workspace = true
 authors.workspace = true
@@ -11,21 +11,21 @@ license = "MIT"
 [dependencies]
 codec = { workspace = true }
 scale-info = { workspace = true }
-serde = { workspace = true }                                                     # 创世价格播种 genesis_config 派生
+serde = { workspace = true }                                                     # 创世价格播种 genesis_config 派生 / Genesis price sowing genesis_config derived
 frame-support = { workspace = true }
 frame-system = { workspace = true }
 frame-benchmarking = { workspace = true, optional = true }
 sp-runtime = { workspace = true }
 sp-std = { workspace = true }
 sp-io = { workspace = true }
-primitives = { path = "../../primitives", default-features = false }              # 统一常量：费用账户派生名
-entitybase = { path = "../../entity/entitybase", default-features = false } # 机构账户查询 trait
-engingcore = { path = "../../votingengine/engingcore", default-features = false }             # 平台调价统一内部投票
+primitives = { path = "../../primitives", default-features = false }              # 统一常量：费用账户派生名 / Unified constant: fee account derived name
+entitybase = { path = "../../entity/entitybase", default-features = false } # 机构账户查询 trait / Institutional account inquiry trait
+engingcore = { path = "../../votingengine/engingcore", default-features = false }             # 平台调价统一内部投票 / Platform price adjustment unified internal voting
 
 [dev-dependencies]
 proptest = { workspace = true }
 pallet-balances = { workspace = true, features = ["std"] }
-serde_json = { workspace = true, default-features = false, features = ["std"] } # 金标 SCALE 向量 fixture
+serde_json = { workspace = true, default-features = false, features = ["std"] } # 金标 SCALE 向量 fixture / Golden fixtures SCALE vector fixture
 
 [features]
 default = ["std"]

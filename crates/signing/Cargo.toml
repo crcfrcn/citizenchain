@@ -12,7 +12,7 @@ publish = false
 [lints]
 workspace = true
 
-# 按实际职责组织源码，原公开crate名称与调用入口保持。
+# 按实际职责组织源码，原公开crate名称与调用入口保持。 / Organize the source code according to actual responsibilities, and the original public crate name and call entrance are maintained.
 [lib]
 path = "src/lib.rs"
 

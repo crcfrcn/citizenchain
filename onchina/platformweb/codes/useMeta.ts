@@ -1,4 +1,4 @@
-// 统一加载并向页面提供CID类型、机构和行政区元信息。
+// 统一加载并向页面提供CID类型、机构和行政区元信息。 / Uniformly load and provide CID type, institution and administrative region meta information to the page.
 
 import { useCallback, useEffect, useState } from 'react';
 import type { AdminAuth } from '../authentication/types';

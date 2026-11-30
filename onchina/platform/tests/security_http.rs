@@ -1,4 +1,4 @@
-//! 验证预检安全响应头和静态资源缓存规则。
+//! 验证预检安全响应头和静态资源缓存规则。 / Verify the pre-check security response header and static resource cache rules.
 
 use super::*;
 
@@ -84,7 +84,7 @@ async fn preflight_allows_patch_and_security_headers_for_both_origin_policies() 
 
 #[test]
 fn hashed_assets_get_immutable_cache() {
-    // vite 内容哈希产物:内容变则文件名变,永久缓存零风险。
+    // vite 内容哈希产物:内容变则文件名变,永久缓存零风险。 / Vite content hash artifacts: if the content changes, the file name changes, and the permanent cache is zero risk.
     for path in [
         "/assets/index-BH-jNQdT.js",
         "/assets/index-BdOndhxL.css",
@@ -96,7 +96,7 @@ fn hashed_assets_get_immutable_cache() {
 
 #[test]
 fn index_and_spa_routes_must_revalidate() {
-    // index.html 是哈希索引,被缓存则整套失效机制作废;SPA 回退路由同样返回 index.html。
+    // index.html 是哈希索引,被缓存则整套失效机制作废;SPA 回退路由同样返回 index.html。 / Index.html is a hash index. If it is cached, the whole set of failure machines will be invalidated; SPA return routing will also return index.html.
     for path in [
         "/",
         "/index.html",
@@ -110,7 +110,7 @@ fn index_and_spa_routes_must_revalidate() {
 
 #[test]
 fn assets_prefix_requires_trailing_slash() {
-    // 前缀判断必须带尾斜杠,否则这些路径会误命中永久缓存档。
+    // 前缀判断必须带尾斜杠,否则这些路径会误命中永久缓存档。 / The prefix judgment must have a tail slash, otherwise these paths will be permanently archived by mistake.
     for path in [
         "/assets",
         "/assetsfoo",
@@ -123,7 +123,7 @@ fn assets_prefix_requires_trailing_slash() {
 
 #[test]
 fn unhashed_future_resources_default_to_revalidate() {
-    // 兜底档必须是 no-cache:非哈希资源误配永久缓存会永久钉死客户端。
+    // 兜底档必须是 no-cache:非哈希资源误配永久缓存会永久钉死客户端。 / The fallback tier must use no-cache; permanently caching nonhashed assets by mistake would leave clients stuck on stale versions indefinitely.
     for path in [
         "/favicon.ico",
         "/robots.txt",

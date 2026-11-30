@@ -1,4 +1,4 @@
-//! 读取并校验YAML中的二维码动作、字段、码型及拒绝原因注册表。
+//! 读取并校验YAML中的二维码动作、字段、码型及拒绝原因注册表。 / Read and validate the YAML registries for QR actions, fields, code types, and rejection reasons.
 
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashMap;
@@ -8,7 +8,7 @@ const FIELDS_YAML: &str = include_str!("../registry/fields.yaml");
 const KINDS_YAML: &str = include_str!("../registry/kinds.yaml");
 const REJECT_REASONS_YAML: &str = include_str!("../registry/reject_reasons.yaml");
 
-/// action registry 读取和一致性错误。
+/// action registry 读取和一致性错误。 / Action registry reading and consistency error.
 #[derive(Debug, thiserror::Error)]
 pub enum RegistryError {
     #[error("registry yaml 解析失败: {0}")]
@@ -27,7 +27,7 @@ pub enum RegistryError {
     UnknownKind(u8),
 }
 
-/// QR action 类型。
+/// QR action 类型。 / QR action type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionKind {
@@ -36,7 +36,7 @@ pub enum ActionKind {
     HashOnly,
 }
 
-/// 统一签名字节规则分类。
+/// 统一签名字节规则分类。 / Unified signature byte rule classification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SigningCategory {
@@ -56,7 +56,7 @@ pub enum SigningCategory {
     NodeDeploy,
 }
 
-/// 单个 QR action 登记项。
+/// 单个 QR action 登记项。 / A single QR action registration item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionEntry {
     pub action_key: String,
@@ -74,7 +74,7 @@ pub struct ActionEntry {
     pub required_fields: Vec<String>,
 }
 
-/// 字段中文名登记项。
+/// 字段中文名登记项。 / Field Chinese name registration item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FieldEntry {
     pub field_key: String,
@@ -83,16 +83,16 @@ pub struct FieldEntry {
     pub field_value_zh: Option<String>,
 }
 
-/// 红色拒绝原因登记项。
+/// 红色拒绝原因登记项。 / Red rejection reason registration item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RejectReasonEntry {
     pub reject_reason_key: String,
     pub reject_reason_zh: String,
 }
 
-/// QR body 字段约束的有限词汇表。
+/// QR body 字段约束的有限词汇表。 / The limited vocabulary of QR body field constraints.
 ///
-/// 这里只允许三端能逐字节等价实现的原语；禁止塞入正则文本或通用表达式语言。
+/// 这里只允许三端能逐字节等价实现的原语；禁止塞入正则文本或通用表达式语言。 / Allow only primitives that all three clients can implement byte for byte; do not embed regular-expression text or a general-purpose expression language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QrFieldConstraint {
@@ -106,7 +106,7 @@ pub enum QrFieldConstraint {
     Text,
 }
 
-/// 单个 QR body wire 字段声明。
+/// 单个 QR body wire 字段声明。 / Single QR body wire field declaration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QrFieldEntry {
@@ -125,7 +125,7 @@ pub struct QrFieldEntry {
     pub empty_for_actions: Vec<String>,
 }
 
-/// QR_V1 单个码型声明。
+/// QR_V1 单个码型声明。 / QR_V1 single code type declaration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QrKindEntry {

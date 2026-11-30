@@ -1,4 +1,4 @@
-//! 格式化提案展示号及类型、阶段和状态标签。
+//! 格式化提案展示号及类型、阶段和状态标签。 / Format the proposal display number and type, stage and status labels.
 
 use nodeupgrade::summary::format_runtime_upgrade_summary;
 
@@ -19,14 +19,14 @@ pub(crate) struct ProposalDisplayInfo {
     pub(crate) status_label: String,
 }
 
-// ──── 工具函数 ────
+// ──── 工具函数 ──── / ──── Tool function ────
 
-/// 提案展示号格式化（双层 ID）：
-///   主键 `proposal_id` 是单调 u128,与展示号解耦。展示号通过链上
-///   `ProposalDisplayId[id] = ProposalDisplayMeta { year, seq_in_year }` 反查。
+/// 提案展示号格式化（双层 ID）： / Proposal display number formatting (double-layer ID):
+///   主键 `proposal_id` 是单调 u128,与展示号解耦。展示号通过链上 / The primary key `proposal_id` is monotonous u128, which is decoupled from the display number. The display number is on the chain.
+///   `ProposalDisplayId[id] = ProposalDisplayMeta { year, seq_in_year }` 反查。 / `ProposalDisplayId[id] = ProposalDisplayMeta { year, seq_in_year }` reverse check.
 ///
-/// 渲染格式:`2026000123`(年份 + 6 位补零序号);seq 突破 6 位时自动扩展。
-/// `display_meta=None` 时(理论不该发生)fallback 到 `#<u64>` 形式避免空字符串。
+/// 渲染格式:`2026000123`(年份 + 6 位补零序号);seq 突破 6 位时自动扩展。 / Rendering format: `2026000123` (year + 6-digit zero serial number); automatically expands when seq breaks through 6 bits.
+/// `display_meta=None` 时(理论不该发生)fallback 到 `#<u64>` 形式避免空字符串。 / When `display_meta=None` (theory should not happen) fallback to `#<u64>` form to avoid empty strings.
 pub(crate) fn format_proposal_id(id: u128, display_meta: Option<&ProposalDisplayMeta>) -> String {
     match display_meta {
         Some(meta) => format!("{}{:06}", meta.year, meta.seq_in_year),
@@ -62,7 +62,7 @@ pub(crate) fn status_label(status: u8) -> &'static str {
     }
 }
 
-/// 从机构 CID 列表反查第一个可识别的机构名称。
+/// 从机构 CID 列表反查第一个可识别的机构名称。 / Reverse the first identifiable institution name from the CID list of the institution.
 pub(crate) fn resolve_cid_full_name_by_subjects(subject_cid_numbers: &[String]) -> Option<String> {
     subject_cid_numbers.iter().find_map(|cid| {
         nodeinstitution::registry::find_institution(cid)
@@ -70,9 +70,9 @@ pub(crate) fn resolve_cid_full_name_by_subjects(subject_cid_numbers: &[String]) 
     })
 }
 
-/// 一次解析业务动作，同时生成既有摘要和机构简介卡片字段。
+/// 一次解析业务动作，同时生成既有摘要和机构简介卡片字段。 / Analyze business actions at a time, and generate existing summary and institutional introduction card fields at the same time.
 ///
-/// 与 [`fetch_proposal_full`] 共用 [`resolve_proposal_action`],保证两条路径对同一提案看到一致内容。
+/// 与 [`fetch_proposal_full`] 共用 [`resolve_proposal_action`],保证两条路径对同一提案看到一致内容。 / Share [`resolve_proposal_action`] with [`fetch_proposal_full`] to ensure that the two paths see the same content for the same proposal.
 pub(crate) fn fetch_proposal_display(
     proposal_id: u128,
     meta: &ProposalMeta,

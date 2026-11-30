@@ -1,4 +1,4 @@
-//! 验证本机RPC安全地址及创世哈希规范。
+//! 验证本机RPC安全地址及创世哈希规范。 / Verify the local RPC security address and Genesis hash specification.
 
 use crate::rpc::build_local_rpc_client;
 use crate::rpc::current_rpc_port;

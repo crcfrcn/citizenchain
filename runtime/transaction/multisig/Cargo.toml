@@ -1,7 +1,7 @@
 [package]
-# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。
+# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。 / Root tests store unit tests uniformly, and independent integration targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "multisig"  # 多签名地址转账模块
+name = "multisig"  # 多签名地址转账模块 / Multi-signature address transfer module
 edition.workspace = true
 version.workspace = true
 authors.workspace = true

@@ -1,4 +1,4 @@
-//! 验证受保护机构治理骨架、法定岗位及账户和人数约束。
+//! 验证受保护机构治理骨架、法定岗位及账户和人数约束。 / Verify the governance skeleton, legal positions, accounts and number constraints of protected institutions.
 
 mod governance_skeleton {
     #![allow(clippy::expect_used)]
@@ -6,7 +6,7 @@ mod governance_skeleton {
     use crate::count_const::*;
     use crate::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE;
 
-    // 测试代码沿用 expect() 断言(工作区 expect_used=warn 面向生产码;测试内 expect 是惯用法)。
+    // 测试代码沿用 expect() 断言(工作区 expect_used=warn 面向生产码;测试内 expect 是惯用法)。 / The test code uses expect() assertions (working area expect_used=warn for production code; expect in the test is the usual usage).
 
     use crate::governance_skeleton::*;
 
@@ -108,7 +108,7 @@ mod governance_skeleton {
 
     #[test]
     fn njd_guard_seats_is_seven() {
-        // 4/7 终审的「7」;与创世 role-by-index 0..=6 一致。
+        // 4/7 终审的「7」;与创世 role-by-index 0..=6 一致。 / 4/7 "7" of the final judgment; and creation role-by-index 0.. =6 consistent.
         assert_eq!(NJD_CONSTITUTION_GUARD_SEATS, 7);
     }
 
@@ -190,7 +190,7 @@ mod institution_constraints {
 
     #[test]
     fn required_protocol_accounts_follow_institution_design() {
-        let nrc = crate::cid::china::china_cb::CHINA_CB
+        let nrc = crate::cid::country::country_cb::COUNTRY_CB
             .iter()
             .find(|item| institution_code_from_cid_number(item.cid_number) == Some(NRC))
             .expect("NRC genesis institution");
@@ -199,7 +199,7 @@ mod institution_constraints {
             Some(NRC_PROTOCOL_ACCOUNT_KINDS)
         );
 
-        let prb = crate::cid::china::china_ch::CHINA_CH
+        let prb = crate::cid::country::country_ch::COUNTRY_CH
             .iter()
             .find(|item| institution_code_from_cid_number(item.cid_number) == Some(PRB))
             .expect("PRB genesis institution");
@@ -208,7 +208,7 @@ mod institution_constraints {
             Some(PRB_PROTOCOL_ACCOUNT_KINDS)
         );
 
-        let fsc = crate::cid::china::china_zf::CHINA_ZF
+        let fsc = crate::cid::country::country_zf::COUNTRY_ZF
             .iter()
             .find(|item| institution_code_from_cid_number(item.cid_number) == Some(FSC))
             .expect("联邦安全局必须在创世机构清单内");
@@ -228,7 +228,7 @@ mod institution_constraints {
         );
     }
 
-    /// 清算账户资格唯二：SFGF 本身、以及父级为 SFGF 的 UNIN；其余一律无清算账户。
+    /// 清算账户资格唯二：SFGF 本身、以及父级为 SFGF 的 UNIN；其余一律无清算账户。 / There are only two qualifications for clearing accounts: SFGF itself and UNIN, which is the parent SFGF; the rest have no clearing accounts.
     #[test]
     fn clearing_account_only_for_joint_stock_and_its_unincorporated_branch() {
         const SFGF_CID: &[u8] = b"GD001-SFGF0-123456789-2026";
@@ -243,35 +243,35 @@ mod institution_constraints {
             kinds.contains(&InstitutionProtocolAccountKind::Clearing)
         };
 
-        // ① 股份公司本身。
+        // ① 股份公司本身。 / 1 The joint stock company itself.
         assert!(has_clearing(required_protocol_account_kinds(
             SFGF, SFGF_CID, None
         )));
-        // ② 父级为 SFGF 的非法人分支机构。
+        // ② 父级为 SFGF 的非法人分支机构。 / 2 The parent level is an unincorporated branch of SFGF.
         assert!(has_clearing(required_protocol_account_kinds(
             UNIN,
             UNIN_CID,
             Some(SFGF_CID)
         )));
 
-        // 父级不是股份公司的 UNIN：无清算账户。
+        // 父级不是股份公司的 UNIN：无清算账户。 / UNIN, which is not a joint stock company at the parent level: no liquidation account.
         assert!(!has_clearing(required_protocol_account_kinds(
             UNIN,
             UNIN_CID,
             Some(SFLP_CID)
         )));
-        // 无父级的 UNIN：无清算账户。
+        // 无父级的 UNIN：无清算账户。 / No parent-level UNIN: no clearing account.
         assert!(!has_clearing(required_protocol_account_kinds(
             UNIN, UNIN_CID, None
         )));
-        // 个体经营 / 无限合伙是独立经营主体、无父级概念：无清算账户。
+        // 个体经营 / 无限合伙是独立经营主体、无父级概念：无清算账户。 / Self-employed / unlimited partnership is an independent business entity with no parent concept: no liquidation account.
         assert!(!has_clearing(required_protocol_account_kinds(
             *b"SFGT", SFGT_CID, None
         )));
         assert!(!has_clearing(required_protocol_account_kinds(
             *b"SFGP", SFGP_CID, None
         )));
-        // 普通私法人：无清算账户。
+        // 普通私法人：无清算账户。 / Ordinary private legal person: no liquidation account.
         assert!(!has_clearing(required_protocol_account_kinds(
             *b"SFLP", SFLP_CID, None
         )));

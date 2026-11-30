@@ -1,4 +1,4 @@
-//! 校验个人多签账户并发起关闭的内部投票提案。
+//! 校验个人多签账户并发起关闭的内部投票提案。 / Check the personal multi-sign account and initiate a closed internal voting proposal.
 
 extern crate alloc;
 
@@ -25,7 +25,7 @@ pub(crate) fn do_propose_close<T: Config>(
     account_id: T::AccountId,
     beneficiary_account_id: T::AccountId,
 ) -> DispatchResult {
-    // 仅个人多签可走本入口
+    // 仅个人多签可走本入口 / Only individuals who sign more than one can go to the entrance.
     ensure!(
         PersonalAccounts::<T>::contains_key(&account_id),
         Error::<T>::NotPersonalAccount
@@ -63,7 +63,7 @@ pub(crate) fn do_propose_close<T: Config>(
         Error::<T>::PersonalNotActive
     );
 
-    // 个人多签治理账户直接使用个人多签账户地址。
+    // 个人多签治理账户直接使用个人多签账户地址。 / The personal multi-signing governance account directly uses the personal multi-signing account address.
     let institution = account_id.clone();
     let institution_code = engingcore::types::PMUL;
     ensure!(

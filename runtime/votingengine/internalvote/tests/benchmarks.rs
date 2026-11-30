@@ -1,9 +1,9 @@
-//! 基准测量内部投票最后一票、超时终结及账本清理。
+//! 基准测量内部投票最后一票、超时终结及账本清理。 / Benchmark measurement of the last vote of the internal vote, the timeout end and the account clearing.
 
 #![cfg(feature = "runtime-benchmarks")]
 use engingcore::CitizenIdentityReader as _;
 
-/// 清理基准只需有界且互异的票据键，无须配置身份。
+/// 清理基准只需有界且互异的票据键，无须配置身份。 / The cleaning benchmark only needs a bounded and different ticket key, and there is no need to configure the identity.
 fn cleanup_cid(index: u32) -> engingcore::types::CidNumber {
     let mut bytes = sp_runtime::sp_std::vec![b'C'; 32];
     bytes[..4].copy_from_slice(&index.to_le_bytes());
@@ -27,14 +27,14 @@ fn setup<T: Config>() -> (
     let proposal_id = engingcore::Pallet::<T>::allocate_proposal_id().expect("基准提案编号已分配");
     let institution: T::AccountId = account("institution", 0, 0);
     let voter: T::AccountId = account("voter", 0, 0);
-    let actor_cid_number: engingcore::types::CidNumber = primitives::cid::china::china_lf::CHINA_LF
+    let actor_cid_number: engingcore::types::CidNumber = primitives::cid::country::country_lf::COUNTRY_LF
         [1]
     .cid_number
     .as_bytes()
     .to_vec()
     .try_into()
     .unwrap();
-    // 按生产cast使用的冻结岗位票据和当前身份准备状态，保持基准独立。
+    // 按生产cast使用的冻结岗位票据和当前身份准备状态，保持基准独立。 / According to the frozen post bill used by the production cast and the current identity preparation status, maintain the benchmark independence.
     T::CitizenIdentityReader::benchmark_seed_identity(
         &voter,
         &engingcore::PopulationScope::Country,
@@ -88,7 +88,7 @@ fn setup<T: Config>() -> (
 mod benchmarks {
     use super::*;
 
-    /// 单独实测个人64人成员快照中的最后一票；生成共用cast权重时取两分支上界。
+    /// 单独实测个人64人成员快照中的最后一票；生成共用cast权重时取两分支上界。 / Measure the last vote in the snapshot of 64 individual members separately; take the upper bounds of two branches when generating the shared cast weight.
     #[benchmark(extra)]
     fn cast_personal() {
         let proposal_id =

@@ -1,8 +1,8 @@
-//! 实体共用编码、动作权限和岗位规则测试。
+//! 实体共用编码、动作权限和岗位规则测试。 / Entity shared coding, action permissions and job rule test.
 
 mod actions {
     use crate::RolePermissionOperation;
-    use primitives::cid::china::citizenchain::{
+    use primitives::cid::country::citizenchain::{
         ROLE_CODE_GENESIS_PRODUCT_MANAGER, ROLE_CODE_GENESIS_PROGRAMMER,
     };
     use primitives::cid::code::{FSC, NJD, PRB};
@@ -12,7 +12,7 @@ mod actions {
     use primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE;
 
     use crate::business_action::*;
-    use primitives::cid::china::{china_cb::CHINA_CB, china_ch::CHINA_CH, china_sf::CHINA_SF};
+    use primitives::cid::country::{country_cb::COUNTRY_CB, country_ch::COUNTRY_CH, country_sf::COUNTRY_SF};
 
     fn has(
         permissions: &[FixedRolePermissionSpec],
@@ -29,10 +29,10 @@ mod actions {
 
     #[test]
     fn runtime_upgrade_is_shared_by_nrc_and_prc_committees() {
-        for entry in CHINA_CB {
+        for entry in COUNTRY_CB {
             let permissions = fixed_role_permission_specs(
                 primitives::cid::code::institution_code_from_cid_number(entry.cid_number)
-                    .expect("CHINA_CB CID encodes institution code"),
+                    .expect("COUNTRY_CB CID encodes institution code"),
                 entry.cid_number.as_bytes(),
                 ROLE_CODE_COMMITTEE_MEMBER,
             );
@@ -53,10 +53,10 @@ mod actions {
 
     #[test]
     fn grandpa_rotation_is_direct_but_emergency_recovery_is_internal_vote() {
-        for entry in CHINA_CB {
+        for entry in COUNTRY_CB {
             let permissions = fixed_role_permission_specs(
                 primitives::cid::code::institution_code_from_cid_number(entry.cid_number)
-                    .expect("CHINA_CB CID encodes institution code"),
+                    .expect("COUNTRY_CB CID encodes institution code"),
                 entry.cid_number.as_bytes(),
                 ROLE_CODE_COMMITTEE_MEMBER,
             );
@@ -89,16 +89,16 @@ mod actions {
 
     #[test]
     fn fsc_lr_and_director_get_multisig_transfer_others_do_not() {
-        use primitives::cid::china::china_zf::CHINA_ZF;
+        use primitives::cid::country::country_zf::COUNTRY_ZF;
         use primitives::cid::code::institution_code_from_cid_number;
 
-        let fsc_cid = CHINA_ZF
+        let fsc_cid = COUNTRY_ZF
             .iter()
             .find(|n| institution_code_from_cid_number(n.cid_number) == Some(FSC))
-            .expect("CHINA_ZF must include FSC")
+            .expect("COUNTRY_ZF must include FSC")
             .cid_number;
 
-        // FSC 的法定代表人与局长两岗都拿到多签转账 Propose+Vote。
+        // FSC 的法定代表人与局长两岗都拿到多签转账 Propose+Vote。 / Both the legal representative and the director of FSC got a multi-sign transfer Propose+Vote.
         for role_code in [ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_DIRECTOR] {
             let perms = fixed_role_permission_specs(FSC, fsc_cid.as_bytes(), role_code);
             assert!(has(
@@ -115,8 +115,8 @@ mod actions {
             ));
         }
 
-        // 不外溢:其它机构(国家储委会)的法定代表人不得拿到多签转账权限。
-        let nrc = &CHINA_CB[0];
+        // 不外溢:其它机构(国家储委会)的法定代表人不得拿到多签转账权限。 / Prevent privilege leakage: the legal representative of another institution, such as the National Reserve Committee, must not obtain multisig transfer permissions.
+        let nrc = &COUNTRY_CB[0];
         let nrc_lr = fixed_role_permission_specs(
             institution_code_from_cid_number(nrc.cid_number).expect("NRC code"),
             nrc.cid_number.as_bytes(),
@@ -138,7 +138,7 @@ mod actions {
 
     #[test]
     fn protocol_upgrade_and_resolution_issuance_give_prb_vote_only() {
-        let entry = &CHINA_CH[0];
+        let entry = &COUNTRY_CH[0];
         let permissions =
             fixed_role_permission_specs(PRB, entry.cid_number.as_bytes(), ROLE_CODE_DIRECTOR);
         for (module_tag, action_code) in [
@@ -162,7 +162,7 @@ mod actions {
 
     #[test]
     fn judicial_and_technology_roles_are_least_privilege() {
-        let njd = &CHINA_SF[0];
+        let njd = &COUNTRY_SF[0];
         let chief =
             fixed_role_permission_specs(NJD, njd.cid_number.as_bytes(), ROLE_CODE_CHIEF_JUSTICE);
         let justice =
@@ -180,7 +180,7 @@ mod actions {
             RolePermissionOperation::Propose,
         ));
 
-        let foundation = primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION;
+        let foundation = primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
         let product = fixed_role_permission_specs(
             *b"SFGY",
             foundation.cid_number.as_bytes(),
@@ -259,7 +259,7 @@ mod actions {
         ));
     }
 
-    // 使用已存在的真实市注册局 CID；只增加测试输入，不新增固定岗位或创世权限。
+    // 使用已存在的真实市注册局 CID；只增加测试输入，不新增固定岗位或创世权限。 / Use the existing real city registry CID; only add test input, do not add fixed positions or creation permissions.
     const CREG_CID: &[u8] = b"NX013-CREGN-937676656-2026";
 
     #[test]
@@ -333,7 +333,7 @@ mod actions {
     fn registry_capability_requires_exact_city_registry_identity_and_grants_no_fixed_role() {
         for cid in [
             b"invalid".as_slice(),
-            CHINA_CB[0].cid_number.as_bytes(),
+            COUNTRY_CB[0].cid_number.as_bytes(),
             b"CN000-CREG0-000000001-2026",
         ] {
             assert!(!registry_institution_capability_allows(
@@ -353,7 +353,7 @@ mod actions {
                 RolePermissionOperation::Propose
             ));
         }
-        // 新目录只开放配置资格；原固定岗位权限和对应 SCALE 契约不发生变化。
+        // 新目录只开放配置资格；原固定岗位权限和对应 SCALE 契约不发生变化。 / The new catalog is only open to configuration qualifications; the original fixed post authority and the corresponding SCALE contract do not change.
         for role in [
             ROLE_CODE_LEGAL_REPRESENTATIVE,
             b"R_00000000000000000000000000000000".as_slice(),
@@ -374,7 +374,7 @@ mod roles {
 
     use crate::institution_role::*;
 
-    /// Node Guard 按枚举声明序解码岗位和任职状态；任一重排都必须先修改节点协议。
+    /// Node Guard 按枚举声明序解码岗位和任职状态；任一重排都必须先修改节点协议。 / Node Guard decodes the position and service status according to the order of enumeration declaration; any reordering must first modify the node protocol.
     #[test]
     fn status_discriminants_match_governance_skeleton() {
         assert_eq!(
@@ -387,7 +387,7 @@ mod roles {
         );
     }
 
-    /// 权限操作和授权主体的枚举序号属于跨端 SCALE 契约。
+    /// 权限操作和授权主体的枚举序号属于跨端 SCALE 契约。 / The enumeration serial number of the permission operation and the authorized subject belongs to the cross-end SCALE contract.
     #[test]
     fn role_permission_discriminants_are_stable() {
         assert_eq!(RolePermissionOperation::Propose.encode(), vec![0]);
@@ -429,7 +429,7 @@ mod roles {
         );
     }
 
-    /// 完整岗位业务权限的字段声明序就是五端共同使用的 SCALE 格式。
+    /// 完整岗位业务权限的字段声明序就是五端共同使用的 SCALE 格式。 / The field declaration order of the complete position business authority is the SCALE format commonly used by the five ends.
     #[test]
     fn role_business_permission_field_order_is_stable() {
         let permission = RoleBusinessPermission {
@@ -454,7 +454,7 @@ mod roles {
         );
     }
 
-    /// 岗位字段声明序就是 `PublicEntity::InstitutionRoles` 的链上 SCALE 值格式。
+    /// 岗位字段声明序就是 `PublicEntity::InstitutionRoles` 的链上 SCALE 值格式。 / The job field declaration order is the on-chain SCALE value format of `PublicEntity::InstitutionRoles`.
     #[test]
     fn institution_role_field_order_matches_node_guard() {
         let role = InstitutionRole {
@@ -479,7 +479,7 @@ mod roles {
         );
     }
 
-    /// 任职字段声明序就是 `PublicEntity::InstitutionRoleAssignments` 元素的链上 SCALE 格式。
+    /// 任职字段声明序就是 `PublicEntity::InstitutionRoleAssignments` 元素的链上 SCALE 格式。 / The job field declaration order is the on-chain SCALE format of the `PublicEntity::InstitutionRoleAssignments` element.
     #[test]
     fn institution_assignment_field_order_matches_node_guard() {
         let assignment = InstitutionAssignment {
@@ -587,7 +587,7 @@ fn ordinary_policy_boundary_preserves_fixed_identities_and_rejects_non_instituti
             institution.cid_number.as_bytes()
         ));
     }
-    let foundation = primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION;
+    let foundation = primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
     let code =
         primitives::cid::number::parse_cid_number_parts_bytes(foundation.cid_number.as_bytes())
             .unwrap()

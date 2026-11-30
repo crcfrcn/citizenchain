@@ -1,4 +1,4 @@
-// 首次岗位治理配置；不提供管理员钱包维护或名单编辑。
+// 首次岗位治理配置；不提供管理员钱包维护或名单编辑。 / First-time job governance configuration; administrator wallet maintenance or list editing is not provided.
 
 import { IdentityCidInput } from '@gmb/onchina-platform/controls/IdentityCidInput';
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
@@ -16,7 +16,7 @@ import { runInstitutionRegistration, readRegistrationReceipt, saveRegistrationRe
 
 type Role = { name: string; term: boolean; seats?:number; permissions: string[]; assignments: InstitutionGovernanceAssignmentTargetInput[] };
 
-/** 沿用现有正常岗位配置合同；人员CID和席位字段在Runtime落地后统一接入。 */
+/** 沿用现有正常岗位配置合同；人员CID和席位字段在Runtime落地后统一接入。 / Follow the existing normal post allocation contract; personnel CID and seat fields are accessed uniformly after Runtime lands. */
 export function InstitutionConfigurationModal({ auth, cidNumber, open, onClose, onSubmitted }: {
   auth: AdminAuth; cidNumber: string; open: boolean; onClose: () => void; onSubmitted: () => void | Promise<void>;
 }) {
@@ -90,7 +90,7 @@ export function InstitutionConfigurationModal({ auth, cidNumber, open, onClose, 
       notice.error(failure, pendingRef.current ? '结果未确认，保留原签名供恢复' : '岗位配置未完成');
     } finally { if (operation.current === controller) { operation.current = null; if (current.current === owner) setBusy(false); } }
   };
-  // 已签的正常岗位配置只恢复原会话；页面切换或冲突不会自动重签。
+  // 已签的正常岗位配置只恢复原会话；页面切换或冲突不会自动重签。 / The signed normal job configuration only restores the original session; page switching or conflict will not be automatically re-signed.
   const recheck = async () => {
     if (busy) return;
     const owner = context; setBusy(true);

@@ -1,4 +1,4 @@
-//! 定义公民认证奖励的执行及数据库读写权重。
+//! 定义公民认证奖励的执行及数据库读写权重。 / Define the implementation of citizen certification rewards and the weight of database reading and writing.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]

@@ -1,4 +1,4 @@
-// 为敏感动作显示扫码签名并关联账户和原始响应。
+// 为敏感动作显示扫码签名并关联账户和原始响应。 / Display the scan signature for sensitive actions and link the account and the original response.
 
 import { useCallback, useState, type ReactNode } from 'react';
 import type { PrepareAdminActionOutput } from '../authentication/security';
@@ -13,9 +13,9 @@ type PendingScanSign = {
 };
 
 export interface UseScanSignGrantResult {
-  /** 传给 createScanSignSecurityGrant / create* API 的扫码签名解析回调。 */
+  /** 传给 createScanSignSecurityGrant / create* API 的扫码签名解析回调。 / Scan signature parsing callback sent to createScanSignSecurityGrant / create* API. */
   signWithScan: (prepared: PrepareAdminActionOutput) => Promise<{ accountId: string; signature: string }>;
-  /** 需在组件 JSX 中渲染的扫码签名弹窗。 */
+  /** 需在组件 JSX 中渲染的扫码签名弹窗。 / Scanning signature pop-up window that needs to be rendered in the component JSX. */
   scanSignModal: ReactNode;
 }
 

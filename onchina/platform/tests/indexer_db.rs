@@ -1,4 +1,4 @@
-//! 验证区块记录、索引进度和链锚点一起提交或回滚。
+//! 验证区块记录、索引进度和链锚点一起提交或回滚。 / Verify that block records, indexing progress, and the chain anchor are committed or rolled back together.
 
 use super::*;
 #[test]

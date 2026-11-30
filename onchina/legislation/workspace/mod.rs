@@ -1,4 +1,4 @@
-//! 生成立法工作台分区及其能力条件。
+//! 生成立法工作台分区及其能力条件。 / Generate legislative workbench subdivisions and their ability conditions.
 
 use onchina::modules::capability::CapabilitySet;
 use onchina::workspace::manifest::{action, section};

@@ -1,4 +1,4 @@
-// 扫描固定账户码并向业务表单交付规范账户标识。
+// 扫描固定账户码并向业务表单交付规范账户标识。 / Scan the fixed account code and deliver the standardized account identification to the business form.
 
 import { useEffect, useState, useRef } from 'react';
 import { ScannerView, createQrAssembler } from '@gmb/scanner-react';
@@ -46,7 +46,7 @@ export function ScanAccountModal(props: {
       } else {
         setError('二维码不是有效 QR_V1 格式');
       }
-      // 共享适配器领取一次原文后会停止；错误码必须开启新扫描会话。
+      // 共享适配器领取一次原文后会停止；错误码必须开启新扫描会话。 / The shared adapter will stop after receiving the original text once; the error code must start a new scanning session.
       setScanAttempt((attempt) => attempt + 1);
     }
   };

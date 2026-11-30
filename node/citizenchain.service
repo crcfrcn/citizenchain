@@ -6,11 +6,10 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=citizenchain
-# 权威引导节点只公开 P2P；RPC 保持回环监听，供本机组件和后续受控 Tunnel 使用。
+# 权威引导节点只公开 P2P；RPC 保持回环监听，供本机组件和后续受控 Tunnel 使用。 / The authoritative boot node is only open to P2P; RPC maintains loop monitoring for local components and subsequent controlled Tunnel use.
 ExecStart=/usr/bin/citizenchain \
-  --chain citizenchain \
-  --base-path /opt/citizenchain/data \
-  --node-key-file /opt/citizenchain/data/node-key/secret_ed25519 \
+  --base-path /opt/citizenchain/chains \
+  --node-key-file /opt/citizenchain/chains/citizenchain-cn/network/secret_ed25519 \
   --validator \
   --rpc-port 9944 \
   --rpc-methods Safe \
@@ -28,7 +27,7 @@ RestartSec=5
 LimitNOFILE=65536
 UMask=0077
 
-# 权威节点只写自己的数据目录；不授予Linux capabilities或物理设备访问。
+# 权威节点只写自己的数据目录；不授予Linux capabilities或物理设备访问。 / Authoritative nodes only write their own data catalogs; they do not grant access to Linux capabilities or physical devices.
 NoNewPrivileges=true
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -36,7 +35,7 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/citizenchain/data
+ReadWritePaths=/opt/citizenchain/chains
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

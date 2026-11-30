@@ -1,8 +1,8 @@
-//! 定义各类私权机构可引用的参与人角色。
+//! 定义各类私权机构可引用的参与人角色。 / Define the role of participants that can be cited by various private rights institutions.
 
 use serde::{Deserialize, Serialize};
 
-/// 私权机构参与人角色。
+/// 私权机构参与人角色。 / The role of participants in private rights institutions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub(crate) enum ParticipantRole {

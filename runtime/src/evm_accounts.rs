@@ -1,4 +1,4 @@
-//! 维护原生账户与以太坊收款地址的稳定反向映射。
+//! 维护原生账户与以太坊收款地址的稳定反向映射。 / Maintain the stable reverse mapping between the native account and the Ethereum collection address.
 
 use crate::{AccountId, Runtime, System};
 use alloc::vec::Vec;
@@ -12,8 +12,8 @@ use pallet_revive::{AccountId32Mapper, AddressMapper};
 
 const MIGRATED: &[u8] = b":citizenchain:evm-account-mapping:v1";
 
-/// 检查 System 建户、业务登记和历史回填共用的幂等映射状态。
-/// 仅已有反向映射指向其他账户时判定冲突；回退账户收到资金不获得以太坊别名绑定权。
+/// 检查 System 建户、业务登记和历史回填共用的幂等映射状态。 / Check the idempotent mapping state shared by System account creation, business registration, and historical backfill.
+/// 仅已有反向映射指向其他账户时判定冲突；回退账户收到资金不获得以太坊别名绑定权。 / Conflicts are judged only when there is a reverse mapping to other accounts; the return account does not have the right to bind Ethereum alias when receiving funds.
 fn mapping_exists(account: &AccountId) -> Result<bool, &'static str> {
     type Mapper = AccountId32Mapper<Runtime>;
     if Mapper::is_eth_derived(account) {
@@ -34,9 +34,9 @@ pub(crate) fn ensure_mapping(account: &AccountId) -> Result<(), &'static str> {
     if mapping_exists(account)? {
         return Ok(());
     }
-    // 可信调用方仅包括 System 建户、权威业务账户登记（含零余额账户）及其历史回填。
-    // 此处不开放外部登记交易。map() 即使押金为零，也会在 System 写入新账户前检查冻结条件，
-    // 因而不能用于 OnNewAccount 回调或尚未入金的已登记业务账户。
+    // 可信调用方仅包括 System 建户、权威业务账户登记（含零余额账户）及其历史回填。 / The trusted caller only includes System account establishment, authoritative business account registration (including zero balance account) and its historical backfill.
+    // 此处不开放外部登记交易。map() 即使押金为零，也会在 System 写入新账户前检查冻结条件， / External registration transactions are not open here. Map() Even if the deposit is zero, it will check the freezing conditions before the System writes to the new account.
+    // 因而不能用于 OnNewAccount 回调或尚未入金的已登记业务账户。 / Therefore, it cannot be used for OnNewAccount callback or registered business accounts that have not been deposited.
     AccountId32Mapper::<Runtime>::map_no_deposit_unchecked(account)
         .map_err(|_| "Ethereum account mapping failed")
 }
@@ -46,7 +46,7 @@ pub struct EvmAccountMapping;
 impl OnNewAccount<AccountId> for EvmAccountMapping {
     fn on_new_account(account: &AccountId) {
         if let Err(error) = ensure_mapping(account) {
-            // FRAME 建户回调无法返回错误；保留已有映射，由收款地址查询报告冲突。
+            // FRAME 建户回调无法返回错误；保留已有映射，由收款地址查询报告冲突。 / FRAME account callback cannot return an error; keep the existing mapping, and report the conflict by the collection address query.
             sp_runtime::print(error);
         }
     }
@@ -54,13 +54,13 @@ impl OnNewAccount<AccountId> for EvmAccountMapping {
 
 impl Get<Weight> for EvmAccountMapping {
     fn get() -> Weight {
-        // 为哈希计算、映射检查及一次索引写入预留保守资源上界。
+        // 为哈希计算、映射检查及一次索引写入预留保守资源上界。 / Reserve a conservative resource upper boundary for hash calculation, mapping check and first-time index writing.
         Weight::from_parts(250_000_000, 12_000)
             .saturating_add(RocksDbWeight::get().reads_writes(12, 1))
     }
 }
 
-/// 每笔普通转账的本金和执行期手续费均在调用内，预留四个接收账户的建户成本。
+/// 每笔普通转账的本金和执行期手续费均在调用内，预留四个接收账户的建户成本。 / The principal and execution period handling fee of each ordinary transfer are in the call, and the establishment cost of four receiving accounts is reserved.
 pub struct EvmOnchainWeight;
 impl onchain::weights::WeightInfo for EvmOnchainWeight {
     fn transfer_with_remark() -> Weight {
@@ -69,8 +69,8 @@ impl onchain::weights::WeightInfo for EvmOnchainWeight {
     }
 }
 
-// 以下适配器保留既有基准权重表达式，仅追加建户回调的保守预算，
-// 不改变手续费金额或转账逻辑。
+// 以下适配器保留既有基准权重表达式，仅追加建户回调的保守预算， / The following adapter retains the existing benchmark weight expression, and only adds the conservative budget of the household callback.
+// 不改变手续费金额或转账逻辑。 / Do not change the handling fee amount or transfer logic.
 pub struct EvmPaymentWeight;
 impl pallet_transaction_payment::WeightInfo for EvmPaymentWeight {
     fn charge_transaction_payment() -> Weight {
@@ -96,7 +96,7 @@ impl fullnodeissue::weights::WeightInfo for EvmFullnodeWeight {
 pub struct EvmCitizenWeight;
 impl citizenissue::weights::WeightInfo for EvmCitizenWeight {
     fn on_voting_identity_registered() -> Weight {
-        // 身份模块提前预留本回调对应的延迟奖励发放预算。
+        // 身份模块提前预留本回调对应的延迟奖励发放预算。 / The identity module reserves the delayed reward distribution budget corresponding to this callback in advance.
         <citizenissue::weights::SubstrateWeight<Runtime> as citizenissue::weights::WeightInfo>::on_voting_identity_registered()
             .saturating_add(EvmAccountMapping::get())
     }
@@ -106,14 +106,14 @@ pub struct EvmProvincialWeight;
 impl prbbankissue::weights::WeightInfo for EvmProvincialWeight {
     fn on_finalize_settlement() -> Weight {
         <prbbankissue::weights::SubstrateWeight<Runtime> as prbbankissue::weights::WeightInfo>::on_finalize_settlement()
-            .saturating_add(EvmAccountMapping::get().saturating_mul(primitives::cid::china::china_ch::CHINA_CH.len() as u64))
+            .saturating_add(EvmAccountMapping::get().saturating_mul(primitives::cid::country::country_ch::COUNTRY_CH.len() as u64))
     }
 }
 
 pub struct EvmPersonalWeight;
 impl personal::weights::WeightInfo for EvmPersonalWeight {
     fn propose_create(n: u32) -> Weight {
-        // 既有方法同时提供异步执行上界：一个本金收款方及最多三个内部分账收款方。
+        // 既有方法同时提供异步执行上界：一个本金收款方及最多三个内部分账收款方。 / The existing method provides asynchronous execution upper bounds at the same time: one principal payee and up to three internal partial account recipients.
         <personal::weights::SubstrateWeight<Runtime> as personal::weights::WeightInfo>::propose_create(n)
             .saturating_add(EvmAccountMapping::get().saturating_mul(4))
     }
@@ -185,8 +185,8 @@ struct Progress {
     cursor: Option<Vec<u8>>,
 }
 
-// 使用 FRAME 类型化迭代器，从准确的原始存储键之后续跑；
-// 不建立第二份账户索引，不无界收集账户，也不假定底层存储哈希布局。
+// 使用 FRAME 类型化迭代器，从准确的原始存储键之后续跑； / Use the FRAME type iterator to follow from the accurate original storage key;
+// 不建立第二份账户索引，不无界收集账户，也不假定底层存储哈希布局。 / Do not establish a second account index, do not collect accounts without boundaries, and do not assume the underlying storage hash layout.
 fn next_account(progress: &Progress) -> Option<(Vec<u8>, AccountId, bool)> {
     macro_rules! next {
         ($map:ty) => {{
@@ -213,8 +213,8 @@ fn next_account(progress: &Progress) -> Option<(Vec<u8>, AccountId, bool)> {
     }
 }
 
-/// 首次升级与有界续跑共用本模块；续跑在正常非空区块的固有交易处理后执行。
-/// 期间仅暂停 EVM 写交易，原生交易继续驱动出块，遵守本链禁止空块的规则。
+/// 首次升级与有界续跑共用本模块；续跑在正常非空区块的固有交易处理后执行。 / The first upgrade shares this module with the bounded continuation; the continuation is executed after the inherent transaction processing of normal non-empty blocks.
+/// 期间仅暂停 EVM 写交易，原生交易继续驱动出块，遵守本链禁止空块的规则。 / During this period, only EVM write transactions are suspended, and native transactions continue to drive out blocks, and comply with the rules of prohibiting empty blocks in this chain.
 pub struct BackfillEvmAccounts;
 
 impl BackfillEvmAccounts {
@@ -227,8 +227,8 @@ impl frame_support::traits::PostInherents for BackfillEvmAccounts {
     fn post_inherents() {
         if Self::pending() {
             let used = <Self as MultiStepMigrator>::step();
-            // 在接纳普通交易前计入本次有界迁移权重；
-            // 不允许仅含时间戳的区块，也不绕过原有挖矿门控。
+            // 在接纳普通交易前计入本次有界迁移权重； / Before accepting ordinary transactions, it is included in this bounded migration weight;
+            // 不允许仅含时间戳的区块，也不绕过原有挖矿门控。 / Blocks with only time stamps are not allowed, and the original mining gate control is not allowed.
             System::register_extra_weight_unchecked(
                 used,
                 frame_support::dispatch::DispatchClass::Mandatory,
@@ -265,8 +265,8 @@ impl MultiStepMigrator for BackfillEvmAccounts {
             match next_account(&progress) {
                 Some((key, account, active)) => {
                     if active {
-                        // 若预检后状态再次出现冲突，保持原生治理可用，并在后续区块重试当前账户；
-                        // EVM 写交易继续暂停，且不写入迁移完成标记。
+                        // 若预检后状态再次出现冲突，保持原生治理可用，并在后续区块重试当前账户； / If there is a conflict in the status after the pre-inspection, keep the native governance available and retry the current account in the subsequent block;
+                        // EVM 写交易继续暂停，且不写入迁移完成标记。 / EVM write transactions continue to be suspended without writing the migration completion mark.
                         if let Err(error) = ensure_mapping(&account) {
                             sp_runtime::print(error);
                             unhashed::put(PROGRESS, &progress);
@@ -300,7 +300,7 @@ impl OnRuntimeUpgrade for BackfillEvmAccounts {
                 },
             );
         }
-        // 再次进入时沿既有游标续跑，不重置尚未完成的进度。
+        // 再次进入时沿既有游标续跑，不重置尚未完成的进度。 / When entering again, continue to run along the existing cursor without resetting the unfinished progress.
         Self::step().saturating_add(RocksDbWeight::get().reads_writes(2, 1))
     }
 

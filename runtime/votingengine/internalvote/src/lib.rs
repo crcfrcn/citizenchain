@@ -1,4 +1,4 @@
-//! 按机构岗位票据或个人管理员快照执行内部投票程序。
+//! 按机构岗位票据或个人管理员快照执行内部投票程序。 / Implement the internal voting procedure according to the institutional position ticket or the snapshot of the individual administrator.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -43,21 +43,21 @@ pub use pallet::*;
 #[path = "../tests/mod.rs"]
 mod tests;
 
-/// 内部提案语义分类。
+/// 内部提案语义分类。 / Semmatic classification of internal proposals.
 ///
-/// 这是投票引擎内部状态，不是业务模块自定义类型；用于在业务执行成功后
-/// 激活/删除动态阈值，避免业务模块自己维护投票阈值。
+/// 这是投票引擎内部状态，不是业务模块自定义类型；用于在业务执行成功后 / This is the internal state of the voting engine, not the custom type of the business module; it is used after the successful execution of the business.
+/// 激活/删除动态阈值，避免业务模块自己维护投票阈值。 / Activate/delete dynamic thresholds to avoid the business module maintaining the voting threshold by itself.
 #[derive(Encode, Decode, Clone, Copy, Debug, TypeInfo, MaxEncodedLen, PartialEq, Eq)]
 pub enum InternalProposalRole {
     General,
     PersonalCreate,
     PersonalClose,
     PersonalAdminChange,
-    /// 保留旧机构提案的编码值，仅用于识别历史记录。
+    /// 保留旧机构提案的编码值，仅用于识别历史记录。 / Keep the code value of the old institutional proposal and only use it to identify the history.
     RetiredInstitutionChange,
 }
 
-/// 调用方声明本次使用个人管理员票，或某个机构岗位票。
+/// 调用方声明本次使用个人管理员票，或某个机构岗位票。 / The caller declares that the personal administrator ticket or the position ticket of an institution is used this time.
 #[derive(
     Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, MaxEncodedLen, PartialEq, Eq,
 )]
@@ -66,7 +66,7 @@ pub enum InternalVoteTicketClaim {
     InstitutionRole(RoleCode),
 }
 
-/// 内部投票防重键。个人多签仍是一账户一票，机构按完整岗位票据记票。
+/// 内部投票防重键。个人多签仍是一账户一票，机构按完整岗位票据记票。 / Internal voting anti-heavy key. Multiple signatures of individuals are still one account and one vote, and the institution is recorded according to the complete position bill.
 #[derive(
     Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, MaxEncodedLen, PartialEq, Eq,
 )]
@@ -89,14 +89,14 @@ pub mod pallet {
     use frame_support::pallet_prelude::*;
     use frame_system::pallet_prelude::*;
 
-    /// 提案编号键控存储版本，在线迁移由 Runtime 统一装配。
+    /// 提案编号键控存储版本，在线迁移由 Runtime 统一装配。 / The proposal number keyed storage version, and the online migration is assembled by Runtime.
     pub const STORAGE_VERSION: StorageVersion = StorageVersion::new(0);
 
     #[pallet::config]
     pub trait Config: frame_system::Config + engingcore::Config {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
-        /// 只读取岗位有效任职；业务权限已由业务 pallet 前置校验。
+        /// 只读取岗位有效任职；业务权限已由业务 pallet 前置校验。 / Only read the valid position; the business authority has been pre-checked by the business pallet.
         type InstitutionRoleProvider: engingcore::InstitutionRoleProvider<Self::AccountId>;
         type WeightInfo: crate::weights::WeightInfo;
     }
@@ -105,7 +105,7 @@ pub mod pallet {
     #[pallet::storage_version(STORAGE_VERSION)]
     pub struct Pallet<T>(_);
 
-    /// 内部投票记录：个人多签按账户去重，机构按机构 CID、岗位码和人员 CID 去重。
+    /// 内部投票记录：个人多签按账户去重，机构按机构 CID、岗位码和人员 CID 去重。 / Internal voting records: individuals sign more by account, and institutions by institution CID, job code and personnel CID.
     #[pallet::storage]
     pub type InternalVotesByTicket<T: Config> = StorageDoubleMap<
         _,
@@ -122,24 +122,24 @@ pub mod pallet {
     pub type InternalTallies<T: Config> =
         StorageMap<_, Blake2_128Concat, u128, engingcore::VoteCountU32, ValueQuery>;
 
-    /// 内部投票阈值快照:提案创建时锁定阈值,投票期间不受账户状态变化影响。
+    /// 内部投票阈值快照:提案创建时锁定阈值,投票期间不受账户状态变化影响。 / Internal voting threshold snapshot: pinned threshold when the proposal is created, and the voting period is not affected by changes in the account status.
     #[pallet::storage]
     pub type InternalThresholdSnapshot<T: Config> =
         StorageMap<_, Blake2_128Concat, u128, u32, OptionQuery>;
 
-    /// 注册个人多签待激活动态阈值:proposal_id -> threshold。
+    /// 注册个人多签待激活动态阈值:proposal_id -> threshold。 / Registered personal multi-sign to activate dynamic threshold: proposal_id -> threshold.
     ///
-    /// 注册提案发起时写入，提案执行成功后移动到 `ActivePersonalThresholds`。
+    /// 注册提案发起时写入，提案执行成功后移动到 `ActivePersonalThresholds`。 / The registration proposal is written when it is initiated, and it is moved to `ActivePersonalThresholds` after the proposal is successfully executed.
     #[pallet::storage]
     pub type PendingPersonalThresholds<T: Config> =
         StorageMap<_, Blake2_128Concat, u128, u32, OptionQuery>;
 
-    /// 个人多签已激活动态阈值：个人多签账户 -> threshold。
+    /// 个人多签已激活动态阈值：个人多签账户 -> threshold。 / Personal multi-signing has activated the dynamic threshold: personal multi-signing account -> threshold.
     #[pallet::storage]
     pub type ActivePersonalThresholds<T: Config> =
         StorageMap<_, Blake2_128Concat, T::AccountId, u32, OptionQuery>;
 
-    /// 管理员变更提案待应用的新动态阈值。
+    /// 管理员变更提案待应用的新动态阈值。 / The administrator changes the new dynamic threshold to be applied to the proposal.
     #[pallet::storage]
     pub type PendingPersonalAdminChangeThresholds<T: Config> = StorageMap<
         _,
@@ -149,7 +149,7 @@ pub mod pallet {
         OptionQuery,
     >;
 
-    /// 内部提案语义分类。用于终态副作用，不交给业务模块判断。
+    /// 内部提案语义分类。用于终态副作用，不交给业务模块判断。 / Semmatic classification of internal proposals. It is used for the final side effects and is not left to the business module for judgment.
     #[pallet::storage]
     pub type InternalProposalRoles<T: Config> =
         StorageMap<_, Blake2_128Concat, u128, InternalProposalRole, OptionQuery>;
@@ -157,11 +157,11 @@ pub mod pallet {
     #[pallet::event]
     #[pallet::generate_deposit(pub(super) fn deposit_event)]
     pub enum Event<T: Config> {
-        /// 内部投票已投出一票。
+        /// 内部投票已投出一票。 / One vote has been cast in the internal vote.
         InternalVoteCast {
             proposal_id: u128,
             who: T::AccountId,
-            /// 个人多签为 `None`；机构投票记录实际使用的岗位码。
+            /// 个人多签为 `None`；机构投票记录实际使用的岗位码。 / Individuals sign more than `None'; institutional voting records the actual job code.
             voter_role_code: Option<RoleCode>,
             approve: bool,
         },
@@ -169,15 +169,15 @@ pub mod pallet {
 
     #[pallet::error]
     pub enum Error<T> {
-        /// 内部投票的机构类型不合法。
+        /// 内部投票的机构类型不合法。 / The type of internal voting institution is illegal.
         InvalidInternalCode,
-        /// 内部投票阈值快照缺失。
+        /// 内部投票阈值快照缺失。 / The snapshot of the internal voting threshold is missing.
         MissingThresholdSnapshot,
-        /// 个人多签全员阈值与管理员快照人数不匹配。
+        /// 个人多签全员阈值与管理员快照人数不匹配。 / The threshold for all individuals does not match the number of administrator snapshots.
         InvalidThresholdSnapshot,
-        /// 动态阈值不满足所属主体的范围规则。
+        /// 动态阈值不满足所属主体的范围规则。 / The dynamic threshold does not meet the scope rules of the subject.
         InvalidDynamicThreshold,
-        /// 动态阈值配置缺失。
+        /// 动态阈值配置缺失。 / The dynamic threshold configuration is missing.
         MissingDynamicThreshold,
     }
 
@@ -185,7 +185,7 @@ pub mod pallet {
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
-        /// 内部投票。个人多签使用管理员账户；机构使用建案时冻结的岗位任职快照。
+        /// 内部投票。个人多签使用管理员账户；机构使用建案时冻结的岗位任职快照。 / Internal voting. Individuals sign more to use the administrator account; the institution uses the snapshot of the position frozen when the case is built.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as Config>::WeightInfo::cast().saturating_add(if matches!(ticket_claim,InternalVoteTicketClaim::InstitutionRole(_)){engingcore::Pallet::<T>::frozen_vote_weight()}else{Weight::zero()}))]
         pub fn cast(
@@ -199,10 +199,10 @@ pub mod pallet {
         }
     }
 }
-// 机构判定 helper
+// 机构判定 helper / Institutional judgment helper
 
-// 业务方法
-// trait 实现
+// 业务方法 / Business method
+// trait 实现 / Trait realization
 impl<T: Config> engingcore::InternalVoteEngine<T::AccountId> for Pallet<T> {
     fn validate_personal_threshold(admins_len: u32, threshold: u32) -> DispatchResult {
         Self::ensure_personal_threshold(admins_len, threshold)
@@ -316,7 +316,7 @@ impl<T: Config>
 }
 
 impl<T: Config> Pallet<T> {
-    /// 统一20.0入口仅分流；目标实现必须再次核对提案真实主体。
+    /// 统一20.0入口仅分流；目标实现必须再次核对提案真实主体。 / The unified 20.0 entrance is only diverted; the real subject of the proposal must be checked again to achieve the goal.
     pub fn do_internal_vote(
         who: T::AccountId,
         proposal_id: u128,

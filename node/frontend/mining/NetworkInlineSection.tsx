@@ -1,9 +1,9 @@
-// 展示实际网络连接、同步及节点角色概览。
+// 展示实际网络连接、同步及节点角色概览。 / Display an overview of the actual network connection, synchronization and node roles.
 
 import { sanitizeError } from "../client/tauri";
 import { miningApi as api } from "./api";
 import type { NetworkOverview } from "./types";
-// 挖矿页顶部的网络统计独立于收益数据，每 5 秒刷新。
+// 挖矿页顶部的网络统计独立于收益数据，每 5 秒刷新。 / The network statistics at the top of the mining page are independent of the income data and refreshed every 5 seconds.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function NetworkInlineSection() {

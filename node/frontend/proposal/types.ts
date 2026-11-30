@@ -1,4 +1,4 @@
-// 定义提案元数据、展示号、计票及用户投票状态。
+// 定义提案元数据、展示号、计票及用户投票状态。 / Define the proposal metadata, display number, vote counting and user voting status.
 
 import type { RuntimeUpgradeDetail } from '../upgrade/types';
 import type { ResolutionIssuanceDetail } from './resolutionissue';
@@ -7,7 +7,7 @@ import type { MultisigTransferProposalDetails } from "../multisig/types";
 
 
 
-// ── 投票状态 ──
+// ── 投票状态 ── / ── Voting status ──
 
 export type UserVoteStatus = {
   proposalId: string;
@@ -19,9 +19,9 @@ export type UserVoteStatus = {
 };
 
 
-// ── 提案相关类型 ──
+// ── 提案相关类型 ── / ── Proposal-related types ──
 
-/// 双层 ID v1:展示号反查值。主键 `proposalId` 与展示号解耦。
+/// 双层 ID v1:展示号反查值。主键 `proposalId` 与展示号解耦。 / Double-layer ID v1: Display number reverse value check. The primary key `proposalId` is decoupled from the display number.
 export type ProposalDisplayMeta = {
   year: number;
   seqInYear: string;
@@ -85,7 +85,7 @@ export type ProposalFullInfo = MultisigTransferProposalDetails & {
   cidFullName: string | null;
 };
 
-// 原提案的完整票据身份；版本使用字符串，避免JS整数精度丢失。
+// 原提案的完整票据身份；版本使用字符串，避免JS整数精度丢失。 / The identity of the complete bill of the original proposal; the version uses strings to avoid the loss of JS integer accuracy.
 export type FrozenVoteBinding = { genesisHash: string; proposalId: string; cidNumber: string; roleCode: string; accountId: string; personCid: string; bindingRevision: string };
 export type FrozenVoter = { personCid:string|null; accountId: string|null; bindingRevision: string | null; vote: boolean | null; voteError: string | null };
 export type FrozenRoleSnapshot = { cidNumber: string; roleCode: string; error: string | null; voters: FrozenVoter[] };

@@ -1,4 +1,4 @@
-//! 验证正式版本选择、数值版本顺序及安装包名称和链接绑定。
+//! 验证正式版本选择、数值版本顺序及安装包名称和链接绑定。 / Verify the official version selection, numerical version order, installation package name and link binding.
 
 use crate::update::github_tag_path;
 use crate::update::installer_asset_url;
@@ -11,7 +11,7 @@ use crate::update::version_parts;
 #[test]
 fn installer_name_and_url_bind_platform_version_and_encoded_path() {
     for (platform, suffix) in [
-        ("macOS", "dmg"),
+        ("macOS", "zip"),
         ("Windows", "exe"),
         ("LinuxARM", "deb"),
         ("LinuxAMD", "deb"),

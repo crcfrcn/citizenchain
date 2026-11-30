@@ -1,4 +1,4 @@
-//! 组织QR_V1码型、动作、中文字段及签名判定的宿主协议真源。
+//! 组织QR_V1码型、动作、中文字段及签名判定的宿主协议真源。 / The host protocol source of truth for QR_V1 code types, actions, Chinese field names, and signing decisions.
 
 #[cfg(feature = "registry")]
 pub mod codec;

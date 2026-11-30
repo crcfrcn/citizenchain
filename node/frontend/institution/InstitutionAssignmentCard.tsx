@@ -1,4 +1,4 @@
-// 一张卡片展示一个岗位中的一个人员CID任职，不合并为独立人员名单。
+// 一张卡片展示一个岗位中的一个人员CID任职，不合并为独立人员名单。 / A card shows the CID position of a person in a position, which is not in line with the list of independent personnel.
 import type {ReactNode} from 'react';
 import type {AssignmentRow} from './assignments';
 import {IdentityCidText} from '../client/identityCid';

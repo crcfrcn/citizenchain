@@ -1,10 +1,10 @@
-// 按后端清单展示通用机构操作、资料和记录。
+// 按后端清单展示通用机构操作、资料和记录。 / Display the operations, data and records of general institutions according to the back-end list.
 
 import { RolesView } from '../institutions/RolesView';
 import { AssignmentsView } from '../institutions/AssignmentsView';
 import { RepresentativeView } from '../institutions/RepresentativeView';
 import { InstitutionDetailNavLayout } from './DetailLayout';
-// 通用机构工作台。未落专属 UI 的机构先使用三段式通用壳。
+// 通用机构工作台。未落专属 UI 的机构先使用三段式通用壳。 / General institutional workbench. Institutions that have not dropped the exclusive UI should use the three-stage universal shell first.
 
 import { Empty } from 'antd';
 import type { AdminAuth } from '../authentication/types';
@@ -19,7 +19,7 @@ export type GenericWorkspaceProps = {
 };
 
 function GenericOperations({ auth, requestedModule }: GenericWorkspaceProps) {
-  // 通用账户及岗位入口保留；内嵌业务页由实际模块声明提供，不编入模块名单。
+  // 通用账户及岗位入口保留；内嵌业务页由实际模块声明提供，不编入模块名单。 / General accounts and post entrances are retained; the embedded business page is provided by the actual module declaration and is not included in the module list.
   const pages = moduleEntries(auth).filter(asset => !asset.workspace
     && resolveModuleLanding(auth, asset.id) === 'embedded').map(asset => {
     const View = moduleView<{ auth: AdminAuth }>(asset.id, asset.exports[0]);

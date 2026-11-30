@@ -1,4 +1,4 @@
-// 展示本机链状态及版本和高度信息。
+// 展示本机链状态及版本和高度信息。 / Display the status, version and height information of this machine chain.
 
 import { MetricHelp } from "../desktop/MetricHelp";
 import type { ChainStatus } from "./types";

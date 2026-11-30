@@ -1,4 +1,4 @@
-//! 准备和消费管理员安全动作，核验一次性Passkey授权及链上冷签。
+//! 准备和消费管理员安全动作，核验一次性Passkey授权及链上冷签。 / Prepare and consume the administrator's security actions, and verify the one-time Password authorization and on-chain cold signature.
 
 #![allow(clippy::result_large_err)]
 
@@ -44,7 +44,7 @@ pub(crate) struct PrepareAdminActionInput {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CommitAdminActionInput {
     action_id: String,
-    /// 冷钱包扫码签名(PasskeyColdSign 档必填;Session 动作不走 commit)。
+    /// 冷钱包扫码签名(PasskeyColdSign 档必填;Session 动作不走 commit)。 / Cold-wallet QR signing is required for PasskeyColdSign actions; Session actions do not use commit.
     #[serde(default)]
     account_id: Option<String>,
     #[serde(default)]
@@ -90,7 +90,7 @@ pub struct ActionPreview {
     pub auth_type: AdminOperationAuth,
 }
 
-/// 从节点唯一 active 绑定读取当前机构 CID，并与登录上下文机构严格对齐。
+/// 从节点唯一 active 绑定读取当前机构 CID，并与登录上下文机构严格对齐。 / Read the current institution CID from the unique active binding of the node, and strictly align it with the login context mechanism.
 pub(crate) fn actor_cid_number_for_context(
     db: &Db,
     ctx: &AdminAuthContext,
@@ -354,7 +354,7 @@ pub(crate) async fn commit_admin_action(
     if let Err(resp) = ensure_action_role_allowed(&ctx, &action_type) {
         return resp;
     }
-    // 防御:只读档(Session)不产生可 commit 的动作;历史残留 grant 一律拒绝。
+    // 防御:只读档(Session)不产生可 commit 的动作;历史残留 grant 一律拒绝。 / Defense: the read-only Session tier produces no committable action; reject every residual historical grant.
     if challenge.auth_type == AdminOperationAuth::Session {
         return api_error(
             StatusCode::BAD_REQUEST,
@@ -369,7 +369,7 @@ pub(crate) async fn commit_admin_action(
             "admin action auth type mismatch",
         );
     }
-    // 本地目录维护和解绑只校验Passkey；三级动作验证钱包签名。
+    // 本地目录维护和解绑只校验Passkey；三级动作验证钱包签名。 / Local directory maintenance and unbinding require only Passkey verification; level-three actions verify a wallet signature.
     if challenge.auth_type == AdminOperationAuth::PasskeyColdSign {
         let account_id = match input.account_id.as_deref() {
             Some(v) => v,
@@ -400,7 +400,7 @@ pub(crate) async fn commit_admin_action(
         }
     }
     if action_type.is_governance() {
-        // 此分支会直接写业务数据，必须在写入前消费一次 Passkey。
+        // 此分支会直接写业务数据，必须在写入前消费一次 Passkey。 / This branch will write business data directly and must consume Passkey once before writing.
         if let Err(resp) = crate::authentication::passkey::require_passkey_assertion(
             &state,
             &headers,
@@ -416,11 +416,11 @@ pub(crate) async fn commit_admin_action(
         move |conn| {
             let mut tx = conn.transaction().map_err(|e| format!("begin action commit failed: {e}"))?;
             repo::lock_node_binding_conn(&mut tx)?;
-            // 同一挑战的并发提交串行化，绑定改变也不能与正式写入交错。
+            // 同一挑战的并发提交串行化，绑定改变也不能与正式写入交错。 / Serialize concurrent submissions of the same challenge; binding changes must not interleave with the authoritative write either.
             tx.query_opt("SELECT payload_json->>'actionId' FROM challenge WHERE payload_json->>'actionId'=$1 AND payload_json->>'actorAccountId'=$2 FOR UPDATE", &[&challenge.action_id, &ctx.account_id])
                 .map_err(|e| format!("lock action challenge failed: {e}"))?;
             let conn = &mut tx;
-            let now = Utc::now(); // 等待事务锁后重新判断真实有效期。
+            let now = Utc::now(); // 等待事务锁后重新判断真实有效期。 / Wait for the transaction to be locked and re-judge the real validity period.
             repo::cleanup_security_state_conn(conn, now)?;
             let binding = repo::get_active_node_binding_conn(conn)?
                 .ok_or_else(|| "http:forbidden:node binding missing".to_string())?;
@@ -499,12 +499,12 @@ pub fn require_admin_security_grant(
     action_type: AdminActionType,
     target: &str,
     request_payload: Option<&serde_json::Value>,
-    // 返回 `PasskeyProof` 而不是 `()`:该凭证是下游冷签会话创建入口
-    // (`Db::insert_chain_sign_session`)的必填参数,把"链上写必须先过 passkey"
-    // 从运行期约定升级成编译期约束,调用方拿不到凭证就发不出链交易。
+    // 返回 `PasskeyProof` 而不是 `()`:该凭证是下游冷签会话创建入口 / Return `PasskeyProof` instead of `()`: This credential is the downstream cold signature session creation entrance.
+    // (`Db::insert_chain_sign_session`)的必填参数,把"链上写必须先过 passkey" / (`Db::insert_chain_sign_session`)'s required parameters, put "on-chain writing must passkey first"
+    // 从运行期约定升级成编译期约束,调用方拿不到凭证就发不出链交易。 / From the runtime agreement to the compilation period constraint, the caller cannot issue chain transactions if it can't get the credentials.
 ) -> Result<crate::authentication::passkey::PasskeyProof, axum::response::Response> {
     ensure_action_role_allowed(ctx, &action_type)?;
-    // 本地写(Passkey):会话 + passkey 断言 + 角色校验;不再有只会话的写动作。
+    // 本地写(Passkey):会话 + passkey 断言 + 角色校验;不再有只会话的写动作。 / Local writing (Passkey): session + passkey assertions + role verification; there is no more writing action for only session.
     if action_type.auth_type() == AdminOperationAuth::Passkey {
         let passkey = crate::authentication::passkey::require_passkey_assertion(
             state,
@@ -525,8 +525,8 @@ pub(crate) fn consume_admin_security_grant(
     action_type: AdminActionType,
     target: &str,
     request_payload: Option<&serde_json::Value>,
-    // 同时返回冷签 grant 与 passkey 凭证:grant 供本次动作防重放,
-    // 凭证供下游冷签会话创建入口做编译期校验,两者都不能丢。
+    // 同时返回冷签 grant 与 passkey 凭证:grant 供本次动作防重放, / At the same time, return the cold sign grant and passkey credentials: grant for this action to prevent replay,
+    // 凭证供下游冷签会话创建入口做编译期校验,两者都不能丢。 / The credential enables compile-time validation at the downstream cold-signing session creation entry point; neither may be omitted.
 ) -> Result<
     (
         AdminSecurityGrant,
@@ -542,7 +542,7 @@ pub(crate) fn consume_admin_security_grant(
             "security grant is not available for passkey action",
         ));
     }
-    // 三级操作才消费冷签grant；本地写不得进入此分支。
+    // 三级操作才消费冷签grant；本地写不得进入此分支。 / Only level-three operations consume a cold-signing grant; local writes must not enter this branch.
     let passkey =
         crate::authentication::passkey::require_passkey_assertion(state, headers, &ctx.account_id)?;
     let actor_cid_number = actor_cid_number_for_context(&state.db, ctx)?;
@@ -562,7 +562,7 @@ pub(crate) fn consume_admin_security_grant(
         tx.query_opt("SELECT payload_json->>'grantId' FROM \"grant\" WHERE payload_json->>'grantId'=$1 AND payload_json->>'actorAccountId'=$2 FOR UPDATE", &[&grant_id, &ctx.account_id])
             .map_err(|e| format!("lock security grant failed: {e}"))?;
         let conn = &mut tx;
-        let now = Utc::now(); // 排队等待不能延长一次性授权的有效期。
+        let now = Utc::now(); // 排队等待不能延长一次性授权的有效期。 / Waiting in the queue must not extend a one-time authorization's validity period.
         let binding = repo::get_active_node_binding_conn(conn)?.ok_or("http:forbidden:node binding missing")?;
         if action_type == AdminActionType::NodeBindingUnbind && binding.institution_cid_number != actor_cid_number {
             return Err("http:forbidden:security grant binding changed".into());
@@ -637,8 +637,8 @@ pub fn preview_action_conn(
     }
 }
 
-/// 对已存在机构的特殊操作(建/删账户、删机构文档)在 prepare 阶段预检管辖权,
-/// 与业务 handler 共用准确机构与注册局辖区规则；prepare 和最终写入均独立校验。
+/// 对已存在机构的特殊操作(建/删账户、删机构文档)在 prepare 阶段预检管辖权, / Pre-inspect the jurisdiction of the special operations of existing institutions (build/delete accounts, delete institutional documents) in the prepare stage,
+/// 与业务 handler 共用准确机构与注册局辖区规则；prepare 和最终写入均独立校验。 / Share accurate institutional and registry rules with business handler; prepare and final write are independently verified.
 pub fn precheck_institution_target_scope_conn(
     conn: &mut impl postgres::GenericClient,
     ctx: &AdminAuthContext,

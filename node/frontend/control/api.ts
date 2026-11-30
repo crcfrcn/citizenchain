@@ -1,4 +1,4 @@
-// 将节点控制、设置和文档读取接口映射到原生IPC命令。
+// 将节点控制、设置和文档读取接口映射到原生IPC命令。 / Map the node control, setting and document reading interface to the native IPC command.
 
 import { Channel } from '@tauri-apps/api/core';
 import { invoke } from "../client/tauri";
@@ -6,7 +6,7 @@ import type { BootnodeKey, BootnodeOption, DesktopInstaller, DesktopUpdateProgre
 import type { RuntimeConstitutionDocument } from "../guard/types";
 
 
-// 设置页专用 Tauri API。
+// 设置页专用 Tauri API。 / Set up the dedicated Tauri API on the page.
 export const settingsApi = {
   getNodeMode: () => invoke<NodeModeState>('get_node_mode'),
   setNodeMode: (mode: NodeMode) => invoke<NodeModeState>('set_node_mode', { mode }),
@@ -43,7 +43,7 @@ export const settingsApi = {
 
 
 
-// 首页节点面板专用 Tauri API。
+// 根组件与首页共用的节点状态、身份和控制IPC。 / Node status, identity, and control IPC shared by the root and home components.
 export const homeNodeApi = {
   getNodeStatus: () => invoke<NodeStatus>('get_node_status'),
   startNode: () => invoke<NodeStatus>('start_node'),

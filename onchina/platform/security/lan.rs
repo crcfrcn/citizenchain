@@ -1,4 +1,4 @@
-//! 只为宿主选择物理局域网监听地址。同机业务模块继续监听回环地址。
+//! 只为宿主选择物理局域网监听地址。同机业务模块继续监听回环地址。 / Only select the physical LAN listening address for the host. The same-machine business module continues to listen to the loop address.
 use std::net::{Ipv4Addr, SocketAddr};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,7 +44,7 @@ fn candidates() -> Result<Vec<Candidate>, String> {
 
     fn property<T: ConcreteCFType>(store: &SCDynamicStore, path: &str, key: &str) -> Option<T> {
         let value = store.get(path)?.downcast_into::<CFDictionary>()?;
-        // SAFETY: SystemConfiguration 状态字典的键为 CFString，值为 Core Foundation 对象。
+        // SAFETY: SystemConfiguration 状态字典的键为 CFString，值为 Core Foundation 对象。 / SAFETY: The key of the SystemConfiguration status dictionary is CFString, and the value is the Core Foundation object.
         #[allow(unsafe_code)]
         let dictionary = unsafe {
             CFDictionary::<CFString, CFType>::wrap_under_get_rule(value.as_concrete_TypeRef())
@@ -56,7 +56,7 @@ fn candidates() -> Result<Vec<Candidate>, String> {
         let Some(array) = property::<CFArray>(store, path, key) else {
             return Vec::new();
         };
-        // SAFETY: 状态属性列表的数组元素为 Core Foundation 对象；逐个检查字符串类型。
+        // SAFETY: 状态属性列表的数组元素为 Core Foundation 对象；逐个检查字符串类型。 / SAFETY: The array element of the state attribute list is the Core Foundation object; check the string type one by one.
         #[allow(unsafe_code)]
         let values = unsafe { CFArray::<CFType>::wrap_under_get_rule(array.as_concrete_TypeRef()) };
         values
@@ -137,7 +137,7 @@ fn active_ipv4s() -> Result<Vec<(if_addrs::Interface, Ipv4Addr)>, String> {
 fn candidates() -> Result<Vec<Candidate>, String> {
     use std::{collections::HashMap, fs, path::Path};
 
-    // 同类网卡以系统 IPv4 默认路由的 metric 排序，无默认路由时以接口索引排序。
+    // 同类网卡以系统 IPv4 默认路由的 metric 排序，无默认路由时以接口索引排序。 / Similar network cards are sorted by the metric of the system IPv4 default route, and sorted by interface index when there is no default route.
     let mut metrics = HashMap::new();
     let routes = fs::read_to_string("/proc/net/route").unwrap_or_default();
     for line in routes.lines().skip(1) {
@@ -157,7 +157,7 @@ fn candidates() -> Result<Vec<Candidate>, String> {
         .into_iter()
         .filter_map(|(interface, ip)| {
             let device = Path::new("/sys/class/net").join(&interface.name);
-            // 排除 veth、网桥、VPN 等虚拟设备，且要求物理链路已连接。
+            // 排除 veth、网桥、VPN 等虚拟设备，且要求物理链路已连接。 / Exclude veth, bridge, VPN and other virtual devices, and require that the physical link is connected.
             if !device.join("device").exists()
                 || !fs::read_to_string(device.join("type")).is_ok_and(|value| value.trim() == "1")
                 || !fs::read_to_string(device.join("carrier"))
@@ -207,10 +207,10 @@ fn candidates() -> Result<Vec<Candidate>, String> {
                 InterfaceIndex: index,
                 ..Default::default()
             };
-            // SAFETY: 接口索引由系统枚举提供，row 为正确类型的可写缓冲区。
+            // SAFETY: 接口索引由系统枚举提供，row 为正确类型的可写缓冲区。 / SAFETY: The interface index is provided by the system enumeration, and row is the correct type of writable buffer.
             #[allow(unsafe_code)]
             let result = unsafe { GetIfEntry2(&mut row) };
-            // MIB_IF_ROW2 的第 0 位是 HardwareInterface，用于排除虚拟以太网。
+            // MIB_IF_ROW2 的第 0 位是 HardwareInterface，用于排除虚拟以太网。 / The 0th bit of MIB_IF_ROW2 is HardwareInterface, which is used to exclude virtual Ethernet.
             if result != 0
                 || row.InterfaceAndOperStatusFlags._bitfield & 1 == 0
                 || row.MediaConnectState != MediaConnectStateConnected
@@ -227,7 +227,7 @@ fn candidates() -> Result<Vec<Candidate>, String> {
                 InterfaceIndex: index,
                 ..Default::default()
             };
-            // SAFETY: 用 AF_INET 和同一接口索引查询；config 为正确类型的可写缓冲区。
+            // SAFETY: 用 AF_INET 和同一接口索引查询；config 为正确类型的可写缓冲区。 / SAFETY: Use AF_INET and the same interface to index the query; config is the correct type of writable buffer.
             #[allow(unsafe_code)]
             let result = unsafe { GetIpInterfaceEntry(&mut config) };
             let metric = if result == 0 {
@@ -289,7 +289,7 @@ mod tests {
             ]),
             None
         );
-        // 接口发现已排除 VPN；只有 VPN 或断网时不会产生候选。
+        // 接口发现已排除 VPN；只有 VPN 或断网时不会产生候选。 / The interface has found that VPN has been excluded; only VPN will not generate candidates when the network is disconnected.
         assert_eq!(select([]), None);
     }
 }

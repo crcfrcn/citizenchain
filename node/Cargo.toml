@@ -1,4 +1,4 @@
-# 装配全节点服务和桌面应用。
+# 装配全节点服务和桌面应用。 / Assemble full-node services and desktop applications.
 [package]
 name = "node"
 description = "CitizenChain node built with Substrate."
@@ -28,11 +28,12 @@ targets = ["x86_64-unknown-linux-gnu"]
 workspace = true
 
 [dependencies]
+private = { path = "../crates/private" }
 chain-signing = { path = "../crates/signing" }
 clap = { workspace = true }
 codec = { workspace = true, default-features = true }
 ed25519-dalek = "=2.2.0"
-# 默认元数据须包含SDK测试Runtime；基准命令仍只由runtime-benchmarks开放。
+# 默认元数据须包含SDK测试Runtime；基准命令仍只由runtime-benchmarks开放。 / The default metadata must contain SDK test Runtime; benchmark commands are still only open by runtime-benchmarks.
 frame-benchmarking-cli = { workspace = true, default-features = true }
 frame-metadata = "=23.0.1"
 frame-support = { workspace = true, default-features = true }
@@ -107,6 +108,8 @@ tokio = { workspace = true, default-features = true, features = ["time", "signal
 zeroize = "=1.9.0"
 
 [dev-dependencies]
+nodeclient = { path = "client", features = ["test-support"] }
+crosschain = { path = "../runtime/transaction/crosschain", features = ["test-helpers"] }
 nodedesktop = { path = "desktop", features = ["test-support"] }
 nodeguard = { path = "guard", features = ["test-support"] }
 async-trait = { workspace = true }
@@ -141,5 +144,5 @@ gpu-mining = ["nodemining/gpu-mining"]
 runtime-benchmarks = ["frame-benchmarking-cli/runtime-benchmarks", "dep:pallet-staking", "runtime/runtime-benchmarks"]
 try-runtime = ["pallet-staking/try-runtime", "frame-system/try-runtime", "pallet-transaction-payment/try-runtime", "runtime/try-runtime", "sp-runtime/try-runtime"]
 test-support = ["nodeguard/test-support"]
-# 真实WASM整链验收仅由Runtime专项流程显式开启，不属于节点默认编译测试。
+# 真实WASM整链验收仅由Runtime专项流程显式开启，不属于节点默认编译测试。 / The real WASM whole chain acceptance is only explicitly opened by the Runtime special process, and it does not belong to the node default compilation test.
 runtime-tests = []

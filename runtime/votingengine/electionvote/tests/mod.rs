@@ -1,11 +1,11 @@
-//! 装配选举状态机测试Runtime及人口和岗位资格夹具。
+//! 装配选举状态机测试Runtime及人口和岗位资格夹具。 / Assemble the election status machine to test Runtime and population and job qualification fixtures.
 
 #![cfg(test)]
 
-//! electionvote 状态机测试 runtime。
+//! electionvote 状态机测试 runtime。 / Electionvote state machine test runtime.
 //!
-//! 普选使用 identity 人口数据生成提案快照，互选使用 VotePlan 岗位任职
-//! 快照；测试覆盖创建、投票、超时、结果回调和分块清理。
+//! 普选使用 identity 人口数据生成提案快照，互选使用 VotePlan 岗位任职 / Universal sufrage uses identity population data to generate a snapshot of the proposal, and mutual election uses the VotePlan position.
+//! 快照；测试覆盖创建、投票、超时、结果回调和分块清理。 / Snapshot; test overlay creation, voting, timeout, result callback and block cleaning.
 
 use core::cell::RefCell;
 
@@ -21,7 +21,7 @@ use frame_support::{
 };
 use frame_system as system;
 use primitives::cid::{
-    china::china_lf::CHINA_LF,
+    country::country_lf::COUNTRY_LF,
     code::{institution_code_from_cid_number, InstitutionCode, NLG},
 };
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
@@ -81,7 +81,7 @@ fn organizer_admin() -> AccountId32 {
 }
 
 fn institution_cid_number() -> engingcore::types::CidNumber {
-    CHINA_LF
+    COUNTRY_LF
         .iter()
         .find(|entry| institution_code_from_cid_number(entry.cid_number) == Some(INSTITUTION_CODE))
         .expect("national legislature CID should exist")
@@ -220,7 +220,7 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {

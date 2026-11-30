@@ -1,4 +1,4 @@
-// 按后端工作台清单展示司法操作、机构资料和记录。
+// 按后端工作台清单展示司法操作、机构资料和记录。 / Display judicial operations, institutional information and records according to the back-end workbench list.
 
 import { RolesView } from '@gmb/onchina-platform/institutions/RolesView';
 import { AssignmentsView } from '@gmb/onchina-platform/institutions/AssignmentsView';
@@ -11,7 +11,7 @@ import { OwnInstitutionInfoPanel, type OwnInstitutionInfoProps } from "@gmb/onch
 import { AuditOutlined, TeamOutlined } from "@ant-design/icons";
 import { Button, Empty, Space } from "antd";
 
-// 司法院工作台。非注册局机构不复用注册局 tab,统一按操作 / 显示 / 记录组织。
+// 司法院工作台。非注册局机构不复用注册局 tab,统一按操作 / 显示 / 记录组织。 / The workbench of the Judicial Court. Non-registry institutions do not reuse the registry tab, and organize according to operation/display/record.
 
 
 
@@ -31,7 +31,7 @@ export function JudicialWorkspace({ auth }: JudicialWorkspaceProps) {
     <WorkspaceShell
       workspace={workspace}
       operations={
-        // 账户管理归本机构在册管理员;司法类操作入口叠加显示。
+        // 账户管理归本机构在册管理员;司法类操作入口叠加显示。 / Account management belongs to the registered administrator of the institution; the entrance of judicial operation is superimposed and displayed.
         <InstitutionDetailNavLayout items={[
           {key:'accounts',label:'账户管理',content:<AccountManageSection auth={auth}/>},
     {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={auth.institutionCidNumber}/>},
@@ -46,7 +46,7 @@ export function JudicialWorkspace({ auth }: JudicialWorkspaceProps) {
   );
 }
 
-// 司法显示页只展示当前机构资料。
+// 司法显示页只展示当前机构资料。 / The judicial display page only shows the current institutional information.
 
 
 
@@ -58,7 +58,7 @@ export function JudicialDisplay({ auth }: OwnInstitutionInfoProps) {
   );
 }
 
-// 司法院操作页。当前只挂载已由后端能力位开放的司法类操作入口。
+// 司法院操作页。当前只挂载已由后端能力位开放的司法类操作入口。 / The operation page of the judicial court. At present, only the judicial operation entrance that has been opened by the back-end capability is mounted.
 
 
 
@@ -96,7 +96,7 @@ export function JudicialOperations({ auth }: JudicialOperationsProps) {
   );
 }
 
-// 司法院记录页。链上操作记录接入前只保留工作台分区位置。
+// 司法院记录页。链上操作记录接入前只保留工作台分区位置。 / The record page of the Court of Justice. Only the workbench partition position is reserved before the on-chain operation record is accessed.
 
 
 

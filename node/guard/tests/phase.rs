@@ -1,4 +1,4 @@
-//! 验证固定创世声明和版本保护，不冻结正常业务字段。
+//! 验证固定创世声明和版本保护，不冻结正常业务字段。 / Verify the fixed creation statement and version protection, and do not freeze the normal business field.
 
 use super::*;
 use std::collections::BTreeMap;

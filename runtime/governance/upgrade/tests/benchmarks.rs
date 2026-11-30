@@ -1,4 +1,4 @@
-//! 运行时升级模块 Benchmark 定义。
+//! 运行时升级模块 Benchmark 定义。 / Runtime upgrade module Benchmark definition.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -36,7 +36,7 @@ fn code_max<T: Config>() -> CodeOf<T> {
 }
 
 fn nrc_cid_number() -> engingcore::CidNumber {
-    primitives::cid::china::china_cb::CHINA_CB[0]
+    primitives::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -64,7 +64,7 @@ where
 mod benchmarks {
     use super::*;
 
-    // 固定席位按协议准备最大姓名/CID/引用；新提案ID的快照键为空。
+    // 固定席位按协议准备最大姓名/CID/引用；新提案ID的快照键为空。 / The fixed seat prepares the maximum name/CID/reference according to the agreement; the snapshot key of the new proposal ID is empty.
     #[benchmark(pov_mode = MaxEncodedLen {
         PublicAdmins::AdminAccounts: Measured,
         PublicManage::InstitutionRoleAssignments: Measured,

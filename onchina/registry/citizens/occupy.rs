@@ -1,4 +1,4 @@
-//! 办理CID占号、换绑和吊销，核验公民回签并准备管理员冷签。
+//! 办理CID占号、换绑和吊销，核验公民回签并准备管理员冷签。 / Handle CID account number, change of binding and revocation, verify the citizen's return signature and prepare the administrator's cold signature.
 
 use super::authorization::{resolve_operation_role, resolve_operation_role_at, CitizenOperation};
 use crate::citizens::admin_entry::CitizenWrites;
@@ -39,24 +39,24 @@ pub(crate) const CITIZEN_IDENTITY_PALLET_INDEX: u8 = 10;
 pub(crate) const OCCUPY_CID_CALL_INDEX: u8 = 6;
 const REGISTRAR_REBIND_CID_CALL_INDEX: u8 = 7;
 const REVOKE_CID_CALL_INDEX: u8 = 8;
-/// 发号碰撞重试上限(对齐 n9 桶 1000 次重试死规则)。
+/// 发号碰撞重试上限(对齐 n9 桶 1000 次重试死规则)。 / The upper limit of the collision retry (align the n9 barrel 1000 times retry rule).
 const CID_GENERATE_MAX_RETRY: u32 = 1000;
-/// 用户账户授权按链上 Timestamp.Now 签发 300 秒，给服务端/链出块时钟偏差留余量。
+/// 用户账户授权按链上 Timestamp.Now 签发 300 秒，给服务端/链出块时钟偏差留余量。 / The user account is authorized to issue 300 seconds according to Timestamp.Now on the chain, leaving a margin for the server/chain block clock deviation.
 const AUTHORIZATION_TTL_SECS: u64 = 300;
-/// 首次绑定授权只接受 revision=0；成功占号后链上写入 revision=1。
+/// 首次绑定授权只接受 revision=0；成功占号后链上写入 revision=1。 / The first binding authorization only accepts revision=0; after successfully occupying the number, write revision=1 on the chain.
 const OCCUPY_EXPECTED_BINDING_REVISION: u64 = 0;
 
 pub(crate) const PURPOSE_CITIZEN_OCCUPY: &str = "CITIZEN_OCCUPY";
-/// 占号 pending:发号后、用户占号签名收集前的占位会话(call_data 尚未构建)。
+/// 占号 pending:发号后、用户占号签名收集前的占位会话(call_data 尚未构建)。 / Pending: The placeholding session after the number is issued and before the user's signature is collected (call_data has not been built yet).
 pub(crate) const PURPOSE_CITIZEN_OCCUPY_PENDING: &str = "CITIZEN_OCCUPY_PENDING";
-/// 注册局按匿名/实名辖区规则代 CID 换绑钱包账户。
+/// 注册局按匿名/实名辖区规则代 CID 换绑钱包账户。 / The registry will change the wallet account on behalf of CID according to the rules of anonymous/real-name jurisdiction.
 pub(crate) const PURPOSE_CITIZEN_ADMIN_REBIND: &str = "CITIZEN_ADMIN_REBIND";
-/// 换绑 pending:发号无关(号已有),新账户签名收集前的占位会话。
+/// 换绑 pending:发号无关(号已有),新账户签名收集前的占位会话。 / Change the binding pending: the number is irrelevant (the number is already available), the placeholding session before the new account signature is collected.
 pub(crate) const PURPOSE_CITIZEN_ADMIN_REBIND_PENDING: &str = "CITIZEN_ADMIN_REBIND_PENDING";
 pub(crate) const PURPOSE_CITIZEN_REVOKE: &str = "CITIZEN_REVOKE";
 pub(crate) const PURPOSE_CITIZEN_IDENTITY_PUSH: &str = "CITIZEN_IDENTITY_PUSH";
 
-/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。
+/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。 / The local database of the registry is expanded; the platform connection is reused, and the original SQL and transaction order are maintained.
 pub(crate) trait BindingProjection {
     fn mark_citizen_revoked_conn(
         conn: &mut impl postgres::GenericClient,
@@ -77,7 +77,7 @@ pub(crate) trait BindingProjection {
 }
 
 impl BindingProjection for Db {
-    /// 吊销落库:本地档案状态置 REVOKED(墓碑语义,档案保留)。
+    /// 吊销落库:本地档案状态置 REVOKED(墓碑语义,档案保留)。 / Revocation: The local file status is REVOKED (tombstone semantics, archive retention).
     fn mark_citizen_revoked_conn(
         conn: &mut impl postgres::GenericClient,
         cid_number: &str,
@@ -119,10 +119,10 @@ impl BindingProjection for Db {
         .map_err(|e| format!("mark citizen revoked failed: {e}"))
     }
 
-    /// 链上身份推送成功回写(提交路径同步回写,精确到交易哈希与块高)。
+    /// 链上身份推送成功回写(提交路径同步回写,精确到交易哈希与块高)。 / On-chain identity push successfully writes back (the submission path is synchronously written back, accurate to the transaction hash and block height).
     ///
-    /// 出生日期 `citizen_birth_date` 是新增公民时必填、写入后不可修改的字段,
-    /// 任何编辑/回写路径都不得进入其 SET 子句(与链端 `BirthDateImmutable` 对齐)。
+    /// 出生日期 `citizen_birth_date` 是新增公民时必填、写入后不可修改的字段, / The date of birth `citizen_birth_date` is a field that must be filled in when adding citizens and cannot be modified after writing.
+    /// 任何编辑/回写路径都不得进入其 SET 子句(与链端 `BirthDateImmutable` 对齐)。 / Any editing/writing path must not enter its SET clause (aligned with the chain `BirthDateImmutable`).
     fn confirm_citizen_identity_onchain_conn(
         conn: &mut impl postgres::GenericClient,
         cid_number: &str,
@@ -171,7 +171,7 @@ impl BindingProjection for Db {
     }
 }
 
-// ──── SCALE 调用编码(identity pallet)────
+// ──── SCALE 调用编码(identity pallet)──── / ──── SCALE call code (identity pallet)────
 
 fn append_bounded(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend(Compact(bytes.len() as u32).encode());
@@ -181,11 +181,11 @@ fn append_bounded(out: &mut Vec<u8>, bytes: &[u8]) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FinalizedBindingExpectation {
     genesis_hash: [u8; 32],
-    /// 首次绑定为 None；换绑为交易提交前的绑定账户/revision。
+    /// 首次绑定为 None；换绑为交易提交前的绑定账户/revision。 / The first binding is None; the binding is the binding account/revision before the transaction is submitted.
     current_binding: Option<([u8; 32], u64)>,
     target_account_id: [u8; 32],
     target_binding_revision: u64,
-    /// 首次占号必须精确归因到本次注册局和账户承诺；换绑不改 CidRecord，故为 None。
+    /// 首次占号必须精确归因到本次注册局和账户承诺；换绑不改 CidRecord，故为 None。 / The first account must be accurately attributed to the registry and account commitment; the binding does not change CidRecord, so it is None.
     occupy_record: Option<(Vec<u8>, [u8; 32])>,
     authorization_expires_at: u64,
 }
@@ -299,9 +299,9 @@ fn encode_cid_rebind_authorization(
 
 /// occupy_cid(actor_cid_number, actor_role_code, cid_number, account_id, expires_at, citizen_signature)
 ///
-/// 占即绑:居住地/承诺哈希不再是 call 参数(commitment 链上算 blake2_256(account_id),
-/// 居住地去地域)。`account_id` = AccountId32,32 裸字节(无长度前缀);
-/// `occupy_signature` = 用户对 `CidOccupyAuthorization` 的签名,BoundedVec。
+/// 占即绑:居住地/承诺哈希不再是 call 参数(commitment 链上算 blake2_256(account_id), / Occupy and bind: Place of residence/commitment hash is no longer a call parameter (commitment chain calculates blake2_256(account_id),
+/// 居住地去地域)。`account_id` = AccountId32,32 裸字节(无长度前缀); / Go to the area of residence). `account_id` = AccountId32,32 naked bytes (no length prefix);
+/// `occupy_signature` = 用户对 `CidOccupyAuthorization` 的签名,BoundedVec。 / `occupy_signature` = the user's signature of `CidOccupyAuthorization`,BoundedVec.
 fn encode_occupy_cid_call(
     actor_cid_number: &str,
     actor_role_code: &str,
@@ -322,7 +322,7 @@ fn encode_occupy_cid_call(
     out
 }
 
-/// 验用户首次绑定签名；authorization 必须由当前链创世哈希、revision=0 和过期时间构造。
+/// 验用户首次绑定签名；authorization 必须由当前链创世哈希、revision=0 和过期时间构造。 / Verify the user's first binding signature; authorization must be constructed by the current chain creation hash, revision=0 and expiration time.
 fn verify_occupy_signature(account_id: &str, authorization: &[u8], signature_hex: &str) -> bool {
     let Some(account_id_bytes) = parse_account_id_bytes(account_id) else {
         return false;
@@ -340,7 +340,7 @@ fn verify_occupy_signature(account_id: &str, authorization: &[u8], signature_hex
 /// registrar_rebind_cid(actor_cid_number, actor_role_code, cid_number, new_account_id,
 /// expected_binding_revision, expires_at, new_account_signature)
 ///
-/// `new_account_signature` = 新账户对 `CidRebindAuthorization` 的签名,BoundedVec。
+/// `new_account_signature` = 新账户对 `CidRebindAuthorization` 的签名,BoundedVec。 / `new_account_signature` = New account's signature of `CidRebindAuthorization`,BoundedVec.
 fn encode_registrar_rebind_cid_call(
     actor_cid_number: &str,
     actor_role_code: &str,
@@ -363,7 +363,7 @@ fn encode_registrar_rebind_cid_call(
     out
 }
 
-/// 验新账户换绑签名；authorization 锁定链、旧/新账户、revision 与过期时间。
+/// 验新账户换绑签名；authorization 锁定链、旧/新账户、revision 与过期时间。 / Check the new account to change the binding signature; authorization pinned chain, old/new account, revision and expiration time.
 fn verify_registrar_rebind_signature(
     account_id: &str,
     authorization: &[u8],
@@ -384,8 +384,8 @@ fn verify_registrar_rebind_signature(
     sr25519::Pair::verify(&signature, message, &public)
 }
 
-/// 验当前账户对同一换绑授权载荷的签名；仅证明客户端可继承此前私有密文，不是注册局
-/// admin_rebind 的授权前提。当前账户不可用时注册局权限链仍可独立完成控制权换绑。
+/// 验当前账户对同一换绑授权载荷的签名；仅证明客户端可继承此前私有密文，不是注册局 / Check the signature of the current account to the same binding authorization load; only prove that the client can inherit the previous private ciphertext, not the registry.
+/// admin_rebind 的授权前提。当前账户不可用时注册局权限链仍可独立完成控制权换绑。 / The authorization premise of admin_rebind. When the current account is not available, the registry authority chain can still complete the control change independently.
 fn verify_current_account_signature(
     account_id: &str,
     authorization: &[u8],
@@ -512,32 +512,32 @@ fn encode_revoke_cid_call(
     out
 }
 
-// ──── DTO ────
+// 数据传输对象。 / ──── DTO ────
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PrepareCitizenOccupyOutput {
     pub(crate) request_id: String,
     pub(crate) cid_number: String,
-    /// 公民钱包域签名请求二维码；b.d 锁定创世哈希、CID、revision=0 和过期时间，
-    /// account_id 槽留零，钱包选定本账户后填入并签名。
+    /// 公民钱包域签名请求二维码；b.d 锁定创世哈希、CID、revision=0 和过期时间， / CitizenWallet domain signature request QR code; b.d pinned Genesis hash, CID, revision=0 and expiration time,
+    /// account_id 槽留零，钱包选定本账户后填入并签名。 / account_id slot keep the coin, the wallet selects this account and fills in and signs.
     pub(crate) citizen_sign_request: String,
     pub(crate) expires_at: i64,
 }
 
-/// 提交用户占号签名(第二段):管理员回扫用户已签名的响应二维码后回传。
+/// 提交用户占号签名(第二段):管理员回扫用户已签名的响应二维码后回传。 / Submit the user's signature (second paragraph): The administrator scans the user's signed response QR code and sends it back.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SubmitCitizenOccupyInput {
     pub(crate) request_id: String,
-    /// 用户钱包账户(0x 小写 hex),占即绑主键;由用户签名响应二维码带回。
+    /// 用户钱包账户(0x 小写 hex),占即绑主键;由用户签名响应二维码带回。 / The user's wallet account (0x is small and hex), the main key is tied; it is brought back by the user's signature in response to the QR code.
     pub(crate) account_id: String,
-    /// 用户对 CidOccupyAuthorization 的占号授权签名(域 OP_SIGN_CID_OCCUPY)。
+    /// 用户对 CidOccupyAuthorization 的占号授权签名(域 OP_SIGN_CID_OCCUPY)。 / The user's signature authorization for CidOccupyAuthorization (domain OP_SIGN_CID_OCCUPY).
     pub(crate) occupy_signature: String,
 }
 
-/// 提交用户占号签名返回:管理员冷签请求二维码(第三段冷签用)。
+/// 提交用户占号签名返回:管理员冷签请求二维码(第三段冷签用)。 / Submit the user's account signature back: the administrator's cold signature request QR code (the third paragraph of the cold signature).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SubmitCitizenOccupyOutput {
@@ -547,7 +547,7 @@ pub(crate) struct SubmitCitizenOccupyOutput {
     pub(crate) expires_at: i64,
 }
 
-/// 换绑第一段:注册局按链上身份类型和辖区规则为 CID 发起换绑钱包账户。
+/// 换绑第一段:注册局按链上身份类型和辖区规则为 CID 发起换绑钱包账户。 / The first paragraph of binding: The registry initiates binding wallet accounts for CID according to the on-chain identity type and jurisdiction rules.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -560,23 +560,23 @@ pub(crate) struct PrepareCitizenRebindInput {
 pub(crate) struct PrepareCitizenRebindOutput {
     pub(crate) request_id: String,
     pub(crate) cid_number: String,
-    /// 新钱包域签名请求二维码；b.d 锁定链、CID、当前账户、revision 和过期时间，
-    /// new_account_id 槽留零，钱包选定本账户后填入并签名。
+    /// 新钱包域签名请求二维码；b.d 锁定链、CID、当前账户、revision 和过期时间， / New wallet domain signature request QR code; b.d pinned chain, CID, current account, revision and expiration time,
+    /// new_account_id 槽留零，钱包选定本账户后填入并签名。 / Keep the coin in the new_account_id slot, and fill in and sign after selecting this account in the wallet.
     pub(crate) wallet_sign_request: String,
     pub(crate) expires_at: i64,
 }
 
-/// 换绑第二段:管理员回扫新钱包已签名的响应二维码后回传。
+/// 换绑第二段:管理员回扫新钱包已签名的响应二维码后回传。 / Change the second paragraph: The administrator scans the signed response QR code of the new wallet and sends it back.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SubmitCitizenRebindInput {
     pub(crate) request_id: String,
-    /// 新钱包账户(0x 小写 hex),换绑后 CID 绑定的新 account_id。
+    /// 新钱包账户(0x 小写 hex),换绑后 CID 绑定的新 account_id。 / New wallet account (0x small hex), the new account_id bound by CID after changing the binding.
     pub(crate) new_account_id: String,
-    /// 新账户对 CidRebindAuthorization 的换绑授权签名(域 OP_SIGN_CID_REGISTRAR_REBIND)。
+    /// 新账户对 CidRebindAuthorization 的换绑授权签名(域 OP_SIGN_CID_REGISTRAR_REBIND)。 / The new account's binding authorization signature for CidRebindAuthorization (domain OP_SIGN_CID_REGISTRAR_REBIND).
     pub(crate) new_account_signature: String,
-    /// 可选当前账户签名对；同时提供才表示客户端已完成此前私有数据交接预演。
+    /// 可选当前账户签名对；同时提供才表示客户端已完成此前私有数据交接预演。 / The current account signature pair can be selected; at the same time, it means that the client has completed the previous private data handover preview.
     pub(crate) current_account_id: Option<String>,
     pub(crate) current_account_signature: Option<String>,
 }
@@ -604,10 +604,10 @@ pub(crate) struct PrepareCitizenRevokeOutput {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PrepareCitizenRevokeInput {}
 
-// ──── handlers ────
+// 请求处理函数。 / ──── handlers ────
 
-/// 建档占号 prepare(第一段):校验 + onchina 服务端 `cid_seed` 发号;不建 call、不落档案。
-/// 返回 cid_number,供前端向用户展示带链、revision=0 和过期时间约束的占号授权二维码。
+/// 建档占号 prepare(第一段):校验 + onchina 服务端 `cid_seed` 发号;不建 call、不落档案。 / Build a file to occupy the number prepare (the first paragraph): check + onchina server `cid_seed` issue the number; do not build a call, do not drop the file.
+/// 返回 cid_number,供前端向用户展示带链、revision=0 和过期时间约束的占号授权二维码。 / Return cid_number for the front-end to show the user the number authorization QR code with chain, revision=0 and expiration time constraints.
 pub(crate) async fn prepare_citizen_occupy(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -626,8 +626,8 @@ pub(crate) async fn prepare_citizen_occupy(
     };
     let seed = cid_seed(&validated);
 
-    // 发号:本地投影查重后，从同一 finalized 快照确认登记、绑定和 revision 都不存在。
-    // 链上首次绑定不提供旧证明兼容或同账户续用；任何已登记状态都必须换候选号。
+    // 发号:本地投影查重后，从同一 finalized 快照确认登记、绑定和 revision 都不存在。 / Issue number: After the local projection is checked, it is confirmed that registration, binding and revision do not exist from the same finalized snapshot.
+    // 链上首次绑定不提供旧证明兼容或同账户续用；任何已登记状态都必须换候选号。 / The first binding on the chain does not provide the old certificate of compatibility or renewal with the account; any registered status must be changed to the candidate number.
     let mut chosen: Option<(String, FinalizedCidBinding, u64)> = None;
     for nonce in 0..CID_GENERATE_MAX_RETRY {
         let candidate = match generate_citizen_cid_candidate(&validated, &seed, nonce) {
@@ -669,7 +669,7 @@ pub(crate) async fn prepare_citizen_occupy(
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "发号重试耗尽");
     };
 
-    // 候选号生成和查重均未写库；先在同一快照核验占号权限，再消费本次唯一Passkey。
+    // 候选号生成和查重均未写库；先在同一快照核验占号权限，再消费本次唯一Passkey。 / Candidate number generation and weighting are not written to the library; first check the account authority in the same snapshot, and then consume the unique Passkey this time.
     let actor_role_code = match resolve_operation_role_at(
         &ctx,
         CitizenOperation::OccupyCid,
@@ -683,7 +683,7 @@ pub(crate) async fn prepare_citizen_occupy(
         Err(response) => return response,
     };
     let genesis_hash = finalized.genesis_hash;
-    // 链上写(occupy_cid extrinsic)硬规则 = passkey + 冷签:此处强制 passkey 断言(冷签在段3)。
+    // 链上写(occupy_cid extrinsic)硬规则 = passkey + 冷签:此处强制 passkey 断言(冷签在段3)。 / On-chain writing (occupy_cid extrinsic) hard rule = passkey + cold sign: force passkey assertions here (cold sign in paragraph 3).
     let occupy_grant_payload = serde_json::json!({
         "cidType": validated.cid_type,
         "actorRoleCode": actor_role_code,
@@ -704,7 +704,7 @@ pub(crate) async fn prepare_citizen_occupy(
     let issued_at = Utc::now();
     let expires_at = issued_at + Duration::seconds(SESSION_TTL_SECS);
     let request_id = format!("citizen-occupy-{}", Uuid::new_v4());
-    // pending 会话:call_data/nonce/signing_hash 占位,待用户签名回来后 promote 回填。
+    // pending 会话:call_data/nonce/signing_hash 占位,待用户签名回来后 promote 回填。 / Pending session: call_data/nonce/signing_hash occupies the place, wait for the user's signature to come back and fill in the promote.
     let session = ChainSignSession {
         request_id: request_id.clone(),
         purpose: PURPOSE_CITIZEN_OCCUPY_PENDING.to_string(),
@@ -732,7 +732,7 @@ pub(crate) async fn prepare_citizen_occupy(
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "占号会话落库失败");
     }
 
-    // account_id 槽以 32 字节零占位；钱包必须解析完整模板并在原槽位填入所选账户。
+    // account_id 槽以 32 字节零占位；钱包必须解析完整模板并在原槽位填入所选账户。 / The account_id slot occupies the place with 32 bytes; the wallet must parse the complete template and fill in the selected account in the original slot.
     let authorization_template = encode_cid_occupy_authorization(
         &genesis_hash,
         cid_number.as_str(),
@@ -777,9 +777,9 @@ pub(crate) async fn prepare_citizen_occupy(
     .into_response()
 }
 
-/// 提交用户占号签名(第二段):复核 finalized 未登记状态 → 验用户签名 →
-/// 构造 occupy_cid call(占即绑 account_id)→
-/// prepare_signing → 会话转正 → 返回管理员冷签请求二维码。
+/// 提交用户占号签名(第二段):复核 finalized 未登记状态 → 验用户签名 → / Submit the user's signature (second paragraph): review finalized unregistered status → check user signature →
+/// 构造 occupy_cid call(占即绑 account_id)→ / Construct occupy_cid call (occupy and bind account_id)→
+/// prepare_signing → 会话转正 → 返回管理员冷签请求二维码。 / prepare_signing → Session to regular → Return to the administrator's cold signature request QR code.
 pub(crate) async fn submit_citizen_occupy(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -862,7 +862,7 @@ pub(crate) async fn submit_citizen_occupy(
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "占号会话数据损坏");
     }
 
-    // 用户钱包账户(0x 小写 hex,占即绑主键)。
+    // 用户钱包账户(0x 小写 hex,占即绑主键)。 / User wallet account (0x small hex, occupy the main key).
     let Some(account_id_hex) = normalize_account_id(input.account_id.as_str()) else {
         return api_error(StatusCode::BAD_REQUEST, 1001, "用户钱包账户格式错误");
     };
@@ -921,7 +921,7 @@ pub(crate) async fn submit_citizen_occupy(
         &account_id_bytes,
         authorization_expires_at,
     );
-    // 链、CID、账户、revision=0、过期时间任一变化都会导致验签失败。
+    // 链、CID、账户、revision=0、过期时间任一变化都会导致验签失败。 / Any change in chain, CID, account, revision=0, and expiration time will lead to signature verification failure.
     if !verify_occupy_signature(
         account_id_hex.as_str(),
         &authorization,
@@ -1011,11 +1011,11 @@ pub(crate) async fn submit_citizen_occupy(
     .into_response()
 }
 
-/// 换绑 prepare(第一段):直接读取链上 finalized 绑定真源，不以本局投影限制办理入口。
+/// 换绑 prepare(第一段):直接读取链上 finalized 绑定真源，不以本局投影限制办理入口。 / Change the binding prepare (the first paragraph): directly read the finalized binding real source on the chain, and do not restrict the entrance by the bureau's projection.
 ///
-/// 匿名 CID 可由任一在册 CREG/FRG 办理；civic CID 的本市 CREG/对应省 FRG 边界由
-/// Runtime 统一鉴权。返回同一份完整授权模板：新钱包必须签名；当前钱包签名可选，
-/// 仅用于证明客户端可以在换绑生效时完成历史私有密文交接，不改变注册局强制换绑权限。
+/// 匿名 CID 可由任一在册 CREG/FRG 办理；civic CID 的本市 CREG/对应省 FRG 边界由 / Anonymous CID can be handled by any registered CREG/FRG; the CREG of the city of civic CID/the FRG boundary of the corresponding province is
+/// Runtime 统一鉴权。返回同一份完整授权模板：新钱包必须签名；当前钱包签名可选， / Runtime unified authentication. Return the same complete authorization template: the new wallet must be signed; the current wallet signature is optional,
+/// 仅用于证明客户端可以在换绑生效时完成历史私有密文交接，不改变注册局强制换绑权限。 / It is only used to prove that the client can complete the handover of historical private secret text when the binding change takes effect, without changing the mandatory binding authority of the registry.
 pub(crate) async fn prepare_citizen_rebind(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1044,8 +1044,8 @@ pub(crate) async fn prepare_citizen_rebind(
         Ok(value) => value,
         Err(resp) => return resp,
     };
-    // 链上写(registrar_rebind_cid extrinsic)硬规则 = passkey + 冷签:强制 passkey 断言(冷签在段3)。
-    // 注册局强制换绑不以当前账户签名为权限前提；passkey 是注册局侧操作者身份加固，不可省。
+    // 链上写(registrar_rebind_cid extrinsic)硬规则 = passkey + 冷签:强制 passkey 断言(冷签在段3)。 / On-chain writing (registrar_rebind_cid extrinsic) hard rule = passkey + cold sign: forced passkey assertions (cold sign in paragraph 3).
+    // 注册局强制换绑不以当前账户签名为权限前提；passkey 是注册局侧操作者身份加固，不可省。 / The compulsory binding of the registry does not take the current account signature as the premise of the authority; the passkey is the identity reinforcement of the operator on the side of the registry, which cannot be saved.
     let rebind_grant_payload = serde_json::json!({
         "cidNumber": cid_number,
         "actorRoleCode": actor_role_code,
@@ -1128,7 +1128,7 @@ pub(crate) async fn prepare_citizen_rebind(
         tracing::error!(error = %err, "insert rebind pending session failed");
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "换绑会话落库失败");
     }
-    // new_account_id 槽以 32 字节零占位；钱包必须在精确槽位填入所选新账户后签名。
+    // new_account_id 槽以 32 字节零占位；钱包必须在精确槽位填入所选新账户后签名。 / The new_account_id slot occupies zero space with 32 bytes; the wallet must be signed after filling in the selected new account in the exact slot.
     let authorization_template = encode_cid_rebind_authorization(
         &finalized.genesis_hash,
         cid_number.as_str(),
@@ -1174,8 +1174,8 @@ pub(crate) async fn prepare_citizen_rebind(
     .into_response()
 }
 
-/// 换绑第二段:复核 finalized 当前账户/revision 未变化 → 验新账户换绑签名 →
-/// 构造 registrar_rebind_cid call → prepare_signing → 会话转正。
+/// 换绑第二段:复核 finalized 当前账户/revision 未变化 → 验新账户换绑签名 → / The second paragraph of binding: review finalized current account/revision has not changed → check the new account binding signature →
+/// 构造 registrar_rebind_cid call → prepare_signing → 会话转正。 / Construct registrar_rebind_cid call → prepare_signing → session to regular.
 pub(crate) async fn submit_citizen_rebind(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1269,7 +1269,7 @@ pub(crate) async fn submit_citizen_rebind(
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "换绑会话数据损坏");
     }
 
-    // 新钱包账户(0x 小写 hex,换绑后 CID 绑定的新 account_id)。
+    // 新钱包账户(0x 小写 hex,换绑后 CID 绑定的新 account_id)。 / New wallet account (0x small hex, new account_id bound by CID after changing the binding).
     let Some(account_id_hex) = normalize_account_id(input.new_account_id.as_str()) else {
         return api_error(StatusCode::BAD_REQUEST, 1001, "新钱包账户格式错误");
     };
@@ -1283,7 +1283,7 @@ pub(crate) async fn submit_citizen_rebind(
             "新钱包账户不能与当前绑定账户相同",
         );
     }
-    // submit 前再次读取同一 finalized 快照；当前账户/revision 任一变化都使挑战失效。
+    // submit 前再次读取同一 finalized 快照；当前账户/revision 任一变化都使挑战失效。 / Read the same finalized snapshot again before submit; any change in the current account/revision invalidates the challenge.
     if session
         .context
         .get("origin_institution_cid")
@@ -1367,7 +1367,7 @@ pub(crate) async fn submit_citizen_rebind(
             );
         }
     };
-    // 新钱包签名锁定链、当前/新账户、revision 与过期时间；当前账户签名只决定数据是否可交接。
+    // 新钱包签名锁定链、当前/新账户、revision 与过期时间；当前账户签名只决定数据是否可交接。 / The new wallet signature pinned chain, current/new account, revision and expiration time; the current account signature only determines whether the data can be handed over.
     if !verify_registrar_rebind_signature(
         account_id_hex.as_str(),
         &authorization,
@@ -1457,7 +1457,7 @@ pub(crate) async fn submit_citizen_rebind(
     .into_response()
 }
 
-/// 吊销 prepare:登记表墓碑(最严档 PasskeyColdSign grant,与身份上链同档)。
+/// 吊销 prepare:登记表墓碑(最严档 PasskeyColdSign grant,与身份上链同档)。 / Revocation prepare: registration form tombstone (the strictest file PasskeyColdSign grant, the same file as the identity chain).
 pub(crate) async fn prepare_citizen_revoke(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1593,7 +1593,7 @@ pub(crate) async fn prepare_citizen_revoke(
 #[path = "../tests/citizens_occupy.rs"]
 mod tests;
 
-/// 安全重提继续用原CID绑定期望核对；只有原目标仍待办理才允许重提。
+/// 安全重提继续用原CID绑定期望核对；只有原目标仍待办理才允许重提。 / The security re-refer will continue to be checked with the original CID binding expectation; only the original target is still pending to be re-reletioned.
 pub(crate) async fn safe_module_resubmit(session: &ChainSignSession) -> bool {
     match finalized_binding_expectation(session) {
         Ok(Some((cid, expectation))) => {
@@ -1611,7 +1611,7 @@ pub(crate) async fn safe_module_resubmit(session: &ChainSignSession) -> bool {
         Err(_) => false,
     }
 }
-/// 使用原绑定核验函数，错误响应及链上确认条件保持。
+/// 使用原绑定核验函数，错误响应及链上确认条件保持。 / Using the original binding verification function, the error response and on-chain confirmation conditions are maintained.
 pub(crate) async fn verify_module_finalized_binding(
     session: &ChainSignSession,
     finalized: &onchina::chain_submit::FinalizedChainSubmit,

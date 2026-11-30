@@ -1,4 +1,4 @@
-// 封装公民端机构链信息的公开查询。
+// 封装公民端机构链信息的公开查询。 / Encapsulate the public inquiry of the institutional chain information of citizens.
 
 type ApiEnvelope<T> = {
   code: number;

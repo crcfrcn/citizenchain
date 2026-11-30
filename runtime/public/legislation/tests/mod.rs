@@ -1,13 +1,13 @@
-//! 装配立法测试Runtime、议员身份及投票引擎替身。
+//! 装配立法测试Runtime、议员身份及投票引擎替身。 / Assemble the legislative test Runtime, parliamentary identity and voting engine double.
 
 #![cfg(test)]
 
-//! 立法院模块第1步单测的 mock runtime。
+//! 立法院模块第1步单测的 mock runtime。 / The mock runtime of the Legislative Yuan module step 1 single test.
 //!
-//! legislation 业务壳通过 `engingcore::Config` 复用投票引擎核心,
-//! 通过自身 `Config::LegislationVoteEngine` 接立法投票引擎(第1步装 `()`)。
-//! mock 里:System + VotingEngine + InternalVote(供引擎 finalizer)+ Legislation,
-//! LegislationVoteEngine 装 `()`,InternalVoteProvider 用 TestInternalVoteProvider。
+//! legislation 业务壳通过 `engingcore::Config` 复用投票引擎核心, / Legislation business shell reuses the voting engine core through `engingcore::Config`,
+//! 通过自身 `Config::LegislationVoteEngine` 接立法投票引擎(第1步装 `()`)。 / Through its own `Config::LegislationVoteEngine` to connect the legislative voting engine (step 1 install `()`).
+//! mock 里:System + VotingEngine + InternalVote(供引擎 finalizer)+ Legislation, / In mock: System + VotingEngine + InternalVote (for engine finalizer) + Legislation,
+//! LegislationVoteEngine 装 `()`,InternalVoteProvider 用 TestInternalVoteProvider。 / LegislationVoteEngine install `()`, InternalVoteProvider with TestInternalVoteProvider.
 
 use super::*;
 use crate::pallet::{Article, Chapter, ChaptersOf, Houses, LawProposalSummary, Section};
@@ -69,16 +69,16 @@ impl pallet_timestamp::Config for Test {
     type WeightInfo = ();
 }
 
-// ───────── 测试身份常量 ─────────
-/// 现任议员/委员（机构身份由 actor CID 表达）。
+// ───────── 测试身份常量 ───────── / ─────── Test identity constant ────────
+/// 现任议员/委员（机构身份由 actor CID 表达）。 / Current legislator/member (institutional identity expressed by actor CID).
 pub fn legislator() -> AccountId32 {
     AccountId32::new([1u8; 32])
 }
-/// 非议员账户。
+/// 非议员账户。 / Non-member account.
 pub fn outsider() -> AccountId32 {
     AccountId32::new([2u8; 32])
 }
-/// 测试默认使用国家众议会作为发起机构。
+/// 测试默认使用国家众议会作为发起机构。 / The test defaults to the National Assembly as the initiator.
 pub const OWNER_CODE: InstitutionCode = *b"NRP\0";
 
 pub struct TestCitizenIdentityReader;
@@ -114,7 +114,7 @@ pub struct TestInstitutionRoleAuthorization;
 const PROPOSER_ROLE: &[u8] = b"LAW_PROPOSER";
 const VOTER_ROLE: &[u8] = b"LAW_VOTER";
 
-/// legislator() 是测试发起机构 CID 的唯一管理员；其它一律不是。
+/// legislator() 是测试发起机构 CID 的唯一管理员；其它一律不是。 / Legislator() is the sole administrator of the test initiator CID; the others are not.
 impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
 
 
@@ -204,7 +204,7 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
     }
 }
 
-/// 立法路由机构 CID 查询夹具；市级机构统一落在 GD002，确保同市校验能真实覆盖。
+/// 立法路由机构 CID 查询夹具；市级机构统一落在 GD002，确保同市校验能真实覆盖。 / Legislative routing agency CID query fixtures; municipal institutions are unified in GD002 to ensure that the same city verification can be truly covered.
 pub struct TestInstitutionCidQuery;
 
 impl TestInstitutionCidQuery {
@@ -255,7 +255,7 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -311,7 +311,7 @@ parameter_types! {
 impl crate::pallet::Config for Test {
     type ActivationWeightBudget = ActivationBudget;
     type RuntimeEvent = RuntimeEvent;
-    // 立法投票引擎单测装配为 ()(NotConfigured);端到端见 legislationvote 测试。
+    // 立法投票引擎单测装配为 ()(NotConfigured);端到端见 legislationvote 测试。 / The single test assembly of the legislative voting engine is () (Not Configured); see the legislationvote test end-to-end.
     type LegislationVoteEngine = ();
     type InstitutionCidQuery = TestInstitutionCidQuery;
     type InstitutionRoleAuthorization = TestInstitutionRoleAuthorization;
@@ -338,8 +338,8 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
     ext
 }
 
-// ───────── 测试数据构造 helper(章>节>条>款)─────────
-/// 构造一条无款条文(body = 正文)。
+// ───────── 测试数据构造 helper(章>节>条>款)───────── / ─────── Test data construction helper (chapter> section> article> paragraph) ─────────
+/// 构造一条无款条文(body = 正文)。 / Construct a clause (body = body).
 pub fn article(number: u32, body: &[u8]) -> Article<Test> {
     Article::<Test> {
         number,
@@ -352,7 +352,7 @@ pub fn article(number: u32, body: &[u8]) -> Article<Test> {
     }
 }
 
-/// 构造指定节号及其条文，供宪法三层编号唯一性测试复用。
+/// 构造指定节号及其条文，供宪法三层编号唯一性测试复用。 / Construct the designated section number and its provisions for the uniqueness test and reuse of the three-layer number of the Constitution.
 pub fn section(number: u32, articles: Vec<Article<Test>>) -> Section<Test> {
     Section::<Test> {
         number,
@@ -362,7 +362,7 @@ pub fn section(number: u32, articles: Vec<Article<Test>>) -> Section<Test> {
     }
 }
 
-/// 构造指定章号及其各节，供宪法三层编号唯一性测试复用。
+/// 构造指定章号及其各节，供宪法三层编号唯一性测试复用。 / Construct the designated chapter number and its sections for the uniqueness test and reuse of the three-layer number of the Constitution.
 pub fn chapter(number: u32, sections: Vec<Section<Test>>) -> Chapter<Test> {
     Chapter::<Test> {
         number,
@@ -372,18 +372,18 @@ pub fn chapter(number: u32, sections: Vec<Section<Test>>) -> Chapter<Test> {
     }
 }
 
-/// 构造任意章结构的有界宪法全文。
+/// 构造任意章结构的有界宪法全文。 / The full text of the bounded constitution that constructs an arbitrary chapter structure.
 pub fn structured_chapters(chapters: Vec<Chapter<Test>>) -> ChaptersOf<Test> {
     BoundedVec::try_from(chapters).expect("chapters within bound")
 }
 
-/// 把若干条包成「1 章 1 节」的法律全文(测试用)。
+/// 把若干条包成「1 章 1 节」的法律全文(测试用)。 / Wrap several articles into the full text of the law of "Chapter 1 Section 1" (for testing).
 pub fn chapters_of(articles: Vec<Article<Test>>) -> ChaptersOf<Test> {
     structured_chapters(vec![chapter(1, vec![section(1, articles)])])
 }
 
-/// 构造两章宪法:核心章(第一章总则)+ 一般章(第二章),供第十九条章→档位测试。
-/// 核心章(`chapters[0]`)条款改动要求特别案,一般章条款改动要求重要案。
+/// 构造两章宪法:核心章(第一章总则)+ 一般章(第二章),供第十九条章→档位测试。 / Construct two chapters of the constitution: the core chapter (Chapter I General Provisions) + the General Chapter (Chapter II), for Article 19 → Gear test.
+/// 核心章(`chapters[0]`)条款改动要求特别案,一般章条款改动要求重要案。 / The core chapter (`chapters[0]`) clause changes require special cases, and the general chapter clause changes require important cases.
 pub fn chapters_core_general(
     core_articles: Vec<Article<Test>>,
     general_articles: Vec<Article<Test>>,
@@ -411,7 +411,7 @@ pub fn title(s: &[u8]) -> BoundedVec<u8, MaxTitleLen> {
     BoundedVec::try_from(s.to_vec()).expect("title within bound")
 }
 
-/// 国家两院序列：国家众议会 → 国家参议会。
+/// 国家两院序列：国家众议会 → 国家参议会。 / The sequence of the two houses of the country: the National Assembly of the House of Representatives → the National Senate.
 pub fn houses() -> Houses {
     BoundedVec::try_from(vec![
         TestInstitutionCidQuery::bounded_cid(OWNER_CODE),
@@ -420,16 +420,16 @@ pub fn houses() -> Houses {
     .expect("houses within bound")
 }
 
-// 国家行政签署机构(法定代表人=签署人)。
+// 国家行政签署机构(法定代表人=签署人)。 / National administrative signing agency (legal representative = signatory).
 pub const EXEC_CODE: InstitutionCode = *b"PRS\0";
-/// 提案机构 CID；legislator() 是其管理员。
+/// 提案机构 CID；legislator() 是其管理员。 / The proposal agency CID; legislator() is its administrator.
 pub fn actor_cid_number() -> engingcore::types::CidNumber {
     TestInstitutionCidQuery::bounded_cid(OWNER_CODE)
 }
 pub fn proposer_role_code() -> engingcore::types::RoleCode {
     PROPOSER_ROLE.to_vec().try_into().expect("test role fits")
 }
-/// 行政签署机构 CID。
+/// 行政签署机构 CID。 / Administrative signatory CID.
 pub fn executive_cid_number() -> engingcore::types::CidNumber {
     TestInstitutionCidQuery::bounded_cid(EXEC_CODE)
 }
@@ -455,12 +455,12 @@ pub fn municipal_executive_cid_number() -> engingcore::types::CidNumber {
     TestInstitutionCidQuery::bounded_cid(*b"CGOV")
 }
 
-/// 从测试机构的原 CID 取得地域；不使用旧复合数字夹具。
+/// 从测试机构的原 CID 取得地域；不使用旧复合数字夹具。 / Get the geography from the original CID of the test institution; do not use the old composite number fixtures.
 pub fn municipal_region() -> LawRegion {
     LawRegion::from_cid(3, &municipal_actor_cid_number()).expect("valid municipal CID")
 }
 
-/// 直接构造一个 Enact 提案摘要(用于直调 write_law_version 预置法律)。
+/// 直接构造一个 Enact 提案摘要(用于直调 write_law_version 预置法律)。 / Directly construct an Enact proposal summary (used to directly adjust the write_law_version preset law).
 pub fn enact_summary(
     tier: Tier,
     region: LawRegion,
@@ -508,7 +508,7 @@ mod cases;
 
 mod performance;
 
-// 预算约束只分批处理队列，不改变法律的原定生效时间。
+// 预算约束只分批处理队列，不改变法律的原定生效时间。 / The budget constraint only processes the queue in batches and does not change the original effective time of the law.
 #[test]
 fn activation_budget_keeps_work_and_rotates_future_entries() {
     use crate::weights::WeightInfo;

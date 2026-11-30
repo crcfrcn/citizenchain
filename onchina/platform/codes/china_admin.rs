@@ -1,6 +1,6 @@
-//! 行政区划管理员只读接口。
+//! 行政区划管理员只读接口。 / Administrative division administrator read-only interface.
 
-// 参数校验辅助函数直接返回统一 Axum Response，错误仅发生在请求拒绝路径。
+// 参数校验辅助函数直接返回统一 Axum Response，错误仅发生在请求拒绝路径。 / The parameter verification auxiliary function directly returns a unified Axum Response, and the error only occurs in the request rejection path.
 #![allow(clippy::result_large_err)]
 
 use axum::{

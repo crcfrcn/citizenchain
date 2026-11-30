@@ -1,5 +1,5 @@
-// 静态扫码金标：既有@rc-component/qrcode 1.1.3公开QRCodeSVG输出，内容QR_V1。
-// 运行测试不依赖编码器；这里只展开黑白网格，真正解码使用包内ZXing-C++ 3.1.1。
+// 静态扫码金标：既有@rc-component/qrcode 1.1.3公开QRCodeSVG输出，内容QR_V1。 / Static scanning golden fixtures: existing @rc-component/qrcode 1.1.3 public QRCodeSVG output, content QR_V1.
+// 运行测试不依赖编码器；这里只展开黑白网格，真正解码使用包内ZXing-C++ 3.1.1。 / Running the test does not rely on the encoder; only the black and white grid is deployed here, and the real decoding uses ZXing-C++ 3.1.1 in the package.
 const modules = [
   '00000000000000000000000000000',
   '00000000000000000000000000000',

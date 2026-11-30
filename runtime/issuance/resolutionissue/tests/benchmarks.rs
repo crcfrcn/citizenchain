@@ -1,4 +1,4 @@
-//! 决议发行完整模块 Benchmark 定义。
+//! 决议发行完整模块 Benchmark 定义。 / The resolution issues the definition of the complete module Benchmark.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -8,7 +8,7 @@ use frame_support::{
     traits::{EnsureOrigin, Get},
     BoundedVec,
 };
-use primitives::cid::china::china_cb::CHINA_CB;
+use primitives::cid::country::country_cb::COUNTRY_CB;
 use sp_runtime::traits::{CheckedAdd, SaturatedConversion, Zero};
 use sp_std::{vec, vec::Vec};
 use engingcore::CitizenIdentityReader;
@@ -20,7 +20,7 @@ fn decode_account<T: pallet::Config>(raw: [u8; 32]) -> T::AccountId {
 }
 
 fn prc_recipients<T: pallet::Config>() -> BoundedVec<T::AccountId, T::MaxAllocations> {
-    let recipients: Vec<T::AccountId> = CHINA_CB
+    let recipients: Vec<T::AccountId> = COUNTRY_CB
         .iter()
         .skip(1)
         .map(|node| decode_account::<T>(node.main_account))
@@ -59,7 +59,7 @@ fn full_allocations<T: pallet::Config>() -> (pallet::AllocationOf<T>, pallet::Ba
 }
 
 fn nrc_cid_number() -> engingcore::types::CidNumber {
-    CHINA_CB[0]
+    COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()

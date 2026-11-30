@@ -1,4 +1,4 @@
-//! 验证各码型唯一黄金样例、字段集合及节点部署意图往返。
+//! 验证各码型唯一黄金样例、字段集合及节点部署意图往返。 / Verify the unique golden sample, field collection and node deployment intention of each code type round trip.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// 节点部署为独立链下批准，固定身份与签名域不会误入发布或链交易。
+/// 节点部署为独立链下批准，固定身份与签名域不会误入发布或链交易。 / Node deployment uses independent off-chain approval; its fixed identity and signing domain cannot be mistaken for publication approval or a chain transaction.
 #[test]
 fn node_deploy_intent_round_trip_and_rejects_cross_target_or_suffix() {
     use qr_protocol::{
@@ -27,7 +27,7 @@ fn node_deploy_intent_round_trip_and_rejects_cross_target_or_suffix() {
     };
     let encoded = encode_node_deploy_intent(&intent).expect("准确节点批准可编码");
     assert_eq!(encoded.len(), 126);
-    // 五种码型中的签名请求同时作为Swift、Dart与Rust的节点格式2公开金标。
+    // 五种码型中的签名请求同时作为Swift、Dart与Rust的节点格式2公开金标。 / Signing requests across the five code types also serve as public node-format-2 golden vectors for Swift, Dart, and Rust.
     use base64::Engine as _;
     let sample = load("sign_request.json");
     let expected = base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -141,7 +141,7 @@ fn expect_account_id(body: &Value, key: &str, what: &str) {
     );
 }
 
-/// 五个 fixture 文件齐备,且 `p`/`k` 与文件名对应。
+/// 五个 fixture 文件齐备,且 `p`/`k` 与文件名对应。 / Five fixture files are complete, and `p`/`k` corresponds to the file name.
 #[test]
 fn fixtures_cover_all_five_kinds_with_matching_k() {
     for (name, k) in [
@@ -158,7 +158,7 @@ fn fixtures_cover_all_five_kinds_with_matching_k() {
     }
 }
 
-/// 固定码(k=3/k=5)禁带 `i`/`e`;临时码(k=1/2/4)必带。
+/// 固定码(k=3/k=5)禁带 `i`/`e`;临时码(k=1/2/4)必带。 / Fixed code (k=3/k=5) is forbidden to bring `i`/`e`; temporary code (k=1/2/4) must be brought.
 #[test]
 fn fixture_envelopes_respect_fixed_and_temporary_shape() {
     for name in ["user_contact.json", "account_id_code.json"] {
@@ -173,7 +173,7 @@ fn fixture_envelopes_respect_fixed_and_temporary_shape() {
     }
 }
 
-/// body 键集必须精确等于 spec 规定的单字母集合。
+/// body 键集必须精确等于 spec 规定的单字母集合。 / The body key set must be exactly equal to the single letter set specified by spec.
 #[test]
 fn fixture_bodies_use_exact_single_letter_keys() {
     expect_keys(
@@ -203,7 +203,7 @@ fn fixture_bodies_use_exact_single_letter_keys() {
     );
 }
 
-/// 旧长字段一律不得复活(spec 铁律:遇旧字段必须报错)。
+/// 旧长字段一律不得复活(spec 铁律:遇旧字段必须报错)。 / Old long fields must not be revived (spec iron rule: errors must be reported when old fields are encountered).
 #[test]
 fn fixtures_contain_no_legacy_long_field_names() {
     const LEGACY: [&str; 5] = [
@@ -231,7 +231,7 @@ fn fixtures_contain_no_legacy_long_field_names() {
     }
 }
 
-/// 所有携带 `n` 的码型,其 `account_id` 必须是规范小写 `0x` + 64 hex。
+/// 所有携带 `n` 的码型,其 `account_id` 必须是规范小写 `0x` + 64 hex。 / All code types carrying `n`, their `account_id` must be standardized lowercase `0x` + 64 hex.
 #[test]
 fn fixture_account_ids_are_canonical() {
     for name in [
@@ -243,9 +243,9 @@ fn fixture_account_ids_are_canonical() {
     }
 }
 
-/// 签名请求 fixture 的动作码必须在 registry 在册。
+/// 签名请求 fixture 的动作码必须在 registry 在册。 / Every signing-request fixture's action code must be registered in the registry.
 ///
-/// 否则签名端查不到中文动作名,按铁律必须红色拒签 —— 一个不可签的样例当金标是自欺。
+/// 否则签名端查不到中文动作名,按铁律必须红色拒签 —— 一个不可签的样例当金标是自欺。 / Otherwise the signer cannot find the Chinese action name and must reject signing with a red status; an unsignable sample is not a valid golden vector.
 #[test]
 fn sign_request_fixture_action_is_registered() {
     let env = load("sign_request.json");

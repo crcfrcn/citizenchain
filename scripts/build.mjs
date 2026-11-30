@@ -1,7 +1,7 @@
 import {ok} from 'node:assert/strict'; import {execFileSync} from 'node:child_process';
-import {chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
-import {product} from './config.mjs';
+import {product,applicationIdentifier} from './config.mjs';
 const root = resolve(import.meta.dirname, '..'), local = process.argv[2] === 'compile', platform = process.argv[local ? 3 : 2], plan = product.platforms[platform];
 ok(plan?.bundle && process.platform === plan.host && process.arch === plan.arch && (!local || platform === 'macos'), '构建必须在对应原生平台运行');
 const work = join(root, 'target/build', local ? 'local-darwin' : platform), output = join(work, 'artifact'), resources = join(work, 'resources'); const shared = join(homedir(), 'tataku'), target = join(work, 'cargo-target'), frontend = join(root, 'node/frontend'); const node = realpathSync(local ? join(shared, 'bin/node') : process.execPath), npm = join(dirname(node), platform === 'windows' ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js');
@@ -28,8 +28,8 @@ const version = env.CITIZENCHAIN_RELEASE_VERSION || JSON.parse(readFileSync(join
 if (os === 'macos') {
   const bundle = join(installer, '安装公民链.app/Contents'), helper = join(bundle, 'MacOS/citizenchain-install'), info = join(bundle, 'Info.plist');
   mkdirSync(dirname(helper), {recursive: true}); run('/usr/bin/plutil', ['-create', 'xml1', info]);
-  for (const [key, value] of Object.entries({CFBundleIdentifier: 'macOS.citizenappchain.installer', CFBundleExecutable: 'citizenchain-install', CFBundlePackageType: 'APPL', CFBundleVersion: version, CFBundleShortVersionString: version})) run('/usr/bin/plutil', ['-insert', key, '-string', value, info]);
-  const settings = join(work, 'InstallerSigning.swift'); writeFileSync(settings, 'enum InstallerSigning { static let team = "MHYMVRN6FC"; static let version = ' + JSON.stringify(version) + ' }\n');
+  for (const [key, value] of Object.entries({CFBundleIdentifier: applicationIdentifier(platform)+'.installer', CFBundleExecutable: 'citizenchain-install', CFBundlePackageType: 'APPL', CFBundleVersion: version, CFBundleShortVersionString: version})) run('/usr/bin/plutil', ['-insert', key, '-string', value, info]);
+  const settings = join(work, 'InstallerSigning.swift'); writeFileSync(settings, 'enum InstallerSigning { static let identifier = '+JSON.stringify(applicationIdentifier(platform))+'; static let team = "MHYMVRN6FC"; static let version = ' + JSON.stringify(version) + ' }\n');
   run('/usr/bin/xcrun', ['swiftc', '-O', 'node/desktop/installer/macos.swift', settings, '-o', helper]);
   const files = readdirSync(resources, {recursive: true, withFileTypes: true}).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
   for (const file of files) { if (!run('/usr/bin/file', ['-b', file], root, 'pipe').startsWith('Mach-O')) continue;
@@ -43,8 +43,22 @@ if (os === 'macos') {
   }
   if (!local) for (const file of [...readdirSync(resources, {recursive: true, withFileTypes: true}).filter(e => e.isFile() && run('/usr/bin/file', ['-b', join(e.parentPath,e.name)], root, 'pipe').startsWith('Mach-O')).map(e=>join(e.parentPath,e.name)), dirname(bundle)]) run('/usr/bin/codesign', ['--force', '--timestamp', '--options', 'runtime', '--sign', env.APPLE_SIGNING_IDENTITY, file]);
 }
-run(node, [npm, 'run', 'build'], frontend); const config = {version, build: {beforeBuildCommand: null, frontendDist: env.CITIZENCHAIN_FRONTEND_DIST}, bundle: {resources: {[resources + sep]: '.'}, ...(env.CITIZENCHAIN_MAC_PROFILE ? {macOS: {files: {'embedded.provisionprofile': env.CITIZENCHAIN_MAC_PROFILE}}} : {})}};
+if (os === 'linux') {
+  const desktop=join(installer,'citizenchain.desktop');
+  writeFileSync(desktop,readFileSync(join(root,'node/desktop/installer/linux.desktop'),'utf8').replace('{{identifier}}',applicationIdentifier(platform)));
+}
+run(node, [npm, 'run', 'build'], frontend); const config = {identifier:applicationIdentifier(platform),version, build: {beforeBuildCommand: null, frontendDist: env.CITIZENCHAIN_FRONTEND_DIST}, bundle: {...(os==='linux'?{linux:{deb:{desktopTemplate:join(installer,'citizenchain.desktop')}}}:{}),resources: {[resources + sep]: '.'}, ...(env.CITIZENCHAIN_MAC_PROFILE ? {macOS: {files: {'embedded.provisionprofile': env.CITIZENCHAIN_MAC_PROFILE}}} : {})}};
 run(node, [join(frontend, 'node_modules/@tauri-apps/cli/tauri.js'), 'build', ...(local ? ['--runner', env.CARGO] : []), '--config', JSON.stringify(config), '--bundles', plan.bundle, '--ci', '--', '--locked', '--config', join(root, 'config.toml')], join(root, 'node'));
 const bundles = join(target, 'release/bundle', os === 'macos' ? 'macos' : plan.bundle), files = readdirSync(bundles).filter(file => file.endsWith(plan.extension));
 ok(files.length === 1); mkdirSync(output); const artifact = join(output, local ? 'citizenchain.app' : plan.output);
-if (os === 'macos') run('/usr/bin/ditto', [join(bundles, files[0]), artifact]); else copy(join(bundles, files[0]), artifact);
+if (os === 'macos') run('/usr/bin/ditto', [join(bundles, files[0]), artifact]);
+else if (os === 'linux') {
+  // Wayland/GTK应用ID与桌面文件名保持一致，复用Debian打包工具。 / Match GTK/Wayland identity to the desktop filename using Debian tools.
+  const stage=join(work,'deb-identity'); rmSync(stage,{recursive:true,force:true});
+  run('dpkg-deb',['--raw-extract',join(bundles,files[0]),stage]);
+  const oldName='usr/share/applications/citizenchain.desktop', newName=`usr/share/applications/${applicationIdentifier(platform)}.desktop`;
+  renameSync(join(stage,oldName),join(stage,newName));
+  const sums=join(stage,'DEBIAN/md5sums');
+  if(existsSync(sums)) writeFileSync(sums,readFileSync(sums,'utf8').replaceAll(oldName,newName));
+  run('dpkg-deb',['--build','--root-owner-group',stage,artifact]);
+} else copy(join(bundles, files[0]), artifact);

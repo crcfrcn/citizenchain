@@ -1,4 +1,4 @@
-// 挂载节点桌面应用及其全局样式。
+// 挂载节点桌面应用及其全局样式。 / The mount node desktop application and its global style.
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';

@@ -1,4 +1,4 @@
-//! 验证提案和分离元数据解码及链上状态投影。
+//! 验证提案和分离元数据解码及链上状态投影。 / Verify the proposal and separate metadata decoding and on-chain state projection.
 
 use super::*;
 use codec::Encode;
@@ -10,19 +10,19 @@ fn body(cid: &[u8]) -> RepresentativeBody {
     }
 }
 
-/// Proposal 镜像从链端字段序编码的 golden 逐字节解码一致。
+/// Proposal 镜像从链端字段序编码的 golden 逐字节解码一致。 / The proposal mirror image is consistent with the golden byte-by-byte decoding encoded from the chain-end field sequence.
 #[test]
 fn proposal_decodes_from_field_ordered_golden() {
     let mut golden = Vec::new();
-    golden.extend(2u8.encode()); // kind = 立法
-    golden.extend(10u8.encode()); // stage = 院内
-    golden.extend(0u8.encode()); // status = 投票中
+    golden.extend(2u8.encode()); // kind = 立法 / Kind = legislation
+    golden.extend(10u8.encode()); // stage = 院内 / Stage = in the courtyard
+    golden.extend(0u8.encode()); // status = 投票中 / Status = voting
     golden.extend(Some(*b"NRP\0").encode()); // internal_code
     golden.extend(Some(b"LN001-NRP0G-000000001-2026".to_vec()).encode()); // actor_cid_number
     golden.extend(Option::<[u8; 32]>::None.encode()); // execution_account_id
     golden.extend(vec![b"LN001-NRP0G-000000001-2026".to_vec()].encode()); // subject_cid_numbers
-    golden.extend(100u32.encode()); // start
-    golden.extend(200u32.encode()); // end
+    golden.extend(100u32.encode()); // 开始。 / start
+    golden.extend(200u32.encode()); // 结束。 / end
 
     let proposal = OnChainProposal::decode(&mut &golden[..]).expect("decode Proposal");
     assert_eq!(proposal.kind, 2);
@@ -36,7 +36,7 @@ fn proposal_decodes_from_field_ordered_golden() {
     assert_eq!(proposal.start, 100);
 }
 
-/// 代表元数据与法律元数据按两个独立存储布局解码。
+/// 代表元数据与法律元数据按两个独立存储布局解码。 / Representing metadata and legal metadata are decoded according to two independent storage layouts.
 #[test]
 fn split_meta_mirrors_decode_independently() {
     let bodies: Vec<RepresentativeBody> = vec![
@@ -44,11 +44,11 @@ fn split_meta_mirrors_decode_independently() {
         body(b"LN001-NSN0G-000000001-2026"),
     ];
     let mut representative_golden = Vec::new();
-    representative_golden.extend(1u8.encode()); // Sequential
+    representative_golden.extend(1u8.encode()); // 按顺序推进各代表机构。 / Sequential
     representative_golden.extend(bodies.encode());
     representative_golden.extend(0u32.encode()); // current_body
-    representative_golden.extend(1u8.encode()); // Major
-    representative_golden.extend(1u8.encode()); // Legislation
+    representative_golden.extend(1u8.encode()); // 重要案。 / Major
+    representative_golden.extend(1u8.encode()); // 立法。 / Legislation
     let representative = OnChainRepresentativeMeta::decode(&mut &representative_golden[..])
         .expect("decode RepresentativeMeta");
     assert_eq!(representative.current_body, 0);
@@ -75,7 +75,7 @@ fn split_meta_mirrors_decode_independently() {
     assert!(OnChainLegislationMeta::decode_all(&mut &golden[..golden.len() - 1]).is_err());
 }
 
-/// VoteCount 镜像解码 + 组装 LegProposalState(计票加宽、houses→HouseRef)。
+/// VoteCount 镜像解码 + 组装 LegProposalState(计票加宽、houses→HouseRef)。 / VoteCount mirror decoding + assembly LegProposalState (vote counting broadens, houses→HouseRef).
 #[test]
 fn build_state_projects_tally_and_houses() {
     let proposal = OnChainProposal {

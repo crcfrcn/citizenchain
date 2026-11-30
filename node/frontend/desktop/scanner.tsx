@@ -1,4 +1,4 @@
-// 管理桌面二维码扫描及地址码识别弹窗。
+// 管理桌面二维码扫描及地址码识别弹窗。 / Manage desktop QR code scanning and address code recognition pop-up windows.
 
 import { ScannerView, createQrAssembler } from "@gmb/scanner-react";
 import { parseAddressQr, type AddressScanResult } from "../client/parseAddressQr";
@@ -6,7 +6,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 
 
 
-// 节点产品扫码外壳：视觉遮罩留在产品内，设备识别统一交给仓库共享适配器。
+// 节点产品扫码外壳：视觉遮罩留在产品内，设备识别统一交给仓库共享适配器。 / Node product scanning shell: the visual mask remains in the product, and the device identification is uniformly handed over to the repository sharing adapter.
 
 
 type ScannerProps = {
@@ -72,7 +72,7 @@ export function QrScanner({ onScan, onError }: ScannerProps) {
         )}
       </div>
     </div>
-    {/* 进度与左侧有效时间共用画面外的元数据样式，不覆盖摄像头。 */}
+    {/* 进度与左侧有效时间共用画面外的元数据样式，不覆盖摄像头。 / The progress and the effective time on the left share the metadata style outside the screen and do not cover the camera. */}
     <div className="citizen-signature-meta" role="status">
       {progress > 0 && progress < 100 ? `正在接收签名 ${progress}%` : null}
     </div>
@@ -80,7 +80,7 @@ export function QrScanner({ onScan, onError }: ScannerProps) {
   );
 }
 
-// 扫码填入地址弹层：复用 QrScanner，解析结果后回调。
+// 扫码填入地址弹层：复用 QrScanner，解析结果后回调。 / Scan the code to fill in the address pop-up layer: reuse QrScanner, parse the results and call back.
 
 
 type AddressProps = {
@@ -98,7 +98,7 @@ export function AddressScanModal({ onResult, onClose }: AddressProps) {
       onResult(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : '解析失败');
-      // 重新挂载 QrScanner 继续扫
+      // 重新挂载 QrScanner 继续扫 / Re-load QrScanner and continue scanning
       setScanKey((k) => k + 1);
     }
   }, [onResult]);

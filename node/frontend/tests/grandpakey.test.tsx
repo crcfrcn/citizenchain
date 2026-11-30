@@ -1,4 +1,4 @@
-// 验证GRANDPA状态、准备和提交IPC及失败不自动重放。
+// 验证GRANDPA状态、准备和提交IPC及失败不自动重放。 / Verify the status of GRANDPA, prepare and submit IPC, and failure will not be automatically replayed.
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {grandpaKeyChangeApi} from '../grandpa/api';

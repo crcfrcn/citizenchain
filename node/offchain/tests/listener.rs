@@ -1,4 +1,4 @@
-//! 验证链上事件只更新所属清算行存款和批次状态。
+//! 验证链上事件只更新所属清算行存款和批次状态。 / The verification chain event only updates the deposit and batch status of the clearing bank.
 
 use super::*;
 
@@ -85,8 +85,8 @@ fn convert_event_deposited() {
 
 #[test]
 fn convert_event_payment_settled_maps_field_names() {
-    // runtime pallet 字段 `transfer_amount` / `fee_amount` 要映射到 node 侧
-    // 简化结构 `amount` / `fee`,顺序和语义都不能丢。
+    // runtime pallet 字段 `transfer_amount` / `fee_amount` 要映射到 node 侧 / Runtime pallet field `transfer_amount` / `fee_amount` to be mapped to the node side
+    // 简化结构 `amount` / `fee`,顺序和语义都不能丢。 / Simplify the structure `amount` / `fee`, and the order and semantics cannot be lost.
     let payer = AccountId32::new([1u8; 32]);
     let payer_bank: Vec<u8> = b"GD001-PRB0T-239565809-2026".to_vec();
     let recipient = AccountId32::new([2u8; 32]);
@@ -125,8 +125,8 @@ fn convert_event_payment_settled_maps_field_names() {
 
 #[test]
 fn convert_event_non_offchain_returns_none() {
-    // `System::Remarked` 这类非本 pallet 的事件必须返回 None,
-    // 否则会把所有系统事件都喂给 ledger。
+    // `System::Remarked` 这类非本 pallet 的事件必须返回 None, / Non-pally events such as `System::Remarked` must return None,
+    // 否则会把所有系统事件都喂给 ledger。 / Otherwise, all system events will be fed to ledger.
     let ev = runtime::RuntimeEvent::System(frame_system::Event::CodeUpdated {
         hash: Default::default(),
     });

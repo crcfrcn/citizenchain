@@ -1,10 +1,10 @@
-//! 验证立法提案分类的接口文本及索引编码。
+//! 验证立法提案分类的接口文本及索引编码。 / Verify the interface text and index code of the legislative proposal classification.
 
 use super::*;
 
 #[test]
 fn proposal_category_serializes_to_snake_case() {
-    // 前端 ProposalCategory 联合类型为 'law' | 'personnel' | 'budget',必须逐字一致。
+    // 前端 ProposalCategory 联合类型为 'law' | 'personnel' | 'budget',必须逐字一致。 / The joint type of front-end ProposalCategory is 'law' | 'personnel' | 'budget', which must be verbatim consistent.
     assert_eq!(
         serde_json::to_string(&ProposalCategory::Law).unwrap(),
         "\"law\""

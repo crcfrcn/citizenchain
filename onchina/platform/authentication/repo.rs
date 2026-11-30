@@ -1,4 +1,4 @@
-//! 读写登录挑战、会话、机构绑定及安全动作记录。
+//! 读写登录挑战、会话、机构绑定及安全动作记录。 / Read and write login challenges, sessions, institutional binding and security action records.
 
 use chrono::{DateTime, Duration, Utc};
 use sha2::{Digest, Sha256};
@@ -23,7 +23,7 @@ fn binding_from_row(row: &postgres::Row) -> Result<NodeInstitutionBinding, Strin
     })
 }
 
-/// 候选展示资料只从所属机构投影读取，不授予任职或业务权限。
+/// 候选展示资料只从所属机构投影读取，不授予任职或业务权限。 / Candidate display materials are only read from the projection of the affiliated institution, and are not granted position or business rights.
 type BindingCandidateMetadata = (
     String,
     Option<String>,
@@ -56,7 +56,7 @@ pub(crate) fn resolve_binding_candidate_metadata_conn(
     Ok(row.map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5))))
 }
 
-/// 只补齐候选机构的展示元数据。该函数禁止写入任何授权作用域。
+/// 只补齐候选机构的展示元数据。该函数禁止写入任何授权作用域。 / Only complete the display metadata of the candidate institution. This function prohibits writing to any authorization scope.
 pub(crate) fn hydrate_candidate_institution_metadata_conn(
     conn: &mut impl postgres::GenericClient,
     candidate: &mut AdminInstitutionCandidate,
@@ -84,11 +84,11 @@ pub(crate) fn hydrate_candidate_institution_metadata_conn(
     Ok(changed)
 }
 
-/// 授权作用域无法确定时的错误前缀。
+/// 授权作用域无法确定时的错误前缀。 / Error prefix when the authorization scope cannot be determined.
 ///
-/// 用于把「业务前置条件不满足」与「数据库故障」分开:前者重试永远不会成功,必须给出
-/// 可操作原因,不能报成「保存失败,请稍后重试」。识别方在
-/// `authentication::login::onchain_gate`,与 `qr_login` 的 `http:<kind>:` 前缀约定同源。
+/// 用于把「业务前置条件不满足」与「数据库故障」分开:前者重试永远不会成功,必须给出 / It is used to separate "business preconditions are not met" from "database failure": the former will never succeed in retrying and must be given
+/// 可操作原因,不能报成「保存失败,请稍后重试」。识别方在 / The reason for the operation cannot be reported as "save failed, please try again later". The identification party is in
+/// `authentication::login::onchain_gate`,与 `qr_login` 的 `http:<kind>:` 前缀约定同源。 / `authentication::login::onchain_gate` is the same as the `http:<kind>:` prefix of `qr_login`.
 pub(crate) const SCOPE_ERROR_PREFIX: &str = "scope:";
 
 pub fn get_active_node_binding_conn(
@@ -117,7 +117,7 @@ pub fn active_node_binding(db: &Db) -> Result<Option<NodeInstitutionBinding>, St
     db.with_client(get_active_node_binding_conn)
 }
 
-/// 绑定确认、治理写入和实体投影共用事务锁；调用方必须持有数据库事务。
+/// 绑定确认、治理写入和实体投影共用事务锁；调用方必须持有数据库事务。 / Binding confirmation, governance writing and entity projection share the transaction lock; the caller must hold the database transaction.
 pub fn lock_node_binding_conn(conn: &mut impl postgres::GenericClient) -> Result<(), String> {
     conn.query_one(
         "SELECT pg_advisory_xact_lock(hashtextextended('onchina-node-binding', 0))",
@@ -268,8 +268,8 @@ pub(crate) fn insert_action_challenge(
     })
 }
 
-/// 按 action_id 取挑战,同时以 actor_account_id 做先验隔离——只能读自己发起的挑战。
-/// 非本人 action_id 直接当作不存在(返回 None),不在 DB 层暴露他人挑战。
+/// 按 action_id 取挑战,同时以 actor_account_id 做先验隔离——只能读自己发起的挑战。 / Take the challenge according to action_id, and use actor_account_id to make a priori isolation - you can only read the challenge initiated by yourself.
+/// 非本人 action_id 直接当作不存在(返回 None),不在 DB 层暴露他人挑战。 / Non-personal action_id directly pretends not to exist (returns None), and does not expose other people's challenges at the DB layer.
 pub(crate) fn get_action_challenge_conn(
     conn: &mut impl postgres::GenericClient,
     action_id: &str,
@@ -306,8 +306,8 @@ pub(crate) fn insert_security_grant_conn(
     Ok(())
 }
 
-/// 按 grant_id 取冷签授权,同时以 actor_account_id 做先验隔离——只能读自己持有的授权。
-/// 非本人 grant_id 直接当作不存在(返回 None),不在 DB 层暴露他人授权。
+/// 按 grant_id 取冷签授权,同时以 actor_account_id 做先验隔离——只能读自己持有的授权。 / Take the cold signature authorization according to grant_id, and use actor_account_id for a priori isolation - you can only read the authorization you hold.
+/// 非本人 grant_id 直接当作不存在(返回 None),不在 DB 层暴露他人授权。 / Non-personal grant_id directly pretends not to exist (returns None) and does not expose the authorization of others at the DB layer.
 pub(crate) fn get_security_grant_conn(
     conn: &mut impl postgres::GenericClient,
     grant_id: &str,
@@ -332,7 +332,7 @@ pub(crate) fn cleanup_login_state_conn(
     Ok(())
 }
 
-/// 调用方在同一绑定锁事务中完成机构匹配后保存挑战，不另开连接或提交事务。
+/// 调用方在同一绑定锁事务中完成机构匹配后保存挑战，不另开连接或提交事务。 / The caller saves the challenge after completing the institutional matching in the same binding lock transaction, and does not open a separate connection or submit the transaction.
 pub(crate) fn insert_login_sign_request_conn(
     conn: &mut impl postgres::GenericClient,
     challenge: &LoginSignRequest,
@@ -378,9 +378,9 @@ pub(crate) fn update_login_sign_request_conn(
     Ok(())
 }
 
-/// 会话只以原令牌SHA-256定位，JSON不存明文、空值占位或第二份哈希,
-/// DB 被 dump 也拿不到可直接冒用的明文令牌(明文只在客户端 Cookie/请求头里)。
-/// 令牌本身是高熵随机 UUID,无需加盐即可抵御彩虹表。
+/// 会话只以原令牌SHA-256定位，JSON不存明文、空值占位或第二份哈希, / The session is only positioned with the original token SHA-256, and JSON does not store plaintext, empty value occupation or second hash,
+/// DB 被 dump 也拿不到可直接冒用的明文令牌(明文只在客户端 Cookie/请求头里)。 / DB is dumped and can't get a plaintext token that can be used directly (the plaintext is only in the client Cookie/request header).
+/// 令牌本身是高熵随机 UUID,无需加盐即可抵御彩虹表。 / The token itself is a high-entropy random UUID, which can resist the rainbow table without adding salt.
 pub(crate) fn admin_session_token_hash(raw_token: &str) -> String {
     hex::encode(Sha256::digest(raw_token.as_bytes()))
 }
@@ -416,9 +416,9 @@ pub(crate) fn get_admin_session_conn(
             &[&token_hash],
         )
         .map_err(|e| format!("query session failed: {e}"))?;
-    // 缺少完整登录快照的旧会话无效，要求重新登录；不建立旧结构兼容分支。
+    // 缺少完整登录快照的旧会话无效，要求重新登录；不建立旧结构兼容分支。 / The old session that lacks a complete login snapshot is invalid and requires re-login; do not establish the old structure compatibility branch.
     let mut session = row.and_then(|row| serde_json::from_value::<AdminSession>(row.get(0)).ok());
-    // 只有本次请求持有原令牌；JSON不保存其副本，后续touch仍按同一输入定位。
+    // 只有本次请求持有原令牌；JSON不保存其副本，后续touch仍按同一输入定位。 / Only this request holds the original token; JSON does not save its copy, and the subsequent touch is still located according to the same input.
     if let Some(session) = session.as_mut() {
         session.token = token.to_string();
     }
@@ -429,7 +429,7 @@ pub(crate) fn touch_admin_session_conn(
     conn: &mut impl postgres::GenericClient,
     session: &AdminSession,
 ) -> Result<(), String> {
-    // 活动时间不能覆盖并发完成的密钥设置阶段或登录上下文。
+    // 活动时间不能覆盖并发完成的密钥设置阶段或登录上下文。 / The activity time cannot override the key setting stage or the login context completed concurrently.
     let token_hash = admin_session_token_hash(&session.token);
     let active_at = session.last_active_at.timestamp_millis();
     conn.execute("UPDATE session SET payload_json=jsonb_set(payload_json,'{lastActiveAt}',to_jsonb($2::bigint)) WHERE token_hash=$1", &[&token_hash,&active_at])
@@ -477,7 +477,7 @@ pub(crate) fn cleanup_admin_sessions_conn(
     Ok(())
 }
 
-/// 列出某机构当前有会话的去重管理员账户(链上集合复查用)。
+/// 列出某机构当前有会话的去重管理员账户(链上集合复查用)。 / List the de-re-administrator accounts that an institution currently has a session (for on-chain collection review).
 
 pub(crate) fn insert_qr_login_result_conn(
     conn: &mut impl postgres::GenericClient,
@@ -510,7 +510,7 @@ pub(crate) fn get_qr_login_result_conn(
 #[path = "../tests/authentication_repo.rs"]
 mod tests;
 
-/// 节点看板只读取机构展示资料；该视图不含人员、岗位或登录授权。
+/// 节点看板只读取机构展示资料；该视图不含人员、岗位或登录授权。 / The node dashboard reads only institution display information; this view contains no personnel, roles, or login authorization.
 pub struct BindingInstitutionView {
     pub institution_code: String,
     pub institution_cid_number: Option<String>,

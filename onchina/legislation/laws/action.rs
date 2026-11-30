@@ -1,4 +1,4 @@
-//! 为法律提案和代表表决构造统一冷签会话并复核提交权限。
+//! 为法律提案和代表表决构造统一冷签会话并复核提交权限。 / Construct a unified cold signature session and review the submission authority for legal proposals and representative voting.
 
 use super::model::ProposeLawInput;
 use super::service::{build_propose_law_call, build_representative_vote_call};
@@ -16,27 +16,27 @@ use uuid::Uuid;
 pub(crate) const PURPOSE_LEGISLATION_PROPOSE: &str = "LEGISLATION_PROPOSE";
 pub(crate) const PURPOSE_LEGISLATION_REPRESENTATIVE_VOTE: &str = "LEGISLATION_REPRESENTATIVE_VOTE";
 
-/// 一次立法链签名会话的完整描述。
+/// 一次立法链签名会话的完整描述。 / A complete description of a legislative chain signature session.
 ///
-/// 把「请求前缀 / 用途 / 发起管理员 / 归属机构 / 待签链调用 / 操作上下文」收成一体,
-/// 避免 `prepare_legislation_sign` 变成长参数列表——那样既容易在调用点串位,
-/// 也会触发 `clippy::too_many_arguments`(手写函数不走 FRAME ABI 豁免)。
+/// 把「请求前缀 / 用途 / 发起管理员 / 归属机构 / 待签链调用 / 操作上下文」收成一体, / Combine the "request prefix / purpose / initiating administrator / affiliation agency / pending chain call / operation context" into one,
+/// 避免 `prepare_legislation_sign` 变成长参数列表——那样既容易在调用点串位, / Avoid `prepare_legislation_sign` becoming a long parameter list - so that it is easy to string at the call point,
+/// 也会触发 `clippy::too_many_arguments`(手写函数不走 FRAME ABI 豁免)。 / It will also trigger `clippy::too_many_arguments` (handwritten functions do not follow FRAME ABI exemption).
 struct LegislationSignRequest<'a> {
-    /// request_id 前缀,区分提案与表决两类会话。
+    /// request_id 前缀,区分提案与表决两类会话。 / The prefix request_id distinguishes between proposals and voting sessions.
     request_prefix: &'a str,
-    /// 会话用途常量,落库后决定 submit 阶段的投影分支。
+    /// 会话用途常量,落库后决定 submit 阶段的投影分支。 / The projection branch of the submit stage is decided after the session use constant.
     purpose: &'a str,
-    /// 发起管理员的钱包账户 account_id。
+    /// 发起管理员的钱包账户 account_id。 / Initiate the administrator's wallet account account_id.
     account_id: &'a str,
-    /// 发起机构 CID。
+    /// 发起机构 CID。 / The initiator CID.
     institution_cid_number: &'a str,
-    /// 待冷签的链调用(call_data + 动作码)。
+    /// 待冷签的链调用(call_data + 动作码)。 / Chain call to be cold signed (call_data + action code).
     chain: ChainCall,
-    /// 落库的业务上下文,供 submit 阶段还原操作语义。
+    /// 落库的业务上下文,供 submit 阶段还原操作语义。 / The business context of the library is for the submission stage to restore the operation semantics.
     operation_context: Value,
 }
 
-/// 所有立法链交易 prepare 接口统一返回请求编号和请求二维码载荷。
+/// 所有立法链交易 prepare 接口统一返回请求编号和请求二维码载荷。 / All legislative chain transaction prepare interfaces uniformly return the request number and request QR code load.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LegislationSignOutput {
@@ -44,7 +44,7 @@ pub(crate) struct LegislationSignOutput {
     sign_request: String,
 }
 
-/// 登录绑定 CID 同时用于链调用发起机构和签名会话归属；其他路由机构沿用唯一查询。
+/// 登录绑定 CID 同时用于链调用发起机构和签名会话归属；其他路由机构沿用唯一查询。 / The login-bound CID identifies both the institution initiating a chain call and the owner of its signing session; other routed institutions use the single authoritative query.
 pub(crate) async fn prepare_propose_law_sign(
     state: &AppState,
     input: &ProposeLawInput,
@@ -79,7 +79,7 @@ pub(crate) async fn prepare_propose_law_sign(
     .await
 }
 
-/// 准备代表机构表决签名会话。
+/// 准备代表机构表决签名会话。 / Prepare the signature session for the vote of the representative institution.
 pub(crate) async fn prepare_representative_vote_sign(
     state: &AppState,
     proposal_id: u128,
@@ -108,7 +108,7 @@ pub(crate) async fn prepare_representative_vote_sign(
     .await
 }
 
-/// 统一读取实时 nonce/runtime/创世哈希，保存短期会话并生成完整审阅载荷。
+/// 统一读取实时 nonce/runtime/创世哈希，保存短期会话并生成完整审阅载荷。 / Read the real-time nonce/runtime/Genesis hash uniformly, save the short-term session and generate a complete review load.
 async fn prepare_legislation_sign(
     state: &AppState,
     request: LegislationSignRequest<'_>,
@@ -174,7 +174,7 @@ async fn prepare_legislation_sign(
     })
 }
 
-/// 共用提交管道调用原立法授权复核，未改变发起或代表机构表决规则。
+/// 共用提交管道调用原立法授权复核，未改变发起或代表机构表决规则。 / The shared submission pipeline calls the original legislative authorization review, and does not change the voting rules of the initiator or representative body.
 pub(crate) async fn recheck_module_submit(
     _state: &AppState,
     ctx: &onchina::authentication::login::AdminAuthContext,

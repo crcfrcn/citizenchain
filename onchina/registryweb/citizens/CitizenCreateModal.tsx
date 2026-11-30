@@ -1,4 +1,4 @@
-// 采集公民或居民类型，协调CID占号、账户回签及管理员冷签。
+// 采集公民或居民类型，协调CID占号、账户回签及管理员冷签。 / Collect the type of citizen or resident, coordinate the CID account number, account back signature and administrator cold signature.
 
 import { useState } from 'react';
 import { Alert, Button, Form, Input, Modal, Select } from 'antd';
@@ -20,7 +20,7 @@ interface Props {
   provinceName: string | null;
   cityName: string | null;
   onClose: () => void;
-  /** 占号成功后回填新身份CID号 并刷新列表。 */
+  /** 占号成功后回填新身份CID号 并刷新列表。 / After the account is successful, fill in the new identity CID number and refresh the list. */
   onCreated: (cidNumber: string) => Promise<void> | void;
 }
 
@@ -38,7 +38,7 @@ export function CitizenCreateModal({
 }: Props) {
   const [form] = Form.useForm<FormValues>();
   const [submitting, setSubmitting] = useState(false);
-  // 两次扫码:公民本人扫「占号签名」,注册局管理员扫「链上占即绑冷签」。
+  // 两次扫码:公民本人扫「占号签名」,注册局管理员扫「链上占即绑冷签」。 / Scan the code twice: the citizen himself scans the "signature of the account", and the administrator of the registry scans the "on-chain occupation is tied to the cold signature".
   const { signChain: signCitizen, chainSignModal: citizenSignModal } = useChainSign(
     '请公民本人用公民钱包 / 公民App 扫码占号',
   );
@@ -62,9 +62,9 @@ export function CitizenCreateModal({
     };
     setSubmitting(true);
     try {
-      // 段1:发号 + 公民钱包域签名占号 QR(占即绑,b.u 空、钱包自填本账户)。
+      // 段1:发号 + 公民钱包域签名占号 QR(占即绑,b.u 空、钱包自填本账户)。 / Section 1: Issue number + CitizenWallet domain signature account number QR (occupy immediately bind, b.u empty, wallet self-fill in this account).
       const prepared = await prepareCitizenOccupy(auth, payload);
-      // 段1→2:公民本人扫码占号,返回其钱包账户与占号签名。
+      // 段1→2:公民本人扫码占号,返回其钱包账户与占号签名。 / Paragraph 1→2: The citizen himself scans the code and returns to his wallet account and signature.
       const citizenSigned = await signCitizen(
         prepared.requestId,
         prepared.citizenSignRequest,
@@ -75,7 +75,7 @@ export function CitizenCreateModal({
         citizenSigned.accountId,
         citizenSigned.signature,
       );
-      // 段2→3:注册局管理员冷签占即绑 extrinsic 并提交进块。
+      // 段2→3:注册局管理员冷签占即绑 extrinsic 并提交进块。 / Section 2→3: The registry administrator's cold signature immediately binds extrinsic and submits it into the block.
       const adminSigned = await signAdmin(admin.requestId, admin.signRequest);
       const submitted = await submitChainSign<CreateCitizenResult>(
         auth,

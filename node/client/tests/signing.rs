@@ -1,4 +1,4 @@
-//! 验证签名使用的SCALE、摘要及CC58转换。
+//! 验证签名使用的SCALE、摘要及CC58转换。 / Verify the SCALE, abstract and CC58 conversion used by the signature.
 
 use crate::signing::account_id_to_cc58;
 use crate::signing::classify_invalid_tx;
@@ -32,7 +32,7 @@ fn account_id_to_cc58_roundtrip() {
     let account_id = [0xAAu8; 32];
     let cc58 = account_id_to_cc58(&account_id).unwrap();
     assert!(!cc58.is_empty());
-    // 验证可以用 bs58 解码回来
+    // 验证可以用 bs58 解码回来 / Verification can be decoded with bs58.
     let decoded = bs58::decode(&cc58).into_vec().unwrap();
     assert_eq!(&decoded[2..34], &account_id);
 }
@@ -57,14 +57,14 @@ fn classify_invalid_tx_unknown_transaction() {
 
 #[test]
 fn classify_invalid_tx_unrecognized_code_does_not_panic() {
-    // 越界/未知变体编号不得 panic，归入 Unknown
+    // 越界/未知变体编号不得 panic，归入 Unknown / The cross-boundary/unknown variant number shall not be panic, classified as Unknown
     assert!(classify_invalid_tx(&[0x01, 0x00, 0x63]).contains("Unknown"));
     assert_eq!(classify_invalid_tx(&[0x01]), "UnknownTransaction");
 }
 
 #[test]
 fn dry_run_reject_future_gives_user_hint() {
-    // Future = 上一笔还没出块，前端文案必须是人话，不带技术细节
+    // Future = 上一笔还没出块，前端文案必须是人话，不带技术细节 / Future = The last one has not been released yet, and the front-end copywriter must be human, without technical details.
     assert_eq!(
         dry_run_reject_message(&[0x01, 0x00, 0x02], "0x010002"),
         "上一笔交易尚未出块，请稍候再试"
@@ -73,7 +73,7 @@ fn dry_run_reject_future_gives_user_hint() {
 
 #[test]
 fn dry_run_reject_other_variants_keep_technical_reason() {
-    // Future 之外的变体保持原有技术报错格式（含 hex 便于排查）
+    // Future 之外的变体保持原有技术报错格式（含 hex 便于排查） / The variants other than Future maintain the original technical error format (including hex for easy troubleshooting)
     let stale = dry_run_reject_message(&[0x01, 0x00, 0x03], "0x010003");
     assert!(stale.contains("交易校验失败，已拒绝提交"));
     assert!(stale.contains("Stale"));
@@ -85,7 +85,7 @@ fn dry_run_reject_other_variants_keep_technical_reason() {
 
 #[test]
 fn now_secs_returns_positive() {
-    // 正常系统时钟下必须返回 epoch 之后的正数秒
+    // 正常系统时钟下必须返回 epoch 之后的正数秒 / Under the normal system clock, the positive seconds after epoch must be returned.
     assert!(now_secs().unwrap() > 1_700_000_000);
 }
 
@@ -132,7 +132,7 @@ fn resolve_ethereum_recipient_with_progress(
                 Ok(json!(format!("0x{}", hex::encode(&metadata))))
             }
             3 => {
-                // Identity 映射键直接跟20字节地址；元数据与映射必须钉同一块。
+                // Identity 映射键直接跟20字节地址；元数据与映射必须钉同一块。 / The Identity mapping key is directly with the 20-byte address; the metadata and mapping must be pinned to the same piece.
                 assert_eq!(
                     (method, params),
                     (
@@ -213,7 +213,7 @@ fn recipient_cc58_remains_offline_and_ethereum_invalid_input_never_reads_chain()
 #[test]
 fn recipient_ethereum_checksum_vectors_and_unmapped_accounts_match_cc58() {
     use serde_json::Value;
-    // EIP-55 官方向量：全大写、全小写及混合大小写均合法。
+    // EIP-55 官方向量：全大写、全小写及混合大小写均合法。 / EIP-55 official vector: all uppercase, all lowercase and mixed case are legal.
     for address in [
         "0x52908400098527886E0F7030069857D2E4169EE7",
         "0xde709f2102306220921060314715629080e2fb77",
@@ -364,4 +364,20 @@ fn local_message_proofs_support_both_wallet_algorithms_and_reject_substitution()
     assert!(!verify_message_signature(&other, message, &body).unwrap());
     body.pq_public_key = None;
     assert!(verify_message_signature(&account, message, &body).is_err());
+}
+
+#[test]
+fn national_cc58_matches_protocol_and_rejects_foreign_network() {
+    use sp_core::crypto::{Cc58AddressFormat, Cc58Codec};
+    let bytes = [19u8; 32];
+    let account = sp_core::crypto::AccountId32::new(bytes);
+    let prefix = primitives::core_const::CC58_FORMAT;
+    let address = account_id_to_cc58(&bytes).unwrap();
+    assert_eq!(address, account.to_cc58check_with_version(Cc58AddressFormat::custom(prefix)));
+    assert_eq!(crate::signing::account_id_from_cc58_address(&address).unwrap(), bytes);
+    let foreign = account.to_cc58check_with_version(Cc58AddressFormat::custom(if prefix == 42 { 43 } else { 42 }));
+    assert!(crate::signing::account_id_from_cc58_address(&foreign).is_err());
+    for invalid in [&[][..], &[0u8; 31][..], &[0u8; 33][..]] {
+        assert!(account_id_to_cc58(invalid).is_err());
+    }
 }

@@ -1,4 +1,4 @@
-//! 日历随机边界必须保持合法性、单调性，并限制在唯一日期空间内。
+//! 日历随机边界必须保持合法性、单调性，并限制在唯一日期空间内。 / The random boundary of the calendar must remain legal, monotonic, and limited to a unique date space.
 use super::*;
 use proptest::prelude::*;
 

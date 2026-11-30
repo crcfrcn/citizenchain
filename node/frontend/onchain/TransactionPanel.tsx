@@ -1,4 +1,4 @@
-// 组织钱包选择、余额及链上转账界面。
+// 组织钱包选择、余额及链上转账界面。 / Organize the wallet selection, balance and on-chain transfer interface.
 import { sanitizeError } from "../client/tauri";
 import { transactionApi as api } from "./api";
 import type { TransferDraft, Wallet, WalletStore, WalletBalanceState, TransferSubmitResult, TransactionCursor, TransactionRecord } from "./types";
@@ -44,14 +44,14 @@ export function TransactionPanel({ nodeReady }: {
   const activeWallet = wallets.find((wallet) => wallet.accountId === activeAccountId) ?? null;
   const balanceState = nodeReady && balanceResult?.accountId === activeWallet?.accountId
     ? balanceResult?.state : undefined;
-  // 加载钱包列表
+  // 加载钱包列表 / Load the wallet list
   useEffect(() => {
     api.getWallets().then((store) => {
       setWallets(store.wallets);
       setActiveAccountId(store.activeAccountId);
     }).catch((e) => setError(sanitizeError(e)));
   }, []);
-  // RPC 就绪后立即查询当前钱包余额，随后每 5 秒刷新。
+  // RPC 就绪后立即查询当前钱包余额，随后每 5 秒刷新。 / Check the current wallet balance immediately after RPC is ready, and then refresh it every 5 seconds.
   useEffect(() => {
         if (!nodeReady || !activeWallet) {
             setBalanceResult(null);
@@ -86,7 +86,7 @@ export function TransactionPanel({ nodeReady }: {
     setWallets(store.wallets);
     setActiveAccountId(store.activeAccountId);
   }, []);
-  // 弹窗中选中钱包后，立即更新余额
+  // 弹窗中选中钱包后，立即更新余额 / After selecting the wallet in the pop-up window, update the balance immediately.
   const handleWalletSelect = useCallback((wallet: Wallet, state: WalletBalanceState) => {
     setBalanceResult({ accountId: wallet.accountId, state });
   }, []);
@@ -141,7 +141,7 @@ export function TransactionPanel({ nodeReady }: {
             setSigningFlow(null);
         if(signingFlow.mode==='transfer')showNotice('转账已提交');
     }, [signingFlow,showNotice]);
-    // 每次分页只读取最终块，读取失败保留游标和待确认状态，不重新付款。
+    // 每次分页只读取最终块，读取失败保留游标和待确认状态，不重新付款。 / Each page reads only finalized blocks; on a read failure, retain the cursor and pending-confirmation state without paying again.
     useEffect(() => {
         if(!pending.length||!nodeReady)return;
         let cancelled = false, inFlight = false;
@@ -199,7 +199,7 @@ export function TransactionPanel({ nodeReady }: {
       <TransferForm activeWallet={activeWallet} batchEnabled={policy.batchEnabled} nodeReady={nodeReady} balance={balanceState?.status === 'ready' ? balanceState.balance : null} balanceError={balanceState?.status === 'error' ? balanceState.message : null} onRetryBalance={() => setBalanceRetry((value) => value + 1)} onSubmit={handleTransferSubmit} disabled={signingFlow != null || preparing} submitError={error} resetVersion={resetVersion}/>
 
       <div className="transfer-principle-note">
-        {/* 按指定断句固定分三行，保留原有居中样式。 */}
+        {/* 按指定断句固定分三行，保留原有居中样式。 / Divide it into three lines according to the specified broken sentence, and keep the original center style. */}
         <p>
           先有人类后有国家，是公民建立国家，国家是公民的国家，是公民治理国家，而不<br />
           是国家统治公民，公民没有爱国的义务。遵守公民宪法，加入公民链网络、使用<br />
@@ -214,7 +214,7 @@ export function TransactionPanel({ nodeReady }: {
 }
 
 
-// 按钱包逐笔列出真实收支；已读取记录在本地分页，读取更多才继续请求较早最终块。
+// 按钱包逐笔列出真实收支；已读取记录在本地分页，读取更多才继续请求较早最终块。 / List the real income and expenditure by wallet; the read record is in the local paging, and read more before continuing to request the earlier final block.
 export function TransactionHistorySection(){
   const [wallets,setWallets]=useState<Wallet[]>([]);
   const [records,setRecords]=useState<TransactionRecord[]>([]);
@@ -248,7 +248,7 @@ export function TransactionHistorySection(){
   useEffect(()=>{
     const element=body.current;
     if(!element||typeof ResizeObserver==='undefined')return;
-    // 表头40px并预留折叠边框1px，避免刚好整页时裁掉末行边线。
+    // 表头40px并预留折叠边框1px，避免刚好整页时裁掉末行边线。 / The header is 40px and the folding border is reserved 1px to avoid cutting the last line edge when it happens to be the whole page.
     const measure=()=>{const height=element.clientHeight;if(height>41)setPageSize(Math.max(1,Math.floor((height-41)/40)));};
     const observer=new ResizeObserver(measure);observer.observe(element);measure();return()=>observer.disconnect();
   },[]);

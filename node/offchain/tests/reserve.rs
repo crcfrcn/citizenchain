@@ -1,4 +1,4 @@
-//! 验证存款总额汇总及偿付准备金检查。
+//! 验证存款总额汇总及偿付准备金检查。 / Verify the summary of the total amount of deposits and check the repayment reserve.
 
 use super::*;
 
@@ -29,7 +29,7 @@ fn confirmed_sum_adds_across_users() {
     let ledger = mk_ledger();
     ledger.on_deposited(&acc(1), 300);
     ledger.on_deposited(&acc(2), 700);
-    ledger.on_deposited(&acc(1), 100); // 累加同 user
+    ledger.on_deposited(&acc(1), 100); // 累加同 user / Accumulative with user
     assert_eq!(ledger.confirmed_sum_snapshot(), 1_100);
 }
 
@@ -43,9 +43,9 @@ fn confirmed_sum_after_withdraw() {
 
 #[test]
 fn bank_total_deposits_key_layout_stable() {
-    // 关键性质:storage key 必须 = twox_128(pallet) ++ twox_128(storage) ++
-    // blake2_128(encoded) ++ encoded。长度与前缀不能随实现漂移,否则读链上
-    // 会 silently 命中不同 key,对账永远读到 0 而看不出偏差。
+    // 关键性质:storage key 必须 = twox_128(pallet) ++ twox_128(storage) ++ / Key property: storage key must = twox_128(pallet) ++ twox_128(storage) ++
+    // blake2_128(encoded) ++ encoded。长度与前缀不能随实现漂移,否则读链上 / blake2_128(encoded) ++ encoded. The length and prefix cannot drift with the implementation, otherwise on the read chain
+    // 会 silently 命中不同 key,对账永远读到 0 而看不出偏差。 / It will silently hit different keys, and the reconciliation will always read to 0 without seeing the deviation.
     let bank = acc(0xAA);
     let key = bank_total_deposits_key(&bank);
     let encoded = bank.encode();

@@ -1,4 +1,4 @@
-//! 解码决议销毁提案的链上业务载荷。
+//! 解码决议销毁提案的链上业务载荷。 / Decode the on-chain business load of the resolution to destroy the proposal.
 
 use crate::types::ResolutionDestroyDetail;
 
@@ -10,7 +10,7 @@ pub fn decode_resolution_destroy_action(
     proposal_id: u128,
     data: &[u8],
 ) -> Option<ResolutionDestroyDetail> {
-    // SCALE 布局：MODULE_TAG + actor_cid_number + institution_account_id + amount。
+    // SCALE 布局：MODULE_TAG + actor_cid_number + institution_account_id + amount。 / SCALE layout: MODULE_TAG + actor_cid_number + institution_account_id + amount.
     let tag = TAG_RESOLUTION_DESTROY;
     if data.len() < tag.len() + 1 + 32 + 16 || &data[..tag.len()] != tag {
         return None;
@@ -18,7 +18,7 @@ pub fn decode_resolution_destroy_action(
     let mut offset = tag.len();
 
     let actor_cid_number = decode_cid_number(data, &mut offset)?;
-    // 固定账户和金额必须准确占满余下输入，拒绝合法载荷后的附加字节。
+    // 固定账户和金额必须准确占满余下输入，拒绝合法载荷后的附加字节。 / The fixed account and amount must accurately account for the remaining input, and reject the additional bytes after the legal load.
     if offset + 32 + 16 != data.len() {
         return None;
     }

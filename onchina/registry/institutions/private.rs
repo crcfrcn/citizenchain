@@ -1,4 +1,4 @@
-//! 组织六类私权机构的注册规则和登记接口。
+//! 组织六类私权机构的注册规则和登记接口。 / Organize the registration rules and registration interfaces of six types of private rights institutions.
 
 #[path = "private_association.rs"]
 pub(crate) mod association;

@@ -1,4 +1,4 @@
-//! 定义运行时升级提案的执行及数据库读写权重。
+//! 定义运行时升级提案的执行及数据库读写权重。 / Define the execution of the runtime upgrade proposal and the database read and write weight.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
@@ -8,7 +8,7 @@
 use frame_support::{traits::Get, weights::{constants::RocksDbWeight, Weight}};
 use core::marker::PhantomData;
 
-/// FRAME实测权重接口。
+/// FRAME实测权重接口。 / FRAME actual measurement weight interface.
 pub trait WeightInfo {
     fn propose_runtime_upgrade() -> Weight;
     fn developer_overhead() -> Weight;
@@ -89,7 +89,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `875594`
 		// Minimum execution time: 16_892_000_000 picoseconds.
 		Weight::from_parts(17_174_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 18678))
 			.saturating_add(Weight::from_parts(0, 875594))
 			.saturating_add(T::DbWeight::get().reads(627))
@@ -123,7 +123,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `649945`
 		// Minimum execution time: 6_364_000_000 picoseconds.
 		Weight::from_parts(6_430_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 8))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(T::DbWeight::get().reads(10))
@@ -205,7 +205,7 @@ impl WeightInfo for () {
 		//  Estimated: `875594`
 		// Minimum execution time: 16_892_000_000 picoseconds.
 		Weight::from_parts(17_174_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 18678))
 			.saturating_add(Weight::from_parts(0, 875594))
 			.saturating_add(RocksDbWeight::get().reads(627))
@@ -239,7 +239,7 @@ impl WeightInfo for () {
 		//  Estimated: `649945`
 		// Minimum execution time: 6_364_000_000 picoseconds.
 		Weight::from_parts(6_430_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 8))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(RocksDbWeight::get().reads(10))

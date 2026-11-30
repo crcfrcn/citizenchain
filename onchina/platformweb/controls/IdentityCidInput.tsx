@@ -1,10 +1,10 @@
-// 编辑和展示CID输入，协调缩写选区与原始完整标识。
+// 编辑和展示CID输入，协调缩写选区与原始完整标识。 / Edit and display CID input, and coordinate the abbreviation selection with the original complete logo.
 
 import { forwardRef, useState } from 'react';
 import { Input, type InputProps, type InputRef } from 'antd';
 import { formatIdentityCidText } from '../codes/identityCid';
 
-/** 原输入控件继续接收/提交/复制完整值；非编辑时用短号覆盖显示。 */
+/** 原输入控件继续接收/提交/复制完整值；非编辑时用短号覆盖显示。 / The original input control continues to receive/submit/copy the complete value; when not editing, it is overwritten with a short sign. */
 export const IdentityCidInput = forwardRef<InputRef, InputProps>(function IdentityCidInput(props, ref) {
   const [editing, setEditing] = useState(false);
   const raw = props.value == null ? '' : String(props.value);

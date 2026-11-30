@@ -1,4 +1,4 @@
-//! 验证转账金额和余额边界，以及冷签会话篡改、过期和重放拒绝。
+//! 验证转账金额和余额边界，以及冷签会话篡改、过期和重放拒绝。 / Verify the transfer amount and balance boundary, as well as cold signature session tampering, expiration and replay rejection.
 
 use crate::transfer::parse_amount_fen;
 use crate::transfer::build_transfer_call;
@@ -27,7 +27,7 @@ fn transfer_amount_is_exact_positive_integer_fen(){
 
 #[test]
 fn transfer_balance_overflow_is_rejected_before_rpc() {
-    // 空账户不具备RPC查询条件；准确的溢出错误证明先拒绝本地算术溢出。
+    // 空账户不具备RPC查询条件；准确的溢出错误证明先拒绝本地算术溢出。 / Empty accounts do not have RPC query conditions; accurate overflow error proof rejects local arithmetic overflow first.
     assert_eq!(
         ensure_spendable_balance("", u128::MAX, 1),
         Err("转账金额与手续费之和超出范围".to_string())
@@ -43,7 +43,7 @@ fn cold_transfer_rejects_changed_expired_and_consumed_sessions_before_rpc() {
     let signer = format!("0x{}", "11".repeat(32));
     let payload_hash = "11".repeat(32);
     let call = transfer_call(&[0xAA; 32], 10_500, "转账").unwrap();
-    // 这些已登记会话必须在接触RPC前拒绝；测试不连接生产节点或读取私钥。
+    // 这些已登记会话必须在接触RPC前拒绝；测试不连接生产节点或读取私钥。 / These registered sessions must be rejected before touching the RPC; the test does not connect to the production node or read the private key.
     for scenario in [
         "call",
         "nonce",
@@ -231,7 +231,7 @@ fn ordinary_transfer_remark_adds_the_shared_fee_once() {
 
 #[test]
 fn transfer_checks_spendable_amount_including_fee_instead_of_display_total() {
-    // 总资产1200分，其中200分reserved、800分frozen；实际只能再支出400分。
+    // 总资产1200分，其中200分reserved、800分frozen；实际只能再支出400分。 / Total assets are 1200 fen, including 200 fen reserved and 800 fen frozen; only another 400 fen is spendable.
     assert!(crate::transfer::ensure_balance(400, 400, 11).is_ok());
     let error = crate::transfer::ensure_balance(400, 401, 11).unwrap_err();
     assert!(error.contains("可用 4.00 元"));

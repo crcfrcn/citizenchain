@@ -1,4 +1,4 @@
-//! 验证创世预设、Runtime API及机构和账户初始状态。
+//! 验证创世预设、Runtime API及机构和账户初始状态。 / Verify the initial status of Genesis presets, Runtime API, institutions and accounts.
 
 #[test]
 fn presets_match_builder_and_runtime_api() {
@@ -20,7 +20,7 @@ fn presets_match_builder_and_runtime_api() {
         Option::<Vec<u8>>::decode_all(&mut &encoded[..]).expect("实际Runtime API返回规范SCALE");
     assert_eq!(actual, Some(expected));
 
-    // None按FRAME合同返回实际汇总类型默认配置；未知和空预设均明确拒绝。
+    // None按FRAME合同返回实际汇总类型默认配置；未知和空预设均明确拒绝。 / None returns the default configuration of the actual summary type according to the FRAME contract; both unknown and empty presets are explicitly rejected.
     let encoded = crate::apis::api::dispatch(
         "GenesisBuilder_get_preset",
         &Option::<PresetId>::None.encode(),
@@ -52,14 +52,12 @@ use crate::AccountId;
 use crate::RuntimeGenesisConfig;
 use codec::Decode;
 use ed25519_dalek::VerifyingKey;
-use primitives::cid::china::china_cb::CHINA_CB;
+use primitives::cid::country::country_cb::COUNTRY_CB;
 use primitives::{
-    cid::china::china_ch::CHINA_CH,
-    cid::china::china_zf::CHINA_ZF,
-    cid::china::citizenchain::{
-        LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER,
-    },
     cid::code::{institution_code_from_cid_number, FRG},
+    cid::country::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER,
+    cid::country::country_ch::COUNTRY_CH,
+    cid::country::country_zf::COUNTRY_ZF,
     core_const::CC58_FORMAT,
     genesis::{GENESIS_ISSUANCE, HE_FUND_ISSUANCE},
 };
@@ -69,12 +67,16 @@ use std::collections::BTreeSet;
 
 fn frozen_patch() -> Value {
     let data: Value = serde_json::from_slice(::genesis::config::frozen_chain_spec()).unwrap();
-    data.pointer("/genesis/runtimeGenesis/patch").unwrap().clone()
+    data.pointer("/genesis/runtimeGenesis/patch")
+        .unwrap()
+        .clone()
 }
 
 fn foundation_genesis_wallet() -> AccountId {
     let patch = frozen_patch();
-    let wallet = patch["citizenIdentity"]["initialCidBindings"][0][1].as_str().unwrap();
+    let wallet = patch["citizenIdentity"]["initialCidBindings"][0][1]
+        .as_str()
+        .unwrap();
     AccountId::from_cc58check(wallet).unwrap()
 }
 
@@ -96,16 +98,25 @@ fn genesis_contains_nrc_and_all_provincialbank_balances() {
         .as_array()
         .expect("balances.balances should be an array");
 
-    // 创世包含 1 个国家储委会多签账户 + 19 个历史拨付账户 + 43 个省储行 stake 质押地址
-    // + 1 个国家储委会两和基金账户 + 6 笔创世分账账户。
+    // 创世包含 1 个国家储委会多签账户 + 19 个历史拨付账户 + 43 个省储行 stake 质押地址 / Genesis includes 1 national reserve committee multi-signed account + 19 historical allocation accounts + 43 Provincial Reserve Bank stake pledge addresses
+    // + 1 个国家储委会两和基金账户 + 6 笔创世分账账户。 / + 1 National Reserve Committee Reconciliation Fund account and 6 genesis allocation accounts.
     let nrc_initial_grants = primitives::count_const::NRC_COMMITTEE_SEATS as usize;
-    assert_eq!(balances.len(), 1 + nrc_initial_grants + CHINA_CH.len() + 1 + 6);
+    assert_eq!(
+        balances.len(),
+        1 + nrc_initial_grants + COUNTRY_CH.len() + 1 + 6
+    );
 
     assert_eq!(patch["balances"], frozen_patch()["balances"]);
-    assert_eq!(balances.iter().filter(|row| json_amount_to_u128(&row[1])==Some(1_000_000_000)).count(), nrc_initial_grants);
+    assert_eq!(
+        balances
+            .iter()
+            .filter(|row| json_amount_to_u128(&row[1]) == Some(1_000_000_000))
+            .count(),
+        nrc_initial_grants
+    );
 
-    // 每家省储行的创立发行必须逐户精确进入无私钥 stake_account，不能改发主账户或汇总账户。
-    for bank in CHINA_CH {
+    // 每家省储行的创立发行必须逐户精确进入无私钥 stake_account，不能改发主账户或汇总账户。 / The establishment and issuance of each Provincial Reserve Bank must accurately enter the private key stake_account one by one, and cannot be changed to the main account or summary account.
+    for bank in COUNTRY_CH {
         let stake_cc58 = account_to_genesis_cc58(&AccountId::new(bank.stake_account));
         let amount = balances
             .iter()
@@ -127,7 +138,7 @@ fn genesis_issuance_splits_nrc_main_and_six_allocations() {
         .as_array()
         .expect("balances.balances should be an array");
 
-    let nrc_account = CHINA_CB
+    let nrc_account = COUNTRY_CB
         .first()
         .and_then(|n| AccountId::decode(&mut &n.main_account[..]).ok())
         .expect("NRC main_account must decode to AccountId");
@@ -146,10 +157,10 @@ fn genesis_issuance_splits_nrc_main_and_six_allocations() {
         })
         .expect("NRC balance entry should exist");
 
-    // 创世发行分配到国家储委会多签账户 = 总发行量 - 19 笔国储会历史拨付 - 六账户分账总额(700 亿元)。
+    // 创世发行分配到国家储委会多签账户 = 总发行量 - 19 笔国储会历史拨付 - 六账户分账总额(700 亿元)。 / Genesis issuance allocated to the National Reserve Committee multisig account equals total issuance minus 19 historical NRC grants minus the aggregate allocation to six accounts, totaling 70 billion yuan.
     let grant_each: u128 = 1_000_000_000;
     let nrc_grants = u128::from(primitives::count_const::NRC_COMMITTEE_SEATS);
-    let allocated_total: u128 = 7_000_000_000_000; // 700 亿元 = 6 笔创世分账合计
+    let allocated_total: u128 = 7_000_000_000_000; // 700 亿元 = 6 笔创世分账合计 / 70 billion yuan is the total of the 6 genesis allocations.
     let expected_nrc = GENESIS_ISSUANCE - grant_each * nrc_grants - allocated_total;
     assert_eq!(nrc_amount, expected_nrc);
 
@@ -163,10 +174,10 @@ fn genesis_issuance_splits_nrc_main_and_six_allocations() {
                 .expect("each balance amount must be u64 number or u128 string")
         })
         .sum();
-    let total_provincialbank_stake: u128 = CHINA_CH.iter().map(|n| n.stake_amount).sum();
+    let total_provincialbank_stake: u128 = COUNTRY_CH.iter().map(|n| n.stake_amount).sum();
 
-    // 创世总注入 = 创世发行 + 省储行创立发行 + 两和基金发行。
-    // 六账户分账从 NRC 主账户份额切出,创世发行总量不变,故此等式保持成立。
+    // 创世总注入 = 创世发行 + 省储行创立发行 + 两和基金发行。 / Total genesis allocation = genesis issuance + Provincial Reserve Bank founding issuance + Reconciliation Fund issuance.
+    // 六账户分账从 NRC 主账户份额切出,创世发行总量不变,故此等式保持成立。 / The six-account division is cut out of the NRC main account share, and the total amount of Genesis issuance remains unchanged, so this equation remains valid.
     assert_eq!(
         total_in_patch,
         GENESIS_ISSUANCE + total_provincialbank_stake + HE_FUND_ISSUANCE
@@ -176,11 +187,11 @@ fn genesis_issuance_splits_nrc_main_and_six_allocations() {
 #[test]
 fn genesis_six_allocations_have_exact_amounts() {
     use primitives::account_derive::AccountKind;
-    use primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT;
-    use primitives::cid::china::china_sf::CHINA_SF;
-    use primitives::cid::china::china_zf::CHINA_ZF;
-    use primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION;
     use primitives::cid::code::{institution_code_from_cid_number, FRG, FSC};
+    use primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
+    use primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT;
+    use primitives::cid::country::country_sf::COUNTRY_SF;
+    use primitives::cid::country::country_zf::COUNTRY_ZF;
     use primitives::core_const::CC58_FORMAT;
 
     let patch = ::genesis::config::genesis_config::<RuntimeGenesisConfig>();
@@ -188,7 +199,7 @@ fn genesis_six_allocations_have_exact_amounts() {
         .as_array()
         .expect("balances.balances should be an array");
 
-    // 按 CC58 地址在创世 balances 中查该账户金额;不存在即断言失败。
+    // 按 CC58 地址在创世 balances 中查该账户金额;不存在即断言失败。 / Check the amount of the account in Genesis balances according to the CC58 address; if it does not exist, the assertions will fail.
     let amount_of = |account: &AccountId| -> u128 {
         let cc58 = account_to_genesis_cc58(account);
         balances
@@ -202,11 +213,11 @@ fn genesis_six_allocations_have_exact_amounts() {
             .unwrap_or_else(|| panic!("创世 balances 缺少账户 {cc58}"))
     };
 
-    // 联邦公民安全基金:派生地址必须与 genesis::config / seeder 完全一致。
-    let fsc_cid = CHINA_ZF
+    // 联邦公民安全基金:派生地址必须与 genesis::config / seeder 完全一致。 / Federal citizen safety fund: The derived address must be exactly the same as genesis::config / seeder.
+    let fsc_cid = COUNTRY_ZF
         .iter()
         .find(|i| institution_code_from_cid_number(i.cid_number) == Some(FSC))
-        .expect("CHINA_ZF must contain FSC")
+        .expect("COUNTRY_ZF must contain FSC")
         .cid_number;
     let fcsf = AccountId::new(
         AccountKind::InstitutionFederalCitizenSecurityFund {
@@ -214,32 +225,29 @@ fn genesis_six_allocations_have_exact_amounts() {
         }
         .derive(CC58_FORMAT),
     );
-    let frg_main = CHINA_ZF
+    let frg_main = COUNTRY_ZF
         .iter()
         .find(|i| institution_code_from_cid_number(i.cid_number) == Some(FRG))
-        .expect("CHINA_ZF must contain FRG")
+        .expect("COUNTRY_ZF must contain FRG")
         .main_account;
-    let njd_main = CHINA_SF
+    let njd_main = COUNTRY_SF
         .first()
-        .expect("CHINA_SF must contain National Judicial Yuan")
+        .expect("COUNTRY_SF must contain National Judicial Yuan")
         .main_account;
 
-    // 六账户金额逐一精确核对(单位:分)。
-    assert_eq!(amount_of(&fcsf), 1_000_000_000_000); // 联邦公民安全基金 100 亿元
-    assert_eq!(
-        amount_of(&foundation_genesis_wallet()),
-        2_000_000_000_000
-    ); // 公民程伟钱包 200 亿元
+    // 六账户金额逐一精确核对(单位:分)。 / The amount of the six accounts is accurately checked one by one (unit: points).
+    assert_eq!(amount_of(&fcsf), 1_000_000_000_000); // 联邦公民安全基金 100 亿元 / Federal citizen safety fund 10 billion yuan
+    assert_eq!(amount_of(&foundation_genesis_wallet()), 2_000_000_000_000); // 公民程伟钱包 200 亿元 / Citizen Chengwei wallet 20 billion yuan
     assert_eq!(
         amount_of(&AccountId::new(CITIZENCHAIN_FOUNDATION.main_account)),
         1_000_000_000_000
-    ); // 技术发展基金会主账户 100 亿元
-    assert_eq!(amount_of(&AccountId::new(frg_main)), 1_000_000_000_000); // 联邦注册局主账户 100 亿元
-    assert_eq!(amount_of(&AccountId::new(njd_main)), 1_000_000_000_000); // 国家司法院主账户 100 亿元
+    ); // 技术发展基金会主账户 100 亿元 / Technology Development Foundation main account 10 billion yuan
+    assert_eq!(amount_of(&AccountId::new(frg_main)), 1_000_000_000_000); // 联邦注册局主账户 100 亿元 / Federal Registry main account 10 billion yuan
+    assert_eq!(amount_of(&AccountId::new(njd_main)), 1_000_000_000_000); // 国家司法院主账户 100 亿元 / National Judicial Yuan main account: 10 billion yuan.
     assert_eq!(
         amount_of(&AccountId::new(SAFETY_FUND_ACCOUNT)),
         1_000_000_000_000
-    ); // 国储会安全基金 100 亿元
+    ); // 国储会安全基金 100 亿元 / National Reserve Committee safety fund 10 billion yuan
 }
 
 #[test]
@@ -260,7 +268,7 @@ fn frozen_grandpa_registrations_match_cids_and_valid_keys() {
         serde_json::from_value(patch["grandpaKey"]["registeredKeys"].clone()).unwrap();
     let mut unique = BTreeSet::new();
     assert_eq!(registered.len(), 44);
-    for ((cid, key), institution) in registered.iter().zip(CHINA_CB) {
+    for ((cid, key), institution) in registered.iter().zip(COUNTRY_CB) {
         assert_eq!(cid.as_slice(), institution.cid_number.as_bytes());
         assert!(!VerifyingKey::from_bytes(key).unwrap().is_weak());
         assert!(unique.insert(*key));
@@ -275,19 +283,27 @@ fn fixed_institution_seats_match_declared_positions() {
     use primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE;
 
     for (code, count) in [
-        (NRC, NRC_COMMITTEE_SEATS), (PRC, PRC_COMMITTEE_SEATS),
-        (PRB, PRB_DIRECTOR_SEATS), (NJD, NJD_JUDICIAL_SEATS),
+        (NRC, NRC_COMMITTEE_SEATS),
+        (PRC, PRC_COMMITTEE_SEATS),
+        (PRB, PRB_DIRECTOR_SEATS),
+        (NJD, NJD_JUDICIAL_SEATS),
     ] {
         let roles = fixed_role_specs(code);
-        let (representative, ordinary): (Vec<_>, Vec<_>) = roles.into_iter()
+        let (representative, ordinary): (Vec<_>, Vec<_>) = roles
+            .into_iter()
             .partition(|role| role.role_code == ROLE_CODE_LEGAL_REPRESENTATIVE);
         assert_eq!(representative.len(), 1);
         assert_eq!(representative[0].seats, 1);
         assert_eq!(ordinary.iter().map(|role| role.seats).sum::<u32>(), count);
     }
     let groups = frg_province_groups();
-    assert_eq!(groups.len(), primitives::cid::code::PROVINCE_CODE_INFOS.len());
-    assert!(groups.iter().all(|(_, seats)| *seats == FRG_COMMISSIONER_SEATS));
+    assert_eq!(
+        groups.len(),
+        primitives::cid::code::PROVINCE_CODE_INFOS.len()
+    );
+    assert!(groups
+        .iter()
+        .all(|(_, seats)| *seats == FRG_COMMISSIONER_SEATS));
     assert_eq!(fixed_role_specs(FRG).len(), 0);
 }
 
@@ -400,10 +416,10 @@ fn genesis_contains_frozen_citizen_identity_binding() {
         binding[1],
         json!(account_to_genesis_cc58(&foundation_genesis_wallet()))
     );
-    let frg_cid_number = CHINA_ZF
+    let frg_cid_number = COUNTRY_ZF
         .iter()
         .find(|institution| institution_code_from_cid_number(institution.cid_number) == Some(FRG))
-        .expect("CHINA_ZF must contain FRG")
+        .expect("COUNTRY_ZF must contain FRG")
         .cid_number;
     assert_eq!(binding[2], json!(frg_cid_number.as_bytes()));
 }

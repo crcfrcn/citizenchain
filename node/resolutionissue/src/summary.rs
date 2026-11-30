@@ -1,4 +1,4 @@
-//! 生成决议发行总额、收款数量及原因摘要。
+//! 生成决议发行总额、收款数量及原因摘要。 / Generate a summary of the total issuance of the resolution, the number of collections and the reasons.
 
 use crate::types::ResolutionIssuanceDetail;
 

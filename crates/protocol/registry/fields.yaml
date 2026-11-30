@@ -1,5 +1,5 @@
-# QR_V1 扫码展示字段中文名唯一真源。
-# decoder 输出字段必须在这里登记；未登记时扫码端红色拒绝。
+# QR_V1 扫码展示字段中文名唯一真源。 / QR_V1 Scan the code to display the unique true source of the Chinese name of the field.
+# decoder 输出字段必须在这里登记；未登记时扫码端红色拒绝。 / Register every decoder output field here; the scanner must reject unregistered fields with a red status.
 
 - field_key: account_id
   field_label_zh: 账户
@@ -302,7 +302,7 @@
 - field_key: recovery_hash
   field_label_zh: 本次申请随机摘要
 
-# 统一机构登记call 9的状态锁及显式初始化配置。
+# 统一机构登记call 9的状态锁及显式初始化配置。 / Unified institutional registration call 9 status lock and explicit initialization configuration.
 - field_key: expected_state_hash
   field_label_zh: 登记前机构状态指纹
 - field_key: initial_threshold

@@ -1,4 +1,4 @@
-# 提供链查询、交易签名及客户端共享接口。
+# 提供链查询、交易签名及客户端共享接口。 / Provide chain queries, transaction signing, and shared client interfaces.
 [package]
 name = "nodeclient"
 description = "CitizenChain nodeclient"
@@ -43,6 +43,7 @@ serde_json = { workspace = true, default-features = true }
 sha2 = "=0.10.9"
 sp-api = { workspace = true, default-features = true }
 sp-consensus = { workspace = true, default-features = true }
+sp-consensus-grandpa = { workspace = true, default-features = true }
 sp-core = { workspace = true, default-features = true }
 sp-crypto-hashing = { workspace = true, default-features = true }
 sp-io = { workspace = true, default-features = true }
@@ -51,7 +52,11 @@ sp-runtime = { workspace = true, default-features = true }
 sp-storage = { workspace = true, default-features = true }
 tokio = { workspace = true, default-features = true, features = ["time"] }
 
+zeroize = "=1.9.0"
+
 [dev-dependencies]
+crosschain = { path = "../../runtime/transaction/crosschain", features = ["test-helpers"] }
 sc-rpc-api = { workspace = true }
 
 [features]
+test-support = []

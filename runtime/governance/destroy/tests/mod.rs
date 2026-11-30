@@ -1,4 +1,4 @@
-//! 装配决议销毁测试Runtime、机构管理员和投票夹具。
+//! 装配决议销毁测试Runtime、机构管理员和投票夹具。 / Assembly resolution destroys test Runtime, institutional administrators and voting fixtures.
 
 #![cfg(test)]
 
@@ -10,7 +10,7 @@ use frame_support::{
     traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Hooks, WithdrawReasons},
 };
 use frame_system as system;
-use primitives::cid::china::{china_cb::CHINA_CB, china_ch::CHINA_CH};
+use primitives::cid::country::{country_cb::COUNTRY_CB, country_ch::COUNTRY_CH};
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
 
 type Balance = u128;
@@ -118,11 +118,11 @@ impl TestInternalVoteProvider {
         cid_number: &[u8],
     ) -> Option<sp_std::vec::Vec<AccountId32>> {
         match institution_code {
-            NRC | PRC => CHINA_CB
+            NRC | PRC => COUNTRY_CB
                 .iter()
                 .find(|n| n.cid_number.as_bytes() == cid_number)
                 .map(|n| seat_wallets(n.cid_number)),
-            PRB => CHINA_CH
+            PRB => COUNTRY_CH
                 .iter()
                 .find(|n| n.cid_number.as_bytes() == cid_number)
                 .map(|n| seat_wallets(n.cid_number)),
@@ -251,7 +251,7 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -278,7 +278,7 @@ impl engingcore::Config for Test {
     type MaxPendingRetryExpirationsPerBlock = ConstU32<16>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
     type JointVoteResultCallback = ();
-    // 挂上本模块 Executor,让提案通过后自动触发销毁执行。
+    // 挂上本模块 Executor,让提案通过后自动触发销毁执行。 / Hang the Executor of this module, and let the proposal automatically trigger the destruction execution after it is passed.
     type InternalVoteResultCallback = crate::InternalVoteExecutor<Test>;
     type InternalVoteProvider = TestInternalVoteProvider;
     type TimeProvider = TestTimeProvider;
@@ -304,7 +304,7 @@ impl pallet::Config for Test {
     type WeightInfo = ();
 }
 
-/// 销毁执行测试真实按统一公式从机构费用账户扣除链上交易费。
+/// 销毁执行测试真实按统一公式从机构费用账户扣除链上交易费。 / The on-chain transaction fee is deducted from the institutional fee account according to the unified formula of the destruction execution test.
 pub struct TestOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(
@@ -356,7 +356,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
 fn test_institution_by_cid(
     cid_number: &[u8],
 ) -> Option<(InstitutionCode, AccountId32, AccountId32)> {
-    CHINA_CB
+    COUNTRY_CB
         .iter()
         .find_map(|institution| {
             (institution.cid_number.as_bytes() == cid_number).then(|| {
@@ -369,7 +369,7 @@ fn test_institution_by_cid(
             })
         })
         .or_else(|| {
-            CHINA_CH.iter().find_map(|institution| {
+            COUNTRY_CH.iter().find_map(|institution| {
                 (institution.cid_number.as_bytes() == cid_number).then(|| {
                     (
                         engingcore::types::institution_code_from_cid_number(institution.cid_number)
@@ -383,7 +383,7 @@ fn test_institution_by_cid(
 }
 
 fn test_institution(addr: &AccountId32) -> Option<(Vec<u8>, InstitutionCode, Vec<AccountId32>)> {
-    CHINA_CB
+    COUNTRY_CB
         .iter()
         .filter_map(|institution| {
             let institution_code =
@@ -400,7 +400,7 @@ fn test_institution(addr: &AccountId32) -> Option<(Vec<u8>, InstitutionCode, Vec
         })
         .next()
         .or_else(|| {
-            CHINA_CH.iter().find_map(|institution| {
+            COUNTRY_CH.iter().find_map(|institution| {
                 let institution_code =
                     engingcore::types::institution_code_from_cid_number(institution.cid_number)?;
                 (institution_code == PRB && AccountId32::new(institution.main_account) == *addr)
@@ -416,19 +416,19 @@ fn test_institution(addr: &AccountId32) -> Option<(Vec<u8>, InstitutionCode, Vec
 }
 
 fn nrc_admin(index: usize) -> AccountId32 {
-    seat_wallet(CHINA_CB[0].cid_number, index)
+    seat_wallet(COUNTRY_CB[0].cid_number, index)
 }
 
 fn prc_admin(index: usize) -> AccountId32 {
-    seat_wallet(CHINA_CB[1].cid_number, index)
+    seat_wallet(COUNTRY_CB[1].cid_number, index)
 }
 
 fn prb_admin(index: usize) -> AccountId32 {
-    seat_wallet(CHINA_CH[0].cid_number, index)
+    seat_wallet(COUNTRY_CH[0].cid_number, index)
 }
 
 fn nrc_cid() -> CidNumber {
-    CHINA_CB[0]
+    COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -437,7 +437,7 @@ fn nrc_cid() -> CidNumber {
 }
 
 fn prc_cid() -> CidNumber {
-    CHINA_CB[1]
+    COUNTRY_CB[1]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -446,7 +446,7 @@ fn prc_cid() -> CidNumber {
 }
 
 fn prb_cid() -> CidNumber {
-    CHINA_CH[0]
+    COUNTRY_CH[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -455,27 +455,27 @@ fn prb_cid() -> CidNumber {
 }
 
 fn nrc_pallet_id() -> AccountId32 {
-    AccountId32::new(CHINA_CB[0].main_account)
+    AccountId32::new(COUNTRY_CB[0].main_account)
 }
 
 fn prc_pallet_id() -> AccountId32 {
-    AccountId32::new(CHINA_CB[1].main_account)
+    AccountId32::new(COUNTRY_CB[1].main_account)
 }
 
 fn prb_pallet_id() -> AccountId32 {
-    AccountId32::new(CHINA_CH[0].main_account)
+    AccountId32::new(COUNTRY_CH[0].main_account)
 }
 
 fn institution_account_id(institution: &AccountId32) -> AccountId32 {
     institution.clone()
 }
 
-/// 获取最近一次 create_internal_proposal 分配的 proposal_id。
+/// 获取最近一次 create_internal_proposal 分配的 proposal_id。 / Get the proposal_id assigned by the latest create_internal_proposal.
 fn last_proposal_id() -> u128 {
     engingcore::Pallet::<Test>::next_proposal_id().saturating_sub(1)
 }
 
-/// 测试辅助:走投票引擎公开 `internal_vote` extrinsic 投票(统一入口)。
+/// 测试辅助:走投票引擎公开 `internal_vote` extrinsic 投票(统一入口)。 / Test assistance: go to the voting engine to open `internal_vote` extrinsic voting (unified entrance).
 fn cast_vote(who: AccountId32, proposal_id: u128, approve: bool) -> DispatchResult {
     let proposal =
         VotingEngine::proposals(proposal_id).ok_or(engingcore::Error::<Test>::ProposalNotFound)?;
@@ -520,9 +520,9 @@ fn new_test_ext() -> sp_io::TestExternalities {
         (institution_account_id(&nrc_pallet_id()), 1_000),
         (institution_account_id(&prc_pallet_id()), 1_000),
         (institution_account_id(&prb_pallet_id()), 1_000),
-        (AccountId32::new(CHINA_CB[0].fee_account), 1_000),
-        (AccountId32::new(CHINA_CB[1].fee_account), 1_000),
-        (AccountId32::new(CHINA_CH[0].fee_account), 1_000),
+        (AccountId32::new(COUNTRY_CB[0].fee_account), 1_000),
+        (AccountId32::new(COUNTRY_CB[1].fee_account), 1_000),
+        (AccountId32::new(COUNTRY_CH[0].fee_account), 1_000),
     ];
     pallet_balances::GenesisConfig::<Test> {
         balances,
@@ -536,7 +536,7 @@ fn new_test_ext() -> sp_io::TestExternalities {
 
 mod unit;
 
-// 合成账户由机构与席位得出，普通测试和可选的 FRAME 基准用同一输入。
+// 合成账户由机构与席位得出，普通测试和可选的 FRAME 基准用同一输入。 / The composite account is derived by the institution and the seat, and the general test and the optional FRAME benchmark use the same input.
 fn seat_wallet(cid: &'static str, index: usize) -> AccountId32 {
     AccountId32::new(sp_io::hashing::blake2_256(&codec::Encode::encode(&(cid, index as u32, 0u32))))
 }

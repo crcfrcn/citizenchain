@@ -1,4 +1,4 @@
-//! 岗位激活：复用现有钱包持有证明，所选人员、岗位和真实绑定固定在一次性会话。
+//! 岗位激活：复用现有钱包持有证明，所选人员、岗位和真实绑定固定在一次性会话。 / Position activation: reuse the existing wallet holding certificate, and the selected personnel, positions and real bindings are fixed in a one-time session.
 use crate::roles::{InstitutionRolesState, RoleAccess};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -102,7 +102,7 @@ pub async fn build_role_access_request(
         .map_err(|e| e.to_string())?
         .try_into()
         .map_err(|_| "钱包持有证明公钥长度无效")?;
-    // 此处消费所属primitives现有固定协议，不另造二维码字段、签名域或钱包解码合同。
+    // 此处消费所属primitives现有固定协议，不另造二维码字段、签名域或钱包解码合同。 / The existing fixed agreement of primitives is consumed here, and no QR code fields, signature domains or wallet decoding contracts are not created separately.
     let payload = primitives::sign::role_access_payload(
         state.cid_number.as_bytes(),
         &state.institution_code,

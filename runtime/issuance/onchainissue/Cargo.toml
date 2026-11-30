@@ -1,7 +1,7 @@
 [package]
-# 测试源统一归tests；独立目标只显式注册，避免重复发现。
+# 测试源统一归tests；独立目标只显式注册，避免重复发现。 / The test source is unified to tests; independent targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "onchainissue"  # 链上发行代币模块(Plain FT)
+name = "onchainissue"  # 链上发行代币模块(Plain FT) / On-chain token issuance module (Plain FT)
 edition.workspace = true
 version.workspace = true
 authors.workspace = true
@@ -41,7 +41,7 @@ std = [
     "entitybase/std",
 ]
 runtime-benchmarks = [
-    # 基准特性向既有依赖传播；当前未实现业务不登记可执行基准。
+    # 基准特性向既有依赖传播；当前未实现业务不登记可执行基准。 / Benchmark characteristics spread to existing dependencies; currently unrealized business does not register executable benchmarks.
     "frame-benchmarking/runtime-benchmarks",
     "frame-support/runtime-benchmarks",
     "frame-system/runtime-benchmarks",
@@ -50,8 +50,8 @@ runtime-benchmarks = [
     "engingcore/runtime-benchmarks",
 ]
 try-runtime = [
-    # try-runtime feature 必须传播给所有 frame / pallet 依赖,
-    # 否则 root runtime 启用 try-runtime 时编译会失败（链上资产发行）。
+    # try-runtime feature 必须传播给所有 frame / pallet 依赖, / Try-runtime feature must be spread to all frame / pallet dependencies,
+    # 否则 root runtime 启用 try-runtime 时编译会失败（链上资产发行）。 / Otherwise, the compilation will fail when root runtime enables try-runtime (on-chain asset distribution).
     "frame-support/try-runtime",
     "frame-system/try-runtime",
     "pallet-balances/try-runtime",

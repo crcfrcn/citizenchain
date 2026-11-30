@@ -1,4 +1,4 @@
-//! 验证普选和互选快照、投票、超时及结果回调和清理。
+//! 验证普选和互选快照、投票、超时及结果回调和清理。 / Verify general election and mutual election snapshots, voting, timeout and result callback and cleaning.
 
 use super::*;
 
@@ -9,7 +9,7 @@ fn popular_election_uses_population_snapshot_and_generates_result() {
         let voters = [account(21), account(22), account(23)];
         let proposal_id = create_popular(candidates.clone());
 
-        // 创建后人口增长不能把新账户塞进既有普选；Popular 不保存全量选民表。
+        // 创建后人口增长不能把新账户塞进既有普选；Popular 不保存全量选民表。 / After creation, population growth cannot stuff new accounts into the existing general election; Popular does not save the full voter list.
         POPULATION_COUNT.with(|count| *count.borrow_mut() = 4);
         assert_noop!(
             ElectionVote::cast_popular_vote(
@@ -103,7 +103,7 @@ fn popular_creation_rejects_invalid_candidate_subject_and_bad_shape() {
     new_test_ext().execute_with(|| {
         let invalid_subject = engingcore::CitizenSubject {
             cid_number: candidate(12).cid_number,
-            // 249 有普通公民/投票身份，但没有竞选身份，不能进入候选人快照。
+            // 249 有普通公民/投票身份，但没有竞选身份，不能进入候选人快照。 / 249 Have an ordinary citizen/voting status, but no campaign status, and cannot enter the candidate snapshot.
             account_id: account(249),
         };
         assert_noop!(

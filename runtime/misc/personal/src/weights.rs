@@ -37,7 +37,7 @@
 // /Users/rhett/citizenchain/target/test/personal-bench/data
 
 
-//! 个人生命周期及成员变更的真实WASM实测权重，保留既有公开接口。
+//! 个人生命周期及成员变更的真实WASM实测权重，保留既有公开接口。 / The real WASM actual measurement weight of personal lifecycle and member changes, and retain the existing public interface.
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
 #![allow(unused_imports)]

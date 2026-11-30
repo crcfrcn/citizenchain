@@ -1,4 +1,4 @@
-//! 验证签名材料的完整审阅、账户与链上下文及载荷边界。
+//! 验证签名材料的完整审阅、账户与链上下文及载荷边界。 / Verify complete signing-material review, account and chain context, and payload boundaries.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use chain_signing::*;
@@ -14,7 +14,7 @@ fn signing_material_keeps_full_review_and_binds_v5_account() {
     let genesis = [9u8; 32];
     let m = build_signing_material(&call_data, &genesis, 5, 1, 1).expect("material");
     assert_eq!(m.call.encode(), call_data);
-    // 完整审阅材料不受长度分界改变；实际签名始终绑定账户。
+    // 完整审阅材料不受长度分界改变；实际签名始终绑定账户。 / Complete review material is unaffected by length thresholds; actual signing always binds the account.
     assert!(m.payload.len() <= 256);
     assert_eq!(
         m.signing_message(&[1; 32]),
@@ -26,7 +26,7 @@ fn signing_material_keeps_full_review_and_binds_v5_account() {
         remark: vec![7u8; 400],
     });
     let big = build_signing_material(&big_call.encode(), &genesis, 5, 1, 1).expect("material");
-    // 大载荷仍完整审阅，两种算法均签署同一账户绑定摘要。
+    // 大载荷仍完整审阅，两种算法均签署同一账户绑定摘要。 / The large payload is still fully reviewed, and both algorithms sign the same account binding summary.
     assert!(big.payload.len() > 256);
     assert_eq!(big.signing_message(&[1; 32]).len(), 32);
     assert_ne!(big.payload, big.signing_message(&[1; 32]));
@@ -40,7 +40,7 @@ fn tail_data_in_call_is_rejected() {
     assert!(decode_runtime_call(&data).is_err());
 }
 
-/// 覆盖原长度分界两侧，保证统一V5摘要不丢失完整审阅材料。
+/// 覆盖原长度分界两侧，保证统一V5摘要不丢失完整审阅材料。 / Cover both sides of the original length boundary to ensure that the unified V5 summary does not lose the complete review materials.
 #[test]
 fn exact_payload_boundary_and_large_review_bytes_are_preserved() {
     for size in [256usize, 257] {

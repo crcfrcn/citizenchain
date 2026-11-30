@@ -1,4 +1,4 @@
-//! 组织管理员登录模型、二维码认证、会话守卫及签名工具。
+//! 组织管理员登录模型、二维码认证、会话守卫及签名工具。 / Organize administrator login models, QR authentication, session guards, and signing utilities.
 
 #[path = "login_guards.rs"]
 mod guards;
@@ -35,6 +35,6 @@ pub(crate) use qr_login::{
 pub use signature::parse_account_id_bytes;
 pub(crate) use signature::verify_admin_signature_bytes;
 
-// 既有测试目录直接调用原挑战创建函数，生产接口不增加旁路。
+// 既有测试目录直接调用原挑战创建函数，生产接口不增加旁路。 / The existing test directory directly calls the original challenge to create the function, and the production interface does not add bypass.
 #[cfg(test)]
 pub(crate) use qr_login::create_login_request;

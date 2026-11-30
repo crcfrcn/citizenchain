@@ -1,4 +1,4 @@
-//! 定义公民电子护照档案、状态和查询响应，并映射数据库行。
+//! 定义公民电子护照档案、状态和查询响应，并映射数据库行。 / Define the citizen's electronic passport file, status and query response, and map the database row.
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -10,10 +10,10 @@ pub(crate) enum CitizenStatus {
     Revoked,
 }
 
-/// 公民电子护照记录。
+/// 公民电子护照记录。 / Citizen's electronic passport record.
 ///
-/// `account_id` 是链上推送阶段的可选绑定信息；本地新增儿童或未绑定链账户的公民
-/// 保持为空。数据库只保存规范化账户 ID，CC58 地址仅在返回展示数据时派生。
+/// `account_id` 是链上推送阶段的可选绑定信息；本地新增儿童或未绑定链账户的公民 / `account_id` is the optional binding information in the on-chain push stage; local new children or citizens who have not bound chain accounts
+/// 保持为空。数据库只保存规范化账户 ID，CC58 地址仅在返回展示数据时派生。 / Keep it empty. The database only saves the standardized account ID, and the CC58 address is only derived when returning the display data.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -27,7 +27,7 @@ pub(crate) struct CitizenRecord {
     pub(crate) citizen_birth_date: String,
     #[serde(default)]
     pub(crate) account_id: Option<String>,
-    /// finalized 当前绑定版本；0 只允许表示尚未上链的本地档案。
+    /// finalized 当前绑定版本；0 只允许表示尚未上链的本地档案。 / Finalized current binding version; 0 only allows local files that have not been chained.
     #[serde(default)]
     pub(crate) binding_revision: u64,
     #[serde(default)]
@@ -170,7 +170,7 @@ pub(crate) struct CitizenRow {
 #[path = "../tests/citizens_model.rs"]
 mod tests;
 
-// 公民行展示转换归属注册局；字段和省市名称读取保持。
+// 公民行展示转换归属注册局；字段和省市名称读取保持。 / The display and conversion of the citizen bank belongs to the registration bureau; the field and the name of the province and city are read and maintained.
 use onchina::citizen_region_names;
 pub(crate) fn citizen_status_text(status: &CitizenStatus) -> &'static str {
     match status {

@@ -1,4 +1,4 @@
-# 执行LinuxAMD节点及独立模块回归和编译，交付正式包并维护本平台记录。
+# 执行LinuxAMD节点及独立模块回归和编译，交付正式包并维护本平台记录。 / Perform Linux AMD node and independent module regression testing and compilation, deliver the official package and maintain the records of this platform.
 
 name: 公民链·LinuxAMD
 run-name: 公民链·LinuxAMD·${{ github.run_number }}
@@ -77,6 +77,9 @@ jobs:
         make -j4
         make install
         echo "CITIZENCHAIN_PG_DIST=$RUNNER_TEMP/pg" >> "$GITHUB_ENV"
+    - name: 使用CC58最新正式Release
+      env: {GH_TOKEN: "${{ github.token }}"}
+      run: node --input-type=module -e "const {prepareCc58}=await import('./scripts/runtime.mjs'); await prepareCc58();"
     - name: 恢复本平台官方增量缓存
       continue-on-error: true
       timeout-minutes: 5
@@ -103,12 +106,12 @@ jobs:
       run: |
         set -euo pipefail
         test "$(git rev-parse HEAD)" = "$CITIZENCHAIN_SOURCE_SHA"
-        git diff --quiet HEAD
+        git diff --quiet HEAD -- . ':(exclude)Cargo.toml' ':(exclude)Cargo.lock'
         node scripts/build.mjs linux-amd
     - name: 输出失败资源链接
       if: ${{ failure() && steps.compile.outcome == 'failure' }}
       run: |
-        # 独立诊断只读取路径及目标，原编译步骤的失败退出码保持。
+        # 独立诊断只读取路径及目标，原编译步骤的失败退出码保持。 / Independent diagnostics read only paths and targets; preserve the original compilation step's failure exit code.
         if [ -d "$CITIZENCHAIN_WORK_DIR/resources" ]; then
           find "$CITIZENCHAIN_WORK_DIR/resources" -type l -exec ls -ld {} +
         fi
@@ -121,7 +124,7 @@ jobs:
         npm --prefix node/frontend test
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
-        cargo --config config.toml test --locked --release -p node --lib
+        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onchina --lib
     - name: 记录实际产物原始字节
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
       id: assets
@@ -207,7 +210,7 @@ jobs:
             if(current.draft)await github.rest.repos.deleteRelease({...repo,release_id:release.id});
             throw error;
           }
-  # 必须保留最近成功1条、失败1条；修复验收后禁止改动。
+  # 必须保留最近成功1条、失败1条；修复验收后禁止改动。 / Retain the latest successful record and the latest failed record; do not change the implementation after the fix has passed acceptance.
   cleanup:
     name: 公民链·LinuxAMD·v${{ needs.prepare.outputs.version }}
     if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
@@ -242,7 +245,7 @@ jobs:
           if(current.path!=='.github/workflows/'+workflow||current.event!=='workflow_dispatch'||current.head_branch!=='main'
             ||current.head_sha!==context.sha||current.run_attempt!==Number(process.env.GITHUB_RUN_ATTEMPT))throw Error('本轮Run身份变化');
           const terminal=(await rows()).filter(run=>run.id!==context.runId&&run.status==='completed'&&run.path==='.github/workflows/'+workflow);
-          // 本轮占用对应保留名额，避免结束后出现第三条；只读取已结束作业，不伪造或写入GitHub最终conclusion。
+          // 本轮占用对应保留名额，避免结束后出现第三条；只读取已结束作业，不伪造或写入GitHub最终conclusion。 / Reserve this run's corresponding retention slot so a third record cannot remain after it finishes; inspect only completed runs, and never fabricate or write GitHub's final conclusion.
           const ownResult=Object.values(results).every(value=>value==='success')?'success':'failure';
           const result=run=>run.id===context.runId&&run.status!=='completed'?ownResult:run.conclusion==='success'?'success':'failure';
           const builds=[...terminal.filter(run=>run.event==='workflow_dispatch'),current].sort((a,b)=>b.run_number-a.run_number||b.id-a.id);
@@ -275,7 +278,7 @@ jobs:
             }
             if(!removed)throw Error('历史 Run 未确认删除');
           }
-          // 单项404之后列表仍可能短暂可见；只重读集合，原删除和最终断言保持。
+          // 单项404之后列表仍可能短暂可见；只重读集合，原删除和最终断言保持。 / An item may remain briefly visible in the list after its individual request returns 404; reread only the collection, keeping the existing deletion and final assertions unchanged.
           let remaining=await rows();
           const delays=[250,500,1000,2000,4000];
           for(let attempt=0;obsolete.some(old=>remaining.some(run=>run.id===old.id))&&attempt<delays.length;attempt++){

@@ -1,4 +1,4 @@
-//! 验证空闲和忙碌CPU线程停止时被等待并释放。
+//! 验证空闲和忙碌CPU线程停止时被等待并释放。 / Verify that idle and busy CPU threads are waited and released when they stop.
 
 use super::*;
 

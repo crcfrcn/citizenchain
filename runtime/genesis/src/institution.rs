@@ -1,4 +1,4 @@
-//! 初始化机构、协议账户和固定岗位；有有效绑定的既定任职按人员 CID 写入。
+//! 初始化机构、协议账户和固定岗位；有有效绑定的既定任职按人员 CID 写入。 / Initialize institutions, agreement accounts and fixed positions; the established positions with effective bindings are written by personnel CID.
 
 extern crate alloc;
 
@@ -12,14 +12,14 @@ use primitives::{
         InstitutionProtocolAccountKind, RESERVED_NAME_FEE, RESERVED_NAME_MAIN,
     },
     cid::{
-        china::{
-            china_cb::CHINA_CB,
-            china_ch::CHINA_CH,
-            china_jc::CHINA_JC,
-            china_jy::CHINA_JY,
-            china_lf::CHINA_LF,
-            china_sf::CHINA_SF,
-            china_zf::{CHINA_ZF, FSC_FIXED_ROLES, FSC_GOVERNANCE_THRESHOLD},
+        country::{
+            country_cb::COUNTRY_CB,
+            country_ch::COUNTRY_CH,
+            country_jc::COUNTRY_JC,
+            country_jy::COUNTRY_JY,
+            country_lf::COUNTRY_LF,
+            country_sf::COUNTRY_SF,
+            country_zf::{COUNTRY_ZF, FSC_FIXED_ROLES, FSC_GOVERNANCE_THRESHOLD},
             citizenchain::{
                 CITIZENCHAIN_FIXED_ROLES, CITIZENCHAIN_FOUNDATION, CITIZENCHAIN_GOVERNANCE_THRESHOLD,
                 LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER, LEGAL_REPRESENTATIVE_FAMILY_NAME,
@@ -140,8 +140,8 @@ fn insert_public_account<T: publicentity::Config>(
     >>::on_new_account(&account_id);
 }
 
-/// 模板派生机构落地：账户由 CID 号确定性派生，名称为运行态 String。
-/// 构建期断言 CID 格式合法、公权家族且协议账户集合完整。
+/// 模板派生机构落地：账户由 CID 号确定性派生，名称为运行态 String。 / Template derived institution landing: The account is derived from the certainty of the CID number, and the name is the operating state String.
+/// 构建期断言 CID 格式合法、公权家族且协议账户集合完整。 / The construction period assertions CID format is legal, the public power family and the agreement account collection is complete.
 fn insert_derived_public_institution<T: publicentity::Config>(
     cid_number: &str,
     cid_full_name: &str,
@@ -170,8 +170,8 @@ fn insert_derived_public_institution<T: publicentity::Config>(
             cid_full_name: bounded_name(cid_full_name),
             cid_short_name: bounded_name(cid_short_name),
             town_code: BoundedVec::new(),
-            // 法定代表人不是创世必填项：创世字段为空，后续依法任命时原子写入。
-            // 人员无有效绑定时，法定代表人席位保持空缺。
+            // 法定代表人不是创世必填项：创世字段为空，后续依法任命时原子写入。 / The legal representative is not a must-fill item for Genesis: the Genesis field is empty, and the atom is written in the subsequent appointment according to law.
+            // 人员无有效绑定时，法定代表人席位保持空缺。 / When there is no valid binding of personnel, the seat of the legal representative remains vacant.
             legal_representative: None,
             institution_code: parts.institution,
             created_at: BlockNumberFor::<T>::default(),
@@ -195,7 +195,7 @@ fn insert_derived_public_institution<T: publicentity::Config>(
     }
     .derive(primitives::core_const::CC58_FORMAT);
     let institution_code = parts.institution;
-    // 创世不铸非法人组织(UNIN)，无父级可传。
+    // 创世不铸非法人组织(UNIN)，无父级可传。 / The creation of the world does not cast an unincorporated organization (UNIN), and there is no father level to pass on.
     let required = primitives::institution_constraints::required_protocol_account_kinds(
         institution_code,
         cid_bytes,
@@ -219,7 +219,7 @@ fn insert_derived_public_institution<T: publicentity::Config>(
     }
 }
 
-/// 派生机构账户落地到 CID 正向账户真源和地址反向索引。
+/// 派生机构账户落地到 CID 正向账户真源和地址反向索引。 / The derivative institution account lands to the CID forward account true source and address reverse index.
 fn insert_derived_account<T: publicentity::Config>(
     cid: &PublicCidNumberOf<T>,
     account_name: PublicAccountNameOf<T>,
@@ -265,7 +265,7 @@ fn insert_public_institution<T: publicentity::Config>(
             cid_full_name: bounded_static_name::<T>(cid_full_name, "cid_full_name", cid_number),
             cid_short_name: bounded_static_name::<T>(cid_short_name, "cid_short_name", cid_number),
             town_code: BoundedVec::new(),
-            // 固定创世机构同样允许尚未任命法定代表人；字段必须保持为空。
+            // 固定创世机构同样允许尚未任命法定代表人；字段必须保持为空。 / Fixed creation institutions also allow legal representatives who have not been appointed; the fields must remain blank.
             legal_representative: None,
             institution_code,
             created_at: BlockNumberFor::<T>::default(),
@@ -278,9 +278,9 @@ fn insert_public_institution<T: publicentity::Config>(
                 cid_number
             )
         });
-    // 联邦安全局创世岗位 = 自带的 LR + 局长(创世期不设任期,任期由运行期业务模块规范)。
-    // 两岗在此建为空缺,其多签转账 Propose+Vote 权限由固定权限目录随建岗写入;
-    // 程伟的实际任职由 insert_fsc_genesis_governance 补齐。
+    // 联邦安全局创世岗位 = 自带的 LR + 局长(创世期不设任期,任期由运行期业务模块规范)。 / The creation position of the Federal Security Bureau = the self-contained LR + director (there is no term of office during the creation period, and the term of office is standardized by the operating period business module).
+    // 两岗在此建为空缺,其多签转账 Propose+Vote 权限由固定权限目录随建岗写入; / The two posts are vacant here, and the multi-sign transfer Propose+Vote permission is written by the fixed permission directory with the post;
+    // 程伟的实际任职由 insert_fsc_genesis_governance 补齐。 / Cheng Wei's actual position is supplemented by insert_fsc_genesis_governance.
     if institution_code == FSC {
         publicentity::Pallet::<T>::store_genesis_director_role(&cid)
             .unwrap_or_else(|_| panic!("genesis institution: {} 局长岗位写入失败", cid_number));
@@ -295,7 +295,7 @@ fn insert_public_institution<T: publicentity::Config>(
         bounded_account_name::<T>(RESERVED_NAME_FEE, "费用账户名", cid_number),
         decode_account::<T>(&fee_account, "费用账户"),
     );
-    // 创世不铸非法人组织(UNIN)，无父级可传。
+    // 创世不铸非法人组织(UNIN)，无父级可传。 / The creation of the world does not cast an unincorporated organization (UNIN), and there is no father level to pass on.
     let required = primitives::institution_constraints::required_protocol_account_kinds(
         institution_code,
         cid_number.as_bytes(),
@@ -368,12 +368,12 @@ where
     publicentity::InstitutionGovernanceThresholds::<T>::insert(&cid, threshold);
 }
 
-/// 写入联邦安全局(FSC)创世治理。
+/// 写入联邦安全局(FSC)创世治理。 / Write to the Federal Security Service (FSC) Creation Governance.
 ///
-/// 机构身份和账户(含联邦公民安全基金)已由 `insert_public_institution` 写入;这里补齐:
-/// 法定代表人和局长初始任职、对应人员 CID 及法定代表人公开资料、
-/// 以及 2/2 严格过半内部治理阈值。两岗的多签转账 Propose+Vote 权限由固定权限目录经
-/// `store_genesis_fixed_role_permissions` 写入,使 FSC 可经内部投票从该基金转出。
+/// 机构身份和账户(含联邦公民安全基金)已由 `insert_public_institution` 写入;这里补齐: / The institutional status and account (including the federal citizen safety fund) have been written by `insert_public_institution`; complete it here:
+/// 法定代表人和局长初始任职、对应人员 CID 及法定代表人公开资料、 / The initial position of the legal representative and the director, the corresponding person CID and the public information of the legal representative,
+/// 以及 2/2 严格过半内部治理阈值。两岗的多签转账 Propose+Vote 权限由固定权限目录经 / And 2/2 strictly over half the internal governance threshold. The multi-sign transfer Propose+Vote permission of two posts is passed by the fixed permission directory.
+/// `store_genesis_fixed_role_permissions` 写入,使 FSC 可经内部投票从该基金转出。 / `store_genesis_fixed_role_permissions` is written so that FSC can be transferred out of the fund through internal voting.
 fn insert_fsc_genesis_governance<T>(cid_number: &'static str)
 where
     T: publicentity::Config,
@@ -395,7 +395,7 @@ where
         "genesis institution: FSC 两席严格过半阈值必须为 2"
     );
 
-    // 法定代表人任命的公开事实:原子写入 legal_representative(程伟)。
+    // 法定代表人任命的公开事实:原子写入 legal_representative(程伟)。 / The public fact of the appointment of the legal representative: the atom is written into legal_representative (Cheng Wei).
     let lr_cid: PublicCidNumberOf<T> = LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER
         .as_bytes()
         .to_vec()
@@ -424,14 +424,14 @@ where
         }
     }
 
-    // FSC 内部治理阈值(2/2 严格过半)。
+    // FSC 内部治理阈值(2/2 严格过半)。 / FSC internal governance threshold (2/2 strictly more than half).
     publicentity::InstitutionGovernanceThresholds::<T>::insert(&cid, FSC_GOVERNANCE_THRESHOLD);
 }
 
-/// 写入公民链技术发展基金会正式创世状态。
+/// 写入公民链技术发展基金会正式创世状态。 / Write to the official creation status of the CitizenChain Technology Development Foundation.
 ///
-/// 机构身份、主账户及费用账户、三个固定岗位、法定代表人资料和 2/3
-/// 内部治理阈值在同一创世构建中完成，任何一项不一致都直接中止创世。
+/// 机构身份、主账户及费用账户、三个固定岗位、法定代表人资料和 2/3 / Institutional identity, main account and fee account, three fixed positions, legal representative information and 2/3
+/// 内部治理阈值在同一创世构建中完成，任何一项不一致都直接中止创世。 / The internal governance threshold is completed in the same creation construction, and any inconsistency will directly suspend the creation.
 fn insert_citizenchain_foundation<T>()
 where
     T: privateentity::Config,
@@ -578,9 +578,9 @@ where
 
 }
 
-/// 创世写入内置公权机构和创世公职人员。
-/// 创世直铸国家/省/市公权机构（注册与创世目录）：纯枚举（primitives 单源）。
-/// → 落地存储;账户由 CID 号确定性派生,与 296 常量互不重号。
+/// 创世写入内置公权机构和创世公职人员。 / Genesis is written into the built-in public power institutions and creation public officials.
+/// 创世直铸国家/省/市公权机构（注册与创世目录）：纯枚举（primitives 单源）。 / Genesis directly casts national/provincial/municial public authority institutions (registration and creation catalog): pure enumeration (primitives single source).
+/// → 落地存储;账户由 CID 号确定性派生,与 296 常量互不重号。 / → Landing storage; the account is derived from the certainty of the CID number and does not overlap with the 296 constant.
 fn build_template_institutions<T: publicentity::Config>() {
     primitives::cid::official_derive::for_each_public_institution(|cid, full, short| {
         insert_derived_public_institution::<T>(cid, full, short);
@@ -591,7 +591,7 @@ pub fn build<T>()
 where
     T: publicentity::Config + privateentity::Config,
 {
-    for node in CHINA_CB.iter() {
+    for node in COUNTRY_CB.iter() {
         insert_public_institution::<T>(
             node.cid_number,
             node.cid_full_name,
@@ -600,11 +600,11 @@ where
             node.fee_account,
         );
         let institution_code = institution_code_from_cid_number(node.cid_number)
-            .expect("china_cb cid_number must encode institution code");
+            .expect("country_cb cid_number must encode institution code");
         insert_fixed_roles::<T>(node.cid_number, institution_code);
     }
 
-    for node in CHINA_CH.iter() {
+    for node in COUNTRY_CH.iter() {
         insert_public_institution::<T>(
             node.cid_number,
             node.cid_full_name,
@@ -613,13 +613,13 @@ where
             node.fee_account,
         );
         let institution_code = institution_code_from_cid_number(node.cid_number)
-            .expect("china_ch cid_number must encode institution code");
+            .expect("country_ch cid_number must encode institution code");
         insert_fixed_roles::<T>(node.cid_number, institution_code);
     }
 
-    // 常量数组全量直铸(注册与创世目录):ZF/JC/SF/LF/JY 逐节点写入机构+双账户,
-    // 与上方 CB/CH 合计 296;NJD 和 FRG 的固定岗位在下方初始化。
-    for node in CHINA_ZF.iter() {
+    // 常量数组全量直铸(注册与创世目录):ZF/JC/SF/LF/JY 逐节点写入机构+双账户, / Constant array full direct casting (registration and creation catalog): ZF/JC/SF/LF/JY node-by-node writing institution + double account,
+    // 与上方 CB/CH 合计 296;NJD 和 FRG 的固定岗位在下方初始化。 / With the above CB/CH total 296; the fixed positions of NJD and FRG are initialized below.
+    for node in COUNTRY_ZF.iter() {
         insert_public_institution::<T>(
             node.cid_number,
             node.cid_full_name,
@@ -628,7 +628,7 @@ where
             node.fee_account,
         );
     }
-    for node in CHINA_JC.iter() {
+    for node in COUNTRY_JC.iter() {
         insert_public_institution::<T>(
             node.cid_number,
             node.cid_full_name,
@@ -637,7 +637,7 @@ where
             node.fee_account,
         );
     }
-    for node in CHINA_SF.iter() {
+    for node in COUNTRY_SF.iter() {
         insert_public_institution::<T>(
             node.cid_number,
             node.cid_full_name,
@@ -646,7 +646,7 @@ where
             node.fee_account,
         );
     }
-    for node in CHINA_LF.iter() {
+    for node in COUNTRY_LF.iter() {
         insert_public_institution::<T>(
             node.cid_number,
             node.cid_full_name,
@@ -655,7 +655,7 @@ where
             node.fee_account,
         );
     }
-    for node in CHINA_JY.iter() {
+    for node in COUNTRY_JY.iter() {
         insert_public_institution::<T>(
             node.cid_number,
             node.cid_full_name,
@@ -665,31 +665,31 @@ where
         );
     }
 
-    // NJD 的四类司法固定岗位。
-    let njd_node = CHINA_SF
+    // NJD 的四类司法固定岗位。 / Four types of fixed judicial positions in NJD.
+    let njd_node = COUNTRY_SF
         .iter()
         .find(|node| institution_code_from_cid_number(node.cid_number) == Some(NJD))
-        .expect("china_sf must include NJD");
+        .expect("country_sf must include NJD");
     insert_fixed_roles::<T>(njd_node.cid_number, NJD);
 
-    // FRG 是一个机构，按省设置 43 个固定专员岗位。
-    let frg_node = CHINA_ZF
+    // FRG 是一个机构，按省设置 43 个固定专员岗位。 / FRG is an institution with 43 fixed commissioner positions by province.
+    let frg_node = COUNTRY_ZF
         .iter()
         .find(|node| institution_code_from_cid_number(node.cid_number) == Some(FRG))
-        .expect("china_zf must include FRG");
+        .expect("country_zf must include FRG");
     insert_fixed_roles::<T>(frg_node.cid_number, FRG);
 
-    // 联邦安全局(FSC)创世治理:程伟任 LR + 局长两岗、配 2/2 严格过半阈值,
-    // 使联邦公民安全基金可经 FSC 内部投票转出。
-    let fsc_node = CHINA_ZF
+    // 联邦安全局(FSC)创世治理:程伟任 LR + 局长两岗、配 2/2 严格过半阈值, / Federal Security Agency (FSC) Creation Governance: Cheng Weiren LR + Director two posts, with 2/2 strictly over the half threshold,
+    // 使联邦公民安全基金可经 FSC 内部投票转出。 / Make the federal citizen safety fund transferable through FSC internal voting.
+    let fsc_node = COUNTRY_ZF
         .iter()
         .find(|node| institution_code_from_cid_number(node.cid_number) == Some(FSC))
-        .expect("china_zf must include FSC");
+        .expect("country_zf must include FSC");
     insert_fsc_genesis_governance::<T>(fsc_node.cid_number);
 
-    // 创世直铸当前国家/省/市公权机构（注册与创世目录）：常量 296 + 派生 49,297。
+    // 创世直铸当前国家/省/市公权机构（注册与创世目录）：常量 296 + 派生 49,297。 / Genesis directly casts the current national/provincial/municial public authority (registration and creation catalog): constant 296 + derivative 49,297.
     build_template_institutions::<T>();
 
-    // 基金会归私权机构，不计入公权机构目录。
+    // 基金会归私权机构，不计入公权机构目录。 / Foundations belong to private institutions and are not included in the list of public institutions.
     insert_citizenchain_foundation::<T>();
 }

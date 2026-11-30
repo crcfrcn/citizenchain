@@ -1,4 +1,4 @@
-// 展示43省的选择卡片网格。
+// 展示43省的选择卡片网格。 / Display the selection card grid of 43 provinces.
 
 import React from 'react';
 import type { CidProvinceItem } from '@gmb/onchina-platform/codes/api';

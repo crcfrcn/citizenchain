@@ -1,4 +1,4 @@
-//! 验证内部提案资格、阈值、超时及终态执行和清理。
+//! 验证内部提案资格、阈值、超时及终态执行和清理。 / Verify the internal proposal qualification, threshold, timeout and final state execution and cleaning.
 
 use super::*;
 
@@ -41,16 +41,16 @@ fn leap_year_rules_match_gregorian_calendar() {
 
 #[test]
 fn proposal_id_counter_resets_at_real_utc_year_boundary() {
-    // 双层 ID：
-    // - 主键 NextProposalId 全局单调累加,跨年不重置
-    // - 展示号 ProposalDisplayMeta.seq_in_year 跨年自动重置回 0
-    // - CurrentProposalYear 跟着系统时间切换
+    // 双层 ID： / Double-layer ID:
+    // - 主键 NextProposalId 全局单调累加,跨年不重置 / - The primary key NextProposalId is global monotonous accumulation, and it will not be reset across the year.
+    // - 展示号 ProposalDisplayMeta.seq_in_year 跨年自动重置回 0 / - Display number ProposalDisplayMeta.seq_in_year New Year's Eve automatic reset back to 0
+    // - CurrentProposalYear 跟着系统时间切换 / - CurrentProposalYear Switches According To The System Time
     new_test_ext().execute_with(|| {
         set_test_now_secs(1_830_297_599);
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
-        // 主键纯单调:首个提案 = 0
+        // 主键纯单调:首个提案 = 0 / Primary key pure monotonous: the first proposal = 0
         assert_eq!(proposal_id, 0);
-        // 展示号:2027 年首个,seq_in_year = 0
+        // 展示号:2027 年首个,seq_in_year = 0 / Display number: the first in 2027, seq_in_year = 0
         let display = engingcore::pallet::ProposalDisplayId::<Test>::get(proposal_id)
             .expect("display id present");
         assert_eq!(display.year, 2027);
@@ -60,9 +60,9 @@ fn proposal_id_counter_resets_at_real_utc_year_boundary() {
 
         set_test_now_secs(1_830_297_600);
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(1), NRC, nrc_cid());
-        // 主键单调累加:第二个提案 = 1(跨年也只 +1)
+        // 主键单调累加:第二个提案 = 1(跨年也只 +1) / Monotonous accumulation of the primary key: the second proposal = 1 (only +1) across the year
         assert_eq!(proposal_id, 1);
-        // 展示号:2028 年首个,seq_in_year 跨年重置为 0
+        // 展示号:2028 年首个,seq_in_year 跨年重置为 0 / Display number: the first one in 2028, seq_in_year reset to 0 across the year
         let display = engingcore::pallet::ProposalDisplayId::<Test>::get(proposal_id)
             .expect("display id present");
         assert_eq!(display.year, 2028);
@@ -76,8 +76,8 @@ fn proposal_id_counter_resets_at_real_utc_year_boundary() {
 #[test]
 fn internal_proposal_must_be_created_by_same_institution_admin() {
     new_test_ext().execute_with(|| {
-        // `create_internal_proposal` 仅由业务模块通过 `InternalVoteEngine` trait
-        // 入口调用,这里直接验证 trait 路径的权限校验。
+        // `create_internal_proposal` 仅由业务模块通过 `InternalVoteEngine` trait / `create_internal_proposal` is only passed by the business module through `InternalVoteEngine` trait
+        // 入口调用,这里直接验证 trait 路径的权限校验。 / Entrance call, here directly verify the permission verification of the trait path.
         let outsider = AccountId32::new([7u8; 32]);
 
         assert_noop!(
@@ -107,7 +107,7 @@ fn internal_proposal_must_be_created_by_same_institution_admin() {
         );
 
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
-        // 双层 ID：主键纯单调，首个提案 = 0；展示号通过 ProposalDisplayId 反查。
+        // 双层 ID：主键纯单调，首个提案 = 0；展示号通过 ProposalDisplayId 反查。 / Double-layer ID: the primary key is purely monotonous, and the first proposal = 0; the display number is reversed through ProposalDisplayId.
         assert_eq!(proposal_id, 0);
         let display = engingcore::pallet::ProposalDisplayId::<Test>::get(proposal_id)
             .expect("display id present");
@@ -145,7 +145,7 @@ fn governance_internal_proposal_snapshots_fixed_threshold_not_provider() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
-        // 测试 Provider 对治理机构故意返回 1，这里必须仍写入固定治理阈值。
+        // 测试 Provider 对治理机构故意返回 1，这里必须仍写入固定治理阈值。 / The test Provider deliberately returns 1 to the governance agency, and the fixed governance threshold must still be written here.
         assert_eq!(
             InternalThresholdSnapshot::<Test>::get(proposal_id),
             Some(primitives::count_const::NRC_INTERNAL_THRESHOLD)
@@ -418,22 +418,22 @@ fn internal_vote_timeout_is_auto_rejected_on_initialize() {
 #[test]
 fn joint_proposal_must_be_created_by_nrc_or_prc_admin() {
     new_test_ext().execute_with(|| {
-        // `create_joint_proposal` 仅由业务模块通过 `JointVoteEngine` trait
-        // 入口调用,这里直接验证 trait 路径的权限校验。
+        // `create_joint_proposal` 仅由业务模块通过 `JointVoteEngine` trait / `create_joint_proposal` is only by the business module through `JointVoteEngine` trait
+        // 入口调用,这里直接验证 trait 路径的权限校验。 / Entrance call, here directly verify the permission verification of the trait path.
 
-        // 外部人员不能创建联合提案
+        // 外部人员不能创建联合提案 / External personnel cannot create joint proposals.
         let outsider = AccountId32::new([9u8; 32]);
         assert_noop!(
             try_create_joint_proposal_for(outsider, nrc_cid(), 10,),
             engingcore::Error::<Test>::NoPermission
         );
 
-        // 省储委会管理员可以创建联合提案
+        // 省储委会管理员可以创建联合提案 / The administrator of the Provincial Reserve Committee can create a joint proposal.
         set_population_data(10);
         assert_ok!(try_create_joint_proposal_for(prc_admin(0), prc_cid(), 10,));
 
-        // 国家储委会管理员可以创建联合提案
-        // 使用独立外部状态验证另一类合法发起人，避免两个联合提案争用同一组治理锁。
+        // 国家储委会管理员可以创建联合提案 / The administrator of the National Preservatory Commission can create a joint proposal.
+        // 使用独立外部状态验证另一类合法发起人，避免两个联合提案争用同一组治理锁。 / Use independent external status to verify another type of legitimate promoter to avoid two joint proposals competing for the same group of governance locks.
     });
     new_test_ext().execute_with(|| {
         set_population_data(10);
@@ -517,7 +517,7 @@ fn joint_vote_uses_fixed_governance_threshold_not_provider() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_joint_proposal_for(nrc_admin(0), nrc_cid(), 10);
 
-        // 测试 Provider 对治理机构故意返回 1；联合投票必须等固定阈值票数才形成机构结果。
+        // 测试 Provider 对治理机构故意返回 1；联合投票必须等固定阈值票数才形成机构结果。 / The test Provider deliberately returns 1 to the governance agency; the joint vote must wait for a fixed threshold of votes to form the institutional result.
         assert_ok!(submit_joint_vote(
             nrc_admin(0),
             proposal_id,
@@ -893,7 +893,7 @@ fn joint_referendum_pass_threshold_function_boundaries_are_correct() {
     assert!(!jointvote::is_jointreferendum_vote_passed(5, 10));
     assert!(jointvote::is_jointreferendum_vote_passed(6, 10));
 
-    // 极端大数不能因为 u64 乘法饱和把刚过半误判为未通过。
+    // 极端大数不能因为 u64 乘法饱和把刚过半误判为未通过。 / Extreme large numbers should not be misjudged as missing just more than half because of u64 multiplication saturation.
     let eligible = u64::MAX;
     assert!(!jointvote::is_jointreferendum_vote_passed(
         eligible / 2,
@@ -907,16 +907,16 @@ fn joint_referendum_pass_threshold_function_boundaries_are_correct() {
 
 #[test]
 fn joint_referendum_reject_threshold_function_boundaries_are_correct() {
-    // eligible_total=0 → 不否决（无意义）
+    // eligible_total=0 → 不否决（无意义） / eligible_total=0 → No veto (meaningless)
     assert!(!jointvote::is_jointreferendum_vote_rejected(0, 0));
-    // 反对 4/10 = 40% < 50% → 不否决（赞成仍有可能 > 50%）
+    // 反对 4/10 = 40% < 50% → 不否决（赞成仍有可能 > 50%） / Oppose 4/10 = 40% < 50% → No veto (yes are still possible > 50%)
     assert!(!jointvote::is_jointreferendum_vote_rejected(4, 10));
-    // 反对 5/10 = 50% → 否决（赞成最多 50%，无法严格 > 50%）
+    // 反对 5/10 = 50% → 否决（赞成最多 50%，无法严格 > 50%） / Oppose 5/10 = 50% → veto (up to 50% in favor, can't be strictly > 50%)
     assert!(jointvote::is_jointreferendum_vote_rejected(5, 10));
-    // 反对 6/10 = 60% → 否决
+    // 反对 6/10 = 60% → 否决 / Oppose 6/10 = 60% → veto
     assert!(jointvote::is_jointreferendum_vote_rejected(6, 10));
 
-    // 极端大数不能因为 u64 乘法饱和把刚过半误判为未否决。
+    // 极端大数不能因为 u64 乘法饱和把刚过半误判为未否决。 / Extreme large numbers cannot be misjudged as unvetoed just over half because of u64 multiplication saturation.
     let eligible = u64::MAX;
     assert!(!jointvote::is_jointreferendum_vote_rejected(
         eligible / 2,
@@ -1501,19 +1501,19 @@ fn delayed_cleanup_chunks_cleanup_across_blocks() {
             );
         }
 
-        // 投票通过后由 callback 返回 Executed，终态会注册 90 天后清理。
+        // 投票通过后由 callback 返回 Executed，终态会注册 90 天后清理。 / After the vote is passed, the callback will return to Executed, and the final state will be cleaned up after 90 days of registration.
         assert_ok!(VotingEngine::set_status_and_emit(
             proposal_id,
             STATUS_PASSED
         ));
         process_current_block();
-        // 此时 PendingProposalCleanups 尚未设置（要等 90 天后延迟 FIFO 激活）
+        // 此时 PendingProposalCleanups 尚未设置（要等 90 天后延迟 FIFO 激活） / At this time, PendingProposalCleanups has not been set (wait 90 days to delay FIFO activation)
         assert!(PendingProposalCleanups::<Test>::get(proposal_id).is_none());
 
-        // set_status_and_emit 在 block 0 调用，cleanup_at = 0 + retention
+        // set_status_and_emit 在 block 0 调用，cleanup_at = 0 + retention / set_status_and_emit is called in block 0, cleanup_at = 0 + retention
         let retention = 90u64 * primitives::pow_const::BLOCKS_PER_DAY;
         let cleanup_block = retention;
-        // 运行多轮 on_initialize 直到清理完成
+        // 运行多轮 on_initialize 直到清理完成 / Run multiple rounds of on_initialize until the cleaning is completed
         for i in 0..20u64 {
             System::set_block_number(cleanup_block + i);
             <VotingEngine as Hooks<u64>>::on_initialize(cleanup_block + i);
@@ -1534,9 +1534,9 @@ fn delayed_cleanup_chunks_cleanup_across_blocks() {
     });
 }
 
-// ──── 公开 internal_vote extrinsic + InternalVoteResultCallback ────
+// ──── 公开 internal_vote extrinsic + InternalVoteResultCallback ──── / ──── Public internal_vote extrinsic + InternalVoteResultCallback ────
 
-/// 重置内部投票回调测试桩状态,避免用例间污染。
+/// 重置内部投票回调测试桩状态,避免用例间污染。 / Reset the status of the internal voting callback test pile to avoid inter-use pollution.
 fn reset_internal_callback_state() {
     INTERNAL_CALLBACK_SHOULD_FAIL.with(|flag| *flag.borrow_mut() = false);
     INTERNAL_CALLBACK_OVERRIDE_STATUS.with(|value| *value.borrow_mut() = None);
@@ -1580,7 +1580,7 @@ fn internal_vote_public_call_casts_vote() {
 fn internal_vote_counts_same_account_id_once_per_role_ticket() {
     new_test_ext().execute_with(|| {
         reset_internal_callback_state();
-        // 两个岗位各 3 席，共 6 张票；动态机构阈值必须为严格多数 4。
+        // 两个岗位各 3 席，共 6 张票；动态机构阈值必须为严格多数 4。 / The two positions have 3 seats each, with a total of 6 votes; the dynamic institutional threshold must be a strict majority 4.
         set_institution_threshold(public_cid(), 4);
         let data = b"multi-role-ticket".to_vec();
         let owner: BoundedVec<u8, ConstU32<32>> = b"test".to_vec().try_into().unwrap();
@@ -1622,7 +1622,7 @@ fn internal_vote_counts_same_account_id_once_per_role_ticket() {
             )
             .unwrap();
 
-        // 建案自动使用主岗位投出第一张票；同一账户再以第二岗位投第二张票。
+        // 建案自动使用主岗位投出第一张票；同一账户再以第二岗位投第二张票。 / The first vote is automatically cast in the main position of the case; the second vote is cast in the second position in the same account.
         assert_eq!(InternalTallies::<Test>::get(proposal_id).yes, 1);
         assert_ok!(InternalVote::cast(
             RuntimeOrigin::signed(test_institution_admin(0)),
@@ -1657,9 +1657,9 @@ fn internal_vote_counts_same_account_id_once_per_role_ticket() {
 #[test]
 fn rebound_wallet_uses_the_same_frozen_person_ticket_once() {
     new_test_ext().execute_with(|| {
-        // 票据冻结人员 CID，新钱包只能使用该人员未投的票。
+        // 票据冻结人员 CID，新钱包只能使用该人员未投的票。 / The bill is frozen for the person CID, and the new wallet can only use the votes not cast by the person.
         reset_internal_callback_state();
-        // 岗位快照 3 席（admin(0..2)），阈值 3：中途不会提前达标终结，便于逐条断言。
+        // 岗位快照 3 席（admin(0..2)），阈值 3：中途不会提前达标终结，便于逐条断言。 / Post snapshot 3 seats (admin(0..2)), threshold 3: will not meet the standard in advance in the middle, which is convenient for assertions one by one.
         set_institution_threshold(public_cid(), 3);
         let data = b"rebind-vote".to_vec();
         let owner: BoundedVec<u8, ConstU32<32>> = b"test".to_vec().try_into().unwrap();
@@ -1691,7 +1691,7 @@ fn rebound_wallet_uses_the_same_frozen_person_ticket_once() {
                 data,
             )
             .unwrap();
-        // 建案自动由 admin(0) 投出第一票。
+        // 建案自动由 admin(0) 投出第一票。 / The first vote is automatically cast by admin(0).
         assert_eq!(InternalTallies::<Test>::get(proposal_id).yes, 1);
 
         let original_voters = engingcore::RoleVoters::<Test>::get(proposal_id, &subject).unwrap();
@@ -1727,7 +1727,7 @@ fn internal_vote_rejects_non_admin() {
         reset_internal_callback_state();
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
-        // 非 NRC 管理员(比如 PRB 的管理员)不能投 NRC 的内部提案。
+        // 非 NRC 管理员(比如 PRB 的管理员)不能投 NRC 的内部提案。 / Non-NRC administrators (such as PRB administrators) cannot vote for NRC's internal proposals.
         assert_noop!(
             cast_internal_vote_via_extrinsic(prb_admin(0), proposal_id, true),
             engingcore::Error::<Test>::NoPermission
@@ -1754,7 +1754,7 @@ fn internal_vote_passes_triggers_callback_approved_true() {
         reset_internal_callback_state();
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
-        // NRC 阈值 13 票;投 13 票赞成使提案进入 STATUS_PASSED。
+        // NRC 阈值 13 票;投 13 票赞成使提案进入 STATUS_PASSED。 / The NRC threshold is 13 votes; 13 votes in favor of making the proposal enter STATUS_PASSED.
         for i in 1..13 {
             assert_ok!(cast_internal_vote_via_extrinsic(
                 nrc_admin(i),
@@ -1763,7 +1763,7 @@ fn internal_vote_passes_triggers_callback_approved_true() {
             ));
         }
 
-        // 回调被触发且 approved = true。
+        // 回调被触发且 approved = true。 / The callback is triggered and approved = true.
         let log = INTERNAL_CALLBACK_LOG.with(|log| log.borrow().clone());
         assert_eq!(log, vec![(proposal_id, true)]);
         assert_eq!(
@@ -1781,8 +1781,8 @@ fn internal_vote_early_rejection_triggers_callback_approved_false() {
         reset_internal_callback_state();
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
-        // NRC 总管理员 19 人,阈值 13 票。7 票反对 → 剩余 12 人全同意也到不了 13,
-        // 触发提前否决。
+        // NRC 总管理员 19 人,阈值 13 票。7 票反对 → 剩余 12 人全同意也到不了 13, / There are 19 total administrators of NRC, with a threshold of 13 votes. 7 votes against → The remaining 12 people all agree and can't reach 13,
+        // 触发提前否决。 / Trigger the veto in advance.
         for i in 1..8 {
             assert_ok!(cast_internal_vote_via_extrinsic(
                 nrc_admin(i),
@@ -1791,7 +1791,7 @@ fn internal_vote_early_rejection_triggers_callback_approved_false() {
             ));
         }
 
-        // 回调被触发且 approved = false。
+        // 回调被触发且 approved = false。 / The callback is triggered and approved = false.
         let log = INTERNAL_CALLBACK_LOG.with(|log| log.borrow().clone());
         assert_eq!(log, vec![(proposal_id, false)]);
         assert_eq!(
@@ -1809,7 +1809,7 @@ fn internal_vote_callback_not_called_before_threshold() {
         reset_internal_callback_state();
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
-        // 投 12 票赞成(阈值 13),未达阈值不应触发回调。
+        // 投 12 票赞成(阈值 13),未达阈值不应触发回调。 / Vote 12 votes in favor (thresholm 13), and the callback should not be triggered if the threshold is not reached.
         for i in 1..12 {
             assert_ok!(cast_internal_vote_via_extrinsic(
                 nrc_admin(i),
@@ -1835,7 +1835,7 @@ fn internal_vote_callback_err_defers_execution_without_reverting_vote() {
         reset_internal_callback_state();
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
-        // 前 12 票赞成(未达阈值,不触发回调,不受 SHOULD_FAIL 影响)。
+        // 前 12 票赞成(未达阈值,不触发回调,不受 SHOULD_FAIL 影响)。 / The first 12 votes are in favor (not reaching the threshold, do not trigger the callback, not affected by SHOULD_FAIL).
         for i in 1..12 {
             assert_ok!(cast_internal_vote_via_extrinsic(
                 nrc_admin(i),
@@ -1844,7 +1844,7 @@ fn internal_vote_callback_err_defers_execution_without_reverting_vote() {
             ));
         }
 
-        // 第 13 票达阈值后先提交投票结果；异步回调失败只进入退避重试。
+        // 第 13 票达阈值后先提交投票结果；异步回调失败只进入退避重试。 / After the 13th vote reaches the threshold, submit the voting results first; if the asynchronous callback fails, it will only enter the retreat and retry.
         INTERNAL_CALLBACK_SHOULD_FAIL.with(|flag| *flag.borrow_mut() = true);
         assert_ok!(cast_internal_vote_via_extrinsic(
             nrc_admin(12),
@@ -1852,7 +1852,7 @@ fn internal_vote_callback_err_defers_execution_without_reverting_vote() {
             true
         ));
 
-        // 投票判定不可被业务执行故障撤销；最后一票和 PASSED 状态都保留。
+        // 投票判定不可被业务执行故障撤销；最后一票和 PASSED 状态都保留。 / The voting judgment cannot be revoked by the failure of business execution; the last vote and the PASSED status are retained.
         assert_eq!(
             VotingEngine::proposals(proposal_id)
                 .expect("proposal exists")
@@ -1928,7 +1928,7 @@ fn asynchronous_callback_errors_dead_letter_after_bounded_retries() {
 fn ignored_callback_outcome_dead_letters_after_bounded_retries() {
     new_test_ext().execute_with(|| {
         reset_internal_callback_state();
-        // 未识别状态映射为 Ignored，复现结果应用阶段返回 Err 的确定性失败。
+        // 未识别状态映射为 Ignored，复现结果应用阶段返回 Err 的确定性失败。 / The Unidentified State Mapping Is Ignored, And The Certainty Failure Of Err Returned In The Application Stage Of The Reproduction Result.
         set_internal_callback_override_status(Some(0xff));
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
@@ -2129,7 +2129,7 @@ fn execution_failed_terminal_cleanup_error_is_queued_and_retried() {
         set_internal_terminal_cleanup_should_fail(true);
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
-        // 终态可以成立，但业务侧执行失败清理通知失败时必须留下重试入口。
+        // 终态可以成立，但业务侧执行失败清理通知失败时必须留下重试入口。 / The final state can be established, but the business-side execution fails to clean up the notification. When the notification fails, the retry entrance must be left.
         assert_ok!(VotingEngine::set_status_and_emit(
             proposal_id,
             STATUS_PASSED
@@ -2222,7 +2222,7 @@ fn execution_retry_deadline_expires_to_execution_failed() {
 fn internal_vote_rejects_wrong_stage_joint_proposal() {
     new_test_ext().execute_with(|| {
         reset_internal_callback_state();
-        // 手工写一个 kind=JOINT 的提案,用 internal_vote 去投 → 应拒绝。
+        // 手工写一个 kind=JOINT 的提案,用 internal_vote 去投 → 应拒绝。 / Manually write a kind=JOINT proposal, and use internal_vote to vote → should be rejected.
         let proposal_id = 999u128;
         let now = <frame_system::Pallet<Test>>::block_number();
         Proposals::<Test>::insert(
@@ -2233,7 +2233,7 @@ fn internal_vote_rejects_wrong_stage_joint_proposal() {
                 status: STATUS_VOTING,
                 internal_code: None,
                 actor_cid_number: Some(
-                    CHINA_CB[0]
+                    COUNTRY_CB[0]
                         .cid_number
                         .as_bytes()
                         .to_vec()

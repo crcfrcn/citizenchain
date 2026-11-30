@@ -1,4 +1,4 @@
-//! 定义敏感动作扫码挑战和一次性安全授权模型。
+//! 定义敏感动作扫码挑战和一次性安全授权模型。 / Define sensitive action scanning challenges and one-time security authorization models.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};

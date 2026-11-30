@@ -1,4 +1,4 @@
-//! 验证公权机构治理、固定岗位和管理员登记的完整链状态。
+//! 验证公权机构治理、固定岗位和管理员登记的完整链状态。 / Verify the complete chain status of public authority governance, fixed positions and administrator registration.
 
 use super::*;
 use frame_support::traits::GetCallName;
@@ -54,7 +54,7 @@ fn fund_registry_account() {
 fn create_cgov(tag: &str) -> pallet::CidNumberOf<Test> {
     let cid = generated_cid(tag, "CGOV");
     let institution_code = code_bytes("CGOV");
-    // 测试机构均非 UNIN，无父级可传。
+    // 测试机构均非 UNIN，无父级可传。 / The test institutions are not UNIN, and there is no parent to pass on.
     let protocol_accounts =
         crate::tests::accounts::build_required_protocol_accounts::<Test>(&cid, None)
             .expect("测试协议账户必须可构造");
@@ -72,7 +72,7 @@ fn create_cgov(tag: &str) -> pallet::CidNumberOf<Test> {
             created_at: System::block_number(),
         },
     );
-    // 固定岗位权限由机构 CID + 岗位码推导，因此先落机构身份，再创建默认 LR 岗位。
+    // 固定岗位权限由机构 CID + 岗位码推导，因此先落机构身份，再创建默认 LR 岗位。 / The fixed post authority is derived from the institutional CID + job code, so the institutional identity is first, and then the default LR position is created.
     assert_ok!(PublicEntity::store_default_legal_representative_role(&cid));
     for account_id in created_accounts {
         pallet::InstitutionAccounts::<Test>::insert(
@@ -101,8 +101,8 @@ fn create_cgov_with_custom(tag: &str) -> pallet::CidNumberOf<Test> {
     fund_registry_account();
     let cid = create_cgov(tag);
     grant_close_role(&cid);
-    // 新增账户已改为机构自身提案+投票流程;关闭账户测试的 setup 直接落库一个自定义账户,
-    // 不再依赖新增账户投票路径(新增流程本身由本文件的 add_account_* 用例覆盖)。
+    // 新增账户已改为机构自身提案+投票流程;关闭账户测试的 setup 直接落库一个自定义账户, / The new account has been changed to the institution's own proposal + voting process; close the setup of the account test and directly deposit a custom account,
+    // 不再依赖新增账户投票路径(新增流程本身由本文件的 add_account_* 用例覆盖)。 / No longer rely on the voting path of the new account (the new process itself is overwritten by the add_account_* use case of this document).
     insert_custom_account(&cid, CUSTOM_ACCOUNT_NAME);
     assert_ok!(Balances::force_set_balance(
         RuntimeOrigin::root(),
@@ -369,7 +369,7 @@ fn account_of(cid: &pallet::CidNumberOf<Test>, name: &[u8]) -> AccountId32 {
 fn update_info_and_add_account_keep_cid_as_only_entity_key() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov_with_custom("maintain-cid");
-        // 改名仍由注册局直写。
+        // 改名仍由注册局直写。 / The name change is still written directly by the registration bureau.
         assert_ok!(PublicEntity::update_institution_info(
             RuntimeOrigin::signed(creator_account_id()),
             cid.clone(),
@@ -384,7 +384,7 @@ fn update_info_and_add_account_keep_cid_as_only_entity_key() {
             "更新后的机构全称".as_bytes()
         );
 
-        // 新增账户改为本机构提案 → 内部投票通过 → finalizer 落库。
+        // 新增账户改为本机构提案 → 内部投票通过 → finalizer 落库。 / The new account is changed to this institution's proposal → internal vote approval → finalizer.
         let added_name = "新增账户".as_bytes();
         assert_ok!(propose_add_custom_account(
             RuntimeOrigin::signed(admin(0)),
@@ -407,7 +407,7 @@ fn update_info_and_add_account_keep_cid_as_only_entity_key() {
 #[test]
 fn add_account_rejects_protocol_names_and_duplicate_custom_names() {
     new_test_ext().execute_with(|| {
-        // 保留名/重复名在发起阶段即被派生校验链拒绝,不写 Pending、不建提案。
+        // 保留名/重复名在发起阶段即被派生校验链拒绝,不写 Pending、不建提案。 / The derivation-validation chain rejects reserved or duplicate names during initiation, without writing Pending or creating a proposal.
         let cid = create_cgov_with_custom("add-invalid");
         assert_noop!(
             propose_add_custom_account(
@@ -445,7 +445,7 @@ fn add_account_proposal_then_vote_inserts_account() {
             &[new_name],
         ));
         let proposal_id = last_proposal_id();
-        // 发起后 Pending 命中,尚未落库。
+        // 发起后 Pending 命中,尚未落库。 / After launching, the pending hit has not been dropped yet.
         assert_eq!(
             pallet::InstitutionPendingAdd::<Test>::get(&cid),
             Some(proposal_id)
@@ -457,7 +457,7 @@ fn add_account_proposal_then_vote_inserts_account() {
 
         assert_ok!(cast_yes_votes(&[admin(1), admin(2)], 2, proposal_id));
 
-        // 通过后账户落库、反向索引写入、Pending 清除。
+        // 通过后账户落库、反向索引写入、Pending 清除。 / After passing, the account is deposited, the reverse index is written, and the Pending is cleared.
         let added = account_of(&cid, new_name);
         assert!(
             sp_io::storage::exists(&codec::Encode::encode(&(
@@ -482,7 +482,7 @@ fn add_account_requires_institution_admin_and_role() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov("add-auth");
         grant_close_role(&cid);
-        // 非本机构管理员账户发起 → build_institution_vote_plan 授权失败。
+        // 非本机构管理员账户发起 → build_institution_vote_plan 授权失败。 / Non-institution administrator account initiated → build_institution_vote_plan authorization failed.
         assert_noop!(
             propose_add_custom_account(
                 RuntimeOrigin::signed(admin(9)),
@@ -491,7 +491,7 @@ fn add_account_requires_institution_admin_and_role() {
             ),
             Error::<Test>::PermissionDenied
         );
-        // 不存在的机构 → InstitutionNotFound。
+        // 不存在的机构 → InstitutionNotFound。 / Non-existent institutions → InstitutionNotFound.
         let ghost = generated_cid("add-auth-ghost", "CGOV");
         assert_noop!(
             propose_add_custom_account(
@@ -509,7 +509,7 @@ fn duplicate_add_proposal_is_rejected_while_pending() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov("add-pending");
         grant_close_role(&cid);
-        // 首次发起成功后 InstitutionPendingAdd 命中,同机构重复发起新增必须被拒。
+        // 首次发起成功后 InstitutionPendingAdd 命中,同机构重复发起新增必须被拒。 / After the first successful launch, InstitutionPendingAdd is hit, and the repeated initiation of the new addition with the same institution must be rejected.
         assert_ok!(propose_add_custom_account(
             RuntimeOrigin::signed(admin(0)),
             cid.clone(),
@@ -550,7 +550,7 @@ fn rejected_add_is_cleaned_only_by_engingcore_callback() {
             ),
             Ok(engingcore::ProposalExecutionOutcome::Executed)
         );
-        // 否决由投票引擎回调清 Pending,账户不落库。
+        // 否决由投票引擎回调清 Pending,账户不落库。 / The rejection will be cleared by the voting engine, and the account will not be withdrawn.
         assert!(!pallet::InstitutionPendingAdd::<Test>::contains_key(&cid));
         assert!(!pallet::InstitutionAccounts::<Test>::contains_key(
             &cid,
@@ -700,7 +700,7 @@ fn duplicate_close_proposal_is_rejected_while_pending() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov_with_custom("close-pending");
         let custom = account_of(&cid, CUSTOM_ACCOUNT_NAME);
-        // 首次发起成功后 InstitutionPendingClose 命中,重复发起同账户关闭必须被拒。
+        // 首次发起成功后 InstitutionPendingClose 命中,重复发起同账户关闭必须被拒。 / After the first successful launch, InstitutionPendingClose is hit, and repeated initiation and account closure must be rejected.
         assert_ok!(propose_named_account_close(
             RuntimeOrigin::signed(admin(0)),
             cid.clone(),
@@ -755,7 +755,7 @@ fn public_role_rejects_resident_and_follows_citizen_wallet_rebinding() {
     });
 }
 
-// 原生政策回归：真实建案、原阈值投票、回调执行和失败终态。
+// 原生政策回归：真实建案、原阈值投票、回调执行和失败终态。 / Native policy regression testing: real case construction, original threshold voting, callback execution and failure final state.
 fn policy_fixture(tag: &str) -> (pallet::CidNumberOf<Test>, crate::RoleCodeOf) {
     let cid = create_cgov(tag);
     let nonce = pallet::InstitutionRoleNonce::<Test>::get(&cid);

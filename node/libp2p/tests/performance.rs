@@ -1,4 +1,4 @@
-//! 测量WSS地址解析的固定工作量预算。
+//! 测量WSS地址解析的固定工作量预算。 / Measure the fixed workload budget of WSS address resolution.
 
 use super::*;
 

@@ -1,4 +1,4 @@
-//! 执行联合公投写票和超时终结，按人口快照判定严格多数。
+//! 执行联合公投写票和超时终结，按人口快照判定严格多数。 / Implement the joint referendum to write votes and timeout termination, and judge the strict majority according to the population snapshot.
 
 use frame_support::{ensure, pallet_prelude::DispatchResult};
 
@@ -8,7 +8,7 @@ use super::pallet::{Config, Error, Event, Pallet, ReferendumTallies, ReferendumV
 use super::{is_jointreferendum_vote_passed, is_jointreferendum_vote_rejected};
 
 impl<T: Config> Pallet<T> {
-    /// 联合公投：按快照返回的完整公民主体验证，并按永久 CID 去重。
+    /// 联合公投：按快照返回的完整公民主体验证，并按永久 CID 去重。 / Joint referendum: Verify the complete citizen subject returned by snapshot, and de-weight it according to the permanent CID.
     pub fn do_jointreferendum_vote(
         who: T::AccountId,
         proposal_id: u128,
@@ -77,7 +77,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// 联合公投超时结算:按 >50% 规则,未达阈值否决。
+    /// 联合公投超时结算:按 >50% 规则,未达阈值否决。 / Joint referendum timeout settlement: according to the >50% rule, the threshold is not reached to be rejected.
     pub fn do_finalize_jointreferendum_timeout(
         proposal: &Proposal<frame_system::pallet_prelude::BlockNumberFor<T>, T::AccountId>,
         proposal_id: u128,

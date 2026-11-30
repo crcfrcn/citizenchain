@@ -1,4 +1,4 @@
-// 验证私权工作台和会员价格清单及调价准备的Passkey边界。
+// 验证私权工作台和会员价格清单及调价准备的Passkey边界。 / Verify the Passkey boundary of the private rights workbench and the member price list and the price adjustment preparation.
 
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Fragment, createElement } from "react";
 import { PrivateInstitutionWorkspace } from "./Workspace";
 
-// 所属业务前端回归，公共测试辅助只有一份。
+// 所属业务前端回归，公共测试辅助只有一份。 / It belongs to the front-end regression testing of the business, and there is only one public test auxiliary.
 
 
 
@@ -69,7 +69,7 @@ it('会员调价准备等待一次Passkey，保留请求且失败不重试', asy
   });
 });
 
-// 私权工作台范围与准确实例业务清单。
+// 私权工作台范围与准确实例业务清单。 / The scope of the private workbench and the list of accurate example business.
 
 
 
@@ -89,7 +89,7 @@ describe('私权本机构工作台', () => {
     const pricing = renderToStaticMarkup(<PrivateInstitutionWorkspace auth={auth('private', ['platform_membership_price'])} />);
     expect(normal).not.toContain('会员定价');
     expect(pricing).toContain('会员定价');
-    // 拆页后首屏仅挂载账户页，定价读取不能抢先发生。
+    // 拆页后首屏仅挂载账户页，定价读取不能抢先发生。 / After opening the page, the first screen only mounts the account page, and the pricing reading cannot occur first.
     expect(pricing).not.toContain('ant-spin');
     for (const label of ['岗位管理', '任职管理', '法定代表人']) expect(normal).toContain(label);
     expect(normal).not.toContain('机构治理');

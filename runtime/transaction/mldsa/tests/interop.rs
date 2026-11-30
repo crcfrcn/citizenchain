@@ -1,4 +1,4 @@
-//! 从真实 FRAME 运行时导出公开测试数据，供 SDK 独立回归使用。
+//! 从真实 FRAME 运行时导出公开测试数据，供 SDK 独立回归使用。 / Export public test data from the real FRAME runtime for SDK independent regression testing.
 use chain_signing::*;
 use codec::{Decode, Encode};
 use sp_core::{sr25519, Pair, H256};

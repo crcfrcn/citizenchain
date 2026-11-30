@@ -1,4 +1,4 @@
-//! 验证本机网络只读RPC、关闭释放及迟到响应隔离。
+//! 验证本机网络只读RPC、关闭释放及迟到响应隔离。 / Verify that the local network is read-only RPC, shut down release and late response isolation.
 
 use super::*;
 use sc_rpc_api;

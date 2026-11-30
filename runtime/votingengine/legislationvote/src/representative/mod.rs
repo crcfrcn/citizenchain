@@ -1,4 +1,4 @@
-//! 代表机构表决机制。
+//! 代表机构表决机制。 / The voting mechanism of the representative body.
 
 pub mod sequential;
 pub mod single;
@@ -12,7 +12,7 @@ impl<T: Config> Pallet<T> {
         (VOTING_DURATION_BLOCKS as u64).saturated_into()
     }
 
-    /// 机构码只允许由 CID 解析，调用载荷不得另带一份可冲突的身份字段。
+    /// 机构码只允许由 CID 解析，调用载荷不得另带一份可冲突的身份字段。 / The institutional code is only allowed to be parsed by CID, and the call load must not have a conflicting identity field.
     pub(crate) fn institution_code_for_cid(
         cid_number: &engingcore::types::CidNumber,
     ) -> Result<InstitutionCode, DispatchError> {
@@ -22,7 +22,7 @@ impl<T: Config> Pallet<T> {
             .ok_or_else(|| Error::<T>::InvalidInstitutionCid.into())
     }
 
-    /// 特别案人口作用域只由发起机构 CID 推导，调用载荷不得再携带第二份 scope。
+    /// 特别案人口作用域只由发起机构 CID 推导，调用载荷不得再携带第二份 scope。 / The population scope of the special case is only derived by the initiating agency CID, and the call load may not carry a second scope.
     pub(crate) fn population_scope_for_actor(
         actor_code: InstitutionCode,
         actor_cid_number: &engingcore::types::CidNumber,
@@ -78,7 +78,7 @@ impl<T: Config> Pallet<T> {
         <engingcore::Pallet<T>>::bound_subject_cid_numbers(raw)
     }
 
-    /// 校验路线并返回首个表决机构。路线中的机构不得重复。
+    /// 校验路线并返回首个表决机构。路线中的机构不得重复。 / Check the route and return to the first voting body. The institutions in the route must not be repeated.
     pub(crate) fn validate_representative_route(
         route: &RepresentativeRoute,
     ) -> Result<(InstitutionCode, crate::types::RepresentativeBody), DispatchError> {
@@ -109,7 +109,7 @@ impl<T: Config> Pallet<T> {
 }
 
 impl<T: Config> Pallet<T> {
-    /// 创建通用代表机构表决提案。业务模块只提供路线、门槛、受影响主体和 owner 数据。
+    /// 创建通用代表机构表决提案。业务模块只提供路线、门槛、受影响主体和 owner 数据。 / Create a general representative body to vote on the proposal. The business module only provides route, threshold, affected subject and owner data.
     #[allow(clippy::too_many_arguments)]
     pub fn do_create_representative_proposal(
         who: T::AccountId,
@@ -223,7 +223,7 @@ impl<T: Config> Pallet<T> {
             {
                 return TransactionOutcome::Rollback(Err(err));
             }
-            // 立法提案可能关联多机构,互斥锁以所有关联 CID 为主体占用。
+            // 立法提案可能关联多机构,互斥锁以所有关联 CID 为主体占用。 / Legislative proposals may be associated with multiple institutions, and the mutually exclusive lock is occupied by all associated CIDs.
             for subject in proposal.subject_keys() {
                 if let Err(err) = <engingcore::Pallet<T>>::acquire_internal_proposal_mutex(
                     id,
@@ -233,7 +233,7 @@ impl<T: Config> Pallet<T> {
                     return TransactionOutcome::Rollback(Err(err));
                 }
             }
-            // 所有代表、签署和护宪岗位都在建案时冻结；后续换届不得改写既有资格。
+            // 所有代表、签署和护宪岗位都在建案时冻结；后续换届不得改写既有资格。 / All representative, signatory and constitutional protection positions are frozen at the time of drafting the case; subsequent replacements shall not be rewritten and qualified.
             for subject in vote_plan.voter_subjects.iter() {
                 let role_subject = match subject {
                     AuthorizationSubject::Institution(role_subject) => role_subject,
@@ -252,7 +252,7 @@ impl<T: Config> Pallet<T> {
                     .and_then(|meta| meta.guard.as_ref())
                     == Some(role_subject)
                 {
-                    // 护宪终审是固定七人制；人数错误或账户重复必须在建案冻结资格时失败。
+                    // 护宪终审是固定七人制；人数错误或账户重复必须在建案冻结资格时失败。 / The final trial of the constitutional protection is a fixed seven-person system; if the number of people is wrong or the account is duplicated, the qualification must fail when the case is frozen.
                     let unique = voters
                         .iter()
                         .enumerate()
@@ -285,8 +285,8 @@ impl<T: Config> Pallet<T> {
             if let Err(err) = <engingcore::Pallet<T>>::bind_vote_plan(id, vote_plan) {
                 return TransactionOutcome::Rollback(Err(err));
             }
-            // 只有特别案创建人口快照。投票引擎读取 identity 人口数据后
-            // 在本 proposal_id 下生成快照，后续失败由外层事务整体回滚。
+            // 只有特别案创建人口快照。投票引擎读取 identity 人口数据后 / Only special cases create population snapshots. After the voting engine reads the identity population data
+            // 在本 proposal_id 下生成快照，后续失败由外层事务整体回滚。 / Generate a snapshot under this proposal_id, and the subsequent failure will be rolled back by the external transaction as a whole.
             if let Some(scope) = population_scope.as_ref() {
                 match <engingcore::Pallet<T>>::create_population_snapshot(id, scope) {
                     Ok(0) => {
@@ -319,7 +319,7 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 对当前代表机构投票；同一账户可在不同机构阶段分别依法投票。
+    /// 对当前代表机构投票；同一账户可在不同机构阶段分别依法投票。 / Vote on the current representative agency; the same account can vote according to the law at different stages of the institution.
     pub fn do_cast_representative_vote(
         who: T::AccountId,
         proposal_id: u128,
@@ -346,7 +346,7 @@ impl<T: Config> Pallet<T> {
             engingcore::Error::<T>::NoPermission
         );
         let representative_subject = AuthorizationSubject::Institution(representative_body.clone());
-        // 按该提案冻结的实际钱包去重，版本取自同一不可变快照，不能继承或重置旧票。
+        // 按该提案冻结的实际钱包去重，版本取自同一不可变快照，不能继承或重置旧票。 / The actual wallet frozen by the proposal is removed. The version is taken from the same immumable snapshot, and the old ticket cannot be inherited or reset.
         let person_cid =
             <engingcore::Pallet<T>>::resolve_snapshot_voter(
             proposal_id,
@@ -409,7 +409,7 @@ impl<T: Config> Pallet<T> {
         }
     }
 
-    /// 顺序路线推进至下一个代表机构；全部完成后进入配置的后续程序。
+    /// 顺序路线推进至下一个代表机构；全部完成后进入配置的后续程序。 / The sequential route is advanced to the next representative body; after all of them are completed, enter the follow-up procedures of the configuration.
     pub(crate) fn advance_representative_body_or_finish(proposal_id: u128) -> DispatchResult {
         let meta = pallet::RepresentativeMetas::<T>::get(proposal_id)
             .ok_or(Error::<T>::ProposalMetaMissing)?;
@@ -423,7 +423,7 @@ impl<T: Config> Pallet<T> {
             let now = <frame_system::Pallet<T>>::block_number();
             let end = now.saturating_add(Self::stage_duration());
             with_transaction(|| {
-                // 各机构计票按 body_index 永久隔离到提案清理，不删除前一阶段审计记录。
+                // 各机构计票按 body_index 永久隔离到提案清理，不删除前一阶段审计记录。 / Each institution shall be permanently quarantined according to the body_index until the proposal is cleared, and the audit records of the previous stage will not be deleted.
                 pallet::RepresentativeMetas::<T>::mutate(proposal_id, |maybe| {
                     if let Some(m) = maybe {
                         m.current_body = next;
@@ -467,7 +467,7 @@ impl<T: Config> Pallet<T> {
         }
     }
 
-    /// 所有代表机构通过后按强类型程序进入终局或法律专属阶段。
+    /// 所有代表机构通过后按强类型程序进入终局或法律专属阶段。 / After passing, all representative institutions enter the final or legal exclusive stage according to the strong type procedure.
     pub(crate) fn finish_representative_route(proposal_id: u128) -> DispatchResult {
         let meta = pallet::RepresentativeMetas::<T>::get(proposal_id)
             .ok_or(Error::<T>::ProposalMetaMissing)?;
@@ -484,7 +484,7 @@ impl<T: Config> Pallet<T> {
 }
 
 impl<T: Config> Pallet<T> {
-    /// 当前代表机构阶段超时结算：按强类型门槛计票，通过则推进，否则否决。
+    /// 当前代表机构阶段超时结算：按强类型门槛计票，通过则推进，否则否决。 / The current timeout settlement of the representative institution stage: counting votes according to the strong type threshold, and if it is passed, it will be promoted, otherwise it will be rejected.
     pub fn do_finalize_representative_timeout(
         proposal: &Proposal<frame_system::pallet_prelude::BlockNumberFor<T>, T::AccountId>,
         proposal_id: u128,

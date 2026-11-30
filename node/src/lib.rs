@@ -1,4 +1,4 @@
-//! 节点核心服务与应用装配。
+//! 节点核心服务与应用装配。 / Node core service and application assembly.
 
 pub mod application;
 #[cfg(feature = "runtime-benchmarks")]

@@ -1,4 +1,4 @@
-//! 装配省储行年度发行测试Runtime及可控年度区块环境。
+//! 装配省储行年度发行测试Runtime及可控年度区块环境。 / Assemble the Provincial Reserve Bank annual issuance test Runtime and controllable annual block environment.
 
 #![cfg(test)]
 
@@ -109,7 +109,7 @@ fn run_to_block(n: u64) {
 }
 
 fn provincialbank_account(index: usize) -> AccountId32 {
-    AccountId32::decode(&mut &primitives::cid::china::china_ch::CHINA_CH[index].main_account[..])
+    AccountId32::decode(&mut &primitives::cid::country::country_ch::COUNTRY_CH[index].main_account[..])
         .expect("main_account must decode")
 }
 

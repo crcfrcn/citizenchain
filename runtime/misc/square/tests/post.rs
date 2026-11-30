@@ -1,4 +1,4 @@
-//! 验证帖子分类和存储期限，以及已付费期间的发布权益。
+//! 验证帖子分类和存储期限，以及已付费期间的发布权益。 / Verify the post classification and storage period, as well as the publishing rights and interests during the paid period.
 
 use super::*;
 

@@ -1,4 +1,4 @@
-//! 验证公权机构目录数据库字段及公开DTO的敏感字段隔离。
+//! 验证公权机构目录数据库字段及公开DTO的敏感字段隔离。 / Verify the database fields of the public authority directory and the isolation of sensitive fields of public DTO.
 
 use super::*;
 
@@ -109,7 +109,7 @@ fn public_dto_excludes_sensitive_admin_fields() {
     assert!(json.contains("custom_account_names"));
     assert!(json.contains("业务专户A"));
     assert!(json.contains("安徽省人民政府"));
-    // 法定代表人姓名属已确认可公开的目录字段,必须随公开行下发。
+    // 法定代表人姓名属已确认可公开的目录字段,必须随公开行下发。 / The name of the legal representative is a directory field that has been confirmed to be public and must be issued with the public line.
     assert!(json.contains("legal_representative"));
     assert!(json.contains("family_name"));
     assert!(json.contains("given_name"));
@@ -135,7 +135,7 @@ fn citizen_public_filter_keeps_all_public_institutions() {
     assert!(GOV_FROM_WHERE.contains("s.institution_code IN ('SFGT', 'SFGP', 'UNIN')"));
     assert!(GOV_FROM_WHERE.contains("par.subject_kind = 'GOV_INSTITUTION'"));
     assert!(!GOV_FROM_WHERE.contains("CITY_POLICE"));
-    // 公民端公权视图不排除教育机构(教育也在此展示)。
+    // 公民端公权视图不排除教育机构(教育也在此展示)。 / The view of citizens' public power does not exclude educational institutions (education is also displayed here).
     assert!(!GOV_FROM_WHERE.contains("institution_code NOT IN ('NED'"));
 }
 

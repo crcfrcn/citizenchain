@@ -1,4 +1,4 @@
-//! 地址版本、授权上下文、真实存储和输入边界的单元测试。
+//! 地址版本、授权上下文、真实存储和输入边界的单元测试。 / Unit test of address version, authorization context, real storage and input boundaries.
 
 use super::*;
 use frame_support::{assert_noop, assert_ok, derive_impl, traits::ConstU32};
@@ -36,7 +36,7 @@ impl AddressUpdateAuthority<u64> for Authority {
         if action_code > 4 {
             return None;
         }
-        // 与本夹具现有权限检查完全一致，基准不能扩大主体或辖区。
+        // 与本夹具现有权限检查完全一致，基准不能扩大主体或辖区。 / It is completely consistent with the existing authority inspection of this fixtures, and the benchmark cannot expand the subject or jurisdiction.
         Some(crate::benchmarks::Authority {
             caller: 1,
             actor_cid_number: b"registrar".to_vec().try_into().ok()?,
@@ -87,7 +87,7 @@ fn ext() -> sp_io::TestExternalities {
     ext
 }
 
-// 每个真实基准只从根目录执行一次；所有权限、存储、事件断言归原基准实现。
+// 每个真实基准只从根目录执行一次；所有权限、存储、事件断言归原基准实现。 / Each real benchmark is only executed once from the root directory; all permissions, storage and event assertions are implemented by the original benchmark.
 #[cfg(feature = "runtime-benchmarks")]
 mod benchmark_tests {
     use super::*;

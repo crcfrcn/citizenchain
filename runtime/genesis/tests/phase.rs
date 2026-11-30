@@ -1,4 +1,4 @@
-//! 阶段、开发者开关与创世常量存储测试。
+//! 阶段、开发者开关与创世常量存储测试。 / Stage, developer switch and Genesis constant storage test.
 use super::*;
 #[test]
 fn default_phase_is_genesis() {
@@ -27,7 +27,7 @@ fn developer_upgrade_check_trait_reads_storage() {
 #[test]
 fn storage_can_be_switched_to_operation() {
     new_test_ext().execute_with(|| {
-        // 模拟 on_runtime_upgrade 迁移写入
+        // 模拟 on_runtime_upgrade 迁移写入 / Simulate on_runtime_upgrade migration writing
         pallet::Phase::<Test>::put(pallet::ChainPhase::Operation);
         pallet::DeveloperUpgradeEnabled::<Test>::put(false);
 

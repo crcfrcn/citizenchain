@@ -1,7 +1,7 @@
-//! 装配主Runtime测试外部执行环境及真实CID辅助数据。
+//! 装配主Runtime测试外部执行环境及真实CID辅助数据。 / Assemble the main Runtime test external execution environment and real CID auxiliary data.
 
 #![cfg(test)]
-// runtime 测试夹具异常必须立即中止，断言式解包仅限测试模块。
+// runtime 测试夹具异常必须立即中止，断言式解包仅限测试模块。 / The runtime test fixtures exception must be stopped immediately, and assertions unpacking is limited to the test module.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 extern crate alloc;
@@ -15,7 +15,7 @@ use engingcore::{CitizenIdentityReader, JointVoteResultCallback};
 use entitybase::InstitutionRoleAuthorizationQuery;
 use frame_support::traits::{Contains, Currency, FindAuthor};
 use frame_support::{assert_noop, assert_ok};
-use primitives::cid::china::china_cb::CHINA_CB;
+use primitives::cid::country::country_cb::COUNTRY_CB;
 use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
 use primitives::multisig::ReservedAccountGuard;
 use sp_core::{sr25519, Pair};
@@ -30,8 +30,8 @@ fn new_test_ext() -> sp_io::TestExternalities {
     let mut ext = sp_io::TestExternalities::new(storage);
     ext.execute_with(|| {
         System::set_block_number(1);
-        // 链上时间 = 2026-07-02 00:00 UTC,使公民身份夹具护照(20260630-20360630)
-        // 落在投票资格的护照有效期窗口内。
+        // 链上时间 = 2026-07-02 00:00 UTC,使公民身份夹具护照(20260630-20360630) / On-chain time = 2026-07-02 00:00 UTC, so that citizenship fixtures passport (20260630-20360630)
+        // 落在投票资格的护照有效期窗口内。 / Within the validity window of the passport of the voting qualification.
         pallet_timestamp::Pallet::<crate::Runtime>::set_timestamp(1_782_950_400_000);
         identity::PopulationReadyDate::<crate::Runtime>::put(20260702);
     });
@@ -46,7 +46,7 @@ fn test_cid_number(bytes: &[u8]) -> identity::CidNumberBound {
     bytes.to_vec().try_into().expect("cid number fits")
 }
 
-/// 按 tag 生成真实规则 CID 号(格式/校验和/机构码全合规)。
+/// 按 tag 生成真实规则 CID 号(格式/校验和/机构码全合规)。 / Generate the real rule CID number by tag (format/checksum/institution code fully compliant).
 fn real_cid_number(tag: &str, institution: &str, p1: &str) -> Vec<u8> {
     primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {
@@ -83,10 +83,10 @@ fn build_voting_identity_payload(
     }
 }
 
-/// 按链端授权结构构造身份写入授权并签名。
+/// 按链端授权结构构造身份写入授权并签名。 / According to the chain-end authorization structure, the identity is written to authorize and signed.
 ///
-/// 返回 `(身份版本, 授权有效期, 签名)`，三者必须与 extrinsic 入参完全一致；
-/// 版本读链上当前值、有效期按链上时间推算，与生产端取值方式相同。
+/// 返回 `(身份版本, 授权有效期, 签名)`，三者必须与 extrinsic 入参完全一致； / Return `(identity version, authorization validity period, signature)`, all three must be completely consistent with the extrinsic entry;
+/// 版本读链上当前值、有效期按链上时间推算，与生产端取值方式相同。 / The current value and validity period on the version reading chain are extraporated according to the time on the chain, which is the same as the value method at the production end.
 fn sign_citizen_identity_authorization<P: codec::Encode + Clone>(
     signer_pair: &sr25519::Pair,
     cid_number: &identity::CidNumberBound,
@@ -136,7 +136,7 @@ fn sign_citizen_identity_message(
         .expect("citizen identity signature fits")
 }
 
-/// 注册局首次占号时，新账户签署绑定创世哈希、固定 revision=0 和过期时间的唯一载荷。
+/// 注册局首次占号时，新账户签署绑定创世哈希、固定 revision=0 和过期时间的唯一载荷。 / When the registry occupies the number for the first time, the new account signs a unique load that binds the creation hash, fixed revision=0 and expiration time.
 fn sign_cid_occupy(
     signer_pair: &sr25519::Pair,
     cid_number: &identity::CidNumberBound,
@@ -159,7 +159,7 @@ fn sign_cid_occupy(
         .expect("cid occupy signature fits")
 }
 
-/// 注册局换绑时，新账户签署完整绑定快照；当前账户不参与本入口签名。
+/// 注册局换绑时，新账户签署完整绑定快照；当前账户不参与本入口签名。 / When the registry changes the binding, the new account signs the complete binding snapshot; the current account does not participate in this entry signature.
 fn sign_cid_registrar_rebind(
     signer_pair: &sr25519::Pair,
     cid_number: &identity::CidNumberBound,
@@ -183,12 +183,12 @@ fn sign_cid_registrar_rebind(
     )
 }
 
-/// runtime 集成夹具按链上 Timestamp.Now 签发 300 秒首次绑定授权。
+/// runtime 集成夹具按链上 Timestamp.Now 签发 300 秒首次绑定授权。 / Runtime integrated fixtures issues the first binding authorization for 300 seconds according to Timestamp.Now on the chain.
 fn cid_authorization_expires_at() -> u64 {
     Timestamp::get().saturating_div(1_000).saturating_add(300)
 }
 
-/// 仅在测试外部执行环境为钱包准备符合协议的人员身份。
+/// 仅在测试外部执行环境为钱包准备符合协议的人员身份。 / Only test the external execution environment to prepare the identity of the person who complies with the agreement for the wallet.
 fn fixture_person(wallet: &AccountId, kind: &str) -> identity::CidNumberBound {
     if let Some(person_cid) = identity::Pallet::<Runtime>::person_cid(wallet) {
         return person_cid;
@@ -227,8 +227,8 @@ fn fixture_public_role_people(cid: &publicentity::CidNumberOf<Runtime>, role: &[
     publicentity::InstitutionRoleAssignments::<Runtime>::insert(cid, role, rows);
 }
 
-/// 用固定机构账户夹具建立指定岗位的人员身份与任职。
-// 合成钱包按机构 CID 与席位编号生成，岗位权限仍由测试中的真实绑定与任职装配校验。
+/// 用固定机构账户夹具建立指定岗位的人员身份与任职。 / Use fixed institutional account fixtures to establish the identity and position of the designated position.
+// 合成钱包按机构 CID 与席位编号生成，岗位权限仍由测试中的真实绑定与任职装配校验。 / The synthetic wallet is generated according to the institutional CID and seat number, and the position authority is still verified by the real binding and job assembly in the test.
 fn fixture_seat_wallets(cid: &str) -> Vec<[u8; 32]> {
     let seats = primitives::governance_skeleton::fixed_institution_by_cid(cid.as_bytes())
         .expect("测试机构存在固定席位").expected_len;
@@ -260,7 +260,7 @@ fn setup_frg_citizen_identity_admin(
     let registrar = AccountId::new(registrar_pair.public().0);
     let federal_registry = primitives::governance_skeleton::federal_registry_institution();
     let main_account = AccountId::new(federal_registry.main_account);
-    // 注册局省级授权由 entity 的“省专员岗位 + 有效任职”表达，不再建立虚拟管理员组。
+    // 注册局省级授权由 entity 的“省专员岗位 + 有效任职”表达，不再建立虚拟管理员组。 / The provincial authorization of the registry is expressed by the entity's "provincial commissioner position + effective position", and no more virtual administrator groups are established.
     let cid_number: publicentity::pallet::CidNumberOf<Runtime> = federal_registry
         .cid_number
         .as_bytes()
@@ -335,7 +335,7 @@ fn setup_frg_citizen_identity_admin(
             cid_number: cid_number.clone(),
             person_cid,
             role_code: role_code.clone(),
-            // 测试链时间已设置为 2026-07-02；固定任职从第 1 天起永久有效。
+            // 测试链时间已设置为 2026-07-02；固定任职从第 1 天起永久有效。 / The test chain time has been set to 2026-07-02; the fixed position is permanently valid from the first day.
             term_start: 1,
             term_end: u32::MAX,
             assignment_source: entitybase::InstitutionAssignmentSource::Genesis,
@@ -440,28 +440,28 @@ fn setup_frg_citizen_identity_admin(
 }
 
 fn stake_account() -> AccountId {
-    AccountId::new(primitives::cid::china::china_ch::CHINA_CH[0].stake_account)
+    AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].stake_account)
 }
 
 fn reserved_main_account() -> AccountId {
-    AccountId::new(primitives::cid::china::china_cb::CHINA_CB[1].main_account)
+    AccountId::new(primitives::cid::country::country_cb::COUNTRY_CB[1].main_account)
 }
 
 fn reserved_fee_account() -> AccountId {
-    AccountId::new(primitives::cid::china::china_ch::CHINA_CH[0].fee_account)
+    AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].fee_account)
 }
 
 fn ordinary_account() -> AccountId {
     AccountId::new([99u8; 32])
 }
 
-/// L2 清算账户 fixture 地址(资金白名单 / 防占号用例)。
+/// L2 清算账户 fixture 地址(资金白名单 / 防占号用例)。 / L2 Clearing account fixture address (fund white list / anti-occupy number use case).
 fn clearing_account() -> AccountId {
     AccountId::new([0xC1u8; 32])
 }
 
-/// 在 `privateentity` 反向索引把 `clearing_account()` 登记为某 SFGF 的「清算账户」。
-/// 读写 storage,必须在 `execute_with` 内调用。
+/// 在 `privateentity` 反向索引把 `clearing_account()` 登记为某 SFGF 的「清算账户」。 / In the reverse index of `privateentity`, register `clearing_account()` as the "clearing account" of an SFGF.
+/// 读写 storage,必须在 `execute_with` 内调用。 / Read and write storage, which must be called in `execute_with`.
 fn register_clearing_account() {
     let cid_number: privateentity::CidNumberOf<Runtime> = b"GD001-SCB05-000000002-2026"
         .to_vec()
@@ -481,8 +481,8 @@ fn register_clearing_account() {
     );
 }
 
-/// 四个公民身份签名域在普通 runtime 与 `runtime-benchmarks` 下必须保持同一验证结果。
-/// 非空且长度正确的伪造签名不能因为 feature 改变而通过。
+/// 四个公民身份签名域在普通 runtime 与 `runtime-benchmarks` 下必须保持同一验证结果。 / The four citizenship signature domains must maintain the same verification results under ordinary runtime and `runtime-benchmarks`.
+/// 非空且长度正确的伪造签名不能因为 feature 改变而通过。 / Fake signatures that are not empty and have the correct length cannot be passed because of the change of feature.
 #[test]
 fn citizen_identity_signature_verifiers_reject_nonempty_forgery_in_every_feature() {
     use identity::CitizenIdentityAuthority as _;
@@ -564,7 +564,7 @@ fn citizen_identity_signature_verifiers_reject_nonempty_forgery_in_every_feature
             )
         );
 
-        // 相同密钥、相同载荷也不能跨操作码复用；账户或长度错误同样拒绝。
+        // 相同密钥、相同载荷也不能跨操作码复用；账户或长度错误同样拒绝。 / The same key and the same load cannot be reused across operation codes; the account or length error is also rejected.
         assert!(!RuntimeCitizenIdentityAuthority::verify_rebind_signature(
             &account_id,
             payload,
@@ -594,10 +594,10 @@ mod performance;
 mod unit;
 mod golden;
 
-// 原独立金标从cases迁为共享测试常量，数值保持，不按生产实现推导。
+// 原独立金标从cases迁为共享测试常量，数值保持，不按生产实现推导。 / The original independent golden fixtures was moved from cases to a shared test constant, the numerical value was maintained, and it was not derived according to the production implementation.
 const EXPECTED_PUBLIC_INSTITUTIONS: usize = 49_593;
 
-/// 当前Runtime公开metadata直接导出给SDK测试；不手工改写call9布局。
+/// 当前Runtime公开metadata直接导出给SDK测试；不手工改写call9布局。 / At present, Runtime public metadata is directly exported to SDK for testing; do not manually rewrite the call9 layout.
 #[test]
 fn export_self_rebind_runtime_metadata() {
     let metadata = Runtime::metadata_at_version(15).expect("Runtime supports metadata v15");
@@ -608,7 +608,7 @@ fn export_self_rebind_runtime_metadata() {
     }
 }
 
-/// 复用交易扩展实际使用的nonce校验/准备实现，旧nonce不得再次接纳或改写状态。
+/// 复用交易扩展实际使用的nonce校验/准备实现，旧nonce不得再次接纳或改写状态。 / Reuse the transaction extension actually used nonce verification/preparation to realize, and the old nonce shall not accept or rewrite the state again.
 #[test]
 fn unified_transaction_nonce_rejects_repeated_execution() {
     use sp_runtime::transaction_validity::{InvalidTransaction, TransactionValidityError};
@@ -627,7 +627,7 @@ fn unified_transaction_nonce_rejects_repeated_execution() {
     });
 }
 
-/// 真实Runtime和sr25519校验无期限授权，A→B→A后仍以绑定版本拒绝旧证明。
+/// 真实Runtime和sr25519校验无期限授权，A→B→A后仍以绑定版本拒绝旧证明。 / Real Runtime and sr25519 check the indefinite authorization, and the old certificate is still rejected with the binding version after A→B→A.
 #[test]
 fn unified_self_rebind_real_signatures_survive_clock_gap_but_not_binding_revision() {
     new_test_ext().execute_with(|| {

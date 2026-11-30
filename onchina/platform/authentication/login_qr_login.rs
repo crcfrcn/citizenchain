@@ -1,4 +1,4 @@
-//! 生成二维码登录请求，接收签名响应并提供结果轮询。
+//! 生成二维码登录请求，接收签名响应并提供结果轮询。 / Generate QR login requests, receive signature responses, and provide result polling.
 
 use axum::{
     extract::{Query, State},
@@ -39,9 +39,9 @@ pub(crate) async fn admin_auth_qr_sign_request(
     if derived_domain.is_empty() {
         return api_error(StatusCode::BAD_REQUEST, 1001, "domain is required");
     }
-    // 登录第 1 步只收钱包码：管理员私钥保管在离线的 CitizenWallet，钱包码由它自己
-    // 就能出示。二维码不携带 CID 与昵称——后端从链上管理员名册读取身份字段，并在
-    // 同一个 finalized 区块按分层规则解析当前可签名账户，禁止信任二维码自述身份。
+    // 登录第 1 步只收钱包码：管理员私钥保管在离线的 CitizenWallet，钱包码由它自己 / Log in Step 1 Only receive the wallet code: the administrator's private key is kept in the offline CitizenWallet, and the wallet code is by itself.
+    // 就能出示。二维码不携带 CID 与昵称——后端从链上管理员名册读取身份字段，并在 / You can show it. The QR code does not carry CID and nickname - the back-end reads the identity field from the on-chain administrator roster, and in
+    // 同一个 finalized 区块按分层规则解析当前可签名账户，禁止信任二维码自述身份。 / Resolve currently authorized signing accounts using the layered rules at one finalized block; do not trust identities asserted by QR data.
     let scanned_account_id = match crate::qr::parse_account_id_code(&input.identity_qr) {
         Ok(value) => value,
         Err(error) => {
@@ -65,7 +65,7 @@ pub(crate) async fn admin_auth_qr_sign_request(
     )
 }
 
-/// 链查询已完成；绑定匹配、挑战生成和入库共用一个短事务，网络不占用绑定锁。
+/// 链查询已完成；绑定匹配、挑战生成和入库共用一个短事务，网络不占用绑定锁。 / The chain query has been completed; binding matching, challenge generation and storage share a short transaction, and the network does not occupy the binding lock.
 pub(crate) fn create_login_request(
     db: &Db,
     account_id: String,
@@ -80,7 +80,7 @@ pub(crate) fn create_login_request(
     let result = db.with_client(move |conn| {
         let mut tx = conn.transaction().map_err(|error| error.to_string())?;
         repo::lock_node_binding_conn(&mut tx)?;
-        // 无绑定仅供首次绑定引导；签名回扫后仍须按最新链上状态确认候选。
+        // 无绑定仅供首次绑定引导；签名回扫后仍须按最新链上状态确认候选。 / An unbound state is only for initial-binding guidance; after scanning the signed response, still confirm the candidate against the latest on-chain state.
         let now = Utc::now();
         let expires_at = now + Duration::seconds(LOGIN_SIGN_REQUEST_TTL_SECONDS);
         let challenge_id = Uuid::new_v4().to_string();
@@ -92,7 +92,7 @@ pub(crate) fn create_login_request(
             LOGIN_QR_SYSTEM,
             expires_at.timestamp()
         );
-        // 账户码锁定签名账户；机构权限不接受二维码自述或前端传入。
+        // 账户码锁定签名账户；机构权限不接受二维码自述或前端传入。 / The account code fixes the signing account; institution authority cannot come from QR assertions or frontend input.
         let login_body = crate::qr::login_request_body(LOGIN_QR_SYSTEM, &account_id)
             .map_err(|error| format!("build targeted login request failed: {error}"))?;
         let login_qr_payload = serde_json::to_string(&crate::qr::SignRequestEnvelope::new(
@@ -198,7 +198,7 @@ pub(crate) async fn admin_auth_qr_complete(
         if !same_account_id(challenge.account_id.as_str(), verify_public_key.as_str()) {
             return Err("http:forbidden:account_id must match targeted account_id".to_string());
         }
-        // 重建完整签名原文,与 CitizenWallet 端 k=2 登录签名响应规则一致。
+        // 重建完整签名原文,与 CitizenWallet 端 k=2 登录签名响应规则一致。 / Reconstruct the complete signed text, matching CitizenWallet's k=2 login-signature response rules.
         let verify_message = crate::qr::build_signature_message(
             crate::qr::QrKind::SignResponse,
             challenge_id.as_str(),
@@ -214,7 +214,7 @@ pub(crate) async fn admin_auth_qr_complete(
             );
             return Err("http:unprocessable:login signature verify failed".to_string());
         }
-        // 响应只证明持有目标账户私钥，禁止用响应字段改写挑战绑定账户。
+        // 响应只证明持有目标账户私钥，禁止用响应字段改写挑战绑定账户。 / The response proves possession of the target account's private key only; response fields must not change the account bound to the challenge.
         challenge.consumed = true;
         let verified_account_id = challenge.account_id.clone();
         repo::update_login_sign_request_conn(conn, &challenge)?;
@@ -255,7 +255,7 @@ pub(crate) async fn admin_auth_qr_complete(
         }
     };
 
-    // 链上集合鉴权;未绑定节点时返回候选机构,由浏览器二次确认后再签发会话。
+    // 链上集合鉴权;未绑定节点时返回候选机构,由浏览器二次确认后再签发会话。 / On-chain collection authentication; return to the candidate institution when the node is not bound, and the session is issued after the second confirmation by the browser.
     let outcome =
         match onchain_gate::issue_session_after_onchain_gate(&state, &verified_account_id, now)
             .await
@@ -285,7 +285,7 @@ pub(crate) async fn admin_auth_qr_complete(
         }
     };
 
-    // 写入 QR 轮询结果,供网页端取回 access_token。
+    // 写入 QR 轮询结果,供网页端取回 access_token。 / Write the QR poll results for the web terminal to retrieve access_token.
     let challenge_id_for_result = input.challenge_id.trim().to_string();
     let qr_result = QrLoginResultRecord {
         session_id,

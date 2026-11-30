@@ -1,4 +1,4 @@
-//! 验证销毁载荷、摘要和JSON保持同一机构及精确金额。
+//! 验证销毁载荷、摘要和JSON保持同一机构及精确金额。 / Verify that the destruction load, summary and JSON maintain the same mechanism and the exact amount.
 
 use crate::{decode::decode_resolution_destroy_action, summary::format_destroy_summary};
 
@@ -17,7 +17,7 @@ fn destroy_decode_summary_and_json_use_the_same_institution_amount() {
 #[test]
 fn scale_cid_length_boundaries_keep_account_amount_and_display_aligned() {
     use codec::Encode;
-    // 直接使用SCALE生产者覆盖一字节/两字节长度前缀，不另写编码规则。
+    // 直接使用SCALE生产者覆盖一字节/两字节长度前缀，不另写编码规则。 / Directly use the SCALE producer to cover the one-byte/two-byte length prefix without writing coding rules.
     for length in [63, 64] {
         let cid = "A".repeat(length);
         let mut payload = b"res-dst".to_vec();

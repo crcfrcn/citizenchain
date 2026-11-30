@@ -1,4 +1,4 @@
-//! 按管理员权限生成注册局办理操作清单。
+//! 按管理员权限生成注册局办理操作清单。 / Generate the operation list of the registry according to the administrator's authority.
 
 use onchina::modules::capability::CapabilitySet;
 use onchina::workspace::manifest::action;

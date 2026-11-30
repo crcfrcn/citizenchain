@@ -1,4 +1,4 @@
-//! 验证多签提案的摘要及详情变体保持一致。
+//! 验证多签提案的摘要及详情变体保持一致。 / Verify that the summary and detailed variants of the multi-sign proposal are consistent.
 
 use crate::business::{format_summary, ProposalAction};
 
@@ -26,7 +26,7 @@ fn proposal_adapter_keeps_multisig_summary_and_detail_variants_together() {
     assert!(details.safety_fund_detail.is_none());
 }
 
-// 合成finalized状态只经注入读取器验证，不连接运行链。
+// 合成finalized状态只经注入读取器验证，不连接运行链。 / The synthetic finalized state is only verified by the injection reader and is not connected to the running chain.
 fn person(index: u8) -> String {
     primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {

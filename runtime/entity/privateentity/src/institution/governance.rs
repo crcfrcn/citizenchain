@@ -1,4 +1,4 @@
-//! 原子应用私权机构治理及注册局登记，核对状态指纹和派生不变量。
+//! 原子应用私权机构治理及注册局登记，核对状态指纹和派生不变量。 / Atomically apply private-institution governance and registrar registration, validating state fingerprints and derivation invariants.
 
 extern crate alloc;
 
@@ -37,7 +37,7 @@ enum LegalRepresentativeTarget<T: Config> {
 }
 
 impl<T: Config> Pallet<T> {
-    /// 原子应用私权机构岗位、任职和法定代表人最终状态。
+    /// 原子应用私权机构岗位、任职和法定代表人最终状态。 / Atomically apply the final state of a private institution's roles, appointments, and legal representative.
     pub fn apply_institution_governance_result(
         result: InstitutionGovernanceResult,
     ) -> DispatchResult {
@@ -52,7 +52,7 @@ impl<T: Config> Pallet<T> {
         )
     }
 
-    /// 登记和治理共用实体校验与原子写入；来源由已授权入口确定，不能由客户端降级。
+    /// 登记和治理共用实体校验与原子写入；来源由已授权入口确定，不能由客户端降级。 / Registration and governance share entity validation and atomic writes; the authorized entry point determines provenance, which the client cannot downgrade.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_role_changes(
         institution_code: primitives::cid::code::InstitutionCode,
@@ -96,7 +96,7 @@ impl<T: Config> Pallet<T> {
             Error::<T>::InvalidAssignmentResultInstitution
         );
         let protected_foundation =
-            primitives::cid::china::citizenchain::is_citizenchain_foundation_identity(
+            primitives::cid::country::citizenchain::is_citizenchain_foundation_identity(
                 institution_code,
                 cid_number.as_slice(),
             );
@@ -128,11 +128,11 @@ impl<T: Config> Pallet<T> {
                     .into_iter()
                     .map(|assignment| (assignment.person_cid.to_vec(), assignment))
                     .collect::<BTreeMap<_, _>>();
-                // 受保护岗位的任职仍由既有治理/任免处理，登记只能透传未变更记录。
+                // 受保护岗位的任职仍由既有治理/任免处理，登记只能透传未变更记录。 / The position of the protected position is still handled by the existing governance/appointment and dismissal, and the registration can only transmit the unchanged record.
                 let protected_role = primitives::institution_constraints::is_legal_representative_role(&change.role_code)
                     || primitives::governance_skeleton::fixed_role_seats_by_identity(institution_code, cid_number.as_slice(), &change.role_code).is_some()
-                    || (primitives::cid::china::citizenchain::is_citizenchain_foundation_identity(institution_code, cid_number.as_slice())
-                        && primitives::cid::china::citizenchain::fixed_role(&change.role_code).is_some());
+                    || (primitives::cid::country::citizenchain::is_citizenchain_foundation_identity(institution_code, cid_number.as_slice())
+                        && primitives::cid::country::citizenchain::fixed_role(&change.role_code).is_some());
                 if protected_role {
                     ensure!(
                         change.assignments.len() == previous.len()
@@ -284,7 +284,7 @@ impl<T: Config> Pallet<T> {
                         !primitives::institution_constraints::is_legal_representative_role(
                             role_code.as_slice()
                         ) && (!protected_foundation
-                            || primitives::cid::china::citizenchain::fixed_role(
+                            || primitives::cid::country::citizenchain::fixed_role(
                                 role_code.as_slice()
                             )
                             .is_none()),
@@ -341,7 +341,7 @@ impl<T: Config> Pallet<T> {
                         !primitives::institution_constraints::is_legal_representative_role(
                             role_code.as_slice()
                         ) && (!protected_foundation
-                            || primitives::cid::china::citizenchain::fixed_role(
+                            || primitives::cid::country::citizenchain::fixed_role(
                                 role_code.as_slice()
                             )
                             .is_none()),
@@ -357,7 +357,7 @@ impl<T: Config> Pallet<T> {
             }
         }
 
-        // 岗位名称在机构内同样唯一；同名多人通过一个岗位的多个任职表达。
+        // 岗位名称在机构内同样唯一；同名多人通过一个岗位的多个任职表达。 / The job title is also unique in the institution; many people with the same name are expressed through multiple positions in one position.
         let mut final_role_names = BTreeSet::new();
         for role in final_roles.values() {
             ensure!(
@@ -431,7 +431,7 @@ impl<T: Config> Pallet<T> {
             }
             if protected_foundation {
                 if let Some(fixed_role) =
-                    primitives::cid::china::citizenchain::fixed_role(role_code.as_slice())
+                    primitives::cid::country::citizenchain::fixed_role(role_code.as_slice())
                 {
                     let assignments_valid =
                         if primitives::institution_constraints::is_legal_representative_role(
@@ -478,7 +478,7 @@ impl<T: Config> Pallet<T> {
                             person_cid,
                         ))
                     }
-                    // 解除法定代表人只清空 InstitutionInfo 三字段，不影响 LR 岗位本身。
+                    // 解除法定代表人只清空 InstitutionInfo 三字段，不影响 LR 岗位本身。 / The release of the legal representative only emptys the three fields of InstitutionInfo, which does not affect the LR position itself.
                     InstitutionLegalRepresentativeChange::Clear => {
                         Ok(LegalRepresentativeTarget::<T>::Clear)
                     }
@@ -591,7 +591,7 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 登记并发校验覆盖岗位、权限、任职、岗位 nonce、阈值和机构信息。
+    /// 登记并发校验覆盖岗位、权限、任职、岗位 nonce、阈值和机构信息。 / Registration concurrency checks cover roles, permissions, appointments, role nonces, thresholds, and institution information.
     pub fn registration_state_hash(
         cid: &CidNumberOf<T>,
     ) -> Result<[u8; 32], sp_runtime::DispatchError> {
@@ -635,13 +635,13 @@ impl<T: Config> Pallet<T> {
         ))
     }
 
-    /// 权重涵盖当前快照以及本次载荷，遍历上限与实际登记校验相同。
+    /// 权重涵盖当前快照以及本次载荷，遍历上限与实际登记校验相同。 / The weight covers the current snapshot and the current payload, and the traversal upper limit is the same as the actual registration verification.
     pub fn registration_weight(
         cid: &CidNumberOf<T>,
         action: &entitybase::InstitutionRoleRegistration,
     ) -> frame_support::weights::Weight {
         let (n, mut r, mut p, mut a) = action.registration_work();
-        // 只读compact长度估价，避免在入池/报价阶段解码整批任职或权限值。
+        // 只读compact长度估价，避免在入池/报价阶段解码整批任职或权限值。 / Read only the compact length to estimate cost; avoid decoding entire appointment or permission values during pool admission or quoting.
         for (role, _) in
             InstitutionRoles::<T>::iter_prefix(cid).take(T::MaxRoleEntries::get() as usize + 1)
         {
@@ -687,7 +687,7 @@ impl<T: Config> Pallet<T> {
             Self::registration_state_hash(&cid)? == expected_state_hash,
             Error::<T>::StaleRegistrationState
         );
-        // 钱包维护与岗位配置是不同动作；登记方的原签名覆盖完整状态指纹。
+        // 钱包维护与岗位配置是不同动作；登记方的原签名覆盖完整状态指纹。 / Wallet maintenance and role configuration are different actions; the registrant's original signature covers the complete state fingerprint.
         let reference = entitybase::institution_governance::registration_reference(
             crate::MODULE_TAG,
             &(
@@ -723,7 +723,7 @@ impl<T: Config> Pallet<T> {
                 Error::<T>::MissingInitialConfiguration
             ),
         }
-        // 登记允许首次动态建岗，不允许改名/删除既有岗位或隐式任命法定代表人。
+        // 登记允许首次动态建岗，不允许改名/删除既有岗位或隐式任命法定代表人。 / Registration may create dynamic roles initially, but cannot rename or delete existing roles or implicitly appoint a legal representative.
         ensure!(
             mutations
                 .iter()
@@ -764,7 +764,7 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 阈值来自显式机构配置，按有效岗位票据校验；不由管理员钱包人数推导。
+    /// 阈值来自显式机构配置，按有效岗位票据校验；不由管理员钱包人数推导。 / The threshold comes from the explicit institutional configuration and is verified according to the valid position bill; it is not derived from the number of people in the administrator's wallet.
     fn ensure_registration_configuration(cid: &CidNumberOf<T>) -> DispatchResult {
         let info = Institutions::<T>::get(cid).ok_or(Error::<T>::InstitutionNotFound)?;
         if entitybase::business_action::is_ordinary_institution(info.institution_code, cid) {
@@ -899,7 +899,7 @@ impl<T: Config> Pallet<T> {
             .map_err(|_| Error::<T>::TooManyInstitutionAssignments.into())
     }
 
-    /// 存量任职逐字段相同时才保留来源，不能借旧引用改人或改任期。
+    /// 存量任职逐字段相同时才保留来源，不能借旧引用改人或改任期。 / The source can only be retained when the fields of the stock position are the same, and the old reference cannot be used to change the person or change the term of office.
     fn same_assignment(
         stored: &crate::institution::role::InstitutionAssignmentOf<T>,
         target: &entitybase::InstitutionAssignmentTarget,

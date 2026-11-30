@@ -1,7 +1,7 @@
 [package]
-# 测试源统一归tests；独立目标只显式注册，避免重复发现。
+# 测试源统一归tests；独立目标只显式注册，避免重复发现。 / The test source is unified to tests; independent targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "electionvote"  # 选举投票 pallet:选举公职人员=普选(公民选)+互选(机构成员互选),Phase 3 实现
+name = "electionvote"  # 选举投票 pallet:选举公职人员=普选(公民选)+互选(机构成员互选),Phase 3 实现 / Election voting pallet: Election of public officials = universal suffrage (citizen election) + mutual election (mutual election of institutional members), Phase 3 realization
 edition.workspace = true
 version.workspace = true
 authors.workspace = true

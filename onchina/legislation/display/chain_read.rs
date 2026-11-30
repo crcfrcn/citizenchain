@@ -1,4 +1,4 @@
-//! 读取本机构活跃立法提案、代表席位和逐席投票映射。
+//! 读取本机构活跃立法提案、代表席位和逐席投票映射。 / Read the active legislative proposals, representative seats and seat-by-seat voting mapping of the institution.
 
 use std::collections::HashMap;
 
@@ -22,8 +22,8 @@ struct InstitutionVoteTicketMirror {
 fn decode_representative_ticket_storage_key(
     key_bytes: &[u8],
 ) -> Result<(u32, InstitutionVoteTicketMirror), String> {
-    // StorageDoubleMap 固定前缀 32；第一键 Blake2_128Concat 为 16+16(u128)；
-    // 第二键哈希 16，之后才是 `(body_index, ticket)` 原始 SCALE 编码。
+    // StorageDoubleMap 固定前缀 32；第一键 Blake2_128Concat 为 16+16(u128)； / StorageDoubleMap fixed prefix 32; the first key Blake2_128Concat is 16+16(u128);
+    // 第二键哈希 16，之后才是 `(body_index, ticket)` 原始 SCALE 编码。 / The second key hash 16, and then `(body_index, ticket)` original SCALE code.
     let mut input = key_bytes
         .get(80..)
         .ok_or_else(|| "representative ticket storage key is too short".to_string())?;
@@ -35,10 +35,10 @@ fn decode_representative_ticket_storage_key(
     Ok(decoded)
 }
 
-/// 读取某机构的活跃提案 ID 列表(点查 `ActiveProposalsBySubject`;键不存在=空)。
+/// 读取某机构的活跃提案 ID 列表(点查 `ActiveProposalsBySubject`;键不存在=空)。 / Read the active proposal ID list of an institution (click `ActiveProposalsBySubject`; the key does not exist = empty).
 ///
-/// 值为 `BoundedVec<u128, MaxActiveProposals>`(ValueQuery),点查缺省返回空。
-/// 该列表混合该机构所有种类活跃提案,是否为立法案由上层按 `LegProposalState.kind` 过滤。
+/// 值为 `BoundedVec<u128, MaxActiveProposals>`(ValueQuery),点查缺省返回空。 / The value is `BoundedVec<u128, MaxActiveProposals>`(ValueQuery), and the default return is empty.
+/// 该列表混合该机构所有种类活跃提案,是否为立法案由上层按 `LegProposalState.kind` 过滤。 / The list mixes all kinds of active proposals of the agency. Whether it is a legislative bill is filtered by `LegProposalState.kind` by the upper layer.
 pub(crate) async fn fetch_active_proposal_ids(
     cid_number: &str,
     at: [u8; 32],
@@ -69,10 +69,10 @@ fn decode_active_proposal_ids(bytes: &[u8]) -> Result<Vec<u128>, String> {
         .map_err(|e| format!("decode ActiveProposalsBySubject failed: {e}"))
 }
 
-/// `ProposalSubject::InstitutionCid(CidNumber)` 的 SCALE 键编码。
+/// `ProposalSubject::InstitutionCid(CidNumber)` 的 SCALE 键编码。 / The SCALE key encoding of `ProposalSubject::InstitutionCid(CidNumber)`.
 ///
-/// 链端 enum 变体 0 = InstitutionCid,其后是 `BoundedVec<u8>` 的
-/// Compact 长度 + UTF-8 CID 字节。不要把主账户 AccountId 当作提案归属键。
+/// 链端 enum 变体 0 = InstitutionCid,其后是 `BoundedVec<u8>` 的 / The chain end enum variant 0 = InstitutionCid, and then `BoundedVec<u8>`
+/// Compact 长度 + UTF-8 CID 字节。不要把主账户 AccountId 当作提案归属键。 / Compact length + UTF-8 CID byte. Don't use the main account AccountId as the proposal attribution key.
 fn proposal_subject_institution_cid_key(cid_number: &str) -> Result<dynamic::Value, String> {
     if cid_number.is_empty() || cid_number.trim() != cid_number {
         return Err("institution CID is required".into());
@@ -83,7 +83,7 @@ fn proposal_subject_institution_cid_key(cid_number: &str) -> Result<dynamic::Val
     ))
 }
 
-/// 一张票的完整身份；同钱包不同岗位、机构、提案或院次绝不相互覆盖。
+/// 一张票的完整身份；同钱包不同岗位、机构、提案或院次绝不相互覆盖。 / The full identity of a ticket; different positions, institutions, proposals or courts with the same wallet will never cover each other.
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub(crate) struct BallotKey {
     pub(crate) proposal_id: u128,
@@ -95,7 +95,7 @@ pub(crate) struct BallotKey {
 
 impl BallotKey {
     pub(crate) fn seat_id(&self) -> String {
-        // JSON 数组避免分隔符碰撞，仅用于 React 内部身份，不改变席位展示。
+        // JSON 数组避免分隔符碰撞，仅用于 React 内部身份，不改变席位展示。 / The JSON array avoids the collision of separators and is only used for React internal identity without changing the seat display.
         serde_json::json!([
             self.proposal_id,
             self.body_index,
@@ -107,9 +107,9 @@ impl BallotKey {
     }
 }
 
-/// 读取某提案当前代表机构的逐席投票。
+/// 读取某提案当前代表机构的逐席投票。 / Read the seat-by-seat voting of the current representative body of a proposal.
 ///
-/// 二级键是 `(body_index, InstitutionVoteTicket)`；同一钱包的多个岗位票据独立保留。
+/// 二级键是 `(body_index, InstitutionVoteTicket)`；同一钱包的多个岗位票据独立保留。 / The secondary key is `(body_index, InstitutionVoteTicket)`; multiple post bills in the same wallet are kept independently.
 pub(crate) async fn fetch_representative_ballots(
     proposal_id: u128,
     current_body: u32,
@@ -120,7 +120,7 @@ pub(crate) async fn fetch_representative_ballots(
         .await
         .map_err(|e| format!("connect chain ws for representative ballots failed: {e}"))?;
     let storage = client.storage().at(subxt::utils::H256(at));
-    // 部分键为 proposal_id，二级键保留院次与完整机构岗位票据。
+    // 部分键为 proposal_id，二级键保留院次与完整机构岗位票据。 / Part of the key is proposal_id, and the second key is reserved for the position of the institute and the complete institutional position.
     let query = dynamic::storage(
         "LegislationVote",
         "RepresentativeVotesByTicket",
@@ -168,7 +168,7 @@ pub(crate) struct FrozenSeat {
     pub account_id: Option<String>,
     pub name: String,
 }
-/// 一张提案的指定代表岗位冻结人员；人员失去现任或当前绑定不删除其原票据。
+/// 一张提案的指定代表岗位冻结人员；人员失去现任或当前绑定不删除其原票据。 / The designated representative position of a proposal freezes the personnel; the original bill will not be deleted if the person loses the current or current binding.
 pub(crate) async fn fetch_frozen_seats(
     pid: u128,
     body: u32,

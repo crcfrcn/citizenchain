@@ -15,7 +15,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! 构造创世配置及预设，将账户和GRANDPA密钥转换为创世地址。
+//! 构造创世配置及预设，将账户和GRANDPA密钥转换为创世地址。 / Construct the creation configuration and preset, and convert the account and GRANDPA key into the creation address.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -26,7 +26,7 @@ use sp_genesis_builder::PresetId;
 use codec::{DecodeAll, Encode};
 #[cfg(feature = "std")]
 use primitives::{
-    cid::china::china_cb::CHINA_CB,
+    cid::country::country_cb::COUNTRY_CB,
     core_const::CC58_FORMAT,
     genesis::{CITIZENS, COUNTRY, GENESIS_CITIZEN_MAX},
 };
@@ -37,10 +37,10 @@ use serde_json::{json, Value};
 #[cfg(feature = "std")]
 use sp_core::crypto::{Cc58AddressFormat, Cc58Codec};
 
-/// 冻结链规是历史拨付、初始绑定和公钥的唯一宿主资料来源。
+/// 冻结链规是历史拨付、初始绑定和公钥的唯一宿主资料来源。 / The frozen chain is the only host source of historical allocation, initial binding and public key.
 #[cfg(feature = "std")]
 pub fn frozen_chain_spec() -> &'static [u8] {
-    include_bytes!("../../../node/citizenchain.json")
+    include_bytes!("../../../chains/citizenchain-cn.json")
 }
 
 #[cfg(feature = "std")]
@@ -59,7 +59,7 @@ fn frozen_inputs() -> &'static FrozenInputs {
             .pointer("/genesis/runtimeGenesis/patch")
             .expect("冻结链规包含创世配置")
             .clone();
-        // 使用冻结文件内原始 WASM 的存储读取，与节点加载同一份历史资料。
+        // 使用冻结文件内原始 WASM 的存储读取，与节点加载同一份历史资料。 / Use the storage reading of the original WASM in the frozen file to load the same historical data as the node.
         let spec = GenericChainSpec::<NoExtension>::from_json_bytes(frozen_chain_spec())
             .expect("冻结链规可解析");
         let storage = spec
@@ -70,8 +70,8 @@ fn frozen_inputs() -> &'static FrozenInputs {
             frame_support::storage::storage_prefix(b"GrandpaKeyChange", b"CurrentGrandpaKeys");
         let reverse =
             frame_support::storage::storage_prefix(b"GrandpaKeyChange", b"GrandpaKeyOwnerByKey");
-        let mut registered_keys = Vec::with_capacity(CHINA_CB.len());
-        for entry in CHINA_CB {
+        let mut registered_keys = Vec::with_capacity(COUNTRY_CB.len());
+        for entry in COUNTRY_CB {
             let cid = entry.cid_number.as_bytes().to_vec();
             let encoded_cid = cid.encode();
             let mut key = current.to_vec();
@@ -97,11 +97,11 @@ fn frozen_inputs() -> &'static FrozenInputs {
     })
 }
 
-/// 组装宿主预设。历史分配及身份保留冻结值，候选元数据使用现行注册名。
+/// 组装宿主预设。历史分配及身份保留冻结值，候选元数据使用现行注册名。 / Assemble the host preset. Historical allocation and identity retention freeze value, and the candidate metadata uses the current registration name.
 #[cfg(feature = "std")]
 pub fn genesis_config<G: BuildGenesisConfig + Default>() -> Value {
     let frozen = frozen_inputs();
-    let allowed_recipients: Vec<_> = CHINA_CB
+    let allowed_recipients: Vec<_> = COUNTRY_CB
         .iter()
         .skip(1)
         .map(|entry| {
@@ -138,7 +138,7 @@ pub fn genesis_config<G: BuildGenesisConfig + Default>() -> Value {
     genesis
 }
 
-/// 返回指定预设的 JSON 字节；未知预设及 no_std 模式保持返回 None。
+/// 返回指定预设的 JSON 字节；未知预设及 no_std 模式保持返回 None。 / Returns the specified preset JSON byte; the unknown preset and no_std mode keeps returning None.
 pub fn get_preset<G: BuildGenesisConfig + Default>(id: &PresetId) -> Option<Vec<u8>> {
     #[cfg(not(feature = "std"))]
     {
@@ -162,7 +162,7 @@ pub fn get_preset<G: BuildGenesisConfig + Default>(id: &PresetId) -> Option<Vec<
     }
 }
 
-/// 列出支持的创世预设。
+/// 列出支持的创世预设。 / List the supported creation presets.
 pub fn preset_names() -> Vec<PresetId> {
     vec![PresetId::from(
         sp_genesis_builder::LOCAL_TESTNET_RUNTIME_PRESET,

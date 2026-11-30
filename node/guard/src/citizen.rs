@@ -1,4 +1,4 @@
-//! 解码公民身份和认证奖励事实，核对登记状态及发行变化。
+//! 解码公民身份和认证奖励事实，核对登记状态及发行变化。 / Decode the facts of citizenship and certification rewards, and check the registration status and issuance changes.
 
 use crate::guard::FinalizeIssuancePlan;
 use codec::Decode;
@@ -85,7 +85,7 @@ fn reward_amount_at(index: u64) -> u128 {
     }
 }
 
-/// 根据新增永久领取事实核对首次身份资格、人数、奖励档位和总发行计划。
+/// 根据新增永久领取事实核对首次身份资格、人数、奖励档位和总发行计划。 / Check the first identity qualification, number of people, reward slot and total distribution plan according to the new permanent receipt facts.
 pub(crate) fn check_transition<FParent, FPre, FPost>(
     delta: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     parent: &FParent,
@@ -182,7 +182,7 @@ where
     Ok(())
 }
 
-/// 创世认证发行计数与永久领取事实应为空。
+/// 创世认证发行计数与永久领取事实应为空。 / The number of issuance of Genesis certification and the fact of permanent receipt should be empty.
 pub(crate) fn check_genesis_key_values<'a, I>(pairs: I) -> Result<(), GuardError>
 where
     I: IntoIterator<Item = (&'a Vec<u8>, &'a Vec<u8>)>,
@@ -208,7 +208,7 @@ pub mod storage_key {
     use crate::guard::citizen_issuance::CITIZEN_ISSUANCE_PALLET;
     use sp_crypto_hashing::twox_128;
 
-    // `nodedesktop::storage` 单源的薄委托；map key 必须传对应类型的完整 SCALE 编码。
+    // `nodedesktop::storage` 单源的薄委托；map key 必须传对应类型的完整 SCALE 编码。 / `nodedesktop::storage` single-source thin delegation; map key must pass the complete SCALE code of the corresponding type.
     fn storage_prefix(pallet: &[u8], storage: &[u8]) -> Vec<u8> {
         nodedesktop::storage::prefix(pallet, storage)
     }

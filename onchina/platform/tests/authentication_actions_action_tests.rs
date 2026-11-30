@@ -1,4 +1,4 @@
-//! 验证安全授权并发消费防重放及Passkey解绑事务原子性。
+//! 验证安全授权并发消费防重放及Passkey解绑事务原子性。 / Verify the atomicity of security authorization concurrent consumption anti-replay and Passkey unbinding transactions.
 
 use super::*;
 use crate::authentication::login::{AdminSession, NodeInstitutionBinding};
@@ -249,7 +249,7 @@ async fn unbind_requires_passkey_and_its_binding_sessions_and_challenge_are_atom
             let mut consumed = challenge.clone();
             consumed.consumed = true;
             repo::upsert_action_challenge_conn(&mut tx, &consumed)?;
-            drop(tx); // 模拟正式提交前失败，绑定、会话与挑战必须一起回滚。
+            drop(tx); // 模拟正式提交前失败，绑定、会话与挑战必须一起回滚。 / Simulate a failure before commit; the binding, session, and challenge must all roll back together.
             assert!(repo::get_active_node_binding_conn(conn)?.is_some());
             assert!(repo::get_admin_session_conn(conn, "test-session")?.is_some());
             assert!(

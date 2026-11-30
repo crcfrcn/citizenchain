@@ -1,10 +1,10 @@
-// 封装普通多签、安全基金和归集提案的准备及提交命令。
+// 封装普通多签、安全基金和归集提案的准备及提交命令。 / Encapsulate the preparation and submission orders of ordinary multi-signature, safety fund and collection proposals.
 
 import { invoke } from "../client/tauri";
 import type { VoteSignRequestResult, VoteSubmitResult } from "./types";
 
 
-// 多签转账模块专用 Tauri API，对齐后端 src/transaction/multisig_transfer。
+// 多签转账模块专用 Tauri API，对齐后端 src/transaction/multisig_transfer。 / Tauri API dedicated to the multi-sign transfer module, align the back-end src/transaction/multisig_transfer.
 export const multisigTransferApi = {
   buildMultisigTransferRequest: (
     signerPublicKey: string,

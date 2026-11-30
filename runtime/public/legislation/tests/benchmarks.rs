@@ -1,4 +1,4 @@
-//! 法律完整提案与有界生效处理的FRAME基准。
+//! 法律完整提案与有界生效处理的FRAME基准。 / The FRAME benchmark for the legal integrity of the proposal and the effective processing with boundaries.
 use crate::types::LawAction;
 use crate::{pallet::*, Call, Config, LawStatus, Pallet, Tier, VoteType};
 use codec::Encode;
@@ -29,7 +29,7 @@ fn title<T: Config>() -> TitleOf<T> {
         .unwrap()
 }
 
-// 同时覆盖最密集合法结构与长正文；总输入受实际Normal区块字节上限约束。
+// 同时覆盖最密集合法结构与长正文；总输入受实际Normal区块字节上限约束。 / At the same time, it covers the most dense legal structure and long text; the total input is constrained by the upper limit of the actual Normal block byte.
 fn chapters<T: Config>(dense: bool, small: bool) -> ChaptersOf<T> {
     let max = *T::BlockLength::get().max.get(DispatchClass::Normal) as usize;
     let mut budget = if small {

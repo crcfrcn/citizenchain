@@ -1,16 +1,22 @@
-// 在32字节账户和规范公民链CC58地址之间转换。
+// 在32字节账户和规范公民链CC58地址之间转换。 / Convert between a 32-byte account and a standardized CitizenChain CC58 address.
 
 import { blake2b } from '@noble/hashes/blake2.js';
+import { id, properties } from '../../../chains/citizenchain-cn.json';
 
 export const ADDRESS_INPUT_PLACEHOLDER = '请输入公民链或以太坊地址';
 
-const CC58_PREFIX = 2027;
+// Vite只保留所导入的JSON元数据，完整创世资料不进入浏览器包。 / Import only JSON metadata; genesis is not bundled.
+const CC58_PREFIX = properties.cc58Format;
+if (!properties.enabled || id !== 'citizenchain-' + properties.countryCode.toLowerCase()
+    || !Number.isInteger(CC58_PREFIX) || CC58_PREFIX < 0 || CC58_PREFIX >= 16384 || [46, 47].includes(CC58_PREFIX)) {
+  throw new Error('国家链规未启用或地址参数无效');
+}
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const BASE58_INDEX = new Map<string, number>(
   [...BASE58_ALPHABET].map((ch, idx) => [ch, idx])
 );
 
-/** 将唯一账户 ID 编码为 CitizenChain CC58 展示地址（prefix = 2027）。 */
+/** 将唯一账户 ID 编码为 CitizenChain CC58 展示地址，使用国家链规前缀。 / Encode the account with the national specification prefix. */
 export function accountIdToCc58(accountId: string): string {
   if (!/^0x[0-9a-f]{64}$/.test(accountId)) return '无效账户 ID';
   const clean = accountId.slice(2);
@@ -35,7 +41,7 @@ export function accountIdToCc58(accountId: string): string {
   return encodeBase58(full);
 }
 
-/** 校验仅用于输入和展示的 CitizenChain CC58 地址。 */
+/** 校验仅用于输入和展示的 CitizenChain CC58 地址。 / The verification is only used to enter and display the CitizenChain CC58 address. */
 export function normalizeCc58Address(input: string, emptyMessage = '请输入 CC58 地址'): string {
   const value = input.trim();
   if (!value) {
@@ -44,7 +50,7 @@ export function normalizeCc58Address(input: string, emptyMessage = '请输入 CC
   const data = decodeBase58(value);
   const { prefix, prefixLen } = decodeCc58Prefix(data);
   if (prefix !== CC58_PREFIX) {
-    throw new Error('CC58 地址前缀无效，必须为 2027');
+    throw new Error('CC58 地址前缀无效，必须为 ' + CC58_PREFIX);
   }
   if (data.length < prefixLen + 32 + 2) {
     throw new Error('CC58 地址长度无效');
@@ -54,7 +60,7 @@ export function normalizeCc58Address(input: string, emptyMessage = '请输入 CC
     throw new Error('CC58 地址账户长度无效，必须是 32 字节账户地址');
   }
 
-  // 按 Substrate CC58 标准校验 Blake2b-512 前两字节校验和。
+  // 按 Substrate CC58 标准校验 Blake2b-512 前两字节校验和。 / Check the first two-byte checksum of Blake2b-512 according to the Substrate CC58 standard.
   const withoutChecksum = data.slice(0, data.length - 2);
   const actualChecksum = data.slice(data.length - 2);
   const cc58Pre = new Uint8Array([0x53, 0x53, 0x35, 0x38, 0x50, 0x52, 0x45]);

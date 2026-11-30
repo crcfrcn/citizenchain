@@ -1,4 +1,4 @@
-//! 验证各机构决议销毁的阈值、费用来源和执行结果。
+//! 验证各机构决议销毁的阈值、费用来源和执行结果。 / Verify the threshold, cost source and implementation results of the resolution of destruction of each institution.
 
 use super::*;
 
@@ -23,7 +23,7 @@ fn nrc_destroy_executes_when_yes_votes_reach_threshold() {
 
         assert_eq!(Balances::free_balance(&account), 900);
         assert_eq!(
-            Balances::free_balance(AccountId32::new(CHINA_CB[0].fee_account)),
+            Balances::free_balance(AccountId32::new(COUNTRY_CB[0].fee_account)),
             990
         );
     });
@@ -34,7 +34,7 @@ fn destroy_fee_shortage_never_falls_back_to_admin() {
     new_test_ext().execute_with(|| {
         let institution = nrc_pallet_id();
         let account = institution_account_id(&institution);
-        let fee_account = AccountId32::new(CHINA_CB[0].fee_account);
+        let fee_account = AccountId32::new(COUNTRY_CB[0].fee_account);
         let admin = nrc_admin(0);
         assert_ok!(Balances::force_set_balance(
             RuntimeOrigin::root(),
@@ -121,7 +121,7 @@ fn prb_destroy_executes_when_yes_votes_reach_threshold() {
 fn destroy_business_rejects_other_internal_vote_institutions() {
     new_test_ext().execute_with(|| {
         let njd_code = engingcore::types::NJD;
-        let njd = primitives::cid::china::china_sf::CHINA_SF
+        let njd = primitives::cid::country::country_sf::COUNTRY_SF
             .iter()
             .find(|node| {
                 engingcore::types::institution_code_from_cid_number(node.cid_number) == Some(njd_code)
@@ -133,7 +133,7 @@ fn destroy_business_rejects_other_internal_vote_institutions() {
                     AccountId32::new(node.main_account),
                 )
             })
-            .expect("NJD must exist in CHINA_SF");
+            .expect("NJD must exist in COUNTRY_SF");
 
         assert_noop!(
             Destroy::propose_destroy(
@@ -209,7 +209,7 @@ fn zero_amount_and_insufficient_balance_are_rejected() {
             assert_ok!(cast_vote(nrc_admin(i), pid, true));
         }
 
-        // 发起人已自动赞成，最后一张补票触发自动执行失败路径。
+        // 发起人已自动赞成，最后一张补票触发自动执行失败路径。 / The promoter has automatically approved, and the last supplementary ticket triggers the automatic execution failure path.
         assert_ok!(cast_vote(nrc_admin(12), pid, true));
         assert_eq!(
             engingcore::Pallet::<Test>::proposals(pid)
@@ -260,7 +260,7 @@ fn existential_deposit_is_preserved() {
             assert_ok!(cast_vote(nrc_admin(i), pid, true));
         }
 
-        // 如果不校验 ED，这里会被销毁到 0 并触发账户 reap。
+        // 如果不校验 ED，这里会被销毁到 0 并触发账户 reap。 / If ED is not checked, it will be destroyed to 0 and trigger the account reap.
         assert_eq!(Balances::free_balance(&account), 1_000);
         assert_ok!(VotingEngine::retry_passed_proposal(
             RuntimeOrigin::signed(nrc_admin(0)),
@@ -312,7 +312,7 @@ fn rejected_proposal_does_not_block_new_proposal() {
             50
         ));
         let pid2 = last_proposal_id();
-        // 提案 2 应该已创建
+        // 提案 2 应该已创建 / Proposal 2 should have been created
         assert!(engingcore::Pallet::<Test>::get_proposal_data(pid2).is_some());
     });
 }
@@ -336,7 +336,7 @@ fn execute_destroy_succeeds_after_failed_auto_execution() {
             assert_ok!(cast_vote(nrc_admin(i), pid, true));
         }
 
-        // 自动执行失败后状态保留为 PASSED，补充余额后可手动重试。
+        // 自动执行失败后状态保留为 PASSED，补充余额后可手动重试。 / After the automatic execution fails, the status is kept as PASSED, and you can try again manually after replenishing the balance.
         assert_eq!(
             engingcore::Pallet::<Test>::proposals(pid)
                 .expect("proposal should exist")
@@ -346,7 +346,7 @@ fn execute_destroy_succeeds_after_failed_auto_execution() {
         assert_eq!(Balances::free_balance(&account), 1_000);
         assert!(engingcore::Pallet::<Test>::get_proposal_data(pid).is_some());
 
-        // 补充余额后手动重试执行
+        // 补充余额后手动重试执行 / Manually retry to execute after replenishing the balance
         let _ = Balances::deposit_creating(&account, 200);
         assert_ok!(VotingEngine::retry_passed_proposal(
             RuntimeOrigin::signed(nrc_admin(0)),

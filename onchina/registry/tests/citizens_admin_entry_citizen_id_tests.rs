@@ -1,4 +1,4 @@
-//! 验证公民编号并发唯一及容量耗尽错误。
+//! 验证公民编号并发唯一及容量耗尽错误。 / Verify the uniqueness of the citizen number and the capacity exhaustion error.
 
 use super::*;
 use crate::citizens::admin_entry::CitizenWrites;

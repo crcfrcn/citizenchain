@@ -1,6 +1,23 @@
-// 生成公民链MetaMask接入页，校验HTTPS来源并添加、切换和回读链号。
+// 生成公民链MetaMask接入页，校验HTTPS来源并添加、切换和回读链号。 / Generate CitizenChain MetaMask access page, check the HTTPS source and add, switch and read back the chain number.
 
-export const installHtml = String.raw`<!doctype html>
+import {readFileSync} from 'node:fs';
+
+// 生成时读取唯一国家文件；浏览器只接收已校验的公开参数。 / Read the national file at generation time.
+export function renderInstallHtml(spec) {
+  const p = spec?.properties;
+  if (p?.enabled !== true || !/^[A-Z]{2}$/.test(p.countryCode) || spec.id !== 'citizenchain-' + p.countryCode.toLowerCase()
+      || !Number.isSafeInteger(p.ethereumChainId) || p.ethereumChainId <= 0
+      || !Number.isInteger(p.evmDecimals) || p.evmDecimals < 0 || p.evmDecimals > 255
+      || typeof p.tokenSymbol !== 'string' || !p.tokenSymbol.trim()) throw Error('国家链规未启用或参数无效');
+  const rpc = new URL(p.rpcUrl), support = new URL(p.supportUrl);
+  for (const url of [rpc, support]) {
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/')
+      throw Error('国家公开地址必须为完整HTTPS根地址');
+  }
+  const chainId = '0x' + p.ethereumChainId.toString(16);
+  const html = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+  const js = value => JSON.stringify(String(value)).slice(1, -1).replaceAll("'", '\\u0027').replaceAll('<', '\\u003c');
+  return String.raw`<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
@@ -26,17 +43,17 @@ export const installHtml = String.raw`<!doctype html>
 </head>
 <body>
   <header>
-    <img src="/icons/gmb.png" alt="公民币 GMB 图标">
-    <div><h1>公民链</h1><p>Chain ID 2027 · 公民币 GMB</p></div>
+    <img src="/icons/gmb.png" alt="公民币 ${html(p.tokenSymbol)} 图标">
+    <div><h1>公民链</h1><p>Chain ID ${p.ethereumChainId} · 公民币 ${html(p.tokenSymbol)}</p></div>
   </header>
   <p>添加并切换公民链后，可直接在 MetaMask 中查看余额、估算网络费并发起转账。</p>
   <p>电脑请使用已安装 MetaMask 扩展的浏览器；手机请在 MetaMask App 的“探索”内置浏览器中打开本页面。两端需要分别添加网络。</p>
-  <p>转账费率：0.1%；最低手续费：0.10 GMB，按分四舍五入。MetaMask 的网络费估算可能包含缓冲，实际手续费以交易回执为准。</p>
+  <p>转账费率：0.1%；最低手续费：0.10 ${html(p.tokenSymbol)}，按分四舍五入。MetaMask 的网络费估算可能包含缓冲，实际手续费以交易回执为准。</p>
   <label for="rpc">公民链 RPC 地址</label>
-  <input id="rpc" type="url" inputmode="url" autocomplete="off" spellcheck="false" value="https://nrcrpc.crcfrcn.com/" readonly>
+  <input id="rpc" type="url" inputmode="url" autocomplete="off" spellcheck="false" value="${html(rpc.href)}" readonly>
   <button id="add-network" type="button">添加并切换公民链</button>
   <p id="status" role="status" aria-live="polite"></p>
-  <a href="https://www.crcfrcn.com/" rel="noreferrer">公民链官网</a>
+  <a href="${html(support.href)}" rel="noreferrer">公民链官网</a>
   <script>
     (() => {
       'use strict';
@@ -68,8 +85,8 @@ export const installHtml = String.raw`<!doctype html>
       const rpcUrl = () => {
         let url;
         try { url = new URL(rpc.value.trim()); } catch { throw new Error('请输入有效的 HTTPS RPC 地址。'); }
-        if (url.protocol !== 'https:' || url.origin !== 'https://nrcrpc.crcfrcn.com' || url.pathname !== '/' || url.username || url.password || url.search || url.hash) {
-          throw new Error('RPC 仅允许固定的 HTTPS 地址 https://nrcrpc.crcfrcn.com/，不能使用其他地址或附带参数。');
+        if (url.protocol !== 'https:' || url.origin !== '${js(rpc.origin)}' || url.pathname !== '/' || url.username || url.password || url.search || url.hash) {
+          throw new Error('RPC 仅允许固定的 HTTPS 地址 ${js(rpc.href)}，不能使用其他地址或附带参数。');
         }
         return url.href;
       };
@@ -89,8 +106,8 @@ export const installHtml = String.raw`<!doctype html>
           const result = await provider.request({
             method: 'wallet_addEthereumChain',
             params: [{
-              chainId: '0x7eb', chainName: '公民链',
-              nativeCurrency: { name: '公民币', symbol: 'GMB', decimals: 18 },
+              chainId: '${chainId}', chainName: '公民链',
+              nativeCurrency: { name: '公民币', symbol: '${js(p.tokenSymbol)}', decimals: ${p.evmDecimals} },
               rpcUrls: [url],
             }],
           });
@@ -98,11 +115,11 @@ export const installHtml = String.raw`<!doctype html>
           added = true;
           status.textContent = '公民链已添加，请在 MetaMask 中确认切换网络。';
           // 添加成功并不代表已切换；分别校验两步回执及钱包当前链号。
-          const switched = await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x7eb' }] });
-          if (switched !== null || await provider.request({ method: 'eth_chainId' }) !== '0x7eb') {
+          const switched = await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '${chainId}' }] });
+          if (switched !== null || await provider.request({ method: 'eth_chainId' }) !== '${chainId}') {
             throw new Error('无效的切换结果');
           }
-          status.textContent = '已切换到公民链。可在 MetaMask 中查看 GMB 余额并发起转账。';
+          status.textContent = '已切换到公民链。可在 MetaMask 中查看 ${js(p.tokenSymbol)} 余额并发起转账。';
         } catch (error) {
           const prefix = added ? '公民链已添加，切换未完成。' : '';
           status.textContent = prefix + (error?.code === 4001 ? '你已取消请求。'
@@ -119,6 +136,9 @@ export const installHtml = String.raw`<!doctype html>
 </body>
 </html>
 `;
+}
+
+export const installHtml = renderInstallHtml(JSON.parse(readFileSync(new URL('../../../chains/citizenchain-cn.json', import.meta.url), 'utf8')));
 
 const directEntry = process.argv[1] === import.meta.filename &&
   !process.execArgv.some(value => /^(?:-e|-p|--eval|--print)(?:=|$)/u.test(value));
@@ -129,4 +149,4 @@ if (directEntry) {
   } else process.stdout.write(installHtml);
 }
 
-// 所有页面测试归属tests/metamask.test.mjs。
+// 所有页面测试归属tests/metamask.test.mjs。 / All page tests belong to tests/metamask.test.mjs.

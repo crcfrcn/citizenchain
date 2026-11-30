@@ -1,4 +1,4 @@
-// 验证挖矿和网络概览IPC参数、回执及失败不重放。
+// 验证挖矿和网络概览IPC参数、回执及失败不重放。 / Verify mining and network overview IPC parameters, receipts and failures do not replay.
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {miningApi} from '../mining/api';

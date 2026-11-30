@@ -1,4 +1,4 @@
-//! 验证受限配置原子替换及各类链存储键布局。
+//! 验证受限配置原子替换及各类链存储键布局。 / Verify the restricted configuration of atomic replacement and various chain storage key layouts.
 
 use super::*;
 
@@ -12,7 +12,7 @@ use sp_crypto_hashing::twox_64;
 #[test]
 fn restricted_atomic_configuration_replaces_complete_content_and_cleans_failed_rename() {
     use crate::security::write_text_atomic_restricted;
-    let directory = std::env::temp_dir().join(format!(
+    let directory = std::env::temp_dir().canonicalize().unwrap().join(format!(
         "node-atomic-{}-{}",
         std::process::id(),
         rand::random::<u64>()
@@ -40,8 +40,8 @@ fn restricted_atomic_configuration_replaces_complete_content_and_cleans_failed_r
 
 #[test]
 fn prefix_matches_known_system_account() {
-    // 规范值:twox_128("System") ++ twox_128("Account");与 Substrate 生态公认常量逐字节一致,
-    // 证明本模块 twox_128 就是规范实现(据此保证委托来的旧调用点键不变)。
+    // 规范值:twox_128("System") ++ twox_128("Account");与 Substrate 生态公认常量逐字节一致, / Standard value: twox_128("System") ++ twox_128("Account"); consistent with Substrate ecological recognized constant by byte,
+    // 证明本模块 twox_128 就是规范实现(据此保证委托来的旧调用点键不变)。 / It proves that this module twox_128 is a standardized implementation (based on this, it is guaranteed that the old call point key entrusted remains unchanged).
     assert_eq!(
         to_hex(&prefix(b"System", b"Account")),
         "0x26aa394eea5630e07c48ae0c9558cef7b99d880ec681799c0cf30e8886371da9"

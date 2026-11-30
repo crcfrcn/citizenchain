@@ -1,4 +1,4 @@
-// 编辑结构化法律案及元字段，并进入统一链签名准备流程。
+// 编辑结构化法律案及元字段，并进入统一链签名准备流程。 / Edit structured legislative proposals and metadata, then enter the unified chain-signing preparation flow.
 
 import React, { useState } from 'react';
 import { Button, Divider, Input, InputNumber, Modal, Space, Typography, message } from 'antd';
@@ -76,7 +76,7 @@ export function LawEditorModal({ open, auth, lawAction, tier, voteType, onClose 
   const needsLawId = lawAction === 'amend' || lawAction === 'repeal';
   const needsChapters = lawAction === 'enact' || lawAction === 'amend';
 
-  /** 嵌套章节的不可变更新:克隆草稿 → 就地改 → 整体替换。 */
+  /** 嵌套章节的不可变更新:克隆草稿 → 就地改 → 整体替换。 / Immorable update of nested chapters: clone draft → change in place → replace as a whole. */
   const mutate = (fn: (draft: LawChapter[]) => void) =>
     setChapters((prev) => {
       const draft = structuredClone(prev) as LawChapter[];

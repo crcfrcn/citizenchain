@@ -1,4 +1,4 @@
-//! 验证私权机构工作台归属及注册局工作台隔离。
+//! 验证私权机构工作台归属及注册局工作台隔离。 / Verify the ownership of the workbench of the private authority and the isolation of the workbench of the registry.
 
 use onchina::workspace::build_institution_workspace;
 use onchina::workspace::model::WorkspaceKind;

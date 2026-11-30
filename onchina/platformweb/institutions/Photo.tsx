@@ -1,4 +1,4 @@
-// 读取并展示受权限保护的法定代表人照片。
+// 读取并展示受权限保护的法定代表人照片。 / Read and display the photos of the legal representatives protected by permissions.
 
 import { useEffect, useRef, useState } from 'react';
 import { Button, Image, Modal } from 'antd';
@@ -22,7 +22,7 @@ export function LegalRepresentativePhoto({ auth, path, name }: {
   }, [path, auth.accessToken]);
 
   if (!path) return <span>(未上传)</span>;
-  // 历史磁盘路径无法读取；不把服务端返回的任意地址作为携带令牌的请求目标。
+  // 历史磁盘路径无法读取；不把服务端返回的任意地址作为携带令牌的请求目标。 / The historical disk path cannot be read; do not take any address returned by the server as the request target with the token.
   if (!/^\/api\/institutions\/legal-representative\/photo\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(path)) {
     return <span>原照片需重新上传</span>;
   }

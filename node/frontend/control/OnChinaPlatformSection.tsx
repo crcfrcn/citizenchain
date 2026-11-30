@@ -1,4 +1,4 @@
-// 展示本机链上中国服务状态及公开访问入口。
+// 展示本机链上中国服务状态及公开访问入口。 / Display the service status and public access entrance in China on the machine chain.
 
 import { sanitizeError } from "../client/tauri";
 import { MetricHelp } from "../desktop/MetricHelp";
@@ -32,12 +32,12 @@ export function OnChinaPlatformSection() {
   const running = platform?.running ?? false;
   const status = platform?.status ?? 'stopped';
   const statusLabel = platform?.statusLabel ?? '未开启';
-  // 仅省略显示用的根路径斜杠，连接地址仍由宿主统一声明。
+  // 仅省略显示用的根路径斜杠，连接地址仍由宿主统一声明。 / Only the root path slash for display is omitted, and the connection address is still declared by the host.
   const url = platform?.url?.replace(/\/$/u, '') || '入口加载中';
   const actionLabel = saving ? '处理中' : running ? '关闭链上中国' : '启动链上中国';
 
   useEffect(() => {
-    // 启停期间停掉轮询，避免旧状态覆盖启停结果。
+    // 启停期间停掉轮询，避免旧状态覆盖启停结果。 / Stop polling during the start-stop period to avoid the old state overwriting the start-stop results.
     if (saving) return;
     let cancelled = false;
     let timer: number | undefined;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 定义节点守卫展示页面的HTML结构和样式。 -->
+<!-- 定义节点守卫展示页面的HTML结构和样式。 / Define the HTML structure and style of the node guard display page. -->
 
 <html lang="zh-CN">
 <head>
@@ -13,7 +13,7 @@
     overflow: hidden;
   }
 
-  /* 样式采用正式文书版阅读界面；正文中英文结构不变。 */
+  /* 样式采用正式文书版阅读界面；正文中英文结构不变。 / The style adopts the official document version of the reading interface; the structure of the text in Chinese and English remains unchanged. */
   :root {
     --doc-bg: #f6f1e8;
     --doc-bg-2: #eee6da;
@@ -213,7 +213,7 @@
     border-radius: var(--doc-radius);
     background: var(--doc-paper);
     box-shadow: var(--doc-shadow);
-    /* 与正文共用剩余高度，目录展开只滚动本卡片。 */
+    /* 与正文共用剩余高度，目录展开只滚动本卡片。 / Share the remaining height with the text, and only scroll this card when the table of contents is expanded. */
     min-height: 0;
     overflow: auto;
   }
@@ -393,7 +393,7 @@
     font-weight: 700;
   }
 
-  /* 首章直接使用正文卡片的顶部内边距，后续章节保留分章间距。 */
+  /* 首章直接使用正文卡片的顶部内边距，后续章节保留分章间距。 / The first chapter directly uses the inner margin at the top of the body card, and the subsequent chapters keep the chapter spacing. */
   .content > .chapter-block:first-child > .chapter-title {
     margin-top: 0;
   }
@@ -632,7 +632,7 @@
   </main>
   <button class="to-top" type="button" aria-label="回到顶部" title="回到顶部">↑</button>
   <script>
-    // 静态 HTML 只负责目录折叠、高亮和回到顶部，不改变正文中英文显示结构。
+    // 静态 HTML 只负责目录折叠、高亮和回到顶部，不改变正文中英文显示结构。 / Static HTML is only responsible for the table of contents folding, highlighting and going back to the top, and does not change the Chinese and English display structure of the text.
     (() => {
       const tocList = document.querySelector('.toc-list');
       const toTop = document.querySelector('.to-top');
@@ -749,7 +749,7 @@
             setActive(id, false);
             return;
           }
-          // sandbox srcDoc 默认 hash 导航在桌面 WebView 中可能白屏，目录条目统一改为 iframe 内部滚动。
+          // sandbox srcDoc 默认 hash 导航在桌面 WebView 中可能白屏，目录条目统一改为 iframe 内部滚动。 / Sandbox srcDoc default hash navigation may have a white screen in the desktop WebView, and the directory entry is uniformly changed to iframe internal scrolling.
           const target = document.getElementById(id);
           if (target) {
             setActive(id, true);

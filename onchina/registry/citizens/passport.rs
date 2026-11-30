@@ -1,4 +1,4 @@
-//! 生成唯一护照号，计算生效日期和按年龄确定的有效期。
+//! 生成唯一护照号，计算生效日期和按年龄确定的有效期。 / Generate a unique passport number to calculate the effective date and the validity period determined by age.
 
 use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
@@ -90,8 +90,8 @@ fn validate_passport_area_codes(province_code: &str, city_code: &str) -> Result<
 fn passport_city_namespace(province_code: &str, city_code: &str) -> Result<u64, String> {
     let city_value = passport_city_value(city_code)?;
     let offset = province_namespace_offset(province_code);
-    // 用 0..511 置换把省内唯一 city_code 映射成城市隔离编号,
-    // 护照号明文不直接暴露原始市代码。
+    // 用 0..511 置换把省内唯一 city_code 映射成城市隔离编号, / Use 0..511 to map the unique city_code in the province to the city quarantine number,
+    // 护照号明文不直接暴露原始市代码。 / The passport number does not directly reveal the original city code.
     Ok((city_value * PASSPORT_CITY_NAMESPACE_MULTIPLIER + offset) % PASSPORT_CITY_NAMESPACE_COUNT)
 }
 
@@ -187,7 +187,7 @@ fn passport_no_exists<C: postgres::GenericClient>(
     Ok(row.get(0))
 }
 
-/// 保存并返回最后已分配序号；首次为1，与公民和管理员计数含义一致。
+/// 保存并返回最后已分配序号；首次为1，与公民和管理员计数含义一致。 / Save and return the last assigned serial number; the first time is 1, which is consistent with the meaning of citizens and administrators counting.
 fn allocate_sequence<C: postgres::GenericClient>(
     conn: &mut C,
     seq_key: &str,
@@ -240,7 +240,7 @@ fn claim_recycled_passport_no<C: postgres::GenericClient>(
 }
 
 #[cfg(test)]
-// 护照号测试依赖固定合法夹具，断言式解包仅用于测试失败定位。
+// 护照号测试依赖固定合法夹具，断言式解包仅用于测试失败定位。 / The passport number test relies on fixed legal fixtures, and assertions unpacking is only used for test failure positioning.
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 #[path = "../tests/passport.rs"]
 mod tests;

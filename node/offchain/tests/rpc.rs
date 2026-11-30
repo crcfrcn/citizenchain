@@ -1,4 +1,4 @@
-//! 验证清算RPC使用的账户、费率和支付nonce存储键。
+//! 验证清算RPC使用的账户、费率和支付nonce存储键。 / Verify the account, rate and payment nonce storage key used by the clearing RPC.
 
 use super::*;
 
@@ -68,7 +68,7 @@ fn deposit_balance_storage_key_layout() {
     assert_eq!(&key.0[..16], &sp_io::hashing::twox_128(PALLET_NAME));
     assert_eq!(&key.0[16..32], &sp_io::hashing::twox_128(b"DepositBalance"));
     assert_eq!(&key.0[32..48], &sp_io::hashing::blake2_128(&bank_encoded));
-    // CID 一级键变长:偏移按 bank_encoded 长度动态计算。
+    // CID 一级键变长:偏移按 bank_encoded 长度动态计算。 / CID first-level key length: the offset is dynamically calculated according to the bank_encoded length.
     let b = 48 + bank_encoded.len();
     assert_eq!(&key.0[48..b], &bank_encoded[..]);
     assert_eq!(

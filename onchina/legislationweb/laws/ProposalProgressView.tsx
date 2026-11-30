@@ -1,4 +1,4 @@
-// 按提案编号读取并展示链上阶段、代表机构和计票进度。
+// 按提案编号读取并展示链上阶段、代表机构和计票进度。 / Read and display the on-chain stage, representative agency and vote counting progress according to the proposal number.
 
 import React, { useState } from 'react';
 import { Alert, Button, InputNumber, Space, Spin } from 'antd';

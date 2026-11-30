@@ -23,7 +23,7 @@
 //
 // For more information, please refer to <http://unlicense.org>
 
-//! 汇总主Runtime性能基准入口。
+//! 汇总主Runtime性能基准入口。 / Summarize the main Runtime performance benchmark entrance.
 
 frame_benchmarking::define_benchmarks!(
     [frame_benchmarking, BaselineBench::<Runtime>]
@@ -40,9 +40,10 @@ frame_benchmarking::define_benchmarks!(
     [identity, Identity]
     [difficulty, Difficulty]
     [onchain, Onchain]
+    [crosschain, CrossChain]
     [address, Address]
     [legislation, Legislation]
-    // 公私实体分别登记岗位、任职和业务权限。
+    // 公私实体分别登记岗位、任职和业务权限。 / Public and private entities register positions, positions and business powers respectively.
     [destroy, Destroy]
     [grandpakey, GrandpaKey]
     [publicentity, PublicEntity]

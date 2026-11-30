@@ -1,7 +1,7 @@
-// 查询并展示机构操作审计记录及结构化详情。
+// 查询并展示机构操作审计记录及结构化详情。 / Query and display the audit records and structured details of the agency's operation.
 
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
-// 机构操作记录共享组件。公权、注册局、教育和私权机构详情页统一复用。
+// 机构操作记录共享组件。公权、注册局、教育和私权机构详情页统一复用。 / Institutional operation record sharing component. The details pages of public rights, registration bureaus, education and private rights institutions are reused uniformly.
 
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Table, Typography } from 'antd';
@@ -24,14 +24,14 @@ type AuditLogEntry = {
   action: string;
   actorAccountId: string;
   targetCid?: string | null;
-  /** 结构化事实字段(后端 append_audit_log 只存事实);旧文本行/异常值回退 string */
+  /** 结构化事实字段(后端 append_audit_log 只存事实);旧文本行/异常值回退 string / Structured fact field (back-end append_audit_log only saves facts); old text line/abnormal value backstring */
   detail: Record<string, unknown> | string;
   createdAt: string;
 };
 
-// 审计日志操作类型中文映射(代码不上前端)。
-// 单一来源 = 后端 append_audit_log 各调用点的 action 字面量;
-// 后端新增 action 必须同步补这里,未知值回退显示原标识兜底。
+// 审计日志操作类型中文映射(代码不上前端)。 / Audit log operation type Chinese mapping (the code is not on the front-end).
+// 单一来源 = 后端 append_audit_log 各调用点的 action 字面量; / Single source = back-end append_audit_log action literal of each call point;
+// 后端新增 action 必须同步补这里,未知值回退显示原标识兜底。 / Add every new backend action here at the same time; unknown values fall back to displaying the original identifier.
 const AUDIT_ACTION_LABEL: Record<string, string> = {
   CITIZEN_CREATE: '注册局录入公民',
   CITIZEN_BIND: '历史公民绑定',
@@ -53,8 +53,8 @@ const CATEGORY_LABEL: Record<string, string> = {
   EDUCATION_FORM: '教育机构',
 };
 
-// 审计详情"事实字段"的人话翻译(代码不上前端)。
-// 后端 detail 只存结构化事实(键小写蛇形,值为系统原值),展示翻译全在这里。
+// 审计详情"事实字段"的人话翻译(代码不上前端)。 / Human translation of the "fact field" of the audit details (the code is not on the front-end).
+// 后端 detail 只存结构化事实(键小写蛇形,值为系统原值),展示翻译全在这里。 / The back-end detail only stores structured facts (the key is lowercase and the value is the original value of the system), and the display translation is all here.
 const AUDIT_DETAIL_KEY_LABEL: Record<string, string> = {
   city: '市',
   institution: '机构',
@@ -95,7 +95,7 @@ const AUDIT_DETAIL_KEY_LABEL: Record<string, string> = {
   unmatchedReleases: '未匹配解除数',
 };
 
-// 枚举值翻译:按键名选择值映射。机构代码(institution)改由后端单源标签在运行期解析(见 formatAuditDetailValue)。
+// 枚举值翻译:按键名选择值映射。机构代码(institution)改由后端单源标签在运行期解析(见 formatAuditDetailValue)。 / Enumeration value translation: key name selection value mapping. The institution code is resolved by the back-end single-source label during the runtime (see formatAuditDetailValue).
 const AUDIT_DETAIL_VALUE_LABEL: Record<string, Record<string, string>> = {
   subjectProperty: SUBJECT_PROPERTY_LABEL,
   category: CATEGORY_LABEL,
@@ -124,7 +124,7 @@ function formatAuditDetailValue(
   return AUDIT_DETAIL_VALUE_LABEL[key]?.[text] ?? text;
 }
 
-/** 结构化事实 → 人话(「市：锦程市；机构：政府」);旧文本行原样兜底。 */
+/** 结构化事实 → 人话(「市：锦程市；机构：政府」);旧文本行原样兜底。 / Convert structured facts into readable text, such as City: Jincheng City; Institution: Government; fall back to legacy text lines unchanged. */
 function formatAuditDetail(
   detail: AuditLogEntry['detail'],
   institutionLabels: InstitutionCodeLabelMap,
@@ -195,7 +195,7 @@ export const OperationRecords: React.FC<Props> = ({ auth, cidNumber }) => {
             title: '操作者账户',
             dataIndex: 'actorAccountId',
             width: 240,
-            // 账户给人看时优先转 CC58;完整显示不截断,允许换行。
+            // 账户给人看时优先转 CC58;完整显示不截断,允许换行。 / When the account is shown to people, the priority is transferred to CC58; the complete display is not truncated, and line breaks are allowed.
             render: (v: string) => (
               <Typography.Text style={{ fontSize: 12, fontFamily: 'monospace', wordBreak: 'break-all' }}>
                 {tryEncodeCc58(v) || v}

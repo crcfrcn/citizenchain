@@ -1,6 +1,7 @@
-// 验证金额显示、账户地址往返和有界错误展示。
+// 验证金额显示、账户地址往返和有界错误展示。 / Verify the display of the amount, the round-trip account address and the display of bounded errors.
 
 import {expect,it} from 'vitest';
+import {properties} from '../../../chains/citizenchain-cn.json';
 import {formatBalance,formatAmount} from '../client/format';
 import {accountIdToCc58,normalizeCc58Address} from '../client/cc58';
 import {sanitizeError} from '../client/tauri';
@@ -9,3 +10,5 @@ it('空金额和单位保留原显示合同',()=>{expect(formatAmount(null)).toB
 it('账户编码与严格地址验证往返一致',()=>{for(let n=0;n<32;n++){const id='0x'+n.toString(16).padStart(2,'0').repeat(32),address=accountIdToCc58(id);expect(normalizeCc58Address(' '+address+' ')).toBe(address);expect(()=>normalizeCc58Address(address.slice(0,-1)+(address.endsWith('1')?'2':'1'))).toThrow();}});
 it.each(['','0x01','0x'+'AA'.repeat(32)])('账户ID拒绝非规范输入%s',input=>expect(accountIdToCc58(input)).toBe('无效账户 ID'));
 it('错误显示保留500字符上限',()=>{expect(sanitizeError(new Error('中'.repeat(501)))).toBe('中'.repeat(500)+'...');expect(sanitizeError('失败')).toBe('失败');});
+
+it('地址使用启用国家文件的前缀',()=>{expect(properties.enabled).toBe(true);expect(properties.countryCode).toBe('CN');const address=accountIdToCc58('0x'+'13'.repeat(32));expect(normalizeCc58Address(address)).toBe(address);expect(()=>normalizeCc58Address('')).toThrow();});

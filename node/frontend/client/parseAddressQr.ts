@@ -1,4 +1,4 @@
-// 从支持的地址二维码解析收款账户并报告准确码型。
+// 从支持的地址二维码解析收款账户并报告准确码型。 / Analyze the collection account from the supported address QR code and report the accurate code type.
 
 import { accountIdToCc58 } from "./cc58";
 import { parseQrEnvelope, QrParseError, type AccountIdCodeBody, type UserContactBody } from "./citizenQr";

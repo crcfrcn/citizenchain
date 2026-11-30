@@ -1,4 +1,4 @@
-// 组织当前私权机构类型的省市选择和详情导航。
+// 组织当前私权机构类型的省市选择和详情导航。 / Organize the selection and detailed navigation of provinces and cities of the current types of private institutions.
 
 import React, { useState } from 'react';
 import { Button, Card } from 'antd';

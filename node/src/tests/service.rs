@@ -1,6 +1,9 @@
-//! 验证服务RPC错误链、映射审计及阶段失败反馈。
+//! 验证服务RPC错误链、映射审计及阶段失败反馈。 / Verification service RPC error chain, mapping audit and stage failure feedback.
 
 use super::*;
+use codec::Decode;
+use frame_metadata::RuntimeMetadataPrefixed;
+use sp_core::Pair as _;
 
 use crate::service::ethereum_rpc_available;
 
@@ -10,7 +13,7 @@ use crate::service::mining_ready_transactions;
 
 use runtime;
 
-/// 每个用例独占临时审计目录，不读取或写入正式节点数据。
+/// 每个用例独占临时审计目录，不读取或写入正式节点数据。 / Each use case monopolizes the temporary audit directory and does not read or write the official node data.
 struct MappingAuditDirectory(std::path::PathBuf);
 
 impl MappingAuditDirectory {
@@ -86,7 +89,7 @@ fn ethereum_rpc_requires_runtime_revive_after_genesis() {
 
 #[test]
 fn mining_ready_transactions_keeps_nonempty_pool_when_not_major_syncing() {
-    // peer 状态不再是参数：没有 peer 不能抹掉交易池中的有效交易。
+    // peer 状态不再是参数：没有 peer 不能抹掉交易池中的有效交易。 / Peer status is no longer a parameter: valid transactions in the trading pool cannot be erased without peer.
     assert_eq!(mining_ready_transactions(3, false), 3);
 }
 
@@ -126,7 +129,7 @@ fn mapping_backfill_waits_for_sync_finality_and_ordinary_transactions() {
     assert!(!mapping_idle(false, false, 0, 0));
     assert!(!mapping_idle(false, true, 1, 0));
     assert!(!mapping_idle(false, true, 0, 1));
-    // 原有挖矿门控仍禁止空池构造区块。
+    // 原有挖矿门控仍禁止空池构造区块。 / The original mining gate control still prohibits the construction of empty pools.
     assert_eq!(mining_ready_transactions(0, false), 0);
 }
 
@@ -139,8 +142,10 @@ fn mapping_backfill_stops_on_a_stuck_cursor_and_finishes_only_at_completion() {
 
 #[test]
 fn mapping_backfill_requires_success_of_its_exact_extrinsic() {
-    let metadata=runtime::Runtime::metadata_at_version(16).unwrap();
-    let succeeded=|bytes:&[u8],index|nodeguard::guard::runtime_policy::extrinsic_succeeded(bytes,metadata.as_slice(),index);
+    let metadata = runtime::Runtime::metadata_at_version(16).unwrap();
+    let succeeded = |bytes: &[u8], index| {
+        nodeguard::guard::runtime_policy::extrinsic_succeeded(bytes, metadata.as_slice(), index)
+    };
     let record = frame_system::EventRecord::<runtime::RuntimeEvent, runtime::Hash> {
         phase: frame_system::Phase::ApplyExtrinsic(1),
         event: runtime::RuntimeEvent::System(frame_system::Event::ExtrinsicSuccess {
@@ -283,7 +288,7 @@ async fn mapping_backfill_repeated_retractions_keep_the_same_pending_wait() {
         .chain(futures::stream::pending());
         mapping_finalized(Box::pin(stream), &mut audit).await
     };
-    // 同一次外层等待预算仍可取消 Future；撤块不能自行完成、退出或开启新等待。
+    // 同一次外层等待预算仍可取消 Future；撤块不能自行完成、退出或开启新等待。 / The same outer waiting budget can still cancel Future; the withdrawal cannot be completed, exited or started by itself.
     assert!(tokio::time::timeout(Duration::from_millis(10), pending)
         .await
         .is_err());
@@ -352,7 +357,7 @@ async fn mapping_backfill_stops_on_terminal_rejection_or_unknown_result() {
             "维护备注状态流结束，结果不明，停止且不重发"
         );
     }
-    // 尚未最终确定的流保持等待，不能签发下一笔备注。
+    // 尚未最终确定的流保持等待，不能签发下一笔备注。 / The flow that has not been finalized will remain waiting and cannot issue the next note.
     let pending_directory = MappingAuditDirectory::new();
     let base = pending_directory.0.clone();
     let pending = async move {
@@ -523,7 +528,7 @@ fn guard_startup_failure_keeps_service_rpc_alive_and_imports_closed() {
         runtime.handle().clone(),
     );
     let root = config.base_path.path().to_path_buf();
-    // 只在隔离声明的测试创世中删除宪法记录，验证原先导致整项启动失败的实际分支。
+    // 只在隔离声明的测试创世中删除宪法记录，验证原先导致整项启动失败的实际分支。 / Delete the constitutional record only in the test creation of the quarantine statement, and verify the actual branch that originally caused the failure of the whole project to start.
     let mut storage = config
         .chain_spec
         .as_storage_builder()
@@ -577,7 +582,7 @@ fn guard_startup_failure_keeps_service_rpc_alive_and_imports_closed() {
         partial.client.info().genesis_hash,
         sp_core::H256::from(primitives::genesis::GENESIS_HASH)
     );
-    // 直接覆盖旧生产构造器的身份硬拒绝分支：输入是真正冻结基准，客户端属于隔离测试链。
+    // 直接覆盖旧生产构造器的身份硬拒绝分支：输入是真正冻结基准，客户端属于隔离测试链。 / Directly overwrite the identity of the old production constructor and hard reject the branch: the input is the real frozen benchmark, and the client belongs to the isolated test chain.
     let guard = nodeguard::guard::NodeGuard::new(
         inner,
         partial.client.clone(),
@@ -627,7 +632,7 @@ fn archive_old_constrained_database_is_not_silently_relabelled() {
         .run
         .create_configuration(&cli, rt.handle().clone())
         .unwrap();
-    // 仅底层隔离夹具建立已有块0的旧式库，产品启动入口始终固定归档。
+    // 仅底层隔离夹具建立已有块0的旧式库，产品启动入口始终固定归档。 / Only the bottom isolation fixtures establishes an old library with block 0, and the product startup entrance is always fixed and archived.
     config.state_pruning = Some(sc_service::PruningMode::blocks_pruning(256));
     let executor = sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor);
     let (client, backend, keys, manager) = {
@@ -718,34 +723,387 @@ fn ethereum_index_work_and_failure_do_not_block_the_single_native_worker() {
     runtime.shutdown_timeout(std::time::Duration::from_secs(2));
 }
 
-
 #[test]
 fn institution_maintenance_state_errors_never_become_completion() {
     use crate::service::institution_progress;
-    assert!(institution_progress(|_|Ok(None)).unwrap().is_none());
-    assert!(institution_progress(|_|Err("读取失败".into())).is_err());
-    assert!(institution_progress(|key|Ok((key==b":citizenchain:entity-migration:progress:v1").then(||vec![255]))).is_err());
-    assert!(institution_progress(|key|Ok((key==b":citizenchain:entity-migration:result:v1").then(||vec![]))).is_err());
+    assert!(institution_progress(|_| Ok(None)).unwrap().is_none());
+    assert!(institution_progress(|_| Err("读取失败".into())).is_err());
+    assert!(institution_progress(|key| Ok(
+        (key == b":citizenchain:entity-migration:progress:v1").then(|| vec![255])
+    ))
+    .is_err());
+    assert!(institution_progress(|key| Ok(
+        (key == b":citizenchain:entity-migration:result:v1").then(|| vec![])
+    ))
+    .is_err());
 }
 
 #[test]
 fn pending_maintenance_requires_exact_known_transaction_and_snapshot() {
     use crate::service::pending_maintenance;
-    let good=serde_json::json!({"hash":format!("0x{}","11".repeat(32)),"from":757,"cursor":format!("00{}","22".repeat(32))});
-    assert_eq!(pending_maintenance(&serde_json::to_vec(&good).unwrap()).unwrap().1,757);
-    for field in ["hash","from","cursor"] {
-        let mut bad=good.clone();bad.as_object_mut().unwrap().remove(field);
+    let good = serde_json::json!({"hash":format!("0x{}","11".repeat(32)),"from":757,"cursor":format!("00{}","22".repeat(32))});
+    assert_eq!(
+        pending_maintenance(&serde_json::to_vec(&good).unwrap())
+            .unwrap()
+            .1,
+        757
+    );
+    for field in ["hash", "from", "cursor"] {
+        let mut bad = good.clone();
+        bad.as_object_mut().unwrap().remove(field);
         assert!(pending_maintenance(&serde_json::to_vec(&bad).unwrap()).is_err());
     }
-    let mut bad=good.clone();bad["cursor"]=serde_json::json!("02");
+    let mut bad = good.clone();
+    bad["cursor"] = serde_json::json!("02");
     assert!(pending_maintenance(&serde_json::to_vec(&bad).unwrap()).is_err());
 }
 
-// 来自已核对最终块0xbb9bf93aa5ee00dd4084d5b085fa9af1b82a5deb591611277a719afa958a124f的公开不透明进度，不复制游标结构。
+// 来自已核对最终块0xbb9bf93aa5ee00dd4084d5b085fa9af1b82a5deb591611277a719afa958a124f的公开不透明进度，不复制游标结构。 / From the checked final block 0xbb9bf93aa5ee00dd4084d5b085fa9af1b82a5deb591611277a719afa958a124f open and non-transparent progress, do not copy the cursor structure.
 #[test]
-fn institution_maintenance_uses_owned_runtime_validator_and_detects_stall(){
+fn institution_maintenance_uses_owned_runtime_validator_and_detects_stall() {
     let raw=hex::decode("000179013fdf0b7e6001a27b1f4c2913ca162bf712dec7a3b586af00e7521974205e2036182e1e1881dfca99a361b90192d3b664685a4a3036382d43474f564c2d3533353634333535332d32303236e34d779621eb58fc1dac4213d790bcfa084c520000000000000000000000000000000000000000000000000000000000000000000000000000000000000000").unwrap();
-    let cursor=crate::service::institution_progress(|key|Ok((key==b":citizenchain:entity-migration:progress:v1").then(||raw.clone()))).unwrap().unwrap();
-    assert_eq!(cursor.len(),33);assert_eq!(cursor[0],0);
-    assert!(mapping_progressed(&cursor,Some(cursor.clone())).is_err());
+    let cursor = crate::service::institution_progress(|key| {
+        Ok((key == b":citizenchain:entity-migration:progress:v1").then(|| raw.clone()))
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(cursor.len(), 33);
+    assert_eq!(cursor[0], 0);
+    assert!(mapping_progressed(&cursor, Some(cursor.clone())).is_err());
+}
+
+#[test]
+fn country_chain_headers_preserve_frozen_genesis_identity() {
+    use primitives::core_const::{CHAIN_ID, CHAIN_NAME};
+    use sc_chain_spec::ChainSpec as _;
+    use sc_cli::SubstrateCli;
+
+    let frozen = include_bytes!("../../../chains/citizenchain-cn.json");
+    let document: serde_json::Value = serde_json::from_slice(frozen).unwrap();
+    assert_eq!(document["name"], CHAIN_NAME);
+    assert_eq!(document["id"], CHAIN_ID);
+    assert_eq!(document["protocolId"], CHAIN_ID);
+    let raw = crate::chain::ChainSpec::from_json_bytes(frozen.to_vec()).unwrap();
+    let current = crate::chain::chain_config_from_bytes(frozen).unwrap();
+    let exported: serde_json::Value =
+        serde_json::from_str(&current.as_json(false).unwrap()).unwrap();
+    assert_eq!(exported["genesis"], document["genesis"]);
+    assert_eq!(
+        raw.as_storage_builder().build_storage().unwrap().top,
+        current.as_storage_builder().build_storage().unwrap().top
+    );
+    // 从冻结WASM取得真实状态版本，原生守卫仍验证块0哈希和状态根。 / Keep the actual frozen genesis verification.
+    crate::chain::guard_genesis().unwrap();
+    let cli = crate::cli::Cli::parse_archive_from(["node"]).unwrap();
+    let spec = cli.load_spec(CHAIN_ID).unwrap();
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../chains/citizenchain-cn.json");
+    let loaded = cli.load_spec(path.to_str().unwrap()).unwrap();
+    assert_eq!(spec.name(), CHAIN_NAME);
+    assert_eq!(loaded.id(), CHAIN_ID);
+    assert_eq!(loaded.protocol_id(), Some(CHAIN_ID));
+}
+
+#[test]
+fn national_chain_rejects_invalid_metadata_instead_of_rewriting_it() {
+    let document: serde_json::Value =
+        serde_json::from_slice(include_bytes!("../../../chains/citizenchain-cn.json")).unwrap();
+    for (path, value) in [
+        ("/name", serde_json::json!("OtherCountry")),
+        ("/id", serde_json::json!("citizenchain-other")),
+        ("/protocolId", serde_json::json!("citizenchain-other")),
+        ("/chainType", serde_json::json!("Development")),
+        ("/properties/enabled", serde_json::json!(false)),
+        ("/properties/enabled", serde_json::Value::Null),
+        ("/properties/countryCode", serde_json::json!("AD")),
+        ("/properties/cc58Format", serde_json::json!(42)),
+        ("/properties/tokenSymbol", serde_json::json!("OTHER")),
+        ("/properties/tokenDecimals", serde_json::json!(6)),
+        ("/properties/ethereumChainId", serde_json::json!(1)),
+        ("/properties/evmDecimals", serde_json::json!(6)),
+        (
+            "/properties/supportUrl",
+            serde_json::json!("https://other.example/"),
+        ),
+        (
+            "/properties/rpcUrl",
+            serde_json::json!("http://rpc.synthetic.example/"),
+        ),
+        (
+            "/properties/rpcUrl",
+            serde_json::json!("https://user@rpc.synthetic.example/"),
+        ),
+        (
+            "/properties/rpcUrl",
+            serde_json::json!("https://rpc.synthetic.example/?key=fixture"),
+        ),
+        ("/properties/rpcUrl", serde_json::Value::Null),
+    ] {
+        let mut changed = document.clone();
+        *changed.pointer_mut(path).unwrap() = value;
+        assert!(
+            crate::chain::chain_config_from_bytes(&serde_json::to_vec(&changed).unwrap()).is_err(),
+            "{path}"
+        );
+    }
+    assert!(crate::chain::chain_config_from_bytes(b"{broken").is_err());
+    assert!(crate::chain::chain_config_from_bytes(b"{}").is_err());
+}
+
+#[test]
+fn national_files_have_exact_country_set_and_fail_closed() {
+    // 测试金标只核对国家范围，不供生产加载器读取。 / This golden set is used only by this test.
+    let expected = "ad ae af ag al am ao ar at au az ba bb bd be bf bg bh bi bj bn bo br bs bt bw by bz ca cd cf cg ch ci cl cm cn co cr cu cv cy cz de dj dk dm do dz ec ee eg er es et fi fj fm fr ga gb gd ge gh gm gn gq gr gt gw gy hn hr ht hu id ie il in iq ir is it jm jo jp ke kg kh ki km kn kp kr kw kz la lb lc li lk lr ls lt lu lv ly ma mc md me mg mh mk ml mm mn mr mt mu mv mw mx my mz na ne ng ni nl no np nr nz om pa pe pg ph pk pl ps pt pw py qa ro rs ru rw sa sb sc sd se sg si sk sl sm sn so sr ss st sv sy sz td tg th tj tl tm tn to tr tt tv tz ua ug us uy uz va vc ve vn vu ws ye za zm zw".split_whitespace().map(str::to_owned)
+        .collect::<std::collections::BTreeSet<_>>();
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../chains");
+    let mut actual = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let entry = entry.unwrap();
+        assert!(entry.file_type().unwrap().is_file());
+        let filename = entry.file_name().into_string().unwrap();
+        let country = filename
+            .strip_prefix("citizenchain-")
+            .unwrap()
+            .strip_suffix(".json")
+            .unwrap();
+        assert!(actual.insert(country.to_owned()));
+        let bytes = std::fs::read(entry.path()).unwrap();
+        let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(document["id"], format!("citizenchain-{country}"));
+        assert_eq!(
+            document["properties"]["countryCode"],
+            country.to_ascii_uppercase()
+        );
+        if country == "cn" {
+            assert_eq!(document["properties"]["enabled"], true);
+            assert_eq!(
+                document["properties"]["institutionCatalog"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                44
+            );
+            assert!(crate::chain::chain_config_from_bytes(&bytes).is_ok());
+        } else {
+            assert_eq!(document["properties"]["enabled"], false);
+            assert_eq!(document["properties"]["status"], "待完善");
+            assert_eq!(document.as_object().unwrap().len(), 2);
+            assert_eq!(document["properties"].as_object().unwrap().len(), 3);
+            assert!(crate::chain::chain_config_from_bytes(&bytes)
+                .err()
+                .unwrap()
+                .contains("未启用"));
+        }
+    }
+    assert_eq!(actual, expected);
+    assert_eq!(actual.len(), 195);
+}
+
+#[test]
+fn crosschain_index_and_runtime_fee_routes_charge_only_sending_calls() {
+    use onchain::CallFeeRoute;
+    use primitives::fee_policy::{FeeRoute, FeeTiming};
+    let who = runtime::AccountId::new([1; 32]);
+    let call = runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::send {
+        destination: sp_core::H256::repeat_byte(2),
+        asset_origin: sp_core::H256::repeat_byte(3),
+        recipient: who.clone(),
+        amount: 100,
+        expires_at: 100_000,
+    });
+    assert_eq!(call.encode()[0], 28);
+    assert!(matches!(
+        runtime::configs::RuntimeFeeRouter::fee_route(&who, &call),
+        FeeRoute::Onchain {
+            timing: FeeTiming::Execution,
+            ..
+        }
+    ));
+    let call = runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::acknowledge {
+        nonce: 1,
+        proof: vec![].try_into().unwrap(),
+    });
+    assert!(matches!(
+        runtime::configs::RuntimeFeeRouter::fee_route(&who, &call),
+        FeeRoute::Free
+    ));
+}
+
+#[test]
+fn crosschain_bootstrap_accepts_actual_frozen_china_genesis_proof() {
+    use sc_chain_spec::ChainSpec as _;
+    use sp_runtime::traits::{BlakeTwo256, Hash as _, Header as _};
+    let storage = crate::chain::chain_config()
+        .unwrap()
+        .as_storage_builder()
+        .build_storage()
+        .unwrap();
+    let executor = sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(
+        &sc_service::config::ExecutorConfiguration::default(),
+    );
+    let version =
+        sc_service::resolve_state_version_from_wasm::<_, BlakeTwo256>(&storage, &executor).unwrap();
+    let code = storage.top.get(b":code".as_slice()).unwrap().clone();
+    let mut ext = sp_io::TestExternalities::new_with_code_and_state(&code, storage, version);
+    let backend = ext.as_backend();
+    let header = runtime::crosschain::proof::ChainHeader::new(
+        0,
+        BlakeTwo256::trie_root(vec![], version),
+        *backend.root(),
+        Default::default(),
+        Default::default(),
+    );
+    assert_eq!(
+        header.hash(),
+        sp_core::H256::from(primitives::genesis::GENESIS_HASH)
+    );
+    let keys = [
+        runtime::crosschain::proof::storage_key(b"Grandpa", b"Authorities"),
+        runtime::crosschain::proof::storage_key(b"GrandpaFinality", b"Authorities"),
+        runtime::crosschain::proof::storage_key(b"CrossChain", b"LocalDescriptor"),
+    ];
+    let proof = sp_state_machine::prove_read::<_, sp_core::Blake2Hasher, _>(backend, keys)
+        .unwrap()
+        .into_nodes()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .encode()
+        .try_into()
+        .unwrap();
+    let client = runtime::crosschain::proof::bootstrap(header, &proof).unwrap();
+    assert!(!client.authorities.is_empty());
+    assert_eq!(client.set_id, 0);
+}
+
+#[test]
+fn crosschain_general_transaction_uses_sdk_authorization_without_nonce_or_balance() {
+    use runtime::crosschain::{self, proof::ChainHeader};
+    use sp_runtime::{
+        traits::{BlakeTwo256, Hash as _, Header as _},
+        transaction_validity::TransactionSource,
+    };
+    let pair = sp_core::ed25519::Pair::from_seed(&[3; 32]);
+    let authority: sp_consensus_grandpa::AuthorityId = pair.public().into();
+    let mut storage = sp_core::storage::Storage::default();
+    let authority_key = crosschain::proof::storage_key(b"Grandpa", b"Authorities");
+    let info_key = crosschain::proof::storage_key(b"CrossChain", b"LocalDescriptor");
+    storage
+        .top
+        .insert(authority_key.clone(), vec![(authority, 1u64)].encode());
+    storage.top.insert(
+        info_key.clone(),
+        crosschain::Descriptor {
+            version: 1,
+            country: *b"AA",
+            decimals: 2,
+        }
+        .encode(),
+    );
+    let metadata_key = crosschain::proof::storage_key(b"CrossChain", b"LocalRegistrationHash");
+    let metadata = sp_core::H256::repeat_byte(4);
+    storage.top.insert(metadata_key.clone(), metadata.encode());
+    let mut peer =
+        sp_io::TestExternalities::new_with_state_version(storage, sp_runtime::StateVersion::V1);
+    let backend = peer.as_backend();
+    let genesis = ChainHeader::new(
+        0,
+        BlakeTwo256::trie_root(vec![], sp_runtime::StateVersion::V1),
+        *backend.root(),
+        Default::default(),
+        Default::default(),
+    );
+    let id = genesis.hash();
+    let proof = sp_state_machine::prove_read::<_, sp_core::Blake2Hasher, _>(
+        backend,
+        [authority_key, info_key, metadata_key],
+    )
+    .unwrap()
+    .into_nodes()
+    .into_iter()
+    .collect::<Vec<_>>()
+    .encode()
+    .try_into()
+    .unwrap();
+    sp_io::TestExternalities::default().execute_with(|| {
+        crosschain::install_registration_fixture(crosschain::RegisteredNetwork {
+            genesis: id,
+            country: *b"AA",
+            decimals: 2,
+            metadata,
+        });
+        let local = sp_core::H256::repeat_byte(1);
+        frame_system::BlockHash::<runtime::Runtime>::insert(0u32, local);
+        let call = runtime::RuntimeCall::CrossChain(crosschain::Call::register_chain {
+            genesis: Box::new(genesis),
+            proof,
+        });
+        let extrinsic =
+            runtime::UncheckedExtrinsic(sp_runtime::generic::UncheckedExtrinsic::new_transaction(
+                call,
+                chain_signing::build_tx_extension(0),
+            ));
+        let result = runtime::Executive::validate_transaction(
+            TransactionSource::External,
+            extrinsic.clone(),
+            local,
+        );
+        assert!(result.is_ok(), "{result:?}");
+        assert!(!crosschain::Clients::<runtime::Runtime>::contains_key(id));
+        let applied = runtime::Executive::apply_extrinsic(extrinsic);
+        assert!(matches!(applied, Ok(Ok(()))), "{applied:?}");
+        assert!(crosschain::Clients::<runtime::Runtime>::contains_key(id));
+    });
+}
+
+#[test]
+fn crosschain_max_authority_header_batch_fits_normal_transaction_budget() {
+    use frame_support::{dispatch::DispatchClass, traits::Get};
+    use runtime::crosschain::{
+        proof::{self, data, ChainHeader, ClientState},
+        weights::WeightInfo,
+    };
+    use sp_runtime::traits::Header as _;
+    let state = ClientState {
+        header: ChainHeader::new(
+            0,
+            sp_core::H256::zero(),
+            sp_core::H256::zero(),
+            sp_core::H256::zero(),
+            Default::default(),
+        ),
+        authorities: data::authorities(proof::MAX_AUTHORITIES),
+        set_id: 0,
+        pending: None,
+    };
+    let headers = data::headers(
+        &state.header,
+        proof::MAX_HEADERS,
+        sp_core::H256::repeat_byte(3),
+    );
+    let justification = data::justification(headers.last().unwrap(), proof::MAX_AUTHORITIES, 0);
+    let key = proof::storage_key(b"CrossChain", b"LocalDescriptor");
+    let (_, state_proof) = data::state(
+        &[(
+            key.clone(),
+            runtime::crosschain::Descriptor {
+                version: 1,
+                country: *b"AA",
+                decimals: 2,
+            }
+            .encode(),
+        )],
+        &[key],
+        0,
+    );
+    let weight = <runtime::Runtime as runtime::crosschain::Config>::WeightInfo::proof(
+        (headers.encoded_size() + justification.len() + state_proof.len()) as u32,
+        proof::MAX_HEADERS,
+    )
+    .saturating_mul(2);
+    let limits = runtime::configs::RuntimeBlockWeights::get();
+    let maximum = limits.get(DispatchClass::Normal).max_extrinsic.unwrap();
+    assert!(
+        weight.all_lte(maximum),
+        "授权和执行两次证明预算必须容纳最大权威及头部批次: {weight:?} > {maximum:?}"
+    );
 }

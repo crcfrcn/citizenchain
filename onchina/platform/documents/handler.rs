@@ -1,4 +1,4 @@
-//! 处理机构资料文件的列表、上传、下载和删除及元数据记录。
+//! 处理机构资料文件的列表、上传、下载和删除及元数据记录。 / Process the list, upload, download and deletion of institutional data files and metadata records.
 
 use axum::{
     body::Body,

@@ -1,4 +1,4 @@
-//! 定义个体经营资料和负责人规则，提供登记和列表入口。
+//! 定义个体经营资料和负责人规则，提供登记和列表入口。 / Define the self-employment information and the rules of the person in charge, and provide registration and list access.
 
 use axum::{
     extract::{Query, State},
@@ -16,7 +16,7 @@ use crate::institutions::registration::{self, ListInstitutionQuery};
 use onchina::institutions::CreateInstitutionInput;
 use onchina::AppState;
 
-/// 个体经营特有资料边界。
+/// 个体经营特有资料边界。 / Self-employed people have unique information boundaries.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SoleProfile {

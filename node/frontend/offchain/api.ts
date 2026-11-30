@@ -1,11 +1,11 @@
-// 调用清算行端点检测、节点登记及密钥解锁原生命令。
+// 调用清算行端点检测、节点登记及密钥解锁原生命令。 / Call the original command of clearing line endpoint detection, node registration and key unlocking.
 
 import { invoke } from "../client/tauri";
 import type { VoteSignRequestResult, VoteSubmitResult } from "../client/signing";
 import type { ClearingBankNodeOnChainInfo, ConnectivityTestReport, ClearingDecryptRequest, ClearingDecryptInfo } from "./types";
 
 
-// 清算行 offchain 网络专用 Tauri API。机构身份只读命令归同目录 institution/api.ts。
+// 清算行 offchain 网络专用 Tauri API。机构身份只读命令归相邻目录 ../institution/api.ts。 / Tauri APIs for the clearing-bank offchain network. Read-only institution commands belong to the adjacent ../institution/api.ts module.
 export const offchainApi = {
   queryClearingBankNodeInfo: (cidNumber: string) =>
     invoke<ClearingBankNodeOnChainInfo | null>('query_clearing_bank_node_info', {

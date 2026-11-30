@@ -1,4 +1,4 @@
-# 提供机构身份、账户、任职和岗位功能。
+# 提供机构身份、账户、任职和岗位功能。 / Provide institutional identity, account, position and job functions.
 [package]
 name = "nodeinstitution"
 description = "CitizenChain nodeinstitution"

@@ -1,4 +1,4 @@
-//! 测量原生节点部分服务装配的性能预算。
+//! 测量原生节点部分服务装配的性能预算。 / Measure the performance budget of some service assembly of native nodes.
 
 #[test]
 #[ignore = "第5步固定机器显式服务装配预算"]

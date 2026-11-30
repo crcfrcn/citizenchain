@@ -1,4 +1,4 @@
-//! 核对创世阶段、声明和固定事实，拒绝受保护字段非法更改。
+//! 核对创世阶段、声明和固定事实，拒绝受保护字段非法更改。 / Check the creation stage, declaration and fixed facts, and reject illegal changes to protected fields.
 
 use codec::Decode;
 use codec::Encode;

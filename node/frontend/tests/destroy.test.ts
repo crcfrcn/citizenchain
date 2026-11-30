@@ -1,4 +1,4 @@
-// 验证决议销毁详情保留准确字段和字符串分金额。
+// 验证决议销毁详情保留准确字段和字符串分金额。 / Verify the details of the resolution destruction and keep the exact fields and strings for the amount.
 
 import {it,expectTypeOf} from 'vitest';
 import type {ResolutionDestroyDetail} from '../proposal/destroy';

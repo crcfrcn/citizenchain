@@ -1,4 +1,4 @@
-# QR_V1 红色拒绝原因中文真源。
+# QR_V1 红色拒绝原因中文真源。 / The source of truth for Chinese QR_V1 rejection reasons.
 
 - reject_reason_key: unknown_action
   reject_reason_zh: 未登记的签名动作

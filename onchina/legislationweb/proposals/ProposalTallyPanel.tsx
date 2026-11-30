@@ -1,4 +1,4 @@
-// 只读呈现提案阶段、规则、代表机构及链上计票结果。
+// 只读呈现提案阶段、规则、代表机构及链上计票结果。 / Read-only presentation of the proposal stage, rules, representative institutions and on-chain voting results.
 
 import React from 'react';
 import { Progress, Space, Steps, Tag } from 'antd';

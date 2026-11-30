@@ -1,10 +1,10 @@
-//! 核对省储行本金保护及年度利率、发行和审计记录。
+//! 核对省储行本金保护及年度利率、发行和审计记录。 / Check the principal protection and annual interest rates, issuance and audit records of Provincial Reserve Bank.
 
 use crate::guard::FinalizeIssuancePlan;
 use crate::guard::MAccountInfo;
 use codec::Decode;
 use codec::Encode;
-use primitives::cid::china::china_ch::CHINA_CH;
+use primitives::cid::country::country_ch::COUNTRY_CH;
 use primitives::core_const::PROVINCIALBANK_INITIAL_INTEREST_BP;
 use primitives::core_const::PROVINCIALBANK_INTEREST_DECREASE_BP;
 use primitives::core_const::PROVINCIALBANK_INTEREST_DURATION_YEARS;
@@ -89,7 +89,7 @@ fn interest_for_principal(principal: u128, year: u32) -> Result<u128, GuardError
 }
 
 fn expected_annual_audit(year: u32) -> Result<MProvincialBankInterestAudit, GuardError> {
-    let principal_units = CHINA_CH.iter().try_fold(0u128, |total, bank| {
+    let principal_units = COUNTRY_CH.iter().try_fold(0u128, |total, bank| {
         if bank.stake_amount % BASIS_POINTS_DENOMINATOR != 0 {
             return Err(crate::guard::provincialbank_interest::GuardError::InterestOverflow);
         }
@@ -102,7 +102,7 @@ fn expected_annual_audit(year: u32) -> Result<MProvincialBankInterestAudit, Guar
         .ok_or(crate::guard::provincialbank_interest::GuardError::InterestOverflow)?;
     Ok(MProvincialBankInterestAudit {
         year,
-        bank_count: u32::try_from(CHINA_CH.len())
+        bank_count: u32::try_from(COUNTRY_CH.len())
             .map_err(|_| crate::guard::provincialbank_interest::GuardError::InterestOverflow)?,
         total_interest,
     })
@@ -131,7 +131,7 @@ fn expected_total(last_year: u32) -> Result<u128, GuardError> {
         )
         .ok_or(crate::guard::provincialbank_interest::GuardError::InterestOverflow)?
         / 2;
-    let principal_units = CHINA_CH.iter().try_fold(0u128, |total, bank| {
+    let principal_units = COUNTRY_CH.iter().try_fold(0u128, |total, bank| {
         if bank.stake_amount % BASIS_POINTS_DENOMINATOR != 0 {
             return Err(crate::guard::provincialbank_interest::GuardError::InterestOverflow);
         }
@@ -221,11 +221,11 @@ where
     .map_err(|_| {
         crate::guard::provincialbank_interest::GuardError::StakeAccountDecodeFailed(account)
     })?;
-    // 质押账户只禁「支出/减少」，允许「转入/增加」。
-    // 年度利息按固定常量本金(stake_amount)计算，与账户实际余额无关，故转入无害；
-    // 只要求 free 不得「低于」本金：free < principal = 被支出/被 slash → 拒;
-    // free == principal(未动)或 free > principal(被转入)→ 放行。
-    // 转出必须由该账户自己签名 → nonce != 0，已被下方 nonce 检查一并挡住。
+    // 质押账户只禁「支出/减少」，允许「转入/增加」。 / Only "expenditure/reduction" is prohibited for the pledge account, and "transfer/increase" is allowed.
+    // 年度利息按固定常量本金(stake_amount)计算，与账户实际余额无关，故转入无害； / The annual interest is calculated according to the fixed constant principal (stake_amount), which has nothing to do with the actual balance of the account, so it is harmless to transfer;
+    // 只要求 free 不得「低于」本金：free < principal = 被支出/被 slash → 拒; / It is only required that free must not be "less than" the principal: free < principal = spent/slash → rejected;
+    // free == principal(未动)或 free > principal(被转入)→ 放行。 / Free == principal (not moved) or free > principal (transferred in) → release.
+    // 转出必须由该账户自己签名 → nonce != 0，已被下方 nonce 检查一并挡住。 / Transfer must be signed by the account itself → nonce ! = 0, which has been blocked by the nonce check below.
     if info.nonce != 0
         || info.consumers != 0
         || info.providers != 1
@@ -246,7 +246,7 @@ fn check_all_stake_accounts<F>(read: &F) -> Result<(), GuardError>
 where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
 {
-    for bank in CHINA_CH.iter() {
+    for bank in COUNTRY_CH.iter() {
         check_stake_account(read, bank.stake_account, bank.stake_amount)?;
     }
     Ok(())
@@ -279,7 +279,7 @@ where
     Ok(())
 }
 
-/// 普通区块校验：年度审计只能在 finalize 原子推进，年度利息逐户登记到共享发行计划。
+/// 普通区块校验：年度审计只能在 finalize 原子推进，年度利息逐户登记到共享发行计划。 / Ordinary block verification: The annual audit can only be promoted by finalize atom, and the annual interest is registered to the shared issuance plan one by one.
 pub(crate) fn check_transition<FParent, FPre, FPost>(
     block: u32,
     pre_delta: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
@@ -301,8 +301,8 @@ where
     })?;
     check_audit_state(block, post)?;
 
-    // 永久质押账户若在任一执行阶段被触及，目标状态必须仍与创世规范逐字段一致。
-    for bank in CHINA_CH.iter() {
+    // 永久质押账户若在任一执行阶段被触及，目标状态必须仍与创世规范逐字段一致。 / If the permanent staking account is touched at any stage of execution, the target status must still be consistent with the Genesis specification field by field.
+    for bank in COUNTRY_CH.iter() {
         let key =
             crate::guard::provincialbank_interest::storage_key::system_account(&bank.stake_account);
         if pre_delta.contains_key(&key) || post_delta.contains_key(&key) {
@@ -314,7 +314,7 @@ where
 
     if expected_year(block) > expected_year(block.saturating_sub(1)) {
         let year = expected_year(block);
-        for bank in CHINA_CH.iter() {
+        for bank in COUNTRY_CH.iter() {
             issuance_plan
                 .add(interest_for_principal(bank.stake_amount, year)?)
                 .map_err(|_| {
@@ -325,7 +325,7 @@ where
     Ok(())
 }
 
-/// 创世启动、年度审计状态及 runtime 升级全检共用实际高度的固定本金和年度审计检查。
+/// 创世启动、年度审计状态及 runtime 升级全检共用实际高度的固定本金和年度审计检查。 / Genesis start-up, annual audit status and runtime upgrade full inspection share the actual height of fixed principal and annual audit inspection.
 pub(crate) fn check_full_state<F>(block: u32, read: &F) -> Result<(), GuardError>
 where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
@@ -334,7 +334,7 @@ where
     check_all_stake_accounts(read)
 }
 
-/// 按导入区块的实际高度核对年度审计和固定本金；启动创世检查显式传入 0。
+/// 按导入区块的实际高度核对年度审计和固定本金；启动创世检查显式传入 0。 / Check the annual audit and fixed principal according to the actual height of the import block; start the creation check to explicitly import 0.
 pub(crate) fn check_recorded_state<'a, I>(block: u32, pairs: I) -> Result<(), GuardError>
 where
     I: IntoIterator<Item = (&'a Vec<u8>, &'a Vec<u8>)>,
@@ -347,10 +347,10 @@ where
     check_full_state(block, &|key| state.get(key).cloned())
 }
 
-/// 审计状态单遍分区只保留本 pallet 和 43 个永久质押账户。
+/// 审计状态单遍分区只保留本 pallet 和 43 个永久质押账户。 / Only this pallet and 43 permanent staking accounts are kept in the audit status single partition.
 pub(crate) fn relevant_import_keys() -> BTreeSet<Vec<u8>> {
     let mut keys = known_pallet_keys();
-    keys.extend(CHINA_CH.iter().map(|bank| {
+    keys.extend(COUNTRY_CH.iter().map(|bank| {
         crate::guard::provincialbank_interest::storage_key::system_account(&bank.stake_account)
     }));
     keys

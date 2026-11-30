@@ -1,4 +1,4 @@
-//! 验证桌面证书绑定、真实HTTPS和WSS的主机名及重定向边界。
+//! 验证桌面证书绑定、真实HTTPS和WSS的主机名及重定向边界。 / Verify the desktop certificate binding, the host name and redirection boundary of the real HTTPS and WSS.
 
 use super::{decode_desktop_rpc_certificate, trusted_websocket_config};
 
@@ -54,7 +54,7 @@ async fn rpc_https_uses_exact_certificate_and_validates_hostname() {
             match listener.accept() {
                 Ok((socket, _)) => {
                     accepted += 1;
-                    // macOS接受的连接会继承非阻塞模式；同步TLS读写前恢复阻塞，仍保留原超时。
+                    // macOS接受的连接会继承非阻塞模式；同步TLS读写前恢复阻塞，仍保留原超时。 / The connection accepted by macOS will inherit the non-blocking mode; the blocking will be restored before synchronous TLS read and write, and the original timeout will be retained.
                     socket.set_nonblocking(false).unwrap();
                     socket
                         .set_read_timeout(Some(Duration::from_secs(2)))
@@ -179,7 +179,7 @@ async fn rpc_wss_attempts_the_original_peer_and_never_follows_redirects() {
         }
     });
     let url = format!("wss://127.0.0.1:{port}/");
-    // 返回真实握手状态400，证明客户端已经建立可信TLS连接并发出Upgrade请求。
+    // 返回真实握手状态400，证明客户端已经建立可信TLS连接并发出Upgrade请求。 / Return the real handshake status 400, which proves that the client has established a trusted TLS connection and issued an Upgrade request.
     let first = super::desktop_websocket_builder(certificate.clone())
         .unwrap()
         .build(&url)

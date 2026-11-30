@@ -1,4 +1,4 @@
-//! 验证当前选举占位模块的真实元数据与空维护行为。
+//! 验证当前选举占位模块的真实元数据与空维护行为。 / Verify the real metadata and empty maintenance behavior of the current election placeholding module.
 
 use super::*;
 use frame_support::{derive_impl, traits::Hooks, weights::Weight};

@@ -1,4 +1,4 @@
-// 将链上分金额格式化为带千分位的元金额。
+// 将链上分金额格式化为带千分位的元金额。 / Format the on-chain split amount into the yuan amount with thousandths.
 
 export function formatBalance(fenStr: string): string {
   const fen = BigInt(fenStr);
@@ -11,7 +11,7 @@ export function formatBalance(fenStr: string): string {
   return `${negative ? '-' : ''}${yuanFormatted}.${decimal} 元`;
 }
 
-/** 金额千分位格式化工具。 */
+/** 金额千分位格式化工具。 / Amount thousandth digit formatting tool. */
 export function formatAmount(value: string | null | undefined): string | null {
   if (value == null) return null;
   const trimmed = value.trim();

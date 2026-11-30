@@ -1,4 +1,4 @@
-//! 验证支付批次打包、签名提交及失败时账本处理。
+//! 验证支付批次打包、签名提交及失败时账本处理。 / Verify payment batch packaging, signature submission and ledger processing in case of failure.
 
 use super::*;
 
@@ -34,7 +34,7 @@ fn mk_ledger() -> Arc<OffchainLedger> {
 }
 
 fn seed_pending(ledger: &OffchainLedger, tx_byte: u8, payer: AccountId32) {
-    // 直接操纵 ledger.inner 注入一条 pending,避免 accept_payment 的签名校验
+    // 直接操纵 ledger.inner 注入一条 pending,避免 accept_payment 的签名校验 / Directly manipulate ledger.inner to inject a pending to avoid the signature verification of accept_payment
     let mut inner = ledger.inner.write().unwrap();
     inner.pending.push(PendingPayment {
         intent: offchain::batch_item::PaymentIntent {
@@ -124,7 +124,7 @@ async fn noop_signer_triggers_rollback() {
     );
     let result = packer.pack_and_submit(50).await;
     assert!(result.is_err());
-    // rollback 成功后 pending 被清空(因为 reject_pending 会剔除)
+    // rollback 成功后 pending 被清空(因为 reject_pending 会剔除) / After the rollback is successful, pending will be emptied (because reject_pending will be eliminated)
     assert_eq!(ledger.pending_count(), 0);
 }
 
@@ -154,9 +154,9 @@ async fn happy_path_submits_and_keeps_pending() {
     assert!(result.is_ok());
     assert_eq!(result.unwrap(), Some(H256::repeat_byte(0xFF)));
 
-    // pending 没有被 reject,保留等 PaymentSettled 事件清理
+    // pending 没有被 reject,保留等 PaymentSettled 事件清理 / Pending has not been rejected, reserved, etc. PaymentSettled event cleaning
     assert_eq!(ledger.pending_count(), 1);
-    // submitter 收到正确参数
+    // submitter 收到正确参数 / Submitter receives the correct parameters
     let calls = submitter.calls.lock().unwrap();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].0, cid());
@@ -217,7 +217,7 @@ async fn submitter_error_rolls_back() {
 
     let r = packer.pack_and_submit(200).await;
     assert!(r.is_err());
-    // 回滚后 pending 被剔除
+    // 回滚后 pending 被剔除 / Rollback removes the pending entry.
     assert_eq!(ledger.pending_count(), 0);
 }
 
@@ -229,7 +229,7 @@ fn batch_signing_hash_is_deterministic() {
     let h2 = batch_signing_hash(&cid(), &role_code(), &inst, 42, &bytes);
     assert_eq!(h1, h2);
 
-    // 改任意输入都影响哈希
+    // 改任意输入都影响哈希 / Change any input will affect the hash.
     let h3 = batch_signing_hash(&cid(), &role_code(), &inst, 43, &bytes);
     assert_ne!(h1, h3);
     let h4 = batch_signing_hash(&cid(), &role_code(), &acc(0xAB), 42, &bytes);
@@ -261,7 +261,7 @@ fn node_batch_item_encodes_deterministically() {
         expires_at: 100,
     };
     let bytes = item.encode();
-    // 变长布局:bank 字段为 CID = Compact(len)||bytes(两个 CID 各 26 字节 → 各 27)。
+    // 变长布局:bank 字段为 CID = Compact(len)||bytes(两个 CID 各 26 字节 → 各 27)。 / Variable length layout: The bank field is CID = Compact(len)||bytes (two CIDs each 26 bytes → 27 each).
     // 32(tx)+32(payer)+(1+26)+32(recipient)+(1+26)+16+16+64+8+4 = 258。
     assert_eq!(
         bytes.len(),

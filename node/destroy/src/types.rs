@@ -1,8 +1,8 @@
-//! 定义决议销毁详情的公开响应模型。
+//! 定义决议销毁详情的公开响应模型。 / Define the public response model of the details of the resolution destruction.
 
 use serde::Serialize;
 
-/// 决议销毁提案详情。
+/// 决议销毁提案详情。 / The resolution destroys the details of the proposal.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolutionDestroyDetail {

@@ -1,4 +1,4 @@
-//! 平台会员价格查询与调价提案 handler。
+//! 平台会员价格查询与调价提案 handler。 / Platform member price inquiry and price adjustment proposal handler.
 
 use axum::{
     extract::State,
@@ -35,7 +35,7 @@ pub(crate) struct PlatformPriceOutput {
 pub(crate) struct ProposePlatformPriceInput {
     proposer_role_code: String,
     membership_level: String,
-    /// JSON 使用十进制字符串，避免浏览器数字精度改变链上金额。
+    /// JSON 使用十进制字符串，避免浏览器数字精度改变链上金额。 / JSON uses decimal strings to avoid the numerical accuracy of the browser to change the amount on the chain.
     new_price_fen: String,
 }
 
@@ -55,7 +55,7 @@ async fn require_platform_admin(
     Ok((ctx, snapshot))
 }
 
-/// 提交前再次检查准确机构 CID 与当前链上管理员集合，防止 prepare 后撤权仍可提交。
+/// 提交前再次检查准确机构 CID 与当前链上管理员集合，防止 prepare 后撤权仍可提交。 / Before submission, check the exact agency CID and the current chain administrator collection again to prevent the prepare withdrawal right to still be submitted.
 pub(crate) async fn recheck_platform_admin(
     state: &AppState,
     ctx: &AdminAuthContext,
@@ -175,7 +175,7 @@ pub(crate) async fn propose_platform_price(
     if input.proposer_role_code != ctx.role_code {
         return api_error(StatusCode::FORBIDDEN, 2002, "必须使用本次所选岗位");
     }
-    // 链上写(PasskeyColdSign 档):平台调价要发 extrinsic,会话 + passkey + 冷签缺一不可。
+    // 链上写(PasskeyColdSign 档):平台调价要发 extrinsic,会话 + passkey + 冷签缺一不可。 / On-chain writing (PasskeyColdSign file): The platform price adjustment should send extrinsic, and the session + passkey + cold signature are indispensable.
     let passkey = match onchina::authentication::passkey::require_passkey_assertion(
         &state,
         &headers,

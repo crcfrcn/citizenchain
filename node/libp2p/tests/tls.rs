@@ -1,4 +1,4 @@
-//! 验证TLS客户端信任配置及服务证书私钥匹配。
+//! 验证TLS客户端信任配置及服务证书私钥匹配。 / Verify the TLS client trust configuration and service certificate private key matching.
 
 use super::*;
 

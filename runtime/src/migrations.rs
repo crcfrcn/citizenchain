@@ -1,4 +1,4 @@
-//! 原链机构存储迁移。旧编码仅在本模块解码，正常交易只消费新布局。
+//! 原链机构存储迁移。旧编码仅在本模块解码，正常交易只消费新布局。 / Storage migration of the original chain mechanism. The old code is only decoded in this module, and normal transactions only consume the new layout.
 
 use alloc::{collections::BTreeMap, vec::Vec};
 use codec::{Decode, DecodeAll, Encode};
@@ -99,25 +99,25 @@ struct Progress {
     counts: Counts,
 }
 
-/// 节点核验所用的迁移阶段；不公开或复制内部游标编码。
+/// 节点核验所用的迁移阶段；不公开或复制内部游标编码。 / The migration stage used for node verification; do not disclose or copy the internal cursor code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MigrationState {
-    /// 尚未安排机构迁移；具体物理命名空间仍由执行元数据确定。
+    /// 尚未安排机构迁移；具体物理命名空间仍由执行元数据确定。 / The institutional migration has not been arranged; the specific physical namespace is still determined by the execution metadata.
     NotStarted,
-    /// 有界迁移正在进行，普通机构写入仍受原调用过滤器限制。
+    /// 有界迁移正在进行，普通机构写入仍受原调用过滤器限制。 / Boundary migration is in progress, and ordinary institutional writing is still limited by the original call filter.
     Running,
-    /// 完成记录及两个实体存储版本均通过核验。
+    /// 完成记录及两个实体存储版本均通过核验。 / The completed record and the two entity storage versions have passed the verification.
     Complete,
 }
 
-/// 机构迁移唯一来源和目标；只供迁移阶段的存储核验，不是普通业务读取别名。
+/// 机构迁移唯一来源和目标；只供迁移阶段的存储核验，不是普通业务读取别名。 / The only source and target of institutional migration; only for storage verification in the migration stage, not ordinary business reading alias.
 pub fn guard_entity_names(public: bool) -> (&'static [u8], &'static [u8]) {
     let (source, target, _) = names(public);
     (source, target)
 }
 
-/// FRAME在升级钩子前初始化目标版本；迁移中它可与尚未删除的来源版本共存。
-/// 仅接受所属模块声明的初始化版本，不把双版本例外扩展到任何业务记录。
+/// FRAME在升级钩子前初始化目标版本；迁移中它可与尚未删除的来源版本共存。 / FRAME INITIALIZES THE TARGET VERSION BEFORE UPGRADING THE HOOK; DURING MIGRATION, IT CAN COEXIST WITH THE SOURCE VERSION THAT HAS NOT BEEN DELETED.
+/// 仅接受所属模块声明的初始化版本，不把双版本例外扩展到任何业务记录。 / Only the initial version of the module declaration is accepted, and the dual version exception is not extended to any business record.
 pub fn guard_entity_versions(
     public: bool,
     source: &[u8],
@@ -135,7 +135,7 @@ pub fn guard_entity_versions(
     Ok(())
 }
 
-/// 迁移完成后禁止残留或重新写入的旧机构、管理员及已搬迁模块命名空间。
+/// 迁移完成后禁止残留或重新写入的旧机构、管理员及已搬迁模块命名空间。 / After the migration is completed, it is forbidden to leave or rewrite the namespaces of old institutions, administrators and relocated modules.
 pub fn guard_retired_key(key: &[u8]) -> bool {
     key.starts_with(&sp_io::hashing::twox_128(OLD_GRANDPA))
         || renamed_pallets()
@@ -149,9 +149,9 @@ pub fn guard_retired_key(key: &[u8]) -> bool {
         })
 }
 
-/// 返回迁移已声明来源键的唯一目标；机构来源中的未知表或短键拒绝解释。
+/// 返回迁移已声明来源键的唯一目标；机构来源中的未知表或短键拒绝解释。 / Returns the migration to the only target of the declared source key; the unknown table or short key in the source of the institution refuses to explain.
 pub fn guard_migration_target(key: &[u8]) -> Result<Option<Vec<u8>>, DispatchError> {
-    // GRANDPA资料还会转换主键和值；这里只声明命名空间，不把它误作字节不变搬迁。
+    // GRANDPA资料还会转换主键和值；这里只声明命名空间，不把它误作字节不变搬迁。 / GRANDPA data will also convert the primary key and value; only the namespace is declared here, and it is not mistaken for byte unchanged relocation.
     if key.starts_with(&sp_io::hashing::twox_128(OLD_GRANDPA)) {
         frame_support::ensure!(
             key.len() >= 32
@@ -203,7 +203,7 @@ pub fn guard_migration_target(key: &[u8]) -> Result<Option<Vec<u8>>, DispatchErr
     Ok(None)
 }
 
-/// 只读解释所属进度记录，损坏、互斥标记冲突或伪完成状态均拒绝。
+/// 只读解释所属进度记录，损坏、互斥标记冲突或伪完成状态均拒绝。 / Read-only explain the progress record to which it belongs, and the damage, mutual exclusion mark conflict or pseudo-complete status are all rejected.
 pub fn guard_migration_state(
     read: impl Fn(&[u8]) -> Option<Vec<u8>>,
 ) -> Result<MigrationState, DispatchError> {
@@ -249,8 +249,8 @@ pub fn guard_migration_state(
     }
 }
 
-/// 迁移阶段只能前进；同一行的偏移、表和游标均由迁移所有者核对。
-/// 完成记录不可改写，完成后的旧前缀空集另由节点枚举真实状态验证。
+/// 迁移阶段只能前进；同一行的偏移、表和游标均由迁移所有者核对。 / The migration stage can only move forward; the offset, table and cursor of the same line are checked by the migration owner.
+/// 完成记录不可改写，完成后的旧前缀空集另由节点枚举真实状态验证。 / The completion record cannot be rewritten, and the old prefix empty set after completion is verified by the node enumeration of the real state.
 pub fn guard_migration_transition(
     parent: impl Fn(&[u8]) -> Option<Vec<u8>>,
     post: impl Fn(&[u8]) -> Option<Vec<u8>>,
@@ -283,8 +283,8 @@ pub fn guard_migration_transition(
     Ok(())
 }
 
-/// 为永久事实核验读取准确布局，不恢复旧账户授权、不尝试另一种编码回退。
-/// 旧字段只在迁移所有者内部解码，节点获得相同的机构公开事实。
+/// 为永久事实核验读取准确布局，不恢复旧账户授权、不尝试另一种编码回退。 / Read the accurate layout for permanent fact verification, do not restore the authorization of the old account, and do not try another code to go back.
+/// 旧字段只在迁移所有者内部解码，节点获得相同的机构公开事实。 / The old field is only decoded internally by the migration owner, and the node obtains the same institutional disclosure facts.
 pub fn guard_institution(
     raw: &[u8],
     legacy: bool,
@@ -309,7 +309,7 @@ pub fn guard_institution(
     })
 }
 
-/// 读取明确布局的岗位。旧岗位容量只由同一迁移容量规则补出，不产生业务授权。
+/// 读取明确布局的岗位。旧岗位容量只由同一迁移容量规则补出，不产生业务授权。 / Read the clearly arranged positions. The capacity of old posts can only be made up by the same migration capacity rule, and no business authorization will be generated.
 pub fn guard_role(
     raw: &[u8],
     legacy: bool,
@@ -333,32 +333,32 @@ pub fn guard_role(
     })
 }
 
-/// 历史任职核验的身份事实；Wallet仅用于证明旧状态连续性，不能用于授予新权限。
+/// 历史任职核验的身份事实；Wallet仅用于证明旧状态连续性，不能用于授予新权限。 / Identity facts verified by historical positions; Wallet is only used to prove the continuity of the old state and cannot be used to grant new permissions.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MigrationPerson {
-    /// 尚未迁移的历史签名账户。
+    /// 尚未迁移的历史签名账户。 / Historical signature accounts that have not been migrated.
     Wallet(AccountId),
-    /// 已迁移的永久人员CID。
+    /// 已迁移的永久人员CID。 / The permanent personnel CID has been migrated.
     Cid(Vec<u8>),
 }
 
-/// 只读任职事实，不公开旧SCALE编码或内部迁移游标。
+/// 只读任职事实，不公开旧SCALE编码或内部迁移游标。 / Read appointment facts only; do not expose legacy SCALE encodings or internal migration cursors.
 pub struct MigrationAssignment {
-    /// 任职机构CID。
+    /// 任职机构CID。 / The service institution CID.
     pub cid_number: Vec<u8>,
-    /// 机构内岗位码。
+    /// 机构内岗位码。 / Post code in the institution.
     pub role_code: Vec<u8>,
-    /// 按已确认布局读取的人员标识。
+    /// 按已确认布局读取的人员标识。 / The personnel identification read according to the confirmed layout.
     pub person: MigrationPerson,
-    /// 原任期起点。
+    /// 原任期起点。 / The starting point of the original term.
     pub term_start: u32,
-    /// 原任期终点。
+    /// 原任期终点。 / The end of the original term.
     pub term_end: u32,
-    /// 原任职有效状态。
+    /// 原任职有效状态。 / The original effective status of the position.
     pub status: entitybase::InstitutionAssignmentStatus,
 }
 
-/// 严格读取任职事实，节点不解码旧钱包任职结构。
+/// 严格读取任职事实，节点不解码旧钱包任职结构。 / Strictly read the facts of service, and the node does not decode the service structure of the old wallet.
 pub fn guard_assignments(
     raw: &[u8],
     legacy: bool,
@@ -392,7 +392,7 @@ pub fn guard_assignments(
     }
 }
 
-/// 固定组成岗位的旧任职按当前有效绑定准确转换；不是正常业务的旧结构读取入口。
+/// 固定组成岗位的旧任职按当前有效绑定准确转换；不是正常业务的旧结构读取入口。 / The old position of the fixed composition position is accurately converted according to the current effective binding; the old structure reading entrance that is not normal business.
 pub fn guard_member_conversion(
     raw: &[u8],
     read: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, DispatchError>,
@@ -429,7 +429,7 @@ pub fn guard_member_conversion(
     Ok(result.encode())
 }
 
-/// 核验同一迁移行的有界任职目标，允许来源保留到最后一批，但拒绝任意影子目标。
+/// 核验同一迁移行的有界任职目标，允许来源保留到最后一批，但拒绝任意影子目标。 / Verify the bounded service target of the same migration line, allowing the source to be retained to the last batch, but rejecting arbitrary shadow targets.
 pub fn guard_partial_assignments(
     key: &[u8],
     source: &[u8],
@@ -457,8 +457,8 @@ pub fn guard_partial_assignments(
             .is_none_or(|cursor| cursor.as_slice() < source_key.as_slice()),
         invalid()
     );
-    // 固定组成岗位有界行使用同一人员解析。其它岗位继续由实际迁移执行器核验，
-    // 此处只在双物理记录同时存在的读取中使用，不尝试把两个值拼成新任职。
+    // 固定组成岗位有界行使用同一人员解析。其它岗位继续由实际迁移执行器核验， / The fixed composition of the position has a boundary line and uses the same personnel to analyze. Other positions will continue to be verified by the actual migration actuator,
+    // 此处只在双物理记录同时存在的读取中使用，不尝试把两个值拼成新任职。 / Here, it is only used in readings where dual physical records exist at the same time, and do not try to put two values together into a new job.
     let rows: OldAssignments = decode(source)?;
     let offset = progress.offset as usize;
     frame_support::ensure!(
@@ -499,7 +499,7 @@ pub fn guard_partial_assignments(
     Ok(())
 }
 
-/// 按实际元数据值类型辨别机构布局；不按模块名称、版本号或解码失败猜测旧格式。
+/// 按实际元数据值类型辨别机构布局；不按模块名称、版本号或解码失败猜测旧格式。 / Identify the institutional layout according to the actual metadata value type; do not guess the old format according to the module name, version number or decoding failure.
 pub fn guard_institution_layout(
     types: &scale_info::PortableRegistry,
     value_type: u32,
@@ -564,7 +564,7 @@ pub fn guard_institution_layout(
     }
 }
 
-// 先迁岗位和任职，再核对法定代表人；先核验账户正向记录，再搬反向索引。
+// 先迁岗位和任职，再核对法定代表人；先核验账户正向记录，再搬反向索引。 / First move the position and position, and then check the legal representative; first verify the positive record of the account, and then move the reverse index.
 const TABLES: &[&[u8]] = &[
     b"InstitutionRoles",
     b"InstitutionRoleAssignments",
@@ -586,7 +586,7 @@ const PURGE: u8 = (TABLES.len() * 2) as u8;
 const END: u8 = PURGE + (ADMIN_TABLES.len() * 2) as u8;
 const ACTIVE_PROPOSALS: &[u8] = b"ActiveProposalsBySubject";
 
-/// 对齐 FRAME 初始化规则：显式版本沿模块声明，无版本声明时框架写入 0。
+/// 对齐 FRAME 初始化规则：显式版本沿模块声明，无版本声明时框架写入 0。 / Align FRAME initialization rules: the explicit version is declared along the module, and the framework is written to 0 when there is no version declaration.
 trait InitializedVersion {
     fn initialized(self) -> StorageVersion;
 }
@@ -603,8 +603,8 @@ impl InitializedVersion for frame_support::traits::NoStorageVersionSet {
     }
 }
 
-/// 当前第一方 pallet 的前缀由各自的运行时注册名生成，旧名只用于原链读取。
-/// 本轮唯一前缀搬迁清单；外部核验者复用相同来源、目标和存储版本合同。
+/// 当前第一方 pallet 的前缀由各自的运行时注册名生成，旧名只用于原链读取。 / The prefix of the current first-party pallet is generated by their respective runtime registration names, and the old name is only used for the original chain reading.
+/// 本轮唯一前缀搬迁清单；外部核验者复用相同来源、目标和存储版本合同。 / This round of unique prefix relocation list; external verifications reuse the same source, target and storage version contracts.
 pub fn renamed_pallets() -> [(&'static str, &'static str, StorageVersion); 17] {
     macro_rules! renamed {
         ($old:literal, $pallet:ty) => {
@@ -637,8 +637,8 @@ pub fn renamed_pallets() -> [(&'static str, &'static str, StorageVersion); 17] {
     ]
 }
 
-/// FRAME 会先为新注册名初始化版本键；仅允许该单键及准确的代码版本，
-/// 任何业务记录、损坏值或不同版本仍是冲突，不覆盖真实目标状态。
+/// FRAME 会先为新注册名初始化版本键；仅允许该单键及准确的代码版本， / FRAME will initialize the version key for the new registration name first; only the single key and accurate code version are allowed,
+/// 任何业务记录、损坏值或不同版本仍是冲突，不覆盖真实目标状态。 / Any business records, damaged values or different versions are still conflicting and do not cover the real target status.
 fn check_target_prefix(pallet: &[u8], version: StorageVersion) -> Result<(), DispatchError> {
     let pallet_prefix = sp_io::hashing::twox_128(pallet);
     frame_support::ensure!(!sp_io::storage::exists(&pallet_prefix), invalid());
@@ -656,7 +656,7 @@ fn check_target_prefix(pallet: &[u8], version: StorageVersion) -> Result<(), Dis
     Ok(())
 }
 
-/// 其余升级钩子触发前完成改名，旧存储版本跟随原值搬迁。
+/// 其余升级钩子触发前完成改名，旧存储版本跟随原值搬迁。 / The rest of the upgrade hooks are renamed before they are triggered, and the old storage version is relocated according to the original value.
 pub struct RenamePallets;
 
 impl OnRuntimeUpgrade for RenamePallets {
@@ -692,9 +692,9 @@ impl RenamePallets {
             while let Some(source) = key {
                 frame_support::ensure!(source.len() >= 32, invalid());
                 let length = sp_io::storage::read(&source, &mut [], 0).ok_or_else(invalid)?;
-                // 同一来源的长度探测与取值共用trie证明，目标空前缀已在上方单独核验。
-                // 每条只计一份4KiB路径预留，键和值仍双份保守预留；不扩大四分之一预算。
-                // 最终状态回归用SDK真实证明记录器核对，真实Wasm仍须单独验收。
+                // 同一来源的长度探测与取值共用trie证明，目标空前缀已在上方单独核验。 / The length detection and value of the same source share the trie proof, and the target empty prefix has been verified separately above.
+                // 每条只计一份4KiB路径预留，键和值仍双份保守预留；不扩大四分之一预算。 / Each line only counts one 4KiB path reservation, and the key and value are still conservatively reserved; do not expand a quarter of the budget.
+                // 最终状态回归用SDK真实证明记录器核对，真实Wasm仍须单独验收。 / The final state regression testing is checked with the SDK true proof recorder, and the real Wasm still needs to be accepted separately.
                 let proof = 4_096u64
                     .saturating_add(2 * u64::from(length))
                     .saturating_add(2 * source.len() as u64);
@@ -714,7 +714,7 @@ impl RenamePallets {
             }
         }
         frame_support::ensure!(used.all_lte(budget), invalid());
-        // 预检所有前缀和预算后统一写入，值及键后缀逐字节沿用旧状态。
+        // 预检所有前缀和预算后统一写入，值及键后缀逐字节沿用旧状态。 / After pre-checking all prefixes and budgets, they are written uniformly, and the values and key suffixes are used in the old state byte byte.
         for (source, target, value) in rows {
             sp_io::storage::set(&target, &value);
             sp_io::storage::clear(&source);
@@ -735,7 +735,7 @@ const GRANDPA_TABLES: &[&[u8]] = &[
 ];
 const GRANDPA_ROW_LIMIT: usize = 512;
 
-/// 提案编号先按旧前缀扩宽，再把同一批 GRANDPA 原始状态原子交给新前缀。
+/// 提案编号先按旧前缀扩宽，再把同一批 GRANDPA 原始状态原子交给新前缀。 / The proposal number is first expanded according to the old prefix, and then the same batch of GRANDPA original state atoms is handed over to the new prefix.
 pub struct GrandpaKeys;
 
 impl GrandpaKeys {
@@ -747,7 +747,7 @@ impl GrandpaKeys {
         let mut rows = Vec::new();
         let mut keys = BTreeMap::new();
         let mut owners = BTreeMap::new();
-        let allowed = primitives::cid::china::china_cb::CHINA_CB;
+        let allowed = primitives::cid::country::country_cb::COUNTRY_CB;
         let registered = |cid: &Cid| {
             allowed
                 .iter()
@@ -835,7 +835,7 @@ impl GrandpaKeys {
             invalid()
         );
         let count = rows.len() as u64;
-        // 全部验证后才搬迁。共识集合、权重和 set id 位于独立存储中。
+        // 全部验证后才搬迁。共识集合、权重和 set id 位于独立存储中。 / It will be relocated after all verification. The consensus set, weight and set id are located in the independent storage.
         for (source, target, value) in rows {
             sp_io::storage::set(&target, &value);
             sp_io::storage::clear(&source);
@@ -930,7 +930,7 @@ fn get<T: DecodeAll>(key: &[u8]) -> Result<T, DispatchError> {
 }
 
 fn next_key(prefix: &Prefix, cursor: Option<&[u8]>) -> Option<Vec<u8>> {
-    // StorageVersion 是单值，键与表前缀完全相同。
+    // StorageVersion 是单值，键与表前缀完全相同。 / StorageVersion is a single value, and the key is exactly the same as the table prefix.
     if cursor.is_none() && sp_io::storage::exists(prefix) {
         return Some(prefix.to_vec());
     }
@@ -953,18 +953,18 @@ fn person(wallet: &AccountId, public: bool) -> Option<Cid> {
     Some(cid)
 }
 
-/// 仅识别原链已有的五个创世岗位；机构身份沿用所属公开常量。
+/// 仅识别原链已有的五个创世岗位；机构身份沿用所属公开常量。 / Only the five creation positions in the original chain are identified; the identity of the institution is followed by the public constant.
 fn founder_role(public: bool, cid: &[u8], role: &[u8]) -> bool {
-    use primitives::cid::china::{china_zf, citizenchain};
+    use primitives::cid::country::{country_zf, citizenchain};
     if !public {
         return cid == citizenchain::CITIZENCHAIN_FOUNDATION.cid_number.as_bytes()
             && citizenchain::fixed_role(role).is_some();
     }
-    china_zf::CHINA_ZF.iter().any(|institution| {
+    country_zf::COUNTRY_ZF.iter().any(|institution| {
         institution_code_from_bytes(institution.cid_number.as_bytes())
             == Some(primitives::cid::code::FSC)
             && institution.cid_number.as_bytes() == cid
-            && china_zf::FSC_FIXED_ROLES.contains(&role)
+            && country_zf::FSC_FIXED_ROLES.contains(&role)
     })
 }
 
@@ -974,7 +974,7 @@ fn institution_code_from_bytes(cid: &[u8]) -> Option<InstitutionCode> {
         .map(|parts| parts.institution)
 }
 
-/// 旧法代资料保留永久 CID 与原钱包；当前钱包只通过 Identity 的双向索引验证。
+/// 旧法代资料保留永久 CID 与原钱包；当前钱包只通过 Identity 的双向索引验证。 / The old legal data retains the permanent CID and the original wallet; the current wallet is only verified by the two-way index of Identity.
 fn founder_person(public: bool, cid: &Cid, wallet: &AccountId) -> Result<Cid, DispatchError> {
     let info: OldInstitution = get(&storage_key(names(public).0, b"Institutions", cid))?;
     let representative = info.legal_representative.ok_or_else(invalid)?;
@@ -1004,9 +1004,9 @@ fn founder_assignment(public: bool, row: &OldAssignment) -> Result<Cid, Dispatch
     founder_person(public, &row.cid_number, &row.account_id)
 }
 
-/// 写入前交叉核对两份法代资料与五条原任职，不把旧钱包的当前持有人当作原任职人。
+/// 写入前交叉核对两份法代资料与五条原任职，不把旧钱包的当前持有人当作原任职人。 / Before writing, cross-check the two legal representative information with the original position of the five articles, and do not treat the current holder of the old wallet as the original person.
 fn check_founder() -> Result<(), DispatchError> {
-    use primitives::cid::china::{china_zf, citizenchain};
+    use primitives::cid::country::{country_zf, citizenchain};
     let foundation = Cid::try_from(
         citizenchain::CITIZENCHAIN_FOUNDATION
             .cid_number
@@ -1014,7 +1014,7 @@ fn check_founder() -> Result<(), DispatchError> {
             .to_vec(),
     )
     .map_err(|_| invalid())?;
-    let security = china_zf::CHINA_ZF
+    let security = country_zf::COUNTRY_ZF
         .iter()
         .find(|entry| {
             institution_code_from_bytes(entry.cid_number.as_bytes())
@@ -1024,7 +1024,7 @@ fn check_founder() -> Result<(), DispatchError> {
     let security = Cid::try_from(security.cid_number.as_bytes().to_vec()).map_err(|_| invalid())?;
     let foundation_key = storage_key(names(false).0, b"Institutions", &foundation);
     let security_key = storage_key(names(true).0, b"Institutions", &security);
-    // 不含这两机构的旧状态不产生额外任职；命中其中一个时必须同时核对另一个。
+    // 不含这两机构的旧状态不产生额外任职；命中其中一个时必须同时核对另一个。 / The old state that does not include these two institutions does not generate additional positions; when one of them is hit, the other must be checked at the same time.
     if !sp_io::storage::exists(&foundation_key) && !sp_io::storage::exists(&security_key) {
         return Ok(());
     }
@@ -1048,7 +1048,7 @@ fn check_founder() -> Result<(), DispatchError> {
                 .map(|role| role.role_code)
                 .collect::<Vec<_>>(),
         ),
-        (true, &security, china_zf::FSC_FIXED_ROLES.to_vec()),
+        (true, &security, country_zf::FSC_FIXED_ROLES.to_vec()),
     ] {
         for raw in roles {
             let role = RoleCode::try_from(raw.to_vec()).map_err(|_| invalid())?;
@@ -1086,11 +1086,11 @@ fn seats(cid: &Cid, role: &RoleCode, code: InstitutionCode) -> u32 {
         return 1;
     }
     if cid.as_slice()
-        == primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION
+        == primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION
             .cid_number
             .as_bytes()
     {
-        if let Some(spec) = primitives::cid::china::citizenchain::fixed_role(role.as_slice()) {
+        if let Some(spec) = primitives::cid::country::citizenchain::fixed_role(role.as_slice()) {
             return spec.seats;
         }
     }
@@ -1265,7 +1265,7 @@ fn convert_institution(
             person_cid,
         })
     });
-    // 资料与 LR 任职使用同一人员 CID；缺姓名或绑定证据时保留永久岗位和空缺。
+    // 资料与 LR 任职使用同一人员 CID；缺姓名或绑定证据时保留永久岗位和空缺。 / The information is the same person CID as the LR position; permanent positions and vacancies are retained when the name or binding evidence is missing.
     if legal_representative.is_none() && !assigned.is_empty() {
         progress.counts.missing_people += assigned.len() as u64;
         progress.counts.assignments -= assigned.len() as u64;
@@ -1379,7 +1379,7 @@ impl Institutions {
         })
     }
 
-    /// 共用只读行数预算；历史行与期限桶中的引用均计入，不创建链上游标或计数器。
+    /// 共用只读行数预算；历史行与期限桶中的引用均计入，不创建链上游标或计数器。 / Share the read-only line budget; references in the historical row and the term bucket are included, and no link marker or counter is created.
     fn inspect_rows(
         pallet: &[u8],
         table: &[u8],
@@ -1398,7 +1398,7 @@ impl Institutions {
         Ok(())
     }
 
-    /// 不依赖活跃索引判断结案；通过后释放索引的提案及孤儿执行待办同样拒绝。
+    /// 不依赖活跃索引判断结案；通过后释放索引的提案及孤儿执行待办同样拒绝。 / Do not rely on the active index to judge the case; the proposal released after passing the index and the orphan execution pending are also rejected.
     fn preflight_proposals() -> Result<(), DispatchError> {
         let mut remaining = ACTIVE_CHECK_LIMIT;
         let active_prefix = prefix(b"VotingEngine", ACTIVE_PROPOSALS);
@@ -1407,7 +1407,7 @@ impl Institutions {
             ACTIVE_PROPOSALS,
             &mut remaining,
             |key, _| {
-                // 已结案主体可保留空向量；非空、损坏或错误单值键均不能作为空闲状态。
+                // 已结案主体可保留空向量；非空、损坏或错误单值键均不能作为空闲状态。 / The closed subject can keep the empty vector; non-empty, damaged or wrong single-value keys cannot be used as idle.
                 frame_support::ensure!(
                     key.len() > active_prefix.len()
                         && sp_io::storage::get(key).is_some_and(|bytes| bytes.as_ref() == [0u8]),
@@ -1423,7 +1423,7 @@ impl Institutions {
         );
         let mut terminal = BTreeMap::new();
         Self::inspect_rows(b"VotingEngine", b"Proposals", &mut remaining, |key, _| {
-            // 编号扩宽在机构预检之后：版本0读取原u64键，版本1读取现行u128键。
+            // 编号扩宽在机构预检之后：版本0读取原u64键，版本1读取现行u128键。 / After the pre-inspection of the number: version 0 reads the original u64 key, and version 1 reads the current u128 key.
             let id = if version == StorageVersion::new(0) {
                 u128::from(one_key::<u64>(&key[32..])?)
             } else {
@@ -1443,7 +1443,7 @@ impl Institutions {
             Ok(())
         })?;
 
-        // 这些表会继续执行业务、重试或终态副作用；即使缺提案或状态已终态也属不一致待办。
+        // 这些表会继续执行业务、重试或终态副作用；即使缺提案或状态已终态也属不一致待办。 / These tables will continue to perform business, retry or end-state side effects; even if the proposal is missing or the state is in the final state, it is inconsistent to be done.
         for table in [
             b"PendingProposalExecutions".as_slice(),
             b"ProposalExecutionRetryStates",
@@ -1475,7 +1475,7 @@ impl Institutions {
                 == queue_position(b"PendingCleanupQueueTail")?,
             DispatchError::Other("旧链清理队列与游标不一致")
         );
-        // 成功重试后期限桶可以尚未轮到清除；只允许空桶或指向已核验终态的历史引用。
+        // 成功重试后期限桶可以尚未轮到清除；只允许空桶或指向已核验终态的历史引用。 / After a successful retry, the term bucket can be cleared before it is the turn; only empty barrels or historical references to verified end states are allowed.
         Self::inspect_rows(
             b"VotingEngine",
             b"ExecutionRetryDeadlines",
@@ -1517,7 +1517,7 @@ impl Institutions {
         Ok(())
     }
 
-    /// 旧个人账户不做兼容迁移；只检查业务表，保留版本键和已终态个人历史。
+    /// 旧个人账户不做兼容迁移；只检查业务表，保留版本键和已终态个人历史。 / The old personal account does not do compatibility migration; only check the business table and keep the version key and the personal history of the final state.
     fn preflight_personal(legacy: bool) -> Result<(), DispatchError> {
         for (pallet, table) in [
             (b"PersonalManage".as_slice(), b"PersonalAccounts".as_slice()),
@@ -1530,7 +1530,7 @@ impl Institutions {
                 DispatchError::Other("旧个人多签状态非空，不能升级")
             );
         }
-        // 共享阈值表只在首次旧链切换前检查；不阻断完成迁移后新Personal的正常治理。
+        // 共享阈值表只在首次旧链切换前检查；不阻断完成迁移后新Personal的正常治理。 / The shared threshold table is only checked before the first old chain switch; it does not block the normal governance of the new Personal after the migration is completed.
         if legacy || StorageVersion::get::<PublicEntity>() < StorageVersion::new(VERSION) {
             for table in [
                 b"ActivePersonalThresholds".as_slice(),
@@ -1548,7 +1548,7 @@ impl Institutions {
 
     fn preflight() -> Result<(), DispatchError> {
         check_founder()?;
-        // 旧待执行机构操作只能在旧版本完成。检查在任何迁移进度写入前执行。
+        // 旧待执行机构操作只能在旧版本完成。检查在任何迁移进度写入前执行。 / The operation of the old pending mechanism can only be completed in the old version. Check the execution before any migration progress is written.
         for public in [true, false] {
             let (old, new, _) = names(public);
             for table in [
@@ -1608,7 +1608,7 @@ impl Institutions {
     fn finish(mut progress: Progress) -> Result<(), DispatchError> {
         for public in [true, false] {
             let (old, _, admin) = names(public);
-            // 每个已知条目已完成；未知旧键留作失败证据，禁止整前缀盲删。
+            // 每个已知条目已完成；未知旧键留作失败证据，禁止整前缀盲删。 / Each known entry has been completed; the unknown old key is left as evidence of failure, and the blind deletion of the whole prefix is prohibited.
             let version = prefix(old, b":__STORAGE_VERSION__:");
             sp_io::storage::clear(&version);
             let mut old_prefix = sp_io::hashing::twox_128(old).to_vec();
@@ -1630,9 +1630,9 @@ impl Institutions {
         Ok(())
     }
 
-    /// 补齐本次明确接替的七个岗位；五条原任职保留，人员及当前钱包取链上真源。
+    /// 补齐本次明确接替的七个岗位；五条原任职保留，人员及当前钱包取链上真源。 / Make up for the seven positions clearly taken over this time; five original positions are retained, and the personnel and current wallets are taken from the real source on the chain.
     fn add_founder_assignments(counts: &mut Counts) -> Result<(), DispatchError> {
-        use primitives::cid::china::{china_cb::CHINA_CB, citizenchain};
+        use primitives::cid::country::{country_cb::COUNTRY_CB, citizenchain};
         use primitives::governance_skeleton::{
             federal_registry_institution, fixed_institutions, province_commissioner_role_code,
             ROLE_CODE_CHIEF_JUSTICE, ROLE_CODE_COMMITTEE_MEMBER, ROLE_CODE_CONSTITUTION_GUARD,
@@ -1657,7 +1657,7 @@ impl Institutions {
                 && crate::Identity::person_account(&person_cid).is_some(),
             invalid()
         );
-        let nrc = CHINA_CB
+        let nrc = COUNTRY_CB
             .iter()
             .find(|entry| {
                 institution_code_from_bytes(entry.cid_number.as_bytes())
@@ -1668,7 +1668,7 @@ impl Institutions {
             .into_iter()
             .find(|entry| entry.code == primitives::cid::code::NJD)
             .ok_or_else(invalid)?;
-        // N01、G01、Z01、J01、J08、J09、J11各补一席，不改变固定席位或治理阈值。
+        // N01、G01、Z01、J01、J08、J09、J11各补一席，不改变固定席位或治理阈值。 / N01, G01, Z01, J01, J08, J09, J11 each make up one seat, and do not change the fixed seats or governance threshold.
         for (raw_cid, raw_role) in [
             (nrc.cid_number, ROLE_CODE_COMMITTEE_MEMBER.to_vec()),
             (
@@ -1714,7 +1714,7 @@ impl Institutions {
                     && !rows.iter().any(|row| row.person_cid == person_cid),
                 invalid()
             );
-            // 记录真实迁移区块及本链身份，不伪造区块0已有任职或另存钱包。
+            // 记录真实迁移区块及本链身份，不伪造区块0已有任职或另存钱包。 / Record the real migration block and the identity of this chain, and do not forge block 0 to be in office or save the wallet.
             let source_ref = (
                 frame_system::Pallet::<Runtime>::block_hash(0),
                 frame_system::Pallet::<Runtime>::block_number(),
@@ -1737,13 +1737,13 @@ impl Institutions {
         Ok(())
     }
 
-    /// 预读与完整处理分别计价。false表示只完成有界预读，游标不动，下块继续。
+    /// 预读与完整处理分别计价。false表示只完成有界预读，游标不动，下块继续。 / Pre-reading and complete processing are charged separately. False means that only the bounded pre-reading is completed, the cursor does not move, and the next block continues.
     fn row_weight(progress: &Progress, remaining: Weight) -> Option<(Weight, bool)> {
         let table = progress.table;
         let db = RocksDbWeight::get();
         if table < PURGE {
-            // V0证明包含来源值；预读前先保留完整有界来源及路径空间。
-            // 不再把尚未发生的目标写入、人员查询一并当作预读门槛。
+            // V0证明包含来源值；预读前先保留完整有界来源及路径空间。 / V0 certificate contains source values; keep the complete bounded source and path space before pre-reading.
+            // 不再把尚未发生的目标写入、人员查询一并当作预读门槛。 / No longer write the goals that have not yet occurred and take personnel inquiries as the pre-reading threshold.
             let probe = Weight::from_parts(150_000_000, MAX_ROW_BYTES as u64 + 65_536 + 1_024)
                 .saturating_add(db.reads(2));
             if !probe.all_lte(remaining) {
@@ -1790,8 +1790,8 @@ impl Institutions {
                 )
                 .saturating_add(db.reads_writes(20 + 4 * people, 4))
             } else {
-                // 逐行值和键按实际编码长度双份预留；同一来源长度探测/取值
-                // 共享证明，附加路径按真实交叉核验种类预留，不按重复读取叠加。
+                // 逐行值和键按实际编码长度双份预留；同一来源长度探测/取值 / Line-by-line values and keys are reserved in duplicate according to the actual coding length; the same source length detection/value
+                // 共享证明，附加路径按真实交叉核验种类预留，不按重复读取叠加。 / Share the certificate, and the additional path is reserved according to the real cross-verification type, and does not overlap according to the repeated reading.
                 let (paths, reads) = match name {
                     b"Institutions" => (2_048u64, 24),
                     b"InstitutionAccounts" => (1_024, 15),
@@ -1815,8 +1815,8 @@ impl Institutions {
         }
         Some((
             if table == END {
-                // 保留原PRC处理预留，补记由两席增至七席的五组机构/岗位/任职读取与写入。
-                // 不扩大每块四分之一预算；CPU预留按原两席处理量保守扩展至七席。
+                // 保留原PRC处理预留，补记由两席增至七席的五组机构/岗位/任职读取与写入。 / Keep the original PRC processing reservation, and make up for the reading and writing of five groups of institutions/posts/positions from two seats to seven seats.
+                // 不扩大每块四分之一预算；CPU预留按原两席处理量保守扩展至七席。 / Do not expand the budget of a quarter of each block; the CPU reservation is conservatively expanded to seven seats according to the original two-seat processing capacity.
                 Weight::from_parts(2_100_000_000, 1_200_000)
                     .saturating_add(db.reads_writes(143, 69))
             } else {
@@ -1863,7 +1863,7 @@ impl Institutions {
             });
             if result.is_err() {
                 sp_runtime::print(INVALID);
-                // 游标和原始证据保留在失败批次之前。升级验收必须先用最终状态排演。
+                // 游标和原始证据保留在失败批次之前。升级验收必须先用最终状态排演。 / The cursor and original evidence are kept before the failed batch. The upgrade acceptance must be rerealled in the final state first.
                 break;
             }
             if done {
@@ -1890,7 +1890,7 @@ impl OnRuntimeUpgrade for Institutions {
         if !legacy {
             return weight;
         }
-        // 新 Runtime 启动前即核验旧链已处于可迁移状态，避免旧活动提案被新逻辑消费。
+        // 新 Runtime 启动前即核验旧链已处于可迁移状态，避免旧活动提案被新逻辑消费。 / Before the new Runtime starts, it is verified that the old chain is in a migrable state to avoid the old activity proposal being consumed by the new logic.
         Self::preflight().expect("机构迁移前置检查失败");
         unhashed::put(PROGRESS, &Progress::default());
         weight.saturating_add(db.writes(1))
@@ -1908,7 +1908,7 @@ impl MultiStepMigrator for Institutions {
     }
 }
 
-// EVM 账户迁移扫描实体前缀。机构迁移完成前保留原游标，按既有钩子随后继续。
+// EVM 账户迁移扫描实体前缀。机构迁移完成前保留原游标，按既有钩子随后继续。 / EVM account migration scans the entity prefix. Keep the original cursor before the institutional migration is completed, and continue with the existing hook.
 const EVM_DEFERRED: &[u8] = b":citizenchain:entity-migration:evm-deferred:v1";
 pub struct EvmBackfill;
 

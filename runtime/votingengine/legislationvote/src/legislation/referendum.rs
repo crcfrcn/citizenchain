@@ -1,4 +1,4 @@
-//! 公投数学判定统一委托 constitution 单源。
+//! 公投数学判定统一委托 constitution 单源。 / The unified entrustment of the constitution in the mathematical judgment of the referendum.
 
 pub(crate) fn passed(eligible: u64, yes: u64, no: u64) -> bool {
     primitives::constitution::referendum_passed(eligible, yes, no)
@@ -6,7 +6,7 @@ pub(crate) fn passed(eligible: u64, yes: u64, no: u64) -> bool {
 use crate::*;
 
 impl<T: Config> Pallet<T> {
-    /// 内部全过 → 推进至强制公投阶段(对标 joint advance_to_referendum)。
+    /// 内部全过 → 推进至强制公投阶段(对标 joint advance_to_referendum)。 / Internal all passed → advance to the mandatory referendum stage (consecion joint advance_to_referendum).
     pub(crate) fn advance_to_referendum(proposal_id: u128) -> DispatchResult {
         let now = <frame_system::Pallet<T>>::block_number();
         let end = now.saturating_add(Self::stage_duration());
@@ -58,7 +58,7 @@ impl<T: Config> Pallet<T> {
 }
 
 impl<T: Config> Pallet<T> {
-    /// 公投投票：读取快照时完整公民主体并按永久 CID 去重（期满计票）。
+    /// 公投投票：读取快照时完整公民主体并按永久 CID 去重（期满计票）。 / Referendum voting: When reading the snapshot, complete the citizen subject and de-weight it according to the permanent CID (counting votes at the expiration of the term).
     pub fn do_cast_referendum_vote(
         who: T::AccountId,
         proposal_id: u128,
@@ -113,7 +113,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// 公投阶段超时结算:按宪法 ≥70% 参与 + ≥70% 赞成判定。
+    /// 公投阶段超时结算:按宪法 ≥70% 参与 + ≥70% 赞成判定。 / Overtime settlement in the referendum stage: according to the constitution ≥70% participation + ≥70% in favor.
     pub fn do_finalize_referendum_timeout(
         proposal: &Proposal<frame_system::pallet_prelude::BlockNumberFor<T>, T::AccountId>,
         proposal_id: u128,
@@ -134,7 +134,7 @@ impl<T: Config> Pallet<T> {
         let eligible_total = <engingcore::Pallet<T>>::population_eligible_total_of(proposal_id)
             .ok_or(Error::<T>::CitizenEligibleTotalNotSet)?;
         if crate::legislation::referendum::passed(eligible_total, tally.yes, tally.no) {
-            // 公投通过:修宪(特别案)转护宪大法官终审,否则直接生效。
+            // 公投通过:修宪(特别案)转护宪大法官终审,否则直接生效。 / The referendum is passed: the constitutional amendment (special case) shall be transferred to the constitutional justice for final judgment, otherwise it will take effect directly.
             let meta = pallet::LegislationMetas::<T>::get(proposal_id)
                 .ok_or(Error::<T>::ProposalMetaMissing)?;
             Self::finalize_or_guard(proposal_id, meta.needs_guard)

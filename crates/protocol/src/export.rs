@@ -1,12 +1,12 @@
-//! 从统一注册表生成各语言的二维码码型、字段和动作声明。
+//! 从统一注册表生成各语言的二维码码型、字段和动作声明。 / Generate QR code types, fields and action statements of each language from the unified registry.
 
 use crate::registry::{actions, fields, kinds, reject_reasons, RegistryError};
 use serde_json::{json, Value};
 
-/// 导出 registry JSON，供后续生成 Dart/TypeScript 产物。
+/// 导出 registry JSON，供后续生成 Dart/TypeScript 产物。 / Export registry JSON for subsequent generation of Dart/TypeScript artifacts.
 ///
-/// JSON 主要用于人工审计；移动端实际消费的 Dart 常量由
-/// [export_registry_dart] 生成，避免 App / Wallet 各自维护第二套动作表。
+/// JSON 主要用于人工审计；移动端实际消费的 Dart 常量由 / JSON is mainly used for manual audit; the Dart constant of actual consumption of mobile terminal is
+/// [export_registry_dart] 生成，避免 App / Wallet 各自维护第二套动作表。 / [export_registry_dart] generates to avoid App / Wallet maintaining the second set of action tables.
 pub fn export_registry_json() -> Result<String, RegistryError> {
     let value = serde_json::json!({
         "actions": actions()?,
@@ -17,9 +17,9 @@ pub fn export_registry_json() -> Result<String, RegistryError> {
     Ok(serde_json::to_string_pretty(&value)?)
 }
 
-/// 导出 Dart QR_V1 envelope/body 结构校验器。
+/// 导出 Dart QR_V1 envelope/body 结构校验器。 / Export Dart QR_V1 envelope/body structure checker.
 ///
-/// 生成文件只承载有限约束词汇表的解释器；具体页面仍负责决定允许接收哪一种 `k`。
+/// 生成文件只承载有限约束词汇表的解释器；具体页面仍负责决定允许接收哪一种 `k`。 / The generated file only carries the interpreter of the limited constrained glossary; the specific page is still responsible for deciding which kind of `k` is allowed to be received.
 pub fn export_qr_bodies_dart() -> Result<String, RegistryError> {
     let schema = serde_json::to_string_pretty(&normalized_kinds()?)?;
     let kind_enum = export_dart_kind_enum()?;
@@ -158,7 +158,7 @@ class GeneratedQrBodySchema {{
     ))
 }
 
-/// 导出 React/TypeScript 共用的 QR_V1 结构校验器。
+/// 导出 React/TypeScript 共用的 QR_V1 结构校验器。 / Export the QR_V1 structure checker shared by React/TypeScript.
 pub fn export_qr_bodies_typescript() -> Result<String, RegistryError> {
     let schema = serde_json::to_string_pretty(&normalized_kinds()?)?;
     Ok(format!(
@@ -259,7 +259,7 @@ function exactKeys(data: Record<string, unknown>, expected: readonly string[], c
     ))
 }
 
-/// OnChina Rust 只生成接线层，真正的约束解释器唯一位于共享 crate。
+/// OnChina Rust 只生成接线层，真正的约束解释器唯一位于共享 crate。 / OnChina Rust only generates the wiring layer, and the real constraint interpreter is only located in the shared crate.
 pub fn export_qr_bodies_rust() -> Result<String, RegistryError> {
     let mut entries = kinds()?;
     entries.sort_by_key(|kind| kind.kind_code);
@@ -400,10 +400,10 @@ fn rust_upper_camel(value: &str) -> String {
         .collect()
 }
 
-/// 导出 Dart registry 生成文件。
+/// 导出 Dart registry 生成文件。 / Export the Dart registry generated file.
 ///
-/// 该产物是 CitizenApp / CitizenWallet 的唯一扫码动作与中文字段表来源：
-/// 两端 UI 样式可以不同，但动作码、action_key、中文动作名、字段中文名必须逐字节一致。
+/// 该产物是 CitizenApp / CitizenWallet 的唯一扫码动作与中文字段表来源： / This artifacts is the only scanning action and Chinese field table source of CitizenApp / CitizenWallet:
+/// 两端 UI 样式可以不同，但动作码、action_key、中文动作名、字段中文名必须逐字节一致。 / The UI style at both ends can be different, but the action code, action_key, Chinese action name, and field Chinese name must be the same by byte.
 pub fn export_registry_dart() -> Result<String, RegistryError> {
     let mut actions = actions()?;
     actions.sort_by_key(|action| action.action_code);
@@ -464,7 +464,7 @@ pub fn export_registry_dart() -> Result<String, RegistryError> {
 
     out.push_str("  static const Map<String, String> fieldValueZhByKey = {\n");
     for field in fields.iter().filter(|field| field.field_value_zh.is_some()) {
-        // 上方过滤已保证字段值存在；保留防御分支，避免生成器使用断言式解包。
+        // 上方过滤已保证字段值存在；保留防御分支，避免生成器使用断言式解包。 / The upper filter has ensured the existence of the field value; keep the defense branch to avoid the generator from using assertions to unpack.
         let Some(field_value_zh) = field.field_value_zh.as_ref() else {
             continue;
         };

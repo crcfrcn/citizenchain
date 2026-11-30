@@ -1,4 +1,4 @@
-//! 验证会员调价调用的准确索引、字段顺序及零价格拒绝。
+//! 验证会员调价调用的准确索引、字段顺序及零价格拒绝。 / Verify the accurate index, field order and zero price rejection of the member's price adjustment call.
 
 use super::*;
 

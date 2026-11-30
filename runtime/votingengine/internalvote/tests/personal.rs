@@ -1,4 +1,4 @@
-//! 个人多签引擎的冻结钱包、全员生命周期、1..N普通阈值及互斥回归。
+//! 个人多签引擎的冻结钱包、全员生命周期、1..N普通阈值及互斥回归。 / The frozen wallet of the personal multi-sign engine, all lifecycle, 1.. N ordinary threshold and mutually exclusive regression testing.
 use super::*;
 
 #[test]
@@ -251,7 +251,7 @@ fn personal_range_is_independent_from_institution_majority() {
                 );
             }
         }
-        // 机构仍要求严格多数，不能借用个人1/N规则。
+        // 机构仍要求严格多数，不能借用个人1/N规则。 / Institutions still require a strict majority and cannot borrow personal 1/N rules.
         assert!(InternalVote::ensure_dynamic_threshold(4, 2).is_err());
         assert_ok!(InternalVote::ensure_dynamic_threshold(4, 3));
         assert!(

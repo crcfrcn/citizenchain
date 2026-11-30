@@ -1,4 +1,4 @@
-//! 验证公民规范账户输出及并发编辑和过期投影的事务回滚。
+//! 验证公民规范账户输出及并发编辑和过期投影的事务回滚。 / Verify the transaction rollback of citizen-standard account output and concurrent editing and expired projection.
 
 use super::*;
 use crate::citizens::admin_entry::CitizenWrites;
@@ -74,7 +74,7 @@ fn input() -> AdminEditCitizenInput {
         family_name: "程".to_string(),
         given_name: "伟".to_string(),
         city_code: "018".to_string(),
-        // 唯一 china.sqlite 中 GZ/018 的真实三位镇码（坪乐镇）。
+        // 唯一 china.sqlite 中 GZ/018 的真实三位镇码（坪乐镇）。 / The only real three-digit town code of GZ/018 in china.sqlite (Pingle Town).
         town_code: "013".to_string(),
         voting_eligible: true,
         citizen_sex: "MALE".to_string(),
@@ -224,25 +224,25 @@ fn empty_immutable_fields_are_initialized() {
 #[test]
 fn immutable_birth_date_cannot_change() {
     let mut existing = base_record();
-    existing.citizen_birth_date = "1988-05-20".to_string(); // 已初始化
+    existing.citizen_birth_date = "1988-05-20".to_string(); // 已初始化 / Initialized
     let mut edit = input();
-    edit.citizen_birth_date = "1990-01-01".to_string(); // 试图改出生日期
+    edit.citizen_birth_date = "1990-01-01".to_string(); // 试图改出生日期 / Try to change the date of birth
     let err = resolve_locked_identity(&existing, &edit).unwrap_err();
     assert!(err.contains("出生日期"));
 }
 
 #[test]
 fn name_is_mutable_not_locked() {
-    // 姓名可变:即便现存已有姓名,改名也不应触发锁定拒绝(姓名不进 LockedIdentity)。
+    // 姓名可变:即便现存已有姓名,改名也不应触发锁定拒绝(姓名不进 LockedIdentity)。 / The name can be changed: Even if there is already a name, the name change should not trigger the pinned rejection (the name does not enter LockedIdentity).
     let mut existing = base_record();
     existing.citizen_sex = "MALE".to_string();
     let mut edit = input();
-    edit.family_name = "王".to_string(); // 改姓
-    edit.given_name = "五".to_string(); // 改名
-    edit.citizen_sex = "MALE".to_string(); // 不可变一致 → 保持
+    edit.family_name = "王".to_string(); // 改姓 / Change the surname
+    edit.given_name = "五".to_string(); // 改名 / Rename
+    edit.citizen_sex = "MALE".to_string(); // 不可变一致 → 保持 / Immatable consistency → Maintain
     let locked = resolve_locked_identity(&existing, &edit).expect("ok");
-    assert_eq!(locked.citizen_sex, "MALE"); // 不可变字段仍锁定
-                                            // 姓名的实际采用在 handler 直接取 input,不受 lock 影响。
+    assert_eq!(locked.citizen_sex, "MALE"); // 不可变字段仍锁定 / Immunable fields are still pinned
+                                            // 姓名的实际采用在 handler 直接取 input,不受 lock 影响。 / The actual use of the name is directly used in the handler to take input, which is not affected by lock.
 }
 
 #[test]
@@ -251,8 +251,8 @@ fn immutable_field_kept_when_input_matches_or_empty() {
     existing.citizen_birth_date = "1988-05-20".to_string();
     existing.citizen_sex = "MALE".to_string();
     let mut edit = input();
-    edit.citizen_birth_date = String::new(); // 入参空 → 保持
-    edit.citizen_sex = "MALE".to_string(); // 一致 → 保持
+    edit.citizen_birth_date = String::new(); // 入参空 → 保持 / Enter the air → maintain
+    edit.citizen_sex = "MALE".to_string(); // 一致 → 保持 / Consistent → Maintain
     let locked = resolve_locked_identity(&existing, &edit).expect("ok");
     assert_eq!(locked.citizen_birth_date, "1988-05-20");
     assert_eq!(locked.citizen_sex, "MALE");
@@ -260,10 +260,10 @@ fn immutable_field_kept_when_input_matches_or_empty() {
 
 #[test]
 fn voting_eligible_requires_birth_date() {
-    let existing = base_record(); // 出生日期空
+    let existing = base_record(); // 出生日期空 / Date of birth empty
     let mut edit = input();
     edit.citizen_birth_date = String::new();
-    // 隔离出生日期校验:清空出生地三段与居住市镇,避免行政区校验先行拦截。
+    // 隔离出生日期校验:清空出生地三段与居住市镇,避免行政区校验先行拦截。 / Quarantine date of birth verification: empty the three sections of the place of birth and the town where you live, so as to avoid the first interception of the administrative verification.
     edit.birth_province_code = String::new();
     edit.birth_city_code = String::new();
     edit.birth_town_code = String::new();

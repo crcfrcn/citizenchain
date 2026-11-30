@@ -1,4 +1,4 @@
-//! 基准测量决议销毁提案及执行重试入口。
+//! 基准测量决议销毁提案及执行重试入口。 / The benchmark measurement resolution destroys the proposal and implements the retry entrance.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -8,22 +8,22 @@ use frame_system::RawOrigin;
 use sp_runtime::traits::SaturatedConversion;
 
 use crate::{BalanceOf, Call, Config, Pallet};
-use primitives::cid::china::china_cb::CHINA_CB;
+use primitives::cid::country::country_cb::COUNTRY_CB;
 
 fn decode_account<T: Config>(raw: [u8; 32]) -> T::AccountId {
     T::AccountId::decode(&mut &raw[..]).expect("benchmark account must decode")
 }
 
 fn prc_institution<T: Config>() -> T::AccountId {
-    decode_account::<T>(CHINA_CB[1].main_account)
+    decode_account::<T>(COUNTRY_CB[1].main_account)
 }
 
 fn prc_admin<T: Config>(index: usize) -> T::AccountId {
-    frame_benchmarking::account(CHINA_CB[1].cid_number, index as u32, 0)
+    frame_benchmarking::account(COUNTRY_CB[1].cid_number, index as u32, 0)
 }
 
 fn prc_cid_number() -> engingcore::CidNumber {
-    CHINA_CB[1]
+    COUNTRY_CB[1]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -61,6 +61,6 @@ mod benchmarks {
         assert!(engingcore::Pallet::<T>::get_proposal_data(proposal_id).is_some());
     }
 
-    // execute_destroy benchmark 已废弃: 该 wrapper extrinsic 已统一到
-    // VotingEngine::retry_passed_proposal,benchmark 由 engingcore 自身覆盖。
+    // execute_destroy benchmark 已废弃: 该 wrapper extrinsic 已统一到 / execute_destroy benchmark has been abandoned: the wrapper extrinsic has been unified to
+    // VotingEngine::retry_passed_proposal,benchmark 由 engingcore 自身覆盖。 / VotingEngine::retry_passed_proposal, benchmark is covered by engingcore itself.
 }

@@ -1,4 +1,4 @@
-// 根据六类私权机构规则提供登记弹窗并复用共用表单。
+// 根据六类私权机构规则提供登记弹窗并复用共用表单。 / Provide registration pop-up windows and reuse shared forms according to the rules of six types of private rights institutions.
 
 import React from 'react';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';

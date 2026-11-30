@@ -1,4 +1,4 @@
-/* 定义节点桌面全局主题、布局和通用控件样式。 */
+/* 定义节点桌面全局主题、布局和通用控件样式。 / Define the node desktop global theme, layout and general control style. */
 
 * {
   box-sizing: border-box;
@@ -33,6 +33,18 @@ body {
   background: var(--bg-page);
   height: 100vh;
 }
+
+/* 标题区域复用Tauri拖动与窗控，国家码位于名称右上方。 / Tauri title area with a country capsule at the name's upper right. */
+.app-titlebar { position:relative; flex:none; display:flex; align-items:center; justify-content:flex-start; height:32px; margin:-8px -8px 12px; padding:0 8px; user-select:none; }
+.app-brand { position:relative; display:inline-flex; align-items:center; font-weight:600; font-size:14px; padding-right:32px; pointer-events:none; }
+.country-code-capsule { position:absolute; right:0; top:-5px; display:inline-flex; align-items:center; justify-content:center; height:12px; border:1px solid var(--border); border-radius:999px; background:var(--bg-card); color:var(--text-secondary); padding:0 6px; font-size:10px; line-height:1; letter-spacing:.04em; }
+/* 保留原文字占位以保持胶囊宽度，字样缩至原来的80%。 / Keep original text metrics for capsule width and scale the label to 80%. */
+.country-code-capsule > span { display:inline-block; transform:scale(.8); }
+.window-controls { position:absolute; right:0; top:0; height:32px; display:flex; }
+.window-controls button { width:38px; height:32px; border:0; border-radius:4px; background:transparent; color:var(--text-secondary); cursor:pointer; font-size:18px; }
+.window-controls button:hover { background:var(--bg-card); color:var(--text-primary); }
+.window-controls button:last-child:hover { background:#b91c1c; color:white; }
+.window-controls button:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }
 
 .page > .app,
 .home-dual-panel {
@@ -572,7 +584,7 @@ body {
   min-width: 0;
 }
 
-/* 下载进度紧邻按钮左侧，不阻塞设置页其它操作。 */
+/* 下载进度紧邻按钮左侧，不阻塞设置页其它操作。 / The download progress is next to the left side of the button, and does not block other operations on the setting page. */
 .settings-download-progress { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .settings-download-progress progress { width: 110px; height: 8px; accent-color: #22c55e; }
 
@@ -785,23 +797,6 @@ button[disabled] {
   transition: all 0.2s;
 }
 
-.top-nav-settings-button {
-  position: relative;
-}
-
-.top-nav-update-dot {
-  position: absolute;
-  top: 7px;
-  right: 14px;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: #ef4444;
-  border: 1.5px solid var(--bg-page);
-  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.16);
-  pointer-events: none;
-}
-
 .top-nav button:hover {
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.05);
@@ -857,7 +852,7 @@ select option:checked {
   color: #fbbf24;
 }
 
-/* 挖矿页固定统计、收益与标题，仅出块记录内部滚动。 */
+/* 挖矿页固定统计、收益与标题，仅出块记录内部滚动。 / The mining page has fixed statistics, income and titles, and only the internal scrolling of the block record. */
 .app:has(.mining-records-section) {
   display: flex;
   flex-direction: column;
@@ -928,7 +923,7 @@ select option:checked {
   overflow-wrap: anywhere;
 }
 
-/* 顶部节点统计保持正常位置，避免越过内容区边界被裁切。 */
+/* 顶部节点统计保持正常位置，避免越过内容区边界被裁切。 / The top node statistics remain in a normal position to avoid being cropped across the boundary of the content area. */
 .network-node-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(110px, 1fr));
@@ -1014,19 +1009,19 @@ select option:checked {
   background: rgba(15, 23, 42, 0.72);
 }
 
-/* 首页说明与机构账户说明共用宽度；窄窗口仍保留两侧留白。 */
+/* 首页说明与机构账户说明共用宽度；窄窗口仍保留两侧留白。 / The description of the home page and the description of the institution share the width; the narrow window still leaves white on both sides. */
 .home-metric-help-dialog,
 .institution-account-help-dialog {
   width: 492px;
   max-width: calc(100% - 32px);
 }
 
-/* 公民链第2、3条在常规窗口内单行显示。 */
+/* 公民链第2、3条在常规窗口内单行显示。 / Articles 2 and 3 of CitizenChain are displayed in a single line in the regular window. */
 .chain-help-dialog {
   width: 540px;
 }
 
-/* 手续费收益第1条的新文案容纳为两行。 */
+/* 手续费收益第1条的新文案容纳为两行。 / The new copy of Article 1 of the handling fee income contains two lines. */
 .fee-help-dialog {
   width: 492px;
   max-width: calc(100% - 32px);
@@ -1124,7 +1119,7 @@ select option:checked {
   text-align: center;
 }
 
-/* 文档背景占用原外框区域；目录和正文在各自卡片内滚动。 */
+/* 文档背景占用原外框区域；目录和正文在各自卡片内滚动。 / The background of the document occupies the original outer frame area; the table of contents and body scroll in their respective cards. */
 .app:has(.other-tab-section),
 .app:has(.other-tab-section) > .content,
 .other-tab-section {
@@ -1547,7 +1542,7 @@ select option:checked {
   background: #12273a;
 }
 
-/* 白皮书正式文档必须统一字体，标题、英文、副标题、代码块和表格都继承同一套字体。 */
+/* 白皮书正式文档必须统一字体，标题、英文、副标题、代码块和表格都继承同一套字体。 / The official document of the white paper must have a unified font, and the title, English, subtitle, code block and table all inherit the same set of fonts. */
 .local-doc-shell.doc-whitepaper,
 .local-doc-shell.doc-whitepaper .hero h1,
 .local-doc-shell.doc-whitepaper .markdown-body,
@@ -1670,8 +1665,8 @@ select option:checked {
   pointer-events: auto;
 }
 
-/* 宪法按钮距 iframe 右/下边各14px，iframe 距窗口边各16px。
-   白皮书挂到 body，避开文档容器裁切，并使用同一窗口位置和按钮默认字体。 */
+/* 宪法按钮距 iframe 右/下边各14px，iframe 距窗口边各16px。 / The constitutional button is 14px away from the right/below of the iframe, and 16px from the edge of the window.
+   白皮书挂到 body，避开文档容器裁切，并使用同一窗口位置和按钮默认字体。 / Hang the white paper to the body, avoid document container cropping, and use the same window position and button default font. */
 .whitepaper-to-top {
   position: fixed;
   right: 30px;
@@ -1730,7 +1725,7 @@ select option:checked {
   }
 }
 
-/* ── 治理页面 ── */
+/* ── 治理页面 ── / ── Governance page ── */
 
 .governance-section {
   padding: 0 4px;
@@ -1773,7 +1768,7 @@ select option:checked {
   gap: 8px;
 }
 
-/* 两个省级机构列表填满面板，四周沿用面板的 24px 内边距。 */
+/* 两个省级机构列表填满面板，四周沿用面板的 24px 内边距。 / The list of two provincial institutions fills the panel, and the 24px inner margin of the panel is used around it. */
 .app:has(> .content > .institution-list-view),
 .app:has(> .content > .institution-list-view) > .content,
 .institution-list-view {
@@ -1830,7 +1825,7 @@ select option:checked {
   color: var(--text-muted);
 }
 
-/* 机构详情页 */
+/* 机构详情页 / Details page of the institution */
 
 .back-button {
   background: transparent;
@@ -1892,7 +1887,7 @@ select option:checked {
 }
 
 
-/* ── 提案列表 ── */
+/* ── 提案列表 ── / ── List of proposals ── */
 
 .proposal-list {
   display: grid;
@@ -2002,7 +1997,7 @@ select option:checked {
   background: rgba(6, 182, 212, 0.1);
 }
 
-/* ── 提案详情 ── */
+/* ── 提案详情 ── / ── Details of the proposal ── */
 
 .proposal-institution-name {
   font-size: 14px;
@@ -2040,7 +2035,7 @@ select option:checked {
   word-break: break-all;
 }
 
-/* ── 投票进度条 ── */
+/* ── 投票进度条 ── / ── Voting progress bar ── */
 
 .vote-tally {
   margin-bottom: 12px;
@@ -2083,7 +2078,7 @@ select option:checked {
   transition: width 0.3s;
 }
 
-/* ── 冷钱包管理 ── */
+/* ── 冷钱包管理 ── / ── Cold wallet management ── */
 
 .wallet-header {
   display: flex;
@@ -2148,7 +2143,7 @@ select option:checked {
   color: var(--text-primary);
 }
 
-/* 地址输入行：input + 扫码按钮 */
+/* 地址输入行：input + 扫码按钮 / Address input line: input + scan button */
 
 .address-input-row {
   display: flex;
@@ -2187,7 +2182,7 @@ select option:checked {
   cursor: not-allowed;
 }
 
-/* 扫码地址 Modal */
+/* 扫码地址 Modal / Scan the address Modal */
 
 .address-scan-modal-mask {
   position: fixed;
@@ -2314,7 +2309,7 @@ select option:checked {
   box-sizing: border-box;
 }
 
-/* ── 本机岗位授权 ── */
+/* ── 本机岗位授权 ── / ── Local position authorization ── */
 
 .institution-title-row {
   display: flex;
@@ -2352,7 +2347,7 @@ select option:checked {
   align-items: center;
 }
 
-/* ── 机构入口卡片（机构详情页内） ── */
+/* ── 机构入口卡片（机构详情页内） ── / ── Institution entrance card (in the details page of the institution) ── */
 
 .institution-entry-card {
   display: flex;
@@ -2382,7 +2377,7 @@ select option:checked {
   margin-left: 8px;
 }
 
-/* ── 机构列表布局 ── */
+/* ── 机构列表布局 ── / ── Institutional list layout ── */
 
 .institution-list-header {
   display: flex;
@@ -2454,7 +2449,7 @@ select option:checked {
   font-weight: 500;
 }
 
-/* ── 投票操作区 ── */
+/* ── 投票操作区 ── / ── Voting operation area ── */
 
 .vote-action-section {
   border: 1px solid rgba(34, 197, 94, 0.2);
@@ -2513,7 +2508,7 @@ select option:checked {
   margin: 8px 0 0;
 }
 
-/* ── 投票签名弹窗 ── */
+/* ── 投票签名弹窗 ── / ── Voting signature pop-up window ── */
 
 .vote-signing-overlay {
   position: fixed;
@@ -2635,7 +2630,7 @@ select option:checked {
   cursor: not-allowed;
 }
 
-/* 扫码辅助文案 */
+/* 扫码辅助文案 / Scan the code to assist the copywriter */
 
 .qr-instruction {
   font-size: 13px;
@@ -2643,7 +2638,7 @@ select option:checked {
   margin: 0 0 12px;
 }
 
-/* ── QrScanner 组件 ── */
+/* ── QrScanner 组件 ── / ── QrScanner components ── */
 .qr-scanner-shell {display: flex; flex-direction: column; gap: 12px; min-width: 0;}
 
 .qr-scanner-wrapper {
@@ -2684,7 +2679,7 @@ select option:checked {
   text-align: center;
 }
 
-/* 内框四周统一留16px，随正方形摄像头区域缩放。 */
+/* 内框四周统一留16px，随正方形摄像头区域缩放。 / Keep 16px around the inner frame and zoom with the square camera area. */
 .qr-scanner-frame {
   width: calc(100% - 32px);
   height: calc(100% - 32px);
@@ -2693,7 +2688,7 @@ select option:checked {
   box-shadow: 0 0 0 2000px rgba(0, 0, 0, 0.3);
 }
 
-/* ── 公民钱包扫码签名统一面板 ── */
+/* ── 公民钱包扫码签名统一面板 ── / ── CitizenWallet Scan Code Signature Unified Panel ── */
 
 .citizen-signature-modal-overlay {
   position: fixed;
@@ -2879,7 +2874,7 @@ select option:checked {
   }
 }
 
-/* 投票成功 */
+/* 投票成功 / Vote successfully */
 
 .vote-success {
   text-align: center;
@@ -2903,7 +2898,7 @@ select option:checked {
   border-radius: 4px;
 }
 
-/* ── 投票状态已完成 ── */
+/* ── 投票状态已完成 ── / ── The voting status has been completed ── */
 
 .vote-status-done {
   text-align: center;
@@ -2950,7 +2945,7 @@ select option:checked {
   word-break: break-all;
 }
 
-/* ── 发起提案按钮 ── */
+/* ── 发起提案按钮 ── / ── Launch the proposal button ── */
 
 .create-proposal-button {
   background: var(--primary);
@@ -2967,7 +2962,7 @@ select option:checked {
   max-width: 500px;
 }
 
-/* ── 提案类型入口网格 ── */
+/* ── 提案类型入口网格 ── / ── Proposal type entrance grid ── */
 
 .proposal-type-grid {
   display: flex;
@@ -2998,7 +2993,7 @@ select option:checked {
   cursor: not-allowed;
 }
 
-/* ── 身份ID / 多签账户一行 ── */
+/* ── 身份ID / 多签账户一行 ── / ── Identity ID / One line of multiple accounts ── */
 
 .institution-id-inline {
   display: flex;
@@ -3017,7 +3012,7 @@ select option:checked {
   padding: 0;
 }
 
-/* ── Runtime 升级提案页 ── */
+/* ── Runtime 升级提案页 ── / ── Runtime Upgrade Proposal Page ── */
 
 .upgrade-proposal-hint {
   font-size: 13px;
@@ -3080,7 +3075,7 @@ select option:checked {
   margin: 0 0 12px;
 }
 
-/* ── 首页左右双框布局 ── */
+/* ── 首页左右双框布局 ── / ── Left and right double-frame layout of the home page ── */
 
 .home-dual-panel {
   display: grid;
@@ -3090,7 +3085,7 @@ select option:checked {
   min-height: 0;
 }
 
-/* 首页分组采用固定间距，组内子项紧凑排列，金额卡片保持自然高度。 */
+/* 首页分组采用固定间距，组内子项紧凑排列，金额卡片保持自然高度。 / The home page grouping adopts a fixed spacing, the sub-items in the group are arranged compactly, and the amount card maintains a natural height. */
 .home-dual-panel > main.app {
   display: flex;
   flex-direction: column;
@@ -3173,7 +3168,7 @@ select option:checked {
   gap: 10px;
 }
 
-/* 首页三个信息区使用独立标题层级，避免放大全局 section 标题。 */
+/* 首页三个信息区使用独立标题层级，避免放大全局 section 标题。 / The three information areas on the home page use independent title levels to avoid putting the entire section title. */
 .home-summary-section > h2 {
   font-size: 22px;
   font-weight: 700;
@@ -3223,7 +3218,7 @@ select option:checked {
   white-space: nowrap;
 }
 
-/* ── 交易面板 ── */
+/* ── 交易面板 ── / ── Trading panel ── */
 
 .transaction-panel {
   display: flex;
@@ -3334,7 +3329,7 @@ select option:checked {
   padding: 24px 0;
 }
 
-/* ── 转账表单 ── */
+/* ── 转账表单 ── / ── Transfer form ── */
 
 .transfer-form {
   display: flex;
@@ -3443,7 +3438,7 @@ select option:checked {
   outline-offset: -1px;
 }
 
-/* 备注计数保持在输入框外部下方，并与输入框右边缘对齐。 */
+/* 备注计数保持在输入框外部下方，并与输入框右边缘对齐。 / The note count is kept below the outside of the input box and aligned with the right edge of the input box. */
 .transfer-form-remark-counter {
   align-self: flex-end;
   margin: 0;
@@ -3568,7 +3563,7 @@ select option:checked {
   cursor: not-allowed;
 }
 
-/* ── 钱包管理弹窗 ── */
+/* ── 钱包管理弹窗 ── / ── Wallet management pop-up window ── */
 
 .wallet-manager-modal-mask {
   position: fixed;
@@ -3633,7 +3628,7 @@ select option:checked {
   min-width: 100%;
 }
 
-/* 共享名称列由当前最长名称撑开；上下区域共用同一滚动宽度。 */
+/* 共享名称列由当前最长名称撑开；上下区域共用同一滚动宽度。 / The shared name column is supported by the current longest name; the upper and lower areas share the same scrolling width. */
 
 .wallet-row {
   display: grid;
@@ -3742,7 +3737,7 @@ select option:checked {
   text-align: right;
 }
 
-/* 添加区（上方） */
+/* 添加区（上方） / Add area (above) */
 .wallet-add-section-top {
   display: grid;
   grid-template-columns: minmax(0, 150px) minmax(0, 1fr) var(--scan-icon-size);
@@ -3783,10 +3778,10 @@ select option:checked {
   flex-shrink: 0;
 }
 
-/* 圆点、名称、完整地址、金额共享列；滚动由上下区域的共同父级承担。 */
+/* 圆点、名称、完整地址、金额共享列；滚动由上下区域的共同父级承担。 / Dot, name, complete address, amount shared column; scrolling is borne by the common parent level of the upper and lower areas. */
 .wallet-list-scroll {
   display: grid;
-  /* 圆点13px，加行左侧10px内边距和1px边框。 */
+  /* 圆点13px，加行左侧10px内边距和1px边框。 / The dot is 13px, plus the 10px inner margin and 1px border on the left side of the line. */
   grid-template-columns: 24px max-content minmax(max-content, 1fr) max-content;
   column-gap: 10px;
 }
@@ -3861,7 +3856,7 @@ select option:checked {
   margin-top: 12px;
 }
 
-/* ── 转账签名流程弹窗 ── */
+/* ── 转账签名流程弹窗 ── / ── Transfer signature process pop-up window ── */
 
 .transfer-signing-overlay {
   position: fixed;
@@ -3884,7 +3879,7 @@ select option:checked {
   overflow-y: auto;
 }
 
-/* 签名弹窗头部：标题 + 右上角叉 */
+/* 签名弹窗头部：标题 + 右上角叉 / Signature pop-up window head: title + fork in the upper right corner */
 .transfer-signing-header {
   display: flex;
   align-items: center;
@@ -3914,7 +3909,7 @@ select option:checked {
   gap: 12px;
 }
 
-/* 确认摘要行：label 和 value 之间有间距，行间也有间距 */
+/* 确认摘要行：label 和 value 之间有间距，行间也有间距 / Confirm the summary line: there is a spacing between label and value, and there is also a spacing between the lines. */
 .transfer-signing-summary {
   display: flex;
   flex-direction: column;
@@ -4058,12 +4053,12 @@ select option:checked {
 .transaction-history-more {background:var(--action-blue);border-color:var(--action-blue);color:#fff;}
 .transaction-history-pagination {flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:12px;}
 
-/* 批量输入沿用钱包管理的外壳、按钮和圆点，布局只作用于本弹窗。 */
+/* 批量输入沿用钱包管理的外壳、按钮和圆点，布局只作用于本弹窗。 / Batch input follows the shell, button and dot of wallet management, and the layout only affects this pop-up window. */
 .batch-transfer-label {display:flex;align-items:center;gap:12px;}
 .batch-transfer-modal {--batch-row-gap:12px;width:min(800px,calc(100vw - 32px));padding-bottom:12px;}
-/* 扫码层与批量弹窗同属转账表单，须高于钱包弹窗的2000层。 */
+/* 扫码层与批量弹窗同属转账表单，须高于钱包弹窗的2000层。 / The scanning layer and the batch pop-up window belong to the same transfer form, which must be higher than the 2000 layer of the wallet pop-up window. */
 .transfer-form > .address-scan-modal-mask {z-index:2001;}
-/* 为原生焦点外框保留四周空间，滚动区不能裁掉最后一行的底边。 */
+/* 为原生焦点外框保留四周空间，滚动区不能裁掉最后一行的底边。 / Reserve four spaces for the native focus outer frame, and the scrolling area cannot cut the bottom edge of the last line. */
 .batch-transfer-modal > .wallet-manager-body {padding:4px;scroll-padding:4px;}
 .batch-transfer-groups {display:flex;flex-direction:column;gap:var(--batch-row-gap);}
 .batch-transfer-group {display:grid;grid-template-columns:13px minmax(0,150px) minmax(0,1fr) var(--scan-icon-size);gap:8px;align-items:start;}
@@ -4072,7 +4067,7 @@ select option:checked {
 .batch-transfer-group input,.batch-transfer-group .scan-icon-btn {height:var(--scan-icon-size);box-sizing:border-box;}
 .batch-transfer-group textarea {min-height:var(--scan-icon-size);resize:none;overflow-y:hidden;overflow-x:auto;}
 .batch-transfer-group textarea[rows="1"] {height:var(--scan-icon-size);}
-/* 汇总下移，底栏上方与弹窗底部保留相等留白。 */
+/* 汇总下移，底栏上方与弹窗底部保留相等留白。 / The summary is moved down, and the top of the bottom bar is equal to the bottom of the pop-up window. */
 .batch-transfer-summary {display:block;flex:none;margin-top:calc(var(--batch-row-gap) * 3);font-size:13px;line-height:20px;white-space:nowrap;overflow-x:auto;}
 .batch-transfer-footer {display:flex;align-items:center;gap:16px;margin-top:12px;}
 .batch-transfer-mode {display:flex;align-items:center;flex:1;min-width:0;gap:16px;margin:0;padding:0;font-size:14px;line-height:20px;}
@@ -4085,5 +4080,5 @@ select option:checked {
 
 .transfer-scan-icon {display:inline-block;width:18px;height:18px;background-color:currentColor;mask:url('../../../icons/scan.svg') center/contain no-repeat;-webkit-mask:url('../../../icons/scan.svg') center/contain no-repeat;}
 
-/* 标题上下等距；上方沿用弹窗20px内边距。 */
+/* 标题上下等距；上方沿用弹窗20px内边距。 / The top and bottom of the title are equidistant; the upper part follows the 20px inner margin of the pop-up window. */
 .address-scan-modal > .qr-instruction {margin: 0 0 20px;}

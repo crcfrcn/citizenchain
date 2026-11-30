@@ -1,4 +1,4 @@
-//! 验证实际连接去重与角色分类及零连接和损坏结果区分。
+//! 验证实际连接去重与角色分类及零连接和损坏结果区分。 / Verify the difference between actual connection de-weighting and role classification and zero connection and damage results.
 
 use super::*;
 
@@ -9,7 +9,7 @@ use crate::network::normalize_peer_id;
 use crate::network::NetworkOverview;
 use sp_crypto_hashing::twox_128;
 
-// 合法 PeerId 示例：以 "12D3KooW" 开头 + 至少 46 字符 + 纯 ASCII 字母数字
+// 合法 PeerId 示例：以 "12D3KooW" 开头 + 至少 46 字符 + 纯 ASCII 字母数字 / Legal PeerId Example: Start With "12D3KooW" + At Least 46 Characters + Pure ASCII Alphanumeric
 const VALID_PEER_ID: &str = "12D3KooWDpJ7As7BWAwRMfu1VU2WCqNjvq387JEYKDBj4kx6nXTN";
 
 #[test]
@@ -58,10 +58,10 @@ fn institution_catalog_is_only_an_identity_map_not_an_online_node_list() {
     );
 }
 
-/// 存储键必须与链端 `Identity::CidCount` 逐字节一致。
+/// 存储键必须与链端 `Identity::CidCount` 逐字节一致。 / The storage key must be consistent with the chain end `Identity::CidCount` by byte.
 ///
-/// pallet 或 storage 改名后，`state_getStorage` 只会安静地返回 null，
-/// 挖矿页轻节点一格随之常年显示 0 —— 没有任何报错。本测试是唯一的早期告警。
+/// pallet 或 storage 改名后，`state_getStorage` 只会安静地返回 null， / After the pallet or storage is renamed, `state_getStorage` will only quietly return null,
+/// 挖矿页轻节点一格随之常年显示 0 —— 没有任何报错。本测试是唯一的早期告警。 / The light node of the mining page shows 0 all year round - without any error. This test is the only early warning.
 #[test]
 fn cid_count_storage_key_matches_chain_pallet_and_storage_name() {
     let key = cid_count_storage_key();
@@ -70,7 +70,7 @@ fn cid_count_storage_key_matches_chain_pallet_and_storage_name() {
     assert_eq!(&key[16..], twox_128(b"CidCount").as_slice());
 }
 
-/// 链端 `CidCount` 是 `u64`；节点按 8 字节 SCALE 解码，多一字节即判非规范。
+/// 链端 `CidCount` 是 `u64`；节点按 8 字节 SCALE 解码，多一字节即判非规范。 / The chain end `CidCount` is `u64`; the node is decoded according to 8-byte SCALE, and one more byte is judged as non-standard.
 #[test]
 fn cid_count_decodes_exactly_eight_scale_bytes() {
     use codec::Encode;
@@ -116,7 +116,7 @@ fn normalize_peer_id_max_length_ok() {
 
 #[test]
 fn normalize_peer_id_too_short_rejected() {
-    // 以 12D3KooW 开头但不足 46 字符
+    // 以 12D3KooW 开头但不足 46 字符 / Starting with 12D3KooW but less than 46 characters
     assert_eq!(normalize_peer_id("12D3KooWShort"), None);
 }
 

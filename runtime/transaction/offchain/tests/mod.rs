@@ -1,4 +1,4 @@
-//! 装配清算测试Runtime、银行账户及签名和存款夹具。
+//! 装配清算测试Runtime、银行账户及签名和存款夹具。 / Assembly clearing test Runtime, bank account and signature and deposit fixtures.
 
 #![cfg(test)]
 
@@ -46,7 +46,7 @@ impl pallet_balances::Config for Test {
     type ExistentialDeposit = ExistentialDeposit;
 }
 
-// ─── 清算行 fixture ───────────────────────────────────────────────────────
+// ─── 清算行 fixture ─────────────────────────────────────────────────────── / ─── Clearing line fixture ──────────────────────────────────────────────
 
 const BANK_MAIN_BYTES: [u8; 32] = [0xAA; 32];
 const BANK_FEE_BYTES: [u8; 32] = [0xAB; 32];
@@ -54,7 +54,7 @@ const BANK_ADMIN_SEED: [u8; 32] = [0xAC; 32];
 const BANK_CLEARING_BYTES: [u8; 32] = [0xAD; 32];
 const BANK_CID: &[u8] = b"GD001-SCB05-000000001-2026";
 
-// 第二家清算行(跨行结算 fixture):独立 CID(省码 AH≠GD)+ 独立主/费/清算账户。
+// 第二家清算行(跨行结算 fixture):独立 CID(省码 AH≠GD)+ 独立主/费/清算账户。 / The second clearing bank (interbank settlement fixture): independent CID (provincial code AH≠GD) + independent owner/fee/clearing account.
 const BANK2_MAIN_BYTES: [u8; 32] = [0x2A; 32];
 const BANK2_FEE_BYTES: [u8; 32] = [0x2B; 32];
 const BANK2_CLEARING_BYTES: [u8; 32] = [0x2D; 32];
@@ -66,7 +66,7 @@ fn bank_main() -> AccountId32 {
 fn bank_fee() -> AccountId32 {
     AccountId32::new(BANK_FEE_BYTES)
 }
-/// 清算账户:L2 存款准备金池,充值/提现/结算/偿付的资金落点。
+/// 清算账户:L2 存款准备金池,充值/提现/结算/偿付的资金落点。 / Clearing account: L2 deposit reserve pool, top-up/withdrawal/settlement/repayment fund landing point.
 fn bank_clearing() -> AccountId32 {
     AccountId32::new(BANK_CLEARING_BYTES)
 }
@@ -79,7 +79,7 @@ fn bank_admin() -> AccountId32 {
 fn bank_cid() -> crate::InstitutionCidNumber {
     BANK_CID.to_vec().try_into().expect("测试 CID 长度合法")
 }
-/// 第二家清算行的主/费/清算账户与 CID(跨行结算用)。
+/// 第二家清算行的主/费/清算账户与 CID(跨行结算用)。 / The owner/feit/clearing account and CID (for cross-bank settlement) of the second clearing bank.
 fn bank2_main() -> AccountId32 {
     AccountId32::new(BANK2_MAIN_BYTES)
 }
@@ -105,9 +105,9 @@ thread_local! {
 }
 const PROPERTY_ACCOUNT: [u8; 32] = [0xef; 32];
 
-/// Mock `CidAccountQuery`:把 `BANK_MAIN_BYTES` 注册为 K1=S 的主账户，
-/// `BANK_FEE_BYTES` 注册为 K1=S 的费用账户,`BANK_CLEARING_BYTES` 注册为清算账户;
-/// `bank_admin()` 是 `BANK_CID` 的管理员。未注册的 CID / 地址走负路径拒绝。
+/// Mock `CidAccountQuery`:把 `BANK_MAIN_BYTES` 注册为 K1=S 的主账户， / Mock `CidAccountQuery`: Register `BANK_MAIN_BYTES` as the main account of K1=S,
+/// `BANK_FEE_BYTES` 注册为 K1=S 的费用账户,`BANK_CLEARING_BYTES` 注册为清算账户; / `BANK_FEE_BYTES` is registered as a fee account of K1=S, and `BANK_CLEARING_BYTES` is registered as a clearing account;
+/// `bank_admin()` 是 `BANK_CID` 的管理员。未注册的 CID / 地址走负路径拒绝。 / `bank_admin()` is the administrator of `BANK_CID`. Unregistered CID/address rejects the negative path.
 pub struct MockCid;
 
 impl crate::bank_check::CidAccountQuery<AccountId32> for MockCid {
@@ -178,21 +178,21 @@ impl crate::bank_check::CidAccountQuery<AccountId32> for MockCid {
         cid_number == BANK_CID && role_code == bank_role_code().as_slice() && who == &bank_admin()
     }
 
-    /// 测试 mock:BANK_MAIN / BANK2_MAIN 满足资格白名单,负路径单测自行覆盖。
+    /// 测试 mock:BANK_MAIN / BANK2_MAIN 满足资格白名单,负路径单测自行覆盖。 / Test mock: BANK_MAIN / BANK2_MAIN meets the qualification white list, and the negative path single test covers itself.
     fn is_clearing_bank_eligible(addr: &AccountId32) -> bool {
         let bytes: &[u8; 32] = addr.as_ref();
         *bytes == BANK_MAIN_BYTES || *bytes == BANK2_MAIN_BYTES
     }
 
-    /// 测试 mock:BANK_MAIN / BANK2_MAIN 已声明清算行节点。
+    /// 测试 mock:BANK_MAIN / BANK2_MAIN 已声明清算行节点。 / Test mock:BANK_MAIN / BANK2_MAIN has declared the liquidation line node.
     fn is_registered_clearing_node(bank: &AccountId32) -> bool {
         let bytes: &[u8; 32] = bank.as_ref();
         *bytes == BANK_MAIN_BYTES || *bytes == BANK2_MAIN_BYTES
     }
 }
 
-/// 测试用链上费执行器:真取整(`calculate_onchain_fee`)+ 从费用账户扣款;
-/// 把费用账户 seed 成不足即可验证 fail-closed 整批回滚。
+/// 测试用链上费执行器:真取整(`calculate_onchain_fee`)+ 从费用账户扣款; / Test on-chain fee actuator: real whole (`calculate_onchain_fee`) + deduct money from fee account;
+/// 把费用账户 seed 成不足即可验证 fail-closed 整批回滚。 / If the fee account seed is insufficient, you can verify the fail-closed whole batch of rollback.
 pub struct MockOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, u128> for MockOnchainFeeCharger {
     fn charge(
@@ -202,8 +202,8 @@ impl primitives::fee_policy::OnchainFeeCharger<AccountId32, u128> for MockOnchai
     ) -> Result<u128, sp_runtime::DispatchError> {
         let fee = primitives::fee_policy::calculate_onchain_fee(transaction_amount)
             .saturating_add(if has_remark { primitives::fee_policy::FLAT_FEE } else { 0 });
-        // 扣下的 NegativeImbalance 直接丢弃(等额销毁);真实分账由 runtime 的
-        // OnchainExecutionFeeCharger 走 80/10/10,测试桩只验证费用账户被扣。
+        // 扣下的 NegativeImbalance 直接丢弃(等额销毁);真实分账由 runtime 的 / The deducted NegativeImbalance is directly discarded (eval destruction); the real account is divided by runtime
+        // OnchainExecutionFeeCharger 走 80/10/10,测试桩只验证费用账户被扣。 / OnchainExecutionFeeCharger goes 80/10/10, and the test pile only verifies that the fee account is deducted.
         let _imbalance = <Balances as Currency<AccountId32>>::withdraw(
             payer_account_id,
             fee,
@@ -219,13 +219,13 @@ impl offchain::Config for Test {
     type Currency = Balances;
     type MaxBatchSize = ConstU32<256>;
     type MaxBatchSignatureLength = ConstU32<128>;
-    type InstitutionAsset = (); // fail-open,测试白名单放行
+    type InstitutionAsset = (); // fail-open,测试白名单放行 / Fail-open, test whitelist release
     type CidAccountQuery = MockCid;
     type OnchainFeeCharger = MockOnchainFeeCharger;
     type WeightInfo = ();
 }
 
-// ─── 公共 setup ───────────────────────────────────────────────────────────
+// ─── 公共 setup ─────────────────────────────────────────────────────────── / ─── Public setup ────────────────────────────────────────────────
 
 pub(crate) fn new_test_ext() -> TestExternalities {
     let mut t: TestExternalities = frame_system::GenesisConfig::<Test>::default()
@@ -233,11 +233,11 @@ pub(crate) fn new_test_ext() -> TestExternalities {
         .unwrap()
         .into();
     t.execute_with(|| {
-        // L2 资金池在清算账户;主账户仅身份锚,给少量余额即可。
+        // L2 资金池在清算账户;主账户仅身份锚,给少量余额即可。 / L2 The fund pool is in the liquidation account; the main account is only an identity anchor, and a small amount of balance is enough.
         Balances::make_free_balance_be(&bank_clearing(), 10_000_000_000u128);
         Balances::make_free_balance_be(&bank_main(), 1_000_000u128);
         Balances::make_free_balance_be(&bank_fee(), 1_000_000u128);
-        // 第二家清算行(跨行结算 fixture)。
+        // 第二家清算行(跨行结算 fixture)。 / The second clearing bank (interbank settlement fixture).
         Balances::make_free_balance_be(&bank2_clearing(), 10_000_000_000u128);
         Balances::make_free_balance_be(&bank2_main(), 1_000_000u128);
         Balances::make_free_balance_be(&bank2_fee(), 1_000_000u128);
@@ -246,7 +246,7 @@ pub(crate) fn new_test_ext() -> TestExternalities {
     t
 }
 
-/// 从 sr25519 种子生成 `(AccountId32, Pair)`,并给该账户预置余额。
+/// 从 sr25519 种子生成 `(AccountId32, Pair)`,并给该账户预置余额。 / Generate `(AccountId32, Pair)` from sr25519 seed and preset the balance for the account.
 fn new_l3_user(seed: &[u8; 32], balance: u128) -> (AccountId32, sr25519::Pair) {
     let pair = sr25519::Pair::from_seed(seed);
     let acc = AccountId32::new(pair.public().0);

@@ -1,9 +1,9 @@
-// 声明公民链节点的平台、配置需求和控制台动作。
+// 声明公民链节点的平台、配置需求和控制台动作。 / Declare the platform, configuration requirements and console actions of the CitizenChain node.
 
 export const manifest=Object.freeze({
   "schema": 1,
   "product_id": "citizenchain",
-  // 运行期声明与编译配置分开：缺少办证授权不得阻塞节点编译、安装或其它功能。
+  // 运行期声明与编译配置分开：缺少办证授权不得阻塞节点编译、安装或其它功能。 / The runtime statement is separated from the compilation configuration: the lack of certification authorization shall not block the node compilation, installation or other functions.
   "runtime": { "certificate": { "command": "onchina authorize-tls", "input": "hidden-terminal", "storage": "private-files" } },
   "configuration": {
     "id": "citizenchain",
@@ -34,12 +34,12 @@ export const manifest=Object.freeze({
     ]
   }
 });
-// 配置入口只交付既定三字段；运行期证书声明由manifest保留，不混入配置闭集。
+// 配置入口只交付既定三字段；运行期证书声明由manifest保留，不混入配置闭集。 / The configuration entrance only delivers the established three fields; the execution period certificate declaration is retained by manifest and is not mixed into the configuration closed set.
 export function describeConfiguration(){
   return JSON.parse(JSON.stringify({schema:manifest.schema,product_id:manifest.product_id,configuration:manifest.configuration}));
 }
 
-// 平台、工具及产物模板只声明数据；编译和GitHub任务由各自入口实现。
+// 平台、工具及产物模板只声明数据；编译和GitHub任务由各自入口实现。 / Platforms, tools and artifacts templates only declare data; compilation and GitHub tasks are implemented by their respective entrances.
 export const product=Object.freeze({id:'citizenchain',title:'公民链',repository:'crcfrcn/citizenchain',entry:'scripts/build.mjs',
   platforms:Object.freeze({
     macos:{name:'macOS',workflow:'macos.yml',host:'darwin',arch:'arm64',target:'aarch64-apple-darwin',bundle:'app',extension:'.app',output:'公民链.app',releaseOutput:'公民链.zip',artifact:'citizenchain-macOS-v{version}.zip',releaseExtension:'.zip'},
@@ -48,19 +48,26 @@ export const product=Object.freeze({id:'citizenchain',title:'公民链',reposito
     'linux-amd':{name:'LinuxAMD',workflow:'linuxamd.yml',host:'linux',arch:'x64',target:'x86_64-unknown-linux-gnu',bundle:'deb',extension:'.deb',output:'公民链.deb',artifact:'citizenchain-LinuxAMD-v{version}.deb'},
     wasm:{name:'WASM',entry:'scripts/runtime.mjs',workflow:'wasm.yml',host:'linux',arch:'x64',target:'wasm32v1-none',files:['runtime.wasm','runtime.compact.wasm','runtime.compact.compressed.wasm']},
   }),
-  tools:Object.freeze({node:'25.2.1',rust:'1.97.1',protoc:'35.0',postgres:'19.0',xcode:'27.0'}),
+  tools:Object.freeze({node:'25.2.1',rust:'1.97.1',protoc:'35.0',postgres:'19.0',xcode:'27.0',solc:'0.8.30',resolc:'1.0.0'}),
   locks:Object.freeze(['Cargo.lock','crates/protocol/Cargo.lock','crates/scanner/package-lock.json','node/frontend/package-lock.json','onchina/platformweb/package-lock.json', 'onchina/registryweb/package-lock.json', 'onchina/legislationweb/package-lock.json', 'onchina/private/frontend/package-lock.json', 'onchina/judicial/frontend/package-lock.json']),
 });
 
-// 节点及 Runtime 发布的公开合同；连接地址和所有机密只由本轮授权输入交付。
+// 四个平台共用同一标识规则。 / One application-identity rule for all four platforms.
+export function applicationIdentifier(platform) {
+  const name=product.platforms[platform]?.name;
+  if(!name || platform==='wasm') throw Error('无效桌面平台');
+  return `${name}.${product.id}`;
+}
+
+// 节点及 Runtime 发布的公开合同；连接地址和所有机密只由本轮授权输入交付。 / Public contracts issued by nodes and Runtime; the connection address and all secrets are only delivered by this round of authorization input.
 export const runtimeUpgrade=Object.freeze({platform:'wasm',files:product.platforms.wasm.files,compressed:'runtime.compact.compressed.wasm',
   secretRefs:[{name:'NRC_PUBLICKEY'},{name:'NODE_WSS'}]});
 export const deployment=Object.freeze({platform:'linux-arm',repository:product.repository,product:product.id,workflow:'linuxarm.yml',
   work:'/var/lib/citizenchain-deploy',service:'citizenchain-node.service',package:'citizenchain',executable:'/usr/bin/citizenchain',
-  helper:'/usr/local/sbin/citizenchain-deploy',unit:'citizenchain-deploy',data:'/opt/citizenchain/data',
+  helper:'/usr/local/sbin/citizenchain-deploy',unit:'citizenchain-deploy',data:'/opt/citizenchain/chains',
   serviceFile:'/etc/systemd/system/citizenchain-node.service',architecture:'arm64',sshUser:'ubuntu',ready:'deploy-ready:arm64:release'});
 
-// 只交付产品声明和所需输入；Runtime读取基线归自身入口，派发观察仍归通用调用方。
+// 只交付产品声明和所需输入；Runtime读取基线归自身入口，派发观察仍归通用调用方。 / Only deliver the product statement and the required input; the Runtime reading baseline belongs to its own entrance, and the distribution observation still belongs to the general caller.
 export async function describeAction({flow,platform,inputs={}}){
  const workflow=product.platforms[platform]?.workflow;
  if(flow==='release'&&workflow){

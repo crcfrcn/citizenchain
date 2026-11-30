@@ -1,4 +1,4 @@
-//! Passkey凭证绑定真实人员和identity绑定；仪式及一次性断言同时锁定当前机构岗位。
+//! Passkey凭证绑定真实人员和identity绑定；仪式及一次性断言同时锁定当前机构岗位。 / Passkey credentials bind real personnel and identity binding; rituals and one-time assertions pinned the current institutional position at the same time.
 use crate::authentication::login::AdminAuthContext;
 use chrono::{DateTime, Utc};
 use postgres::GenericClient;
@@ -67,7 +67,7 @@ pub(super) fn has_credential_conn(
 ) -> Result<bool, String> {
     conn.query_one("SELECT EXISTS(SELECT 1 FROM credential WHERE person_cid=$1 AND binding_revision=$2 AND account_id=$3)",&[&subject.person_cid,&subject.binding_revision,&subject.account_id]).map(|r|r.get(0)).map_err(|e|e.to_string())
 }
-/// 只消费当前人员绑定和所选机构岗位的断言；事务回滚会保留它。
+/// 只消费当前人员绑定和所选机构岗位的断言；事务回滚会保留它。 / Only consume the assertions of the current personnel binding and the selected institutional position; the transaction rollback will keep it.
 pub(super) fn consume_assertion_conn(
     conn: &mut impl GenericClient,
     id: &str,

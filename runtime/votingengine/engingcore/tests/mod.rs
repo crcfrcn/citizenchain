@@ -1,4 +1,4 @@
-//! 核心引擎的独立测试环境；外部业务通过公开trait提供可控测试响应。
+//! 核心引擎的独立测试环境；外部业务通过公开trait提供可控测试响应。 / The independent test environment of the core engine; external business provides controllable test responses through public trait.
 
 use super::*;
 use frame_support::{

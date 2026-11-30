@@ -1,4 +1,4 @@
-//! 处理机构列表查询，并明确拒绝尚未开放的直接创建接口。
+//! 处理机构列表查询，并明确拒绝尚未开放的直接创建接口。 / Process the inquiry of the list of institutions, and clearly reject the direct creation interface that has not been opened.
 
 use axum::{
     extract::State,
@@ -156,8 +156,8 @@ async fn list_institutions_inner(
         },
         None => None,
     };
-    // 联邦(Tier1)省组管理员按市查看私权机构:先把该市链上私权机构 drill-in 投影进联邦本地库,
-    // 再列。链读投影失败(如链不可达)只告警不阻断,列表仍返回本地已有(fail-open 展示)。
+    // 联邦(Tier1)省组管理员按市查看私权机构:先把该市链上私权机构 drill-in 投影进联邦本地库, / Federal (Tier1) provincial group administrators view private rights institutions by city: first project the private rights institutions on the city's chain drill-in into the federal local library,
+    // 再列。链读投影失败(如链不可达)只告警不阻断,列表仍返回本地已有(fail-open 展示)。 / List again. Chain reading projection failure (if the chain is unreachable) only alarms but not blocked, and the list still returns to the local existing (fail-open display).
     if matches!(filter, InstitutionListFilter::Private)
         && onchina::chain_runtime::is_tier1_registry(ctx.institution_code.as_str())
     {
@@ -199,7 +199,7 @@ async fn list_institutions_inner(
     .into_response()
 }
 
-/// 注册局既有创建范围预检；保留原有字段校验与错误返回。
+/// 注册局既有创建范围预检；保留原有字段校验与错误返回。 / The registry has pre-checking the existing creation scope; retain the original field verification and error return.
 pub(crate) fn precheck_institution_create_scope(
     ctx: &AdminAuthContext,
     payload: &serde_json::Value,

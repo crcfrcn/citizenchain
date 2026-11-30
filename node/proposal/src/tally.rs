@@ -1,4 +1,4 @@
-//! 从同一最终块读取原机构票据；未投、反对及读取失败必须分别处理。
+//! 从同一最终块读取原机构票据；未投、反对及读取失败必须分别处理。 / Read the original institutional bill from the same final block; non-vot, objection and reading failure must be handled separately.
 use crate::types::{JointVoteTally, ReferendumVoteTally, UserVoteStatus, VoteTally};
 use codec::Encode;
 use nodeclient::codec::decode_hex_storage;
@@ -89,7 +89,7 @@ pub(crate) fn institution_vote_key(
     ))
 }
 
-/// 输入是32字节账户ID；PQ公钥不属于票据键。机构只查询原快照，个人分支保持原键。
+/// 输入是32字节账户ID；PQ公钥不属于票据键。机构只查询原快照，个人分支保持原键。 / The input is a 32-byte account ID; PQ public key is not a ticket key. The agency only queries the original snapshot, and the personal branch keeps the original key.
 pub(crate) fn fetch_user_vote_status(
     pid: u128,
     wallet: &str,

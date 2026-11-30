@@ -1,4 +1,4 @@
-// 展示指标含义和计算口径的帮助提示。
+// 展示指标含义和计算口径的帮助提示。 / Help tips for showing the meaning of indicators and calculation caliber.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';

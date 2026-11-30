@@ -1,4 +1,4 @@
-// 编解码公民链CC58展示地址及固定前缀。
+// 编解码公民链CC58展示地址及固定前缀。 / Coding and decoding CitizenChain CC58 display address and fixed prefix.
 
 import { blake2b } from '@noble/hashes/blake2.js';
 
@@ -14,7 +14,7 @@ function encodeBase58(bytes: Uint8Array): string {
   let zeros = 0;
   while (zeros < bytes.length && bytes[zeros] === 0) zeros++;
 
-  // 转大整数 → base58 数字
+  // 转大整数 → base58 数字 / Convert large integers → base58 numbers
   const digits: number[] = [0];
   for (let i = zeros; i < bytes.length; i++) {
     let carry = bytes[i];
@@ -61,9 +61,9 @@ function decodeBase58(input: string): Uint8Array {
   return out;
 }
 
-/// 把 CC58 prefix 编码成 1 或 2 个字节，对照 substrate Cc58Codec：
-///   prefix ≤ 63       → 单字节 prefix
-///   64 ≤ prefix ≤ 16383 → 双字节：
+/// 把 CC58 prefix 编码成 1 或 2 个字节，对照 substrate Cc58Codec： / Encode CC58 prefix into 1 or 2 bytes, and compare it with substrate Cc58Codec:
+///   prefix ≤ 63       → 单字节 prefix / Prefix ≤ 63 → single-byte prefix
+///   64 ≤ prefix ≤ 16383 → 双字节： / 64 ≤ prefix ≤ 16383 → Double byte:
 ///       first  = ((prefix & 0xfc) >> 2) | 0x40
 ///       second = (prefix >> 8) | ((prefix & 0x03) << 6)
 function encodePrefix(prefix: number): Uint8Array {
@@ -100,7 +100,7 @@ function cc58Checksum(payload: Uint8Array): Uint8Array {
   return blake2b(buf, { dkLen: 64 });
 }
 
-/// 把规范 account_id 编码成 CC58 展示地址。
+/// 把规范 account_id 编码成 CC58 展示地址。 / Encode the standard account_id into CC58 display address.
 export function encodeCc58(accountId: string, prefix: number = CITIZENCHAIN_CC58_PREFIX): string {
   accountId = accountId.trim();
   if (!/^0x[0-9a-f]{64}$/.test(accountId)) {
@@ -123,8 +123,8 @@ export function encodeCc58(accountId: string, prefix: number = CITIZENCHAIN_CC58
   return encodeBase58(full);
 }
 
-/// 把 CC58 地址解码回规范 account_id。
-/// 同时校验 prefix 与校验和；任何不通过即抛错。
+/// 把 CC58 地址解码回规范 account_id。 / Decode the CC58 address back to the specification account_id.
+/// 同时校验 prefix 与校验和；任何不通过即抛错。 / Check the prefix and checksum at the same time; if you don't pass, you will throw an error.
 export function decodeCc58(address: string, expectedPrefix: number = CITIZENCHAIN_CC58_PREFIX): string {
   const data = decodeBase58(address.trim());
   if (data.length < 3) throw new Error('地址长度无效');
@@ -150,7 +150,7 @@ export function decodeCc58(address: string, expectedPrefix: number = CITIZENCHAI
   return `0x${hex}`;
 }
 
-/// 安全版本：失败时返回原始值（用于无法保证输入正确性的展示场景）。
+/// 安全版本：失败时返回原始值（用于无法保证输入正确性的展示场景）。 / Secure version: return the original value in case of failure (used for display scenarios where input correctness cannot be guaranteed).
 export function tryEncodeCc58(accountId: string | null | undefined): string {
   if (!accountId) return '-';
   try {

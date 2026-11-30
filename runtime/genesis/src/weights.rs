@@ -1,4 +1,4 @@
-// genesis 无 extrinsic，WeightInfo 为空实现。
+// genesis 无 extrinsic，WeightInfo 为空实现。 / Genesis has no extrinsic, and WeightInfo is empty implementation.
 
 pub trait WeightInfo {}
 

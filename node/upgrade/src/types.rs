@@ -1,8 +1,8 @@
-//! 定义升级提案详情和准备结果的公开模型。
+//! 定义升级提案详情和准备结果的公开模型。 / Define the public model of the details of the escalation proposal and the preparation results.
 
 use serde::Serialize;
 
-/// 协议升级提案详情（从 VotingEngine::ProposalData 解码）。
+/// 协议升级提案详情（从 VotingEngine::ProposalData 解码）。 / Details of the protocol upgrade proposal (decoded from VotingEngine::ProposalData).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeUpgradeDetail {
@@ -16,8 +16,8 @@ pub struct RuntimeUpgradeDetail {
     pub pow_params: difficulty::PowDifficultyParams,
 }
 
-/// 构建 propose_runtime_upgrade 签名请求的返回值。
-/// 本模块只返回协议升级业务签名请求，不返回或保存任何投票材料。
+/// 构建 propose_runtime_upgrade 签名请求的返回值。 / Build the return value of the propose_runtime_upgrade signature request.
+/// 本模块只返回协议升级业务签名请求，不返回或保存任何投票材料。 / This module only returns protocol upgrade business signature requests, and does not return or save any voting materials.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposeUpgradeRequestResult {

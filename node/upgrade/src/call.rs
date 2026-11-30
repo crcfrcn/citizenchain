@@ -1,4 +1,4 @@
-//! 校验升级原因、PoW参数及WASM输入，构造运行时升级提案。
+//! 校验升级原因、PoW参数及WASM输入，构造运行时升级提案。 / Check the reason for the upgrade, PoW parameters and WASM input, and construct a runtime upgrade proposal.
 
 use codec::Encode;
 use nodeclient::signing::encode_compact_u32;
@@ -12,7 +12,7 @@ const MAX_REASON_BYTES: usize = 1024;
 
 const COMMITTEE_ROLE_CODE: &[u8] = b"COMMITTEE_MEMBER";
 
-/// 与页面构建、提交使用相同的规范化；字节上限保持当前链上规则。
+/// 与页面构建、提交使用相同的规范化；字节上限保持当前链上规则。 / Use the same normalization as page construction and submission; the byte limit maintains the current on-chain rules.
 pub(crate) fn normalize_reason(reason: &str) -> Result<&str, String> {
     let reason = reason.trim();
     if reason.is_empty() {
@@ -27,7 +27,7 @@ pub(crate) fn normalize_reason(reason: &str) -> Result<&str, String> {
     Ok(reason)
 }
 
-/// 提前提示 difficulty::stage_params 的既有拒绝条件；链上校验仍是最终依据。
+/// 提前提示 difficulty::stage_params 的既有拒绝条件；链上校验仍是最终依据。 / Prompt in advance the existing rejection conditions of difficulty::stage_params; on-chain verification is still the final basis.
 pub(crate) fn validate_pow_params(
     proposed: difficulty::PowDifficultyParams,
     active: difficulty::PowDifficultyParams,
@@ -52,7 +52,7 @@ pub(crate) fn validate_pow_params(
     Ok(())
 }
 
-/// 读取并校验 Runtime WASM 文件。
+/// 读取并校验 Runtime WASM 文件。 / Read and check the Runtime WASM file.
 pub(crate) fn read_wasm(wasm_path: &str) -> Result<(Vec<u8>, f64), String> {
     let wasm_code =
         std::fs::read(wasm_path.trim()).map_err(|e| format!("读取 WASM 文件失败: {e}"))?;
@@ -66,7 +66,7 @@ pub(crate) fn read_wasm(wasm_path: &str) -> Result<(Vec<u8>, f64), String> {
     Ok((wasm_code, wasm_size_mb))
 }
 
-/// 构建运行期协议升级提案 call_data: Upgrade.propose_runtime_upgrade(...)。
+/// 构建运行期协议升级提案 call_data: Upgrade.propose_runtime_upgrade(...)。 / Build a runtime protocol upgrade proposal call_data: Upgrade.propose_runtime_upgrade(...).
 pub(crate) fn propose_runtime_upgrade(
     actor_cid_number: &str,
     wasm_code: &[u8],
@@ -100,7 +100,7 @@ pub(crate) fn propose_runtime_upgrade(
     Ok(call_data)
 }
 
-/// 从文件重建运行期协议升级提案 call_data。
+/// 从文件重建运行期协议升级提案 call_data。 / Rebuild the runtime protocol upgrade proposal call_data from the file.
 pub(crate) fn propose_runtime_upgrade_from_file(
     actor_cid_number: &str,
     wasm_path: &str,

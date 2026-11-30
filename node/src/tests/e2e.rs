@@ -1,4 +1,4 @@
-//! 验证隔离节点的HTTPS只读入口和逐钱包收支分页；无写链操作。
+//! 验证隔离节点的HTTPS只读入口和逐钱包收支分页；无写链操作。 / Verify the HTTPS read-only entrance of the isolated node and the page of income and expenditure by wallet; no write chain operation.
 
 #[test]
 #[ignore = "第5步交付隔离HTTPS候选后显式执行"]
@@ -20,7 +20,7 @@ fn isolated_node_https_genesis_and_health() {
     );
     let node = std::env::var("CITIZENCHAIN_TEST_NODEJS").expect("缺少已安装Node入口");
     assert!(std::path::Path::new(&node).is_absolute());
-    // 复用产品公开HTTPS客户端并交付公开测试CA；不改变系统信任或关闭主机名核验。
+    // 复用产品公开HTTPS客户端并交付公开测试CA；不改变系统信任或关闭主机名核验。 / Reuse the product public HTTPS client and deliver the public test CA; do not change the system trust or turn off the host name verification.
     let status = std::process::Command::new(node)
         .args(["--input-type=module", "--eval", r#"
 import assert from 'node:assert/strict';
@@ -77,7 +77,7 @@ fn transaction_history_pagination_keeps_both_wallet_sides_at_page_boundary() {
         }
         Ok(HistoryBlock{event_count:21,records})
     };
-    // 第20条和21条属于同一事件的两个钱包，必须一起交付而不跳过其一。
+    // 第20条和21条属于同一事件的两个钱包，必须一起交付而不跳过其一。 / Two wallets belonging to the same event in Articles 20 and 21 must be delivered together without skipping one of them.
     let first=transaction_history_page(1,None,block).unwrap();assert_eq!(first.records.len(),21);
     assert_eq!(first.records.iter().filter(|row|row.event_index==1).count(),2);
     let cursor=first.cursor.unwrap();assert_eq!(cursor.event_index,Some(0));

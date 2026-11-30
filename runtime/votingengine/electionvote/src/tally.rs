@@ -1,4 +1,4 @@
-//! 按多候选多席位规则计票选出获胜者，并处理席位边界平票。
+//! 按多候选多席位规则计票选出获胜者，并处理席位边界平票。 / The winner is elected according to the rule of multiple candidates and multiple seats, and the seat boundary is handled equally.
 
 use frame_support::pallet_prelude::*;
 use sp_std::vec::Vec;
@@ -9,7 +9,7 @@ use crate::pallet::{
 };
 use crate::types::ElectionWinner;
 
-/// 纯函数：从候选人顺序快照和票数中选出席位。
+/// 纯函数：从候选人顺序快照和票数中选出席位。 / Pure function: select seats from the candidate sequence snapshot and number of votes.
 pub(crate) fn select_winners<AccountId: Clone + PartialEq>(
     candidates: &[(engingcore::CitizenSubject<AccountId>, u32)],
     seat_count: u16,

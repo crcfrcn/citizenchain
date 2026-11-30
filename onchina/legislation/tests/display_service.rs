@@ -1,4 +1,4 @@
-//! 验证名册与提案投票装配及同账户多岗位的独立席位。
+//! 验证名册与提案投票装配及同账户多岗位的独立席位。 / Verify the roster and proposal voting assembly and independent seats for multiple positions in the same account.
 
 use super::*;
 use crate::chain_read_proposal::VoteTally;
@@ -90,7 +90,7 @@ fn seats_left_join_ballots_and_count_by_vote() {
     let mut ballots = HashMap::new();
     ballots.insert(ballot_key("a", "MEMBER"), true);
     ballots.insert(ballot_key("b", "MEMBER"), false);
-    // 丙(0xcc)未投。
+    // 丙(0xcc)未投。 / C (0xcc) did not cast.
 
     let view = build_active_proposal_view(sample_state(), "institution-a", &roster, &ballots);
 

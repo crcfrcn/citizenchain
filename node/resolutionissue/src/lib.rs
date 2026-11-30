@@ -1,4 +1,4 @@
-//! 既有决议发行详情解析。
+//! 既有决议发行详情解析。 / There is an analysis of the details of the existing resolution issuance.
 
 pub mod decode;
 pub mod summary;

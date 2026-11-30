@@ -1,4 +1,4 @@
-//! 生成司法工作台分区及其能力条件。
+//! 生成司法工作台分区及其能力条件。 / Generate judicial workbench subdivisions and their competency conditions.
 
 use onchina::modules::capability::CapabilitySet;
 use onchina::workspace::manifest::{action, section};

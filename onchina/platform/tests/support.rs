@@ -1,4 +1,4 @@
-//! 公共真实Router测试构造，调用原生产分发器。
+//! 公共真实Router测试构造，调用原生产分发器。 / Public real Router test structure, call the original production distributor.
 use super::*;
 #[cfg(test)]
 use axum::http::HeaderMap;
@@ -10,7 +10,7 @@ pub fn router_for(module: Arc<dyn modules::model::ModuleBusiness>) -> Router {
     })
 }
 
-/// 真实隔离库内签发一份登录快照；不建本地管理员行，显式注入当前人员岗位权威快照；本地行不授予资格。
+/// 真实隔离库内签发一份登录快照；不建本地管理员行，显式注入当前人员岗位权威快照；本地行不授予资格。 / A login snapshot is issued in the real quarantine library; do not build a local administrator line, and explicitly inject the authoritative snapshot of the current personnel position; the local bank does not grant qualifications.
 #[cfg(test)]
 pub(crate) fn session_fixture(
     db: &Db,
@@ -81,13 +81,13 @@ pub(crate) fn session_fixture(
     )
 }
 
-/// 平台自身回归选择公共宿主，不编入正式软件。
+/// 平台自身回归选择公共宿主，不编入正式软件。 / The platform's own regression testing selects the public host and does not compile into the official software.
 #[cfg(test)]
 pub(super) fn local_module() -> Option<Arc<dyn modules::model::ModuleBusiness>> {
     None
 }
 
-/// 仅测试使用的规范人员CID；不写入或推导生产身份。
+/// 仅测试使用的规范人员CID；不写入或推导生产身份。 / Only test and use the standard personnel CID; do not write or deduce the production identity.
 pub fn person_cid() -> String {
     person_for("CTZN", "onchina-person-fixture")
 }

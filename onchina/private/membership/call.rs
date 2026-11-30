@@ -1,4 +1,4 @@
-//! `Square::propose_set_platform_price` 唯一 call-data 编码器。
+//! `Square::propose_set_platform_price` 唯一 call-data 编码器。 / `Square::propose_set_platform_price` unique call-data encoder.
 
 use codec::Encode;
 
@@ -32,7 +32,7 @@ impl PlatformMembershipLevel {
     }
 }
 
-/// 字段顺序必须与 runtime call 完全一致：CID、发起岗位码、会员档位、价格。
+/// 字段顺序必须与 runtime call 完全一致：CID、发起岗位码、会员档位、价格。 / The order of fields must be exactly the same as the runtime call: CID, initiating position code, member file, price.
 pub(crate) fn build_propose_platform_price_call(
     actor_cid_number: &str,
     proposer_role_code: &str,

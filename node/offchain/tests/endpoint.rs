@@ -1,4 +1,4 @@
-//! 验证清算端点CID键编码、长度及存储前缀。
+//! 验证清算端点CID键编码、长度及存储前缀。 / Verify the CID key encoding, length and storage prefix of the liquidation endpoint.
 
 use crate::endpoint::clearing_bank_nodes_key;
 use crate::endpoint::encode_cid_key_data;
@@ -7,7 +7,7 @@ use crate::endpoint::encode_cid_key_data;
 fn encode_cid_key_data_round_trip() {
     let raw = "LN001-NRC0G-944805165-2026";
     let encoded = encode_cid_key_data(raw).unwrap();
-    // Compact<u32> 长度前缀(单字节模式 raw.len() < 64)+ raw 字节
+    // Compact<u32> 长度前缀(单字节模式 raw.len() < 64)+ raw 字节 / Compact<u32> Length prefix (single-byte pattern raw.len() < 64) + raw byte
     assert_eq!(encoded[0], (raw.len() as u8) << 2);
     assert_eq!(&encoded[1..], raw.as_bytes());
 }

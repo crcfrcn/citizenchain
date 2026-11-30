@@ -1,4 +1,4 @@
-// 清算行以岗位组织人员任职；余额仅展示当前有效绑定账户。
+// 清算行以岗位组织人员任职；余额仅展示当前有效绑定账户。 / The clearing bank organizes the position of personnel; the balance only shows the current valid binding account.
 import {useEffect,useState} from 'react';
 import {rolesApi} from '../institution/roles';
 import {assignmentRows,type InstitutionRoleInfo} from '../institution/assignments';

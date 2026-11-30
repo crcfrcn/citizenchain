@@ -1,4 +1,4 @@
-//! 验证CID换绑字段、链时间期限及吊销或不一致绑定拒绝。
+//! 验证CID换绑字段、链时间期限及吊销或不一致绑定拒绝。 / Verify the CID binding field, chain time period and cancellation or inconsistent binding rejection.
 
 use super::*;
 
@@ -59,12 +59,12 @@ fn finalized_snapshot(
 
 #[test]
 fn authorization_expiry_uses_chain_time_and_keeps_runtime_margin() {
-    // 服务端时钟不参与授权到期值；只以同一 finalized 快照中的链秒+300 签发。
+    // 服务端时钟不参与授权到期值；只以同一 finalized 快照中的链秒+300 签发。 / The server-side clock does not participate in the authorization expiration value; it is only issued with the chain seconds +300 in the same finalized snapshot.
     assert_eq!(authorization_expires_at(1_000), Some(1_300));
     assert!(authorization_is_live(1_000, 1_300));
     assert!(authorization_is_live(1_299, 1_300));
     assert!(!authorization_is_live(1_300, 1_300));
-    // 即使传入未来超过 Runtime 最大窗口的时间也必须 fail-closed。
+    // 即使传入未来超过 Runtime 最大窗口的时间也必须 fail-closed。 / Even if the time passed in the future exceeds the maximum window of Runtime, it must fail-closed.
     assert!(!authorization_is_live(1_000, 1_601));
     assert_eq!(authorization_expires_at(u64::MAX), None);
 }
@@ -102,7 +102,7 @@ fn finalized_target_rejects_pending_failed_and_accepts_only_exact_target() {
         occupy_record: None,
         authorization_expires_at: 1_300,
     };
-    // nonce 即使已被 txpool 推进，只要 finalized storage 仍是交易前绑定就只能等待。
+    // nonce 即使已被 txpool 推进，只要 finalized storage 仍是交易前绑定就只能等待。 / Even if nonce has been promoted by txpool, as long as finalized storage is still binding before the transaction, it can only wait.
     assert_eq!(
         finalized_target_state(
             &finalized_snapshot(
@@ -127,7 +127,7 @@ fn finalized_target_rejects_pending_failed_and_accepts_only_exact_target() {
         ),
         FinalizedTargetState::Confirmed
     );
-    // 失败交易、并发换绑或确认超时都不得冒充成功。
+    // 失败交易、并发换绑或确认超时都不得冒充成功。 / Failed transactions, concurrent tying or confirmation of timeouts should not be pretended to be successful.
     assert_eq!(
         finalized_target_state(
             &finalized_snapshot(
@@ -189,9 +189,9 @@ fn finalized_occupy_target_requires_same_registrar_and_account_commitment() {
     );
 }
 
-/// 占号调用字节 golden:锁死链↔onchina 字节契约(pallet 10 / call 6 占即绑新签名)。
-/// 布局 = [10][6] Compact(len)+actor_cid ‖ Compact(len)+actor_role ‖ Compact(len)+cid
-///        ‖ account_id(32 裸字节) ‖ expires_at(u64 LE) ‖ Compact(len)+occupy_signature。
+/// 占号调用字节 golden:锁死链↔onchina 字节契约(pallet 10 / call 6 占即绑新签名)。 / Occupy number call byte golden: lock chain↔onchina byte contract (pallet 10 / call 6 occupy the new signature).
+/// 布局 = [10][6] Compact(len)+actor_cid ‖ Compact(len)+actor_role ‖ Compact(len)+cid / Layout = [10] [6] Compact(len)+actor_cid ‖ Compact(len)+actor_role ‖ Compact(len)+cid
+///        ‖ account_id(32 裸字节) ‖ expires_at(u64 LE) ‖ Compact(len)+occupy_signature。 / ‖ account_id(32 naked bytes) ‖ expires_at(u64 LE) ‖ Compact(len)+occupy_signature.
 #[test]
 fn encode_occupy_cid_call_byte_golden() {
     let account_id = [0x11u8; 32];
@@ -218,7 +218,7 @@ fn encode_occupy_cid_call_byte_golden() {
     assert_eq!(hex::encode(out), expected);
 }
 
-/// 换绑调用字节 golden:pallet 10 / call 7,锁定 revision/expires 的 LE 顺序。
+/// 换绑调用字节 golden:pallet 10 / call 7,锁定 revision/expires 的 LE 顺序。 / Change the LE order of the call byte golden:pallet 10 / call 7, pinned revision/expires.
 #[test]
 fn encode_registrar_rebind_cid_call_byte_golden() {
     let new_account_id = [0x11u8; 32];
@@ -247,7 +247,7 @@ fn encode_registrar_rebind_cid_call_byte_golden() {
     assert_eq!(hex::encode(out), expected);
 }
 
-/// 占号验签往返:真签名通过、篡改 cid 拒、换绑域验签器验占号签名拒(域分离防重放)。
+/// 占号验签往返:真签名通过、篡改 cid 拒、换绑域验签器验占号签名拒(域分离防重放)。 / Occupy number signature verification round trip: real signature pass, tamper cid rejection, change binding domain signature verification device verification account signature rejection (domain separation to prevent replay).
 #[test]
 fn verify_occupy_signature_roundtrip_and_domain_separation() {
     let pair = sr25519::Pair::from_seed(&[7u8; 32]);
@@ -265,7 +265,7 @@ fn verify_occupy_signature_roundtrip_and_domain_separation() {
         &payload,
         sig_hex.as_str()
     ));
-    // 篡改 CID、创世哈希、过期时间均拒。
+    // 篡改 CID、创世哈希、过期时间均拒。 / Tampering with CID, Genesis hash, and expiration time are all rejected.
     let changed_cid = encode_cid_occupy_authorization(
         &genesis_hash,
         "CN220-CTZN2-000000000-2026",
@@ -290,7 +290,7 @@ fn verify_occupy_signature_roundtrip_and_domain_separation() {
         &changed_expiry,
         sig_hex.as_str()
     ));
-    // 占号签名拿去过换绑域验签器 → 拒(0x12 与 0x1F 分离)。
+    // 占号签名拿去过换绑域验签器 → 拒(0x12 与 0x1F 分离)。 / The signature has been taken to change the binding domain signature verification device → reject (0x12 is separated from 0x1F).
     assert!(!verify_registrar_rebind_signature(
         account_hex.as_str(),
         &payload,
@@ -298,7 +298,7 @@ fn verify_occupy_signature_roundtrip_and_domain_separation() {
     ));
 }
 
-/// 换绑验签往返 + 反向域分离。
+/// 换绑验签往返 + 反向域分离。 / Change the signature verification round trip + reverse domain separation.
 #[test]
 fn verify_registrar_rebind_signature_roundtrip_and_domain_separation() {
     let pair = sr25519::Pair::from_seed(&[9u8; 32]);
@@ -366,7 +366,7 @@ fn verify_registrar_rebind_signature_roundtrip_and_domain_separation() {
             sig_hex.as_str()
         ));
     }
-    // 换绑签名拿去过占号域验签器 → 拒。
+    // 换绑签名拿去过占号域验签器 → 拒。 / Change the binding signature and go to the account domain signature verification device → reject.
     assert!(!verify_occupy_signature(
         account_hex.as_str(),
         &payload,

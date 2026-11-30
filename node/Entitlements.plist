@@ -4,7 +4,7 @@
 <dict>
 	<!-- 公民链唯一 Apple App ID；Developer ID 描述文件与最终签名必须同时匹配。 -->
 	<key>com.apple.application-identifier</key>
-	<string>MHYMVRN6FC.macOS.citizenappchain</string>
+	<string>MHYMVRN6FC.macOS.citizenchain</string>
 	<key>com.apple.developer.team-identifier</key>
 	<string>MHYMVRN6FC</string>
 	<!-- 当前 Substrate/Wasmtime 执行运行时需要 JIT 与可执行内存；仅授予节点 App。 -->

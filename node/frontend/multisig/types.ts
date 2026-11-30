@@ -1,4 +1,4 @@
-// 导出多签提案使用的统一签名准备和提交类型。
+// 导出多签提案使用的统一签名准备和提交类型。 / Export the unified signature preparation and submission types used for multi-sign proposals.
 
 export type { RoleSigner } from '../institution/council';
 

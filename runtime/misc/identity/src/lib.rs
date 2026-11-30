@@ -1,4 +1,4 @@
-//! 维护CID及账户绑定、投票参选身份和人口快照，执行注册局授权写入。
+//! 维护CID及账户绑定、投票参选身份和人口快照，执行注册局授权写入。 / Maintain CID and account binding, voting identity and population snapshots, and execute the authorization of the registry to write.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -25,13 +25,13 @@ pub type CidNumberBound = BoundedVec<u8, ConstU32<32>>;
 pub type AreaCodeBound = BoundedVec<u8, ConstU32<16>>;
 pub type RoleCodeBound = BoundedVec<u8, ConstU32<64>>;
 
-/// 注册局代办及身份写入授权允许提交上链的最长时间；自助换绑不使用该期限。
+/// 注册局代办及身份写入授权允许提交上链的最长时间；自助换绑不使用该期限。 / The registration bureau's agency and identity writing authorization allow the maximum period of submission on the chain; self-service binding does not use this period.
 pub const MAX_CID_AUTHORIZATION_LIFETIME_SECS: u64 = 600;
 
-/// 注册局代办换绑由目标账户签署的 SCALE 授权载荷。
+/// 注册局代办换绑由目标账户签署的 SCALE 授权载荷。 / The registry replaces the SCALE authorization payload signed by the target account on behalf of the registry.
 ///
-/// 字段顺序是公民、冷钱包、OnChina 与 runtime 的共同协议；绑定创世哈希、当前账户和
-/// 当前 revision，确保授权不能跨链、跨绑定轮次或在账户再次轮换后重放。
+/// 字段顺序是公民、冷钱包、OnChina 与 runtime 的共同协议；绑定创世哈希、当前账户和 / The field order is the common agreement of citizen, cold wallet, OnChina and runtime; bind Genesis hash, current account and
+/// 当前 revision，确保授权不能跨链、跨绑定轮次或在账户再次轮换后重放。 / Current revision, make sure that the authorization cannot be cross-chain, cross-binding round or replay after the account is rotated again.
 #[derive(
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
@@ -41,11 +41,11 @@ pub struct CidRebindAuthorization<Hash, AccountId> {
     pub current_account_id: AccountId,
     pub new_account_id: AccountId,
     pub expected_binding_revision: u64,
-    /// Unix 秒；必须晚于当前链上时间，且不得超过当前时间 600 秒。
+    /// Unix 秒；必须晚于当前链上时间，且不得超过当前时间 600 秒。 / Unix seconds; must be later than the current on-chain time, and must not exceed 600 seconds in the current time.
     pub expires_at: u64,
 }
 
-/// 自助换绑授权只绑定创世、CID、原/新账户和当前绑定版本；二维码会话期限不进入链协议。
+/// 自助换绑授权只绑定创世、CID、原/新账户和当前绑定版本；二维码会话期限不进入链协议。 / Self-service binding authorization only binds Genesis, CID, original/new account and current binding version; the QR code session period does not enter the chain protocol.
 #[derive(
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
@@ -57,10 +57,10 @@ pub struct SelfRebindAuthorization<Hash, AccountId> {
     pub expected_binding_revision: u64,
 }
 
-/// 注册局首次占号时由新账户签署的唯一 SCALE 载荷。
+/// 注册局首次占号时由新账户签署的唯一 SCALE 载荷。 / The unique SCALE payload signed by the new account when the registry occupies the number for the first time.
 ///
-/// `expected_binding_revision` 只能为 0；链上同时要求 CID 尚无登记、绑定和 revision，
-/// 因而公开过的首次绑定证明不能在吊销、换绑或其它链上再次使用。
+/// `expected_binding_revision` 只能为 0；链上同时要求 CID 尚无登记、绑定和 revision， / `expected_binding_revision` can only be 0; at the same time, the chain requires that CID has no registration, binding and revision,
+/// 因而公开过的首次绑定证明不能在吊销、换绑或其它链上再次使用。 / Therefore, the published first binding certificate cannot be used again on cancellation, rebinding or other chains.
 #[derive(
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
@@ -69,25 +69,25 @@ pub struct CidOccupyAuthorization<Hash, AccountId> {
     pub cid_number: CidNumberBound,
     pub account_id: AccountId,
     pub expected_binding_revision: u64,
-    /// Unix 秒；必须晚于当前链上时间，且不得超过当前时间 600 秒。
+    /// Unix 秒；必须晚于当前链上时间，且不得超过当前时间 600 秒。 / Unix seconds; must be later than the current on-chain time, and must not exceed 600 seconds in the current time.
     pub expires_at: u64,
 }
 
-/// 自助占号(公民本人、无注册局)时写入 `CidRecord.registrar_cid_number` 的 sentinel。
-/// 区别于注册局代占(存注册局机构 CID);自助记录 registrar = `SELF`、居住地空。
+/// 自助占号(公民本人、无注册局)时写入 `CidRecord.registrar_cid_number` 的 sentinel。 / Write the sentinel of `CidRecord.registrar_cid_number` when self-occupying the number (citizen himself, no registry).
+/// 区别于注册局代占(存注册局机构 CID);自助记录 registrar = `SELF`、居住地空。 / It is different from the registrar's occupation (deposit in the registry CID); self-service record registrar = `SELF`, the place of residence is empty.
 pub const SELF_OCCUPY_REGISTRAR: &[u8] = b"SELF";
-/// 公民姓、名各自的最大字节数；与管理员人员姓名字段保持一致。
+/// 公民姓、名各自的最大字节数；与管理员人员姓名字段保持一致。 / The maximum number of bytes of citizens' surnames and first names; consistent with the administrator's name field.
 pub const PERSON_NAME_MAX_BYTES: u32 = 128;
-/// 姓。结构本身已经限定公民语义，字段和类型都不再重复增加 `citizen_` 前缀。
+/// 姓。结构本身已经限定公民语义，字段和类型都不再重复增加 `citizen_` 前缀。 / Surname. The structure itself has defined the semantics of citizens, and the fields and types no longer repeatedly add the `citizen_` prefix.
 pub type FamilyName = BoundedVec<u8, ConstU32<PERSON_NAME_MAX_BYTES>>;
-/// 名。与 `family_name` 分开保存，不生成或存储合并姓名。
+/// 名。与 `family_name` 分开保存，不生成或存储合并姓名。 / Name. Save it separately from `family_name`, and do not generate or store the merged name.
 pub type GivenName = BoundedVec<u8, ConstU32<PERSON_NAME_MAX_BYTES>>;
 pub const MIN_ONCHAIN_CITIZEN_AGE_YEARS: u8 = 16;
 
-/// 从 Runtime 最大区块权重派生公民人口日期维护的独立预算。
+/// 从 Runtime 最大区块权重派生公民人口日期维护的独立预算。 / The independent budget for the maintenance of the citizen population date is derived from the maximum block weight of Runtime.
 ///
-/// 日期推进只使用 `on_idle` 的剩余权重，并进一步受本预算、每日转换数量和推进天数
-/// 三重上限约束，避免集中到期的人口变化挤占业务交易。
+/// 日期推进只使用 `on_idle` 的剩余权重，并进一步受本预算、每日转换数量和推进天数 / Date promotion only uses the remaining weight of `on_idle`, and is further subject to this budget, the number of daily conversions and the number of days of promotion.
+/// 三重上限约束，避免集中到期的人口变化挤占业务交易。 / Triple upper limit constraints to avoid crowded business transactions due to population changes.
 pub struct PopulationMaintenanceWeightFraction<T, const DIVISOR: u64>(PhantomData<T>);
 
 impl<T: frame_system::Config, const DIVISOR: u64>
@@ -104,7 +104,7 @@ impl<T: frame_system::Config, const DIVISOR: u64>
     }
 }
 
-/// CID 占号登记状态:吊销走墓碑,存储项永不删除、号码永不复用。
+/// CID 占号登记状态:吊销走墓碑,存储项永不删除、号码永不复用。 / CID account registration status: the tombstone is revoked, the storage items will never be deleted, and the number will never be reused.
 #[derive(
     Clone,
     Copy,
@@ -123,15 +123,15 @@ pub enum CidRecordStatus {
     Revoked = 1,
 }
 
-/// CID 占号登记记录:链上写入时原子查重的唯一仲裁真源。
+/// CID 占号登记记录:链上写入时原子查重的唯一仲裁真源。 / CID number registration record: the only arbitration source for atomic weighting when written on the chain.
 ///
-/// 只含号码归属与承诺哈希,不含姓名生日等隐私;居住地码用于吊销时的
-/// 注册局作用域授权;承诺哈希用于建档落库失败后的幂等续用识别。
+/// 只含号码归属与承诺哈希,不含姓名生日等隐私;居住地码用于吊销时的 / It only contains the number attribution and commitment hash, excluding privacy such as name, birthday, etc.; the residence code is used for cancellation.
+/// 注册局作用域授权;承诺哈希用于建档落库失败后的幂等续用识别。 / Registrar-scope authorization; the commitment hash identifies idempotent retries after a failure to persist the local record.
 #[derive(
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
 pub struct CidRecord<BlockNumber> {
-    /// 执行登记的注册局机构 CID；管理员账户只存在于外层签名 origin。
+    /// 执行登记的注册局机构 CID；管理员账户只存在于外层签名 origin。 / The registry of the executive registry CID; the administrator account only exists in the outer signature origin.
     pub registrar_cid_number: CidNumberBound,
     pub commitment: [u8; 32],
     pub residence_province_code: AreaCodeBound,
@@ -141,10 +141,10 @@ pub struct CidRecord<BlockNumber> {
     pub revoked_at: Option<BlockNumber>,
 }
 
-/// days since 1970-01-01 → 公历 (年, 月, 日)。
+/// days since 1970-01-01 → 公历 (年, 月, 日)。 / Days since 1970-01-01 → Gregorian calendar (year, month, day).
 ///
-/// Howard Hinnant civil-from-days 整数算法,与 chrono 等价;no_std 下自带,
-/// 供护照有效期(YYYYMMDD)与链上时间戳比对。
+/// Howard Hinnant civil-from-days 整数算法,与 chrono 等价;no_std 下自带, / Howard Hinnant civil-from-days integer algorithm, equivalent to chrono; self-contained under no_std,
+/// 供护照有效期(YYYYMMDD)与链上时间戳比对。 / For the passport validity period (YYYYMMDD) to be compared with the time stamp on the chain.
 pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -179,7 +179,7 @@ pub enum CitizenStatus {
     Revoked = 1,
 }
 
-/// 公民性别(参选身份公开档案字段)。
+/// 公民性别(参选身份公开档案字段)。 / Citizen gender (identity disclosure file field).
 #[derive(
     Clone,
     Copy,
@@ -216,18 +216,18 @@ pub enum CitizenIdentityLevel {
     Candidate = 2,
 }
 
-/// 公民授权主体。
+/// 公民授权主体。 / The subject of citizen authorization.
 ///
-/// 公民 CID 与账户必须同时匹配 `identity` 的有效双向绑定：CID 是唯一
-/// 身份主键并承载身份权益，当前账户只证明本次操作获得该 CID 控制者授权。
-/// 本结构只在读取时构造，不作为新的身份或权限 Storage。
+/// 公民 CID 与账户必须同时匹配 `identity` 的有效双向绑定：CID 是唯一 / The citizen CID and the account must match the valid two-way binding of `identity` at the same time: CID is unique
+/// 身份主键并承载身份权益，当前账户只证明本次操作获得该 CID 控制者授权。 / The identity primary key and carries the identity rights and interests. The current account only proves that this operation is authorized by the CID controller.
+/// 本结构只在读取时构造，不作为新的身份或权限 Storage。 / This structure is only constructed when reading, and is not used as a new identity or permission Storage.
 #[derive(
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
 pub struct CitizenSubject<AccountId> {
-    /// 公民 CID 号；由本模块保存的有效身份提供，消费方不得自行生成或修改。
+    /// 公民 CID 号；由本模块保存的有效身份提供，消费方不得自行生成或修改。 / Citizen CID number; provided by the valid identity saved in this module, the consumer shall not generate or modify it by itself.
     pub cid_number: CidNumberBound,
-    /// 公民账户；用于验证签名，并与 `cid_number` 共同确认公民主体。
+    /// 公民账户；用于验证签名，并与 `cid_number` 共同确认公民主体。 / Citizen account; used to verify the signature and confirm the citizen subject together with `cid_number`.
     pub account_id: AccountId,
 }
 
@@ -249,30 +249,30 @@ pub struct VotingIdentityPayload<AccountId> {
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
 pub struct CandidateIdentityPayload<AccountId> {
-    /// 公民的完整投票身份载荷；竞选身份必须建立在有效投票身份之上。
+    /// 公民的完整投票身份载荷；竞选身份必须建立在有效投票身份之上。 / The full voting status of citizens; the campaign status must be based on the valid voting status.
     pub voting: VotingIdentityPayload<AccountId>,
-    /// 出生省级行政区代码；表示出生地，不表示当前居住地。
+    /// 出生省级行政区代码；表示出生地，不表示当前居住地。 / The provincial administrative code of birth indicates the place of birth, not the current place of residence.
     pub birth_province_code: AreaCodeBound,
-    /// 出生市级行政区代码；表示出生地，不表示当前居住地。
+    /// 出生市级行政区代码；表示出生地，不表示当前居住地。 / The code of the municipal administrative district of birth; indicates the place of birth, not the current place of residence.
     pub birth_city_code: AreaCodeBound,
-    /// 出生镇级行政区代码；表示出生地，不表示当前居住地。
+    /// 出生镇级行政区代码；表示出生地，不表示当前居住地。 / The code of the township-level administrative district of birth; indicates the place of birth, not the current place of residence.
     pub birth_town_code: AreaCodeBound,
-    /// 姓；直接使用公民身份真源中的 `family_name`，不生成合并姓名。
+    /// 姓；直接使用公民身份真源中的 `family_name`，不生成合并姓名。 / Surname; directly use `family_name` in the true source of citizenship, and do not generate a combined name.
     pub family_name: FamilyName,
-    /// 名；直接使用公民身份真源中的 `given_name`，不生成合并姓名。
+    /// 名；直接使用公民身份真源中的 `given_name`，不生成合并姓名。 / Name; directly use the `given_name` in the true source of citizenship, and do not generate a combined name.
     pub given_name: GivenName,
-    /// 公民性别；用于竞选资格校验和竞选信息展示。
+    /// 公民性别；用于竞选资格校验和竞选信息展示。 / Citizen gender; used for campaign qualification check and campaign information display.
     pub citizen_sex: CitizenSex,
-    /// 出生日期(YYYYMMDD 整数)。仅竞选身份携带,写入后不可修改;
-    /// 链上凭此实时计算竞选公民年龄(见 `candidate_age`)。
+    /// 出生日期(YYYYMMDD 整数)。仅竞选身份携带,写入后不可修改; / Date of birth (YYYYMMDD integer). Only carry the campaign identity, and cannot be modified after writing;
+    /// 链上凭此实时计算竞选公民年龄(见 `candidate_age`)。 / Calculate the age of candidate citizens in real time on the chain (see `candidate_age`).
     pub birth_date: u32,
 }
 
-/// 公民对本次身份写入的同意授权；四端共用，字段声明顺序即 SCALE 协议顺序。
+/// 公民对本次身份写入的同意授权；四端共用，字段声明顺序即 SCALE 协议顺序。 / Citizens agree to authorize this identity entry; the four ends are shared, and the order of field declaration is the SCALE protocol order.
 ///
-/// `genesis_hash` 由链上注入，锁定授权只对本链有效；
-/// `expected_identity_version` 必须等于该 CID 当前身份版本，锁死历史载荷回滚；
-/// `expires_at` 为 Unix 秒，上限 [`MAX_CID_AUTHORIZATION_LIFETIME_SECS`]。
+/// `genesis_hash` 由链上注入，锁定授权只对本链有效； / `genesis_hash` is injected on the chain, and the pinned authorization is only valid for this chain;
+/// `expected_identity_version` 必须等于该 CID 当前身份版本，锁死历史载荷回滚； / `expected_identity_version` must be equal to the current identity version of the CID, and the historical load rollback is locked;
+/// `expires_at` 为 Unix 秒，上限 [`MAX_CID_AUTHORIZATION_LIFETIME_SECS`]。 / `expires_at` is Unix seconds, and the upper limit is [`MAX_CID_AUTHORIZATION_LIFETIME_SECS`].
 #[derive(
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
@@ -280,7 +280,7 @@ pub struct CitizenIdentityAuthorization<Hash, Payload> {
     pub genesis_hash: Hash,
     pub payload: Payload,
     pub expected_identity_version: u64,
-    /// Unix 秒；必须晚于当前链上时间，且不得超过当前时间 600 秒。
+    /// Unix 秒；必须晚于当前链上时间，且不得超过当前时间 600 秒。 / Unix seconds; must be later than the current on-chain time, and must not exceed 600 seconds in the current time.
     pub expires_at: u64,
 }
 
@@ -301,21 +301,21 @@ pub struct VotingIdentity<BlockNumber> {
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
 pub struct CandidateIdentity<BlockNumber> {
-    /// 生成该竞选身份时采用的出生省级行政区代码。
+    /// 生成该竞选身份时采用的出生省级行政区代码。 / The provincial administrative district code of birth used to generate the campaign identity.
     pub birth_province_code: AreaCodeBound,
-    /// 生成该竞选身份时采用的出生市级行政区代码。
+    /// 生成该竞选身份时采用的出生市级行政区代码。 / The city-level administrative district code of birth used to generate the campaign status.
     pub birth_city_code: AreaCodeBound,
-    /// 生成该竞选身份时采用的出生镇级行政区代码。
+    /// 生成该竞选身份时采用的出生镇级行政区代码。 / The birth town-level administrative district code used to generate the campaign identity.
     pub birth_town_code: AreaCodeBound,
-    /// 生成该竞选身份时采用的姓。
+    /// 生成该竞选身份时采用的姓。 / The surname used to generate the campaign identity.
     pub family_name: FamilyName,
-    /// 生成该竞选身份时采用的名。
+    /// 生成该竞选身份时采用的名。 / The name used to generate the campaign identity.
     pub given_name: GivenName,
-    /// 生成该竞选身份时采用的公民性别。
+    /// 生成该竞选身份时采用的公民性别。 / The gender of the citizen used to generate the campaign identity.
     pub citizen_sex: CitizenSex,
-    /// 出生日期(YYYYMMDD 整数),写一次即锁定,后续更新不得变更。
+    /// 出生日期(YYYYMMDD 整数),写一次即锁定,后续更新不得变更。 / Date of birth (YYYYMMDD integer), write once and pinned, and subsequent updates cannot be changed.
     pub birth_date: u32,
-    /// 最近一次写入或更新该竞选身份的区块号；不代表现实世界时间。
+    /// 最近一次写入或更新该竞选身份的区块号；不代表现实世界时间。 / The block number that was last written or updated to the campaign identity; it does not represent real-world time.
     pub updated_at: BlockNumber,
 }
 
@@ -335,14 +335,14 @@ pub enum PopulationScope {
 pub struct PopulationData {
     pub scope: PopulationScope,
     pub eligible_total: u64,
-    /// 读取人口数据时已经提交的最后一个身份资格版本。
+    /// 读取人口数据时已经提交的最后一个身份资格版本。 / The last version of identity qualification that has been submitted when reading the population data.
     pub eligibility_revision: u64,
-    /// 读取人口数据时的 UTC+8 日期，投票引擎据此冻结护照判定日期。
-    /// 该人口数据用于资格历史判定的 UTC+8 日期；本字段不是身份模块快照标识。
+    /// 读取人口数据时的 UTC+8 日期，投票引擎据此冻结护照判定日期。 / The UTC+8 date when reading the population data, the voting engine freezes the passport judgment date accordingly.
+    /// 该人口数据用于资格历史判定的 UTC+8 日期；本字段不是身份模块快照标识。 / The population data is used for the UTC+8 date of qualification history; this field is not the snapshot identification of the identity module.
     pub eligibility_date: u32,
 }
 
-/// 护照日期变化对四级有效人口的影响。
+/// 护照日期变化对四级有效人口的影响。 / The impact of the change of passport date on the fourth-level effective population.
 #[derive(
     Clone,
     Copy,
@@ -357,16 +357,16 @@ pub struct PopulationData {
 )]
 #[repr(u8)]
 pub enum PopulationTransitionKind {
-    /// 护照从本日开始生效，满足其他身份条件时加入四级人口。
+    /// 护照从本日开始生效，满足其他身份条件时加入四级人口。 / The passport will take effect from today, and you can join the fourth-level population when you meet other identity conditions.
     Activate = 0,
-    /// 护照有效期已于前一日结束，满足同一身份 revision 时退出四级人口。
+    /// 护照有效期已于前一日结束，满足同一身份 revision 时退出四级人口。 / The validity period of the passport has expired on the previous day, and the fourth-level population will be withdrawn when the same identity revision is met.
     Deactivate = 1,
 }
 
-/// 单个永久 CID 的日期人口转换项。
+/// 单个永久 CID 的日期人口转换项。 / Date population conversion of a single permanent CID.
 ///
-/// 只保存 CID、身份 revision 和转换种类；账户、姓名、居住地和身份全文继续从
-/// `identity` 唯一真源读取，不在日期队列重复保存。
+/// 只保存 CID、身份 revision 和转换种类；账户、姓名、居住地和身份全文继续从 / Only save CID, identity revision and conversion type; the full text of the account, name, place of residence and identity continues from
+/// `identity` 唯一真源读取，不在日期队列重复保存。 / `identity` is the only true source read, and it is not saved repeatedly in the date queue.
 #[derive(
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
@@ -376,10 +376,10 @@ pub struct PopulationTransition {
     pub transition_kind: PopulationTransitionKind,
 }
 
-/// 四级人口维护发现的不可恢复不变量错误。
+/// 四级人口维护发现的不可恢复不变量错误。 / Unrecoverable invariant errors found in the fourth-level population maintenance.
 ///
-/// 一旦写入故障状态，人口读取和身份人口变更全部 fail-closed；本模块不提供管理员
-/// 清除入口，防止绕过链上人口真源。
+/// 一旦写入故障状态，人口读取和身份人口变更全部 fail-closed；本模块不提供管理员 / Once the write fails, the population reading and identity population changes are all fail-closed; this module does not provide administrators.
+/// 清除入口，防止绕过链上人口真源。 / Clear the entrance to prevent bypassing the true source of population on the chain.
 #[derive(
     Clone,
     Copy,
@@ -401,10 +401,10 @@ pub enum PopulationFault {
     MissingTransition = 4,
 }
 
-/// 单个账户的一段不可变投票资格历史。
+/// 单个账户的一段不可变投票资格历史。 / An immummable voting qualification history of a single account.
 ///
-/// 全局 revision 区分同一区块内的多次身份写入；`valid_until_revision` 为开区间上界。
-/// 公投按 snapshot revision 二分定位版本，不依赖投票时的当前身份。
+/// 全局 revision 区分同一区块内的多次身份写入；`valid_until_revision` 为开区间上界。 / Global revision distinguishes multiple identity writes in the same block; `valid_until_revision` is the upper boundary of the open interval.
+/// 公投按 snapshot revision 二分定位版本，不依赖投票时的当前身份。 / The referendum is based on the snapshot revision binary positioning version, which does not depend on the current identity at the time of voting.
 #[derive(
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
@@ -414,9 +414,9 @@ pub struct VotingEligibilityVersion<BlockNumber> {
     pub valid_until_revision: Option<u64>,
 }
 
-/// Polkadot SDK 官方 benchmark helper 模式：在 benchmark externalities 的临时
-/// keystore 中生成 sr25519 签名者并签署真实消息。helper 只能准备计时区间外的夹具，
-/// 不得改变正式验签结果。
+/// Polkadot SDK 官方 benchmark helper 模式：在 benchmark externalities 的临时 / Polkadot SDK official benchmark helper mode: temporary in benchmark externalities
+/// keystore 中生成 sr25519 签名者并签署真实消息。helper 只能准备计时区间外的夹具， / Generate sr25519 signers in keystore and sign real messages. Helper can only prepare fixtures outside the timing interval,
+/// 不得改变正式验签结果。 / The official signature verification result shall not be changed.
 #[cfg(feature = "runtime-benchmarks")]
 pub trait BenchmarkHelper<AccountId, Signature> {
     fn signer() -> (sp_core::sr25519::Public, AccountId);
@@ -440,17 +440,17 @@ pub trait CitizenIdentityAuthority<AccountId, Signature> {
         signature: &Signature,
     ) -> bool;
 
-    /// 校验当前绑定账户对匿名 CID 自助换绑的授权签名(op_tag `OP_SIGN_CID_REBIND`);
-    /// 与 `verify_citizen_signature` 同 sr25519 校验、不同签名域(域分离防重放)。
+    /// 校验当前绑定账户对匿名 CID 自助换绑的授权签名(op_tag `OP_SIGN_CID_REBIND`); / Verify the authorization signature of the current binding account for anonymous CID self-service binding (op_tag `OP_SIGN_CID_REBIND`);
+    /// 与 `verify_citizen_signature` 同 sr25519 校验、不同签名域(域分离防重放)。 / Check with `verify_citizen_signature` and sr25519, different signature domains (domain separation to prevent replay).
     fn verify_rebind_signature(
         account_id: &AccountId,
         payload: &[u8],
         signature: &Signature,
     ) -> bool;
 
-    /// 匿名 CID 管理鉴权(注册局占号/换绑):任一在册注册局(CREG 市级 / FRG 省级)
-    /// 持 identity 管理权即可,**不做辖区匹配**——CID 是全国号、匿名无省市归属。
-    /// 与 `can_manage_voting_identity`(需居住地作用域精确匹配)分离。
+    /// 匿名 CID 管理鉴权(注册局占号/换绑):任一在册注册局(CREG 市级 / FRG 省级) / Anonymous CID management authentication (registrar account number/re-binding): any registered registry (CREG municipal level / FRG provincial level)
+    /// 持 identity 管理权即可,**不做辖区匹配**——CID 是全国号、匿名无省市归属。 / Just hold the identity management right, **do not do jurisdiction matching** - CID is the national number, anonymous and does not belong to provinces and cities.
+    /// 与 `can_manage_voting_identity`(需居住地作用域精确匹配)分离。 / Separated from `can_manage_voting_identity` (needs accurate matching of the scope of residence).
     fn can_manage_anonymous_cid(
         registrar: &AccountId,
         actor_cid_number: &[u8],
@@ -458,26 +458,26 @@ pub trait CitizenIdentityAuthority<AccountId, Signature> {
         action_code: u32,
     ) -> bool;
 
-    /// 校验用户对注册局首次绑定 [`CidOccupyAuthorization`] 的授权签名
-    /// (op_tag `OP_SIGN_CID_OCCUPY`)，证明新账户受控。
+    /// 校验用户对注册局首次绑定 [`CidOccupyAuthorization`] 的授权签名 / Verify the authorization signature of the user's first binding of the registry [`CidOccupyAuthorization`]
+    /// (op_tag `OP_SIGN_CID_OCCUPY`)，证明新账户受控。 / (op_tag `OP_SIGN_CID_OCCUPY`), proves that the new account is under control.
     fn verify_occupy_signature(
         account_id: &AccountId,
         payload: &[u8],
         signature: &Signature,
     ) -> bool;
 
-    /// 校验注册局代匿名或实名 CID 换绑时，新账户对 [`CidRebindAuthorization`] 的
-    /// 控制证明(op_tag `OP_SIGN_CID_REGISTRAR_REBIND`)；与占号域分离，防止跨动作重放。
+    /// 校验注册局代匿名或实名 CID 换绑时，新账户对 [`CidRebindAuthorization`] 的 / When the registry changes the binding on behalf of anonymous or real-name CID, the new account is [`CidRebindAuthorization`]'s
+    /// 控制证明(op_tag `OP_SIGN_CID_REGISTRAR_REBIND`)；与占号域分离，防止跨动作重放。 / Control proof (op_tag `OP_SIGN_CID_REGISTRAR_REBIND`); separate from the accounting domain to prevent cross-action replay.
     fn verify_registrar_rebind_signature(
         account_id: &AccountId,
         payload: &[u8],
         signature: &Signature,
     ) -> bool;
 
-    /// 为 FRAME benchmark 返回一组真实注册局岗位授权主体。
+    /// 为 FRAME benchmark 返回一组真实注册局岗位授权主体。 / Return a group of authorized subjects for real registry positions for FRAME benchmark.
     ///
-    /// 具体 runtime 必须从其正式创世机构、岗位和任职目录选择主体；benchmark
-    /// 只在计时区间外准备夹具，计时区间内仍走与生产一致的岗位授权读取。
+    /// 具体 runtime 必须从其正式创世机构、岗位和任职目录选择主体；benchmark / The specific runtime must select the subject from its official creation body, position and service catalog; benchmark
+    /// 只在计时区间外准备夹具，计时区间内仍走与生产一致的岗位授权读取。 / Only prepare fixtures outside the timing interval, and still read the post authorization consistent with the production within the timing interval.
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_authority() -> Option<(
         AccountId,
@@ -489,7 +489,7 @@ pub trait CitizenIdentityAuthority<AccountId, Signature> {
         None
     }
 
-    /// 调整 benchmark externalities 的链上时间；仅用于覆盖人口日期推进路径。
+    /// 调整 benchmark externalities 的链上时间；仅用于覆盖人口日期推进路径。 / Adjust the on-chain time of benchmark externalities; it is only used to cover the population date promotion path.
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_set_timestamp(_timestamp_millis: u64) {}
 }
@@ -564,21 +564,21 @@ pub trait OnVotingIdentityRegisteredWeight {
 impl OnVotingIdentityRegisteredWeight for () {}
 
 pub trait CitizenIdentityProvider<AccountId> {
-    /// 读取经过 CID 状态和 CID↔账户双向绑定校验的完整公民主体。
+    /// 读取经过 CID 状态和 CID↔账户双向绑定校验的完整公民主体。 / Read the complete citizen subject that has been verified by CID status and CID↔ account two-way binding.
     fn citizen_subject(who: &AccountId) -> Option<CitizenSubject<AccountId>>;
-    /// 返回当前日期在指定作用域内有效的完整投票公民主体。
+    /// 返回当前日期在指定作用域内有效的完整投票公民主体。 / Return the full voting citizen subject valid within the specified scope on the current date.
     fn voting_subject(
         who: &AccountId,
         scope: &PopulationScope,
     ) -> Option<CitizenSubject<AccountId>>;
-    /// 返回当前日期在指定作用域内有效的完整竞选公民主体。
+    /// 返回当前日期在指定作用域内有效的完整竞选公民主体。 / Return the complete campaign citizen subject valid within the specified scope on the current date.
     fn candidate_subject(
         who: &AccountId,
         scope: &PopulationScope,
     ) -> Option<CitizenSubject<AccountId>>;
-    /// 只在四级人口已经完整推进到当前 UTC+8 日期时返回数据。
+    /// 只在四级人口已经完整推进到当前 UTC+8 日期时返回数据。 / The data will only be returned when the fourth-level population has fully advanced to the current UTC+8 date.
     fn population_data(scope: &PopulationScope) -> Option<PopulationData>;
-    /// 按投票引擎冻结的人口数据返回完整投票公民主体。
+    /// 按投票引擎冻结的人口数据返回完整投票公民主体。 / Return to the full voting citizen subject according to the population data frozen by the voting engine.
     fn voting_subject_at(
         who: &AccountId,
         population_data: &PopulationData,
@@ -623,7 +623,7 @@ pub mod pallet {
     use frame_support::{pallet_prelude::*, Blake2_128Concat};
     use frame_system::pallet_prelude::*;
 
-    /// 创世链直接采用当前存储结构，不保留历史迁移或兼容分支。
+    /// 创世链直接采用当前存储结构，不保留历史迁移或兼容分支。 / Genesis Chain directly adopts the current storage structure and does not retain historical migration or compatible branches.
     pub const STORAGE_VERSION: StorageVersion = StorageVersion::new(0);
 
     pub type SignatureOf<T> = BoundedVec<u8, <T as Config>::MaxCitizenSignatureLength>;
@@ -638,28 +638,28 @@ pub mod pallet {
 
         type CitizenIdentityAuthority: CitizenIdentityAuthority<Self::AccountId, SignatureOf<Self>>;
 
-        /// Binding may declare an unfunded account; register its receive alias.
+        /// 绑定过程可能声明尚未入金的账户；也要登记其收款别名。 / Binding may declare an unfunded account; register its receive alias.
         type OnAccountRegistered: frame_support::traits::OnNewAccount<Self::AccountId> + Get<Weight>;
 
-        /// 只负责为 FRAME benchmark 生成真实账户和签名，不参与生产鉴权。
+        /// 只负责为 FRAME benchmark 生成真实账户和签名，不参与生产鉴权。 / Only responsible for generating real accounts and signatures for FRAME benchmark, not participating in production authentication.
         #[cfg(feature = "runtime-benchmarks")]
         type BenchmarkHelper: BenchmarkHelper<Self::AccountId, SignatureOf<Self>>;
 
         type OnVotingIdentityRegistered: OnVotingIdentityRegistered<Self::AccountId>
             + OnVotingIdentityRegisteredWeight;
 
-        /// 链上时间源(pallet-timestamp),用于投票时校验护照有效期窗口。
+        /// 链上时间源(pallet-timestamp),用于投票时校验护照有效期窗口。 / The on-chain time source (pallet-timestamp) is used to check the passport validity window when voting.
         type TimeProvider: frame_support::traits::UnixTime;
 
-        /// 单个区块最多推进的自然日数量；空日期同样受此上限保护。
+        /// 单个区块最多推进的自然日数量；空日期同样受此上限保护。 / The maximum number of natural days promoted by a single block; empty dates are also protected by this upper limit.
         #[pallet::constant]
         type MaxPopulationDaysPerBlock: Get<u32>;
 
-        /// 单个区块最多处理的护照生效或到期转换项数量。
+        /// 单个区块最多处理的护照生效或到期转换项数量。 / The maximum number of passport conversions in effect or expiration processed in a single block.
         #[pallet::constant]
         type MaxPopulationTransitionsPerBlock: Get<u32>;
 
-        /// 人口日期维护在单个区块内可使用的独立最大权重。
+        /// 人口日期维护在单个区块内可使用的独立最大权重。 / Population date maintenance is the independent maximum weight that can be used in a single block.
         type MaxPopulationMaintenanceWeightPerBlock: Get<frame_support::weights::Weight>;
 
         type WeightInfo: crate::weights::WeightInfo;
@@ -669,17 +669,17 @@ pub mod pallet {
     #[pallet::storage_version(STORAGE_VERSION)]
     pub struct Pallet<T>(_);
 
-    /// 市注册局自规则启用以来的累计正式登记人数和首次达标名次。
+    /// 市注册局自规则启用以来的累计正式登记人数和首次达标名次。 / The cumulative number of official registrations of the Municipal Registration Bureau since the introduction of the rules and the first standard meeting.
     #[pallet::storage]
     pub type CityRegistryProgress<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, qualify::Progress, ValueQuery>;
 
-    /// 全国已达标的市注册局数量。
+    /// 全国已达标的市注册局数量。 / The number of municipal registration bureaus that have met the standards in the country.
     #[pallet::storage]
     pub type QualifiedCityCount<T> = StorageValue<_, u32, ValueQuery>;
 
     #[pallet::storage]
-    /// 永久公民 CID 到投票身份。CID 是身份主键，账户不参与身份寻址。
+    /// 永久公民 CID 到投票身份。CID 是身份主键，账户不参与身份寻址。 / Permanent citizen CID to voting status. CID is the primary key of identity, and the account does not participate in identity addressing.
     pub type VotingIdentityByCid<T: Config> = StorageMap<
         _,
         Blake2_128Concat,
@@ -688,7 +688,7 @@ pub mod pallet {
         OptionQuery,
     >;
 
-    /// 永久公民 CID 到竞选身份。更换签名账户不会搬迁竞选资料。
+    /// 永久公民 CID 到竞选身份。更换签名账户不会搬迁竞选资料。 / Permanent citizenship CID to campaign status. Changing the signature account will not relocate the campaign materials.
     #[pallet::storage]
     pub type CandidateIdentityByCid<T: Config> = StorageMap<
         _,
@@ -698,30 +698,30 @@ pub mod pallet {
         OptionQuery,
     >;
 
-    /// 永久公民 CID 当前绑定的唯一签名账户。
+    /// 永久公民 CID 当前绑定的唯一签名账户。 / The unique signature account currently bound by the permanent citizen CID.
     #[pallet::storage]
     pub type AccountIdByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, T::AccountId, OptionQuery>;
 
-    /// 当前签名账户反向绑定的永久公民 CID；与 `AccountIdByCid` 必须闭环。
+    /// 当前签名账户反向绑定的永久公民 CID；与 `AccountIdByCid` 必须闭环。 / The permanent citizen CID of the current signature account reverse binding; and `AccountIdByCid` must be closed-loop.
     #[pallet::storage]
     pub type CidByAccountId<T: Config> =
         StorageMap<_, Blake2_128Concat, T::AccountId, CidNumberBound, OptionQuery>;
 
-    /// CID 当前账户绑定的单调修订号；首次绑定为 1，每次换绑或吊销严格加 1。
+    /// CID 当前账户绑定的单调修订号；首次绑定为 1，每次换绑或吊销严格加 1。 / CID The monotonous revision number of the current account binding; the first binding is 1, and 1 is strictly added for each binding or cancellation.
     #[pallet::storage]
     pub type BindingRevisionByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, u64, OptionQuery>;
 
-    /// CID 占号登记表:发号全局唯一的链上真源(占号先行,墓碑不删除)。
+    /// CID 占号登记表:发号全局唯一的链上真源(占号先行,墓碑不删除)。 / CID account registration form: the only real source on the chain in the global issuance of the number (the account first, the tombstone is not deleted).
     #[pallet::storage]
     pub type CidRegistry<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, CidRecord<BlockNumberFor<T>>, OptionQuery>;
 
-    /// 当前有效(Active)CID 数量:占号 +1、吊销 −1,恒等于 `CidRegistry` 里 Active 记录数。
+    /// 当前有效(Active)CID 数量:占号 +1、吊销 −1,恒等于 `CidRegistry` 里 Active 记录数。 / The number of current valid (Active) CID: occupant number +1, cancellation −1, which is always equal to the number of Active records in `CidRegistry`.
     ///
-    /// `CidRegistry` 保留吊销墓碑,直接数键会把墓碑一起算进去;本计数只反映当前有效号,
-    /// 且是定长单值,避免为了拿一个数字去做全表前缀扫描。
+    /// `CidRegistry` 保留吊销墓碑,直接数键会把墓碑一起算进去;本计数只反映当前有效号, / `CidRegistry` retains the revocation of the tombstone, and the direct count key will count the tombstone together; this count only reflects the current valid number,
+    /// 且是定长单值,避免为了拿一个数字去做全表前缀扫描。 / And it is a fixed-length single value to avoid scanning the prefix of the whole table in order to take a number.
     #[pallet::storage]
     pub type CidCount<T> = StorageValue<_, u64, ValueQuery>;
 
@@ -745,21 +745,21 @@ pub mod pallet {
         ValueQuery,
     >;
 
-    /// 四级人口计数已经完整推进至的 UTC+8 日期；`0` 表示尚未初始化。
+    /// 四级人口计数已经完整推进至的 UTC+8 日期；`0` 表示尚未初始化。 / The fourth-level population count has been fully advanced to the date of UTC+8; `0` means that it has not been initialized.
     #[pallet::storage]
     pub type PopulationReadyDate<T> = StorageValue<_, u32, ValueQuery>;
 
-    /// 指定日期已经登记的转换项数量，同时作为该日期下一个顺序号。
+    /// 指定日期已经登记的转换项数量，同时作为该日期下一个顺序号。 / Specify the number of conversion items that have been registered on the date, and use it as the next sequence number on that date.
     #[pallet::storage]
     pub type PopulationTransitionCountByDate<T> =
         StorageMap<_, Blake2_128Concat, u32, u64, ValueQuery>;
 
-    /// 指定日期尚未处理的第一个转换项顺序号。
+    /// 指定日期尚未处理的第一个转换项顺序号。 / Specify the sequence number of the first conversion item that has not been processed on the specified date.
     #[pallet::storage]
     pub type PopulationTransitionCursorByDate<T> =
         StorageMap<_, Blake2_128Concat, u32, u64, ValueQuery>;
 
-    /// `(UTC+8 日期, 日期内顺序号)` 到人口转换项。
+    /// `(UTC+8 日期, 日期内顺序号)` 到人口转换项。 / `(UTC+8 date, sequence number within the date)` to the population conversion item.
     #[pallet::storage]
     pub type PopulationTransitions<T> = StorageDoubleMap<
         _,
@@ -771,20 +771,20 @@ pub mod pallet {
         OptionQuery,
     >;
 
-    /// 人口维护故障；存在时身份人口变更和新人口快照均永久 fail-closed。
+    /// 人口维护故障；存在时身份人口变更和新人口快照均永久 fail-closed。 / Population maintenance failure; identity population changes and new population snapshots are permanently fail-closed when they exist.
     #[pallet::storage]
     pub type PopulationMaintenanceFault<T> = StorageValue<_, PopulationFault, OptionQuery>;
 
-    /// 全局身份资格修订号。每次投票身份写入严格递增，用于冻结同区块交易顺序。
+    /// 全局身份资格修订号。每次投票身份写入严格递增，用于冻结同区块交易顺序。 / Global identity qualification revision number. Each voting identity is written in strict increment, which is used to freeze the transaction order of the same block.
     #[pallet::storage]
     pub type NextEligibilityRevision<T> = StorageValue<_, u64, ValueQuery>;
 
-    /// 单个永久 CID 的历史版本数量；版本索引为 0..count，支持按 revision 有界二分。
+    /// 单个永久 CID 的历史版本数量；版本索引为 0..count，支持按 revision 有界二分。 / The number of historical versions of a single permanent CID; the version index is 0..count, and it supports bounded division by revision.
     #[pallet::storage]
     pub type VotingEligibilityVersionCount<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, u64, ValueQuery>;
 
-    /// 永久 CID 的不可变投票资格历史：(CID, 版本序号) → 资格区间。
+    /// 永久 CID 的不可变投票资格历史：(CID, 版本序号) → 资格区间。 / The immutable voting qualification history of permanent CID: (CID, version serial number) → qualification interval.
     #[pallet::storage]
     pub type VotingEligibilityVersions<T: Config> = StorageDoubleMap<
         _,
@@ -796,10 +796,10 @@ pub mod pallet {
         OptionQuery,
     >;
 
-    /// 创世身份绑定配置。
+    /// 创世身份绑定配置。 / Creation identity binding configuration.
     ///
-    /// 每项依次为 `(cid_number, account_id, registrar_cid_number)`。创世只建立
-    /// Active CID 登记和 CID↔AccountId 双向闭环，不凭空生成投票或竞选身份。
+    /// 每项依次为 `(cid_number, account_id, registrar_cid_number)`。创世只建立 / Each item is `(cid_number, account_id, registrar_cid_number)` in order. Creation only establishes
+    /// Active CID 登记和 CID↔AccountId 双向闭环，不凭空生成投票或竞选身份。 / Active CID registration and CID↔AccountId are two-way closed-loop, and voting or campaign identity is not generated out of thin air.
     #[pallet::genesis_config]
     #[derive(frame_support::DefaultNoBound)]
     pub struct GenesisConfig<T: Config> {
@@ -856,7 +856,7 @@ pub mod pallet {
                 <T::OnAccountRegistered as frame_support::traits::OnNewAccount<T::AccountId>>::on_new_account(account_id);
                 BindingRevisionByCid::<T>::insert(cid_number, 1);
             }
-            // 创世登记全部是 Active(上面逐条断言过 CID 不重复),计数直接取条数。
+            // 创世登记全部是 Active(上面逐条断言过 CID 不重复),计数直接取条数。 / The creation registration is all Active (the assertions above are not repeated after CID), and the count is directly taken.
             CidCount::<T>::put(self.initial_cid_bindings.len() as u64);
         }
     }
@@ -890,13 +890,13 @@ pub mod pallet {
             registrar_cid_number: CidNumberBound,
             binding_revision: u64,
         },
-        /// 公民自助占号(匿名):本人自签占号 + 占即绑账户,无注册局、无公民档。
+        /// 公民自助占号(匿名):本人自签占号 + 占即绑账户,无注册局、无公民档。 / Citizen self-service account (anonymous): I self-sign the account + occupy the account immediately, no registration office, no citizen file.
         CidSelfOccupied {
             cid_number: CidNumberBound,
             account_id: T::AccountId,
             binding_revision: u64,
         },
-        /// CID 完成换绑；业务数据仍由永久 CID 寻址。
+        /// CID 完成换绑；业务数据仍由永久 CID 寻址。 / CID completes the rebinding; the business data is still addressed by the permanent CID.
         CidAccountIdRebound {
             cid_number: CidNumberBound,
             previous_account_id: T::AccountId,
@@ -907,9 +907,9 @@ pub mod pallet {
             cid_number: CidNumberBound,
             binding_revision: u64,
         },
-        /// 四级人口已经完整推进至该 UTC+8 日期。
+        /// 四级人口已经完整推进至该 UTC+8 日期。 / The fourth-level population has been fully advanced to the UTC+8 date.
         PopulationDateReady { eligibility_date: u32 },
-        /// 日期推进发现计数或日期不变量损坏，人口读取随即 fail-closed。
+        /// 日期推进发现计数或日期不变量损坏，人口读取随即 fail-closed。 / Date advancement finds that the count or date invariant is damaged, and the population reading is immediately fail-closed.
         PopulationMaintenanceFaulted {
             eligibility_date: u32,
             fault: PopulationFault,
@@ -923,72 +923,72 @@ pub mod pallet {
         EmptyBirthScope,
         EmptyFamilyName,
         EmptyGivenName,
-        /// 出生日期非法(非 YYYYMMDD 或无法计算年龄)。
+        /// 出生日期非法(非 YYYYMMDD 或无法计算年龄)。 / The date of birth is illegal (not YYYYMMDD or the age cannot be calculated).
         InvalidBirthDate,
-        /// 出生日期写入后不可修改,更新竞选身份时不得变更。
+        /// 出生日期写入后不可修改,更新竞选身份时不得变更。 / The date of birth cannot be modified after it is written, and it cannot be changed when updating the campaign status.
         BirthDateImmutable,
-        /// 出生省市镇、性别写入竞选档后不可修改(D4a:填后锁定)。
+        /// 出生省市镇、性别写入竞选档后不可修改(D4a:填后锁定)。 / The province, city, town and gender of birth cannot be modified after being written into the campaign file (D4a: pinned after filling in).
         CandidateProfileImmutable,
         InvalidDateRange,
         InvalidCitizenCode,
         UnauthorizedRegistrar,
         InvalidCitizenSignature,
-        /// 注册局占号:用户对占号账户的授权签名无效。
+        /// 注册局占号:用户对占号账户的授权签名无效。 / Registration account: The user's authorization signature of the account is invalid.
         InvalidOccupySignature,
-        /// 竞选身份未达最低参选年龄；投票资格不设年龄门，本错误只用于竞选档。
+        /// 竞选身份未达最低参选年龄；投票资格不设年龄门，本错误只用于竞选档。 / The campaign status has not reached the minimum age of election; there is no age gate for voting qualification, and this error is only used for the election file.
         UnderCandidateAge,
-        /// 该永久 CID 已经建立投票身份；登记入口不得兼作更新入口。
+        /// 该永久 CID 已经建立投票身份；登记入口不得兼作更新入口。 / The permanent CID has established a voting status; the registration entrance shall not be used as an updated entrance.
         VotingIdentityAlreadyExists,
-        /// 调用声明的身份版本不是该 CID 当前身份版本；旧签名重放与状态回滚在此拒死。
+        /// 调用声明的身份版本不是该 CID 当前身份版本；旧签名重放与状态回滚在此拒死。 / The identity version of the call declaration is not the current identity version of the CID; the old signature replay and status rollback refuse to die here.
         IdentityVersionMismatch,
-        /// CID 与入参账户不符合当前双向绑定。
+        /// CID 与入参账户不符合当前双向绑定。 / CID and the inbound account are not in line with the current two-way binding.
         CidAccountIdBindingMismatch,
-        /// 入参账户已经绑定另一个永久 CID。
+        /// 入参账户已经绑定另一个永久 CID。 / The entry account has been bound to another permanent CID.
         AccountIdAlreadyBoundToAnotherCid,
-        /// 自助换绑:该 CID 当前未绑定任何账户(号未占或已吊销)。
+        /// 自助换绑:该 CID 当前未绑定任何账户(号未占或已吊销)。 / Self-service binding: This CID is not currently bound to any account (the number is not occupied or has been revoked).
         NotBoundToAnyCid,
-        /// 自助换绑:该 CID 已升级投票/竞选公民,账户变更只能经注册局。
+        /// 自助换绑:该 CID 已升级投票/竞选公民,账户变更只能经注册局。 / Self-service change: The CID has been upgraded to vote/run for citizenship, and the account change can only be made through the registry.
         CivicRebindRequiresRegistrar,
-        /// 换绑目标与当前绑定账户相同；绑定 revision 只记录真实变更。
+        /// 换绑目标与当前绑定账户相同；绑定 revision 只记录真实变更。 / The binding target is the same as the current binding account; the binding revision only records the real changes.
         RebindAccountIdUnchanged,
-        /// 调用声明的绑定 revision 不是该 CID 当前 revision。
+        /// 调用声明的绑定 revision 不是该 CID 当前 revision。 / The binding revision of the call declaration is not the current revision of the CID.
         BindingRevisionMismatch,
-        /// 绑定 revision 不存在，说明 CID 绑定状态不完整。
+        /// 绑定 revision 不存在，说明 CID 绑定状态不完整。 / The binding revision does not exist, indicating that the CID binding status is incomplete.
         BindingRevisionMissing,
-        /// 绑定 revision 已达上限，禁止静默饱和后继续换绑或吊销。
+        /// 绑定 revision 已达上限，禁止静默饱和后继续换绑或吊销。 / Binding revision has reached the upper limit, and it is forbidden to continue to change or revoke after silent saturation.
         BindingRevisionOverflow,
-        /// 换绑授权已过期，或 expires_at 不晚于当前链上时间。
+        /// 换绑授权已过期，或 expires_at 不晚于当前链上时间。 / The binding authorization has expired, or expires_at is no later than the current time on the chain.
         CidAuthorizationExpired,
-        /// CID 首次绑定或换绑授权有效期超过 600 秒。
+        /// CID 首次绑定或换绑授权有效期超过 600 秒。 / The validity of the first binding or rebinding authorization of CID is more than 600 seconds.
         CidAuthorizationLifetimeTooLong,
-        /// 自助换绑:当前绑定账户的授权签名无效。
+        /// 自助换绑:当前绑定账户的授权签名无效。 / Self-service binding: The authorization signature of the current binding account is invalid.
         InvalidRebindSignature,
-        /// 注册局代换绑:新账户的控制证明签名无效。
+        /// 注册局代换绑:新账户的控制证明签名无效。 / Registration Bureau replacement binding: The signature of the control certificate of the new account is invalid.
         InvalidRegistrarRebindSignature,
         CidNotFound,
         VotingIdentityNotFound,
         CidAlreadyOccupied,
         CidNotOccupied,
         CidAlreadyRevoked,
-        /// 身份资格修订号达到 u64 上限。
+        /// 身份资格修订号达到 u64 上限。 / The identity qualification revision number has reached the u64 upper limit.
         EligibilityRevisionOverflow,
-        /// 单个永久 CID 的身份历史版本数达到 u64 上限。
+        /// 单个永久 CID 的身份历史版本数达到 u64 上限。 / The number of identity history versions of a single permanent CID reaches the u64 upper limit.
         EligibilityVersionOverflow,
-        /// 四级人口尚未完整推进到当前 UTC+8 日期。
+        /// 四级人口尚未完整推进到当前 UTC+8 日期。 / The fourth-level population has not been fully advanced to the current UTC+8 date.
         PopulationDataNotReady,
-        /// 四级人口维护已经进入故障状态。
+        /// 四级人口维护已经进入故障状态。 / The fourth-level population maintenance has entered a malfunctioning state.
         PopulationMaintenanceFaulted,
-        /// 指定日期的转换项顺序号达到 u64 上限。
+        /// 指定日期的转换项顺序号达到 u64 上限。 / The conversion item sequence number of the specified date reaches the u64 upper limit.
         PopulationTransitionOverflow,
-        /// 四级人口计数加法溢出。
+        /// 四级人口计数加法溢出。 / The fourth-level population count addition overflows.
         PopulationCounterOverflow,
-        /// 四级人口计数减法下溢，说明人口不变量已经损坏。
+        /// 四级人口计数减法下溢，说明人口不变量已经损坏。 / The four-level population count subtraction method overflows, indicating that the population invariant has been damaged.
         PopulationCounterUnderflow,
     }
 
     #[pallet::hooks]
     impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
-        /// Timestamp inherent 已在 `on_idle` 前写入；人口日期只在剩余权重内有界推进。
+        /// Timestamp inherent 已在 `on_idle` 前写入；人口日期只在剩余权重内有界推进。 / Timestamp inherent has been written before `on_idle`; the population date is only bounded within the remaining weight.
         fn on_idle(
             _n: BlockNumberFor<T>,
             remaining_weight: frame_support::weights::Weight,
@@ -1045,7 +1045,7 @@ pub mod pallet {
                 !VotingIdentityByCid::<T>::contains_key(&payload.cid_number),
                 Error::<T>::VotingIdentityAlreadyExists
             );
-            // 账户已在占号阶段绑定(占即绑);登记只做纯升级,校验现有绑定不重绑。
+            // 账户已在占号阶段绑定(占即绑);登记只做纯升级,校验现有绑定不重绑。 / The account has been bound in the account-occupying stage (tying is tied); registration is only for pure upgrade, and the verification of the existing binding is not re-binding.
             Self::ensure_current_account_id_binding(&payload.cid_number, &payload.account_id)?;
 
             let identity = Self::identity_from_payload(&payload);
@@ -1104,7 +1104,7 @@ pub mod pallet {
                 &citizen_signature,
             )?;
             Self::ensure_cid_occupied_active(&payload.voting.cid_number)?;
-            // 账户已在占号阶段绑定(占即绑);升级只做纯升级,校验现有绑定不重绑。
+            // 账户已在占号阶段绑定(占即绑);升级只做纯升级,校验现有绑定不重绑。 / The account has been bound in the account-occupying stage (occupying is binding); the upgrade is only for pure upgrade, and the verification of the existing binding is not re-binding.
             Self::ensure_current_account_id_binding(
                 &payload.voting.cid_number,
                 &payload.voting.account_id,
@@ -1113,8 +1113,8 @@ pub mod pallet {
             Self::ensure_candidate_locked_immutable(&payload.voting.cid_number, &payload)?;
 
             let old = VotingIdentityByCid::<T>::get(&payload.voting.cid_number);
-            // 竞选身份可作为公民首次上链(第 3 条:不强制先投票)。首次即建投票身份时,
-            // 与投票身份首次登记同权,触发一次性公民认证发行;已有投票身份的升级不再触发。
+            // 竞选身份可作为公民首次上链(第 3 条:不强制先投票)。首次即建投票身份时, / Campaign status can be on the chain for the first time as a citizen (Article 3: Voting first is not compulsory). When the voting identity is established for the first time,
+            // 与投票身份首次登记同权,触发一次性公民认证发行;已有投票身份的升级不再触发。 / It has the same right as the first registration of voting status, which triggers the issuance of one-time citizen authentication; the upgrade of already voting status will no longer be triggered.
             let is_first_onchain_identity = old.is_none();
             let identity = Self::identity_from_payload(&payload.voting);
             Self::replace_voting_identity(payload.voting.cid_number.clone(), identity, old)?;
@@ -1277,8 +1277,8 @@ pub mod pallet {
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
             ensure!(!cid_number.is_empty(), Error::<T>::EmptyCidNumber);
-            // 重复吊销必须在任何身份、人口或 revision 写入前拒绝，避免已撤销
-            // CID 再次推进绑定轮次。
+            // 重复吊销必须在任何身份、人口或 revision 写入前拒绝，避免已撤销 / Repeated revocation must be rejected before any identity, population or revision is written to avoid revocation.
+            // CID 再次推进绑定轮次。 / CID promotes the binding round again.
             Self::ensure_cid_occupied_active(&cid_number)?;
             let account = AccountIdByCid::<T>::get(&cid_number).ok_or(Error::<T>::CidNotFound)?;
             let old = VotingIdentityByCid::<T>::get(&cid_number)
@@ -1293,14 +1293,14 @@ pub mod pallet {
                 4,
             )?;
 
-            // 在任何身份/人口 storage 写入前先验证 revision 可推进，避免失败留下半状态。
+            // 在任何身份/人口 storage 写入前先验证 revision 可推进，避免失败留下半状态。 / Verify that the revision can be advanced before any identity/population storage is written to avoid failure and leave a semi-state.
             let binding_revision = Self::next_binding_revision(&cid_number)?;
             let mut revoked = old.clone();
             revoked.citizen_status = CitizenStatus::Revoked;
             revoked.updated_at = frame_system::Pallet::<T>::block_number();
             Self::replace_voting_identity(cid_number.clone(), revoked, Some(old))?;
             CandidateIdentityByCid::<T>::remove(&cid_number);
-            // 身份吊销联动登记表墓碑并推进绑定 revision，旧轮次授权随即永久失效。
+            // 身份吊销联动登记表墓碑并推进绑定 revision，旧轮次授权随即永久失效。 / Identity revocation linkage registration form tombstone and promote binding revision, and the old round authorization will be permanently invalidated.
             Self::tombstone_cid_record(&cid_number, binding_revision);
             Self::deposit_event(Event::<T>::CitizenIdentityRevoked {
                 account_id: account,
@@ -1310,23 +1310,24 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 公民自助占号(匿名):本人一笔自签交易占一个 CN 前缀的匿名身份 CID + 绑本账户。
-        /// 类型限 CTZN(公民)/ NATP(居民),用户自选(q3);投票/竞选公民只能经注册局线下
-        /// 注册(q1)。不写公民档、无注册局;签名人自付最低链上费(fee_route 走
+        /// 公民自助占号(匿名):本人一笔自签交易占一个 CN 前缀的匿名身份 CID + 绑本账户。 / Citizen self-service account (anonymous): My self-signed transaction occupies an anonymous identity CID + bind this account with a CN prefix.
+        /// 类型限 CTZN(公民)/ NATP(居民),用户自选(q3);投票/竞选公民只能经注册局线下 / Type limit CTZN (citizen)/NATP (resident), user self-selected (q3); voting/running for citizens can only be offline through the registry
+        /// 注册(q1)。不写公民档、无注册局;签名人自付最低链上费(fee_route 走 / Register (q1). No citizen file, no registry; the signatory pays the minimum on-chain fee (fee_route
         /// signer_onchain_route)。commitment 由链上从 origin 计算(= `blake2_256(account_id
         /// 公钥)`,D2 锚定基;换绑授权来自当前双向绑定而非本值)。复用已退役的 call_index(5)。
+        /// The fee route is signer_onchain_route. The chain derives commitment from the origin as blake2_256(account_id public-key bytes), providing the D2 anchor; rebinding authorization comes from the current bidirectional binding rather than this commitment. This call reuses the retired call_index (5).
         #[pallet::call_index(5)]
         #[pallet::weight(<T as Config>::WeightInfo::self_occupy_cid().saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
         pub fn self_occupy_cid(origin: OriginFor<T>, cid_number: CidNumberBound) -> DispatchResult {
             let account_id = ensure_signed(origin)?;
-            // 自助只出匿名身份,类型限 CTZN(公民)/ NATP(居民),用户自选。
+            // 自助只出匿名身份,类型限 CTZN(公民)/ NATP(居民),用户自选。 / Self-service only has anonymous identity, the type is limited to CTZN (citizen)/NATP (resident), and users can choose by themselves.
             Self::ensure_valid_self_registrable_cid(&cid_number)?;
-            // commitment 链上算:同一账户重放得同值,do_occupy_cid 幂等续用。
+            // commitment 链上算:同一账户重放得同值,do_occupy_cid 幂等续用。 / Compute commitment on chain: replaying the same account produces the same value, and do_occupy_cid reuses it idempotently.
             let commitment = blake2_256(&account_id.encode());
-            // 一账户一 CID + CID 未被他人绑(复用双向闭环校验)。
+            // 一账户一 CID + CID 未被他人绑(复用双向闭环校验)。 / One account one CID + CID is not bound by others (reuse two-way closed-loop verification).
             Self::ensure_account_id_binding_available(&cid_number, &account_id)?;
-            // 占号:SELF sentinel 作 registrar、居住地空(匿名去地域);
-            // 格式 + CTZN|NATP + 全局原子查重仲裁在 do_occupy_cid 内。
+            // 占号:SELF sentinel 作 registrar、居住地空(匿名去地域); / Occupy number: SELF sentinel as registrar, empty residence (anonymously go to the region);
+            // 格式 + CTZN|NATP + 全局原子查重仲裁在 do_occupy_cid 内。 / Format + CTZN|NATP + global atomic weighting arbitration is in do_occupy_cid.
             let self_registrar = CidNumberBound::truncate_from(SELF_OCCUPY_REGISTRAR.to_vec());
             let empty_area = AreaCodeBound::default();
             Self::do_occupy_cid(
@@ -1336,7 +1337,7 @@ pub mod pallet {
                 &empty_area,
                 &empty_area,
             )?;
-            // 占即绑:写双向绑定(匿名 CID = 有绑定、无 VotingIdentity)。
+            // 占即绑:写双向绑定(匿名 CID = 有绑定、无 VotingIdentity)。 / Occupy binding: write two-way binding (anonymous CID = with binding, no VotingIdentity).
             let binding_revision = Self::bind_account_id(&cid_number, &account_id);
             Self::deposit_event(Event::<T>::CidSelfOccupied {
                 cid_number,
@@ -1346,11 +1347,11 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 匿名 CID 自助换绑(轮换):把 CID 从当前绑定账户换绑到新账户,CID 与业务数据不变。
-        /// origin = 新账户(自签即证新账户受控 + 自付费);`current_account_signature` = 当前绑定账户
-        /// 对 [`SelfRebindAuthorization`] 的 op-tag 授权签名。
-        /// 当前账户从 `AccountIdByCid[cid]` 反查、不用传;已升级投票/竞选公民的 CID 只能经注册局
-        /// 换绑。CTZN 匿名 + NATP 均可自助换绑。新账户任意(能签即可),但不得已绑另一 CID。
+        /// 匿名 CID 自助换绑(轮换):把 CID 从当前绑定账户换绑到新账户,CID 与业务数据不变。 / Anonymous CID self-service binding (rotation): bind CID from the current binding account to the new account, and the CID and business data remain unchanged.
+        /// origin = 新账户(自签即证新账户受控 + 自付费);`current_account_signature` = 当前绑定账户 / Origin = new account (self-signed new account is controlled + self-paid); `current_account_signature` = current binding account
+        /// 对 [`SelfRebindAuthorization`] 的 op-tag 授权签名。 / Authorize the op-tag of [`SelfRebindAuthorization`].
+        /// 当前账户从 `AccountIdByCid[cid]` 反查、不用传;已升级投票/竞选公民的 CID 只能经注册局 / The current account is checked from `AccountIdByCid[cid]` and does not need to be transmitted; the CID that has been upgraded to vote/run for citizens can only be passed through the registry.
+        /// 换绑。CTZN 匿名 + NATP 均可自助换绑。新账户任意(能签即可),但不得已绑另一 CID。 / Change the tie. CTZN Anonymous + NATP can be self-serviced. The new account is arbitrary (as long as you can sign it), but you have to bind another CID.
         #[pallet::call_index(9)]
         #[pallet::weight(<T as Config>::WeightInfo::self_rebind_cid_account_id().saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
         pub fn self_rebind_cid_account_id(
@@ -1360,11 +1361,11 @@ pub mod pallet {
             current_account_signature: SignatureOf<T>,
         ) -> DispatchResult {
             let new_account_id = ensure_signed(origin)?;
-            // 当前账户 = 该 CID 当前绑定账户(不存在=号未占/已吊销 → 拒)，以链上绑定为准。
+            // 当前账户 = 该 CID 当前绑定账户(不存在=号未占/已吊销 → 拒)，以链上绑定为准。 / Current account = the CID's current binding account (non-existent = account not occupied/revoked → rejected), subject to on-chain binding.
             let current_account_id =
                 AccountIdByCid::<T>::get(&cid_number).ok_or(Error::<T>::NotBoundToAnyCid)?;
             Self::ensure_cid_occupied_active(&cid_number)?;
-            // 匿名限定(q1):已升级投票/竞选公民只能经注册局换绑。
+            // 匿名限定(q1):已升级投票/竞选公民只能经注册局换绑。 / Anonymous limitation (q1): Citizens who have been upgraded to vote/candidacy can only be changed by the registry.
             ensure!(
                 !VotingIdentityByCid::<T>::contains_key(&cid_number),
                 Error::<T>::CivicRebindRequiresRegistrar
@@ -1374,7 +1375,7 @@ pub mod pallet {
                 Error::<T>::RebindAccountIdUnchanged
             );
             Self::ensure_expected_binding_revision(&cid_number, expected_binding_revision)?;
-            // 创世哈希 + 当前/目标账户 + revision共同锁死本次授权，禁止跨链/跨轮次重放。
+            // 创世哈希 + 当前/目标账户 + revision共同锁死本次授权，禁止跨链/跨轮次重放。 / Genesis hash + current/target account + revision jointly lock this authorization, and cross-chain/cross-round replay is prohibited.
             let payload = Self::self_rebind_authorization(
                 cid_number.clone(),
                 current_account_id.clone(),
@@ -1387,14 +1388,14 @@ pub mod pallet {
                 &payload,
                 &current_account_signature,
             )?;
-            // 新账户任意,但不得已绑另一个 CID(一账户一 CID)。
+            // 新账户任意,但不得已绑另一个 CID(一账户一 CID)。 / The new account is arbitrary, but another CID (one account and one CID) must be tied.
             if let Some(existing) = CidByAccountId::<T>::get(&new_account_id) {
                 ensure!(
                     existing == cid_number,
                     Error::<T>::AccountIdAlreadyBoundToAnotherCid
                 );
             }
-            // 换绑:删旧反向索引、写新双向绑定。
+            // 换绑:删旧反向索引、写新双向绑定。 / Change binding: delete the old reverse index and write a new two-way binding.
             let binding_revision = Self::rebind_account_id(
                 &cid_number,
                 &current_account_id,
@@ -1410,19 +1411,19 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 注册局代 CID 换绑：由有权限注册局把永久 CID 换绑到新账户；无论当前钱包
-        /// 是否可用，本入口都不要求当前账户签名，也不引入换绑投票。
+        /// 注册局代 CID 换绑：由有权限注册局把永久 CID 换绑到新账户；无论当前钱包 / The registry replaces the CID on behalf of the registry: the authorized registry will bind the permanent CID to the new account; regardless of the current wallet
+        /// 是否可用，本入口都不要求当前账户签名，也不引入换绑投票。 / Whether it is available or not, this entrance does not require the signature of the current account, nor does it introduce the change of binding voting.
         ///
-        /// 匿名 CID 由任一在册 CREG/FRG 办理；实名 CID 必须由本市 CREG 或对应省 FRG
-        /// 依其投票身份居住地作用域办理。新账户对 [`CidRebindAuthorization`] 使用
-        /// `OP_SIGN_CID_REGISTRAR_REBIND` 签名，证明新账户受控。费用由注册局机构承担。
-        /// 复用删批量占号释放出的 `call_index(7)`。
+        /// 匿名 CID 由任一在册 CREG/FRG 办理；实名 CID 必须由本市 CREG 或对应省 FRG / Anonymous CID is handled by any registered CREG/FRG; real-name CID must be handled by the city's CREG or the corresponding province's FRG.
+        /// 依其投票身份居住地作用域办理。新账户对 [`CidRebindAuthorization`] 使用 / It shall be handled according to the scope of the place of residence of his voting identity. The new account is used for [`CidRebindAuthorization`]
+        /// `OP_SIGN_CID_REGISTRAR_REBIND` 签名，证明新账户受控。费用由注册局机构承担。 / `OP_SIGN_CID_REGISTRAR_REBIND` SIGNATURE TO PROVE THAT THE NEW ACCOUNT IS CONTROLLED. The cost shall be borne by the registry.
+        /// 复用删批量占号释放出的 `call_index(7)`。 / Reuse the `call_index(7)` released by deleting the batch number.
         #[pallet::call_index(7)]
         #[pallet::weight(<T as Config>::WeightInfo::registrar_rebind_cid().saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
-        // 8 个参数逐字节镜像 CidRebindAuthorization 签名载荷,属链上编码契约。
-        // citizenwallet payload_decoder 逐字段解码并中文展示(两色识别要求
-        // expected_binding_revision / expires_at / new_account_signature 三个防重放
-        // 字段单独可见),合并成结构体会同时改 SCALE 编码和破坏该展示,故只放宽本函数。
+        // 8 个参数逐字节镜像 CidRebindAuthorization 签名载荷,属链上编码契约。 / 8 parameters mirror the CidRebindAuthorization signature load by byte, which belongs to the on-chain coding contract.
+        // citizenwallet payload_decoder 逐字段解码并中文展示(两色识别要求 / Citizenwallet payload_decoder decode field by field and display in Chinese (two-color identification requirements
+        // expected_binding_revision / expires_at / new_account_signature 三个防重放 / expected_binding_revision / expires_at / new_account_signature three anti-replay
+        // 字段单独可见),合并成结构体会同时改 SCALE 编码和破坏该展示,故只放宽本函数。 / THE FIELD IS VISIBLE SEPARATELY), MERGING INTO A STRUCTURE WILL CHANGE THE SCALE CODING AND DESTROY THE DISPLAY AT THE SAME TIME, SO ONLY THIS FUNCTION IS RELAXED.
         #[allow(clippy::too_many_arguments)]
         pub fn registrar_rebind_cid(
             origin: OriginFor<T>,
@@ -1435,7 +1436,7 @@ pub mod pallet {
             new_account_signature: SignatureOf<T>,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
-            // 当前账户 = 该 CID 当前绑定账户(不存在=号未占/已吊销 → 拒)。
+            // 当前账户 = 该 CID 当前绑定账户(不存在=号未占/已吊销 → 拒)。 / Current account = the current binding account of the CID (non-existent = account not occupied/revoked → rejected).
             let current_account_id =
                 AccountIdByCid::<T>::get(&cid_number).ok_or(Error::<T>::NotBoundToAnyCid)?;
             Self::ensure_cid_occupied_active(&cid_number)?;
@@ -1445,7 +1446,7 @@ pub mod pallet {
             );
             Self::ensure_expected_binding_revision(&cid_number, expected_binding_revision)?;
             Self::ensure_cid_authorization_window(expires_at)?;
-            // 实名按居住地作用域，匿名按全国注册局权限；两条路径共用 action_code 7。
+            // 实名按居住地作用域，匿名按全国注册局权限；两条路径共用 action_code 7。 / The real name is according to the scope of the place of residence, and the anonymity is according to the authority of the National Registry; two paths share action_code 7.
             let authorized = match VotingIdentityByCid::<T>::get(&cid_number) {
                 Some(identity) => T::CitizenIdentityAuthority::can_manage_voting_identity(
                     &registrar,
@@ -1464,7 +1465,7 @@ pub mod pallet {
                 ),
             };
             ensure!(authorized, Error::<T>::UnauthorizedRegistrar);
-            // 创世哈希 + 当前账户 + revision + 过期时间共同锁死新账户控制证明。
+            // 创世哈希 + 当前账户 + revision + 过期时间共同锁死新账户控制证明。 / Creation hash + current account + revision + expiration time jointly lock the new account control certificate.
             let payload = Self::rebind_authorization(
                 cid_number.clone(),
                 current_account_id.clone(),
@@ -1478,14 +1479,14 @@ pub mod pallet {
                 &payload,
                 &new_account_signature,
             )?;
-            // 新账户任意,但不得已绑另一个 CID(一账户一 CID)。
+            // 新账户任意,但不得已绑另一个 CID(一账户一 CID)。 / The new account is arbitrary, but another CID (one account and one CID) must be tied.
             if let Some(existing) = CidByAccountId::<T>::get(&new_account_id) {
                 ensure!(
                     existing == cid_number,
                     Error::<T>::AccountIdAlreadyBoundToAnotherCid
                 );
             }
-            // 换绑:删旧反向索引、写新双向绑定并单调推进 revision。
+            // 换绑:删旧反向索引、写新双向绑定并单调推进 revision。 / Change binding: delete the old reverse index, write a new two-way binding and promote revision monotonously.
             let binding_revision = Self::rebind_account_id(
                 &cid_number,
                 &current_account_id,
@@ -1501,12 +1502,12 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 注册局占号(占即绑,匿名):管理员一笔冷签为用户占一个 CN 前缀的匿名身份 CID
-        /// 并当场绑定用户钱包账户。类型限 CTZN(公民)/ NATP(居民);CID 为全国号、无省市
-        /// 归属,任一在册注册局(CREG/FRG)均可办(`can_manage_anonymous_cid`,不做辖区匹配)。
-        /// 用户对 [`CidOccupyAuthorization`] 的签名(域 `OP_SIGN_CID_OCCUPY`)证明账户受控;
-        /// commitment 链上算 `blake2_256(account_id 公钥)`(与自助占号同基);不写 VotingIdentity
-        /// (匿名),居住/姓名等档案改由 onchina 链下 `citizens` 表选填保存。
+        /// 注册局占号(占即绑,匿名):管理员一笔冷签为用户占一个 CN 前缀的匿名身份 CID / Registration office account (occupy is tied, anonymous): the administrator's cold signature for the user to occupy an anonymous identity of a CN prefix CID
+        /// 并当场绑定用户钱包账户。类型限 CTZN(公民)/ NATP(居民);CID 为全国号、无省市 / And bind the user's wallet account on the spot. Type limit CTZN (citizen)/ NATP (resident); CID is the national number, no province or city
+        /// 归属,任一在册注册局(CREG/FRG)均可办(`can_manage_anonymous_cid`,不做辖区匹配)。 / Attribution, any registered registry (CREG/FRG) can do it (`can_manage_anonymous_cid`, no jurisdiction matching).
+        /// 用户对 [`CidOccupyAuthorization`] 的签名(域 `OP_SIGN_CID_OCCUPY`)证明账户受控; / The user's signature of [`CidOccupyAuthorization`] (domain `OP_SIGN_CID_OCCUPY`) proves that the account is under control;
+        /// commitment 链上算 `blake2_256(account_id 公钥)`(与自助占号同基);不写 VotingIdentity / Commitment on the chain calculates `blake2_256(account_id public key)` (same base with self-service account); do not write VotingIdentity
+        /// (匿名),居住/姓名等档案改由 onchina 链下 `citizens` 表选填保存。 / (Anonymous), residence/name and other files are selected and saved by the `citizens` form under the onchina chain.
         #[pallet::call_index(6)]
         #[pallet::weight(<T as Config>::WeightInfo::occupy_cid().saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
         pub fn occupy_cid(
@@ -1519,9 +1520,9 @@ pub mod pallet {
             citizen_signature: SignatureOf<T>,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
-            // 类型:公民 CTZN 或 居民 NATP(智能人 SMTP 与机构码拒)。
+            // 类型:公民 CTZN 或 居民 NATP(智能人 SMTP 与机构码拒)。 / Type: Citizen CTZN or resident NATP (smart person SMTP and institutional code rejection).
             Self::ensure_valid_self_registrable_cid(&cid_number)?;
-            // 鉴权:任一在册注册局持 identity 管理权即可,不做辖区匹配(全国号)。
+            // 鉴权:任一在册注册局持 identity 管理权即可,不做辖区匹配(全国号)。 / Authentication: It is enough for any registered registry to hold the right of identity management, and does not match the jurisdiction (national number).
             ensure!(
                 T::CitizenIdentityAuthority::can_manage_anonymous_cid(
                     &registrar,
@@ -1531,7 +1532,7 @@ pub mod pallet {
                 ),
                 Error::<T>::UnauthorizedRegistrar
             );
-            // 注册局首次绑定只接受从未登记、从未绑定且 revision 不存在的 CID。
+            // 注册局首次绑定只接受从未登记、从未绑定且 revision 不存在的 CID。 / The first binding of the registry only accepts CIDs that have never been registered, never bound and revision does not exist.
             ensure!(
                 !CidRegistry::<T>::contains_key(&cid_number)
                     && !AccountIdByCid::<T>::contains_key(&cid_number)
@@ -1539,7 +1540,7 @@ pub mod pallet {
                 Error::<T>::CidAlreadyOccupied
             );
             Self::ensure_cid_authorization_window(expires_at)?;
-            // 创世哈希 + 固定 revision=0 + 过期时间共同锁死首次绑定证明。
+            // 创世哈希 + 固定 revision=0 + 过期时间共同锁死首次绑定证明。 / Genesis hash + fixed revision=0 + expiration time jointly lock the first binding certificate.
             let payload = CidOccupyAuthorization {
                 genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
                 cid_number: cid_number.clone(),
@@ -1549,10 +1550,10 @@ pub mod pallet {
             }
             .encode();
             Self::ensure_occupy_signature(&account_id, &payload, &citizen_signature)?;
-            // 一账户一 CID + CID 未被他人绑(复用双向闭环校验)。
+            // 一账户一 CID + CID 未被他人绑(复用双向闭环校验)。 / One account one CID + CID is not bound by others (reuse two-way closed-loop verification).
             Self::ensure_account_id_binding_available(&cid_number, &account_id)?;
-            // 占号:actor_cid 作 registrar、居住地空(匿名去地域);
-            // commitment = blake2_256(account_id),格式+类型+全局原子查重在 do_occupy_cid 内。
+            // 占号:actor_cid 作 registrar、居住地空(匿名去地域); / Occupy number: actor_cid as registrar, place of residence empty (anonymously go to the region);
+            // commitment = blake2_256(account_id),格式+类型+全局原子查重在 do_occupy_cid 内。 / Commitment = blake2_256(account_id), format + type + global atomic check weight in do_occupy_cid.
             let commitment = blake2_256(&account_id.encode());
             let empty_area = AreaCodeBound::default();
             Self::do_occupy_cid(
@@ -1562,14 +1563,14 @@ pub mod pallet {
                 &empty_area,
                 &empty_area,
             )?;
-            // 占即绑:写双向绑定(匿名 CID = 有绑定、无 VotingIdentity)。
+            // 占即绑:写双向绑定(匿名 CID = 有绑定、无 VotingIdentity)。 / Occupy binding: write two-way binding (anonymous CID = with binding, no VotingIdentity).
             Self::bind_account_id(&cid_number, &account_id);
             Ok(())
         }
 
-        /// 吊销:登记表墓碑(Active→Revoked,永不复用);号已绑定链上身份
-        /// 则联动置 Revoked。已升级投票/竞选公民按其登记居住地作用域授权(防跨域吊销);
-        /// 匿名 CID(无投票身份、全国号无居住地)任一在册注册局可吊销。
+        /// 吊销:登记表墓碑(Active→Revoked,永不复用);号已绑定链上身份 / Revocation: Registration form tombstone (Active→Revoked, never reused); the number has been bound to the identity on the chain
+        /// 则联动置 Revoked。已升级投票/竞选公民按其登记居住地作用域授权(防跨域吊销); / Then the linkage is Revoked. Citizens who have been upgraded to vote/run for election are authorized according to the scope of their registered place of residence (to prevent cross-domain revocation);
+        /// 匿名 CID(无投票身份、全国号无居住地)任一在册注册局可吊销。 / Anonymous CID (no voting status, no national number of residence) can be revoked by any registered registry.
         #[pallet::call_index(8)]
         #[pallet::weight(<T as Config>::WeightInfo::revoke_cid())]
         pub fn revoke_cid(
@@ -1584,7 +1585,7 @@ pub mod pallet {
                 rec.status == CidRecordStatus::Active,
                 Error::<T>::CidAlreadyRevoked
             );
-            // 居住地作用域取自投票身份(占号阶段已去地域,CidRecord 不再存居住地)。
+            // 居住地作用域取自投票身份(占号阶段已去地域,CidRecord 不再存居住地)。 / The territory of the place of residence is taken from the voting identity (the occupation stage has gone, and CidRecord no longer has a place of residence).
             let authorized = match VotingIdentityByCid::<T>::get(&cid_number) {
                 Some(identity) => T::CitizenIdentityAuthority::can_manage_voting_identity(
                     &registrar,
@@ -1603,7 +1604,7 @@ pub mod pallet {
                 ),
             };
             ensure!(authorized, Error::<T>::UnauthorizedRegistrar);
-            // 在身份/人口 storage 发生任何写入前验证 revision 可推进。
+            // 在身份/人口 storage 发生任何写入前验证 revision 可推进。 / Verification revision can be advanced before any writing occurs in identity/population storage.
             let binding_revision = Self::next_binding_revision(&cid_number)?;
             if AccountIdByCid::<T>::contains_key(&cid_number) {
                 Self::revoke_bound_identity(&cid_number)?;
@@ -1618,8 +1619,8 @@ pub mod pallet {
     }
 
     impl<T: Config> Pallet<T> {
-        /// 公民 CID 号全量校验(段结构+机构码+盈利位+校验和)单源
-        /// primitives::cid,且机构码必须是公民人 CTZN。
+        /// 公民 CID 号全量校验(段结构+机构码+盈利位+校验和)单源 / Full verification of citizen CID number (segment structure + institution code + profit bit + checksum) single source
+        /// primitives::cid,且机构码必须是公民人 CTZN。 / Primitives::cid, and the institution code must be citizen CTZN.
         fn ensure_valid_citizen_cid(cid_number: &CidNumberBound) -> DispatchResult {
             ensure!(!cid_number.is_empty(), Error::<T>::EmptyCidNumber);
             let parts =
@@ -1632,8 +1633,8 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 自助占号可注册的匿名身份类型:公民 CTZN 或 居民 NATP,用户自选(q3)。
-        /// 投票/竞选公民只能经注册局线下注册(q1),自助只出匿名 CID(智能人 SMTP 与机构码均拒)。
+        /// 自助占号可注册的匿名身份类型:公民 CTZN 或 居民 NATP,用户自选(q3)。 / The anonymous identity type that can be registered by self-service account: citizen CTZN or resident NATP, user's choice (q3).
+        /// 投票/竞选公民只能经注册局线下注册(q1),自助只出匿名 CID(智能人 SMTP 与机构码均拒)。 / Voting/running for citizens can only be registered offline through the registry (q1), and self-service can only be issued anonymous CID (smart people SMTP and institution code are rejected).
         fn ensure_valid_self_registrable_cid(cid_number: &CidNumberBound) -> DispatchResult {
             ensure!(!cid_number.is_empty(), Error::<T>::EmptyCidNumber);
             let parts =
@@ -1646,7 +1647,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 身份写入前置:CID 必须已占号且未吊销(占号先行铁律)。
+        /// 身份写入前置:CID 必须已占号且未吊销(占号先行铁律)。 / Identity writing prefix: CID must have occupied the number and not be revoked (the iron rule of occupying the number first).
         fn ensure_cid_occupied_active(cid_number: &CidNumberBound) -> DispatchResult {
             match CidRegistry::<T>::get(cid_number) {
                 Some(rec) if rec.status == CidRecordStatus::Active => Ok(()),
@@ -1655,26 +1656,26 @@ pub mod pallet {
             }
         }
 
-        /// 登记表墓碑:Active → Revoked，并严格推进绑定 revision。
+        /// 登记表墓碑:Active → Revoked，并严格推进绑定 revision。 / Registration form tombstone: Active → Revoked, and strictly promote the binding revision.
         ///
-        /// 调用方必须已完成 Active 状态及 revision 可推进的全部预检；本 helper
-        /// 在首个写入之后保持不可失败，确保身份、人口、登记表和 revision 原子落地。
+        /// 调用方必须已完成 Active 状态及 revision 可推进的全部预检；本 helper / The caller must complete all the pre-inspections that can be promoted by Active status and revision; this helper
+        /// 在首个写入之后保持不可失败，确保身份、人口、登记表和 revision 原子落地。 / Maintain non-failure after the first write to ensure that the identity, population, registration form and revision are atomically landed.
         fn tombstone_cid_record(cid_number: &CidNumberBound, binding_revision: u64) {
             CidRegistry::<T>::mutate(cid_number, |record| {
                 if let Some(record) = record {
                     debug_assert_eq!(record.status, CidRecordStatus::Active);
                     record.status = CidRecordStatus::Revoked;
                     record.revoked_at = Some(frame_system::Pallet::<T>::block_number());
-                    // 只在真的把一条 Active 记录改成墓碑时减 1；helper 契约要求首个写入
-                    // 之后不可失败，故用 saturating_sub，不做断言也不返回错误。
+                    // 只在真的把一条 Active 记录改成墓碑时减 1；helper 契约要求首个写入 / Only subtract 1 when you really change an Active record to a tombstone; the helper contract requires the first write
+                    // 之后不可失败，故用 saturating_sub，不做断言也不返回错误。 / After that, it can't fail, so use saturating_sub, don't do assertions and don't return errors.
                     CidCount::<T>::mutate(|count| *count = count.saturating_sub(1));
                 }
             });
             BindingRevisionByCid::<T>::insert(cid_number, binding_revision);
         }
 
-        /// 占号核心:链上原子「验格式+查重+登记」。
-        /// 同注册局+同承诺哈希的重复提交幂等放行(建档落库失败恢复路径)。
+        /// 占号核心:链上原子「验格式+查重+登记」。 / Occupy number core: on-chain atom "check format + check weight + register".
+        /// 同注册局+同承诺哈希的重复提交幂等放行(建档落库失败恢复路径)。 / Accept repeated submissions from the same registrar with the same commitment hash idempotently, allowing recovery after local-record persistence fails.
         fn do_occupy_cid(
             registrar_cid_number: &CidNumberBound,
             cid_number: &CidNumberBound,
@@ -1682,7 +1683,7 @@ pub mod pallet {
             residence_province_code: &AreaCodeBound,
             residence_city_code: &AreaCodeBound,
         ) -> DispatchResult {
-            // CID 号类型校验由各调用方负责；注册局与自助入口均只允许 CTZN|NATP。
+            // CID 号类型校验由各调用方负责；注册局与自助入口均只允许 CTZN|NATP。 / Each caller is responsible for the type verification of the CID number; only CTZN|NATP is allowed in the registry and self-service entrance.
             match CidRegistry::<T>::get(cid_number) {
                 None => {
                     CidRegistry::<T>::insert(
@@ -1697,7 +1698,7 @@ pub mod pallet {
                             revoked_at: None,
                         },
                     );
-                    // 只有真正新登记才加 1；下面的幂等重入分支不写库，也绝不能计数。
+                    // 只有真正新登记才加 1；下面的幂等重入分支不写库，也绝不能计数。 / Increment by 1 only for a genuinely new registration; the idempotent reentry branch below neither writes storage nor increments the count.
                     CidCount::<T>::mutate(|count| *count = count.saturating_add(1));
                     Self::deposit_event(Event::<T>::CidOccupied {
                         cid_number: cid_number.clone(),
@@ -1717,7 +1718,7 @@ pub mod pallet {
             }
         }
 
-        /// 吊销已绑定的链上身份:状态置 Revoked、退出人口分母、移除参选档案。
+        /// 吊销已绑定的链上身份:状态置 Revoked、退出人口分母、移除参选档案。 / Revoke the bound on-chain identity: set the status to Revoked, exit the population denominator, and remove the candidate file.
         fn revoke_bound_identity(cid_number: &CidNumberBound) -> DispatchResult {
             if let Some(old) = VotingIdentityByCid::<T>::get(cid_number) {
                 if old.citizen_status != CitizenStatus::Revoked {
@@ -1747,8 +1748,8 @@ pub mod pallet {
                     && payload.passport_valid_from <= payload.passport_valid_until,
                 Error::<T>::InvalidDateRange
             );
-            // 投票身份不在链上计算或存储年龄:能否投票由 citizen_status=Normal + 护照有效期窗口
-            // 判定,最小年龄门只在竞选身份按 birth_date 实时校验(见 ensure_valid_candidate_payload)。
+            // 投票身份不在链上计算或存储年龄:能否投票由 citizen_status=Normal + 护照有效期窗口 / Voting identity is not calculated or stored on the chain age: can vote by citizen_status=Normal + passport validity window
+            // 判定,最小年龄门只在竞选身份按 birth_date 实时校验(见 ensure_valid_candidate_payload)。 / Determination, the minimum age gate is only verified in real time according to birth_date in the campaign status (see ensure_valid_candidate_payload).
             Ok(())
         }
 
@@ -1768,7 +1769,7 @@ pub mod pallet {
                 Self::is_plausible_yyyymmdd(payload.birth_date),
                 Error::<T>::InvalidBirthDate
             );
-            // 出生日期决定竞选公民年龄:必须能算出年龄且不低于法定最小年龄。
+            // 出生日期决定竞选公民年龄:必须能算出年龄且不低于法定最小年龄。 / Date of birth determines the age of running for citizenship: the age must be able to be calculated and not lower than the legal minimum age.
             let age = Self::age_from_birth_date(payload.birth_date)
                 .ok_or(Error::<T>::InvalidBirthDate)?;
             ensure!(
@@ -1778,7 +1779,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 校验注册局对该居住地、该身份档次的管辖权。
+        /// 校验注册局对该居住地、该身份档次的管辖权。 / Check the jurisdiction of the registry over the place of residence and the status level.
         fn ensure_authorized(
             registrar: &T::AccountId,
             actor_cid_number: &[u8],
@@ -1803,9 +1804,9 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 校验调用声明的身份版本等于该 CID 链上当前身份版本。
+        /// 校验调用声明的身份版本等于该 CID 链上当前身份版本。 / The identity version of the verification call declaration is equal to the current identity version on the CID chain.
         ///
-        /// 版本由 [`VotingEligibilityVersionCount`] 承载，每次身份写入单调 +1，尚无身份时为 0。
+        /// 版本由 [`VotingEligibilityVersionCount`] 承载，每次身份写入单调 +1，尚无身份时为 0。 / The version is supported by [`VotingEligibilityVersionCount`]. Each time the identity is written monotonous +1, it is 0 when there is no identity.
         fn ensure_expected_identity_version(
             cid_number: &CidNumberBound,
             expected_identity_version: u64,
@@ -1817,7 +1818,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 构造四端共用的公民身份写入授权；字段声明顺序即 SCALE 协议顺序。
+        /// 构造四端共用的公民身份写入授权；字段声明顺序即 SCALE 协议顺序。 / Construct the citizenship writing authorization shared by the four ends; the field declaration order is the SCALE protocol order.
         fn citizen_identity_authorization<Payload>(
             payload: Payload,
             expected_identity_version: u64,
@@ -1831,7 +1832,7 @@ pub mod pallet {
             }
         }
 
-        /// 身份写入四入口共用的防重放前置；必须在验签之前调用。
+        /// 身份写入四入口共用的防重放前置；必须在验签之前调用。 / The identity is written to the anti-replay prefix shared by the four entrances; it must be called before signature verification.
         fn ensure_identity_authorization(
             cid_number: &CidNumberBound,
             expected_identity_version: u64,
@@ -1855,7 +1856,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 校验当前绑定账户对匿名 CID 自助换绑的授权签名(op_tag OP_SIGN_CID_REBIND)。
+        /// 校验当前绑定账户对匿名 CID 自助换绑的授权签名(op_tag OP_SIGN_CID_REBIND)。 / Check the authorization signature (op_tag OP_SIGN_CID_REBIND) of the current binding account for anonymous CID self-service binding.
         fn ensure_rebind_signature(
             account_id: &T::AccountId,
             payload: &[u8],
@@ -1870,7 +1871,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 校验用户对注册局首次绑定 [`CidOccupyAuthorization`] 的授权签名
+        /// 校验用户对注册局首次绑定 [`CidOccupyAuthorization`] 的授权签名 / Verify the authorization signature of the user's first binding of the registry [`CidOccupyAuthorization`]
         /// (op_tag OP_SIGN_CID_OCCUPY)。
         fn ensure_occupy_signature(
             account_id: &T::AccountId,
@@ -1886,7 +1887,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 校验注册局代换绑时新账户的控制证明签名(op_tag OP_SIGN_CID_REGISTRAR_REBIND)。
+        /// 校验注册局代换绑时新账户的控制证明签名(op_tag OP_SIGN_CID_REGISTRAR_REBIND)。 / Check the control certificate signature (op_tag OP_SIGN_CID_REGISTRAR_REBIND) of the new account when the registry replaces the binding.
         fn ensure_registrar_rebind_signature(
             account_id: &T::AccountId,
             payload: &[u8],
@@ -1901,7 +1902,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 初次登记或候选升级时校验 CID↔账户双向绑定没有指向另一主体。
+        /// 初次登记或候选升级时校验 CID↔账户双向绑定没有指向另一主体。 / When registering for the first time or candidate for upgrade, check that the two-way binding of the CID↔ account does not point to another subject.
         fn ensure_account_id_binding_available(
             cid_number: &CidNumberBound,
             account: &T::AccountId,
@@ -1921,7 +1922,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 身份资料更新只能使用该永久 CID 当前绑定的账户；CID 主键和账户绑定都不属于本入口可变字段。
+        /// 身份资料更新只能使用该永久 CID 当前绑定的账户；CID 主键和账户绑定都不属于本入口可变字段。 / Identity information update can only use the account currently bound by the permanent CID; the CID primary key and the account binding are not part of the variable fields of this entrance.
         fn ensure_current_account_id_binding(
             cid_number: &CidNumberBound,
             account: &T::AccountId,
@@ -1945,7 +1946,7 @@ pub mod pallet {
             1
         }
 
-        /// 换绑:删除当前账户反向索引、写入新双向绑定并把 revision 严格推进一轮。
+        /// 换绑:删除当前账户反向索引、写入新双向绑定并把 revision 严格推进一轮。 / Rebinding: Delete the reverse index of the current account, write a new two-way binding and strictly promote the revision for a round.
         fn rebind_account_id(
             cid_number: &CidNumberBound,
             current_account_id: &T::AccountId,
@@ -1963,7 +1964,7 @@ pub mod pallet {
             Ok(binding_revision)
         }
 
-        /// 原账户自助换绑使用独立结构，不改变注册局新账户授权的期限协议。
+        /// 原账户自助换绑使用独立结构，不改变注册局新账户授权的期限协议。 / The original account self-service binding uses an independent structure, and does not change the term agreement of the new account authorization of the registry.
         fn self_rebind_authorization(
             cid_number: CidNumberBound,
             current_account_id: T::AccountId,
@@ -1979,7 +1980,7 @@ pub mod pallet {
             }
         }
 
-        /// 构造注册局代办换绑载荷；字段声明顺序即 SCALE 协议顺序。
+        /// 构造注册局代办换绑载荷；字段声明顺序即 SCALE 协议顺序。 / The structure registry replaces the binding load on behalf of the bureau; the order of field declaration is the order of the SCALE protocol.
         fn rebind_authorization(
             cid_number: CidNumberBound,
             current_account_id: T::AccountId,
@@ -2041,12 +2042,12 @@ pub mod pallet {
             }
         }
 
-        /// 身份状态基础校验；人口分母还必须同时满足护照日期、CID 和账户绑定规则。
+        /// 身份状态基础校验；人口分母还必须同时满足护照日期、CID 和账户绑定规则。 / Basic verification of identity status; the population denominator must also meet the passport date, CID and account binding rules at the same time.
         fn identity_counts_as_voter(identity: &VotingIdentity<BlockNumberFor<T>>) -> bool {
             identity.citizen_status == CitizenStatus::Normal
         }
 
-        /// 链上当前日期(UTC+8,YYYYMMDD 整数;时间戳未初始化时返回 0,fail-closed)。
+        /// 链上当前日期(UTC+8,YYYYMMDD 整数;时间戳未初始化时返回 0,fail-closed)。 / The current date on the chain (UTC+8,YYYYMMDD integer; return 0 when the timestamp is not initialized, fail-closed).
         pub fn current_date_int() -> u32 {
             let secs = <T::TimeProvider as frame_support::traits::UnixTime>::now().as_secs();
             if secs == 0 {
@@ -2060,7 +2061,7 @@ pub mod pallet {
             (year as u32) * 10_000 + month * 100 + day
         }
 
-        /// 严格校验 YYYYMMDD 公历日期（年 1900–9999，含大小月和闰年）。
+        /// 严格校验 YYYYMMDD 公历日期（年 1900–9999，含大小月和闰年）。 / Strictly verify the YYYYMMDD Gregorian date (year 1900–9999, including large and small months and leap years).
         pub fn is_plausible_yyyymmdd(date: u32) -> bool {
             let year = date / 10_000;
             let month = (date / 100) % 100;
@@ -2079,7 +2080,7 @@ pub mod pallet {
             day <= days_in_month
         }
 
-        /// 返回严格公历日期的下一自然日；`99991231` 没有可表示后继日。
+        /// 返回严格公历日期的下一自然日；`99991231` 没有可表示后继日。 / Return to the next natural day of the strict Gregorian date; `99991231` has no successor day to represent.
         pub fn next_calendar_date(date: u32) -> Option<u32> {
             if !Self::is_plausible_yyyymmdd(date) || date == 99_991_231 {
                 return None;
@@ -2098,9 +2099,9 @@ pub mod pallet {
             Self::is_plausible_yyyymmdd(candidate).then_some(candidate)
         }
 
-        /// 由出生日期(YYYYMMDD)与链上当前日期(UTC+8)计算周岁。
-        /// 整数除法自动判断今年生日是否已过;当前日期未初始化(时间戳=0)、
-        /// 出生日期为 0 或落在未来一律返回 `None`(fail-closed)。
+        /// 由出生日期(YYYYMMDD)与链上当前日期(UTC+8)计算周岁。 / The first year is calculated by the date of birth (YYYYMMDD) and the current date on the chain (UTC+8).
+        /// 整数除法自动判断今年生日是否已过;当前日期未初始化(时间戳=0)、 / Integer division automatically determines whether this year's birthday has passed; the current date has not been initialized (time stamp =0),
+        /// 出生日期为 0 或落在未来一律返回 `None`(fail-closed)。 / If the date of birth is 0 or falls in the future, it will return `None` (fail-closed).
         pub fn age_from_birth_date(birth_date: u32) -> Option<u32> {
             let today = Self::current_date_int();
             if today == 0 || birth_date == 0 || birth_date > today {
@@ -2109,16 +2110,16 @@ pub mod pallet {
             Some((today - birth_date) / 10_000)
         }
 
-        /// 读取某当前账户所绑定永久 CID 的竞选身份并计算周岁；无有效主体返回 `None`。
-        /// 出生日期是链上公开信息,任何调用方可据此实时计算竞选公民年龄。
+        /// 读取某当前账户所绑定永久 CID 的竞选身份并计算周岁；无有效主体返回 `None`。 / Read the campaign identity of the permanent CID bound by a current account and calculate the first year; no valid subject returns `None`.
+        /// 出生日期是链上公开信息,任何调用方可据此实时计算竞选公民年龄。 / The date of birth is public information on the chain, and any caller can calculate the age of the campaign in real time.
         pub fn candidate_age(account: &T::AccountId) -> Option<u32> {
             let subject = Self::citizen_subject(account)?;
             let identity = CandidateIdentityByCid::<T>::get(subject.cid_number)?;
             Self::age_from_birth_date(identity.birth_date)
         }
 
-        /// 竞选档锁定字段写一次即不可改(D4a):已存在竞选身份时,入参的出生日期、
-        /// 出生省市镇、性别都必须与链上一致,否则拒绝(防止升级/更新时篡改)。
+        /// 竞选档锁定字段写一次即不可改(D4a):已存在竞选身份时,入参的出生日期、 / The pinned field of the campaign file cannot be changed once it is written (D4a): when there is already a campaign identity, the date of birth of entry,
+        /// 出生省市镇、性别都必须与链上一致,否则拒绝(防止升级/更新时篡改)。 / The province, city, town and gender must be consistent with the chain, otherwise it will be rejected (to prevent tampering during upgrade/update).
         fn ensure_candidate_locked_immutable(
             cid_number: &CidNumberBound,
             incoming: &CandidateIdentityPayload<T::AccountId>,
@@ -2139,8 +2140,8 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 护照有效期窗口校验:valid_from ≤ 今日 ≤ valid_until。
-        /// 过期或未生效的护照不能投票;时间戳缺失时按不可投票处理。
+        /// 护照有效期窗口校验:valid_from ≤ 今日 ≤ valid_until。 / Passport validity window verification: valid_from ≤ today ≤ valid_until.
+        /// 过期或未生效的护照不能投票;时间戳缺失时按不可投票处理。 / Expired or ineffective passports cannot be voted; if the time stamp is missing, it will be treated as non-voting.
         fn passport_window_valid(identity: &VotingIdentity<BlockNumberFor<T>>) -> bool {
             let today = Self::current_date_int();
             Self::passport_window_valid_on(identity, today)
@@ -2155,7 +2156,7 @@ pub mod pallet {
                 && date <= identity.passport_valid_until
         }
 
-        /// 身份人口变更只能在四级人口已经完整推进至当前日期且没有故障时执行。
+        /// 身份人口变更只能在四级人口已经完整推进至当前日期且没有故障时执行。 / The change of identity population can only be carried out when the fourth-level population has been fully advanced to the current date and there is no failure.
         fn ensure_population_ready() -> Result<u32, DispatchError> {
             ensure!(
                 PopulationMaintenanceFault::<T>::get().is_none(),
@@ -2170,14 +2171,14 @@ pub mod pallet {
             Ok(current_date)
         }
 
-        /// 当前永久 CID 与账户必须形成唯一双向闭环。
+        /// 当前永久 CID 与账户必须形成唯一双向闭环。 / The current permanent CID and the account must form a unique two-way closed loop.
         fn cid_account_id_binding_complete(cid_number: &CidNumberBound) -> bool {
             AccountIdByCid::<T>::get(cid_number).is_some_and(|account| {
                 CidByAccountId::<T>::get(&account).as_ref() == Some(cid_number)
             })
         }
 
-        /// 身份是否属于指定日期的四级有效人口。
+        /// 身份是否属于指定日期的四级有效人口。 / Whether the identity belongs to the fourth-level effective population on the specified date.
         fn identity_eligible_on(identity: &VotingIdentity<BlockNumberFor<T>>, date: u32) -> bool {
             Self::identity_counts_as_voter(identity)
                 && Self::passport_window_valid_on(identity, date)
@@ -2306,7 +2307,7 @@ pub mod pallet {
             })
         }
 
-        /// 先读取并验证四级结果，再一次性写入，避免中途溢出留下部分更新。
+        /// 先读取并验证四级结果，再一次性写入，避免中途溢出留下部分更新。 / Read and verify the results of Level 4 first, and then write them all at once to avoid overflowing and leaving some updates in the middle.
         fn write_adjusted_scope_counts(
             identity: &VotingIdentity<BlockNumberFor<T>>,
             increment: bool,
@@ -2357,7 +2358,7 @@ pub mod pallet {
             if Self::current_identity_revision(&transition.cid_number)
                 != Some(transition.eligibility_revision)
             {
-                // 身份已更新或吊销，旧任务自然失效。
+                // 身份已更新或吊销，旧任务自然失效。 / The identity has been updated or revoked, and the old task will naturally be invalidated.
                 return Ok(());
             }
             let identity = VotingIdentityByCid::<T>::get(&transition.cid_number)
@@ -2397,7 +2398,7 @@ pub mod pallet {
             }
         }
 
-        /// 在当块剩余权重和独立预算内推进四级人口日期。
+        /// 在当块剩余权重和独立预算内推进四级人口日期。 / Promote the fourth-level population date within the remaining weight and independent budget.
         pub fn process_population_maintenance(
             remaining_weight: frame_support::weights::Weight,
         ) -> frame_support::weights::Weight {
@@ -2532,8 +2533,8 @@ pub mod pallet {
             }
         }
 
-        /// 从当前绑定钱包查询唯一有效人员 CID，适用于公民 CTZN 和居民 NATP。
-        /// 任一方向的绑定缺失或错配、CID 非法或登记无效时返回 `None`。
+        /// 从当前绑定钱包查询唯一有效人员 CID，适用于公民 CTZN 和居民 NATP。 / Query the only valid person CID from the current binding wallet, which is applicable to citizen CTZN and resident NATP.
+        /// 任一方向的绑定缺失或错配、CID 非法或登记无效时返回 `None`。 / Return `None` when the binding in either direction is missing or mismatched, CID is illegal or the registration is invalid.
         pub fn person_cid(wallet: &T::AccountId) -> Option<CidNumberBound> {
             Self::person_cid_at(wallet, |key| {
                 Ok(sp_io::storage::get(key).map(|v| v.to_vec()))
@@ -2542,7 +2543,7 @@ pub mod pallet {
             .flatten()
         }
 
-        /// 查询有效人员 CID 当前绑定的唯一钱包，校验与 `person_cid` 相同。
+        /// 查询有效人员 CID 当前绑定的唯一钱包，校验与 `person_cid` 相同。 / Query the unique wallet currently bound by the valid person CID, and check the same as `person_cid`.
         pub fn person_account(person_cid: &CidNumberBound) -> Option<T::AccountId> {
             Self::person_account_at(person_cid, |key| {
                 Ok(sp_io::storage::get(key).map(|v| v.to_vec()))
@@ -2551,8 +2552,8 @@ pub mod pallet {
             .flatten()
         }
 
-        /// 在指定只读状态上核对人员双向绑定，迁移核验与普通业务共用唯一规则。
-        /// 读取或编码错误单独返回，不能把损坏状态解释为未绑定。
+        /// 在指定只读状态上核对人员双向绑定，迁移核验与普通业务共用唯一规则。 / Check the two-way binding of personnel on the specified read-only state, and the migration verification shares the unique rules with ordinary business.
+        /// 读取或编码错误单独返回，不能把损坏状态解释为未绑定。 / Reading or encoding errors are returned separately, and the damaged status cannot be interpreted as unbound.
         pub fn person_cid_at(
             wallet: &T::AccountId,
             read: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, DispatchError>,
@@ -2576,7 +2577,7 @@ pub mod pallet {
             Ok(Self::active_person_at(&cid, &read)?.then_some(cid))
         }
 
-        /// 指定状态中的人员CID正向查询；缺失或错配返回空，损坏状态返回错误。
+        /// 指定状态中的人员CID正向查询；缺失或错配返回空，损坏状态返回错误。 / Personnel CID in the specified state is a positive query; missing or mismatch returns empty, and the damaged status returns an error.
         pub fn person_account_at(
             person_cid: &CidNumberBound,
             read: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, DispatchError>,
@@ -2604,7 +2605,7 @@ pub mod pallet {
             person_cid: &CidNumberBound,
             read: &impl Fn(&[u8]) -> Result<Option<Vec<u8>>, DispatchError>,
         ) -> Result<bool, DispatchError> {
-            // 共用解析器允许输入去除首尾空白，存储键必须使用规范 CID 原文。
+            // 共用解析器允许输入去除首尾空白，存储键必须使用规范 CID 原文。 / The shared parser allows the input to remove the beginning and end blanks, and the storage key must use the specification CID original text.
             let Ok(text) = core::str::from_utf8(person_cid.as_slice()) else {
                 return Ok(false);
             };
@@ -2633,10 +2634,10 @@ pub mod pallet {
                 .transpose()
         }
 
-        /// 从身份 Storage 构造完整公民主体。
+        /// 从身份 Storage 构造完整公民主体。 / Construct a complete citizen from identity Storage.
         ///
-        /// 账户反向 CID、CID 正向账户、CID 身份和 CID 登记状态必须同时一致；身份或
-        /// CID 已吊销、任一方向绑定缺失或错配都返回 `None`，不得退化为裸账户授权。
+        /// 账户反向 CID、CID 正向账户、CID 身份和 CID 登记状态必须同时一致；身份或 / Account reverse CID, CID forward account, CID identity and CID registration status must be consistent at the same time; identity or
+        /// CID 已吊销、任一方向绑定缺失或错配都返回 `None`，不得退化为裸账户授权。 / CID has been revoked, missing or mismatched binding in any direction will return `None` and shall not be degenerated into bare account authorization.
         pub fn citizen_subject(who: &T::AccountId) -> Option<CitizenSubject<T::AccountId>> {
             let cid_number = CidByAccountId::<T>::get(who)?;
             if AccountIdByCid::<T>::get(&cid_number).as_ref() != Some(who) {
@@ -2656,10 +2657,10 @@ pub mod pallet {
             })
         }
 
-        /// 返回投票引擎生成提案快照所需的同源人口数据。
+        /// 返回投票引擎生成提案快照所需的同源人口数据。 / Return to the same-source population data required by the voting engine to generate a snapshot of the proposal.
         ///
-        /// 本函数只读取 identity 自有的四级人口计数、资格 revision 和日期，
-        /// 不创建、保存或释放任何投票快照。
+        /// 本函数只读取 identity 自有的四级人口计数、资格 revision 和日期， / This function reads only the four levels of population counts, qualification revision, and date owned by identity,
+        /// 不创建、保存或释放任何投票快照。 / Do not create, save or release any voting snapshots.
         pub fn governance_population_data(scope: &PopulationScope) -> Option<PopulationData> {
             if PopulationMaintenanceFault::<T>::get().is_some() {
                 return None;
@@ -2676,7 +2677,7 @@ pub mod pallet {
             })
         }
 
-        /// 按快照 revision 二分定位永久 CID 当时的身份版本。
+        /// 按快照 revision 二分定位永久 CID 当时的身份版本。 / According to the snapshot revision, locate the identity version of the permanent CID at that time.
         fn identity_at_revision(
             cid_number: &CidNumberBound,
             revision: u64,
@@ -2710,12 +2711,12 @@ pub mod pallet {
             Some(version.identity)
         }
 
-        /// 使用 identity 自有历史验证账户在投票引擎快照时点是否具备资格。
+        /// 使用 identity 自有历史验证账户在投票引擎快照时点是否具备资格。 / Use identity to verify whether the account is qualified at the time of the voting engine snapshot.
         pub fn voting_subject_at_population_data(
             who: &T::AccountId,
             population_data: &PopulationData,
         ) -> Option<CitizenSubject<T::AccountId>> {
-            // 历史资格跟随永久 CID；账户只负责当前交易签名和 CID 反向解析。
+            // 历史资格跟随永久 CID；账户只负责当前交易签名和 CID 反向解析。 / Historical qualifications follow the permanent CID; the account is only responsible for the current transaction signature and CID reverse analysis.
             let cid_number = CidByAccountId::<T>::get(who)?;
             if AccountIdByCid::<T>::get(&cid_number).as_ref() != Some(who) {
                 return None;
@@ -2737,8 +2738,8 @@ pub mod pallet {
             Pallet::<T>::citizen_subject(who)
         }
 
-        // 消费端全量校验:身份存在(注册时已锁定 CID↔账户一对一并验公民签名)、
-        // 状态 NORMAL、护照有效期窗口内、居住地在作用域内。
+        // 消费端全量校验:身份存在(注册时已锁定 CID↔账户一对一并验公民签名)、 / Full verification of the consumer terminal: identity exists (pinned CID↔ account one-on-one and citizen signature at the time of registration),
+        // 状态 NORMAL、护照有效期窗口内、居住地在作用域内。 / Status NORMAL, within the validity window of the passport, and the place of residence within the scope.
         fn voting_subject(
             who: &T::AccountId,
             scope: &PopulationScope,

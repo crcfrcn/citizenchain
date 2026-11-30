@@ -1,4 +1,4 @@
-//! 随机账户、动作与对象哈希不得绕开个人多签投票计划的主体约束。
+//! 随机账户、动作与对象哈希不得绕开个人多签投票计划的主体约束。 / Random accounts, actions and object hashes must not circumvent the main constraints of the individual's multi-sign voting plan.
 use crate::types::*;
 use frame_support::{traits::ConstU32, BoundedVec};
 use proptest::prelude::*;

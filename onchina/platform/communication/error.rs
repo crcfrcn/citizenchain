@@ -1,4 +1,4 @@
-// 生成平台业务错误响应并保留状态、错误码和追踪字段。
+// 生成平台业务错误响应并保留状态、错误码和追踪字段。 / Generate platform business error responses and keep the status, error code and tracking fields.
 
 pub fn api_error(status: StatusCode, code: u32, message: &str) -> axum::response::Response {
     (
@@ -14,7 +14,7 @@ pub fn api_error(status: StatusCode, code: u32, message: &str) -> axum::response
 }
 
 fn onchina_error_code(status: StatusCode, message: &str) -> &'static str {
-    // HTTP 状态表达协议层含义,稳定 error_code 表达业务语义;前端不得解析 message。
+    // HTTP 状态表达协议层含义,稳定 error_code 表达业务语义;前端不得解析 message。 / The HTTP state expresses the meaning of the protocol layer, and the stable error_code expresses the business semantics; the front-end must not parse the message.
     match message {
         "passkey setup required" => "ONCHINA_PASSKEY_SETUP_REQUIRED",
         "missing bearer token" => "ONCHINA_AUTH_MISSING_TOKEN",

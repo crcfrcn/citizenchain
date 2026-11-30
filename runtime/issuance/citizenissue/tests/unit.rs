@@ -1,4 +1,4 @@
-//! 验证公民奖励记录布局、首次登记发行和总量上限。
+//! 验证公民奖励记录布局、首次登记发行和总量上限。 / Verify the layout of citizen reward records, the issuance of the first registration and the upper limit of the total amount.
 
 #![cfg(test)]
 
@@ -83,7 +83,7 @@ fn new_test_ext() -> sp_io::TestExternalities {
     ext
 }
 
-/// 待发凭据字段序和 Twox64Concat key 是 NodeGuard 复算同块奖励队列的跨层契约。
+/// 待发凭据字段序和 Twox64Concat key 是 NodeGuard 复算同块奖励队列的跨层契约。 / The pending credentials field sequence and Twox64Concat key are the cross-layer contracts of NodeGuard's multiplication of the same-block reward queue.
 #[test]
 fn pending_reward_scale_and_storage_key_match_node_guard_contract() {
     use codec::Encode;
@@ -198,7 +198,7 @@ fn same_citizen_identity_with_different_account_only_rewards_once() {
         let cid_number = notify_voting_identity_registered(1, &citizen_cid_number("CID-ONLY-ONCE"));
         notify_voting_identity_registered(2, &citizen_cid_number("CID-ONLY-ONCE"));
 
-        // 奖励的唯一身份键是 CID；即使调用方换成从未领取过的新账户，同一 CID 也不能重领。
+        // 奖励的唯一身份键是 CID；即使调用方换成从未领取过的新账户，同一 CID 也不能重领。 / The only identity key of the reward is CID; even if the caller changes to a new account that has never been received, the same CID cannot be reclaimed.
         assert_eq!(Balances::free_balance(1), CITIZEN_ISSUANCE_HIGH_REWARD);
         assert_eq!(Balances::free_balance(2), 0);
         assert_eq!(RewardedCount::<Test>::get(), 1);
@@ -386,7 +386,7 @@ fn same_block_pending_tables_prevent_duplicate_cid_reward_after_account_change()
         let cid_number = queue_voting_identity_registered(1, &citizen_cid_number("PENDING-CID"));
         queue_voting_identity_registered(2, &citizen_cid_number("PENDING-CID"));
 
-        // finalize 前也必须同时锁住 CID 与账户；这里命中 CID 锁，新账户不会进入待发队列。
+        // finalize 前也必须同时锁住 CID 与账户；这里命中 CID 锁，新账户不会进入待发队列。 / Before finalizing, you must also lock the CID and the account at the same time; if the CID is locked here, the new account will not enter the pending queue.
         assert_eq!(PendingRewardCount::<Test>::get(), 1);
         assert!(PendingIdentityRewardClaimed::<Test>::contains_key(
             &cid_number
@@ -411,7 +411,7 @@ fn same_block_pending_tables_prevent_duplicate_cid_reward_after_account_change()
     });
 }
 
-/// 按 tag 生成真实规则公民 CID 号(格式/校验和/机构码全合规)。
+/// 按 tag 生成真实规则公民 CID 号(格式/校验和/机构码全合规)。 / Generate the real rule citizen CID number by tag (format/checksum/institution code fully compliant).
 fn citizen_cid_number(tag: &str) -> Vec<u8> {
     primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {

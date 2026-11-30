@@ -1,4 +1,4 @@
-//! 验证立法处理入口的机构和行政范围约束。
+//! 验证立法处理入口的机构和行政范围约束。 / Verify the institutional and administrative scope constraints of the legislative handling entrance.
 
 use super::*;
 

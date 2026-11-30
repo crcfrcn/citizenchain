@@ -1,8 +1,8 @@
-//! 基准测量代表写票、公投、行政签署、会签及护宪终审。
+//! 基准测量代表写票、公投、行政签署、会签及护宪终审。 / Benchmark measurement represents vote writing, referendum, administrative signing, signing and constitutional protection final judgment.
 
 #![cfg(feature = "runtime-benchmarks")]
 
-/// 清理基准只需有界且互异的票据键，无须配置身份。
+/// 清理基准只需有界且互异的票据键，无须配置身份。 / The cleaning benchmark only needs a bounded and different ticket key, and there is no need to configure the identity.
 fn cleanup_cid(index: u32) -> engingcore::types::CidNumber {
     let mut bytes = sp_runtime::sp_std::vec![b'C'; 32];
     bytes[..4].copy_from_slice(&index.to_le_bytes());
@@ -45,7 +45,7 @@ fn insert_proposal<T: Config>(stage: u8) -> u128 {
 }
 
 fn national_legislature(index: usize) -> engingcore::CidNumber {
-    primitives::cid::china::china_lf::CHINA_LF[index]
+    primitives::cid::country::country_lf::COUNTRY_LF[index]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -54,7 +54,7 @@ fn national_legislature(index: usize) -> engingcore::CidNumber {
 }
 
 fn national_executive() -> engingcore::CidNumber {
-    primitives::cid::china::china_zf::CHINA_ZF[0]
+    primitives::cid::country::country_zf::COUNTRY_ZF[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -349,7 +349,7 @@ mod benchmarks {
     }
 }
 
-// 清理阶段只消费键和值；计时区间始终执行所属真实清理路由。
+// 清理阶段只消费键和值；计时区间始终执行所属真实清理路由。 / The cleaning stage only consumes keys and values; the timing interval always executes the real cleaning route to which it belongs.
 fn benchmark_value<V: codec::Decode>() -> V {
     V::decode(&mut sp_runtime::traits::TrailingZeroInput::zeroes()).expect("基准类型必须可构造")
 }

@@ -1,4 +1,4 @@
-//! 查询准确块PoW参数快照并提供升级准备和提交命令。
+//! 查询准确块PoW参数快照并提供升级准备和提交命令。 / Query accurate block PoW parameter snapshots and provide upgrade preparation and submission commands.
 
 #![allow(clippy::too_many_arguments)]
 use crate::types::ProposeUpgradeRequestResult;
@@ -22,7 +22,7 @@ fn decode_pow_storage<T: Decode>(raw: &str, name: &str) -> Result<T, String> {
     T::decode_all(&mut bytes.as_slice()).map_err(|_| format!("{name} SCALE 编码非规范或无效"))
 }
 
-/// 两项状态固定在同一个 finalized 哈希，不混读不同区块或把未知状态当作无待生效参数。
+/// 两项状态固定在同一个 finalized 哈希，不混读不同区块或把未知状态当作无待生效参数。 / The two states are fixed in the same finalized hash, and do not read different blocks or treat the unknown state as a pending parameter.
 pub(crate) fn read_pow_snapshot_at<F>(
     finalized_hash: &str,
     mut read: F,
@@ -69,7 +69,7 @@ pub async fn get_pow_difficulty_params() -> Result<difficulty::PowDifficultyPara
         .map_err(|e| format!("读取 PoW 参数任务失败: {e}"))?
 }
 
-/// 构建运行期协议升级提案签名请求 QR JSON（需要节点运行）。
+/// 构建运行期协议升级提案签名请求 QR JSON（需要节点运行）。 / Build a runtime protocol upgrade proposal signature request QR JSON (requeres node execution).
 #[tauri::command]
 pub async fn build_propose_upgrade_request(
     app: AppHandle,
@@ -105,7 +105,7 @@ pub async fn build_propose_upgrade_request(
     .map_err(|e| format!("build propose upgrade request task failed: {e}"))?
 }
 
-/// 验证签名响应并提交运行期协议升级提案。
+/// 验证签名响应并提交运行期协议升级提案。 / Verify the signature response and submit the runtime protocol upgrade proposal.
 #[tauri::command]
 pub async fn submit_propose_upgrade(
     app: AppHandle,

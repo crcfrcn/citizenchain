@@ -1,4 +1,4 @@
-//! 提案到期索引、自动终结、有限退避和 dead-letter。
+//! 提案到期索引、自动终结、有限退避和 dead-letter。 / Proposal expiration index, automatic termination, limited withdrawal and dead-letter.
 
 use crate::pallet::*;
 use crate::weights::WeightInfo;
@@ -12,8 +12,8 @@ use sp_runtime::{
 use sp_std::vec::Vec;
 
 impl<T: Config> Pallet<T> {
-    /// 按提案 kind/stage 查询 Track 的超时成本；配置缺失时返回零，dispatch
-    /// 随后仍会以 `InvalidProposalStage` 失败，不会伪造成功。
+    /// 按提案 kind/stage 查询 Track 的超时成本；配置缺失时返回零，dispatch / Query the timeout cost of Track by proposal kind/stage; return zero when the configuration is missing, dispatch
+    /// 随后仍会以 `InvalidProposalStage` 失败，不会伪造成功。 / Then it will still fail with `InvalidProposalStage` and will not be forged successfully.
     pub fn track_timeout_weight(proposal_id: u128) -> Weight {
         let Some(proposal) = Proposals::<T>::get(proposal_id) else {
             return Weight::zero();
@@ -25,10 +25,10 @@ impl<T: Config> Pallet<T> {
         .unwrap_or_default()
     }
 
-    /// 把业务模块传入的机构 CID 列表转为链上有界主体集合。
+    /// 把业务模块传入的机构 CID 列表转为链上有界主体集合。 / Convert the institutional CID list input from the business module into a set of bounded subjects on the chain.
     ///
-    /// CID 是机构类提案归属唯一真源;机构码和账户都不能替代 CID。
-    /// 个人多签没有 CID,调用方应传空列表。
+    /// CID 是机构类提案归属唯一真源;机构码和账户都不能替代 CID。 / CID is the sole authoritative ownership identifier for institution proposals; neither an institution code nor an account can replace it.
+    /// 个人多签没有 CID,调用方应传空列表。 / If there is no CID for personal multiple signatures, the caller should pass an empty list.
     pub fn bound_subject_cid_numbers(
         subject_cid_numbers: Vec<Vec<u8>>,
     ) -> Result<ProposalSubjectCidNumbers, DispatchError> {
@@ -43,8 +43,8 @@ impl<T: Config> Pallet<T> {
         }
         Ok(out)
     }
-    // sub-pallet 调用的事件 emit helper(do_X 搬到 sub-pallet 后,
-    // 仍需要发 engingcore 自己的 lifecycle event)
+    // sub-pallet 调用的事件 emit helper(do_X 搬到 sub-pallet 后, / The event called sub-pallet emit helper(do_X after moving to sub-pallet,
+    // 仍需要发 engingcore 自己的 lifecycle event) / Still need to send engingcore's own lifecycle event)
     pub fn emit_proposal_created(proposal_id: u128, kind: u8, stage: u8, end: BlockNumberFor<T>) {
         Self::deposit_event(Event::<T>::ProposalCreated {
             proposal_id,
@@ -67,7 +67,7 @@ impl<T: Config> Pallet<T> {
     }
 
     pub fn schedule_proposal_expiry(proposal_id: u128, end: BlockNumberFor<T>) -> DispatchResult {
-        // end 表示“最后一个仍可投票区块”，因此超时结算应在 end+1 触发。
+        // end 表示“最后一个仍可投票区块”，因此超时结算应在 end+1 触发。 / End means "the last block can still be voted on", so the timeout settlement should be triggered at end+1.
         let expiry = end.saturating_add(One::one());
         ProposalsByExpiry::<T>::try_mutate(expiry, |ids| {
             ids.try_push(proposal_id)
@@ -75,7 +75,7 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 继续扫描最早未完成区块，直到追上当前区块；不跳过等待期间的新到期桶。
+    /// 继续扫描最早未完成区块，直到追上当前区块；不跳过等待期间的新到期桶。 / Continue to scan the earliest unfinished block until it catches up with the current block; do not skip the new expiration bucket during the waiting period.
     pub(crate) fn process_expiries(now: BlockNumberFor<T>, budget: Weight) -> Weight {
         let mut used = T::WeightInfo::terminal_base();
         let mut cursor = PendingExpiryBucket::<T>::get().unwrap_or(now);
@@ -212,8 +212,8 @@ impl<T: Config> Pallet<T> {
             weight = weight.saturating_add(db_weight.writes(1));
         }
 
-        // 引擎公共调度成本按实际处理条数计入；mode-specific 成本已在每条
-        // proposal 分派前按 kind/stage 单独计入。
+        // 引擎公共调度成本按实际处理条数计入；mode-specific 成本已在每条 / The public scheduling cost of the engine is calculated according to the actual number of processing bars; the mode-specific cost has been in each
+        // proposal 分派前按 kind/stage 单独计入。 / The proposal is counted separately according to kind/stage before distribution.
         let finalize_weight =
             T::WeightInfo::finalize_proposal().saturating_mul(process_count as u64);
         weight = weight.saturating_add(finalize_weight);

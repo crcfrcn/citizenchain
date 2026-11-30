@@ -1,6 +1,6 @@
-//! 本地安全动作调度；仅调度实际业务与节点解绑，不实现机构管理员动作。
+//! 本地安全动作调度；仅调度实际业务与节点解绑，不实现机构管理员动作。 / Local security action scheduling; only dispatch the actual business and node untie, and do not realize the action of the institution administrator.
 use onchina::authentication::login::AdminAuthContext;
-// 原安全动作业务分支归所属模块，共用哈希和挑战协议仍在平台。
+// 原安全动作业务分支归所属模块，共用哈希和挑战协议仍在平台。 / The original security action business branch belongs to the module, and the shared hash and challenge protocol are still on the platform.
 use crate::institutions::registration::precheck_institution_create_scope;
 use onchina::authentication::actions::{
     apply_node_binding_unbind_conn, precheck_institution_target_scope_conn,

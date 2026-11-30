@@ -1,4 +1,4 @@
-// 展示多签转账提案的资金账户、收款及金额详情。
+// 展示多签转账提案的资金账户、收款及金额详情。 / Display the details of the fund account, collection and amount of the multi-sign transfer proposal.
 
 import type { ReactNode } from "react";
 import { formatBalance } from "../client/format";
@@ -54,7 +54,7 @@ function TransferDetailCard({
   );
 }
 
-// 多签转账详情展示归 multisig 模块维护，治理详情页只负责挂载。
+// 多签转账详情展示归 multisig 模块维护，治理详情页只负责挂载。 / The multi-sign transfer details are displayed under the maintenance of the multisig module, and the governance details page is only responsible for mounting.
 export function MultisigTransferProposalDetailSection({ info, heading }: { info: MultisigTransferProposalDetails; heading: ReactNode }) {
   const { transferDetail, safetyFundDetail, sweepDetail } = info;
 

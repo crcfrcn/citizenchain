@@ -1,4 +1,4 @@
-//! 编码镇下地址变更的裸SCALE调用及二维码动作。
+//! 编码镇下地址变更的裸SCALE调用及二维码动作。 / CODE THE BARE SCALE CALL AND QR CODE ACTION OF THE ADDRESS CHANGE UNDER THE TOWN.
 
 use codec::{Compact, Encode};
 
@@ -9,7 +9,7 @@ use super::{
     version::ADDRESS_CATALOG_VERSION,
 };
 
-/// Address pallet 在 runtime 中的索引。
+/// Address pallet 在 runtime 中的索引。 / Address pallet index in runtime.
 pub(crate) const ADDRESS_REGISTRY_PALLET_INDEX: u8 = 33;
 pub(crate) const CALL_SET_CATALOG_VERSION: u8 = 0;
 pub(crate) const CALL_SET_ADDRESS_NAME: u8 = 1;

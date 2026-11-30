@@ -1,4 +1,4 @@
-//! 验证宪法章节、版本和保护条款的严格解码及篡改拒绝。
+//! 验证宪法章节、版本和保护条款的严格解码及篡改拒绝。 / Verify the strict decoding and tampering of constitutional chapters, versions and protective clauses.
 
 use super::*;
 
@@ -36,7 +36,7 @@ use runtime::opaque::Block;
 use sc_client_api::backend::Backend as _;
 use std::collections::BTreeMap;
 
-// ---- 测试夹具:构造一份 LawVersion 字节(可指定某条文内容)----
+// ---- 测试夹具:构造一份 LawVersion 字节(可指定某条文内容)---- / ---- Test fixtures: construct a LawVersion byte (a certain article can be specified)----
 fn article_bytes(number: u32, body: &str) -> MArticle {
     MArticle {
         number,
@@ -78,8 +78,8 @@ fn version_head(chapters: Vec<MChapter>) -> MLawVersionHead {
     }
 }
 
-/// 构造 LawVersion(version, 条文, vote_type)的 SCALE 字节 + 哑尾(模拟链端完整编码)。
-/// 单章夹具:全部条文置于第一章(核心章),便于测核心章档位背书。
+/// 构造 LawVersion(version, 条文, vote_type)的 SCALE 字节 + 哑尾(模拟链端完整编码)。 / Construct the SCALE byte + dumb tail of LawVersion(version, article, vote_type) (simulate the complete encoding of the chain end).
+/// 单章夹具:全部条文置于第一章(核心章),便于测核心章档位背书。 / Single chapter fixtures: All the provisions are placed in the first chapter (core chapter), which is convenient for measuring the core chapter gear endorsement.
 fn law_version_scale_vt(version: u32, articles: Vec<MArticle>, vote_type: u8) -> Vec<u8> {
     let chapter = MChapter {
         number: 1,
@@ -96,10 +96,10 @@ fn law_version_scale_vt(version: u32, articles: Vec<MArticle>, vote_type: u8) ->
     let content_hash = sp_crypto_hashing::blake2_256(&chapters.encode());
     let mut bytes = Vec::new();
     CONSTITUTION_LAW_ID.encode_to(&mut bytes); // law_id
-    version.encode_to(&mut bytes); // version
-    "公民宪法".as_bytes().to_vec().encode_to(&mut bytes); // title
+    version.encode_to(&mut bytes); // 版本。 / version
+    "公民宪法".as_bytes().to_vec().encode_to(&mut bytes); // 标题。 / title
     Option::<Vec<u8>>::None.encode_to(&mut bytes); // title_en
-    chapters.encode_to(&mut bytes); // chapters
+    chapters.encode_to(&mut bytes); // 章节。 / chapters
     content_hash.encode_to(&mut bytes); // content_hash
     vote_type.encode_to(&mut bytes); // vote_type
     0u64.encode_to(&mut bytes); // proposal_id
@@ -108,7 +108,7 @@ fn law_version_scale_vt(version: u32, articles: Vec<MArticle>, vote_type: u8) ->
     bytes
 }
 
-/// 默认版本编码:vote_type = 特别案(与创世宪法 `VoteType::Special` 一致)。
+/// 默认版本编码:vote_type = 特别案(与创世宪法 `VoteType::Special` 一致)。 / Default version code: vote_type = special case (consistent with the Genesis Constitution `VoteType::Special`).
 fn law_version_scale(version: u32, articles: Vec<MArticle>) -> Vec<u8> {
     law_version_scale_vt(version, articles, LAW_VOTE_TYPE_SPECIAL)
 }
@@ -122,8 +122,8 @@ fn law_version_label_scale(title: &str, title_en: Option<&str>) -> Vec<u8> {
     bytes
 }
 
-/// 构造 Law 的 SCALE 字节 + 哑尾。
-/// Law(0) 字节:tier=Constitution、scope=0、给定 houses/显式版本指针/status。
+/// 构造 Law 的 SCALE 字节 + 哑尾。 / Construct Law's SCALE byte + dumb tail.
+/// Law(0) 字节:tier=Constitution、scope=0、给定 houses/显式版本指针/status。 / Law(0) Byte: tier=Constitution, scope=0, given houses/explicit version pointer/status.
 fn law_scale_with_versions(
     effective_version: Option<u32>,
     latest_version: u32,
@@ -135,11 +135,11 @@ fn law_scale_with_versions(
     CONSTITUTION_LAW_ID.encode_to(&mut bytes); // law_id
     TIER_CONSTITUTION.encode_to(&mut bytes); // tier = Constitution(0)
     0u32.encode_to(&mut bytes); // scope_code = 0
-    houses.encode_to(&mut bytes); // houses
+    houses.encode_to(&mut bytes); // 议院列表。 / houses
     effective_version.encode_to(&mut bytes); // effective_version
     latest_version.encode_to(&mut bytes); // latest_version
     pending_version.encode_to(&mut bytes); // pending_version
-    status.encode_to(&mut bytes); // status
+    status.encode_to(&mut bytes); // 状态。 / status
     bytes
 }
 
@@ -161,9 +161,9 @@ fn law_scale_full(latest_version: u32, status: u8, houses: Vec<Vec<u8>>) -> Vec<
     )
 }
 
-/// 默认合法 Law(0):Effective、空 houses。
+/// 默认合法 Law(0):Effective、空 houses。 / Default legal Law(0): Effective, empty houses.
 fn law_scale(latest_version: u32) -> Vec<u8> {
-    law_scale_full(latest_version, 1 /* Effective */, Vec::new())
+    law_scale_full(latest_version, 1 /* 已生效。 / Effective */, Vec::new())
 }
 
 fn laws_by_scope_entry(list: Vec<u64>) -> (Vec<u8>, Vec<u8>) {
@@ -173,7 +173,7 @@ fn laws_by_scope_entry(list: Vec<u64>) -> (Vec<u8>, Vec<u8>) {
     )
 }
 
-/// 一条核心修宪永久公投凭据:`ConstitutionAmendmentProof[version] = (eligible, yes, no)`。
+/// 一条核心修宪永久公投凭据:`ConstitutionAmendmentProof[version] = (eligible, yes, no)`。 / A core permanent referendum credentials: `ConstitutionAmendmentProof[version] = (eligible, yes, no)`.
 fn amendment_proof_entry(version: u32, eligible: u64, yes: u64, no: u64) -> (Vec<u8>, Vec<u8>) {
     (
         crate::constitution::storage_key::constitution_amendment_proof(version),
@@ -181,7 +181,7 @@ fn amendment_proof_entry(version: u32, eligible: u64, yes: u64, no: u64) -> (Vec
     )
 }
 
-/// 一条修宪护宪终审凭据:`ConstitutionGuardVoteProof[version] = approve`。
+/// 一条修宪护宪终审凭据:`ConstitutionGuardVoteProof[version] = approve`。 / A constitutional amendment and constitutional protection final trial credentials: `ConstitutionGuardVoteProof[version] = approve`.
 fn guard_proof_entry(version: u32, approve: u32) -> (Vec<u8>, Vec<u8>) {
     (
         crate::constitution::storage_key::constitution_guard_vote_proof(version),
@@ -189,7 +189,7 @@ fn guard_proof_entry(version: u32, approve: u32) -> (Vec<u8>, Vec<u8>) {
     )
 }
 
-/// 创世 manifest 固定引用创世版本中的不可修改条款规范 SCALE 字节。
+/// 创世 manifest 固定引用创世版本中的不可修改条款规范 SCALE 字节。 / Genesis manifest fixed reference to the non-modifying clause specification SCALE byte in the Genesis version.
 fn manifest_entry() -> (Vec<u8>, Vec<u8>) {
     let articles = genesis_articles();
     let article_numbers = IMMUTABLE_CONSTITUTION_ARTICLES.to_vec();
@@ -213,14 +213,14 @@ fn manifest_entry() -> (Vec<u8>, Vec<u8>) {
     )
 }
 
-/// 一份完整合法当前态:Laws[0] + LawVersions[0][version] + LawsByScope[宪法][0]=[0]。
+/// 一份完整合法当前态:Laws[0] + LawVersions[0][version] + LawsByScope[宪法][0]=[0]。 / A complete legal current state: Laws[0] + LawVersions[0][version] + LawsByScope[Constitution][0]=[0].
 fn valid_current_state(version: u32, articles: Vec<MArticle>) -> Vec<(Vec<u8>, Vec<u8>)> {
     valid_current_state_vt(version, articles, LAW_VOTE_TYPE_SPECIAL)
 }
 
-/// 同 `valid_current_state`,但显式指定生效版本记录的 `vote_type`(测核心章档位背书)。
-/// 修宪版本(v>创世)自动挂一份通过口径(4/7)的护宪终审凭据,使其为一份**合法**修宪态;
-/// 需测护宪凭据缺失/不合格的用例请手工构造(不经本 helper)。
+/// 同 `valid_current_state`,但显式指定生效版本记录的 `vote_type`(测核心章档位背书)。 / Same as `valid_current_state`, but explicitly specify the `vote_type` recorded in the effective version (test the core chapter gear endorsement).
+/// 修宪版本(v>创世)自动挂一份通过口径(4/7)的护宪终审凭据,使其为一份**合法**修宪态; / The constitutional amendment version (v>Genesis) automatically hangs a constitutional protection final trial credentials that has passed the caliber (4/7), making it a **legal** constitutional amendment;
+/// 需测护宪凭据缺失/不合格的用例请手工构造(不经本 helper)。 / If you need to test the missing/unqualified use cases of the constitutional protection credentials, please construct them manually (not through this helper).
 fn valid_current_state_vt(
     version: u32,
     articles: Vec<MArticle>,
@@ -251,7 +251,7 @@ fn valid_current_state_vt(
     entries
 }
 
-/// 一份合法待生效态：创世版本仍生效，修订版本待生效。
+/// 一份合法待生效态：创世版本仍生效，修订版本待生效。 / A legal pending date: the Genesis version is still valid, and the revised version is yet to take effect.
 fn valid_pending_state(pending_articles: Vec<MArticle>) -> Vec<(Vec<u8>, Vec<u8>)> {
     vec![
         (
@@ -268,30 +268,30 @@ fn valid_pending_state(pending_articles: Vec<MArticle>) -> Vec<(Vec<u8>, Vec<u8>
         ),
         laws_by_scope_entry(vec![CONSTITUTION_LAW_ID]),
         manifest_entry(),
-        // 待生效版本 v2 是一次修宪 → 挂通过口径的护宪终审凭据(第21条)。
+        // 待生效版本 v2 是一次修宪 → 挂通过口径的护宪终审凭据(第21条)。 / The version to take effect v2 is a constitutional amendment → the final trial credentials of constitutional protection that passes the caliber (Article 21).
         guard_proof_entry(2, 4),
     ]
 }
 
-/// 用一组 (key,value) 建一个 RAW 读取闭包。
+/// 用一组 (key,value) 建一个 RAW 读取闭包。 / Use a set of (key,value) to build a RAW reading closure.
 fn reader(entries: Vec<(Vec<u8>, Vec<u8>)>) -> impl Fn(&[u8]) -> Option<Vec<u8>> {
     let map: BTreeMap<Vec<u8>, Vec<u8>> = entries.into_iter().collect();
     move |k: &[u8]| map.get(k).cloned()
 }
 
-/// 在完整状态夹具中替换一个 RAW key，避免测试误留同键双记录。
+/// 在完整状态夹具中替换一个 RAW key，避免测试误留同键双记录。 / Replace a RAW key in the complete state fixtures to avoid the double recording of the same key by mistake in the test.
 fn replace_entry(entries: &mut Vec<(Vec<u8>, Vec<u8>)>, key: Vec<u8>, value: Vec<u8>) {
     entries.retain(|(existing, _)| existing != &key);
     entries.push((key, value));
 }
 
-// 取全部不可修改条号 + 几条可变条文,组成一份"创世"状态。
+// 取全部不可修改条号 + 几条可变条文,组成一份"创世"状态。 / Take all the non-modifying bar numbers + a few variable articles to form a "creation" state.
 fn genesis_articles() -> Vec<MArticle> {
     let mut arts: Vec<MArticle> = IMMUTABLE_CONSTITUTION_ARTICLES
         .iter()
         .map(|&n| article_bytes(n, &format!("不可修改条款 {n} 原文")))
         .collect();
-    arts.push(article_bytes(5, "可变条款原文")); // 一条可变条
+    arts.push(article_bytes(5, "可变条款原文")); // 一条可变条 / A variable strip
     arts
 }
 
@@ -299,7 +299,7 @@ fn genesis_state() -> Vec<(Vec<u8>, Vec<u8>)> {
     valid_current_state(1, genesis_articles())
 }
 
-/// 不可修改条款原样 + 可变条改动的新版本条文(version=2 用)。
+/// 不可修改条款原样 + 可变条改动的新版本条文(version=2 用)。 / The new version of the clause that cannot be modified as it is + the new version of the variable bar (version=2 use).
 fn amended_articles(immutable_body: impl Fn(u32) -> String) -> Vec<MArticle> {
     let mut arts: Vec<MArticle> = IMMUTABLE_CONSTITUTION_ARTICLES
         .iter()
@@ -315,7 +315,7 @@ fn immutable_intact(n: u32) -> String {
 
 #[test]
 fn key_derivation_is_stable_and_distinct() {
-    // 同输入稳定、不同输入相异、含正确前缀。
+    // 同输入稳定、不同输入相异、含正确前缀。 / The same input is stable, different inputs are different, and contains correct prefixes.
     assert_eq!(
         crate::constitution::storage_key::law(0),
         crate::constitution::storage_key::law(0)
@@ -431,7 +431,7 @@ fn genesis_proposal_id_widening_accepts_only_the_frozen_record_conversion() {
         Ok(())
     );
 
-    // 不是按新长度放行：正文、编号、两个时间戳中的任意改动都必须拒绝。
+    // 不是按新长度放行：正文、编号、两个时间戳中的任意改动都必须拒绝。 / It is not released according to the new length: any changes in the body, number and two timestamps must be rejected.
     for index in [
         0,
         8,
@@ -469,7 +469,7 @@ fn genesis_proposal_id_widening_accepts_only_the_frozen_record_conversion() {
     )
     .is_err());
 
-    // 完整摘要即使匹配，也不能把这个例外应用到其他版本或畸形存储键。
+    // 完整摘要即使匹配，也不能把这个例外应用到其他版本或畸形存储键。 / Even if the complete summary matches, this exception cannot be applied to other versions or deformed storage keys.
     let other_key = crate::constitution::storage_key::law_version(CONSTITUTION_LAW_ID, 2);
     let mut malformed_key = key.clone();
     malformed_key.push(0);
@@ -481,7 +481,7 @@ fn genesis_proposal_id_widening_accepts_only_the_frozen_record_conversion() {
         .is_err());
     }
 
-    // 转换后完整冻结；反向转换、再次扩宽、删除或改写均不得通过。
+    // 转换后完整冻结；反向转换、再次扩宽、删除或改写均不得通过。 / Completely frozen after conversion; reverse conversion, re-expanding, deletion or rewriting shall not be passed.
     let migrated_parent = BTreeMap::from([(key.clone(), after.clone())]);
     let read_migrated_parent = |key: &[u8]| Ok(migrated_parent.get(key).cloned());
     assert_eq!(
@@ -516,7 +516,7 @@ fn existing_history_and_amendment_proofs_are_frozen_against_runtime_rewrites() {
     ]);
     let read_parent = |key: &[u8]| Ok(parent.get(key).cloned());
 
-    // 改写或删除既有历史版本，即使新内容自身结构合法，也必须按篡改拒绝。
+    // 改写或删除既有历史版本，即使新内容自身结构合法，也必须按篡改拒绝。 / Rewrite or delete existing historical versions. Even if the structure of the new content itself is legal, it must be rejected according to tampering.
     assert!(check_frozen_constitution_records(
         &BTreeMap::from([(version_key.clone(), Some(vec![9, 9, 9]))]),
         read_parent,
@@ -528,7 +528,7 @@ fn existing_history_and_amendment_proofs_are_frozen_against_runtime_rewrites() {
     )
     .is_err());
 
-    // 把既有凭据替换成另一组仍满足阈值的数据，或直接删除，同样属于历史篡改。
+    // 把既有凭据替换成另一组仍满足阈值的数据，或直接删除，同样属于历史篡改。 / Replacing existing credentials with another set of data that still meets the threshold, or directly deleting them, is also a historical tampering.
     assert!(check_frozen_constitution_records(
         &BTreeMap::from([(referendum_key.clone(), Some((100u64, 90u64, 0u64).encode()))]),
         read_parent,
@@ -544,7 +544,7 @@ fn existing_history_and_amendment_proofs_are_frozen_against_runtime_rewrites() {
             .is_err()
     );
 
-    // 已存在的历史版本不允许事后补写凭据；合法新版本及其同块凭据仍可进入后置校验。
+    // 已存在的历史版本不允许事后补写凭据；合法新版本及其同块凭据仍可进入后置校验。 / The existing historical version does not allow credentials to be rewritten after the fact; the legal new version and its same credentials can still enter the back-check.
     let late_proof = crate::constitution::storage_key::constitution_guard_vote_proof(2);
     let mut parent_without_guard_proof = parent.clone();
     parent_without_guard_proof.remove(&late_proof);
@@ -567,7 +567,7 @@ fn existing_history_and_amendment_proofs_are_frozen_against_runtime_rewrites() {
         Ok(())
     );
 
-    // 无状态变化的同值 delta 不应污染后续合法导入。
+    // 无状态变化的同值 delta 不应污染后续合法导入。 / The same-value delta without state change should not pollute the subsequent legal import.
     assert_eq!(
         check_frozen_constitution_records(
             &BTreeMap::from([(version_key, Some(vec![1, 2, 3]))]),
@@ -693,7 +693,7 @@ fn reference_derives_all_immutable_articles() {
 fn passes_when_immutable_unchanged_even_if_mutable_changed() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // 新版本:不可修改条款原样,只改了可变条 5(核心章),特别案 + 挂通过公投凭据,bump latest_version=2。
+    // 新版本:不可修改条款原样,只改了可变条 5(核心章),特别案 + 挂通过公投凭据,bump latest_version=2。 / New version: The terms cannot be modified as it is, only the variable bar 5 (core chapter) has been changed, special case + hang through the referendum credentials, bump latest_version=2.
     let mut arts = amended_articles(immutable_intact);
     arts[IMMUTABLE_CONSTITUTION_ARTICLES.len()] = article_bytes(5, "可变条款已被合法修改");
     let mut state = valid_current_state(2, arts);
@@ -701,13 +701,13 @@ fn passes_when_immutable_unchanged_even_if_mutable_changed() {
     assert_eq!(check_immutable_articles(reader(state), &reference), Ok(()));
 }
 
-// ── 第十九条章→档位:核心章条款改动须记录为特别案 ──
+// ── 第十九条章→档位:核心章条款改动须记录为特别案 ── / ── Article 19 → Gear: Changes in the terms of the core chapter shall be recorded as a special case -
 
 #[test]
 fn reference_derives_core_articles_excluding_immutable() {
     let r =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // 创世含核心章非禁改第 5 条 → 应入核心基准;禁改条不得混入核心基准。
+    // 创世含核心章非禁改第 5 条 → 应入核心基准;禁改条不得混入核心基准。 / Article 5 of the non-prohibited amendment of the core chapter of Genesis → shall be included in the core benchmark; the prohibition of amendment shall not be mixed into the core benchmark.
     assert!(r.core_articles.contains_key(&5), "核心章基准缺第 5 条");
     for &n in IMMUTABLE_CONSTITUTION_ARTICLES.iter() {
         assert!(
@@ -721,10 +721,10 @@ fn reference_derives_core_articles_excluding_immutable() {
 fn rejects_core_clause_change_without_special() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // 改核心章第 5 条但版本记录为重要案(Major=2)→ 违反第十九条,拒块。
+    // 改核心章第 5 条但版本记录为重要案(Major=2)→ 违反第十九条,拒块。 / Change Article 5 of the core chapter, but the version is recorded as an important case (Major=2) → Violation of Article 19, reject the block.
     let mut arts = amended_articles(immutable_intact);
     arts[IMMUTABLE_CONSTITUTION_ARTICLES.len()] = article_bytes(5, "核心条被改但走重要案");
-    let state = valid_current_state_vt(2, arts, 2 /* Major */);
+    let state = valid_current_state_vt(2, arts, 2 /* 重要案。 / Major */);
     assert_eq!(
         check_immutable_articles(reader(state), &reference),
         Err(crate::constitution::GuardError::CoreClauseNotSpecial(5))
@@ -735,7 +735,7 @@ fn rejects_core_clause_change_without_special() {
 fn allows_core_clause_change_with_special() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // 改核心章第 5 条 + 特别案 + 挂通过公投凭据 → 合法。
+    // 改核心章第 5 条 + 特别案 + 挂通过公投凭据 → 合法。 / Change Article 5 of the core chapter + special case + pass the referendum credentials → legal.
     let mut arts = amended_articles(immutable_intact);
     arts[IMMUTABLE_CONSTITUTION_ARTICLES.len()] = article_bytes(5, "核心条经特别案修改");
     let mut state = valid_current_state_vt(2, arts, LAW_VOTE_TYPE_SPECIAL);
@@ -747,10 +747,10 @@ fn allows_core_clause_change_with_special() {
 fn rejects_core_clause_change_without_referendum_proof() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // 核心章第 5 条改动 + 特别案,但缺永久公投凭据 → 拒。
+    // 核心章第 5 条改动 + 特别案,但缺永久公投凭据 → 拒。 / Article 5 of the core chapter changes + special cases, but lack of permanent referendum credentials → rejection.
     let mut arts = amended_articles(immutable_intact);
     arts[IMMUTABLE_CONSTITUTION_ARTICLES.len()] = article_bytes(5, "核心条改但无公投凭据");
-    let state = valid_current_state_vt(2, arts, LAW_VOTE_TYPE_SPECIAL); // 不挂 proof
+    let state = valid_current_state_vt(2, arts, LAW_VOTE_TYPE_SPECIAL); // 不挂 proof / Don't hang proof
     assert_eq!(
         check_immutable_articles(reader(state), &reference),
         Err(crate::constitution::GuardError::CoreClauseReferendumMissing(2))
@@ -761,7 +761,7 @@ fn rejects_core_clause_change_without_referendum_proof() {
 fn rejects_core_clause_change_with_failing_referendum() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // 核心章第 5 条改动 + 特别案 + 公投未过口径(参与 45% <70%)→ 拒。
+    // 核心章第 5 条改动 + 特别案 + 公投未过口径(参与 45% <70%)→ 拒。 / Article 5 of the core chapter changes + special cases + the referendum did not pass the caliber (participation 45% <70%) → reject.
     let mut arts = amended_articles(immutable_intact);
     arts[IMMUTABLE_CONSTITUTION_ARTICLES.len()] = article_bytes(5, "核心条改但公投未过");
     let mut state = valid_current_state_vt(2, arts, LAW_VOTE_TYPE_SPECIAL);
@@ -776,18 +776,18 @@ fn rejects_core_clause_change_with_failing_referendum() {
 fn allows_unchanged_core_clause_with_non_special() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // 核心章第 5 条原样不动,版本记录为重要案 → 核心章未变,不约束档位 → 合法。
-    let state = valid_current_state_vt(2, amended_articles(immutable_intact), 2 /* Major */);
+    // 核心章第 5 条原样不动,版本记录为重要案 → 核心章未变,不约束档位 → 合法。 / Article 5 of the core chapter does not move as it is, and the version is recorded as an important case → the core chapter has not changed, and the gear is not restricted → legal.
+    let state = valid_current_state_vt(2, amended_articles(immutable_intact), 2 /* 重要案。 / Major */);
     assert_eq!(check_immutable_articles(reader(state), &reference), Ok(()));
 }
 
-// ── 第21条:一切修宪须挂通过口径(4/7)的护宪大法官终审凭据 ──
+// ── 第21条:一切修宪须挂通过口径(4/7)的护宪大法官终审凭据 ── / - Article 21: All constitutional amendments shall be suspended from the final examination credentials of the Constitutional Court Justice who has passed the caliber (4/7) ──
 
 #[test]
 fn rejects_amendment_without_guard_proof() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // v2 修宪(核心条款不变、免公投),但无护宪终审凭据 → 拒。
+    // v2 修宪(核心条款不变、免公投),但无护宪终审凭据 → 拒。 / V2 Amendment to the Constitution (core provisions remain unchanged, exempt from referendum), but there is no constitutional protection final trial credentials → rejection.
     let state = vec![
         (
             crate::constitution::storage_key::law(CONSTITUTION_LAW_ID),
@@ -799,7 +799,7 @@ fn rejects_amendment_without_guard_proof() {
         ),
         (
             crate::constitution::storage_key::law_version(CONSTITUTION_LAW_ID, 2),
-            law_version_scale_vt(2, amended_articles(immutable_intact), 2 /* Major */),
+            law_version_scale_vt(2, amended_articles(immutable_intact), 2 /* 重要案。 / Major */),
         ),
         laws_by_scope_entry(vec![CONSTITUTION_LAW_ID]),
         manifest_entry(),
@@ -814,7 +814,7 @@ fn rejects_amendment_without_guard_proof() {
 fn rejects_amendment_with_failing_guard_review() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // v2 修宪 + 护宪终审仅 3/7 赞成(<4)→ 拒。
+    // v2 修宪 + 护宪终审仅 3/7 赞成(<4)→ 拒。 / V2 Constitutional Amendment + Constitutional Protection Final Judgation Only 3/7 Yes (<4) → Reject.
     let state = vec![
         (
             crate::constitution::storage_key::law(CONSTITUTION_LAW_ID),
@@ -826,7 +826,7 @@ fn rejects_amendment_with_failing_guard_review() {
         ),
         (
             crate::constitution::storage_key::law_version(CONSTITUTION_LAW_ID, 2),
-            law_version_scale_vt(2, amended_articles(immutable_intact), 2 /* Major */),
+            law_version_scale_vt(2, amended_articles(immutable_intact), 2 /* 重要案。 / Major */),
         ),
         laws_by_scope_entry(vec![CONSTITUTION_LAW_ID]),
         manifest_entry(),
@@ -859,7 +859,7 @@ fn rejects_when_an_immutable_article_mutated() {
 fn rejects_when_an_immutable_article_deleted() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // 删掉第 17 条。
+    // 删掉第 17 条。 / Delete Article 17.
     let arts: Vec<MArticle> = IMMUTABLE_CONSTITUTION_ARTICLES
         .iter()
         .filter(|&&n| n != 17)
@@ -882,9 +882,9 @@ fn rejects_when_constitution_storage_missing() {
     );
 }
 
-// ── H1 元数据 / houses / 唯一性不变式 ──
+// ── H1 元数据 / houses / 唯一性不变式 ── / ── H1 metadata / houses / uniqueness invariance ──
 
-/// 在合法当前态基础上,替换某个 key 的值后跑校验。
+/// 在合法当前态基础上,替换某个 key 的值后跑校验。 / On the basis of the legal current state, run the verification after replacing the value of a key.
 fn check_with_override(version: u32, key: Vec<u8>, value: Vec<u8>) -> Result<(), GuardError> {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
@@ -896,7 +896,7 @@ fn check_with_override(version: u32, key: Vec<u8>, value: Vec<u8>) -> Result<(),
 
 #[test]
 fn rejects_when_tier_changed() {
-    // tier 改为 National(1),其余合法。
+    // tier 改为 National(1),其余合法。 / Tier is changed to National (1), and the rest is legal.
     let mut law = Vec::new();
     CONSTITUTION_LAW_ID.encode_to(&mut law);
     1u8.encode_to(&mut law); // tier = National
@@ -905,7 +905,7 @@ fn rejects_when_tier_changed() {
     Some(2u32).encode_to(&mut law);
     2u32.encode_to(&mut law);
     Option::<u32>::None.encode_to(&mut law);
-    1u8.encode_to(&mut law); // Effective
+    1u8.encode_to(&mut law); // 已生效。 / Effective
     assert_eq!(
         check_with_override(
             2,
@@ -931,7 +931,7 @@ fn rejects_when_repealed() {
 
 #[test]
 fn allows_pending_status_during_amendment() {
-    // status=Pending(0) 不应被拒(合法修宪窗口)。
+    // status=Pending(0) 不应被拒(合法修宪窗口)。 / status=Pending(0) should not be rejected (legal window for constitutional amendment).
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
     let state = valid_pending_state(amended_articles(immutable_intact));
@@ -940,7 +940,7 @@ fn allows_pending_status_during_amendment() {
 
 #[test]
 fn rejects_when_houses_changed() {
-    // houses 改为非空(与创世空 houses 不一致)。
+    // houses 改为非空(与创世空 houses 不一致)。 / Houses is changed to non-empty (inconsistent with the empty houses of creation).
     let law = law_scale_full(2, 1, vec![b"LN001-NLG0G-000000001-2026".to_vec()]);
     assert_eq!(
         check_with_override(
@@ -954,7 +954,7 @@ fn rejects_when_houses_changed() {
 
 #[test]
 fn rejects_when_constitution_not_unique() {
-    // LawsByScope[宪法][0] 多出第二部宪法 law_id=1。
+    // LawsByScope[宪法][0] 多出第二部宪法 law_id=1。 / LawsByScope[Constitution][0] The second extra constitution law_id=1.
     assert_eq!(
         check_with_override(
             2,
@@ -967,7 +967,7 @@ fn rejects_when_constitution_not_unique() {
 
 #[test]
 fn rejects_when_constitution_hidden_from_scope_list() {
-    // LawsByScope[宪法][0] 被清空(law_id=0 被隐藏)。
+    // LawsByScope[宪法][0] 被清空(law_id=0 被隐藏)。 / LawsByScope[Constitution][0] is emptied (law_id=0 is hidden).
     assert_eq!(
         check_with_override(
             2,
@@ -1266,7 +1266,7 @@ fn fresh_chain_spec_genesis_satisfies_full_constitution_guard() {
 
 #[test]
 fn effective_version_uses_explicit_pointer() {
-    // Effective 和 Pending 都只读显式 effective_version;新法尚无生效版时返回错误。
+    // Effective 和 Pending 都只读显式 effective_version;新法尚无生效版时返回错误。 / Both Effective and Pending read only the explicit effective_version; return an error if a new law has no effective version yet.
     assert_eq!(
         effective_version_of_law(&law_scale_full(3, 1, vec![])).unwrap(),
         3
@@ -1281,7 +1281,7 @@ fn effective_version_uses_explicit_pointer() {
     );
 }
 
-// ---- manifest 交叉校验 ----
+// ---- manifest 交叉校验 ---- / ---- manifest cross-check ----
 fn manifest_scale(numbers: Vec<u32>, hashes: Vec<[u8; 32]>) -> Vec<u8> {
     let mut bytes = Vec::new();
     numbers.encode_to(&mut bytes);
@@ -1309,7 +1309,7 @@ fn manifest_passes_when_list_and_hashes_consistent() {
 fn manifest_rejects_wrong_list() {
     let reference =
         crate::constitution::ImmutableReference::from_raw_reader(reader(genesis_state())).unwrap();
-    // 清单缺条 → 与二进制不一致。
+    // 清单缺条 → 与二进制不一致。 / List missing bar → inconsistent with binary.
     let bad = manifest_scale(vec![1, 2, 3], vec![[0u8; 32]; 3]);
     assert!(verify_manifest(&bad, &reference).is_err());
 }
@@ -1323,7 +1323,7 @@ fn manifest_rejects_tampered_hash() {
         .iter()
         .map(|n| sp_crypto_hashing::blake2_256(&reference.articles[n]))
         .collect();
-    hashes[0] = [9u8; 32]; // 谎报第一条摘要
+    hashes[0] = [9u8; 32]; // 谎报第一条摘要 / False report the first summary
     assert!(verify_manifest(&manifest_scale(numbers, hashes), &reference).is_err());
 }
 

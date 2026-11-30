@@ -1,4 +1,4 @@
-//! 通过真实WebAuthn和HTTP验证首位凭证注册及强制设置流程。
+//! 通过真实WebAuthn和HTTP验证首位凭证注册及强制设置流程。 / Verify the registration and mandatory setting process of the first credentials through real WebAuthn and HTTP.
 
 use super::*;
 
@@ -185,7 +185,7 @@ fn mandatory_setup_and_credential_update_follow_real_http_and_webauthn() {
         assert_eq!(call(app.clone(), "/api/admin/cid/meta", None, None).await.0, StatusCode::OK);
         assert!(!sandbox.db.with_client(|conn| Ok(crate::authentication::repo::get_admin_session_conn(conn, &session.token)?.unwrap().setup_required)).unwrap());
 
-        // 已有凭证再注册：无旧密钥断言必须拒绝，不能复用首次初始化特例。
+        // 已有凭证再注册：无旧密钥断言必须拒绝，不能复用首次初始化特例。 / Re-registration with existing credentials: assertions without old keys must be rejected, and the first initialization exception cannot be reused.
         let (_, begin) = call(app.clone(), "/api/admin/auth/passkey/register/begin", Some(serde_json::json!({})), None).await;
         let registration = authenticator.do_registration(origin.clone(), serde_json::from_value(begin["data"]["challenge"].clone()).unwrap()).unwrap();
         let body = serde_json::json!({"ceremonyId":begin["data"]["ceremonyId"],"credential":registration});
@@ -198,7 +198,7 @@ fn mandatory_setup_and_credential_update_follow_real_http_and_webauthn() {
         let mut invalid = body.clone();
         invalid["credential"]["response"]["clientDataJSON"] = serde_json::json!("e30");
         assert_eq!(call(app.clone(), "/api/admin/auth/passkey/register/finish", Some(invalid), Some(assertion)).await.0, StatusCode::BAD_REQUEST);
-        // 校验失败应回滚断言与ceremony消费；正确重试只写入一次。
+        // 校验失败应回滚断言与ceremony消费；正确重试只写入一次。 / If the verification fails, you should roll back assertions and ceremony consumption; try to retry correctly and write only once.
         assert_eq!(call(app.clone(), "/api/admin/auth/passkey/register/finish", Some(body.clone()), Some(assertion)).await.0, StatusCode::OK);
         assert_eq!(call(app, "/api/admin/auth/passkey/register/finish", Some(body), Some(assertion)).await.0, StatusCode::FORBIDDEN);
         let count: i64 = sandbox.db.with_client(|conn| Ok(conn.query_one("SELECT COUNT(*) FROM credential", &[]).unwrap().get(0))).unwrap();
@@ -265,7 +265,7 @@ fn assertion_is_bound_to_account_expiry_and_single_consumption() {
                     &actor,
                     now
                 )?);
-                // 上层治理失败回滚后，断言必须仍可由后续合法事务消费。
+                // 上层治理失败回滚后，断言必须仍可由后续合法事务消费。 / After an enclosing governance failure rolls back, the Passkey assertion must remain consumable by a later valid transaction.
                 tx.rollback().map_err(|e| e.to_string())?;
             }
             let mut tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -325,7 +325,7 @@ fn person_user_uuid_tracks_person_binding_but_can_serve_multiple_roles() {
 
 #[test]
 fn build_webauthn_config_validation() {
-    // 直接调内层函数,不碰进程级 env(避免与并行测试争用)。
+    // 直接调内层函数,不碰进程级 env(避免与并行测试争用)。 / Directly adjust the inner function without touching the process-level env (avoid competition with parallel testing).
     assert!(
         build_webauthn_from("localhost", "not a url").is_err(),
         "非法 origin 必须 fail-closed"
@@ -345,10 +345,10 @@ fn passkey_register_and_authenticate_round_trip() {
     let webauthn = build_webauthn_from("onchina.crcfrcn.com", "https://onchina.crcfrcn.com:1988")
         .expect("build");
     let origin = Url::parse("https://onchina.crcfrcn.com:1988").unwrap();
-    // falsify_uv=true:软认证器提供 UserVerification(配置要求 UV)。
+    // falsify_uv=true:软认证器提供 UserVerification(配置要求 UV)。 / falsify_uv=true: The soft authenticator provides UserVerification (configuration requirements UV).
     let mut authenticator = WebauthnAuthenticator::new(SoftPasskey::new(true));
 
-    // 注册往返:server 出挑战 → 软认证器签 → server 验证落凭证。
+    // 注册往返:server 出挑战 → 软认证器签 → server 验证落凭证。 / Registration round-trip: server challenge → soft authenticator sign → server verification certificate.
     let user_id = person_user_uuid(&user_fixture());
     let (ccr, reg_state) = webauthn
         .start_passkey_registration(user_id, "0xtestadmin", "0xtestadmin", None)
@@ -360,7 +360,7 @@ fn passkey_register_and_authenticate_round_trip() {
         .finish_passkey_registration(&reg, &reg_state)
         .expect("finish registration");
 
-    // 断言往返:server 出挑战 → 软认证器签 → server 验证 → 命中注册凭证。
+    // 断言往返:server 出挑战 → 软认证器签 → server 验证 → 命中注册凭证。 / Assertions round trip: server challenge → soft authenticator sign → server verification → hit registration credentials.
     let (rcr, auth_state) = webauthn
         .start_passkey_authentication(std::slice::from_ref(&passkey))
         .expect("start authentication");

@@ -1,10 +1,10 @@
-// 展示辖区公民列表、类型筛选及档案详情入口。
+// 展示辖区公民列表、类型筛选及档案详情入口。 / Display the list of citizens in the jurisdiction, type screening and file details.
 
 import { IdentityCidInput } from '@gmb/onchina-platform/controls/IdentityCidInput';
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
 import { encodeCc58 } from '@gmb/onchina-platform/codes/cc58';
-// 注册局顶层视图 —— activeView === 'citizens' 分支。
-// 包含:citizen 列表 + 搜索栏 + 表格 + 直接录入公民弹窗。
+// 注册局顶层视图 —— activeView === 'citizens' 分支。 / Top-level view of the registry - activeView === 'citizens' branch.
+// 包含:citizen 列表 + 搜索栏 + 表格 + 直接录入公民弹窗。 / Including: citizen list + search bar + table + direct input citizen pop-up window.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button, Card, Form, Input, Space, Table, Tag, Typography } from 'antd';
@@ -29,7 +29,7 @@ function makeCitizenName(row: Pick<CitizenRow, 'familyName' | 'givenName'>) {
   return `${row.familyName ?? ''}${row.givenName ?? ''}`.trim() || '-';
 }
 
-/** 从 CID 机构段(第二段前 4 位)派生人主体类型:CTZN=公民 / NATP=居民。 */
+/** 从 CID 机构段(第二段前 4 位)派生人主体类型:CTZN=公民 / NATP=居民。 / The main type of people derived from the CID institutional segment (the first 4 digits of the second paragraph): CTZN = citizen / NATP = resident. */
 function citizenTypeLabel(cidNumber: string): string {
   const code = cidNumber.split('-')[1]?.slice(0, 4);
   if (code === 'CTZN') return '公民';
@@ -62,7 +62,7 @@ export function CitizensView() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [cursorStack, setCursorStack] = useState<string[]>([]);
 
-  // 直接录入弹窗控制
+  // 直接录入弹窗控制 / Directly enter the pop-up window control
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [selectedCitizen, setSelectedCitizen] = useState<CitizenRow | null>(null);
   const [selectedCity, setSelectedCity] = useState<string | null>(null);
@@ -102,7 +102,7 @@ export function CitizensView() {
     }
   };
 
-  // 挂载时自动加载;auth 变化时(登录/登出)重新加载
+  // 挂载时自动加载;auth 变化时(登录/登出)重新加载 / Automatically load when mounting; reload when auth changes (login/logout)
   useEffect(() => {
     if (!auth) {
       setRows([]);
@@ -154,8 +154,8 @@ export function CitizensView() {
     await refreshList(searchKeyword, prevCursor, true);
   };
 
-  // 录入成功后，用返回的新身份CID号 自动回填搜索框并查询，让新公民立即显示在列表。
-  // 拿不到新号(理论不应发生)时回退到沿用当前关键字刷新。
+  // 录入成功后，用返回的新身份CID号 自动回填搜索框并查询，让新公民立即显示在列表。 / After successful entry, automatically fill in the search box and query with the returned new identity CID number, so that the new citizen can be displayed in the list immediately.
+  // 拿不到新号(理论不应发生)时回退到沿用当前关键字刷新。 / When you can't get a new account (theory shouldn't happen), go back to the current keyword to refresh.
   const handleCreated = async (createdCid?: string) => {
     const next = createdCid?.trim();
     if (next) {
@@ -313,7 +313,7 @@ export function CitizensView() {
           scroll={{ x: 980 }}
           onRow={(record) => ({
             onClick: (event) => {
-              // 行点击进入公民详情页,详情页再承接钱包签名与链上推送。
+              // 行点击进入公民详情页,详情页再承接钱包签名与链上推送。 / Click to enter the citizen details page, and the details page will then undertake the wallet signature and on-chain push.
               const target = event.target as EventTarget | null;
               if (target instanceof Element && target.closest('[data-row-action="true"]')) return;
               setSelectedCitizen(record);

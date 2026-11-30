@@ -1,4 +1,4 @@
-// 填写多签转账对象、金额和备注并准备治理提案。
+// 填写多签转账对象、金额和备注并准备治理提案。 / Fill in the multi-sign transfer target, amount and remarks and prepare the governance proposal.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
 
@@ -10,7 +10,7 @@ import { AddressScanModal } from "../desktop/scanner";
 import { multisigTransferApi as api } from "./api";
 import type { RoleSigner, VoteSignRequestResult } from "./types";
 import scanIcon from "../../../icons/scan.svg?url";
-// 创建转账提案页面：表单 + QR 签名流程。
+// 创建转账提案页面：表单 + QR 签名流程。 / Create a transfer proposal page: form + QR signature process.
 import { useState, useRef, useEffect, useCallback } from 'react';
 
 type Props = {
@@ -29,7 +29,7 @@ export function CreateMultisigTransferPage({
 }: Props) {
   const [step, setStep] = useState<TransferProposalStep>('form');
 
-  // 表单
+  // 表单 / Form
   const [selectedSigner, setSelectedSigner] = useState<RoleSigner | null>(
     roleSigners.length === 1 ? roleSigners[0] : null
   );
@@ -40,13 +40,13 @@ export function CreateMultisigTransferPage({
   const [submitting, setSubmitting] = useState(false);
   const [showAddressScan, setShowAddressScan] = useState(false);
 
-  // QR 签名
+  // QR 签名 / QR signature
   const [requestJson, setRequestJson] = useState('');
   const [countdown, setCountdown] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
 
-  // 用 ref 持有最新值，避免摄像头回调中的闭包过期
+  // 用 ref 持有最新值，避免摄像头回调中的闭包过期 / Use ref to hold the latest value to avoid the expiration of the closure in the camera callback.
   const formValuesRef = useRef({ beneficiary: '', amountYuan: 0, remark: '' });
   const signRequestRef = useRef<VoteSignRequestResult | null>(null);
   const selectedSignerRef = useRef(selectedSigner);
@@ -101,7 +101,7 @@ export function CreateMultisigTransferPage({
     }
   };
 
-  // 扫描结果处理（通过 ref 读取最新值）
+  // 扫描结果处理（通过 ref 读取最新值） / Scanning result processing (read the latest value through ref)
   const handleScanResult = useCallback(async (responseText: string) => {
     const req = signRequestRef.current;
     if (!req) return;
@@ -142,7 +142,7 @@ export function CreateMultisigTransferPage({
       scanner={showAddressScan && (
         <AddressScanModal
           onResult={({ cc58Address }) => {
-            // 账户码只声明账户，不带金额与备注；两者一律由本端手工填写。
+            // 账户码只声明账户，不带金额与备注；两者一律由本端手工填写。 / The account code only declares the account, without the amount and notes; both are filled in manually by this terminal.
             setBeneficiary(cc58Address);
             setShowAddressScan(false);
           }}

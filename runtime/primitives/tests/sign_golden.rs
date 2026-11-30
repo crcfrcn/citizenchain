@@ -1,4 +1,4 @@
-//! 以冻结向量验证各操作签名原文和摘要，支持显式样例更新。
+//! 以冻结向量验证各操作签名原文和摘要，支持显式样例更新。 / Verify the original text and abstract of each operation signature with a frozen vector, and support explicit sample updates.
 
 use codec::Encode;
 use primitives::core_const::GMB;
@@ -8,7 +8,7 @@ const FIXTURE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/
 
 const UPDATE_ENV: &str = "SIGN_GOLDEN_UPDATE";
 
-/// 已撤销域仍覆盖摘要原语，但不能重新进入当前业务签名域注册集合。
+/// 已撤销域仍覆盖摘要原语，但不能重新进入当前业务签名域注册集合。 / The revoked domain still covers the abstract original, but cannot re-enter the current business signature domain registration collection.
 #[test]
 fn retired_domain_keeps_hash_coverage_without_registration() {
     let mut fixture = load_fixture();
@@ -41,7 +41,7 @@ fn retired_domain_keeps_hash_coverage_without_registration() {
     }
 }
 
-// 极简 hex 编解码。
+// 极简 hex 编解码。 / Minimalist hex coding and decoding.
 
 fn hex_encode(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -77,7 +77,7 @@ fn load_fixture() -> serde_json::Value {
 fn sign_golden_vectors() {
     let mut fixture = load_fixture();
 
-    // fixture 域必须与链端 GMB 一致。
+    // fixture 域必须与链端 GMB 一致。 / The fixture domain must be consistent with the chain-end GMB.
     assert_eq!(
         fixture["domain"].as_str(),
         Some(core::str::from_utf8(GMB).unwrap()),
@@ -101,7 +101,7 @@ fn sign_golden_vectors() {
             "金标含未登记签名域"
         );
     }
-    // 每个注册op_tag都必须有且只有当前闭集内的向量。
+    // 每个注册op_tag都必须有且只有当前闭集内的向量。 / Each registered op_tag must have and only the vector in the current closed set.
     for tag in SIGN_OP_TAGS {
         let present = vectors.iter().any(|v| parse_op_tag(v) == tag);
         assert!(present, "op_tag 0x{tag:02x} 在注册表却无金标向量");
@@ -118,7 +118,7 @@ fn sign_golden_vectors() {
         let computed = signing_message(op_tag, &payload);
         let computed_hex = hex_encode(&computed);
 
-        // 原语结果必须等于裸拼接哈希。
+        // 原语结果必须等于裸拼接哈希。 / The result of the original language must be equal to the naked splicing hash.
         let naive = {
             let mut data = Vec::new();
             data.extend_from_slice(GMB);
@@ -131,10 +131,10 @@ fn sign_golden_vectors() {
             "op_tag 0x{op_tag:02x}: signing_message 与朴素拼接不一致(原语实现漂移!)"
         );
 
-        // SCALE 元组域头必须保持 GMB||op_tag。
+        // SCALE 元组域头必须保持 GMB||op_tag。 / The SCALE tuple domain header must maintain GMB||op_tag.
         let tuple_bytes = (GMB, op_tag, payload.as_slice());
         let scale_tuple = tuple_bytes.encode();
-        // &[u8] 会加长度前缀,只比对前 4 字节域头。
+        // &[u8] 会加长度前缀,只比对前 4 字节域头。 / &[U8] will add a length prefix and only compare the first 4-byte domain header.
         assert_eq!(
             &scale_tuple[..4],
             {

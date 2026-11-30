@@ -1,4 +1,4 @@
-// 验证多签提案构建和提交IPC及失败不自动重放。
+// 验证多签提案构建和提交IPC及失败不自动重放。 / Verify the multi-sign proposal construction and submission of IPC and failure will not be automatically replayed.
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {multisigTransferApi} from '../multisig/api';

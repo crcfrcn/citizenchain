@@ -1,28 +1,28 @@
 [package]
-# 单元测试与独立集成目标同目录，关闭扫描并显式注册全部集成目标。
+# 单元测试与独立集成目标同目录，关闭扫描并显式注册全部集成目标。 / Unit test and independent integration target are in the same directory, turn off the scan and explicitly register all integrated targets.
 autotests = false
-name = "primitives"        # 全局常量模块
-edition.workspace = true   # 默认 Rust 版本
-version.workspace = true   # 版本号
-authors.workspace = true   # 作者
-repository.workspace = true  #项目仓库
-license = "MIT"              # 授权协议 MIT
+name = "primitives"        # 全局常量模块 / Global constant module
+edition.workspace = true   # 默认 Rust 版本 / Default Rust version
+version.workspace = true   # 版本号 / Version number
+authors.workspace = true   # 作者 / Author
+repository.workspace = true  #项目仓库 / Project repository
+license = "MIT"              # 授权协议 MIT / Authorization Agreement MIT
 
 [dependencies]
-# SCALE 编解码
+# SCALE 编解码 / SCALE CODING AND CODING
 codec = { workspace = true, default-features = false, features = ["derive"] }
 scale-info = { workspace = true, default-features = false, features = ["derive"] }
 hex-literal = "0.4"
 sp-api = { workspace = true }
 
-# Substrate primitives
+# Substrate 原语。 / Substrate primitives
 sp-core = { workspace = true }
 sp-crypto-hashing = { workspace = true }
 sp-runtime = { workspace = true }
 sp-std = { workspace = true }
 frame-support = { workspace = true }
 
-# 仅金标导出/断言集成测试使用(tests/account_derive_golden.rs),需 std。
+# 仅金标导出/断言集成测试使用(tests/account_derive_golden.rs),需 std。 / Only golden fixtures export/assertions integrated test use (tests/account_derive_golden.rs), std is required.
 [dev-dependencies]
 proptest = { workspace = true }
 serde_json = { workspace = true, default-features = false, features = ["std"] }

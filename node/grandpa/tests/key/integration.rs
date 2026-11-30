@@ -1,4 +1,4 @@
-//! 验证两类GRANDPA更换调用符合Runtime编码合同。
+//! 验证两类GRANDPA更换调用符合Runtime编码合同。 / Verify that the two types of GRANDPA replacement calls comply with the Runtime coding contract.
 
 use crate::key::proof::build_runtime_call;
 use codec::DecodeAll;

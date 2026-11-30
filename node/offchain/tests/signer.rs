@@ -1,4 +1,4 @@
-//! 验证清算批次真实签名及未加载密钥拒绝。
+//! 验证清算批次真实签名及未加载密钥拒绝。 / Verify the real signature of the liquidation batch and reject the unloaded key.
 
 use super::*;
 
@@ -23,7 +23,7 @@ fn sign_produces_verifiable_signature() {
     let slot: Arc<RwLock<Option<SigningKey>>> = Arc::new(RwLock::new(Some(key)));
     let signer = crate::signer::KeystoreBatchSigner::new(slot);
 
-    // 任意字节消息即可验证签/验回环(此处不构造真实批次签名域,见 offchain::batch_item::batch_signing_hash)。
+    // 任意字节消息即可验证签/验回环(此处不构造真实批次签名域,见 offchain::batch_item::batch_signing_hash)。 / Any byte message can verify the signature/check loop (the real batch signature domain is not constructed here, see offchain::batch_item::batch_signing_hash).
     let msg = b"batch-signer-roundtrip-fixture";
     let sig_bytes = signer.sign_batch(msg).expect("sign ok");
 
@@ -88,7 +88,7 @@ fn hot_swap_key_takes_effect() {
         &pub_a
     ));
 
-    // 热替换到新密钥
+    // 热替换到新密钥 / Hot replacement to the new key
     let key_b = mk_signing_key(11);
     let pub_b = key_b.pair.public();
     *slot.write().unwrap() = Some(key_b);

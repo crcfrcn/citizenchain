@@ -1,4 +1,4 @@
-//! 定义决议发行提案的执行及数据库读写权重。
+//! 定义决议发行提案的执行及数据库读写权重。 / Define the implementation of the resolution issuance proposal and the database reading and writing weight.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
@@ -148,7 +148,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `56460075`
 		// Minimum execution time: 4_735_000_000 picoseconds.
 		Weight::from_parts(4_861_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 18662))
 			.saturating_add(Weight::from_parts(0, 56460075))
 			.saturating_add(T::DbWeight::get().reads(625))
@@ -226,7 +226,7 @@ impl WeightInfo for () {
 		//  Estimated: `56460075`
 		// Minimum execution time: 4_735_000_000 picoseconds.
 		Weight::from_parts(4_861_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 18662))
 			.saturating_add(Weight::from_parts(0, 56460075))
 			.saturating_add(RocksDbWeight::get().reads(625))

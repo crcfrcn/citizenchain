@@ -1,4 +1,4 @@
-//! 验证立法大屏国家、省、市范围标签的组合。
+//! 验证立法大屏国家、省、市范围标签的组合。 / Verify the combination of national, provincial and municipal labels on the big screen of legislation.
 
 use super::scope_label;
 

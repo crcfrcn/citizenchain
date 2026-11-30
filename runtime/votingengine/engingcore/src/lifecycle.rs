@@ -1,4 +1,4 @@
-//! 提案状态迁移、终态副作用、回调作用域和统一事件。
+//! 提案状态迁移、终态副作用、回调作用域和统一事件。 / Proposal state migration, end-state side effects, callback scope and unified events.
 
 use crate::pallet::*;
 use crate::*;
@@ -16,12 +16,12 @@ use sp_runtime::{
 };
 use sp_std::vec::Vec;
 
-/// 状态推进时一次性带出的提案类型、阶段、主体和回调标记。
+/// 状态推进时一次性带出的提案类型、阶段、主体和回调标记。 / The type, stage, subject and callback marks brought out at one time when the status is advanced.
 type StatusTransitionOutcome<AccountId> =
     (u8, u8, sp_std::vec::Vec<ProposalSubject<AccountId>>, bool);
 
 impl<T: Config> Pallet<T> {
-    /// 根据 identity 已维护的四级人口数据生成提案人口快照。
+    /// 根据 identity 已维护的四级人口数据生成提案人口快照。 / Generate a snapshot of the proposed population according to the fourth-level population data maintained by identity.
     pub fn create_population_snapshot(
         proposal_id: u128,
         scope: &PopulationScope,
@@ -47,7 +47,7 @@ impl<T: Config> Pallet<T> {
         Ok(eligible_total)
     }
 
-    /// 按投票引擎保存的提案人口快照返回建案时完整公民主体。
+    /// 按投票引擎保存的提案人口快照返回建案时完整公民主体。 / According to the snapshot of the proposal population saved by the voting engine, it returns to the complete citizen subject when the case is built.
     pub fn voting_subject_at_population_snapshot(
         proposal_id: u128,
         who: &T::AccountId,
@@ -57,9 +57,9 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 读取提案人口快照的公投选民总数；没有人口快照时返回 `None`。
-    /// 供立法业务壳在写入核心修宪版本时取永久公投凭据(见 legislationvote `referendum_result`)。
-    /// 读已终结提案亦可(不校验 open 状态),故与 `ensure_open_proposal` 分开。
+    /// 读取提案人口快照的公投选民总数；没有人口快照时返回 `None`。 / Read the total number of referendum voters in the population snapshot of the proposal; return `None` when there is no population snapshot.
+    /// 供立法业务壳在写入核心修宪版本时取永久公投凭据(见 legislationvote `referendum_result`)。 / For the legislative business shell to take the permanent referendum credentials when writing to the core constitutional amendment version (see legislationvote `referendum_result`).
+    /// 读已终结提案亦可(不校验 open 状态),故与 `ensure_open_proposal` 分开。 / It is also possible to read the finished proposal (do not check the open status), so it is separated from `ensure_open_proposal`.
     pub fn population_eligible_total_of(proposal_id: u128) -> Option<u64> {
         ProposalPopulationSnapshots::<T>::get(proposal_id)
             .map(|snapshot| snapshot.population_data.eligible_total)
@@ -145,9 +145,9 @@ impl<T: Config> Pallet<T> {
         PendingTerminalCleanups::<T>::remove(proposal_id);
         if status == STATUS_EXECUTION_FAILED {
             if let Some(proposal) = Proposals::<T>::get(proposal_id) {
-                // 清理登记成功后再通知业务模块释放 pending 锁，
-                // 避免先产生业务侧副作用、再发现链上清理无法登记。通知失败
-                // 不再吞掉，而是进入有界重试队列。
+                // 清理登记成功后再通知业务模块释放 pending 锁， / After the registration is successful, notify the business module to release the pending lock.
+                // 避免先产生业务侧副作用、再发现链上清理无法登记。通知失败 / Avoid business-side side effects first, and then find that the on-chain cleaning cannot be registered. Failure to notify
+                // 不再吞掉，而是进入有界重试队列。 / Don't swallow anymore, but enter the bounded retry queue.
                 Self::notify_execution_failed_terminal_or_queue(proposal_id, proposal.kind);
             }
         }
@@ -402,9 +402,9 @@ impl<T: Config> Pallet<T> {
 }
 
 impl<T: Config> Pallet<T> {
-    /// 查询当前是否处于某个提案的业务回调/终态清理作用域。
+    /// 查询当前是否处于某个提案的业务回调/终态清理作用域。 / Query whether it is currently in the business callback/end-state cleaning scope of a proposal.
     ///
-    /// 业务 pallet 用它保护敏感生命周期写入，避免普通 runtime 调用绕过投票引擎。
+    /// 业务 pallet 用它保护敏感生命周期写入，避免普通 runtime 调用绕过投票引擎。 / Business pallet uses it to protect sensitive lifecycle writing and avoid ordinary runtime calls bypassing the voting engine.
     pub fn is_callback_execution_scope(proposal_id: u128) -> bool {
         CallbackExecutionScopes::<T>::contains_key(proposal_id)
     }
@@ -422,7 +422,7 @@ impl<T: Config> Pallet<T> {
         result
     }
 
-    /// 更新提案状态，并按统一 executor 结果推进业务执行状态。
+    /// 更新提案状态，并按统一 executor 结果推进业务执行状态。 / Update the proposal status and promote the business execution status according to the unified executor results.
     pub fn set_status_and_emit(proposal_id: u128, status: u8) -> DispatchResult {
         with_transaction(|| {
             let (kind, stage, subjects, should_run_callback) = match Proposals::<T>::try_mutate(
@@ -452,7 +452,7 @@ impl<T: Config> Pallet<T> {
                 Err(err) => return TransactionOutcome::Rollback(Err(err)),
             };
 
-            // 提案结束（通过或拒绝），立即释放活跃提案名额
+            // 提案结束（通过或拒绝），立即释放活跃提案名额 / At the end of the proposal (passed or rejected), the active proposal quota will be released immediately.
             if status != STATUS_VOTING {
                 for subject in subjects {
                     limit::remove_active_proposal::<T>(subject, proposal_id);
@@ -487,8 +487,8 @@ impl<T: Config> Pallet<T> {
                     return TransactionOutcome::Rollback(Err(Error::<T>::ProposalNotFound.into()))
                 }
             };
-            // PASSED 是执行授权/可重试态，不再视为终态。
-            // 90 天延迟清理只登记 REJECTED / EXECUTED / EXECUTION_FAILED。
+            // PASSED 是执行授权/可重试态，不再视为终态。 / PASSED is the execution authorization/retryable state, which is no longer regarded as the final state.
+            // 90 天延迟清理只登记 REJECTED / EXECUTED / EXECUTION_FAILED。 / 90-day delayed cleaning only registered REJECTED / EXECUTED / EXECUTION_FAILED.
             if Self::is_terminal_status(final_status) {
                 if let Err(err) = Self::apply_terminal_side_effects(proposal_id, final_status) {
                     return TransactionOutcome::Rollback(Err(err));

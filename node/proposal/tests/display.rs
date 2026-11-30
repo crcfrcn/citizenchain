@@ -1,4 +1,4 @@
-//! 验证升级和发行等业务动作解码及中文提案摘要。
+//! 验证升级和发行等业务动作解码及中文提案摘要。 / Verification upgrade and distribution and other business action decoding and Chinese proposal summary.
 
 use crate::display::format_fee_rate_summary;
 use crate::query::encode_compact_u32;
@@ -72,7 +72,7 @@ fn format_issuance_summary_shows_count_and_amount() {
         proposer_role_code: String::new(),
         proposer_account_id: String::new(),
         reason: "春节福利".to_string(),
-        total_amount_fen: "100000".to_string(), // 1000 元
+        total_amount_fen: "100000".to_string(), // 1000 元 / 1000 yuan
         allocations: vec![
             IssuanceAllocationItem {
                 recipient_account_id: "a".repeat(64),

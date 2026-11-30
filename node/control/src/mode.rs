@@ -1,4 +1,4 @@
-//! 管理可选择节点模式、持久配置和运行能力。
+//! 管理可选择节点模式、持久配置和运行能力。 / Management can select node mode, persistent configuration and operating capacity.
 
 use serde::Deserialize;
 use serde::Serialize;
@@ -100,7 +100,7 @@ fn build_node_mode_state(selected_mode: NodeMode) -> NodeModeState {
         } else {
             crate::mode::NodeMode::Archive
         },
-        // 全节点模式只描述链数据保存方式；聊天投递不再由区块链节点承载。
+        // 全节点模式只描述链数据保存方式；聊天投递不再由区块链节点承载。 / The full-node mode only describes the chain data saving method; chat delivery is no longer carried by the blockchain node.
         effective_mode: if selected_mode.enabled() {
             selected_mode
         } else {
@@ -121,7 +121,7 @@ impl NodeMode {
 
 fn parse_stored_node_mode(value: &str) -> Result<NodeMode, String> {
     match value.trim() {
-        // 清理上一版错误保存的 communication 模式；通信能力现在是独立开关。
+        // 清理上一版错误保存的 communication 模式；通信能力现在是独立开关。 / Clean up the communication mode saved incorrectly in the previous version; the communication ability is now an independent switch.
         "communication" => Ok(crate::mode::NodeMode::Archive),
         other => crate::mode::NodeMode::from_wire_value(other),
     }

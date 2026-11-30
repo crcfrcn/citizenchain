@@ -1,4 +1,4 @@
-// 验证公民办理API请求及签名准备的认证边界。
+// 验证公民办理API请求及签名准备的认证边界。 / Verify the authentication boundary for citizens to handle API requests and signature preparation.
 
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -55,7 +55,7 @@ it('公民编辑保留原URL、JSON字段及一次认证，取消时不发送写
 });
 
 
-// 真实页面与AntD交互；只替换设备扫码/签名边界，业务请求使用原API。
+// 真实页面与AntD交互；只替换设备扫码/签名边界，业务请求使用原API。 / The real page interacts with AntD; only replace the device scanning/signature boundary, and the business request uses the original API.
 describe('公民身份行、绑定钱包与不可逆升级', () => {
   const browserTest = process.env.ONCHINA_TEST_DOM ? it : it.skip;
   type Level = 'none' | 'voting' | 'candidate';
@@ -70,7 +70,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const { JSDOM } = createRequire(import.meta.url)(process.env.ONCHINA_TEST_DOM!);
     const dom = new JSDOM('<div id="root"></div>', { url: 'https://onchina.example.invalid/', pretendToBeVisual: true });
     const computed = dom.window.getComputedStyle.bind(dom.window);
-    // jsdom不计算伪元素尺寸，本组验证DOM结构、状态和真实交互，不伪造视觉测量。
+    // jsdom不计算伪元素尺寸，本组验证DOM结构、状态和真实交互，不伪造视觉测量。 / Jsdom does not calculate the size of pseudo-elements. This group verifies the structure, state and real interaction of DOM, and does not forge visual measurements.
     dom.window.getComputedStyle = (element: Element) => computed(element);
     dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
     for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLBodyElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle']) vi.stubGlobal(name, dom.window[name]);
@@ -163,7 +163,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       expect(c.row('绑定钱包账户').nextElementSibling).toBe(c.row('身份上链'));
       expect(document.querySelectorAll('.ant-descriptions table')).toHaveLength(2);
       for (const label of document.querySelectorAll<HTMLElement>('.ant-descriptions-item-label')) expect(label.style.width).toBe('120px');
-      // 检查布局合同；jsdom不进行像素排版，不将DOM样式断言冒充实屏测量。
+      // 检查布局合同；jsdom不进行像素排版，不将DOM样式断言冒充实屏测量。 / Check the layout contract; jsdom does not carry out pixel typesetting, and does not measure the DOM style assertions to fill the screen.
       expect(document.querySelectorAll('.citizen-details .ant-descriptions-row')).toHaveLength(18);
       for (const cell of document.querySelectorAll<HTMLElement>('.citizen-details th, .citizen-details td')) {
         expect(cell.style.height).toBe('40px'); expect(cell.style.boxSizing).toBe('border-box');

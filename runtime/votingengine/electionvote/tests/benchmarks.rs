@@ -1,8 +1,8 @@
-//! 基准测量最后一票的选举终结及各类有界清理。
+//! 基准测量最后一票的选举终结及各类有界清理。 / Benchmark measurement of the end of the election of the last vote and all kinds of boundary cleaning.
 
 #![cfg(feature = "runtime-benchmarks")]
 
-/// 清理基准只需有界且互异的票据键，无须配置身份。
+/// 清理基准只需有界且互异的票据键，无须配置身份。 / The cleaning benchmark only needs a bounded and different ticket key, and there is no need to configure the identity.
 fn cleanup_cid(index: u32) -> engingcore::types::CidNumber {
     let mut bytes = sp_runtime::sp_std::vec![b'C'; 32];
     bytes[..4].copy_from_slice(&index.to_le_bytes());
@@ -27,12 +27,12 @@ fn setup_election<T: Config>(
     mode: ElectionMode,
 ) -> (u128, T::AccountId, engingcore::CitizenSubject<T::AccountId>) {
     let proposal_id = 0u128;
-    // 互选入口会按当前机构管理员真源解析签名账户，不能使用任意 benchmark 账户。
-    // fresh spec 中 NRC 第一个在册管理员同时适用于普选夹具。
+    // 互选入口会按当前机构管理员真源解析签名账户，不能使用任意 benchmark 账户。 / The mutual selection entrance will parse the signature account according to the true source of the current institutional administrator, and any benchmark account cannot be used.
+    // fresh spec 中 NRC 第一个在册管理员同时适用于普选夹具。 / The first registered administrator of NRC in fresh spec is also applicable to general selection fixtures.
     let voter = frame_benchmarking::account(
-        primitives::cid::china::china_cb::CHINA_CB[0].cid_number, 0, 0,
+        primitives::cid::country::country_cb::COUNTRY_CB[0].cid_number, 0, 0,
     );
-    let actor_cid_number: engingcore::CidNumber = primitives::cid::china::china_cb::CHINA_CB[0]
+    let actor_cid_number: engingcore::CidNumber = primitives::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -96,7 +96,7 @@ fn setup_election<T: Config>(
         let mut population_data =
             <T as engingcore::Config>::CitizenIdentityReader::population_data(&scope)
                 .expect("benchmark population data is ready");
-        // 本用例只压测最后一票终结路径；候选身份不属于本场选民分母。
+        // 本用例只压测最后一票终结路径；候选身份不属于本场选民分母。 / This use case only tests the final path of the last vote; the candidate's identity does not belong to the denominator of this voter.
         population_data.eligible_total = 1;
         engingcore::ProposalPopulationSnapshots::<T>::insert(
             proposal_id,
@@ -280,7 +280,7 @@ mod benchmarks {
     }
 }
 
-// 清理阶段只消费键和值；计时区间始终执行所属真实清理路由。
+// 清理阶段只消费键和值；计时区间始终执行所属真实清理路由。 / The cleaning stage only consumes keys and values; the timing interval always executes the real cleaning route to which it belongs.
 fn benchmark_value<V: codec::Decode>() -> V {
     V::decode(&mut sp_runtime::traits::TrailingZeroInput::zeroes()).expect("基准类型必须可构造")
 }

@@ -1,4 +1,4 @@
-//! 验证账户总额与可支配余额，拒绝将损坏记录当零余额。
+//! 验证账户总额与可支配余额，拒绝将损坏记录当零余额。 / Verify the total amount and disposable balance of the account, and refuse to record the damage as zero balance.
 
 use crate::balance::spendable_balance;
 use codec::Encode;

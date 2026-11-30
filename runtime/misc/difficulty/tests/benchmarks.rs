@@ -1,4 +1,4 @@
-//! PoW 难度模块 benchmark 定义。
+//! PoW 难度模块 benchmark 定义。 / PoW difficulty module benchmark definition.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -19,7 +19,7 @@ use crate::{
 mod benchmarks {
     use super::*;
 
-    /// benchmark 直接调用 hook，需模拟 Executive 已记录 timestamp 与一笔用户交易。
+    /// benchmark 直接调用 hook，需模拟 Executive 已记录 timestamp 与一笔用户交易。 / Benchmark directly calls hook, and needs to simulate that Executive has recorded timestamp and a user transaction.
     fn note_non_empty_block<T: Config>() {
         for _ in 0..2 {
             frame_system::Pallet::<T>::note_applied_extrinsic(&Ok(().into()), Default::default());
@@ -29,7 +29,7 @@ mod benchmarks {
 
     #[benchmark]
     fn on_initialize_adjustment() {
-        // 模拟真正的"结算块"路径，覆盖一次完整的难度计算和窗口推进。
+        // 模拟真正的"结算块"路径，覆盖一次完整的难度计算和窗口推进。 / Simulate the real "settlement block" path and cover a complete difficulty calculation and window advancement.
         let n: frame_system::pallet_prelude::BlockNumberFor<T> =
             (DIFFICULTY_ADJUSTMENT_INTERVAL + 1).saturated_into();
         frame_system::Pallet::<T>::set_block_number(n);
@@ -55,7 +55,7 @@ mod benchmarks {
 
     #[benchmark]
     fn on_initialize_activate_params() {
-        // 参数只能由 runtime 升级在前一块暂存；激活块原子切换参数并重建窗口。
+        // 参数只能由 runtime 升级在前一块暂存；激活块原子切换参数并重建窗口。 / Parameters can only be temporarily stored in the previous section by the runtime upgrade; activate the block atom to switch parameters and rebuild the window.
         let n: frame_system::pallet_prelude::BlockNumberFor<T> = 2u32.saturated_into();
         frame_system::Pallet::<T>::set_block_number(n);
         let active = PowDifficultyParams::genesis_default();
@@ -86,7 +86,7 @@ mod benchmarks {
 
     #[benchmark]
     fn on_initialize_start_window() {
-        // 模拟链刚启动或窗口状态丢失后，首个有时间戳区块建立窗口起点。
+        // 模拟链刚启动或窗口状态丢失后，首个有时间戳区块建立窗口起点。 / After the simulation chain is just started or the window status is lost, the first time stamp block establishes the window starting point.
         let n: frame_system::pallet_prelude::BlockNumberFor<T> = 1u32.saturated_into();
         frame_system::Pallet::<T>::set_block_number(n);
         WindowStartMs::<T>::kill();
@@ -105,7 +105,7 @@ mod benchmarks {
 
     #[benchmark]
     fn on_initialize_idle() {
-        // 普通区块不触发调整，也不重建窗口，只验证空转路径预算。
+        // 普通区块不触发调整，也不重建窗口，只验证空转路径预算。 / Ordinary blocks do not trigger adjustments, do not rebuild windows, and only verify the iddly path budget.
         let n: frame_system::pallet_prelude::BlockNumberFor<T> = 2u32.saturated_into();
         frame_system::Pallet::<T>::set_block_number(n);
         WindowStartMs::<T>::put(1_000u64);

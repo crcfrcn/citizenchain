@@ -1,4 +1,4 @@
-//! 将二维码注册表导出到各消费者，并检查生成文件一致性。
+//! 将二维码注册表导出到各消费者，并检查生成文件一致性。 / Export the QR code registration form to each consumer and check the consistency of the generated file.
 
 use qr_protocol::export::{
     export_qr_bodies_dart, export_qr_bodies_rust, export_qr_bodies_typescript,

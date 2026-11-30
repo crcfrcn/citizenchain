@@ -1,4 +1,4 @@
-//! 锁定实体共享SCALE、人员岗位选择、本机授权及具体业务权限的拒绝边界。
+//! 锁定实体共享SCALE、人员岗位选择、本机授权及具体业务权限的拒绝边界。 / Pinned entity shares SCALE, personnel position selection, local authorization and the rejection boundary of specific business permissions.
 use super::*;
 use codec::{DecodeAll, Encode};
 fn person(kind: &str, seed: &str) -> String {

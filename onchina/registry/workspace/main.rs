@@ -1,4 +1,4 @@
-//! 启动独立注册局服务并连接平台公共接口。
+//! 启动独立注册局服务并连接平台公共接口。 / Start the independent registry service and connect to the platform public interface.
 
 use axum::{
     http::StatusCode,
@@ -39,6 +39,6 @@ fn main() {
     onchina::run_backend(local_module());
 }
 
-// 注册局专属数据库操作只由本包扩展trait提供。
+// 注册局专属数据库操作只由本包扩展trait提供。 / The exclusive database operation of the registry is only provided by this package extension trait.
 
 use tracing::{info, warn};

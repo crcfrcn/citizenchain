@@ -1,12 +1,12 @@
 [package]
-# 测试源统一归tests；独立目标只显式注册，避免重复发现。
+# 测试源统一归tests；独立目标只显式注册，避免重复发现。 / The test source is unified to tests; independent targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "upgrade"  # 运行时协议升级治理模块
-edition.workspace = true   # 默认 Rust 版本
-version.workspace = true   # 版本号
-authors.workspace = true   # 作者
-repository.workspace = true  #项目仓库
-license = "MIT"        # 授权协议 MIT
+name = "upgrade"  # 运行时协议升级治理模块 / Runtime Protocol Upgrade Governance Module
+edition.workspace = true   # 默认 Rust 版本 / Default Rust version
+version.workspace = true   # 版本号 / Version number
+authors.workspace = true   # 作者 / Author
+repository.workspace = true  #项目仓库 / Project repository
+license = "MIT"        # 授权协议 MIT / Authorization Agreement MIT
 
 [dependencies]
 codec = { workspace = true }

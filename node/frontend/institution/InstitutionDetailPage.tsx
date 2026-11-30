@@ -1,4 +1,4 @@
-// 展示机构账户和治理详情，提供多签资金操作入口。
+// 展示机构账户和治理详情，提供多签资金操作入口。 / Display the details of institutional accounts and governance, and provide the entrance to multi-sign fund operation.
 
 import { IdentityCidText } from '../client/identityCid';
 import { councilApi } from './council';
@@ -17,8 +17,8 @@ import { ProtocolUpgradeProposalPage } from "../upgrade/index";
 import type { RoleAccess, RoleSigner, InstitutionBalanceUpdate, InstitutionDetail } from "./council";
 import type { ProposalListItem } from "../proposal/types";
 import {roleSigners as selectedRoleSigners} from './assignments';
-// 机构详情页：机构信息 → 委员／董事入口 → 发起提案 → 提案列表（分页）。
-// 委员／董事列表与激活在独立的AssignmentsPage，点击入口卡片右箭头进入。
+// 机构详情页：机构信息 → 委员／董事入口 → 发起提案 → 提案列表（分页）。 / Organization Details Page: Organization Information → Member/Director Entrance → Initiate Proposal → Proposal List (Paging).
+// 委员／董事列表与激活在独立的AssignmentsPage，点击入口卡片右箭头进入。 / The list of members/directors and activation are in the independent AssignmentsPage. Click the right arrow of the entrance card to enter.
 import { useEffect, useState, useCallback, useRef, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -27,7 +27,7 @@ type Props = {
   onBack: () => void;
   onOpenAssignments?: (cidNumber: string, orgType: number) => void;
   onSelectProposal?: (proposalId: string, roleSigners: RoleSigner[], cidNumber: string) => void;
-  /** 隐藏返回按钮（用于直接作为 Tab 内容显示时）。 */
+  /** 隐藏返回按钮（用于直接作为 Tab 内容显示时）。 / Hide the back button (used when displayed directly as Tab content). */
   hideBackButton?: boolean;
 };
 
@@ -75,7 +75,7 @@ function VotingHelpDialog({ onClose }: { onClose: () => void }) {
             event.preventDefault();
             onClose();
           } else if (event.key === 'Tab') {
-            // 说明弹窗没有其他可聚焦元素，保持焦点在正文区域。
+            // 说明弹窗没有其他可聚焦元素，保持焦点在正文区域。 / It means that there are no other focusable elements in the pop-up window, and the focus is kept in the body area.
             event.preventDefault();
           }
         }}
@@ -183,7 +183,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
     };
   }, [cidNumber, refreshProposals]);
 
-  // 只刷新链上金额和告警，不改现有页面结构。
+  // 只刷新链上金额和告警，不改现有页面结构。 / Only refresh the amount and alarm on the chain, and do not change the existing page structure.
   useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
@@ -200,7 +200,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
         );
         await councilApi.startGovernanceBalanceWatch(cidNumber);
       } catch {
-        // 监听不可用时静默降级为详情页初次加载结果。
+        // 监听不可用时静默降级为详情页初次加载结果。 / Silently downgrade to the initial loading result of the details page when listening is not available.
       }
     })();
 
@@ -211,7 +211,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
     };
   }, [cidNumber]);
 
-  // 加载更多提案
+  // 加载更多提案 / Load more proposals
   const loadMoreProposals = useCallback(() => {
     if (loadingMoreProposals || proposalNextStartId == null || !proposalHasMore) return;
     const generation = proposalPageGeneration.current;

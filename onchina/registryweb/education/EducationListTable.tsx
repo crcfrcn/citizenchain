@@ -1,8 +1,8 @@
-// 展示教育机构列表并打开选中机构详情。
+// 展示教育机构列表并打开选中机构详情。 / Display the list of educational institutions and open the details of the selected institutions.
 
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
-// 教育机构列表。市详情确定性市公民教育委员会先读本地缓存直接展示,再后台刷新;
-// 学校和 F+JY 非法人教育机构仍保持精确搜索,避免跨省全量扫描。
+// 教育机构列表。市详情确定性市公民教育委员会先读本地缓存直接展示,再后台刷新; / List of educational institutions. The city's details are certain. The Municipal Civic Education Committee first reads the local cache and displays it directly, and then refreshes it in the background;
+// 学校和 F+JY 非法人教育机构仍保持精确搜索,避免跨省全量扫描。 / Schools and F+JY unincorporated educational institutions still maintain accurate search to avoid cross-provincial full scanning.
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Space, Table, Typography } from 'antd';

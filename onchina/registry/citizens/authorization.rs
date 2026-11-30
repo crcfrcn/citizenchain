@@ -1,5 +1,5 @@
-//! 公民业务自动授权：按当前机构、管理员、有效任职、业务权限和辖区判断。
-//! 岗位只在后端确定并固定；公民回签和冷签提交只能复核原岗位，不能自动换岗。
+//! 公民业务自动授权：按当前机构、管理员、有效任职、业务权限和辖区判断。 / Automatic authorization of citizen business: judged according to the current institution, administrator, effective position, business authority and jurisdiction.
+//! 岗位只在后端确定并固定；公民回签和冷签提交只能复核原岗位，不能自动换岗。 / Positions are only determined and fixed at the back end; citizens' return visa and cold visa submission can only review the original position, and cannot be automatically changed.
 #![allow(clippy::result_large_err)]
 
 use super::{
@@ -77,8 +77,8 @@ fn role_in_scope(actor_cid: &[u8], role_code: &[u8], scope: Option<(&[u8], &[u8]
     })
 }
 
-/// 所有候选均先通过同一机构、名册、有效任职、业务权限与辖区筛选。
-/// 此处的frozen只允许来自后端操作记录或冷签会话，不接受客户端指定。
+/// 所有候选均先通过同一机构、名册、有效任职、业务权限与辖区筛选。 / All candidates are first screened by the same institution, roster, valid position, business authority and jurisdiction.
+/// 此处的frozen只允许来自后端操作记录或冷签会话，不接受客户端指定。 / Frozen here only allows back-end operation records or cold signing sessions, and does not accept client designation.
 pub(crate) async fn resolve_operation_role_at(
     ctx: &AdminAuthContext,
     operation: CitizenOperation,
@@ -127,7 +127,7 @@ fn choose_role(roles: &[String], frozen: Option<&str>) -> Result<String, Respons
                 )
             });
     }
-    // 多个岗位均满足完整授权时按稳定岗位码自动确定，不能依赖链读取返回顺序。
+    // 多个岗位均满足完整授权时按稳定岗位码自动确定，不能依赖链读取返回顺序。 / When multiple positions meet the full authorization, they will be automatically determined according to the stable post code, and cannot rely on the chain to read the return order.
     roles
         .iter()
         .filter(|role| !role.is_empty())
@@ -136,7 +136,7 @@ fn choose_role(roles: &[String], frozen: Option<&str>) -> Result<String, Respons
         .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前管理员无此业务办理权限"))
 }
 
-/// 身份等级只允许首次登记或投票升级竞选；其它业务不受本控件等级锁定影响。
+/// 身份等级只允许首次登记或投票升级竞选；其它业务不受本控件等级锁定影响。 / The identity level is only allowed to register for the first time or vote to upgrade the campaign; other businesses are not affected by the pinned level of this control.
 fn ensure_identity_transition(
     operation: CitizenOperation,
     voting: bool,
@@ -187,7 +187,7 @@ pub(crate) async fn resolve_operation_role(
             "公民CID号未有效绑定或已吊销，不能办理",
         ));
     }
-    // prepare、complete和首次实际提交均复用该快照，不增加额外RPC；finalized恢复沿用原路径。
+    // prepare、complete和首次实际提交均复用该快照，不增加额外RPC；finalized恢复沿用原路径。 / Prepare, complete and the first actual submission reuse the snapshot without adding additional RPC; finalized recovery follows the original path.
     ensure_identity_transition(
         operation,
         snapshot.voting.is_some(),
@@ -232,7 +232,7 @@ pub(crate) async fn resolve_operation_role(
     Ok((role, snapshot))
 }
 
-/// 只复查尚未提交的业务，已 finalized 的投影恢复不依赖当前岗位权限。
+/// 只复查尚未提交的业务，已 finalized 的投影恢复不依赖当前岗位权限。 / Only review the business that has not been submitted, and the projection recovery that has been finalized does not depend on the current position authority.
 pub(crate) async fn recheck_submit(
     state: &AppState,
     ctx: &AdminAuthContext,

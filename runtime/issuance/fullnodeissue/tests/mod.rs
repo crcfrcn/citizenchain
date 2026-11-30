@@ -1,4 +1,4 @@
-//! 装配全节点奖励测试Runtime、出块者及账户余额夹具。
+//! 装配全节点奖励测试Runtime、出块者及账户余额夹具。 / Assemble the full node reward test Runtime, blocker and account balance fixtures.
 
 #![cfg(test)]
 

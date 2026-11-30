@@ -1,10 +1,10 @@
-//! 编码清算行登记和端点更新调用并校验签名账户。
+//! 编码清算行登记和端点更新调用并校验签名账户。 / Code clearing bank registration and endpoint update call and proofread signature verification account.
 
 use codec::Encode;
 use nodeclient::signing::build_sign_request_from_call_data;
 use nodeclient::signing::VoteSignRequestResult;
 
-/// 校验 0x 前缀小写 hex 公钥(64 hex 字符)。返回 (clean_hex, raw_bytes)。
+/// 校验 0x 前缀小写 hex 公钥(64 hex 字符)。返回 (clean_hex, raw_bytes)。 / Check 0x prefix lowercase hex public key (64 hex characters). Return (clean_hex, raw_bytes).
 fn parse_signer_public_key(signer_public_key: &str) -> Result<(String, Vec<u8>), String> {
     let signer_public_key = nodedesktop::validation::normalize_public_key(signer_public_key)?;
     let bytes = hex::decode(signer_public_key.trim_start_matches("0x"))
@@ -12,7 +12,7 @@ fn parse_signer_public_key(signer_public_key: &str) -> Result<(String, Vec<u8>),
     Ok((signer_public_key, bytes))
 }
 
-/// 岗位由调用者明确选择，禁止以空值或固定岗位替代。
+/// 岗位由调用者明确选择，禁止以空值或固定岗位替代。 / The position is clearly selected by the caller, and it is forbidden to replace it with an empty value or a fixed position.
 fn actor_role(role: &str) -> Result<offchain::ActorRoleCode, String> {
     if role.is_empty() || role.trim() != role {
         return Err("actor_role_code 必须为非空规范岗位码".into());
@@ -23,7 +23,7 @@ fn actor_role(role: &str) -> Result<offchain::ActorRoleCode, String> {
         .map_err(|_| "actor_role_code 超出链上岗位码长度".into())
 }
 
-/// 构造 register_clearing_bank 的 call_data。
+/// 构造 register_clearing_bank 的 call_data。 / Construct the call_data of register_clearing_bank.
 pub(crate) fn build_register_call_data(
     actor_cid_number: &str,
     actor_role_code: &str,
@@ -70,7 +70,7 @@ pub(crate) fn build_register_call_data(
     )
 }
 
-/// 构造 update_clearing_bank_endpoint 的 call_data。
+/// 构造 update_clearing_bank_endpoint 的 call_data。 / Construct the call_data of update_clearing_bank_endpoint.
 pub(crate) fn build_update_endpoint_call_data(
     actor_cid_number: &str,
     actor_role_code: &str,
@@ -107,7 +107,7 @@ pub(crate) fn build_update_endpoint_call_data(
     )
 }
 
-/// 构造 unregister_clearing_bank 的 call_data。
+/// 构造 unregister_clearing_bank 的 call_data。 / Construct the call_data of unregister_clearing_bank.
 pub(crate) fn build_unregister_call_data(
     actor_cid_number: &str,
     actor_role_code: &str,
@@ -130,7 +130,7 @@ pub(crate) fn build_unregister_call_data(
     )
 }
 
-/// register_clearing_bank QR 签名请求。
+/// register_clearing_bank QR 签名请求。 / register_clearing_bank QR signature request.
 pub(crate) fn build_register_sign_request(
     signer_public_key: &str,
     actor_cid_number: &str,
@@ -150,7 +150,7 @@ pub(crate) fn build_register_sign_request(
     build_sign_request_from_call_data(&clean, &bytes, &call_data)
 }
 
-/// update_clearing_bank_endpoint QR 签名请求。
+/// update_clearing_bank_endpoint QR 签名请求。 / update_clearing_bank_endpoint QR signature request.
 pub(crate) fn build_update_endpoint_sign_request(
     signer_public_key: &str,
     actor_cid_number: &str,
@@ -164,7 +164,7 @@ pub(crate) fn build_update_endpoint_sign_request(
     build_sign_request_from_call_data(&clean, &bytes, &call_data)
 }
 
-/// unregister_clearing_bank QR 签名请求。
+/// unregister_clearing_bank QR 签名请求。 / unregister_clearing_bank QR signature request.
 pub(crate) fn build_unregister_sign_request(
     signer_public_key: &str,
     actor_cid_number: &str,

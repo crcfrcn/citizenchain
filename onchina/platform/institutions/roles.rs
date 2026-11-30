@@ -1,4 +1,4 @@
-//! 同一最终块内读取机构岗位、人员任职和权限；不维护机构人员名单。
+//! 同一最终块内读取机构岗位、人员任职和权限；不维护机构人员名单。 / Read the position, position and authority of the institution in the same final block; do not maintain the list of personnel of the institution.
 use crate::chain_runtime::{EntityPallet, FinalizedChainView, NodeInstitutionIdentity};
 use codec::{DecodeAll, Encode};
 use serde::Serialize;
@@ -79,7 +79,7 @@ impl RegistrationSnapshot {
     pub fn module_tag(&self) -> &'static [u8] {
         self.owner.module_tag()
     }
-    /// 字段顺序和排序直接对应所属entity的registration_state_hash；不含钱包或世代。
+    /// 字段顺序和排序直接对应所属entity的registration_state_hash；不含钱包或世代。 / The field order and sorting directly correspond to the registration_state_hash of the entity to which it belongs; it does not include the wallet or generation.
     pub fn state_hash(&self) -> [u8; 32] {
         entitybase::institution_governance::registration_state_hash(
             self.module_tag(),
@@ -303,7 +303,7 @@ pub(crate) async fn fetch_active_assignments_at(
             )
             .await?
             .ok_or("person binding revision missing")?;
-            // 姓名只作展示；没有投票/参选资料的合法人员仍可任职。
+            // 姓名只作展示；没有投票/参选资料的合法人员仍可任职。 / Names are only displayed; legal personnel who do not have voting/candidate information can still serve.
             let detail =
                 crate::chain_identity::read_citizen_identity_at(&person, Some(view.block_hash.0))
                     .await?;
@@ -459,7 +459,7 @@ pub struct GovernanceRepresentative {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GovernanceState {
-    /// 真实目标Runtime是否提供普通机构政策；未升级时不展示可执行入口。
+    /// 真实目标Runtime是否提供普通机构政策；未升级时不展示可执行入口。 / Does the real target Runtime provide general institutional policies? When it is not upgraded, the executable entrance is not displayed.
     pub policy_available: bool,
     pub cid_number: String,
     pub block_hash: String,
@@ -597,7 +597,7 @@ pub async fn fetch_governance_state(
     Ok(state)
 }
 
-/// 交易能力取该最终块上的Runtime元数据；状态读取仍使用原有父Runtime规则。
+/// 交易能力取该最终块上的Runtime元数据；状态读取仍使用原有父Runtime规则。 / The transaction ability takes the Runtime metadata on the final block; the status reading still uses the original parent Runtime rule.
 pub(crate) async fn supports_policy(snapshot: &RegistrationSnapshot) -> Result<bool, String> {
     if !entitybase::business_action::is_ordinary_institution(
         snapshot.institution.institution_code,

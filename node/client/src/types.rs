@@ -1,4 +1,4 @@
-//! 定义节点全客户端、后端及服务共享Rust类型。
+//! 定义节点全客户端、后端及服务共享Rust类型。 / Define the node full client, back-end and service sharing Rust types.
 
 #![allow(clippy::result_large_err)]
 use runtime;

@@ -1,9 +1,9 @@
-// 展示公民档案及身份办理状态，组织详情操作和签名交互。
+// 展示公民档案及身份办理状态，组织详情操作和签名交互。 / Display the status of citizen files and identity processing, and organize detailed operation and signature interaction.
 
 import { IdentityCidText, formatIdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
 import { encodeCc58 } from '@gmb/onchina-platform/codes/cc58';
-// 公民详情页承接单个公民档案展示与链上身份推送。
-// 身份授权直接使用最新finalized绑定钱包；本页不再重复录入或扫描账户。
+// 公民详情页承接单个公民档案展示与链上身份推送。 / The citizen details page undertakes the display of individual citizen files and the on-chain identity push.
+// 身份授权直接使用最新finalized绑定钱包；本页不再重复录入或扫描账户。 / Identity authorization directly uses the latest finallyized binding wallet; this page will no longer re-enter or scan the account.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
@@ -99,7 +99,7 @@ function sexText(sex?: string) {
   return '-';
 }
 
-// 只限定详情属性表的尺寸，不能让长值、标签或控件把40px行撑开。
+// 只限定详情属性表的尺寸，不能让长值、标签或控件把40px行撑开。 / Only limit the size of the detailed attribute table, and do not let the long value, label or control support the 40px line.
 const detailCell: CSSProperties = { height: 40, boxSizing: 'border-box', padding: '8px 16px', fontSize: 14, lineHeight: '20px', verticalAlign: 'middle' };
 const textAction: CSSProperties = { height: 20, minHeight: 0, minWidth: 0, lineHeight: '20px', fontSize: 14, padding: 0, margin: 0, border: 0, background: 'transparent', boxShadow: 'none', flexShrink: 0 };
 const identityTheme = { token: { controlHeight: 20 }, components: { Select: { optionHeight: 40, optionPadding: '9px 12px' } } };
@@ -152,7 +152,7 @@ function calculateAgeYears(birthDate?: string) {
   return age;
 }
 
-// 更换公民或登录会话时销毁旧选择、二维码与迟到的读取，不能跨上下文沿用草稿。
+// 更换公民或登录会话时销毁旧选择、二维码与迟到的读取，不能跨上下文沿用草稿。 / Destroy old options, QR codes and late readings when changing citizens or logging in to the session, and do not use drafts across contexts.
 export function CitizenDetailPage(props: Props) {
   return <CitizenDetailContent key={`${props.auth.accessToken}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.citizen.cidNumber}`} {...props} />;
 }
@@ -187,7 +187,7 @@ function CitizenDetailContent({
   const [selectedDocumentType, setSelectedDocumentType] = useState<CitizenDocumentType>('其他材料');
   const { signChain, chainSignModal } = useChainSign('注册局链交易签名');
   const [chainSubmitting, setChainSubmitting] = useState(false);
-  // 换绑钱包:新钱包本人扫「换绑签名」,再由管理员冷签(复用上面的 signChain)。
+  // 换绑钱包:新钱包本人扫「换绑签名」,再由管理员冷签(复用上面的 signChain)。 / Change the binding wallet: The new wallet will scan the "change the binding signature", and then the administrator will sign it coldly (reuse the above signChain).
   const { signChain: signNewWallet, chainSignModal: newWalletSignModal } = useChainSign(
     '请新钱包本人用公民钱包 / 公民App 扫码换绑',
   );
@@ -203,7 +203,7 @@ function CitizenDetailContent({
     typeof ageYears === 'number' &&
     ageYears >= 16;
 
-  // 竞选身份同时持有投票身份，必须优先按竞选处理；钱包版本不是身份等级版本。
+  // 竞选身份同时持有投票身份，必须优先按竞选处理；钱包版本不是身份等级版本。 / If the campaign status also holds the voting status, it must be handled first according to the campaign; the wallet version is not the identity level version.
   const actualIdentity = binding?.candidateIdentity ? 'candidate' : binding?.votingIdentity ? 'voting' : null;
   const choice = identityChoice?.source === (actualIdentity ?? 'none') ? identityChoice : null;
   const editingIdentity = actualIdentity === 'voting' && !!choice?.editing;
@@ -287,7 +287,7 @@ function CitizenDetailContent({
     setPrepareLoading(true);
     setPrepared(null);
     try {
-      // 准备前重读：别人可能已经登记或升级，不能用旧选择生成重复授权。
+      // 准备前重读：别人可能已经登记或升级，不能用旧选择生成重复授权。 / Reread before preparation: Others may have registered or upgraded, and duplicate authorization cannot be generated with the old selection.
       const next = await loadFinalizedBinding();
       if (!next.bindingActive || !next.accountId) throw new Error('公民当前没有有效绑定钱包，不能生成身份授权');
       if (next.candidateIdentity || next.votingIdentity && target !== 'candidate') {
@@ -323,7 +323,7 @@ function CitizenDetailContent({
       if (!alive.current) return;
       setPrepared(null);
       notice.success('公民钱包签名已验证，请用注册局管理员公民钱包签名并提交上链');
-      // 身份上链交易由 OnChina 组装提交，注册局管理员 CitizenWallet 只签名一次并显示响应二维码。
+      // 身份上链交易由 OnChina 组装提交，注册局管理员 CitizenWallet 只签名一次并显示响应二维码。 / Identity on-chain transactions are assembled and submitted by OnChina, and CitizenWallet, the administrator of the registry, only signs once and displays the response QR code.
       const signed = await signChain(output.requestId, output.identitySignRequest);
       if (!alive.current) return;
       setChainSubmitting(true);
@@ -335,7 +335,7 @@ function CitizenDetailContent({
           signed.signature,
         );
         notice.success(`公民身份已上链,交易哈希：${submitted.txHash}`);
-        // 页面只采用 finalized 六读闭环结果，不信任准备阶段或扫码响应中的账户。
+        // 页面只采用 finalized 六读闭环结果，不信任准备阶段或扫码响应中的账户。 / The page only adopts the finalized six-read closed-loop results, and does not trust the accounts in the preparation stage or scanning response.
         await loadFinalizedBinding();
       } finally {
         setChainSubmitting(false);
@@ -344,7 +344,7 @@ function CitizenDetailContent({
       setPrepared(null);
       if (alive.current && !aborted(err)) {
         notice.error(err, '公民身份上链失败');
-        // 冲突、冷签取消或回执丢失后也以真实链上结果收敛，不能保留可编辑的旧身份。
+        // 冲突、冷签取消或回执丢失后也以真实链上结果收敛，不能保留可编辑的旧身份。 / Conflicts, cold signature cancellations or receipts are lost will also converge with real on-chain results, and the old identity that can be edited cannot be retained.
         await loadFinalizedBinding().catch(() => {});
       }
     } finally {
@@ -356,7 +356,7 @@ function CitizenDetailContent({
     if (!canWrite || current.citizenStatus === 'REVOKED' || chainSubmitting || prepareLoading || completeLoading || rebinding) return;
     setChainSubmitting(true);
     try {
-      // 吊销同样只做一次 Passkey 和一次最终链签。
+      // 吊销同样只做一次 Passkey 和一次最终链签。 / The cancellation also only does one Passkey and one final chain sign.
       const prep = await prepareCitizenRevoke(
         auth,
         current.cidNumber,
@@ -381,9 +381,9 @@ function CitizenDetailContent({
     if (!canWrite || !current.accountId || rebinding || chainSubmitting || prepareLoading || completeLoading) return;
     setRebinding(true);
     try {
-      // 段1:发起换绑,返回给新钱包的域签名 QR。
+      // 段1:发起换绑,返回给新钱包的域签名 QR。 / Paragraph 1: Initiate a rebinding and return the domain signature QR to the new wallet.
       const prep = await prepareCitizenRebind(auth, current.cidNumber);
-      // 段1→2:新钱包本人扫码换绑(占即绑,自填本账户)。
+      // 段1→2:新钱包本人扫码换绑(占即绑,自填本账户)。 / Paragraph 1→2: In the new wallet, I scan the code to change the binding (occupy and bind, fill in this account by yourself).
       const newWalletSigned = await signNewWallet(prep.requestId, prep.walletSignRequest);
       const admin = await submitCitizenRebind(
         auth,
@@ -393,7 +393,7 @@ function CitizenDetailContent({
         newWalletSigned.currentAccountId,
         newWalletSigned.currentAccountSignature,
       );
-      // 段2→3:注册局管理员冷签换绑 extrinsic。
+      // 段2→3:注册局管理员冷签换绑 extrinsic。 / Section 2→3: The administrator of the registry is cold to change the binding extrinsic.
       const adminSigned = await signChain(admin.requestId, admin.signRequest);
       const submitted = await submitChainSign(
         auth,
@@ -402,7 +402,7 @@ function CitizenDetailContent({
         adminSigned.signature,
       );
       notice.success(`换绑上链成功,交易哈希：${submitted.txHash}`);
-      // 新钱包签名只证明控制权；显示账户必须重新读取 finalized 链上闭环。
+      // 新钱包签名只证明控制权；显示账户必须重新读取 finalized 链上闭环。 / The new wallet signature only proves control; it shows that the account must re-read the closed loop on the finalized chain.
       await loadFinalizedBinding();
     } catch (err) {
       notice.error(err, '换绑钱包失败');

@@ -1,4 +1,4 @@
-// 从统一注册表生成QR_V1码型和信封字段校验器，禁止手改。
+// 从统一注册表生成QR_V1码型和信封字段校验器，禁止手改。 / Generate QR_V1 code type and envelope field checker from the unified registration form, and manual modification is prohibited.
 export const QR_BODY_SCHEMA = [
   {
     "fields": [

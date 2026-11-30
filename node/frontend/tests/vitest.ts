@@ -1,11 +1,11 @@
-// 提供节点前端测试共用的Vitest辅助接口。
+// 提供节点前端测试共用的Vitest辅助接口。 / Provide the Vitest auxiliary interface shared by the node front-end test.
 
 import { defineConfig, type UserConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 import {readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 
-// 费率与协议夹具均读取所属真源，不导入已删除的编译脚本。
+// 费率与协议夹具均读取所属真源，不导入已删除的编译脚本。 / Both rates and protocol fixtures read the true source and do not import deleted compiled scripts.
 const feePolicy = readFileSync(new URL('../../../runtime/primitives/src/fee_policy.rs',import.meta.url),'utf8');
 const fee = /^pub const FLAT_FEE: u128 = ([0-9]+);$/m.exec(feePolicy);
 if (!fee) throw Error('费率真源未声明FLAT_FEE');
@@ -14,7 +14,7 @@ const protocol = readFileSync(new URL('../../../crates/scanner/tests/qr.wasm',im
 const testRoot = process.cwd();
 
 export default defineConfig(async (): Promise<UserConfig> => ({
-  // 测试根固定为前端包，避免从仓库根启动时在根目录生成测试缓存。
+  // 测试根固定为前端包，避免从仓库根启动时在根目录生成测试缓存。 / The test root is fixed as a front-end package to avoid generating a test cache in the root directory when starting from the repository root.
   root: testRoot,
   esbuild: { jsx: 'automatic' },
   ssr: { noExternal: ['@gmb/scanner-react', 'qrcode.react'] },
@@ -23,7 +23,7 @@ export default defineConfig(async (): Promise<UserConfig> => ({
   server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../icons', import.meta.url)), fileURLToPath(new URL('../../../crates/scanner', import.meta.url)),fileURLToPath(new URL('../../../runtime/transaction/mldsa', import.meta.url))] } },
   test: {
     environment: 'jsdom',
-    // Node 25宿主的实验性WebStorage不得覆盖jsdom提供的浏览器存储。
+    // Node 25宿主的实验性WebStorage不得覆盖jsdom提供的浏览器存储。 / The experimental WebStorage of the Node 25 host shall not override the browser storage provided by jsdom.
     poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'Workspace.test.tsx'], exclude: ['tests/documents.test.tsx'], setupFiles: existsSync(resolve(testRoot,'tests/setup.ts')) ? ['tests/setup.ts'] : [], restoreMocks: true,
   },

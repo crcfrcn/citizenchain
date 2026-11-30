@@ -1,12 +1,12 @@
 [package]
-# 单元测试与独立集成目标同目录，关闭扫描并显式注册全部集成目标。
+# 单元测试与独立集成目标同目录，关闭扫描并显式注册全部集成目标。 / Unit test and independent integration target are in the same directory, turn off the scan and explicitly register all integrated targets.
 autotests = false
-name = "citizenissue"  # 公民发行模块
-edition.workspace = true   # 默认 Rust 版本
-version.workspace = true   # 版本号
-authors.workspace = true   # 作者
-repository.workspace = true  #项目仓库
-license = "MIT"        # 授权协议 MIT
+name = "citizenissue"  # 公民发行模块 / Citizen distribution module
+edition.workspace = true   # 默认 Rust 版本 / Default Rust version
+version.workspace = true   # 版本号 / Version number
+authors.workspace = true   # 作者 / Author
+repository.workspace = true  #项目仓库 / Project repository
+license = "MIT"        # 授权协议 MIT / Authorization Agreement MIT
 
 [dependencies]
 codec = { workspace = true }
@@ -23,7 +23,7 @@ primitives = { path = "../../primitives", default-features = false }
 [features]
 default = ["std"]
 runtime-benchmarks = [
-    # benchmark feature 需向下游 FRAME 依赖传播，保持工作区 benchmark 构建口径一致。
+    # benchmark feature 需向下游 FRAME 依赖传播，保持工作区 benchmark 构建口径一致。 / The benchmark feature needs to be transmitted to the downstream FRAME dependence to keep the work area benchmark construction caliber consistent.
     "frame-benchmarking/runtime-benchmarks",
     "frame-support/runtime-benchmarks",
     "frame-system/runtime-benchmarks",
@@ -44,7 +44,7 @@ std = [
 ]
 
 [dev-dependencies]
-# 集成夹具的基准签名类型直接使用同一SDK锁内的sp-core，仅限测试。
+# 集成夹具的基准签名类型直接使用同一SDK锁内的sp-core，仅限测试。 / The benchmark signature type of integrated fixtures directly uses the sp-core in the same SDK lock, which is only for testing.
 sp-core = { workspace = true }
 sp-io = { workspace = true }
 

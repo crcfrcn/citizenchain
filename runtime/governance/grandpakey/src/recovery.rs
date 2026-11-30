@@ -1,4 +1,4 @@
-//! 旧 GRANDPA 私钥不可用时的机构内部投票恢复。
+//! 旧 GRANDPA 私钥不可用时的机构内部投票恢复。 / Internal institutional voting is resumed when the old GRANDPA private key is not available.
 
 use frame_support::ensure;
 use sp_std::vec::Vec;

@@ -1,4 +1,4 @@
-//! 验证解锁挑战和签名公钥位置，拒绝旧布局及异常输入。
+//! 验证解锁挑战和签名公钥位置，拒绝旧布局及异常输入。 / Verify the unlock challenge and sign the public key location, and reject the old layout and abnormal input.
 
 use crate::unlock::build_challenge_payload;
 use crate::unlock::build_clearing_decrypt_request;
@@ -66,8 +66,8 @@ fn list_clearing_decrypt_filters_by_cid() {
     assert_eq!(r.len(), 1);
     assert!(r[0].signer_public_key.contains("aa"));
 
-    // 清理:只移除本用例插入的两个 key,绝不 clear() 整表——否则并行执行时
-    // 会误删其他用例(如 lock_clearing_decrypt_removes_entry 的 cc… )刚插入的条目。
+    // 清理:只移除本用例插入的两个 key,绝不 clear() 整表——否则并行执行时 / Cleanup: Only remove the two keys inserted in this use case, and never clear() the whole table - otherwise executed in parallel
+    // 会误删其他用例(如 lock_clearing_decrypt_removes_entry 的 cc… )刚插入的条目。 / It will accidentally delete the newly inserted entries of other use cases (such as cc of lock_clearing_decrypt_removes_entry...).
     let mut guard = decrypted_map().lock().unwrap();
     guard.remove(&format!("0x{}", "aa".repeat(32)));
     guard.remove(&format!("0x{}", "bb".repeat(32)));

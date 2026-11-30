@@ -1,4 +1,4 @@
-# 实现CPU/GPU挖矿及PoW验证。
+# 实现CPU/GPU挖矿及PoW验证。 / Realize CPU/GPU mining and PoW verification.
 [package]
 name = "nodemining"
 description = "CitizenChain nodemining"

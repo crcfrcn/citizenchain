@@ -1,12 +1,12 @@
-//! Indexer 数据库读写操作。
+//! Indexer 数据库读写操作。 / Indexer database read and write operation.
 
 use chrono::{DateTime, Utc};
 use postgres::Client;
 
 const WALLET_INDEX_KEY: &str = "wallet-transactions";
 
-/// 进度、链身份和完整解析锚点只归同一projection行，记录与锚点同事务提交。
-/// 旧数据没有锚点时明确要求补录，不能把旧进度自动当成完整。
+/// 进度、链身份和完整解析锚点只归同一projection行，记录与锚点同事务提交。 / The progress, chain identity and complete parsing anchor points only belong to the same projection line, and the record and anchor point are submitted to the same transaction.
+/// 旧数据没有锚点时明确要求补录，不能把旧进度自动当成完整。 / When there is no anchor point for the old data, supplementary recording is clearly required, and the old progress cannot be automatically regarded as complete.
 pub(crate) fn ensure_indexer_chain(conn: &mut Client, genesis: &str) -> Result<(), String> {
     let mut tx = conn
         .transaction()
@@ -41,7 +41,7 @@ pub(crate) fn ensure_indexer_chain(conn: &mut Client, genesis: &str) -> Result<(
         .map_err(|e| format!("commit index anchor failed: {e}"))
 }
 
-/// 一条待写入的交易记录。
+/// 一条待写入的交易记录。 / A transaction record to be written.
 pub(crate) struct TxRecordInsert {
     pub block_number: i64,
     pub extrinsic_index: Option<i16>,
@@ -54,7 +54,7 @@ pub(crate) struct TxRecordInsert {
     pub block_timestamp: Option<DateTime<Utc>>,
 }
 
-/// 从唯一投影锚点读取当前索引高度。
+/// 从唯一投影锚点读取当前索引高度。 / Read the current index height from the unique projection anchor point.
 pub(crate) fn read_last_indexed_block(conn: &mut Client) -> Result<i64, String> {
     let row = conn
         .query_one(
@@ -68,7 +68,7 @@ pub(crate) fn read_last_indexed_block(conn: &mut Client) -> Result<i64, String> 
         .ok_or_else(|| "wallet index height missing or invalid".into())
 }
 
-/// 在一个事务中批量写入一个区块的所有交易记录，并更新索引进度。
+/// 在一个事务中批量写入一个区块的所有交易记录，并更新索引进度。 / Batch write all the transaction records of a block in one transaction and update the index progress.
 pub(crate) fn insert_block_records(
     conn: &mut Client,
     block_number: i64,
@@ -128,7 +128,7 @@ pub(crate) fn insert_block_records(
     Ok(())
 }
 
-/// 查询某账户的交易记录（游标分页）。
+/// 查询某账户的交易记录（游标分页）。 / Query the transaction record of an account (cursor paging).
 pub(crate) fn query_tx_records(
     conn: &mut Client,
     genesis: &str,
@@ -137,12 +137,12 @@ pub(crate) fn query_tx_records(
     tx_type_filter: Option<&str>,
     limit: i64,
 ) -> Result<Vec<TxRecordRow>, String> {
-    // 无可信锚点的旧历史不能继续作为完整钱包流水返回。
+    // 无可信锚点的旧历史不能继续作为完整钱包流水返回。 / The old history without a reliable anchor point cannot continue to be returned as a complete wallet.
     let verified: bool = conn.query_one("SELECT EXISTS(SELECT 1 FROM projection p WHERE p.projection_key=$1 AND p.genesis_hash=$2 AND p.state_code='OK' AND p.block_number IS NOT NULL AND p.block_number>=0 AND p.block_hash IS NOT NULL AND p.block_hash<>'')", &[&WALLET_INDEX_KEY,&genesis]).map_err(|e| e.to_string())?.get(0);
     if !verified {
         return Err("wallet history is unverified; explicit historical repair required".into());
     }
-    // 动态构建 SQL 以支持可选的 tx_type 筛选
+    // 动态构建 SQL 以支持可选的 tx_type 筛选 / Dynamically build SQL to support optional tx_type filtering
     let mut sql = String::from(
         "SELECT row_id, block_number, extrinsic_index, event_index, tx_type, \
          sender_account, recipient_account, amount_fen, fee_fen, block_timestamp \
@@ -155,7 +155,7 @@ pub(crate) fn query_tx_records(
         param_idx += 1;
     }
 
-    // tx_type_filter 是逗号分隔的多值，展开为 IN 子句
+    // tx_type_filter 是逗号分隔的多值，展开为 IN 子句 / tx_type_filter is a comma-separated multi-value, which is expanded into an IN clause.
     let type_values: Vec<String>;
     if let Some(filter) = tx_type_filter {
         type_values = filter.split(',').map(|s| s.trim().to_string()).collect();
@@ -176,7 +176,7 @@ pub(crate) fn query_tx_records(
         param_idx + type_values.len() as u32
     ));
 
-    // 构建参数列表
+    // 构建参数列表 / Build a list of parameters
     let mut params: Vec<Box<dyn postgres::types::ToSql + Sync>> = Vec::new();
     params.push(Box::new(account_id.to_string()));
     if let Some(bid) = before_id {
@@ -211,7 +211,7 @@ pub(crate) fn query_tx_records(
         .collect())
 }
 
-// DB SELECT 列序投影:字段按 row.get(索引) 位置读入,保留以对齐查询列顺序。
+// DB SELECT 列序投影:字段按 row.get(索引) 位置读入,保留以对齐查询列顺序。 / DB SELECT column order projection: The field is read according to the row.get (index) position and reserved to align the query column order.
 #[allow(dead_code)]
 pub(crate) struct TxRecordRow {
     pub id: i64,
@@ -231,14 +231,14 @@ pub(crate) struct TxRecordRow {
 #[path = "../tests/indexer_db.rs"]
 mod tests;
 
-/// 公共机构查询缓存；原投影实现整体迁移，CID及行政区接口不变。
+/// 公共机构查询缓存；原投影实现整体迁移，CID及行政区接口不变。 / Public institutions query cache; the original projection realizes the overall migration, and the CID and administrative interface remain unchanged.
 pub mod government {
-    //! 公权机构链上投影服务。
+    //! 公权机构链上投影服务。 / On-chain projection service of public authorities.
     //!
-    //! 公权机构唯一真源是链上 `PublicEntity::Institutions` 与
-    //! `PublicEntity::InstitutionAccounts`。OnChina PostgreSQL 只保存查询缓存:
-    //! 启动或显式同步时全量读取链上 storage,只把链上存在的机构投影到本地。
-    //! 行政区 `china.sqlite` 仅用于校验/补充省市镇索引,不得反向生成机构。
+    //! 公权机构唯一真源是链上 `PublicEntity::Institutions` 与 / The only true source of public authority institutions is `PublicEntity::Institutions` on the chain and
+    //! `PublicEntity::InstitutionAccounts`。OnChina PostgreSQL 只保存查询缓存: / `PublicEntity::InstitutionAccounts`. OnChina PostgreSQL only saves the query cache:
+    //! 启动或显式同步时全量读取链上 storage,只把链上存在的机构投影到本地。 / When starting or explicitly synchronizing, read the entire storage on the chain, and only project the mechanism on the chain to the local area.
+    //! 行政区 `china.sqlite` 仅用于校验/补充省市镇索引,不得反向生成机构。 / The administrative district `china.sqlite` is only used to verify/supplement provincial and municipal indexes, and cannot be reverse-generated institutions.
 
     use serde::Serialize;
     use std::collections::{BTreeMap, BTreeSet};
@@ -305,7 +305,7 @@ pub mod government {
         account_id: String,
     }
 
-    /// 当前链上投影版本。HTTP 列表接口只把它作为缓存游标回传,不再表达本地生成目录版本。
+    /// 当前链上投影版本。HTTP 列表接口只把它作为缓存游标回传,不再表达本地生成目录版本。 / The current on-chain projection version. The HTTP list interface only transmits it back as a cache cursor and no longer expresses the locally generated directory version.
     pub fn current_chain_projection_version(db: &Db) -> Option<String> {
         current_chain_projection_snapshot(db).map(|snapshot| {
             format!(
@@ -322,7 +322,7 @@ pub mod government {
         })
     }
 
-    /// 当前链上投影锚点。CitizenApp 只把它作为缓存版本/校验线索,不把 OnChina 当真源。
+    /// 当前链上投影锚点。CitizenApp 只把它作为缓存版本/校验线索,不把 OnChina 当真源。 / The current chain projected anchor point. CitizenApp only uses it as a cache version/check clue, and does not regard OnChina as the real source.
     pub(crate) fn current_chain_projection_snapshot(db: &Db) -> Option<ChainProjectionSnapshot> {
         db.with_client(|conn| {
             let row = conn
@@ -376,10 +376,10 @@ pub mod government {
         })
     }
 
-    /// 检查本地公权机构投影是否已经对应当前链 finalized head。
+    /// 检查本地公权机构投影是否已经对应当前链 finalized head。 / Check whether the projection of the local public authority has corresponded to the current chain finalized head.
     ///
-    /// 本地 PostgreSQL 只是链上 `PublicEntity` 的查询缓存。启动时先读取链锚点,
-    /// 只有 genesis/finalized head/count 都匹配时才跳过全量同步;任一不匹配就重新读链。
+    /// 本地 PostgreSQL 只是链上 `PublicEntity` 的查询缓存。启动时先读取链锚点, / Local PostgreSQL is just a query cache of `PublicEntity` on the chain. Read the chain anchor point first when starting,
+    /// 只有 genesis/finalized head/count 都匹配时才跳过全量同步;任一不匹配就重新读链。 / Skip the full synchronization only when genesis/finalized head/count match; re-read the chain if there is any mismatch.
     pub(crate) fn chain_projection_matches_current_head_blocking(db: &Db) -> Result<bool, String> {
         let chain_genesis_hash = chain_runtime::cached_chain_genesis_hash_hex()
             .ok_or_else(|| "chain genesis hash not initialized".to_string())?;
@@ -420,7 +420,7 @@ pub mod government {
         })
     }
 
-    /// 从链上唯一真源同步公权机构投影。
+    /// 从链上唯一真源同步公权机构投影。 / Synchronous public power agency projection from the only true source on the chain.
     pub(crate) fn sync_gov_chain_projection_blocking(
         db: &Db,
     ) -> Result<GovChainProjectionReport, String> {
@@ -457,7 +457,7 @@ pub mod government {
         if let Some(err) = institution_error {
             return Err(err);
         }
-        // 链上公权机构 CID 必须唯一;重复即投影数据被污染,拒绝写库。
+        // 链上公权机构 CID 必须唯一;重复即投影数据被污染,拒绝写库。 / The CID of the on-chain authority must be unique; repetition means that the projection data is contaminated and the library is refused to be written.
         assert_no_duplicate_chain_cids(&institutions)?;
 
         let scope_by_cid = institutions

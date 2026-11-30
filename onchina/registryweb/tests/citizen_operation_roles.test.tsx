@@ -1,9 +1,9 @@
-// 验证公民办理界面仅消费后端确定的业务岗位授权。
+// 验证公民办理界面仅消费后端确定的业务岗位授权。 / Verify that the citizen processing interface only consumes the business position authorization determined by the back-end.
 
 import '@gmb/onchina-platform/testing';
 import { describe, it, expect, vi } from 'vitest';
 
-// 设备认证只替换浏览器边界；公民API请求、头部和错误传播使用真实实现。
+// 设备认证只替换浏览器边界；公民API请求、头部和错误传播使用真实实现。 / Device authentication only replaces the browser boundary; citizen API requests, headers and error dissemination use real implementation.
 describe('公民业务后端自动授权的前端契约', () => {
   it('五项办理不读取候选、不发送岗位，原Passkey时点和次数保持', async () => {
     const api = await import('../citizens/api');

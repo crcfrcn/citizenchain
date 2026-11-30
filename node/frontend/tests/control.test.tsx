@@ -1,4 +1,4 @@
-// 验证节点控制IPC、失败不重放及精确发行金额和更新标记。
+// 验证节点控制IPC、失败不重放及精确发行金额和安装更新入口。 / Verify the node control IPC, failure does not replay and accurate issuance amount and install-update availability.
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {homeNodeApi} from '../control/api';
@@ -12,9 +12,9 @@ it("stopNode保留唯一IPC合同且返回真实回执", async () => { const rec
 it("getTotalIssuance保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api["getTotalIssuance"](...[])).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("get_total_issuance"); });
 it('IPC失败保留拒绝状态且不自动重放', async()=>{const failure=new Error('合成失败');mocks.invoke.mockRejectedValueOnce(failure);await expect(api["getNodeStatus"](...[])).rejects.toBe(failure);expect(mocks.invoke).toHaveBeenCalledOnce();});
 
-import {shouldShowDesktopUpdateDot} from '../control/updateIndicator';
-it.each(['checking','unavailable','error'] as const)('状态%s不显示新版标记', status => { expect(shouldShowDesktopUpdateDot({status})).toBe(false); });
-it('已发现新版持续显示标记', () => { expect(shouldShowDesktopUpdateDot({status:'available'})).toBe(true); });
+import {hasDesktopUpdate} from '../control/updateIndicator';
+it.each(['checking','unavailable','error'] as const)('状态%s不显示安装更新入口', status => { expect(hasDesktopUpdate({status})).toBe(false); });
+it('已发现新版显示安装更新入口', () => { expect(hasDesktopUpdate({status:'available'})).toBe(true); });
 
 import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {IssuanceSection} from '../control/IssuanceSection';
@@ -507,11 +507,11 @@ it('主机密钥上传成功后不会被较早发出的状态查询覆盖', asyn
   expect(row.getByText('已设置')).toBeTruthy();
   view.unmount();
 });
-it.each(['downloading','ready','installing'] as const)('状态%s保留设置新版标记',status=>{
-  expect(shouldShowDesktopUpdateDot({status})).toBe(true);
+it.each(['downloading','ready','installing'] as const)('状态%s保留安装更新入口',status=>{
+  expect(hasDesktopUpdate({status})).toBe(true);
 });
 
-it('下载失败仍保留已知新版标记',()=>expect(shouldShowDesktopUpdateDot({status:'error',latestVersion:'1.0.1'})).toBe(true));
+it('下载失败仍保留安装更新入口',()=>expect(hasDesktopUpdate({status:'error',latestVersion:'1.0.1'})).toBe(true));
 
 it('链上中国未取得产品说明时显示入口加载中，不显示替代地址',async()=>{
   mocks.invoke.mockImplementation(() => new Promise(() => {}));
@@ -579,5 +579,15 @@ it('链上中国只允许打开已就绪模块，并只传模块 ID', async () =
   fireEvent.click(available);
   expect((await screen.findByRole('alert')).textContent).toContain('浏览器不可用');
   expect(mocks.invoke).toHaveBeenLastCalledWith('open_onchina_module', {moduleId:'registry'});
+  view.unmount();
+});
+
+it('首页复用根组件状态与身份，不重复查询对应IPC',async()=>{
+  mockHome(async()=>runningNode);
+  const identity={peerId:null,role:null,genesisHash:null,countryCode:'CN'};
+  const view=render(<HomeNodeSection onNodeReadyChange={vi.fn()} session={{status:runningNode,identity,applyStatus:vi.fn()}}/>);
+  await act(async()=>{await Promise.resolve();});
+  expect(mocks.invoke.mock.calls.filter(([name])=>name==='get_node_status'||name==='get_node_identity')).toHaveLength(0);
+  expect(mocks.invoke.mock.calls.some(([name])=>name==='get_chain_status')).toBe(true);
   view.unmount();
 });

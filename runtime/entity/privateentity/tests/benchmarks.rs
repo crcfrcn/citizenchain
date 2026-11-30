@@ -1,4 +1,4 @@
-//! 完整机构调用基准：setup只准备所属临时状态，计时内执行真实注册局/岗位授权。
+//! 完整机构调用基准：setup只准备所属临时状态，计时内执行真实注册局/岗位授权。 / Complete institutional call benchmark: setup only prepares the temporary state to which it belongs, and executes the real registry/post authorization within the time.
 #![cfg(feature = "runtime-benchmarks")]
 extern crate alloc;
 use engingcore::CitizenIdentityReader as _;
@@ -17,7 +17,7 @@ use sp_runtime::{
     traits::SaturatedConversion,
 };
 
-/// 注册局上下文由Runtime复用其真实地址授权准备入口；不修改生产鉴权接口。
+/// 注册局上下文由Runtime复用其真实地址授权准备入口；不修改生产鉴权接口。 / The context of the registry is authorized by Runtime to reuse its real address to prepare the entrance; the production authentication interface is not modified.
 pub struct Registry<AccountId> {
     pub caller: AccountId,
     pub cid: Vec<u8>,
@@ -170,8 +170,8 @@ struct RegistrationFixture<T: Config> {
     work: (u32, u32, u32, u32),
 }
 
-/// 钱包先独立登记，n为准确名册规模，a为每岗任职上限；首次是首次岗位配置。
-/// 校准时必须使用work的真实计数，而非把r*p/r*a误当作单个p/a。
+/// 钱包先独立登记，n为准确名册规模，a为每岗任职上限；首次是首次岗位配置。 / The wallet is registered independently first, n is the exact size of the roster, a is the upper limit of each position; the first time is the first position allocation.
+/// 校准时必须使用work的真实计数，而非把r*p/r*a误当作单个p/a。 / The real count of work must be used for calibration, instead of mistaking r*p/r*a for a single p/a.
 fn registration_fixture<T: BenchmarkSetup>(
     n: u32,
     r: u32,
@@ -181,7 +181,7 @@ fn registration_fixture<T: BenchmarkSetup>(
 ) -> RegistrationFixture<T> {
     let f = prepare::<T>();
     assert!(n.max(a) <= T::MaxRoleEntries::get() && r < T::MaxRoleEntries::get());
-    // a是每岗上限，实际总任职不能超过机构统一边界；work记录真实计数。
+    // a是每岗上限，实际总任职不能超过机构统一边界；work记录真实计数。 / a is the per-role limit; the actual total appointment count must stay within the institution-wide bound, and work records the real count.
     let a = a.min(T::MaxRoleEntries::get() / r);
     let people = f.people.into_iter().take(n.max(a) as usize).collect::<Vec<_>>();
 
@@ -234,7 +234,7 @@ fn registration_fixture<T: BenchmarkSetup>(
     let mut existing_changes = Vec::new();
     for index in 0..r {
         let mut name = vec![b'R'; T::MaxAccountNameLength::get() as usize];
-        // 差异放末尾，真实覆盖最长共同前缀的名称唯一性比较。
+        // 差异放末尾，真实覆盖最长共同前缀的名称唯一性比较。 / Put the difference at the end, and really cover the name uniqueness comparison of the longest common prefix.
         let end = name.len();
         name[end - 4..].copy_from_slice(&index.to_le_bytes());
         if existing {
@@ -355,7 +355,7 @@ fn verify_registration<T: Config>(cid: &CidNumberOf<T>, _n: u32, r: u32, p: u32,
         InstitutionGovernanceThresholds::<T>::get(cid),
         Some(r.saturating_mul(a) / 2 + 1)
     );
-    // 岗位编号只在新增岗位时推进。
+    // 岗位编号只在新增岗位时推进。 / The job number is only promoted when the new position is added.
     assert_eq!(InstitutionRoleNonce::<T>::get(cid), u64::from(r) + 1);
     let mut dynamic = 0;
     for (code, _) in InstitutionRoles::<T>::iter_prefix(cid) {
@@ -375,7 +375,7 @@ fn verify_registration<T: Config>(cid: &CidNumberOf<T>, _n: u32, r: u32, p: u32,
     assert_eq!(dynamic, r);
 }
 
-/// 原生内存实测：setup、状态哈希准备和verify均在计时外；不是WASM/数据库权重跑分。
+/// 原生内存实测：setup、状态哈希准备和verify均在计时外；不是WASM/数据库权重跑分。 / Native memory measurement: setup, status hash preparation and verify are all out of time; it is not WASM/database weight running.
 #[cfg(feature = "std")]
 pub fn measure_registration<T: BenchmarkSetup>(
     n: u32,
@@ -401,7 +401,7 @@ pub fn measure_registration<T: BenchmarkSetup>(
     (elapsed, f.work)
 }
 
-/// 最大有效政策夹具；只有runtime-benchmarks暴露，生产不增加写入入口。
+/// 最大有效政策夹具；只有runtime-benchmarks暴露，生产不增加写入入口。 / Maximum effective policy fixtures; only runtime-benchmarks are exposed, and production does not increase the writing input.
 pub fn policy_fixture<T: BenchmarkSetup>() -> (
     T::AccountId,
     CidNumberOf<T>,
@@ -409,7 +409,7 @@ pub fn policy_fixture<T: BenchmarkSetup>() -> (
     entitybase::InstitutionPolicyAction,
     [u8; 32],
 ) {
-    // 政策只治理本机构，不执行登记，不创建或借用注册局权限。
+    // 政策只治理本机构，不执行登记，不创建或借用注册局权限。 / The policy only governs the institution, does not implement registration, does not create or borrow the authority of the registry.
     let mut f = prepare_institution::<T>(Registry {
         caller: account("unused-registrar", 0, 0),
         cid: Vec::new(),
@@ -469,7 +469,7 @@ pub fn policy_fixture<T: BenchmarkSetup>() -> (
             );
         }
         UsedRoleCodes::<T>::insert(&f.cid, &code, true);
-        // 预留其余岗位各两项治理权限；固定LR权限同样计入总量。
+        // 预留其余岗位各两项治理权限；固定LR权限同样计入总量。 / Reserve two governance permissions for each of the remaining positions; fixed LR permissions are also included in the total amount.
         let size = budget.saturating_sub((count - index - 1) * 2).min(6);
         let permissions = [
             (crate::MODULE_TAG, 3),
@@ -641,7 +641,7 @@ mod benchmarks {
         );
         verify_registration::<T>(&f.cid, n, r, p, a);
     }
-    /// 额外基准覆盖已初始化机构的快照读取；仍执行同一个已有call 9。
+    /// 额外基准覆盖已初始化机构的快照读取；仍执行同一个已有call 9。 / The additional benchmark covers the snapshot reading of the initialized institution; still executes the same existing call 9.
     #[benchmark(extra)]
     fn registration_existing(
         n: Linear<2, 1989>,

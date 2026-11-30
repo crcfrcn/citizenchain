@@ -1,4 +1,4 @@
-//! 集成测试：验证 identity 登记公民投票身份后触发 citizenissue 一次性奖励。
+//! 集成测试：验证 identity 登记公民投票身份后触发 citizenissue 一次性奖励。 / Integration test: Verify the identity and register the referendum identity to trigger the citizenissue one-time reward.
 
 use frame_support::{
     assert_ok, derive_impl, parameter_types,
@@ -73,7 +73,7 @@ parameter_types! {
     pub MaxPopulationMaintenanceWeightPerBlock: frame_support::weights::Weight = frame_support::weights::Weight::MAX;
 }
 
-/// 集成测试只验证模块衔接，授权与签名规则在 runtime 配置单测覆盖。
+/// 集成测试只验证模块衔接，授权与签名规则在 runtime 配置单测覆盖。 / The integrated test only verifies the module connection, and the authorization and signature rules are overwritten in the runtime configuration of the single test.
 pub struct TestCitizenIdentityAuthority;
 impl CitizenIdentityAuthority<u64, identity::pallet::SignatureOf<Test>>
     for TestCitizenIdentityAuthority
@@ -140,7 +140,7 @@ impl CitizenIdentityAuthority<u64, identity::pallet::SignatureOf<Test>>
     }
 }
 
-/// 固定链上时间(2026-07-02 00:00 UTC),集成测试夹具护照落在有效期窗口内。
+/// 固定链上时间(2026-07-02 00:00 UTC),集成测试夹具护照落在有效期窗口内。 / Fixed on-chain time (2026-07-02 00:00 UTC), integrated test fixtures passport falls within the validity window.
 pub struct FixedTime;
 impl frame_support::traits::UnixTime for FixedTime {
     fn now() -> core::time::Duration {
@@ -208,7 +208,7 @@ fn new_test_ext() -> sp_io::TestExternalities {
     ext
 }
 
-/// 按 tag 生成真实规则公民 CID 号(格式/校验和/机构码全合规)。
+/// 按 tag 生成真实规则公民 CID 号(格式/校验和/机构码全合规)。 / Generate the real rule citizen CID number by tag (format/checksum/institution code fully compliant).
 fn citizen_cid_number(tag: &str) -> Vec<u8> {
     primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {
@@ -226,9 +226,9 @@ fn citizen_cid_number(tag: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-/// 测试注册局机构 CID；管理员账户 100 只作为外层签名 origin。
+/// 测试注册局机构 CID；管理员账户 100 只作为外层签名 origin。 / Test registry agency CID; 100 administrator accounts can only be used as the outer signature origin.
 fn registrar_cid_number() -> CidNumberBound {
-    primitives::cid::china::china_zf::CHINA_ZF[5]
+    primitives::cid::country::country_zf::COUNTRY_ZF[5]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -236,7 +236,7 @@ fn registrar_cid_number() -> CidNumberBound {
         .expect("registrar cid number should fit")
 }
 
-/// 测试管理员只有任职注册局省专员岗位后才能执行占号和身份登记。
+/// 测试管理员只有任职注册局省专员岗位后才能执行占号和身份登记。 / The test administrator can only carry out number occupation and identity registration after serving as the provincial commissioner of the registration bureau.
 fn registrar_role_code() -> identity::RoleCodeBound {
     b"PROVINCE_COMMISSIONER_43"
         .to_vec()
@@ -244,7 +244,7 @@ fn registrar_role_code() -> identity::RoleCodeBound {
         .expect("registrar role code should fit")
 }
 
-/// 占号先行:身份写入前必须先占号(注册局 CID + 管理员 100)。占即绑账户 1。
+/// 占号先行:身份写入前必须先占号(注册局 CID + 管理员 100)。占即绑账户 1。 / Account first: The number must be occupied before the identity is written (registry CID + administrator 100). Occupy and bind the account 1.
 fn occupy_tag(tag: &str) {
     let expires_at = <FixedTime as frame_support::traits::UnixTime>::now()
         .as_secs()
@@ -278,8 +278,8 @@ fn payload(account_id: u64, cid_number: &[u8]) -> VotingIdentityPayload<u64> {
     }
 }
 
-/// 竞选身份载荷:投票载荷 + 竞选专属字段(出生地/姓名/性别/出生日期)。
-/// 出生日期落在夹具当前日期(2026-07-02)之前且年龄 ≥ 16。
+/// 竞选身份载荷:投票载荷 + 竞选专属字段(出生地/姓名/性别/出生日期)。 / Campaign status payload: voting payload + campaign-only field (place of birth/name/gender/date of birth).
+/// 出生日期落在夹具当前日期(2026-07-02)之前且年龄 ≥ 16。 / The date of birth is before the current date of fixtures (2026-07-02) and the age is ≥ 16.
 fn candidate_payload(account_id: u64, cid_number: &[u8]) -> CandidateIdentityPayload<u64> {
     CandidateIdentityPayload {
         voting: payload(account_id, cid_number),
@@ -311,18 +311,18 @@ fn valid_signature() -> identity::pallet::SignatureOf<Test> {
     b"valid".to_vec().try_into().expect("signature should fit")
 }
 
-/// 防重放三件套之一:授权过期时间。与 `occupy_tag` 同口径,落在 600 秒窗口内。
+/// 防重放三件套之一:授权过期时间。与 `occupy_tag` 同口径,落在 600 秒窗口内。 / One of the three-piece set of anti-replay: the expiration time of authorization. With the same caliber as `occupy_tag`, it falls within a 600-second window.
 fn authorization_expires_at() -> u64 {
     <FixedTime as frame_support::traits::UnixTime>::now()
         .as_secs()
         .saturating_add(300)
 }
 
-/// 防重放三件套之一:授权版本必须**等于**链上当前值。
+/// 防重放三件套之一:授权版本必须**等于**链上当前值。 / One of the anti-replay three-piece set: the authorized version must be ** equal to ** the current value on the chain.
 ///
-/// 版本随每次身份写入单调 +1,所以「先登记投票身份、再升级竞选身份」这类顺序用例里
-/// 第二笔的期望版本已经不是 0。一律实时读取而不是写死常量 —— 写死会让顺序用例拿到
-/// `IdentityVersionMismatch`,而那正是本文件要断言的成功路径。
+/// 版本随每次身份写入单调 +1,所以「先登记投票身份、再升级竞选身份」这类顺序用例里 / The version is monotonous +1 with each identity, so in the sequential use case of "register voting identity first, and then upgrade the campaign identity"
+/// 第二笔的期望版本已经不是 0。一律实时读取而不是写死常量 —— 写死会让顺序用例拿到 / The second expected version is no longer 0. All read in real time instead of writing dead constants - writing dead will make sequential use cases get
+/// `IdentityVersionMismatch`,而那正是本文件要断言的成功路径。 / `IdentityVersionMismatch`, and that is the success path of this document's assertions.
 fn identity_version(cid_number: &[u8]) -> u64 {
     let bound = CidNumberBound::try_from(cid_number.to_vec()).expect("cid number should fit");
     identity::VotingEligibilityVersionCount::<Test>::get(bound)
@@ -331,7 +331,7 @@ fn identity_version(cid_number: &[u8]) -> u64 {
 #[test]
 fn register_voting_identity_triggers_reward_issuance() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("0001");
 
         let cid_number = citizen_cid_number("0001");
@@ -364,14 +364,14 @@ fn register_voting_identity_triggers_reward_issuance() {
 #[test]
 fn candidate_first_onchain_triggers_reward_issuance() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("0001");
 
         let cid_number = citizen_cid_number("0001");
         let cid_number_bound =
             CidNumberBound::try_from(cid_number.clone()).expect("cid number should fit");
 
-        // 该公民从未登记投票身份,直接以竞选身份完成首次上链(第 3 条:不强制先投票)。
+        // 该公民从未登记投票身份,直接以竞选身份完成首次上链(第 3 条:不强制先投票)。 / The citizen never registered as a voter and completed the first on-chain directly as a campaign (Article 3: Voting first is not mandatory).
         assert_ok!(Identity::upgrade_to_candidate_identity(
             RuntimeOrigin::signed(100),
             registrar_cid_number(),
@@ -386,7 +386,7 @@ fn candidate_first_onchain_triggers_reward_issuance() {
         assert_eq!(citizenissue::PendingRewardCount::<Test>::get(), 1);
         CitizenIssue::on_finalize(System::block_number());
 
-        // 竞选身份首次上链与投票身份首次登记同权,发放一次性高额认证奖励。
+        // 竞选身份首次上链与投票身份首次登记同权,发放一次性高额认证奖励。 / The first registration of the campaign status on the chain is equal to the first registration of the voting identity, and a one-time high-value authentication reward will be issued.
         assert_eq!(Balances::free_balance(1), CITIZEN_ISSUANCE_HIGH_REWARD);
         assert_eq!(citizenissue::RewardedCount::<Test>::get(), 1);
         assert!(citizenissue::IdentityRewardClaimed::<Test>::contains_key(
@@ -399,10 +399,10 @@ fn candidate_first_onchain_triggers_reward_issuance() {
 #[test]
 fn voting_first_then_candidate_upgrade_does_not_double_issue() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("0001");
 
-        // 先以投票身份首次上链,领取一次性公民币。
+        // 先以投票身份首次上链,领取一次性公民币。 / First, go to the chain for the first time as a voter and receive one-time citizen coins.
         assert_ok!(Identity::register_voting_identity(
             RuntimeOrigin::signed(100),
             registrar_cid_number(),
@@ -415,13 +415,13 @@ fn voting_first_then_candidate_upgrade_does_not_double_issue() {
         CitizenIssue::on_finalize(System::block_number());
         assert_eq!(Balances::free_balance(1), CITIZEN_ISSUANCE_HIGH_REWARD);
 
-        // 再升级为竞选身份:已有投票身份(old.is_some()),不再触发回调,不二次发币。
+        // 再升级为竞选身份:已有投票身份(old.is_some()),不再触发回调,不二次发币。 / Then upgrade to campaign status: already have voting identity (old.is_some()), no longer trigger callback, no second issuance of coins.
         assert_ok!(Identity::upgrade_to_candidate_identity(
             RuntimeOrigin::signed(100),
             registrar_cid_number(),
             registrar_role_code(),
             candidate_payload(1, &citizen_cid_number("0001")),
-            // 上一笔投票身份写入已把版本推进,这里必须实时读取而非沿用 0。
+            // 上一笔投票身份写入已把版本推进,这里必须实时读取而非沿用 0。 / The last vote identity has been written to advance the version, and it must be read in real time instead of following 0.
             identity_version(&citizen_cid_number("0001")),
             authorization_expires_at(),
             valid_signature(),
@@ -437,7 +437,7 @@ fn voting_first_then_candidate_upgrade_does_not_double_issue() {
 #[test]
 fn updating_existing_identity_does_not_issue_second_reward() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("0001");
 
         assert_ok!(Identity::register_voting_identity(
@@ -457,7 +457,7 @@ fn updating_existing_identity_does_not_issue_second_reward() {
             registrar_cid_number(),
             registrar_role_code(),
             updated,
-            // 更新走的是同一套防重放前置;此时版本已被上一笔登记推进。
+            // 更新走的是同一套防重放前置;此时版本已被上一笔登记推进。 / The update is the same set of anti-replay front; at this time, the version has been promoted by the previous registration.
             identity_version(&citizen_cid_number("0001")),
             authorization_expires_at(),
             valid_signature(),
@@ -475,7 +475,7 @@ fn updating_existing_identity_does_not_issue_second_reward() {
 #[test]
 fn max_reward_cap_is_applied_from_identity_callback() {
     new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。
+        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("CAP");
 
         citizenissue::RewardedCount::<Test>::put(CITIZEN_ISSUANCE_MAX_COUNT);

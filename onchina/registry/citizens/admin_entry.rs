@@ -1,4 +1,4 @@
-//! 录入公民档案，生成CID、护照号及有效期并持久化。
+//! 录入公民档案，生成CID、护照号及有效期并持久化。 / Enter the citizen file, generate CID, passport number and validity period and make it permanent.
 
 #![allow(clippy::result_large_err, clippy::expect_used)]
 
@@ -20,22 +20,22 @@ use onchina::chain_identity::FinalizedCitizenIdentity;
 use onchina::codes::{generate_cid_number, GenerateCidInput};
 use onchina::crypto::pubkey::normalize_account_id;
 
-/// 直接录入公民请求 DTO。
+/// 直接录入公民请求 DTO。 / Directly enter the citizen request DTO.
 ///
-/// 居住省市由当前注册局办理上下文校验,前端只负责回传当前选择。
-/// 本地建档不得要求链账户；儿童或暂未开户公民同样能先发放电子护照。
-/// 匿名占号请求(第一段):只需人主体类型；办理权限由后端按当前会话自动判断。姓名/出生/居住/性别等档案全部
-/// 后期在详情页编辑完善(现有严格逻辑),占号阶段不收。用户钱包账户与签名在第二段
-/// `submit_citizen_occupy` 收集。
+/// 居住省市由当前注册局办理上下文校验,前端只负责回传当前选择。 / The province and city where you live are verified by the current registration bureau, and the front-end is only responsible for returning the current selection.
+/// 本地建档不得要求链账户；儿童或暂未开户公民同样能先发放电子护照。 / Local files are not required to have a chain account; children or citizens who have not opened an account can also be issued an electronic passport first.
+/// 匿名占号请求(第一段):只需人主体类型；办理权限由后端按当前会话自动判断。姓名/出生/居住/性别等档案全部 / Anonymous account request (the first paragraph): only the main type of person is needed; the processing authority is automatically judged by the back-end according to the current session. All files such as name/birth/residence/gender
+/// 后期在详情页编辑完善(现有严格逻辑),占号阶段不收。用户钱包账户与签名在第二段 / In the later stage, the editing is perfect on the details page (the existing strict logic), and the numbering stage will not be accepted. The user's wallet account and signature are in the second paragraph.
+/// `submit_citizen_occupy` 收集。 / `submit_citizen_occupy` collection.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AdminCreateCitizenInput {
-    /// 人主体类型:CTZN(公民)/ NATP(居民)。必填,决定发号机构码,区分公民与居民。
+    /// 人主体类型:CTZN(公民)/ NATP(居民)。必填,决定发号机构码,区分公民与居民。 / Human subject type: CTZN (citizen)/ NATP (resident). Required, decide the issuing agency code, distinguish between citizens and residents.
     pub(crate) cid_type: String,
 }
 
-/// 直接录入公民返回 DTO。
+/// 直接录入公民返回 DTO。 / Directly enter the citizen to return to DTO.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AdminCreateCitizenOutput {
@@ -60,17 +60,17 @@ pub(crate) struct AdminCreateCitizenOutput {
     pub(crate) archive_hash: Option<String>,
 }
 
-/// 建档输入校验产物:两阶段占号流程经会话 JSON 往返(注册与创世目录)。
+/// 建档输入校验产物:两阶段占号流程经会话 JSON 往返(注册与创世目录)。 / File-building input check artifacts: The two-stage numbering process goes back and forth through the session JSON (registration and creation catalog).
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ValidatedCitizenInput {
-    /// 人主体类型:CTZN / NATP(已校验)。发号机构码单源。
+    /// 人主体类型:CTZN / NATP(已校验)。发号机构码单源。 / Human subject type: CTZN / NATP (checked). The source of the numbering institution code list.
     pub(crate) cid_type: String,
     pub(crate) family_name: String,
     pub(crate) given_name: String,
     pub(crate) citizen_sex: String,
-    /// YYYY-MM-DD(已校验)。
+    /// YYYY-MM-DD(已校验)。 / YYYY-MM-DD (checked).
     pub(crate) citizen_birth_date: String,
     pub(crate) province_name: String,
     pub(crate) city_name: String,
@@ -83,7 +83,7 @@ pub(crate) struct ValidatedCitizenInput {
     pub(crate) voting_eligible: bool,
 }
 
-/// 校验建档输入(占号 prepare 阶段调用;不生成号、不落库,注册与创世目录 占号先行)。
+/// 校验建档输入(占号 prepare 阶段调用;不生成号、不落库,注册与创世目录 占号先行)。 / Check the file input (occupy number prepare stage call; do not generate number, do not drop in the library, registration and creation catalog occupy the number first).
 pub(crate) fn validate_citizen_input(
     ctx: &onchina::authentication::login::AdminAuthContext,
     input: &AdminCreateCitizenInput,
@@ -99,8 +99,8 @@ pub(crate) fn validate_citizen_input(
             ))
         }
     };
-    // 匿名占号:居住省/市取办理注册局作用域(给本地记录一个省分区键);其余档案(姓名/出生/
-    // 性别/出生地/居住镇)后期在详情页编辑完善(现有严格逻辑),占号阶段一律留空。
+    // 匿名占号:居住省/市取办理注册局作用域(给本地记录一个省分区键);其余档案(姓名/出生/ / Anonymous account: the province/city of residence takes the scope of the registration bureau (a provincial subdivision key for the local record); the remaining files (name/birth/
+    // 性别/出生地/居住镇)后期在详情页编辑完善(现有严格逻辑),占号阶段一律留空。 / Gender/place of birth/town of residence) Edit and improve on the details page in the later stage (current strict logic), and leave all the number-occupying stage blank.
     let scope = onchina::authorization::get_visible_scope(ctx);
     if !scope.can_write {
         return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无办理权限"));
@@ -148,10 +148,10 @@ pub(crate) fn validate_citizen_input(
     })
 }
 
-/// 发号种子:链上中国注册局所有人主体登记(匿名/投票/竞选)统一走本种子,
-/// 由档案稳定字段确定性派生(落库失败恢复时同种子续用同号)。
+/// 发号种子:链上中国注册局所有人主体登记(匿名/投票/竞选)统一走本种子, / Issue seed: The main registration of the owner of the China Registry on the chain (anonymous/voting/election) is unified to follow this seed,
+/// 由档案稳定字段确定性派生(落库失败恢复时同种子续用同号)。 / Derived from the determinism of the file stable field (the same number is used for the continuation of the seed when the storage fails to be restored).
 pub(crate) fn cid_seed(v: &ValidatedCitizenInput) -> String {
-    // 出生日期可空(匿名占号档案选填),种子按字符串原样哈希,不解析成 NaiveDate。
+    // 出生日期可空(匿名占号档案选填),种子按字符串原样哈希,不解析成 NaiveDate。 / The date of birth can be empty (anonymous account file is optional), and the seed is hashed according to the string as it is, not parsed into NaiveDate.
     local_citizen_cid_seed(
         &v.family_name,
         &v.given_name,
@@ -166,7 +166,7 @@ pub(crate) fn cid_seed(v: &ValidatedCitizenInput) -> String {
     )
 }
 
-/// 按种子 + nonce 后缀生成候选号(碰撞重试用;nonce=0 与历史种子字节一致)。
+/// 按种子 + nonce 后缀生成候选号(碰撞重试用;nonce=0 与历史种子字节一致)。 / Generate candidate numbers by seed + nonce suffix (collision retry; nonce=0 is consistent with historical seed bytes).
 pub(crate) fn generate_citizen_cid_candidate(
     v: &ValidatedCitizenInput,
     seed: &str,
@@ -198,7 +198,7 @@ pub(crate) fn generate_citizen_cid_candidate(
     Ok(cid_number)
 }
 
-/// 占号进块后落库(submit 阶段调用):护照签发 + 档案入库 + 审计。
+/// 占号进块后落库(submit 阶段调用):护照签发 + 档案入库 + 审计。 / Occupying the number into the block and then dropping into the library (submit stage call): passport issuance + file storage + audit.
 pub(crate) fn persist_citizen_record(
     conn: &mut impl postgres::GenericClient,
     account_id: &str,
@@ -207,16 +207,16 @@ pub(crate) fn persist_citizen_record(
     onchain_tx_hash: &str,
     finalized: &FinalizedCitizenIdentity,
 ) -> Result<CitizenRecord, String> {
-    // 落库的账户与 revision 一律取自 finalized 链读快照,不取请求体、也不取本地投影:
-    // 本地档案是链上绑定的投影,来源必须唯一。绑定无效(号未占/已吊销/无当前账户)时
-    // fail-closed 直接拒,绝不落一条 account_id 为空或指向旧账户的档案。
+    // 落库的账户与 revision 一律取自 finalized 链读快照,不取请求体、也不取本地投影: / The account and revision of the library are all taken from the finalized chain reading snapshot, without the request body or the local projection:
+    // 本地档案是链上绑定的投影,来源必须唯一。绑定无效(号未占/已吊销/无当前账户)时 / The local file is a projection bound on the chain, and the source must be unique. When the binding is invalid (the number is not occupied/revoked/no current account)
+    // fail-closed 直接拒,绝不落一条 account_id 为空或指向旧账户的档案。 / Fail-closed directly reject, and never leave a file with account_id empty or pointing to the old account.
     let Some((citizen_account_id, binding_revision)) = finalized.active_binding() else {
         return Err("finalized CID 绑定无效".into());
     };
-    // 账户与块哈希统一按规范账户文本落库:小写 0x + 十六进制。
+    // 账户与块哈希统一按规范账户文本落库:小写 0x + 十六进制。 / Account and block hash are unified according to the standard account text library: lowercase 0x + hexadecimal.
     let citizen_account_id = format!("0x{}", hex::encode(citizen_account_id));
     let binding_block_hash = format!("0x{}", hex::encode(finalized.finalized_block_hash));
-    // 匿名占号:档案选填,出生日期可空,不解析成 NaiveDate(空串会 panic),按字符串原样落库。
+    // 匿名占号:档案选填,出生日期可空,不解析成 NaiveDate(空串会 panic),按字符串原样落库。 / Anonymous account: the file is optional, the date of birth can be empty, not parsed into NaiveDate (empty string will panic), and it will be archived as the string is.
     let citizen_birth_date = v.citizen_birth_date.clone();
     let family_name = v.family_name.clone();
     let given_name = v.given_name.clone();
@@ -230,12 +230,12 @@ pub(crate) fn persist_citizen_record(
     let cid_number = cid_number.to_string();
 
     let now = Utc::now();
-    // 匿名占号不发护照:护照号 + 有效期留空;护照随详情页完善(填入出生日期)时由
-    // admin_update_citizen 一次性签发(护照有效期属投票 CID 档,非匿名档)。
+    // 匿名占号不发护照:护照号 + 有效期留空;护照随详情页完善(填入出生日期)时由 / No passport is issued anonymously: passport number + validity period is left blank; when the passport is completed with the details page (fill in the date of birth)
+    // admin_update_citizen 一次性签发(护照有效期属投票 CID 档,非匿名档)。 / admin_update_citizen one-time issuance (the validity period of the passport is a voting CID file, non-anonymous file).
     let passport_no = String::new();
     let valid_from = String::new();
     let valid_until = String::new();
-    // ID 在正式写入事务中按 CID 统一分配。
+    // ID 在正式写入事务中按 CID 统一分配。 / ID is assigned according to CID in the formal write transaction.
     let id = 0;
 
     let mut record = CitizenRecord {
@@ -246,7 +246,7 @@ pub(crate) fn persist_citizen_record(
         given_name: given_name.clone(),
         citizen_sex: citizen_sex.clone(),
         citizen_birth_date: citizen_birth_date.clone(),
-        // 占即绑:占号阶段就绑定用户钱包账户(链上 occupy_cid 已绑)。
+        // 占即绑:占号阶段就绑定用户钱包账户(链上 occupy_cid 已绑)。 / Occupy and bind: bind the user's wallet account in the account stage (occupy_cid on the chain has been bound).
         account_id: Some(citizen_account_id),
         binding_revision,
         binding_block_number: Some(i64::from(finalized.finalized_block_number)),
@@ -275,14 +275,14 @@ pub(crate) fn persist_citizen_record(
 
     Db::lock_citizen_conn(conn, &cid_number)?;
     if let Some(existing) = Db::find_citizen_by_cid_conn(conn, &cid_number)? {
-        // 重复恢复不能把后来补齐的姓名、护照、附件关联或较新链版本重置成匿名初始值。
+        // 重复恢复不能把后来补齐的姓名、护照、附件关联或较新链版本重置成匿名初始值。 / Repeated recovery cannot reset the later completed name, passport, attachment association or newer chain version to anonymous initial value.
         return Ok(existing);
     }
     record.id = Db::upsert_target_citizen_rows(conn, &record)?;
     Ok(record)
 }
 
-/// 建档返回 DTO(submit 阶段复用)。
+/// 建档返回 DTO(submit 阶段复用)。 / Build a file and return to DTO (submit stage reuse).
 pub(crate) fn create_output_from_record(record: CitizenRecord) -> AdminCreateCitizenOutput {
     AdminCreateCitizenOutput {
         id: record.id,
@@ -324,8 +324,8 @@ fn local_citizen_cid_seed(
     birth_city_code: &str,
     birth_town_code: &str,
 ) -> String {
-    // 发号种子来自可得档案字段(匿名占号时多为空,靠 nonce 碰撞重试保唯一);
-    // 钱包账户属占即绑,不进种子(避免回头改变本地身份号)。
+    // 发号种子来自可得档案字段(匿名占号时多为空,靠 nonce 碰撞重试保唯一); / The numbered seed comes from the available file field (when the anonymous number is occupied, it is mostly empty, and it is unique by nonce collision retry);
+    // 钱包账户属占即绑,不进种子(避免回头改变本地身份号)。 / The wallet account is tied immediately, and does not enter the seed (to avoid changing the local identity number later).
     let mut hasher = Sha256::new();
     for part in [
         family_name,
@@ -389,7 +389,7 @@ fn citizen_archive_hash(record: &CitizenRecord) -> String {
     format!("0x{}", hex::encode(hasher.finalize()))
 }
 
-/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。
+/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。 / The local database of the registry is expanded; the platform connection is reused, and the original SQL and transaction order are maintained.
 pub(crate) trait CitizenQueries {
     fn find_citizen_by_account_id(&self, account_id: &str)
         -> Result<Option<CitizenRecord>, String>;
@@ -402,7 +402,7 @@ pub(crate) trait CitizenQueries {
 }
 
 impl CitizenQueries for Db {
-    /// 按账户 ID 查公民档案。仅已完成账户绑定的公民会命中本查询。
+    /// 按账户 ID 查公民档案。仅已完成账户绑定的公民会命中本查询。 / Check the citizen file by account ID. Only citizens who have completed account binding will hit this inquiry.
     fn find_citizen_by_account_id(
         &self,
         account_id: &str,
@@ -492,38 +492,38 @@ pub(crate) fn citizen_record_from_row(row: &postgres::Row) -> CitizenRecord {
     }
 }
 
-// ───────────────── 公民资料编辑 ─────────────────
+// ───────────────── 公民资料编辑 ───────────────── / ─────────────── Civil Information Editing ─────────────
 //
-// 字段可变性按"现实是否可变"定死:
-//   可变:姓、名、居住市、居住镇(人会改名、会搬家)、选举资格。
-//   不可变:性别、出生日期、出生省/市/镇、护照号——出生时空/身份唯一号现实不可变;
-//           一经初始化保存即永久锁定(创世/待补公民现存为空时才允许初始化)。
-//   固定不动:居住省(= CID 省 = 分区键)、公民 CID(主键)。跨省居住迁移属"跨地区",
-//           涉及分区迁移与注册局交接,本入口暂不做,后续单独处理。
+// 字段可变性按"现实是否可变"定死: / Field variability is determined by "whether reality is variable":
+//   可变:姓、名、居住市、居住镇(人会改名、会搬家)、选举资格。 / Variable: surname, first name, city of residence, town of residence (people will change names and move), election qualifications.
+//   不可变:性别、出生日期、出生省/市/镇、护照号——出生时空/身份唯一号现实不可变; / Immutable: gender, date of birth, province/city/town of birth, passport number - birth time and space/identity unique number reality is immutable;
+//           一经初始化保存即永久锁定(创世/待补公民现存为空时才允许初始化)。 / Once it is initialized and saved, it will be permanently pinned (it is only allowed to be initialized when the existing citizen of Genesis/to be replenished is empty).
+//   固定不动:居住省(= CID 省 = 分区键)、公民 CID(主键)。跨省居住迁移属"跨地区", / Fixed: residential province (= CID province = partition key), citizen CID (main key). Cross-provincial residential migration belongs to "cross-regional",
+//           涉及分区迁移与注册局交接,本入口暂不做,后续单独处理。 / It involves the transfer of subdivisions and the handover of the registry. This entrance will not be done for the time being, and it will be handled separately in the future.
 
-/// 编辑公民资料输入。
+/// 编辑公民资料输入。 / Edit the input of citizen information.
 ///
-/// 护照号与护照有效期由服务端确定性签发(与建档同源:`allocate_passport_no` +
-/// 出生日期派生年限),绝不接受前端直填,避免破坏护照号唯一性与有效期口径。
-/// 居住省与身份 CID 不在本入口变更。
+/// 护照号与护照有效期由服务端确定性签发(与建档同源:`allocate_passport_no` + / The passport number and the validity period of the passport are issued by the server (the same source as the file building: `allocate_passport_no` +
+/// 出生日期派生年限),绝不接受前端直填,避免破坏护照号唯一性与有效期口径。 / Date of birth derived age), never accept direct filling at the front end, so as to avoid destroying the uniqueness and validity of the passport number.
+/// 居住省与身份 CID 不在本入口变更。 / The province of residence and identity CID will not be changed at this entrance.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AdminEditCitizenInput {
-    // ── 可变:姓名与居住市镇 ──
+    // ── 可变:姓名与居住市镇 ── / ── Variable: name and town of residence ──
     #[serde(default)]
     pub(crate) family_name: String,
     #[serde(default)]
     pub(crate) given_name: String,
-    /// 居住市(限本省内改;跨省不在本入口)。
+    /// 居住市(限本省内改;跨省不在本入口)。 / The city of residence (limited to the change within the province; cross-provincial is not at this entrance).
     #[serde(default)]
     pub(crate) city_code: String,
-    /// 居住镇。
+    /// 居住镇。 / Live in the town.
     #[serde(default)]
     pub(crate) town_code: String,
     #[serde(default)]
     pub(crate) voting_eligible: bool,
-    // ── 不可变:现存为空可初始化,一经保存即锁定 ──
+    // ── 不可变:现存为空可初始化,一经保存即锁定 ── / ── Immmatable: Existing is empty and can be initialized, and once saved, it will be pinned ──
     #[serde(default)]
     pub(crate) citizen_sex: String,
     #[serde(default)]
@@ -536,8 +536,8 @@ pub(crate) struct AdminEditCitizenInput {
     pub(crate) birth_town_code: String,
 }
 
-/// 不可变字段规则:现存非空即锁定——入参为空或与现存一致则保持,试图改成不同值则 Err。
-/// 现存为空则用入参初始化(初始化保存成功后即受锁定)。
+/// 不可变字段规则:现存非空即锁定——入参为空或与现存一致则保持,试图改成不同值则 Err。 / Immatable field rules: if the existing one is not empty, that is, pinned - if the input parameter is empty or consistent with the existing one, it is maintained, and if it tries to change to a different value, it is Err.
+/// 现存为空则用入参初始化(初始化保存成功后即受锁定)。 / If the existing one is empty, it will be initialized with the input parameter (it will be pinned after the initialization is saved successfully).
 fn lock_immutable(field: &str, existing: &str, incoming: &str) -> Result<String, String> {
     let existing = existing.trim();
     let incoming = incoming.trim();
@@ -550,7 +550,7 @@ fn lock_immutable(field: &str, existing: &str, incoming: &str) -> Result<String,
     }
 }
 
-/// 锁定后的不可变身份字段(现存优先,空则用入参初始化)。姓名不在此列(可变)。
+/// 锁定后的不可变身份字段(现存优先,空则用入参初始化)。姓名不在此列(可变)。 / The immutable identity field after pinned (existing priority, empty is initialized with input parameters). The name is not in this column (variable).
 #[derive(Debug)]
 pub(crate) struct LockedIdentity {
     pub(crate) citizen_sex: String,
@@ -560,7 +560,7 @@ pub(crate) struct LockedIdentity {
     pub(crate) birth_town_code: String,
 }
 
-/// 逐字段套用不可变锁,产出最终不可变身份字段;任一字段试图改动已确认值即整体拒绝。
+/// 逐字段套用不可变锁,产出最终不可变身份字段;任一字段试图改动已确认值即整体拒绝。 / Apply the immutable lock field by field, and output the final immutable identity field; if any field tries to change the confirmed value, it is rejected as a whole.
 pub(crate) fn resolve_locked_identity(
     existing: &CitizenRecord,
     input: &AdminEditCitizenInput,
@@ -590,8 +590,8 @@ pub(crate) fn resolve_locked_identity(
     })
 }
 
-/// 校验最终字段:不可变字段只校验已填部分的格式(允许分批补全);居住市镇按固定
-/// 居住省(existing.province_code)校验行政区归属;选举资格开启必须年满投票年龄。
+/// 校验最终字段:不可变字段只校验已填部分的格式(允许分批补全);居住市镇按固定 / Check the final field: the immutable field only checks the format of the filled part (allows to be completed in batches); the municipality of residence is fixed
+/// 居住省(existing.province_code)校验行政区归属;选举资格开启必须年满投票年龄。 / The province of residence (existing.province_code) checks the attribution of the administrative region; the election qualification must be the voting age.
 fn validate_locked_identity(
     existing: &CitizenRecord,
     locked: &LockedIdentity,
@@ -616,7 +616,7 @@ fn validate_locked_identity(
         }
         Some(parsed)
     };
-    // 出生地三段:要么全空,要么三段齐全且是合法行政区三元组。
+    // 出生地三段:要么全空,要么三段齐全且是合法行政区三元组。 / Three sections of the place of birth: either fully empty, or the three sections are complete and legal administrative divisions.
     let birth_filled = [
         &locked.birth_province_code,
         &locked.birth_city_code,
@@ -640,7 +640,7 @@ fn validate_locked_identity(
             return Err("未知的出生省市镇代码".to_string());
         }
     }
-    // 居住地:省固定(existing.province_code),市/镇可变但须归属该省。填了镇必先有市。
+    // 居住地:省固定(existing.province_code),市/镇可变但须归属该省。填了镇必先有市。 / Place of residence: fixed province (existing.province_code), the city/town can be changed but must belong to the province. If you fill in the town, there must be a city first.
     let residence_city = residence_city_code.trim();
     let residence_town = residence_town_code.trim();
     if !residence_town.is_empty() && residence_city.is_empty() {
@@ -672,11 +672,11 @@ fn validate_locked_identity(
     Ok(())
 }
 
-/// 编辑公民资料端点:注册局补齐/更新本地公民档案。
+/// 编辑公民资料端点:注册局补齐/更新本地公民档案。 / Edit the end point of citizen information: the registry completes/updates the local citizen files.
 ///
-/// 可变:姓、名、居住市、居住镇、选举资格。不可变(初始化后锁定):性别、出生日期、
-/// 出生地;护照号与有效期由服务端在出生日期就绪时确定性签发一次。居住省(CID 省/分区键)
-/// 与 CID 不变;链下正本(创建人、created_at)、链上承诺(onchain_*)、账户与状态一律保留。
+/// 可变:姓、名、居住市、居住镇、选举资格。不可变(初始化后锁定):性别、出生日期、 / Variable: surname, first name, city of residence, town of residence, election qualification. Immutable (pinned after initialization): gender, date of birth,
+/// 出生地;护照号与有效期由服务端在出生日期就绪时确定性签发一次。居住省(CID 省/分区键) / Place of birth; the passport number and validity period shall be issued by the server once when the date of birth is ready. Province of residence (CID province/partition key)
+/// 与 CID 不变;链下正本(创建人、created_at)、链上承诺(onchain_*)、账户与状态一律保留。 / Remain unchanged with CID; the original under the chain (creator, created_at), on-chain commitment (onchain_*), account and status are all retained.
 pub(crate) async fn admin_update_citizen(
     axum::extract::State(state): axum::extract::State<onchina::AppState>,
     headers: HeaderMap,
@@ -702,13 +702,13 @@ pub(crate) async fn admin_update_citizen(
         return resp;
     }
 
-    // 可变姓名:必填非空(允许改名,但不允许清空)。
+    // 可变姓名:必填非空(允许改名,但不允许清空)。 / Variable name: required non-blank (renaming is allowed, but emptying is not allowed).
     let family_name = input.family_name.trim().to_string();
     let given_name = input.given_name.trim().to_string();
     if family_name.is_empty() || given_name.is_empty() {
         return onchina::api_error(StatusCode::BAD_REQUEST, 1001, "姓名不能为空");
     }
-    // 可变居住市镇:入参为空则保持现存(允许只改其一)。
+    // 可变居住市镇:入参为空则保持现存(允许只改其一)。 / Variable residential town: If the entry is empty, it will remain in existence (only one of them is allowed to be changed).
     let residence_city = {
         let v = input.city_code.trim();
         if v.is_empty() {
@@ -740,7 +740,7 @@ pub(crate) async fn admin_update_citizen(
         return onchina::api_error(StatusCode::BAD_REQUEST, 1001, msg.as_str());
     }
 
-    // 本地档案编辑只消费一次 Passkey，早于护照分配和任何业务写入。
+    // 本地档案编辑只消费一次 Passkey，早于护照分配和任何业务写入。 / Local file editing only consumes Passkey once, which is earlier than passport assignment and any business writing.
     let passkey = match onchina::authentication::passkey::require_passkey_assertion(
         &state,
         &headers,
@@ -749,7 +749,7 @@ pub(crate) async fn admin_update_citizen(
         Ok(proof) => proof,
         Err(response) => return response,
     };
-    // 网络鉴权已经结束；在同一事务内重新读取档案、校验锁定字段并签发护照。
+    // 网络鉴权已经结束；在同一事务内重新读取档案、校验锁定字段并签发护照。 / Network authentication has been completed; re-read the file, check the pinned field and issue the passport in the same transaction.
     let updated = match state.db.with_client(|conn| {
         apply_citizen_edit_conn(conn, &ctx, passkey.binding_id(), &cid_number, &input)
     }) {
@@ -768,7 +768,7 @@ pub(crate) async fn admin_update_citizen(
     .into_response()
 }
 
-/// 绑定 -> CID -> 计数器的固定锁顺序；锁后再次校验，避免并发初始化覆盖不可变字段。
+/// 绑定 -> CID -> 计数器的固定锁顺序；锁后再次校验，避免并发初始化覆盖不可变字段。 / Binding -> CID -> The fixed lock order of the counter; check again after locking to avoid concurrent initialization overwriting the immutable field.
 fn apply_citizen_edit_conn(
     conn: &mut postgres::Client,
     ctx: &onchina::authentication::login::AdminAuthContext,
@@ -883,8 +883,8 @@ fn apply_citizen_edit_conn(
 #[path = "../tests/citizens_admin_entry_edit_tests.rs"]
 mod edit_tests;
 
-// 公民专属数据库操作，原SQL与锁顺序保持。
-/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。
+// 公民专属数据库操作，原SQL与锁顺序保持。 / Citizens' exclusive database operation, the original SQL and lock order are maintained.
+/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。 / The local database of the registry is expanded; the platform connection is reused, and the original SQL and transaction order are maintained.
 pub(crate) trait CitizenWrites {
     fn upsert_citizen_row(&self, record: &CitizenRecord) -> Result<u64, String>;
     fn upsert_target_citizen_rows(
@@ -910,7 +910,7 @@ impl CitizenWrites for Db {
             let mut tx = conn
                 .transaction()
                 .map_err(|e| format!("begin citizen write failed: {e}"))?;
-            // 固定锁顺序：绑定 -> CID -> ID 计数器，与批量实体投影一致。
+            // 固定锁顺序：绑定 -> CID -> ID 计数器，与批量实体投影一致。 / Fixed lock order: binding -> CID -> ID counter, consistent with batch entity projection.
             onchina::authentication::repo::lock_node_binding_conn(&mut tx)?;
             let id = Self::upsert_target_citizen_rows(&mut tx, &record)?;
             tx.commit()
@@ -928,7 +928,7 @@ impl CitizenWrites for Db {
         }
         let province_code = record.province_code.trim().to_string();
         let city_code = record.city_code.trim().to_string();
-        // 省码是分区键必填;市码可空(省级 FRG 注册局无市;匿名占号归办理注册局省分区)。
+        // 省码是分区键必填;市码可空(省级 FRG 注册局无市;匿名占号归办理注册局省分区)。 / The provincial code is required for the subdivision key; the city code can be empty (the provincial FRG registration bureau has no city; the anonymous account belongs to the provincial subdivision of the registration bureau).
         if province_code.is_empty() {
             return Err("citizen province_code is required".to_string());
         }
@@ -938,9 +938,9 @@ impl CitizenWrites for Db {
             "REVOKED"
         };
         let citizen_status = citizen_status_text(&record.citizen_status);
-        // 所有新增入口共用原子计数器；同一 CID 在同一事务中串行，既有 ID 永不改写。
+        // 所有新增入口共用原子计数器；同一 CID 在同一事务中串行，既有 ID 永不改写。 / All new entrances share an atomic counter; the same CID is serialised in the same transaction, and the existing ID is never rewritten.
         Self::lock_citizen_conn(conn, &cid_number)?;
-        // 先检查修订号再更新 ids/subjects/护照索引，拒绝旧快照时整个事务均不得留下副作用。
+        // 先检查修订号再更新 ids/subjects/护照索引，拒绝旧快照时整个事务均不得留下副作用。 / Check the revision number first and then update the ids/subjects/passport index. When rejecting the old snapshot, the whole transaction should not leave any side effects.
         if let Some(current) = Self::find_citizen_by_cid_conn(conn, &cid_number)? {
             if current.binding_revision > record.binding_revision
                 || (current.binding_revision == record.binding_revision
@@ -1084,8 +1084,8 @@ impl CitizenWrites for Db {
         if written != 1 {
             return Err("citizen write did not update exactly one row".to_string());
         }
-        // 匿名占号无护照(护照随详情页完善出生日期时一次性签发)→ 空护照号不登记 passport_numbers,
-        // 否则多条匿名记录会在 passport_no='' 主键冲突。
+        // 匿名占号无护照(护照随详情页完善出生日期时一次性签发)→ 空护照号不登记 passport_numbers, / Anonymous account without passport (passport is issued at one time when the date of birth is completed on the details page) → Empty passport number is not registered passport_numbers,
+        // 否则多条匿名记录会在 passport_no='' 主键冲突。 / Otherwise, multiple anonymous records will conflict with the primary key in passport_no=''.
         if !record.passport_no.trim().is_empty() {
             conn.execute(
                 "INSERT INTO passport (passport_no, cid_number, province_code, city_code, created_at)
@@ -1215,7 +1215,7 @@ impl CitizenWrites for Db {
 #[path = "../tests/citizens_admin_entry_citizen_id_tests.rs"]
 mod citizen_id_tests;
 
-/// 原公民投影只在所属模块执行；回写仍与会话租约及完成标记同一事务。
+/// 原公民投影只在所属模块执行；回写仍与会话租约及完成标记同一事务。 / The original citizen projection is only executed in the module to which it belongs; the rewriting is still the same transaction as the session lease and completion marking.
 pub(crate) async fn commit_module_projection(
     db: &Db,
     session: &onchina::transactions::session::ChainSignSession,

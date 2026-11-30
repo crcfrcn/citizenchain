@@ -1,4 +1,4 @@
-//! 读取准确机构的实体岗位与任职，账户余额仍由原独立入口提供。
+//! 读取准确机构的实体岗位与任职，账户余额仍由原独立入口提供。 / Read the physical position and position of the accurate institution, and the account balance is still provided by the original independent entrance.
 use crate::types::{EligibleClearingBankCandidate, InstitutionDetail, InstitutionProposalPage};
 use std::collections::BTreeMap;
 use tauri::AppHandle;
@@ -27,10 +27,10 @@ pub async fn get_institution_roles(
     .map_err(|e| e.to_string())?
 }
 
-/// 批量读取账户 finalized free 余额。
+/// 批量读取账户 finalized free 余额。 / Batch read the account finalized free balance.
 ///
-/// 余额只做展示,余额读取必须钉 finalized 块,并且同一批账户共用
-/// 同一个 finalized hash,避免列表内不同卡片落在不同块高。
+/// 余额只做展示,余额读取必须钉 finalized 块,并且同一批账户共用 / The balance is only displayed, and the balance reading must be nailed to the finalized block and shared with the same batch of accounts.
+/// 同一个 finalized hash,避免列表内不同卡片落在不同块高。 / The same finalized hash, avoid different cards in the list falling at different block heights.
 #[tauri::command]
 pub async fn get_account_balances(
     app: AppHandle,
@@ -56,7 +56,7 @@ pub async fn get_account_balances(
     .map_err(|e| format!("account balances task failed: {e}"))?
 }
 
-/// 搜索资格白名单内的清算行候选机构(包含未激活,供"添加清算行"页选择)。
+/// 搜索资格白名单内的清算行候选机构(包含未激活,供"添加清算行"页选择)。 / Search for the liquidation line candidate institutions in the qualification white list (including inactive, for selection on the "Add Clearing Line" page).
 #[tauri::command]
 pub async fn search_eligible_clearing_banks(
     app: AppHandle,
@@ -75,7 +75,7 @@ pub async fn search_eligible_clearing_banks(
     .map_err(|e| format!("search_eligible_clearing_banks task failed:{e}"))?
 }
 
-/// 链上查询某机构的多签信息。返回 `None` = 该 cid_number 链上尚未创建机构。
+/// 链上查询某机构的多签信息。返回 `None` = 该 cid_number 链上尚未创建机构。 / Check the multi-sign information of an institution on the chain. Return `None` = No institutions have been created on the cid_number chain.
 #[tauri::command]
 pub async fn fetch_clearing_bank_institution_detail(
     app: AppHandle,
@@ -92,7 +92,7 @@ pub async fn fetch_clearing_bank_institution_detail(
     .map_err(|e| format!("fetch_clearing_bank_institution_detail task failed:{e}"))?
 }
 
-/// 机构提案分页查询。本阶段返回空列表占位。
+/// 机构提案分页查询。本阶段返回空列表占位。 / Institutional proposal paging query. At this stage, the empty list is returned to occupy the place.
 #[tauri::command]
 pub async fn fetch_clearing_bank_institution_proposals(
     app: AppHandle,

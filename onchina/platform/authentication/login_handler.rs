@@ -1,4 +1,4 @@
-//! 处理管理员会话检查、登出和节点机构绑定确认。
+//! 处理管理员会话检查、登出和节点机构绑定确认。 / Handle administrator session check, logout and node mechanism binding confirmation.
 
 use axum::{
     extract::{Request, State},
@@ -21,7 +21,7 @@ pub(crate) async fn require_admin_session_middleware(
     request: Request,
     next: middleware::Next,
 ) -> Response {
-    // 准确列出首次设置通路，不能用业务就绪门把尚未有凭证的管理员锁死。
+    // 准确列出首次设置通路，不能用业务就绪门把尚未有凭证的管理员锁死。 / Accurately list the first setting path, and do not use the business readiness door to lock the administrator who does not have a certificate.
     let bootstrap = matches!(
         (request.method().as_str(), request.uri().path()),
         ("POST", "/api/admin/auth/passkey/register/begin")
@@ -37,7 +37,7 @@ pub(crate) async fn require_admin_session_middleware(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    // 提交入口自己区分首次广播与只读恢复；已成功交易不受事后撤权影响。
+    // 提交入口自己区分首次广播与只读恢复；已成功交易不受事后撤权影响。 / Submit the entrance to distinguish between the first broadcast and read-only recovery; the successful transaction is not affected by the withdrawal right.
     if request.uri().path() != "/api/admin/chain/submit" {
         if let Err(resp) = super::guards::validate_current_assignment(&state, &context).await {
             return resp;
@@ -124,7 +124,7 @@ pub(crate) async fn admin_auth_check(
     .into_response()
 }
 
-/// 主动登出:从结构化会话表删除当前 session。
+/// 主动登出:从结构化会话表删除当前 session。 / Active logout: Delete the current session from the structured session table.
 pub(crate) async fn admin_logout(
     State(state): State<AppState>,
     headers: HeaderMap,

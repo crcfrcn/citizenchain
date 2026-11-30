@@ -1,4 +1,4 @@
-//! 验证CID存储编码及主账户、费用账户的派生隔离。
+//! 验证CID存储编码及主账户、费用账户的派生隔离。 / Verify the CID storage code and the derived isolation of the main account and fee account.
 
 use crate::chain::derive_fee_account;
 use crate::chain::derive_main_account;
@@ -8,7 +8,7 @@ use crate::chain::encode_cid_key_data;
 fn encode_cid_key_data_round_trip() {
     let raw = "LN001-NRC0G-944805165-2026";
     let encoded = encode_cid_key_data(raw).unwrap();
-    // Compact<u32> 长度前缀(单字节模式 raw.len() < 64)+ raw 字节
+    // Compact<u32> 长度前缀(单字节模式 raw.len() < 64)+ raw 字节 / Compact<u32> Length prefix (single-byte pattern raw.len() < 64) + raw byte
     assert_eq!(encoded[0], (raw.len() as u8) << 2);
     assert_eq!(&encoded[1..], raw.as_bytes());
 }

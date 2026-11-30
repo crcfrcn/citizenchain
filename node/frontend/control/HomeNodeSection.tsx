@@ -1,4 +1,4 @@
-// 展示首页节点状态并执行节点启动和停止。
+// 展示首页节点状态并执行节点启动和停止。 / Display the status of the home page node and perform the node start and stop.
 
 import { sanitizeError } from "../client/tauri";
 import { homeNodeApi as api } from "./api";
@@ -19,13 +19,23 @@ const EMPTY_ISSUANCE: TotalIssuance = { totalIssuance: null };
 const EMPTY_STAKE: TotalStake = { totalStake: null };
 const EMPTY_FROZEN: TotalFrozen = { totalFrozen: null };
 
-// 仅在当前软件会话保留最后一次有效回执，切换 tab 不伪造节点停止。
+// 仅在当前软件会话保留最后一次有效回执，切换 tab 不伪造节点停止。 / Only keep the last valid receipt in the current software session, and switch tab does not fake the node to stop.
 let lastNodeStatus: NodeStatus | null = null;
-// 页面重建及启停动作使旧请求失效，避免迟到回执覆盖当前状态。
+// 页面重建及启停动作使旧请求失效，避免迟到回执覆盖当前状态。 / Page reconstruction and start-stop actions invalidate old requests to avoid late receipts overwriting the current status.
 let nodeStatusRevision = 0;
 
-// 节点打开软件时自动启动；首页按钮仅提供手动停止和再次启动。
-export function HomeNodeSection({ onNodeReadyChange }: { onNodeReadyChange: (ready: boolean) => void }) {
+// 节点打开软件时自动启动；首页按钮仅提供手动停止和再次启动。 / The node starts automatically when the software is opened; the home button only provides manual stop and restart.
+export type NodeSession = {
+  status: NodeStatus | null;
+  identity: NodeIdentity | null;
+  applyStatus: (status: NodeStatus) => void;
+};
+export function HomeNodeSection({ onNodeReadyChange, session }: {
+  onNodeReadyChange: (ready: boolean) => void;
+  session?: NodeSession;
+}) {
+  const shared = useRef(session);
+  shared.current = session;
   const [status, setStatus] = useState<NodeStatus | null>(() => lastNodeStatus);
   const [chain, setChain] = useState<ChainStatus>(EMPTY_CHAIN);
   const [identity, setIdentity] = useState<NodeIdentity>(EMPTY_IDENTITY);
@@ -40,12 +50,13 @@ export function HomeNodeSection({ onNodeReadyChange }: { onNodeReadyChange: (rea
   const mountedRef = useRef(false);
   const currentStatusRef = useRef(status);
   const statusRequestRef = useRef<Promise<NodeStatus | null> | null>(null);
-  const nodeRunning = status?.running ?? false;
+  const activeStatus = session ? session.status : status;
+  const nodeRunning = activeStatus?.running ?? false;
   const lifecycleBusy = nodeAction !== null
-    || status?.state === 'starting'
-    || status?.state === 'initializing'
-    || status?.state === 'stopping'
-    || status?.state === 'restarting';
+    || activeStatus?.state === 'starting'
+    || activeStatus?.state === 'initializing'
+    || activeStatus?.state === 'stopping'
+    || activeStatus?.state === 'restarting';
 
   const nodeReady = nodeRunning && !lifecycleBusy;
   useEffect(() => {
@@ -61,13 +72,20 @@ export function HomeNodeSection({ onNodeReadyChange }: { onNodeReadyChange: (rea
   }, []);
 
   const applyNodeStatus = useCallback((nextStatus: NodeStatus) => {
+    shared.current?.applyStatus(nextStatus);
     lastNodeStatus = nextStatus;
     currentStatusRef.current = nextStatus;
     setStatus(nextStatus);
     if (!nextStatus.running) clearHomeData();
   }, [clearHomeData]);
 
+  useEffect(() => {
+    if (session?.status) applyNodeStatus(session.status);
+    if (session) setIdentity(session.identity ?? EMPTY_IDENTITY);
+  }, [session?.status, session?.identity, applyNodeStatus]);
+
   const refreshNodeStatus = useCallback(() => {
+    if (shared.current) return Promise.resolve(currentStatusRef.current);
     if (statusRequestRef.current) return statusRequestRef.current;
     const revision = nodeStatusRevision;
     const request = api.getNodeStatus().then((nextStatus) => {
@@ -86,7 +104,7 @@ export function HomeNodeSection({ onNodeReadyChange }: { onNodeReadyChange: (rea
     const [s, c, i, t, k, f] = await Promise.allSettled([
       refreshNodeStatus(),
       api.getChainStatus(),
-      api.getNodeIdentity(),
+      shared.current ? Promise.resolve(shared.current.identity ?? EMPTY_IDENTITY) : api.getNodeIdentity(),
       api.getTotalIssuance(),
       api.getTotalStake(),
       api.getTotalFrozen(),
@@ -106,7 +124,7 @@ export function HomeNodeSection({ onNodeReadyChange }: { onNodeReadyChange: (rea
       failures.push(sanitizeError(result.reason));
     };
 
-    // 节点回执已独立应用；其他数据不能把随后已停止的节点重新填成旧数据。
+    // 节点回执已独立应用；其他数据不能把随后已停止的节点重新填成旧数据。 / The node receipt has been applied independently; other data cannot re-fill the nodes that have been stopped later as old data.
     applyResult(s, () => undefined);
     if (currentStatusRef.current && !currentStatusRef.current.running) {
       clearHomeData();
@@ -129,7 +147,7 @@ export function HomeNodeSection({ onNodeReadyChange }: { onNodeReadyChange: (rea
     applyResult(i, setIdentity);
     applyResult(t, setIssuance);
     applyResult(k, setStake);
-    // 冻结总额必须完整取得；查询失败时清空旧金额，避免展示已经过期的合计。
+    // 冻结总额必须完整取得；查询失败时清空旧金额，避免展示已经过期的合计。 / The frozen total amount must be obtained in full; empty the old amount when the query fails to avoid displaying the expired total.
     if (f.status === 'rejected') setFrozen(EMPTY_FROZEN);
     applyResult(f, setFrozen);
 
@@ -168,7 +186,7 @@ export function HomeNodeSection({ onNodeReadyChange }: { onNodeReadyChange: (rea
     mountedRef.current = true;
     nodeStatusRevision += 1;
     statusRequestRef.current = null;
-    // 独立发起，其他首页数据慢或尚未结束时也不阻塞真实状态。
+    // 独立发起，其他首页数据慢或尚未结束时也不阻塞真实状态。 / Initiate independently, other homepage data is slow or not over and does not block the real state.
     void refreshNodeStatus().catch(() => undefined);
     void runLoadHome(false).catch((e) => {
       if (mountedRef.current) setError(sanitizeError(e));
@@ -177,7 +195,7 @@ export function HomeNodeSection({ onNodeReadyChange }: { onNodeReadyChange: (rea
   }, [refreshNodeStatus, runLoadHome]);
 
   useEffect(() => {
-    // 首次启动可能尚未生成地址，节点运行状态变化后重新读取本机账户。
+    // 首次启动可能尚未生成地址，节点运行状态变化后重新读取本机账户。 / The address may not be generated for the first start, and the local account will be re-read after the node operation status changes.
     let cancelled = false;
     api.getLocalMinerCc58Address()
       .then((address) => {
@@ -246,17 +264,17 @@ export function HomeNodeSection({ onNodeReadyChange }: { onNodeReadyChange: (rea
     ? '启动中...'
     : nodeAction === 'stopping'
       ? '关闭中...'
-      : status?.state === 'starting' || status?.state === 'initializing' || status?.state === 'restarting'
+      : activeStatus?.state === 'starting' || activeStatus?.state === 'initializing' || activeStatus?.state === 'restarting'
         ? '启动中...'
-        : status?.state === 'stopping'
+        : activeStatus?.state === 'stopping'
           ? '关闭中...'
           : nodeRunning
             ? '关闭节点'
             : '启动节点';
-  const statusLabel = nodeAction === 'stopping' || status?.state === 'stopping'
+  const statusLabel = nodeAction === 'stopping' || activeStatus?.state === 'stopping'
     ? '关闭中'
-    : nodeAction === 'starting' || status?.state === 'initializing'
-      || status?.state === 'starting' || status?.state === 'restarting'
+    : nodeAction === 'starting' || activeStatus?.state === 'initializing'
+      || activeStatus?.state === 'starting' || activeStatus?.state === 'restarting'
       ? '启动中'
       : nodeRunning ? '运行中' : status === null ? null : '已停止';
   const confirmTitle = pendingNodeAction === 'stop' ? '确认关闭节点？' : '确认启动节点？';

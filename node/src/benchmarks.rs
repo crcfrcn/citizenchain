@@ -1,4 +1,4 @@
-//! 为节点基准构造真实备注和带备注转账交易。
+//! 为节点基准构造真实备注和带备注转账交易。 / Construct real notes and transfer transactions with notes for node benchmarks.
 
 #![allow(clippy::result_large_err)]
 use nodeclient::types::FullClient;
@@ -14,15 +14,15 @@ use sp_runtime::OpaqueExtrinsic;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Generates extrinsics for the `benchmark overhead` command.
+/// 为 benchmark overhead 命令生成 extrinsic。 / Generates extrinsics for the `benchmark overhead` command.
 ///
-/// Note: Should only be used for benchmarking.
+/// 注意：仅用于基准测试。 / Note: Should only be used for benchmarking.
 pub(crate) struct RemarkBuilder {
     client: Arc<FullClient>,
 }
 
 impl RemarkBuilder {
-    /// Creates a new [`Self`] from the given client.
+    /// 使用给定客户端创建新的 Self 实例。 / Creates a new [`Self`] from the given client.
     pub fn new(client: Arc<FullClient>) -> Self {
         Self { client }
     }
@@ -51,9 +51,9 @@ impl frame_benchmarking_cli::ExtrinsicBuilder for RemarkBuilder {
     }
 }
 
-/// Generates `Onchain::transfer_with_remark` extrinsics for the benchmarks.
+/// 为基准测试生成 Onchain::transfer_with_remark extrinsic。 / Generates `Onchain::transfer_with_remark` extrinsics for the benchmarks.
 ///
-/// Note: Should only be used for benchmarking.
+/// 注意：仅用于基准测试。 / Note: Should only be used for benchmarking.
 pub(crate) struct TransferWithRemarkBuilder {
     client: Arc<FullClient>,
     dest: AccountId,
@@ -61,7 +61,7 @@ pub(crate) struct TransferWithRemarkBuilder {
 }
 
 impl TransferWithRemarkBuilder {
-    /// Creates a new [`Self`] from the given client.
+    /// 使用给定客户端创建新的 Self 实例。 / Creates a new [`Self`] from the given client.
     pub fn new(client: Arc<FullClient>, dest: AccountId, value: Balance) -> Self {
         Self {
             client,
@@ -98,9 +98,9 @@ impl frame_benchmarking_cli::ExtrinsicBuilder for TransferWithRemarkBuilder {
     }
 }
 
-/// Create a transaction using the given `call`.
+/// 使用给定 call 创建交易。 / Create a transaction using the given `call`.
 ///
-/// Note: Should only be used for benchmarking.
+/// 注意：仅用于基准测试。 / Note: Should only be used for benchmarking.
 pub fn create_benchmark_extrinsic(
     client: &FullClient,
     sender: sp_core::sr25519::Pair,
@@ -111,9 +111,9 @@ pub fn create_benchmark_extrinsic(
     chain_signing::build_signed_extrinsic_local(call, genesis_hash, nonce, &sender)
 }
 
-/// Generates inherent data for the `benchmark overhead` command.
+/// 为 benchmark overhead 命令生成固有数据。 / Generates inherent data for the `benchmark overhead` command.
 ///
-/// Note: Should only be used for benchmarking.
+/// 注意：仅用于基准测试。 / Note: Should only be used for benchmarking.
 pub(crate) fn inherent_benchmark_data() -> Result<InherentData> {
     let mut inherent_data = InherentData::new();
     let d = Duration::from_millis(0);

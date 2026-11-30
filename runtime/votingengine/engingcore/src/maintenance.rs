@@ -1,4 +1,4 @@
-//! 公平就绪 FIFO 的有界清理状态机。
+//! 公平就绪 FIFO 的有界清理状态机。 / Fairly ready FIFO's bounded cleaning state machine.
 
 use crate::pallet::*;
 use crate::weights::WeightInfo;
@@ -16,7 +16,7 @@ impl<T: Config> Pallet<T> {
         let configured = T::CleanupKeysPerStep::get().max(1);
         let mut weight = T::WeightInfo::cleanup_base();
         for _ in 0..max_steps {
-            // 先预留读取队列、阶段和互斥数量的成本，预算不足不弹出就绪任务。
+            // 先预留读取队列、阶段和互斥数量的成本，预算不足不弹出就绪任务。 / Reserve the cost of reading queues, stages and mutually exclusive quantities first. If the budget is insufficient, the ready task will not be popped up.
             let inspect = T::WeightInfo::cleanup_item();
             if weight.saturating_add(inspect).any_gt(max_weight) {
                 break;
@@ -67,7 +67,7 @@ impl<T: Config> Pallet<T> {
                 Some(next) => {
                     PendingProposalCleanups::<T>::insert(proposal_id, next);
                     if crate::cleanup::enqueue_pending_cleanup::<T>(proposal_id).is_err() {
-                        // u64 序号耗尽时保留状态；创世重置前不可能达到该边界。
+                        // u64 序号耗尽时保留状态；创世重置前不可能达到该边界。 / The u64 serial number is kept when it is exhausted; it is impossible to reach the boundary before the creation reset.
                         break;
                     }
                 }
@@ -79,7 +79,7 @@ impl<T: Config> Pallet<T> {
         weight
     }
 
-    /// 按当前阶段和实际互斥数量预留，不让空快照承担最大终结成本。
+    /// 按当前阶段和实际互斥数量预留，不让空快照承担最大终结成本。 / Reserve according to the current stage and the actual number of mutual exclusions, and do not allow empty snapshots to bear the maximum final cost.
     pub(crate) fn cleanup_bound(
         stage: Option<PendingCleanupStage>,
         limit: u32,
@@ -149,7 +149,7 @@ impl<T: Config> Pallet<T> {
                 )
             }
             PendingCleanupStage::HistoricalVoterSnapshots => {
-                // 旧快照只按原定保留期清除原始键，禁止解码或参与新提案资格。
+                // 旧快照只按原定保留期清除原始键，禁止解码或参与新提案资格。 / The old snapshot only clears the original key according to the original retention period, and it is forbidden to decode or participate in the new proposal qualification.
                 use codec::Encode;
                 use frame_support::traits::PalletInfoAccess;
                 let mut prefix = frame_support::storage::storage_prefix(Self::name().as_bytes(), b"VoterSnapshot").to_vec();
@@ -189,7 +189,7 @@ impl<T: Config> Pallet<T> {
                         T::AccountId,
                     >>::cleanup_chunk(proposal.kind, proposal_id, cleanup_limit)
                 else {
-                    // 配置缺失时保留任务，但公平 FIFO 仍允许其它提案继续清理。
+                    // 配置缺失时保留任务，但公平 FIFO 仍允许其它提案继续清理。 / The task is retained when the configuration is missing, but the fair FIFO still allows other proposals to continue to clean up.
                     return (Some(PendingCleanupStage::TrackData), db.reads(1));
                 };
                 let next = if has_remaining {

@@ -1,4 +1,4 @@
-//! 月历续费保持日内时刻，不能退化成固定30天或逐次累积毫秒误差。
+//! 月历续费保持日内时刻，不能退化成固定30天或逐次累积毫秒误差。 / The monthly calendar renewal is maintained during the day, and it cannot be degenerated to a fixed 30-day or cumulative millisecond error one by one.
 use super::*;
 use proptest::prelude::*;
 

@@ -1,4 +1,4 @@
-//! 装配私权实体测试Runtime、余额、登记和治理夹具。
+//! 装配私权实体测试Runtime、余额、登记和治理夹具。 / Assemble private rights entities to test Runtime, balance, registration and governance fixtures.
 
 #![cfg(test)]
 
@@ -106,8 +106,8 @@ impl primitives::institution_asset::InstitutionAsset<AccountId32> for TestInstit
     }
 }
 
-/// 测试查询仍委托 privateentity 的 CID/账户双索引；只注入创世注册局的
-/// 出资账户归属，避免把管理员账户误当成生产机构账户真源。
+/// 测试查询仍委托 privateentity 的 CID/账户双索引；只注入创世注册局的 / The test query still entrusts the CID/account double index of privateentity; only injected into the Genesis Registry
+/// 出资账户归属，避免把管理员账户误当成生产机构账户真源。 / The ownership of the capital account, avoid misunderstanding the administrator account as the real source of the production institution account.
 pub struct TestInstitutionQuery;
 impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery {
     fn lookup_institution_account(cid_number: &[u8], account_name: &[u8]) -> Option<AccountId32> {
@@ -148,7 +148,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
     }
 }
 
-/// 回调执行测试按生产链上费公式从明确的机构费用账户扣款。
+/// 回调执行测试按生产链上费公式从明确的机构费用账户扣款。 / The callback execution test deducts money from the clear institutional fee account according to the production chain fee formula.
 pub struct TestOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(
@@ -170,7 +170,7 @@ impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnc
     }
 }
 
-/// 这里只验证 pallet 边界；注册局辖区规则由 runtime 配置层测试负责。
+/// 这里只验证 pallet 边界；注册局辖区规则由 runtime 配置层测试负责。 / Only the pallet boundary is verified here; the rules under the jurisdiction of the registry are the responsibility of the runtime configuration layer test.
 pub struct TestRegistryAuthority;
 impl crate::traits::RegistryAuthority<AccountId32> for TestRegistryAuthority {
     fn can_register_institution_origin(
@@ -224,7 +224,7 @@ fn test_citizen_subject(who: &AccountId32) -> engingcore::CitizenSubject<Account
     }
 }
 
-/// 投票引擎只按机构 CID 查询管理员；机构账户不参与授权寻址。
+/// 投票引擎只按机构 CID 查询管理员；机构账户不参与授权寻址。 / The voting engine only queries the administrator according to the institutional CID; the institutional account does not participate in authorized addressing.
 pub struct TestInternalVoteProvider;
 impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
 
@@ -242,7 +242,7 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -369,7 +369,7 @@ pub fn grant_close_role(cid_number: &pallet::CidNumberOf<Test>) -> crate::RoleCo
 
 
 
-/// 岗位生命周期单测只验证 entity 约束，允许测试 CID 持有提交的业务动作权限。
+/// 岗位生命周期单测只验证 entity 约束，允许测试 CID 持有提交的业务动作权限。 / The single test of the position lifecycle only verifies the entity constraint, and allows the test CID to hold the submitted business action authority.
 pub struct TestInstitutionCapabilityPolicy;
 impl entitybase::InstitutionCapabilityPolicy for TestInstitutionCapabilityPolicy {
     fn allows(
@@ -382,12 +382,12 @@ impl entitybase::InstitutionCapabilityPolicy for TestInstitutionCapabilityPolicy
 }
 
 thread_local! {
-    /// 测试相位开关;默认 Genesis(false),每个测试经 new_test_ext 复位。
+    /// 测试相位开关;默认 Genesis(false),每个测试经 new_test_ext 复位。 / Test phase switch; default Genesis(false), each test is reset by new_test_ext.
     static IS_OPERATION: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 
 }
 
-/// 可切换的相位 mock:Genesis(默认)放行、Operation 强制 LR 岗四要素完整。
+/// 可切换的相位 mock:Genesis(默认)放行、Operation 强制 LR 岗四要素完整。 / Switchable phase mock: Genesis (default) release, Operation forced LR post four elements are complete.
 pub struct TestChainPhase;
 impl entitybase::ChainPhaseCheck for TestChainPhase {
     fn is_operation() -> bool {
@@ -399,7 +399,7 @@ pub fn set_operation_phase(is_operation: bool) {
     IS_OPERATION.with(|cell| cell.set(is_operation));
 }
 
-/// Observe the production registration callback through real pallet execution.
+/// 通过真实 Pallet 执行观察生产登记回调。 / Observe the production registration callback through real pallet execution.
 pub struct RecordAccountRegistration;
 impl frame_support::traits::OnNewAccount<AccountId32> for RecordAccountRegistration {
     fn on_new_account(account: &AccountId32) {
@@ -447,7 +447,7 @@ pub fn registrar() -> AccountId32 {
     admin(0)
 }
 
-/// 注册局无私钥机构账户；管理员只签名，机构创建本金从此账户支出。
+/// 注册局无私钥机构账户；管理员只签名，机构创建本金从此账户支出。 / The registrar's institution account has no private key; the administrator only signs, while this account pays the initial institution-creation funds.
 pub fn registry_funding_account() -> AccountId32 {
     AccountId32::new([0x32; 32])
 }
@@ -495,7 +495,7 @@ pub fn create_institution(
     institution_code: InstitutionCode,
     accounts: pallet::InstitutionInitialAccountsOf<Test>,
 ) -> sp_runtime::DispatchResult {
-    // 测试机构均非 UNIN，无父级可传。
+    // 测试机构均非 UNIN，无父级可传。 / The test institutions are not UNIN, and there is no parent to pass on.
     let protocol_accounts =
         crate::tests::accounts::build_required_protocol_accounts::<Test>(&cid_number, None)?;
     let (created_accounts, _, _, _) = crate::tests::accounts::validate_initial_accounts::<Test>(
@@ -536,9 +536,9 @@ pub fn create_institution(
     pallet::InstitutionGovernanceThresholds::<Test>::insert(&cid_number, 2);
     grant_close_role(&cid_number);
 
-    // 创建 call 不再接收账户清单或初始入金。新增账户已改为机构自身提案+内部投票流程;
-    // 测试 setup 直接落库命名账户,不再依赖新增账户投票路径(新增流程由 cases.rs 的
-    // add_account_* 用例独立覆盖);余额注入只用于构造后续操作场景。
+    // 创建 call 不再接收账户清单或初始入金。新增账户已改为机构自身提案+内部投票流程; / Create a call to no longer receive the account list or initial deposit. The new account has been changed to the institution's own proposal + internal voting process;
+    // 测试 setup 直接落库命名账户,不再依赖新增账户投票路径(新增流程由 cases.rs 的 / Test setup directly drop the library to name the account, no longer rely on the voting path of the new account (the new process is by cases.rs
+    // add_account_* 用例独立覆盖);余额注入只用于构造后续操作场景。 / add_account_* Use case independent coverage); balance injection is only used to construct subsequent operation scenarios.
     for item in accounts.iter().filter(|item| {
         item.account_name.as_slice() != crate::RESERVED_NAME_MAIN
             && item.account_name.as_slice() != crate::RESERVED_NAME_FEE
@@ -578,8 +578,8 @@ pub fn account_of(cid_number: &pallet::CidNumberOf<Test>, name: &[u8]) -> Accoun
         .0
 }
 
-/// 测试用:以本机构任职管理员账户 + `TEST_CLOSE_ROLE` 岗位发起新增账户提案。
-/// 新增与关闭复用同一账户生命周期能力(`ACTION_INSTITUTION_CLOSE`),故同岗位即可提案。
+/// 测试用:以本机构任职管理员账户 + `TEST_CLOSE_ROLE` 岗位发起新增账户提案。 / For testing: Initiate a new account proposal with the administrator account of the institution + `TEST_CLOSE_ROLE` position.
+/// 新增与关闭复用同一账户生命周期能力(`ACTION_INSTITUTION_CLOSE`),故同岗位即可提案。 / Add and close the lifecycle capability of the same account (`ACTION_INSTITUTION_CLOSE`), so the same position can be proposed.
 pub fn propose_add_custom_account(
     origin: RuntimeOrigin,
     cid_number: pallet::CidNumberOf<Test>,
@@ -602,7 +602,7 @@ pub fn propose_add_custom_account(
 }
 
 pub fn cast_yes_votes(proposal_id: u128) -> sp_runtime::DispatchResult {
-    // 创建提案时发起人 admin(1) 已由引擎自动投赞成票，只需第二名管理员补票。
+    // 创建提案时发起人 admin(1) 已由引擎自动投赞成票，只需第二名管理员补票。 / When creating a proposal, the promoter admin(1) has been automatically voted in favor by the engine, and only the second administrator needs to make up the vote.
     <internalvote::Pallet<Test>>::do_internal_vote(
         admin(2),
         proposal_id,
@@ -620,7 +620,7 @@ pub fn cast_yes_votes(proposal_id: u128) -> sp_runtime::DispatchResult {
 
 pub fn new_test_ext() -> sp_io::TestExternalities {
     PEOPLE.with(|people| people.borrow_mut().clear());
-    set_operation_phase(false); // 每个测试默认 Genesis 期。
+    set_operation_phase(false); // 每个测试默认 Genesis 期。 / Each test defaults the Genesis period.
     let mut storage = frame_system::GenesisConfig::<Test>::default()
         .build_storage()
         .expect("测试存储必须构建成功");
@@ -640,7 +640,7 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 
 mod cases;
 
-// 原仅供测试的账户构造，统一归所属测试目录。
+// 原仅供测试的账户构造，统一归所属测试目录。 / The account structure, which was originally for testing only, belongs to the test directory.
 mod accounts;
 
 

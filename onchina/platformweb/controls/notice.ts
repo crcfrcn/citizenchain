@@ -1,10 +1,10 @@
-// 统一规范用户提示及API错误文案，控制重复提示。
+// 统一规范用户提示及API错误文案，控制重复提示。 / Uniformly standardize user prompts and API error copywriting, and control repeated prompts.
 
 import { message, Modal, unstableSetRender } from 'antd';
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
-// Ant Design 官方微应用方案：React 19 的静态提示与弹窗使用 createRoot。
+// Ant Design 官方微应用方案：React 19 的静态提示与弹窗使用 createRoot。 / Ant Design official micro-application scheme: React 19's static prompts and pop-up windows use createRoot.
 const roots = new WeakMap<Element | DocumentFragment, Root>();
 unstableSetRender((node, container) => {
   const root = roots.get(container) ?? createRoot(container);
@@ -103,10 +103,10 @@ function extractMessage(input: unknown, fallback: string): string {
 
 function apiErrorText(error: ApiError, fallback: string): string {
   if (error.status === 401) return '登录已过期，请重新登录';
-  // 参数提取器的非业务错误没有 code，不能把英文解析原文作为用户提示。
+  // 参数提取器的非业务错误没有 code，不能把英文解析原文作为用户提示。 / The non-business error of the parameter extractor does not have a code, and the original English parsing cannot be used as a user prompt.
   if (error.status === 400 && error.code === undefined) return '请求参数错误，请重试或联系管理员';
-  // 403 既可能是通用权限不足,也可能是精确的跨省/跨市业务原因。
-  // 后端已返回中文业务原因时优先展示,避免统一映射盖住真实问题。
+  // 403 既可能是通用权限不足,也可能是精确的跨省/跨市业务原因。 / 403 It may be both the lack of general permissions or the exact reason for cross-provincial/cross-city business.
+  // 后端已返回中文业务原因时优先展示,避免统一映射盖住真实问题。 / When the back-end has returned to the Chinese business reason, it will be displayed first to avoid the unified mapping covering the real problem.
   if (error.status === 403 && error.message && !isGenericForbiddenText(error.message)) {
     return translateKnownMessage(error.message, fallback);
   }
@@ -216,7 +216,7 @@ function translateKnownMessage(raw: string, fallback: string): string {
   if (lower.includes('create dir failed')) return '目录创建失败';
   if (lower.includes('file not found')) return '文件不存在';
 
-  // 最后兜底。用户可见提示不允许裸露后端英文原文。
+  // 最后兜底。用户可见提示不允许裸露后端英文原文。 / Final fallback: user-visible messages must not expose raw English text from the backend.
   if (isPlainEnglishLike(text)) return fallback || '操作失败';
 
   return text || fallback;

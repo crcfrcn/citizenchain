@@ -1,4 +1,4 @@
-//! 决议发行执行与审计记录逻辑。
+//! 决议发行执行与审计记录逻辑。 / The logic of resolution issuance, execution and audit records.
 
 use crate::pallet::{
     AllocationOf, BalanceOf, Config, Error, Event, EverExecuted, Executed, Pallet, ReasonOf,
@@ -19,7 +19,7 @@ impl<T: Config> Pallet<T> {
         total_amount: BalanceOf<T>,
         allocations: &AllocationOf<T>,
     ) -> DispatchResult {
-        // 执行发行必须整笔成功或整笔回滚，不能出现部分账户已到账的半状态。
+        // 执行发行必须整笔成功或整笔回滚，不能出现部分账户已到账的半状态。 / Issuance must succeed in full or roll back in full; never leave a partial state in which only some accounts have been credited.
         with_storage_layer(|| {
             Self::do_execute_inner(proposal_id, reason.as_slice(), total_amount, allocations)
         })
@@ -31,7 +31,7 @@ impl<T: Config> Pallet<T> {
         total_amount: BalanceOf<T>,
         allocations: &AllocationOf<T>,
     ) -> DispatchResult {
-        // 重放判断只认永久标记 EverExecuted。
+        // 重放判断只认永久标记 EverExecuted。 / Replay judgment only recognizes the permanent mark EverExecuted.
         ensure!(
             !EverExecuted::<T>::contains_key(proposal_id),
             Error::<T>::AlreadyExecuted
@@ -45,7 +45,7 @@ impl<T: Config> Pallet<T> {
 
         let existential_deposit = T::Currency::minimum_balance();
         for item in allocations.iter() {
-            // 名单唯一、单笔非零和总额匹配已由共享校验负责；执行层只补 ED。
+            // 名单唯一、单笔非零和总额匹配已由共享校验负责；执行层只补 ED。 / The single non-zero and total match of the list has been shared verification; the execution layer only supplements ED.
             ensure!(
                 item.amount >= existential_deposit,
                 Error::<T>::BelowExistentialDeposit
@@ -71,7 +71,7 @@ impl<T: Config> Pallet<T> {
             ensure!(imbalance.peek() == item.amount, Error::<T>::DepositFailed);
             total_imbalance.subsume(imbalance);
         }
-        // 统一 drop 合并后的 imbalance，让 Currency 在这一点完成总发行量记账。
+        // 统一 drop 合并后的 imbalance，让 Currency 在这一点完成总发行量记账。 / Unify the imbalance after the drop merger, so that Currency can complete the total circulation accounting at this point.
         drop(total_imbalance);
 
         let current_block = frame_system::Pallet::<T>::block_number();

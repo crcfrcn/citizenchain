@@ -1,4 +1,4 @@
-//! 检查清算行DNS及端点连接，汇总明确的健康结果。
+//! 检查清算行DNS及端点连接，汇总明确的健康结果。 / Check the DNS and endpoint connection of the clearing line, and summarize the clear health results.
 
 use crate::types::ConnectivityCheck;
 use crate::types::ConnectivityTestReport;
@@ -13,7 +13,7 @@ const REMOTE_RPC_TIMEOUT: Duration = Duration::from_secs(5);
 
 const EXPECTED_CC58_PREFIX: u64 = primitives::core_const::CC58_FORMAT as u64;
 
-/// 对 `domain:port` 做 4 重连通性自测,返回前端友好的逐项报告。
+/// 对 `domain:port` 做 4 重连通性自测,返回前端友好的逐项报告。 / Do 4 re-connectability self-test for `domain:port` and return a front-end-friendly item-by-item report.
 pub(crate) fn run_endpoint_connectivity_test(
     domain: &str,
     port: u16,
@@ -21,22 +21,22 @@ pub(crate) fn run_endpoint_connectivity_test(
 ) -> ConnectivityTestReport {
     let mut checks: Vec<ConnectivityCheck> = Vec::with_capacity(4);
 
-    // 1. DNS 解析(标准库 to_socket_addrs 自带 timeout 由 OS 决定,这里手动包一层)
+    // 1. DNS 解析(标准库 to_socket_addrs 自带 timeout 由 OS 决定,这里手动包一层) / 1. DNS resolution (the standard library to_socket_addrs has its own timeout, which is determined by the OS, and the first layer is manually wrapped here)
     let dns_check = run_dns_check(domain);
     let dns_ok = dns_check.ok;
     checks.push(dns_check);
 
-    // 2/3/4 都依赖远端 wss → 用 HTTP RPC 9944 等价探测一个 system_properties + system_localPeerId
+    // 2/3/4 都依赖远端 wss → 用 HTTP RPC 9944 等价探测一个 system_properties + system_localPeerId / 2/3/4 All rely on remote wss → Use HTTP RPC 9944 equivalent to detect a system_properties + system_localPeerId
     if !dns_ok {
-        // DNS 不通时后续校验全部跳过,避免进一步暴露错误信息
+        // DNS 不通时后续校验全部跳过,避免进一步暴露错误信息 / When DNS does not work, all subsequent checks are skipped to avoid further exposure of error messages.
         checks.push(skip_check("远端 RPC 链路", "DNS 未解析,跳过链路探测"));
         checks.push(skip_check("链 ID 匹配", "DNS 未解析,跳过链 ID 校验"));
         checks.push(skip_check("PeerId 匹配", "DNS 未解析,跳过 PeerId 校验"));
         return finalize(checks);
     }
 
-    // 远端 HTTP RPC URL(节点桌面端这里探测的是 wss/RPC 是否上线;HTTP 9944 与 wss 共用 substrate
-    // jsonrpsee server,达到任一即代表节点 Listen 正常。CC58 prefix 校验也借这条链路完成)。
+    // 远端 HTTP RPC URL(节点桌面端这里探测的是 wss/RPC 是否上线;HTTP 9944 与 wss 共用 substrate / Remote HTTP RPC URL (node desktop detects whether wss/RPC is online; HTTP 9944 shares substrate with wss
+    // jsonrpsee server,达到任一即代表节点 Listen 正常。CC58 prefix 校验也借这条链路完成)。 / Jsonrpsee server, if any one is reached, it means that the node Listen is normal. CC58 prefix verification is also completed with this link).
     let url = format!("https://{domain}:{port}/");
 
     let props = match nodedesktop::rpc::rpc_post_url(
@@ -97,7 +97,7 @@ pub(crate) fn run_endpoint_connectivity_test(
         }
     };
 
-    // 4. PeerId 匹配 — 远端 system_localPeerId 必须与 expected_peer_id 完全一致
+    // 4. PeerId 匹配 — 远端 system_localPeerId 必须与 expected_peer_id 完全一致 / 4. PeerId match - remote system_localPeerId must be exactly the same as expected_peer_id
     if !chain_ok {
         checks.push(skip_check("PeerId 匹配", "链 ID 不匹配,跳过 PeerId 校验"));
         return finalize(checks);

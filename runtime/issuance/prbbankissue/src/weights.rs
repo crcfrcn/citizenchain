@@ -1,4 +1,4 @@
-//! 定义省储行年度发行结算的执行及数据库读写权重。
+//! 定义省储行年度发行结算的执行及数据库读写权重。 / Define the execution of the annual issuance settlement of Provincial Reserve Bank and the weight of database reading and writing.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]

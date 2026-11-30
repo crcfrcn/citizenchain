@@ -1,4 +1,4 @@
-//! 组织CPU和GPU挖矿、PoW验证及挖矿与网络概览。
+//! 组织CPU和GPU挖矿、PoW验证及挖矿与网络概览。 / Organize CPU and GPU mining, PoW verification and mining and network overview.
 
 pub mod cpu;
 pub mod dashboard;

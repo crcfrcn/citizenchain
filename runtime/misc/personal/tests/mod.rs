@@ -1,4 +1,4 @@
-//! 装配个人多签测试Runtime、余额、保留账户和投票夹具。
+//! 装配个人多签测试Runtime、余额、保留账户和投票夹具。 / Assemble personal multi-sign test Runtime, balance, reserved account and voting fixtures.
 
 #![cfg(test)]
 
@@ -77,7 +77,7 @@ impl pallet_balances::Config for Test {
     type WeightInfo = ();
 }
 
-// ─── Trait mock 实现 ─────────────────────────────────────────────────────
+// ─── Trait mock 实现 ───────────────────────────────────────────────────── / ─── Trait mock realization ──────────────────────────────────────────────
 
 pub struct TestAccountValidator;
 impl primitives::multisig::AccountValidator<AccountId32> for TestAccountValidator {
@@ -115,7 +115,7 @@ impl primitives::institution_asset::InstitutionAsset<AccountId32> for TestInstit
     }
 }
 
-/// 个人多签测试按协议统一公式真实扣除执行期链上费。
+/// 个人多签测试按协议统一公式真实扣除执行期链上费。 / Individuals who sign more than one test will actually deduct the on-chain fee during the execution period according to the unified formula of the agreement.
 pub struct TestOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(
@@ -171,9 +171,9 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// ─── Pallet Config 实现 ─────────────────────────────────────────────────
+// ─── Pallet Config 实现 ───────────────────────────────────────────────── / ─── Pallet Config Realization ──────────────────────────────────────────
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -193,9 +193,9 @@ impl engingcore::Config for Test {
     type JointVoteResultCallback = ();
     type InternalVoteResultCallback = crate::InternalVoteExecutor<Test>;
     type InternalVoteProvider = TestInternalVoteProvider;
-    // 故意将机构岗位快照限制为1，个人64人成员及冻结快照仍必须成功。
+    // 故意将机构岗位快照限制为1，个人64人成员及冻结快照仍必须成功。 / Deliberately limit the snapshot of institutional positions to 1, and 64 individual members and frozen snapshots must still be successful.
     type MaxSnapshotVoters = ConstU32<1>;
-    // 与正式Runtime一致，容纳64人及每项128字节姓名备注的合法成员变更。
+    // 与正式Runtime一致，容纳64人及每项128字节姓名备注的合法成员变更。 / Consistent with the official Runtime, it accommodates 64 people and the change of legal members for each 128-byte name note.
     type MaxProposalDataLen = ConstU32<{ 100 * 1024 }>;
     type MaxProposalObjectLen = ConstU32<{ 10 * 1024 }>;
     type MaxModuleTagLen = ConstU32<32>;
@@ -232,15 +232,15 @@ impl pallet::Config for Test {
     type WeightInfo = ();
 }
 
-// ─── 测试 helper ────────────────────────────────────────────────────────
+// ─── 测试 helper ──────────────────────────────────────────────────────── / ─── Test helper ────────────────────────────────────────────
 
-/// 从 (creator_seed, index) 派生 sr25519 keypair。
-/// 同 (creator_seed, index) 每次返回相同 keypair,保证测试确定性。
+/// 从 (creator_seed, index) 派生 sr25519 keypair。 / Derive sr25519 keypair from (creator_seed, index).
+/// 同 (creator_seed, index) 每次返回相同 keypair,保证测试确定性。 / The same (creator_seed, index) returns the same keypair every time to ensure the test certainty.
 pub fn derive_admin_pair(creator_seed: u8, index: u8) -> (AccountId32, sr25519::Pair) {
     let mut seed_bytes = [0u8; 32];
     seed_bytes[0] = creator_seed;
     seed_bytes[1] = index;
-    seed_bytes[2] = 0xAB; // 区分本测试套和 multisig-transfer 的 seed 命名空间
+    seed_bytes[2] = 0xAB; // 区分本测试套和 multisig-transfer 的 seed 命名空间 / Distinguish between the seed namespace of this test set and multisig-transfer
     let pair = sr25519::Pair::from_seed(&seed_bytes);
     let account_id = AccountId32::new(pair.public().0);
     (account_id, pair)
@@ -301,7 +301,7 @@ pub fn last_proposal_id() -> u128 {
     engingcore::Pallet::<Test>::next_proposal_id().saturating_sub(1)
 }
 
-/// 走投票引擎公开 `internal_vote` extrinsic,让前 n 个 admin 各投一张赞成票。
+/// 走投票引擎公开 `internal_vote` extrinsic,让前 n 个 admin 各投一张赞成票。 / Go to the voting engine to public `internal_vote` extrinsic, and let the first n admins vote in favor.
 pub fn cast_yes_votes(admins: &[AccountId32], n: usize, pid: u128) -> sp_runtime::DispatchResult {
     use engingcore::STATUS_VOTING;
     for who in admins.iter().take(n) {
@@ -327,7 +327,7 @@ pub fn cast_yes_votes(admins: &[AccountId32], n: usize, pid: u128) -> sp_runtime
     Ok(())
 }
 
-/// 走投票引擎让前 n 个 admin 各投一张反对票。
+/// 走投票引擎让前 n 个 admin 各投一张反对票。 / Go to the voting engine and let the first n admins vote against each.
 pub fn cast_no_votes(admins: &[AccountId32], n: usize, pid: u128) -> sp_runtime::DispatchResult {
     use engingcore::STATUS_VOTING;
     for who in admins.iter().take(n) {
@@ -353,8 +353,8 @@ pub fn cast_no_votes(admins: &[AccountId32], n: usize, pid: u128) -> sp_runtime:
     Ok(())
 }
 
-/// 直接灌已激活的个人多签账户 + personal 管理员账户,跳过 propose/vote 链路。
-/// 用于关闭/资金边界测试,避免每个用例都重复一遍创建流程。
+/// 直接灌已激活的个人多签账户 + personal 管理员账户,跳过 propose/vote 链路。 / Directly pour the activated personal multi-sign account + personal administrator account, and skip the propose/vote link.
+/// 用于关闭/资金边界测试,避免每个用例都重复一遍创建流程。 / It is used for closing/fund boundary testing to avoid repeating the creation process for each use case.
 pub fn seed_active_multisig(
     account_id: &AccountId32,
     creator_account_id: &AccountId32,
@@ -370,8 +370,8 @@ pub fn seed_active_multisig(
             status: types::PersonalStatus::Active,
         },
     );
-    // personal 写 Active 管理员账户,让 propose_close 的 is_active_account_admin 通过。
-    // 普通业务阈值归 internalvote 管，不再写入管理员主体。
+    // personal 写 Active 管理员账户,让 propose_close 的 is_active_account_admin 通过。 / Personal write the Active administrator account and let the is_active_account_admin of propose_close pass.
+    // 普通业务阈值归 internalvote 管，不再写入管理员主体。 / The general business threshold belongs to the internalvote management and is no longer written to the administrator body.
     let account_id = account_id.clone();
     let admins_ac: crate::AdminsOf<Test> = admin_records(admins.to_vec());
     let threshold = (admins.len() as u32 / 2).saturating_add(1);
@@ -408,7 +408,7 @@ pub(crate) fn new_test_ext() -> sp_io::TestExternalities {
 
 mod cases;
 
-// 原成员变更测试的夹具，保持其原成员状态和阈值构造。
+// 原成员变更测试的夹具，保持其原成员状态和阈值构造。 / The original member changes the fixtures of the test to maintain its original member state and threshold structure.
 fn personal_account_id() -> AccountId32 {
     AccountId32::new([0x51; 32])
 }

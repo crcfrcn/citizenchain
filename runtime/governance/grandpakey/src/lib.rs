@@ -1,4 +1,4 @@
-//! 管理机构GRANDPA密钥正常轮换和内部投票紧急恢复。
+//! 管理机构GRANDPA密钥正常轮换和内部投票紧急恢复。 / The management agency GRANDPA key is normally rotated and internal voting is urgently restored.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -8,7 +8,7 @@ use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::{ensure, pallet_prelude::*, traits::StorageVersion, Blake2_128Concat};
 use frame_system::pallet_prelude::*;
 #[cfg(feature = "runtime-benchmarks")]
-use primitives::cid::china::china_cb::CHINA_CB;
+use primitives::cid::country::country_cb::COUNTRY_CB;
 use scale_info::TypeInfo;
 use engingcore::{
     types::{CidNumber, InstitutionCode, RoleCode, NRC, PRC},
@@ -35,7 +35,7 @@ const STORAGE_VERSION: StorageVersion = StorageVersion::new(1);
 #[derive(
     Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, TypeInfo, MaxEncodedLen,
 )]
-/// 紧急恢复内部投票绑定的业务动作；不保存私钥或重复保存签名。
+/// 紧急恢复内部投票绑定的业务动作；不保存私钥或重复保存签名。 / Urgently restore the business action of internal voting binding; do not save the private key or save the signature repeatedly.
 pub struct EmergencyGrandpaKeyRecoveryAction<AccountId, BlockNumber> {
     pub actor_cid_number: CidNumber,
     pub actor_role_code: RoleCode,
@@ -49,7 +49,7 @@ pub struct EmergencyGrandpaKeyRecoveryAction<AccountId, BlockNumber> {
 #[derive(
     Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, TypeInfo, MaxEncodedLen,
 )]
-/// 已由 `pallet-grandpa` 接受调度、等待 authority set 实际生效的变更。
+/// 已由 `pallet-grandpa` 接受调度、等待 authority set 实际生效的变更。 / The changes that have been scheduled by `pallet-grandpa` and wait for the authority set to take effect.
 pub struct PendingGrandpaKeyChangeState<AccountId, BlockNumber> {
     pub actor_cid_number: CidNumber,
     pub initiator_account_id: AccountId,
@@ -63,7 +63,7 @@ pub struct PendingGrandpaKeyChangeState<AccountId, BlockNumber> {
     pub activate_at: BlockNumber,
 }
 
-/// 只允许 NRC 与 PRC 使用本模块；PRB 没有 GRANDPA authority。
+/// 只允许 NRC 与 PRC 使用本模块；PRB 没有 GRANDPA authority。 / Only NRC and PRC are allowed to use this module; PRB does not have GRANDPA authority.
 fn cid_org(actor_cid_number: &[u8]) -> Option<InstitutionCode> {
     let actor_text = core::str::from_utf8(actor_cid_number).ok()?;
     match engingcore::types::institution_code_from_cid_number(actor_text)? {
@@ -73,7 +73,7 @@ fn cid_org(actor_cid_number: &[u8]) -> Option<InstitutionCode> {
     }
 }
 
-// 两条外部调用的参数数量由固定 SCALE 协议决定；不得把签名或证明字段藏入不透明字节。
+// 两条外部调用的参数数量由固定 SCALE 协议决定；不得把签名或证明字段藏入不透明字节。 / THE NUMBER OF PARAMETERS FOR TWO EXTERNAL CALLS IS DETERMINED BY THE FIXED SCALE PROTOCOL; THE SIGNATURE OR PROOF FIELD SHALL NOT BE HIDDEN IN OPAQUE BYTES.
 #[allow(clippy::too_many_arguments)]
 #[frame_support::pallet]
 pub mod pallet {
@@ -90,10 +90,10 @@ pub mod pallet {
         #[pallet::constant]
         type GrandpaChangeDelay: Get<BlockNumberFor<Self>>;
 
-        /// 紧急恢复只调用现有内部投票引擎创建提案，不在业务模块复制投票流程。
+        /// 紧急恢复只调用现有内部投票引擎创建提案，不在业务模块复制投票流程。 / Emergency recovery only calls the existing internal voting engine to create proposals, and does not copy the voting process in the business module.
         type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
 
-        /// `CID + 岗位码 + account_id` 机构岗位授权唯一真源。
+        /// `CID + 岗位码 + account_id` 机构岗位授权唯一真源。 / `CID + job code + account_id` The only true source of institutional position authorization.
         type InstitutionRoleAuthorization: entitybase::InstitutionRoleAuthorizationQuery<
             Self::AccountId,
         >;
@@ -105,37 +105,37 @@ pub mod pallet {
     #[pallet::storage_version(STORAGE_VERSION)]
     pub struct Pallet<T>(_);
 
-    /// 各机构最后一次已经实际生效的 GRANDPA 公钥。
+    /// 各机构最后一次已经实际生效的 GRANDPA 公钥。 / The last GRANDPA public key of each institution has actually taken effect.
     #[pallet::storage]
     #[pallet::getter(fn current_grandpa_key)]
     pub type CurrentGrandpaKeys<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumber, [u8; 32], OptionQuery>;
 
-    /// 已生效公钥到机构 CID 的唯一反向索引。
+    /// 已生效公钥到机构 CID 的唯一反向索引。 / The unique reverse index of the effective public key to the institution CID.
     #[pallet::storage]
     #[pallet::getter(fn key_owner)]
     pub type GrandpaKeyOwnerByKey<T: Config> =
         StorageMap<_, Blake2_128Concat, [u8; 32], CidNumber, OptionQuery>;
 
-    /// 正在投票或等待生效的新公钥占用，防止并发提案复用同一公钥。
+    /// 正在投票或等待生效的新公钥占用，防止并发提案复用同一公钥。 / The new public key is being voted on or waiting for it to take effect to prevent the concurrent proposal from reuse the same public key.
     #[pallet::storage]
     #[pallet::getter(fn reserved_key_owner)]
     pub type ReservedGrandpaKeys<T: Config> =
         StorageMap<_, Blake2_128Concat, [u8; 32], CidNumber, OptionQuery>;
 
-    /// 每个机构下一份持钥证明必须使用的 nonce。
+    /// 每个机构下一份持钥证明必须使用的 nonce。 / The nonce that each institution must use for the next key certificate.
     #[pallet::storage]
     #[pallet::getter(fn next_proof_nonce)]
     pub type NextGrandpaKeyProofNonce<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumber, u64, ValueQuery>;
 
-    /// 每个机构尚未终态的紧急恢复提案；正常更换不能越过它。
+    /// 每个机构尚未终态的紧急恢复提案；正常更换不能越过它。 / Each institution has not yet finalized the emergency recovery proposal; normal replacement cannot go beyond it.
     #[pallet::storage]
     #[pallet::getter(fn active_emergency_recovery)]
     pub type ActiveEmergencyRecoveryByInstitution<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumber, u128, OptionQuery>;
 
-    /// 全链唯一的已调度 GRANDPA 变更，与 `pallet-grandpa` 单 pending 限制一致。
+    /// 全链唯一的已调度 GRANDPA 变更，与 `pallet-grandpa` 单 pending 限制一致。 / The only scheduled GRANDPA change in the whole chain is consistent with the `pallet-grandpa` pending limit.
     #[pallet::storage]
     #[pallet::getter(fn pending_grandpa_key_change)]
     pub type PendingGrandpaKeyChange<T: Config> =
@@ -143,7 +143,7 @@ pub mod pallet {
 
     #[pallet::genesis_config]
     pub struct GenesisConfig<T: Config> {
-        /// 宿主预设从冻结链规传入登记，测试提供显式夹具。
+        /// 宿主预设从冻结链规传入登记，测试提供显式夹具。 / The host presets the registration from the frozen chain gauge, and the test provides explicit fixtures.
         pub registered_keys: Vec<(CidNumber, [u8; 32])>,
         pub _phantom: core::marker::PhantomData<T>,
     }
@@ -184,7 +184,7 @@ pub mod pallet {
     #[pallet::event]
     #[pallet::generate_deposit(pub(super) fn deposit_event)]
     pub enum Event<T: Config> {
-        /// 已创建目标机构自己的委员内部投票紧急恢复提案。
+        /// 已创建目标机构自己的委员内部投票紧急恢复提案。 / An emergency recovery proposal has been created for the internal voting of the members of the target institution.
         EmergencyRecoveryProposed {
             proposal_id: u128,
             institution_code: InstitutionCode,
@@ -194,7 +194,7 @@ pub mod pallet {
             new_public_key: [u8; 32],
             proof_nonce: u64,
         },
-        /// 正常更换已通过双密钥证明并调度延迟生效。
+        /// 正常更换已通过双密钥证明并调度延迟生效。 / The normal replacement has been certified by the double key and delayed scheduling.
         RoutineRotationScheduled {
             actor_cid_number: CidNumber,
             initiator_account_id: T::AccountId,
@@ -204,7 +204,7 @@ pub mod pallet {
             expected_set_id: u64,
             activate_at: BlockNumberFor<T>,
         },
-        /// 紧急恢复内部投票通过，authority set 变更已调度。
+        /// 紧急恢复内部投票通过，authority set 变更已调度。 / The internal vote was approved for emergency recovery, and the authority set change has been scheduled.
         EmergencyRecoveryScheduled {
             proposal_id: u128,
             actor_cid_number: CidNumber,
@@ -213,7 +213,7 @@ pub mod pallet {
             expected_set_id: u64,
             activate_at: BlockNumberFor<T>,
         },
-        /// 新 authority 已在链上实际生效；节点可在该事件 finalized 后删除旧私钥。
+        /// 新 authority 已在链上实际生效；节点可在该事件 finalized 后删除旧私钥。 / The new authority has actually taken effect on the chain; the node can delete the old private key after the event is finalized.
         GrandpaKeyActivated {
             actor_cid_number: CidNumber,
             old_public_key: [u8; 32],
@@ -221,9 +221,9 @@ pub mod pallet {
             change_kind: GrandpaKeyChangeKind,
             expected_set_id: u64,
         },
-        /// 紧急恢复提案已通过，但调度暂时失败，可由投票引擎重试。
+        /// 紧急恢复提案已通过，但调度暂时失败，可由投票引擎重试。 / The emergency recovery proposal has been approved, but the dispatch has failed temporarily and can be retried by the voting engine.
         EmergencyRecoveryExecutionFailed { proposal_id: u128 },
-        /// 被否决或确定不可执行的紧急恢复已释放公钥占用。
+        /// 被否决或确定不可执行的紧急恢复已释放公钥占用。 / The public key has been released for emergency recovery that has been rejected or determined to be unenforceable.
         EmergencyRecoveryClosed {
             proposal_id: u128,
             actor_cid_number: CidNumber,
@@ -257,7 +257,7 @@ pub mod pallet {
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
-        /// 旧私钥不可用时，由目标机构委员发起本机构内部投票恢复。
+        /// 旧私钥不可用时，由目标机构委员发起本机构内部投票恢复。 / When the old private key is not available, the members of the target institution shall initiate the internal voting of the institution to restore.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as Config>::WeightInfo::propose_emergency_grandpa_key_recovery())]
         pub fn propose_emergency_grandpa_key_recovery(
@@ -340,7 +340,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 旧、新 GRANDPA 私钥都可用时，由目标机构单个委员直接调度正常更换。
+        /// 旧、新 GRANDPA 私钥都可用时，由目标机构单个委员直接调度正常更换。 / When the old and new GRANDPA private keys are available, a single member of the target institution will directly dispatch the normal replacement.
         #[pallet::call_index(1)]
         #[pallet::weight(<T as Config>::WeightInfo::schedule_grandpa_key_rotation())]
         pub fn schedule_grandpa_key_rotation(
@@ -552,7 +552,7 @@ pub mod pallet {
     }
 }
 
-/// 紧急恢复内部投票终态回调；投票本身全部由 votingengine/internalvote 负责。
+/// 紧急恢复内部投票终态回调；投票本身全部由 votingengine/internalvote 负责。 / Urgently resume the internal voting final state callback; the voting itself is all responsible for votingengine/internalvote.
 pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
 
 impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {

@@ -1,4 +1,4 @@
-//! 机构岗位、人员任职和法代治理；签名由人员CID当前绑定钱包完成。
+//! 机构岗位、人员任职和法代治理；签名由人员CID当前绑定钱包完成。 / Institutional positions, personnel positions and legal governance; the signature is completed by the current binding wallet of the personnel CID.
 use super::{encode_propose_institution_governance, roles, ProposeInstitutionGovernanceArgs};
 use crate::{
     api_error, chain_submit, require_admin_any,
@@ -47,7 +47,7 @@ pub struct InstitutionRoleMutationInput {
     #[serde(default)]
     pub term_required: bool,
     pub seats: Option<u32>,
-    /// Configure必须明确目标状态；其他动作不能夹带此字段。
+    /// Configure必须明确目标状态；其他动作不能夹带此字段。 / Configure must specify the target state; other actions cannot hold this field.
     pub active: Option<bool>,
     #[serde(default)]
     pub permissions: Vec<InstitutionRolePermissionInput>,
@@ -68,7 +68,7 @@ pub(crate) struct PrepareInstitutionGovernanceInput {
     pub clear_legal_representative: bool,
     pub representative_family_name: Option<String>,
     pub representative_given_name: Option<String>,
-    /// 政策与岗位人事是互斥治理动作，复用同一准备入口和认证流程。
+    /// 政策与岗位人事是互斥治理动作，复用同一准备入口和认证流程。 / Policies and post personnel are mutually exclusive governance actions, reusing the same preparation entrance and certification process.
     pub policy: Option<InstitutionPolicyInput>,
 }
 
@@ -202,7 +202,7 @@ fn targets(
     }
     Ok(result)
 }
-/// 任职载荷只接受人员CID；原任职的任期和来源在未变化时原样保留。
+/// 任职载荷只接受人员CID；原任职的任期和来源在未变化时原样保留。 / The service payload only accepts personnel CID; the term of office and source of the original service shall be retained as it is without change.
 pub fn parse_role_action(
     snapshot: &roles::RegistrationSnapshot,
     mutations: &[InstitutionRoleMutationInput],
@@ -383,10 +383,10 @@ pub fn parse_role_action(
         validate_terms(role.term_required, &rows)?;
         let protected = primitives::institution_constraints::is_legal_representative_role(code)
             || fixed.is_some()
-            || (primitives::cid::china::citizenchain::is_citizenchain_foundation_identity(
+            || (primitives::cid::country::citizenchain::is_citizenchain_foundation_identity(
                 snapshot.institution.institution_code,
                 &snapshot.cid_number,
-            ) && primitives::cid::china::citizenchain::fixed_role(code).is_some());
+            ) && primitives::cid::country::citizenchain::fixed_role(code).is_some());
         if registration && protected {
             let previous = snapshot
                 .assignments
@@ -410,7 +410,7 @@ pub fn parse_role_action(
             assignments: rows,
         });
     }
-    // 未显式更换的任职也须满足目标属性；不能靠缩席或停用隐式丢弃人员。
+    // 未显式更换的任职也须满足目标属性；不能靠缩席或停用隐式丢弃人员。 / Positions that have not been explicitly replaced must also meet the target attributes; implicitly discarded personnel cannot be reduced or disabled.
     for mutation in &output {
         if let entitybase::InstitutionRoleMutation::Configure {
             role_code,
@@ -453,7 +453,7 @@ pub fn parse_role_action(
     }
     Ok((output, assignments))
 }
-/// 法代资料与唯一LR任职必须在同一治理动作中一致，不能只更改其中一侧。
+/// 法代资料与唯一LR任职必须在同一治理动作中一致，不能只更改其中一侧。 / The legal information and the only LR position must be consistent in the same governance action, and only one side cannot be changed.
 pub(crate) fn validate_legal_change(
     snapshot: &roles::RegistrationSnapshot,
     changes: &[entitybase::InstitutionRoleAssignmentChange],
@@ -543,17 +543,17 @@ pub async fn validate_action_people(
     Ok(())
 }
 pub struct InstitutionChainSignRequest<'a> {
-    /// 发起管理员的钱包账户 account_id。
+    /// 发起管理员的钱包账户 account_id。 / Initiate the administrator's wallet account account_id.
     pub account_id: &'a str,
-    /// 目标机构 CID。
+    /// 目标机构 CID。 / Target institution CID.
     pub cid_number: &'a str,
-    /// 会话用途常量,落库后决定 submit 阶段的投影分支。
+    /// 会话用途常量,落库后决定 submit 阶段的投影分支。 / The projection branch of the submit stage is decided after the session use constant.
     pub purpose: &'static str,
-    /// 待冷签的 extrinsic call_data。
+    /// 待冷签的 extrinsic call_data。 / Extrinsic call_data to be cold-signed.
     pub call_data: Vec<u8>,
-    /// QR 链交易动作码 `(pallet_index << 8) | call_index`。
+    /// QR 链交易动作码 `(pallet_index << 8) | call_index`。 / QR chain transaction action code `(pallet_index << 8) | call_index`.
     pub chain_action: u16,
-    /// 落库的业务上下文,供 submit 阶段还原操作语义。
+    /// 落库的业务上下文,供 submit 阶段还原操作语义。 / The business context of the library is for the submission stage to restore the operation semantics.
     pub context: serde_json::Value,
 }
 
@@ -680,7 +680,7 @@ pub(crate) async fn prepare_institution_governance(
     }
 }
 
-/// 原生政策沿用治理准备入口；原状态指纹必须与审阅时一致，不自动刷新签名内容。
+/// 原生政策沿用治理准备入口；原状态指纹必须与审阅时一致，不自动刷新签名内容。 / The original policy follows the governance preparation entrance; the original status fingerprint must be consistent with the time of review, and the signature content must not be automatically refreshed.
 async fn prepare_policy(
     state: &AppState,
     headers: &HeaderMap,

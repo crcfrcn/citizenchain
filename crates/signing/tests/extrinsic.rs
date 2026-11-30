@@ -1,4 +1,4 @@
-//! 验证V5已签名交易保留扩展字段并通过真实Runtime解码。
+//! 验证V5已签名交易保留扩展字段并通过真实Runtime解码。 / Verify that V5 signed transactions retain their extension fields and decode through the real Runtime.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use chain_signing::*;
@@ -6,7 +6,7 @@ use codec::Encode;
 use sp_core::H256;
 use sp_runtime::generic::Era;
 
-/// V5账户认证之外的十二项业务扩展编码保持。
+/// V5账户认证之外的十二项业务扩展编码保持。 / Retain the encodings of the twelve business extensions outside V5 account authentication.
 #[test]
 fn v5_keeps_all_existing_business_extension_bytes() {
     let business = (

@@ -1,4 +1,4 @@
-//! 验证联合岗位计划、机构权重一致通过及公投严格多数。
+//! 验证联合岗位计划、机构权重一致通过及公投严格多数。 / Verify the unanimous adoption of the joint post plan and institutional weight and the strict majority of the referendum.
 
 use super::*;
 
@@ -8,14 +8,14 @@ fn joint_proposal_binds_role_plan_and_never_writes_admin_snapshot() {
         let proposal_id = create_joint_proposal();
         let plan = engingcore::ProposalVotePlans::<Test>::get(proposal_id)
             .expect("joint proposal must bind vote plan");
-        assert_eq!(plan.voter_subjects.len(), CHINA_CB.len() + CHINA_CH.len());
+        assert_eq!(plan.voter_subjects.len(), COUNTRY_CB.len() + COUNTRY_CH.len());
         assert_eq!(
             engingcore::RoleVoters::<Test>::iter_prefix(proposal_id).count(),
-            CHINA_CB.len() + CHINA_CH.len()
+            COUNTRY_CB.len() + COUNTRY_CH.len()
         );
         assert_eq!(
             engingcore::InstitutionTicketCountSnapshot::<Test>::iter_prefix(proposal_id).count(),
-            CHINA_CB.len() + CHINA_CH.len()
+            COUNTRY_CB.len() + COUNTRY_CH.len()
         );
         assert_eq!(
             engingcore::AdminSnapshot::<Test>::iter_prefix(proposal_id).count(),
@@ -33,7 +33,7 @@ fn institution_ticket_count_preserves_same_account_id_in_multiple_roles() {
         let second = AccountId32::new([78; 32]);
         let cid_a: engingcore::types::CidNumber =
             nrc_cid_number().try_into().expect("bounded NRC CID");
-        let cid_b: engingcore::types::CidNumber = CHINA_CB[1]
+        let cid_b: engingcore::types::CidNumber = COUNTRY_CB[1]
             .cid_number
             .as_bytes()
             .to_vec()
@@ -141,7 +141,7 @@ fn all_105_weight_via_cast_role_vote_passes_and_executes() {
 fn one_institution_rejection_via_cast_role_vote_enters_referendum() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_joint_proposal();
-        let cid_number = CHINA_CB[1].cid_number.as_bytes().to_vec();
+        let cid_number = COUNTRY_CB[1].cid_number.as_bytes().to_vec();
         finalize_institution(proposal_id, engingcore::PRC, cid_number, false);
 
         let proposal = VotingEngine::proposals(proposal_id).expect("proposal should exist");
@@ -172,7 +172,7 @@ fn joint_internal_timeout_via_public_finalizer_enters_referendum() {
 fn cast_referendum_extrinsic_uses_frozen_snapshot_and_strict_majority() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_joint_proposal();
-        let cid_number = CHINA_CB[1].cid_number.as_bytes().to_vec();
+        let cid_number = COUNTRY_CB[1].cid_number.as_bytes().to_vec();
         finalize_institution(proposal_id, engingcore::PRC, cid_number, false);
 
         let voters = referendum_voters();
@@ -203,7 +203,7 @@ fn cast_referendum_extrinsic_uses_frozen_snapshot_and_strict_majority() {
 fn newly_added_voter_cannot_enter_existing_snapshot() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_joint_proposal();
-        let cid_number = CHINA_CB[1].cid_number.as_bytes().to_vec();
+        let cid_number = COUNTRY_CB[1].cid_number.as_bytes().to_vec();
         finalize_institution(proposal_id, engingcore::PRC, cid_number, false);
 
         let post_snapshot_account = AccountId32::new([204; 32]);
@@ -226,7 +226,7 @@ fn newly_added_voter_cannot_enter_existing_snapshot() {
 fn same_citizen_cid_cannot_vote_twice_after_account_id_replacement() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_joint_proposal();
-        let cid_number = CHINA_CB[1].cid_number.as_bytes().to_vec();
+        let cid_number = COUNTRY_CB[1].cid_number.as_bytes().to_vec();
         finalize_institution(proposal_id, engingcore::PRC, cid_number, false);
 
         let first_account_id = referendum_voters()[0].clone();

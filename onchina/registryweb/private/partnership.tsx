@@ -1,4 +1,4 @@
-// 定义合伙企业表单字段和页面，调用所属登记与列表接口。
+// 定义合伙企业表单字段和页面，调用所属登记与列表接口。 / Define the fields and pages of the partnership form, and call the affiliation registration and list interface.
 
 import React from "react";
 import { type PrivateTypePageProps, PrivateTypePage } from "./PrivateTypePage";
@@ -6,7 +6,7 @@ import type { AdminAuth } from "@gmb/onchina-platform/authentication/types";
 import type { CreateInstitutionInput, CreateInstitutionOutput, InstitutionListRow, PageResult, PrivateType, PartnershipKind } from "@gmb/onchina-platform/institutions/api";
 import { createInstitution as createPrivateInstitution, listPrivateInstitutions } from "./api";
 
-// 合伙企业页面。只承接合伙企业列表、新增和进入详情。
+// 合伙企业页面。只承接合伙企业列表、新增和进入详情。 / Partnership page. Only undertake the list, addition and entry details of the partnership.
 
 
 
@@ -29,7 +29,7 @@ export const PartnershipPage: React.FC<PartnershipPageProps> = (props) => (
   />
 );
 
-// 合伙企业 API。调用 `/api/private/partnership`,不得回退到旧聚合接口。
+// 合伙企业 API。调用 `/api/private/partnership`,不得回退到旧聚合接口。 / Partnership API. Call `/api/private/partnership`, and do not go back to the old aggregation interface.
 
 
 
@@ -57,7 +57,7 @@ export function listPartnershipInstitutions(
   return listPrivateInstitutions(auth, PARTNERSHIP_ROUTE_SEGMENT, query);
 }
 
-// 合伙企业前端类型边界。无限合伙=`F+GP`,有限合伙=`S+LP`。
+// 合伙企业前端类型边界。无限合伙=`F+GP`,有限合伙=`S+LP`。 / The front-end type boundary of the partnership. Unlimited partnership = `F+GP`, limited partnership = `S+LP`.
 
 
 

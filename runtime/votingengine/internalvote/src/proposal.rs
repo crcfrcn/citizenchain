@@ -1,4 +1,4 @@
-//! 机构内部投票提案创建、岗位快照和业务登记；个人提案归personal.rs。
+//! 机构内部投票提案创建、岗位快照和业务登记；个人提案归personal.rs。 / Internal voting proposal creation, job snapshot and business registration; personal proposals belong to personal.rs.
 
 use super::*;
 use engingcore::InstitutionRoleProvider;
@@ -29,7 +29,7 @@ impl<T: Config> Pallet<T> {
         active_institution_threshold::<T>(institution_code, &cid_number)
     }
 
-    /// 创建机构内部提案。机构身份只使用 CID，账户只在确有资产执行时写入。
+    /// 创建机构内部提案。机构身份只使用 CID，账户只在确有资产执行时写入。 / Create an internal proposal of the institution. The institutional identity only uses CID, and the account is only written when the asset is executed.
     pub fn do_create_institution_proposal(
         who: T::AccountId,
         institution_code: InstitutionCode,
@@ -223,7 +223,7 @@ impl<T: Config> Pallet<T> {
             }
         };
         let subject = AuthorizationSubject::Institution(proposer_role.clone());
-        // 机构Propose权限与Vote权限分别校验；只有冻结选民才自动投首票。
+        // 机构Propose权限与Vote权限分别校验；只有冻结选民才自动投首票。 / The institutional Proposal authority and Vote authority are verified separately; only frozen voters will automatically cast the first vote.
         if engingcore::Pallet::<T>::is_subject_voter_in_snapshot(proposal_id, subject, &who) {
             Self::vote_institution(who, proposal_id, proposer_role.role_code, true)?;
         }

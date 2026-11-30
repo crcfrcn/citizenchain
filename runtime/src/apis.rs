@@ -23,7 +23,7 @@
 //
 // For more information, please refer to <http://unlicense.org>
 
-//! 实现主Runtime公开API，提供区块、交易、metadata及治理查询。
+//! 实现主Runtime公开API，提供区块、交易、metadata及治理查询。 / Implement the main Runtime public API and provide blocks, transactions, metadata and governance queries.
 
 use alloc::{vec, vec::Vec};
 use frame_support::{
@@ -40,7 +40,7 @@ use sp_runtime::{
 };
 use sp_version::RuntimeVersion;
 
-// Local module imports
+// 本地模块导入。 / Local module imports
 use super::{
     AccountId, Balance, Block, BlockNumber, Executive, Grandpa, InherentDataExt, Legislation,
     Nonce, Runtime, RuntimeCall, RuntimeGenesisConfig, System, TransactionPayment, VERSION,
@@ -258,7 +258,7 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
     impl frame_try_runtime::TryRuntime<Block> for Runtime {
         #[allow(clippy::unwrap_used)]
         fn on_runtime_upgrade(checks: frame_try_runtime::UpgradeCheckSelect) -> (Weight, Weight) {
-            // TryRuntime trait 不提供 Result 返回值；迁移前后检查失败必须立即停止并保留回溯。
+            // TryRuntime trait 不提供 Result 返回值；迁移前后检查失败必须立即停止并保留回溯。 / TryRuntime trait does not provide Result return value; check failure before and after migration must be stopped immediately and the backtracking must be retained.
             let weight = Executive::try_runtime_upgrade(checks).unwrap();
             (weight, super::configs::RuntimeBlockWeights::get().max_block)
         }
@@ -270,7 +270,7 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
             signature_check: bool,
             select: frame_try_runtime::TryStateSelect
         ) -> Weight {
-            // TryRuntime trait 不提供 Result 返回值；区块校验失败必须立即停止并保留回溯。
+            // TryRuntime trait 不提供 Result 返回值；区块校验失败必须立即停止并保留回溯。 / TryRuntime trait does not provide Result return value; block verification failure must be stopped immediately and backtracking must be retained.
             Executive::try_execute_block(block, state_root_check, signature_check, select).expect("execute-block failed")
         }
     }
@@ -304,14 +304,14 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
 
     impl primitives::genesis::ChainIdentityApi<Block> for Runtime {
         fn genesis_hash() -> [u8; 32] {
-            // ValueQuery 缺键会返回零值，必须先确认实际链状态确实保存了块 0。
+            // ValueQuery 缺键会返回零值，必须先确认实际链状态确实保存了块 0。 / The missing key of ValueQuery will return a zero value. You must first confirm that the actual chain status does save block 0.
             assert!(
                 frame_system::BlockHash::<Runtime>::contains_key(0u32),
                 "创世区块哈希缺失"
             );
             let genesis_hash: [u8; 32] = System::block_hash(0u32).into();
             assert!(genesis_hash != [0u8; 32], "创世区块哈希不得为零");
-            // 只验证历史块 0 的哈希；当前状态根随运行变化，不能当作创世状态根。
+            // 只验证历史块 0 的哈希；当前状态根随运行变化，不能当作创世状态根。 / Only verify the hash of historical block 0; the current state root changes with the operation and cannot be regarded as the creation state root.
             assert_eq!(
                 genesis_hash,
                 primitives::genesis::GENESIS_HASH,
@@ -321,15 +321,15 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
         }
     }
 
-    impl primitives::cid::china::BuiltinInstitutionNameApi<Block> for Runtime {
+    impl primitives::cid::country::BuiltinInstitutionNameApi<Block> for Runtime {
         fn builtin_institution_name_digest() -> [u8; 32] {
-            primitives::cid::china::builtin_institution_name_digest()
+            primitives::cid::country::builtin_institution_name_digest()
         }
     }
 
     impl personal::traits::AdminPolicyApi<Block> for Runtime {
         fn personal_multisig_cid_mandated() -> bool {
-            // 死规则:个人多签永不强制公民 CID。若未来错误地翻真,节点升级守卫拒绝该候选。
+            // 死规则:个人多签永不强制公民 CID。若未来错误地翻真,节点升级守卫拒绝该候选。 / Death rule: Individuals who sign more than one will never force citizens CID. If it is mistakenly turned true in the future, the node upgrade guard will reject the candidate.
             false
         }
     }

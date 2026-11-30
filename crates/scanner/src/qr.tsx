@@ -1,4 +1,4 @@
-// 调用公共Rust的WASM，统一二维码播放、绿色静区、会话释放和接收进度。
+// 调用公共Rust的WASM，统一二维码播放、绿色静区、会话释放和接收进度。 / Call the WASM of public Rust to unify the progress of QR code playback, green still zone, session release and reception.
 
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
@@ -17,7 +17,7 @@ export type QrProfile = {fragment_bytes: number; interval_ms: number; foreground
 type Frame = {text: string; progress: number; animated: boolean; complete: boolean};
 let loading: Promise<Core> | undefined;
 
-/** 测试可交付同一正式WASM字节；生产只读取产品构建时内嵌的模块，不请求远端脚本。 */
+/** 测试可交付同一正式WASM字节；生产只读取产品构建时内嵌的模块，不请求远端脚本。 / Tests may supply the same release WASM bytes; production reads only the module embedded at product build time and requests no remote scripts. */
 export function loadQrTransport(bytes?: Uint8Array): Promise<Core> {
   return loading ??= (async () => {
     const binary = bytes ?? Uint8Array.from(atob(__CITIZEN_QR_WASM__), char => char.charCodeAt(0));
@@ -84,7 +84,7 @@ export function createQrAssembler(onProgress?: (value: number) => void) {
   const accept = async (raw: string): Promise<string | null> => {
     if (closed) throw Error('二维码接收已关闭');
     if (raw.startsWith('GMBQR1:')) throw Error('二维码传输格式已更新');
-    // 普通账户、联系人等业务码仍交给所属业务解析；所有签名播放统一使用UR。
+    // 普通账户、联系人等业务码仍交给所属业务解析；所有签名播放统一使用UR。 / Business-specific parsers still handle ordinary account and contact codes; every signing-code player uses UR.
     if (!raw.toLowerCase().startsWith('ur:')) return raw;
     const current = await (session ??= QrSession.open('decode'));
     if (closed) { current.close(); return null; }

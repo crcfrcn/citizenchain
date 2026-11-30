@@ -1,12 +1,12 @@
-// 组合省储行机构列表、董事及详情页面。
+// 组合省储行机构列表、董事及详情页面。 / List of institutions, directors and details page of the combined Provincial Reserve Bank.
 
 import { AssignmentsPage } from "./index";
 import { InstitutionListView } from "./InstitutionListView";
 import { InstitutionDetailPage } from "./InstitutionDetailPage";
 import { ProposalDetailPage } from "../proposal/ProposalDetailPage";
 import type { RoleSigner } from "./council";
-// 省储行顶级 Section：列表（orgType=2）→ 机构详情 两级导航。
-// 与 PrcSection 同构；唯一差异是 orgTypeFilter=2。省储行同样支持手续费划转提案。
+// 省储行顶级 Section：列表（orgType=2）→ 机构详情 两级导航。 / Provincial Reserve Bank Top Section: List (orgType=2) → Institutional Details Two-level Navigation.
+// 与 PrcSection 同构；唯一差异是 orgTypeFilter=2。省储行同样支持手续费划转提案。 / Homomorphic to PrcSection; the only difference is orgTypeFilter=2. Provincial Reserve Bank also supports the transfer of fee proposals.
 import { useState } from 'react';
 
 type PrbView =
@@ -57,7 +57,7 @@ export function PrbSection() {
     );
   }
 
-  // 默认：省储行机构列表（orgTypeFilter=2）。
+  // 默认：省储行机构列表（orgTypeFilter=2）。 / Default: List of Provincial Reserve Bank institutions (orgTypeFilter=2).
   return (
     <InstitutionListView
       orgTypeFilter={2}

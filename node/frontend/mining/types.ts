@@ -1,4 +1,4 @@
-// 定义挖矿收入、出块记录及网络概览响应。
+// 定义挖矿收入、出块记录及网络概览响应。 / Define mining income, block record and network overview response.
 
 export type MiningIncome = {
   totalIncome: string;

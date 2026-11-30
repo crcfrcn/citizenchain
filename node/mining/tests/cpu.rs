@@ -1,4 +1,4 @@
-//! 验证空CPU矿工空闲及释放时撤销停止标记。
+//! 验证空CPU矿工空闲及释放时撤销停止标记。 / Verify that the empty CPU miner is idle and undo the stop mark when it is released.
 
 use super::*;
 

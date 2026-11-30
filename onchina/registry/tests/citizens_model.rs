@@ -1,4 +1,4 @@
-//! 验证公民档案状态和有效期决定的身份状态。
+//! 验证公民档案状态和有效期决定的身份状态。 / Verify the status of the citizen's file and the status of the validity period.
 
 use super::*;
 use chrono::NaiveDate;

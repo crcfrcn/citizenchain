@@ -1,4 +1,4 @@
-//! 为本机RPC和桌面资源提供HTTPS及WSS传输和证书校验。
+//! 为本机RPC和桌面资源提供HTTPS及WSS传输和证书校验。 / Provide HTTPS and WSS transmission and certificate verification for local RPC and desktop resources.
 
 use futures::future::try_join_all;
 use jsonrpsee::server::serve_with_graceful_shutdown;
@@ -27,7 +27,7 @@ use tower_http::cors::CorsLayer;
 
 type RpcError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
-/// HTTP 层错误使用有所有权的具体类型，跨 TLS 任务时不传播动态错误的生命周期。
+/// HTTP 层错误使用有所有权的具体类型，跨 TLS 任务时不传播动态错误的生命周期。 / HTTP layer errors use specific types of ownership, and do not propagate dynamic error lifecycle when crossing TLS tasks.
 #[derive(Debug)]
 struct HttpServiceError(RpcError);
 
@@ -43,7 +43,7 @@ impl std::error::Error for HttpServiceError {
     }
 }
 
-/// 已装载的 RPC TLS 配置；私钥不进入日志、RPC 或持久化链状态。
+/// 已装载的 RPC TLS 配置；私钥不进入日志、RPC 或持久化链状态。 / Loaded RPC TLS configuration; private key does not enter the log, RPC or persistent chain state.
 #[derive(Clone)]
 pub struct RpcTls {
     acceptor: TlsAcceptor,
@@ -54,7 +54,7 @@ pub const INSTALL_PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metama
 
 const GMB_ICON: &[u8] = include_bytes!("../../../icons/gmb.png");
 
-/// 桌面三个平台在一次 App 会话中共用同一份本机证书；节点手动重启不轮换信任锚。
+/// 桌面三个平台在一次 App 会话中共用同一份本机证书；节点手动重启不轮换信任锚。 / The three desktop platforms share the same native certificate in an App session; the node manually restarts without rotating the trust anchor.
 static DESKTOP_RPC_TLS: OnceLock<DesktopRpcTls> = OnceLock::new();
 
 struct DesktopRpcTls {
@@ -62,7 +62,7 @@ struct DesktopRpcTls {
     certificate: Vec<u8>,
 }
 
-/// 只在桌面启动路径调用；私钥留在进程内存，公开证书由桌面入口受控交付，不复用 P2P 或生产回源证书。
+/// 只在桌面启动路径调用；私钥留在进程内存，公开证书由桌面入口受控交付，不复用 P2P 或生产回源证书。 / Only start the path call on the desktop; the private key remains in the process memory, and the public certificate is delivered controlled by the desktop entrance, and does not reuse P2P or production return certificates.
 pub fn prepare_desktop_rpc_tls() -> Result<(), String> {
     if DESKTOP_RPC_TLS.get().is_some() {
         return Ok(());
@@ -92,7 +92,7 @@ pub fn prepare_desktop_rpc_tls() -> Result<(), String> {
     Ok(())
 }
 
-/// 桌面节点服务与本机客户端使用同一会话身份；未准备时拒绝启动。
+/// 桌面节点服务与本机客户端使用同一会话身份；未准备时拒绝启动。 / The desktop node service uses the same session identity as the local client; it refuses to start when it is not ready.
 pub fn desktop_rpc_tls() -> Result<RpcTls, String> {
     DESKTOP_RPC_TLS
         .get()
@@ -106,7 +106,7 @@ pub fn desktop_rpc_certificate() -> Option<&'static [u8]> {
         .map(|identity| identity.certificate.as_slice())
 }
 
-/// 精确路径分流；WebSocket 升级继续交给 RPC，不能被普通页面 GET 截获。
+/// 精确路径分流；WebSocket 升级继续交给 RPC，不能被普通页面 GET 截获。 / Precise path diversion; WebSocket upgrade continues to be handed over to RPC and cannot be intercepted by ordinary page GET.
 fn resource_response<B>(
     request: &jsonrpsee::server::HttpRequest<B>,
     page: &[u8],
@@ -156,7 +156,7 @@ fn resource_response<B>(
 }
 
 impl RpcTls {
-    /// 无界面 CLI 只读取部署方的证书路径，缺失时拒绝启动。
+    /// 无界面 CLI 只读取部署方的证书路径，缺失时拒绝启动。 / The headless CLI reads only certificate paths supplied by the deployer and refuses to start if they are missing.
     pub fn load() -> Result<Self, RpcError> {
         let certificate = std::env::var_os("CITIZENCHAIN_RPC_TLS_CERTIFICATE")
             .ok_or("缺少 CITIZENCHAIN_RPC_TLS_CERTIFICATE")?;
@@ -193,7 +193,7 @@ impl RpcTls {
         })
     }
 
-    /// 使用既有端点和限额运行 TLS；所有监听、连接和订阅随此 Future 取消而关闭。
+    /// 使用既有端点和限额运行 TLS；所有监听、连接和订阅随此 Future 取消而关闭。 / Run TLS using existing endpoints and limits; all listening, connections and subscriptions are closed with this Future cancellation.
     pub async fn run(
         self,
         endpoints: Vec<RpcEndpoint>,
@@ -203,7 +203,7 @@ impl RpcTls {
         self.run_updates(endpoints, updates).await
     }
 
-    /// 原生监听立即建立；扩展模块独立发布，既有HTTP连接也读取最新方法集合。
+    /// 原生监听立即建立；扩展模块独立发布，既有HTTP连接也读取最新方法集合。 / Native monitoring is established immediately; the extension module is released independently, and both HTTP connections and read the latest method collection.
     pub async fn run_updates(
         self,
         endpoints: Vec<RpcEndpoint>,
@@ -277,7 +277,7 @@ impl RpcTls {
                     .set_id_provider(sc_rpc_server::RandomStringIdProvider::new(16))
                     .to_service_builder();
                 let connections = Arc::new(Semaphore::new(endpoint.max_connections as usize));
-                // 同一端点的额度跨连接共享，不能通过反复握手重置限流计数。
+                // 同一端点的额度跨连接共享，不能通过反复握手重置限流计数。 / The quota of the same endpoint is shared across connections, and the flow limit count cannot be reset through repeated handshakes.
                 let rate_middleware = endpoint
                     .rate_limit
                     .map(|limit| MiddlewareLayer::new().with_rate_limit_per_minute(limit));
@@ -336,7 +336,7 @@ impl RpcTls {
                                 let methods = module.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
                                 let mut rpc = builder.clone().build(methods, stop.clone());
                                 let page = page.clone();
-                                // Host/CORS 中间件覆盖静态交付与 RPC，不能因分流绕过校验。
+                                // Host/CORS 中间件覆盖静态交付与 RPC，不能因分流绕过校验。 / Host/CORS middleware covers static delivery and RPC, and cannot bypass the verification due to diversion.
                                 let router = tower::service_fn(move |request| {
                                     let response = resource_response(&request, &page);
                                     let pending = if response.is_none() {
@@ -360,7 +360,7 @@ impl RpcTls {
                                         _ => false,
                                     };
                                 async move {
-                                    // 浏览器 WSS 不执行 HTTP CORS 检查，握手必须显式核对 Origin。
+                                    // 浏览器 WSS 不执行 HTTP CORS 检查，握手必须显式核对 Origin。 / Browser WSS does not perform HTTP CORS check, and the handshake must explicitly check Origin.
                                     if rejected_origin {
                                         return Ok::<_, HttpServiceError>(
                                             jsonrpsee::server::HttpResponse::builder()
@@ -373,7 +373,7 @@ impl RpcTls {
                                 }
                             },
                         );
-                        // 固定每连接服务的 Future 与错误类型，TLS 任务只持有独立的所有权。
+                        // 固定每连接服务的 Future 与错误类型，TLS 任务只持有独立的所有权。 / Fix the Future and error type of each connection service, and the TLS task only holds independent ownership.
                         let service = tower::util::BoxCloneService::<
                             _,
                             jsonrpsee::server::HttpResponse,
@@ -391,7 +391,7 @@ impl RpcTls {
     }
 }
 
-/// 停止句柄随节点任务释放，通知仍在执行的 HTTP/WSS 会话退出。
+/// 停止句柄随节点任务释放，通知仍在执行的 HTTP/WSS 会话退出。 / The stop handle is released with the node task, notifying the exit of the HTTP/WSS session that is still running.
 struct Shutdown(ServerHandle);
 
 impl Drop for Shutdown {

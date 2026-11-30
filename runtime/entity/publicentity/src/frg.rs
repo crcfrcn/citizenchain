@@ -1,4 +1,4 @@
-//! 联邦注册局省专员任免，建案和执行均限定为发起岗位。
+//! 联邦注册局省专员任免，建案和执行均限定为发起岗位。 / The appointment and dismissal of provincial commissioners of the Federal Registry, case construction and execution are limited to initiating positions.
 
 use crate::*;
 use primitives::{
@@ -10,12 +10,12 @@ fn is_province_role(cid: &[u8], role: &[u8]) -> bool {
     fixed_role_seats_by_identity(FRG, cid, role) == Some(FRG_COMMISSIONER_SEATS)
 }
 
-/// 省专员任免进入本省岗位治理。
+/// 省专员任免进入本省岗位治理。 / The appointment and dismissal of provincial commissioners will enter the provincial post management.
 pub(crate) fn handles<T: Config>(code: InstitutionCode, cid: &CidNumberOf<T>, action: &InstitutionGovernanceAction) -> bool {
     code == FRG && action.assignment_changes.iter().any(|change| is_province_role(cid, &change.role_code))
 }
 
-/// 人员治理只接受本省一个岗位的任职变更。
+/// 人员治理只接受本省一个岗位的任职变更。 / Personnel management only accepts the change of one position in the province.
 fn validate_personnel<T: Config>(
     cid: &CidNumberOf<T>,
     role: &RoleCodeOf,

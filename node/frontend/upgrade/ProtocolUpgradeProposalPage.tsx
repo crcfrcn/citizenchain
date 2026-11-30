@@ -1,4 +1,4 @@
-// 采集升级原因、WASM及PoW参数，审阅并冷签运行时升级提案。
+// 采集升级原因、WASM及PoW参数，审阅并冷签运行时升级提案。 / Collect the reasons for upgrading, WASM and PoW parameters, review and sign the upgrade proposal at runtime.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
 
@@ -9,7 +9,7 @@ import { TransferProposalDialog, type TransferProposalStep } from "../multisig/T
 import { runtimeUpgradeApi as api } from "./api";
 import type { RoleSigner } from "../institution/council";
 import type { PowDifficultyParams, ProposeUpgradeRequestResult } from "./api";
-// 运行期协议升级页：提交 WASM 提案,走联合投票流程。
+// 运行期协议升级页：提交 WASM 提案,走联合投票流程。 / Operation period agreement upgrade page: submit the WASM proposal and go through the joint voting process.
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 

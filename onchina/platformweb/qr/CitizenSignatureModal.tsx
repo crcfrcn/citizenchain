@@ -1,4 +1,4 @@
-// 以统一弹窗外壳承载公民钱包签名面板。
+// 以统一弹窗外壳承载公民钱包签名面板。 / The CitizenWallet signature panel is supported by a unified pop-up shell.
 
 import { Modal } from 'antd';
 import type { CitizenSignaturePanelProps } from './CitizenSignaturePanel';

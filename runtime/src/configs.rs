@@ -23,7 +23,7 @@
 //
 // For more information, please refer to <http://unlicense.org>
 
-//! 装配各pallet配置、费用路由、权限和运行时迁移。
+//! 装配各pallet配置、费用路由、权限和运行时迁移。 / Assemble each pallet configuration, cost routing, permissions and runtime migration.
 
 use alloc::vec::Vec;
 use codec::Decode;
@@ -61,7 +61,7 @@ use sp_runtime::{traits::IdentifyAccount, MultiSigner};
 use sp_runtime::{traits::One, Perbill};
 use sp_version::RuntimeVersion;
 
-// Local module imports
+// 本地模块导入。 / Local module imports
 use super::{
     AccountId, Assets, Balance, Balances, Block, BlockNumber, CitizenIssue, ElectionVote,
     Genesis, Hash, InternalVote, JointVote, LegislationVote, Legislation, Nonce,
@@ -77,7 +77,7 @@ const NORMAL_DISPATCH_RATIO: Perbill =
 
 parameter_types! {
     pub const BlockHashCount: BlockNumber = BLOCK_HASH_COUNT;
-    /// 使用 BlockNumber 类型声明重试宽限期，避免与具体 u32 常量类型耦合。
+    /// 使用 BlockNumber 类型声明重试宽限期，避免与具体 u32 常量类型耦合。 / Use the BlockNumber type to declare the retry grace period to avoid coupling with the specific u32 constant type.
     pub const VotingExecutionRetryGraceBlocks: BlockNumber = 21_600;
     pub VotingMaintenanceBudget: Weight = {
         let max=RuntimeBlockWeights::get().max_block;
@@ -85,7 +85,7 @@ parameter_types! {
     };
     pub const Version: RuntimeVersion = VERSION;
 
-    /// 每个区块允许 60 秒计算预算及 8MiB 空间预算；资源限额不参与费用计算。
+    /// 每个区块允许 60 秒计算预算及 8MiB 空间预算；资源限额不参与费用计算。 / Each block allows 60 seconds to calculate the budget and 8MiB space budget; the resource limit does not participate in the cost calculation.
     pub RuntimeBlockWeights: BlockWeights = BlockWeights::with_sensible_defaults(
         Weight::from_parts(60u64 * WEIGHT_REF_TIME_PER_SECOND, 8 * 1024 * 1024),
         NORMAL_DISPATCH_RATIO,
@@ -97,11 +97,11 @@ parameter_types! {
             |max_length| *max_length = NORMAL_DISPATCH_RATIO * *max_length,
         )
         .build();
-    /// 公民币主链地址编号（CC58 前缀）：统一来源于 primitives 常量。
+    /// 公民币主链地址编号（CC58 前缀）：统一来源于 primitives 常量。 / Citizen coin main chain address number (CC58 prefix): uniformly derived from primitives constants.
     pub const CC58Prefix: u16 = primitives::core_const::CC58_FORMAT;
 }
 
-/// 现有链上的固定委员岗位权限由 Runtime 升级补齐。
+/// 现有链上的固定委员岗位权限由 Runtime 升级补齐。 / The authority of the fixed committee position on the existing chain is supplemented by Runtime upgrade.
 type SingleBlockMigrations = (
     crate::migrations::RenamePallets,
     crate::migrations::Institutions,
@@ -122,7 +122,7 @@ pub struct AddPrcFeeSweepPermissions;
 impl AddPrcFeeSweepPermissions {
     fn prepare() -> Result<(publicentity::RoleCodeOf, PrcFeeSweepPermissionUpdates), &'static str> {
         use entitybase::business_action::{ACTION_FEE_SWEEP_TO_MAIN, MODULE_MULTISIG};
-        use primitives::cid::china::china_cb::CHINA_CB;
+        use primitives::cid::country::country_cb::COUNTRY_CB;
         use primitives::cid::code::{institution_code_from_cid_number, PRC};
         use primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER;
 
@@ -136,7 +136,7 @@ impl AddPrcFeeSweepPermissions {
             .map_err(|_| "PRC fee sweep migration: invalid module tag")?;
         let mut updates = Vec::new();
 
-        for institution in CHINA_CB
+        for institution in COUNTRY_CB
             .iter()
             .filter(|entry| institution_code_from_cid_number(entry.cid_number) == Some(PRC))
         {
@@ -189,8 +189,8 @@ impl AddPrcFeeSweepPermissions {
 impl OnRuntimeUpgrade for AddPrcFeeSweepPermissions {
     fn on_runtime_upgrade() -> Weight {
         let db = RocksDbWeight::get();
-        // 提案编号原地扩宽：复用现有升级入口与 VotingEngine 存储版本，不增模块或存储表。
-        // 必须独立于下面的权限迁移标记，否则已经补过权限的节点会漏掉提案转换。
+        // 提案编号原地扩宽：复用现有升级入口与 VotingEngine 存储版本，不增模块或存储表。 / In-place expansion of the proposal number: reuse the existing upgrade entrance and VotingEngine storage version without adding modules or storage tables.
+        // 必须独立于下面的权限迁移标记，否则已经补过权限的节点会漏掉提案转换。 / It must be independent of the following permission migration mark, otherwise the node that has been made up for the permission will miss the proposal conversion.
         use codec::{DecodeAll, Encode};
         use frame_support::{storage::{with_transaction, TransactionOutcome}, traits::StorageVersion,
         };
@@ -201,9 +201,9 @@ impl OnRuntimeUpgrade for AddPrcFeeSweepPermissions {
                     let invalid = || sp_runtime::DispatchError::Other("提案编号旧布局校验失败");
                     let mut updates = Vec::new();
                     let mut bytes = 0u64;
-                    // 键：0 原键，1 首维 Blake2，2 首维 Twox，3 末维 Twox，4 年份索引。
-                    // 值：0 原值，1 ID，2 ID 列表，3 展示号，4 清理任务，5 互斥锁，
-                    // 6 法律版本，7 升级审计，8 GRANDPA 调度，9 年份，10 年内计数。
+                    // 键：0 原键，1 首维 Blake2，2 首维 Twox，3 末维 Twox，4 年份索引。 / Key: 0 original key, 1 first dimension Blake2, 2 first dimension Twox, 3 last dimension Twox, 4 year index.
+                    // 值：0 原值，1 ID，2 ID 列表，3 展示号，4 清理任务，5 互斥锁， / Value: 0 original value, 1 ID, 2 ID list, 3 display number, 4 cleanup task, 5 mutual exclusion lock,
+                    // 6 法律版本，7 升级审计，8 GRANDPA 调度，9 年份，10 年内计数。 / 6 legal version, 7 upgrade audit, 8 GRANDPA scheduling, 9 years, count within 10 years.
                     let layouts: &[(&[u8], &[u8], u8, u8)] = &[
                     (b"VotingEngine", b"CurrentProposalYear", 0, 9),
                     (b"VotingEngine", b"YearProposalCounter", 0, 10),
@@ -336,7 +336,7 @@ impl OnRuntimeUpgrade for AddPrcFeeSweepPermissions {
                                 4 => { let (at, id) = <(BlockNumber, u64)>::decode_all(&mut input).map_err(|_| invalid())?; (at, u128::from(id)).encode() }
                                 5 => { let (id, count) = <(Option<u64>, u32)>::decode_all(&mut input).map_err(|_| invalid())?; (id.map(u128::from), count).encode() }
                                 6 => {
-                                    // 旧 LawVersion 尾部固定为 ID、发布时间、生效时间；正文规范字节不动。
+                                    // 旧 LawVersion 尾部固定为 ID、发布时间、生效时间；正文规范字节不动。 / The tail of the old LawVersion is fixed as ID, release time and effective time; the body specification byte does not move.
                                     let offset = raw.len().checked_sub(24).ok_or_else(invalid)?;
                                     let id = u64::decode_all(&mut &raw[offset..offset + 8]).map_err(|_| invalid())?;
                                     let mut out = raw[..offset].to_vec(); out.extend(u128::from(id).encode()); out.extend_from_slice(&raw[offset + 8..]);
@@ -361,7 +361,7 @@ impl OnRuntimeUpgrade for AddPrcFeeSweepPermissions {
                             updates.push((old_key, key, value));
                         }
                     }
-                    // 先收集再写入，禁止同前缀边遍历边插入；超预算时不提交任何转换。
+                    // 先收集再写入，禁止同前缀边遍历边插入；超预算时不提交任何转换。 / Collect first and then write. It is forbidden to insert the same prefix while traversing; do not submit any conversion when the budget is exceeded.
                     let rows = updates.len() as u64;
                     let weight = db.reads_writes(rows.saturating_mul(3).saturating_add(layouts.len() as u64 * 2), rows.saturating_mul(2).saturating_add(1),
                         )
@@ -375,20 +375,20 @@ impl OnRuntimeUpgrade for AddPrcFeeSweepPermissions {
                 match convert() { Ok(weight) => TransactionOutcome::Commit(Ok(weight)), Err(error) => TransactionOutcome::Rollback(Err(error)),
                 }
             });
-            // 新 Runtime 不能继续消费未转换的旧布局；失败使本次升级区块无效，禁止静默跳过。
+            // 新 Runtime 不能继续消费未转换的旧布局；失败使本次升级区块无效，禁止静默跳过。 / The new Runtime cannot continue to consume the old layout that has not been converted; failure makes this upgrade block invalid, and silent skipping is prohibited.
             proposal_weight = proposal_weight.saturating_add(result.expect("提案编号原地转换必须完整成功"));
         }
 
-        // 提案转换仍在原入口执行。权限补齐等到机构键搬完才读取新的类型化存储。
+        // 提案转换仍在原入口执行。权限补齐等到机构键搬完才读取新的类型化存储。 / The proposal conversion is still being carried out at the original entrance. The permission is completed until the mechanism key is moved before reading the new typed storage.
         if crate::migrations::Institutions::pending() {
             return proposal_weight.saturating_add(db.reads(1));
         }
         if frame_support::storage::unhashed::get::<bool>(PRC_FEE_SWEEP_MIGRATED) == Some(true) {
             return proposal_weight.saturating_add(db.reads(1));
         }
-        // 每个固定 CID 最多读取岗位和权限各一次，另计迁移标记。
-        let reads = 1 + 2 * primitives::cid::china::china_cb::CHINA_CB.len() as u64;
-        // 先验证所有目标并准备有界权限列表，再写入，避免只更新部分省储委会。
+        // 每个固定 CID 最多读取岗位和权限各一次，另计迁移标记。 / Each fixed CID can read the position and permissions at most once, and the migration mark is included.
+        let reads = 1 + 2 * primitives::cid::country::country_cb::COUNTRY_CB.len() as u64;
+        // 先验证所有目标并准备有界权限列表，再写入，避免只更新部分省储委会。 / First, verify all the targets and prepare a list of bounded permissions, and then write them down to avoid updating only some of the provincial reserve committees.
         let (role_code, updates) = match Self::prepare() {
             Ok(prepared) => prepared,
             Err(error) => {
@@ -430,39 +430,39 @@ impl OnRuntimeUpgrade for AddPrcFeeSweepPermissions {
 }
 
 pub fn is_stake_account(address: &AccountId) -> bool {
-    primitives::cid::china::china_ch::CHINA_CH
+    primitives::cid::country::country_ch::COUNTRY_CH
         .iter()
         .any(|n| address == &AccountId::new(n.stake_account))
 }
 
 fn is_reserved_fee_account(address: &AccountId) -> bool {
-    primitives::cid::china::china_ch::CHINA_CH
+    primitives::cid::country::country_ch::COUNTRY_CH
         .iter()
         .any(|n| address == &AccountId::new(n.fee_account))
 }
 
-/// 检查是否为国家储委会安全基金账户。
+/// 检查是否为国家储委会安全基金账户。 / Check whether it is a safety fund account of the National Reserve Board.
 fn is_safety_fund_account(address: &AccountId) -> bool {
-    address == &AccountId::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT)
+    address == &AccountId::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT)
 }
 
-/// 检查是否为国家储委会两和基金账户。
+/// 检查是否为国家储委会两和基金账户。 / Check whether this is the National Reserve Committee Reconciliation Fund account.
 fn is_nrc_he_account(address: &AccountId) -> bool {
-    address == &AccountId::new(primitives::cid::china::china_cb::NRC_HE_ACCOUNT)
+    address == &AccountId::new(primitives::cid::country::country_cb::NRC_HE_ACCOUNT)
 }
 
-/// 检查是否为储委会费用账户（44 个机构的 fee_account）。
+/// 检查是否为储委会费用账户（44 个机构的 fee_account）。 / Check whether it is the fee account of the Reserve Committee (fee_account of 44 institutions).
 fn is_cb_fee_account(address: &AccountId) -> bool {
-    primitives::cid::china::china_cb::CHINA_CB
+    primitives::cid::country::country_cb::COUNTRY_CB
         .iter()
         .any(|n| address == &AccountId::new(n.fee_account))
 }
 
-/// 检查是否为公民链技术发展基金会费用账户。
+/// 检查是否为公民链技术发展基金会费用账户。 / Check whether it is a CitizenChain technology development foundation fee account.
 fn is_citizenchain_fee_account(address: &AccountId) -> bool {
     address
         == &AccountId::new(
-            primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION.fee_account,
+            primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION.fee_account,
         )
 }
 
@@ -473,14 +473,14 @@ fn is_reserved_main_account(address: &AccountId) -> bool {
     }
     let mut addr = [0u8; 32];
     addr.copy_from_slice(raw);
-    primitives::cid::china::china_zb::is_reserved_main_account(&addr)
+    primitives::cid::country::country_zb::is_reserved_main_account(&addr)
 }
 
-/// 是否为某私法人股份公司（SFGF）的【清算账户】（承载 L2 用户存款准备金）。
+/// 是否为某私法人股份公司（SFGF）的【清算账户】（承载 L2 用户存款准备金）。 / Whether it is the [clearing account] of a private legal entity joint stock company (SFGF) (carrying the deposit reserve of L2 users).
 ///
-/// 清算账户是运行期动态注册的私权机构账户，不在任何创世保留表内，故用私法人反查
-/// 索引 `privateentity::AccountRegisteredCid` 按 `account_name == "清算账户"` 判定。
-/// 清算行已确认是私法人（SFGF），只查 privateentity。
+/// 清算账户是运行期动态注册的私权机构账户，不在任何创世保留表内，故用私法人反查 / The liquidation account is a private institutional account that is dynamically registered during the operation period. It is not in any creation reservation form, so it is counter-checked by a private legal person.
+/// 索引 `privateentity::AccountRegisteredCid` 按 `account_name == "清算账户"` 判定。 / The index `privateentity::AccountRegisteredCid` is judged according to `account_name == "clearing account"`.
+/// 清算行已确认是私法人（SFGF），只查 privateentity。 / The clearing bank has confirmed that it is a private legal person (SFGF), and only the private entity is checked.
 fn is_clearing_account(address: &AccountId) -> bool {
     privateentity::AccountRegisteredCid::<Runtime>::get(address)
         .map(|info| {
@@ -489,10 +489,10 @@ fn is_clearing_account(address: &AccountId) -> bool {
         .unwrap_or(false)
 }
 
-/// 是否为联邦安全局（FSC）的【联邦公民安全基金】账户。
+/// 是否为联邦安全局（FSC）的【联邦公民安全基金】账户。 / Whether it is a [Federal Citizen safety fund] account of the Federal Security Service (FSC).
 ///
-/// FSC 是总统府下属公权机构，故查 `publicentity::AccountRegisteredCid` 反查索引，
-/// 按 `account_name == "联邦公民安全基金"` 判定。该基金为 FSC 专属，其他机构没有。
+/// FSC 是总统府下属公权机构，故查 `publicentity::AccountRegisteredCid` 反查索引， / FSC is a public authority under the Presidential Office, so check the `publicentity::AccountRegisteredCid` reverse index,
+/// 按 `account_name == "联邦公民安全基金"` 判定。该基金为 FSC 专属，其他机构没有。 / Judged by `account_name == "Federal citizen safety fund"`. This fund is exclusive to FSC, not for other institutions.
 fn is_federal_citizen_security_fund_account(address: &AccountId) -> bool {
     publicentity::AccountRegisteredCid::<Runtime>::get(address)
         .map(|info| info.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_FCSF)
@@ -503,8 +503,8 @@ pub struct RuntimeCallFilter;
 
 impl Contains<RuntimeCall> for RuntimeCallFilter {
     fn contains(call: &RuntimeCall) -> bool {
-        // 机构存储尚未搬完时，禁止治理、任职及身份写入改变迁移证据。
-        // 保留现有转账和签名备注供非空区块推进有界续跑，不豁免空块规则。
+        // 机构存储尚未搬完时，禁止治理、任职及身份写入改变迁移证据。 / Before the institutional storage has been moved, it is forbidden to write governance, position and identity into the evidence of change of transfer.
+        // 保留现有转账和签名备注供非空区块推进有界续跑，不豁免空块规则。 / Keep the existing transfer and signature notes for non-empty blocks to promote bounded continuation, and do not exempt the empty block rules.
         if crate::migrations::Institutions::pending() {
             return matches!(call,
                 RuntimeCall::Timestamp(_)
@@ -514,8 +514,8 @@ impl Contains<RuntimeCall> for RuntimeCallFilter {
             );
         }
         match call {
-            // 只开放 Ethereum 外层及验签转换后的执行入口；来源由 SetOrigin 校验。
-            // 普通合约不能借原生 dispatch 入口访问业务 pallet。
+            // 只开放 Ethereum 外层及验签转换后的执行入口；来源由 SetOrigin 校验。 / Only the execution entrance after the Ethereum outer layer and signature verification conversion is open; the source is verified by SetOrigin.
+            // 普通合约不能借原生 dispatch 入口访问业务 pallet。 / Ordinary contracts cannot access the business pallet through the native dispatch entrance.
             RuntimeCall::Revive(call) => {
                 !crate::evm_accounts::BackfillEvmAccounts::pending() && matches!(
                 call,
@@ -524,52 +524,53 @@ impl Contains<RuntimeCall> for RuntimeCallFilter {
                     | pallet_revive::Call::eth_instantiate_with_code { .. }
             )
             }
+            RuntimeCall::CrossChain(_) => true,
             RuntimeCall::Utility(_) => transfer_batch(call).is_some(),
-            // Balances 只作为底层余额账本和内部 Currency 能力保留。
-            // 外部单账户链上转账唯一入口是 Onchain::transfer_with_remark。
+            // Balances 只作为底层余额账本和内部 Currency 能力保留。 / Balances is only reserved as the underlying balance ledger and internal Currency capacity.
+            // 外部单账户链上转账唯一入口是 Onchain::transfer_with_remark。 / The only entrance for external single account on-chain transfer is Onchain::transfer_with_remark.
             RuntimeCall::Balances(_) => false,
-            // 链上资产发行 铁律:pallet_assets 内核所有原生 extrinsic 一律 reject。
-            // 业务调用必须经由 OnchainIssue::propose_* → InternalVote/JointVote callback → 内部 root 调用。
-            // 任何外部 extrinsic 直接打到 pallet_assets 全部不入块,
-            // 这是用户代币治理唯一入口铁律的链端兜底。
+            // 链上资产发行 铁律:pallet_assets 内核所有原生 extrinsic 一律 reject。 / On-chain asset issuance Iron rule: all native extrinsic of the pallet_assets kernel are rejected.
+            // 业务调用必须经由 OnchainIssue::propose_* → InternalVote/JointVote callback → 内部 root 调用。 / Business calls must be called through OnchainIssue::propose_* → InternalVote/JointVote callback → internal root.
+            // 任何外部 extrinsic 直接打到 pallet_assets 全部不入块, / Any external extrinsic directly to pallet_assets is not included in the block,
+            // 这是用户代币治理唯一入口铁律的链端兜底。 / This on-chain safeguard enforces the single permitted entry point for user-token governance.
             RuntimeCall::Assets(_) => false,
-            // 未启用模块:onchainissue(链上资产发行 用户代币,当前为空壳)与
-            // offchain-transaction(链下清算行,业务未启用)一律 reject 直接外部调用。
-            // offchain-transaction 的开户、充值、提现、换行、批次、费率和节点登记
-            // 全部保持整体禁用；任何单个调用均不得因 origin 或参数不同绕过本过滤器。
-            // 后续启用必须另行确认完整业务规则、岗位权限和指定投票引擎，并通过
-            // runtime 升级删除对应分支；不能只解除过滤就宣称业务可用。
+            // 未启用模块:onchainissue(链上资产发行 用户代币,当前为空壳)与 / Module not enabled: onchainissue (on-chain asset issuance user token, currently empty shell) and
+            // offchain-transaction(链下清算行,业务未启用)一律 reject 直接外部调用。 / Offchain-transaction (off-chain clearing line, business is not enabled) all reject direct external calls.
+            // offchain-transaction 的开户、充值、提现、换行、批次、费率和节点登记 / Offchain-transaction account opening, top-up, cash withdrawal, line change, batch, rate and node registration
+            // 全部保持整体禁用；任何单个调用均不得因 origin 或参数不同绕过本过滤器。 / All of them are disabled as a whole; no single call may bypass this filter due to different origin or parameters.
+            // 后续启用必须另行确认完整业务规则、岗位权限和指定投票引擎，并通过 / Subsequent activation must confirm the complete business rules, job permissions and designated voting engines separately, and pass
+            // runtime 升级删除对应分支；不能只解除过滤就宣称业务可用。 / Runtime upgrades and deletes the corresponding branch; you can't just release the filter and claim that the service is available.
             RuntimeCall::OnchainIssue(_) => false,
             RuntimeCall::Offchain(_) => false,
 
-            // ── 放行:逐 pallet 显式列出,不设 `_` 通配分支 ──
-            // 与同文件 `fee_route` 保持同一策略:新增 pallet 会触发编译期
-            // non-exhaustive 错误,强制作者显式决定放行还是拒绝,
-            // 不会因为默认放行而悄悄把未审查的 extrinsic 暴露给外部。
-            // 系统与共识基础。
+            // ── 放行:逐 pallet 显式列出,不设 `_` 通配分支 ── / ── Release: explicitly listed by pallet, without `_` universal branch ──
+            // 与同文件 `fee_route` 保持同一策略:新增 pallet 会触发编译期 / Maintain the same policy as the same file `fee_route`: adding pallet will trigger the compilation period
+            // non-exhaustive 错误,强制作者显式决定放行还是拒绝, / Non-exhaustive error, forcing the author to explicitly decide whether to release or reject,
+            // 不会因为默认放行而悄悄把未审查的 extrinsic 暴露给外部。 / The uncensored extrinsic will not be quietly exposed to the outside because of the default release.
+            // 系统与共识基础。 / System and consensus basis.
             RuntimeCall::System(_) | RuntimeCall::Timestamp(_) | RuntimeCall::Grandpa(_) => true,
-            // 交易与发行。
+            // 交易与发行。 / Transaction and issuance.
             RuntimeCall::Onchain(_)
             | RuntimeCall::Multisig(_)
             | RuntimeCall::FullnodeIssue(_)
             | RuntimeCall::ResolutionIssue(_)
             | RuntimeCall::CitizenIssue(_) => true,
-            // 投票引擎核心与四个 sub-pallet。
+            // 投票引擎核心与四个 sub-pallet。 / The voting engine core and four sub-pallets.
             RuntimeCall::VotingEngine(_)
             | RuntimeCall::InternalVote(_)
             | RuntimeCall::JointVote(_)
             | RuntimeCall::ElectionVote(_)
             | RuntimeCall::LegislationVote(_) => true,
-            // 治理与协议升级。
+            // 治理与协议升级。 / Governance and protocol upgrade.
             RuntimeCall::Upgrade(_)
             | RuntimeCall::Destroy(_)
             | RuntimeCall::GrandpaKey(_)
             | RuntimeCall::Legislation(_) => true,
-            // 机构实体生命周期和独立个人多签。
+            // 机构实体生命周期和独立个人多签。 / Institutional entity lifecycle and independent individual multi-sign.
             RuntimeCall::PublicEntity(_)
             | RuntimeCall::PrivateEntity(_)
             | RuntimeCall::Personal(_) => true,
-            // 身份与业务索引。
+            // 身份与业务索引。 / Identity and business index.
             RuntimeCall::Identity(_)
             | RuntimeCall::Address(_)
             | RuntimeCall::Square(_) => true,
@@ -577,51 +578,52 @@ impl Contains<RuntimeCall> for RuntimeCallFilter {
     }
 }
 
+/// 默认类型由 derive_impl 从 SoloChainDefaultConfig 注入，并按需要覆盖。
 /// The default types are being injected by [`derive_impl`](`frame_support::derive_impl`) from
 /// [`SoloChainDefaultConfig`](`struct@frame_system::config_preludes::SolochainDefaultConfig`),
 /// but overridden as needed.
 #[derive_impl(frame_system::config_preludes::SolochainDefaultConfig)]
 impl frame_system::Config for Runtime {
-    /// The block type for the runtime.
+    /// Runtime 的区块类型。 / The block type for the runtime.
     type Block = Block;
-    /// Block & extrinsics weights: base values and limits.
+    /// 区块和 extrinsic 的权重，包括基础值与上限。 / Block & extrinsics weights: base values and limits.
     type BlockWeights = RuntimeBlockWeights;
-    /// The maximum length of a block (in bytes).
+    /// 区块最大长度，单位为字节。 / The maximum length of a block (in bytes).
     type BlockLength = RuntimeBlockLength;
-    /// The identifier used to distinguish between accounts.
+    /// 用于区分账户的标识符。 / The identifier used to distinguish between accounts.
     type AccountId = AccountId;
-    /// The type for storing how many extrinsics an account has signed.
+    /// 用于记录账户已签署 extrinsic 数量的类型。 / The type for storing how many extrinsics an account has signed.
     type Nonce = Nonce;
-    /// The type for hashing blocks and tries.
+    /// 用于计算区块和 Trie 哈希的类型。 / The type for hashing blocks and tries.
     type Hash = Hash;
-    /// Maximum number of block number to block hash mappings to keep (oldest pruned first).
+    /// 保留的区块号到区块哈希映射的最大数量，最旧的映射优先裁剪。 / Maximum number of block number to block hash mappings to keep (oldest pruned first).
     type BlockHashCount = BlockHashCount;
-    /// The weight of database operations that the runtime can invoke.
+    /// Runtime 可调用的数据库操作的权重。 / The weight of database operations that the runtime can invoke.
     type DbWeight = RocksDbWeight;
-    /// Version of the runtime.
+    /// Runtime 版本。 / Version of the runtime.
     type Version = Version;
-    /// The data to be stored in an account.
+    /// 存储在账户中的数据。 / The data to be stored in an account.
     type AccountData = pallet_balances::AccountData<Balance>;
-    /// 地址显示编号（CC58 前缀），统一来自 primitives 制度常量。
+    /// 地址显示编号（CC58 前缀），统一来自 primitives 制度常量。 / The address display number (CC58 prefix) is unified from the primitives system constant.
     type CC58Prefix = CC58Prefix;
-    /// 全局调用过滤器，禁止 stake_account 参与 force_* 余额调用，并封禁强制总发行量调整入口。
+    /// 全局调用过滤器，禁止 stake_account 参与 force_* 余额调用，并封禁强制总发行量调整入口。 / Global call filter, prohibit stake_account from participating in force_* balance call, and block the forced total circulation adjustment entrance.
     type BaseCallFilter = RuntimeCallFilter;
-    // Receive aliases persist even when the System balance account is reaped.
+    // 即使 System 中的余额账户被回收，收款别名仍须保留。 / Receive aliases persist even when the System balance account is reaped.
     type OnNewAccount = crate::evm_accounts::EvmAccountMapping;
     type OnKilledAccount = SaveAccountNonce;
     type PostInherents = crate::migrations::EvmBackfill;
-    // FRAME 的 OnlyInherents 模式与本链禁止空块冲突；有界迁移由 PostInherents 计费续跑。
+    // FRAME 的 OnlyInherents 模式与本链禁止空块冲突；有界迁移由 PostInherents 计费续跑。 / FRAME's OnlyInherents mode prohibits empty block conflicts with this chain; bounded migration is billed and continued by PostInherents.
     type MultiBlockMigrator = ();
     type MaxConsumers = frame_support::traits::ConstU32<16>;
     type SingleBlockMigrations = SingleBlockMigrations;
 }
 
 impl pallet_timestamp::Config for Runtime {
-    /// A timestamp: milliseconds since the unix epoch.
+    /// 时间戳，以 Unix 纪元以来的毫秒数表示。 / A timestamp: milliseconds since the unix epoch.
     type Moment = u64;
-    // 纯 PoW 共识：时间戳不再依赖 Aura 插槽回调。
+    // 纯 PoW 共识：时间戳不再依赖 Aura 插槽回调。 / Pure PoW consensus: Timestamps no longer rely on Aura slot callback.
     type OnTimestampSet = ();
-    // PoW 找到即出块；这里只要求时间戳至少递增 1ms，不用时间戳人为节流。
+    // PoW 找到即出块；这里只要求时间戳至少递增 1ms，不用时间戳人为节流。 / PoW is found and the block is output; here only the time stamp is required to increase by at least 1ms, and the time stamp is not used to be throttled.
     type MinimumPeriod = ConstU64<1>;
     type WeightInfo = pallet_timestamp::weights::SubstrateWeight<Runtime>;
 }
@@ -648,7 +650,7 @@ fn register_nonce_weight(weight: Weight) {
     }
 }
 
-/// FRAME 回收记录前留下已用账户的 nonce。零余额期间只保存该序号。
+/// FRAME 回收记录前留下已用账户的 nonce。零余额期间只保存该序号。 / FRAME Leave the nonce of the used account before recycling the record. Only the serial number is saved during the period of zero balance.
 pub struct SaveAccountNonce;
 
 impl OnKilledAccount<AccountId> for SaveAccountNonce {
@@ -668,7 +670,7 @@ impl OnKilledAccount<AccountId> for SaveAccountNonce {
     }
 }
 
-/// 入金路径还原已回收账号的 nonce，随后由原 System 账户记录继续维护。
+/// 入金路径还原已回收账号的 nonce，随后由原 System 账户记录继续维护。 / The deposit path restores the nonce of the recovered account, and then continues to be maintained by the original System account record.
 pub struct RuntimeBalanceAccounts;
 
 impl StoredMap<AccountId, AccountData> for RuntimeBalanceAccounts {
@@ -686,7 +688,7 @@ impl StoredMap<AccountId, AccountData> for RuntimeBalanceAccounts {
             if !funded && data.as_ref().is_some_and(|account| account.free != 0) {
                 let db = RocksDbWeight::get();
                 let mut weight = Weight::from_parts(2_000_000, 3_593).saturating_add(db.reads(1));
-                // Balances 已建立正常提供者引用，System 随后只更新余额字段。
+                // Balances 已建立正常提供者引用，System 随后只更新余额字段。 / Balances has established a normal provider reference, and System then only updates the balance field.
                 if let Some(nonce) = ReapedNonces::take(who) {
                     frame_system::Account::<Runtime>::mutate(who, |account| {
                         account.nonce = account.nonce.max(nonce);
@@ -704,9 +706,9 @@ impl pallet_balances::Config for Runtime {
     type MaxLocks = ConstU32<50>;
     type MaxReserves = ();
     type ReserveIdentifier = [u8; 8];
-    /// The type for recording an account's balance.
+    /// 用于记录账户余额的类型。 / The type for recording an account's balance.
     type Balance = Balance;
-    /// The ubiquitous event type.
+    /// 统一事件类型。 / The ubiquitous event type.
     type RuntimeEvent = RuntimeEvent;
     type DustRemoval = RuntimeDustHandler;
     type ExistentialDeposit = ConstU128<EXISTENTIAL_DEPOSIT>;
@@ -722,7 +724,7 @@ impl pallet_balances::Config for Runtime {
 parameter_types! {
     pub const MaxGrandpaAuthorities: u32 = 64;
     pub const MaxGrandpaNominators: u32 = 0;
-    // 保留最近若干 set_id 与会话映射，便于后续接入等值投票追溯/举报能力。
+    // 保留最近若干 set_id 与会话映射，便于后续接入等值投票追溯/举报能力。 / Keep the latest set_id and session mapping, which is convenient for subsequent access to the equivalent vote traceability/reporting ability.
     pub const MaxSetIdSessionEntries: u64 = 128;
 }
 
@@ -732,8 +734,8 @@ impl pallet_grandpa::Config for Runtime {
     type MaxAuthorities = MaxGrandpaAuthorities;
     type MaxNominators = MaxGrandpaNominators;
     type MaxSetIdSessionEntries = MaxSetIdSessionEntries;
-    // 当前版本不启用链上等值投票惩罚（无 session/historical 证明体系）。
-    // 但保留 MaxSetIdSessionEntries 以便后续平滑接入。
+    // 当前版本不启用链上等值投票惩罚（无 session/historical 证明体系）。 / The current version does not enable on-chain equivalent voting punishment (no session/historical proof system).
+    // 但保留 MaxSetIdSessionEntries 以便后续平滑接入。 / But keep MaxSetIdSessionEntries for subsequent smooth access.
     type KeyOwnerProof = Void;
     type EquivocationReportSystem = ();
 }
@@ -763,7 +765,7 @@ impl pallet_transaction_payment::Config for Runtime {
 }
 
 parameter_types! {
-    /// 链上交易费率下发到 metadata 的转发值；真源恒为 `primitives::fee_policy`。
+    /// 链上交易费率下发到 metadata 的转发值；真源恒为 `primitives::fee_policy`。 / The on-chain transaction rate is sent to the forward value of metadata; the true source is always `primitives::fee_policy`.
     pub const RuntimeOnchainFeeRate: Perbill = primitives::fee_policy::ONCHAIN_FEE_RATE;
 }
 
@@ -784,7 +786,7 @@ impl onchain::pallet::Config for Runtime {
     type WeightInfo = crate::evm_accounts::EvmOnchainWeight;
     type Currency = Balances;
     type MaxTransferRemarkLen = ConstU32<99>;
-    // 三项收费参数只做转发，不在此处另立数字；客户端从 metadata 读取后自行预估费用。
+    // 三项收费参数只做转发，不在此处另立数字；客户端从 metadata 读取后自行预估费用。 / The three charging parameters are only forwarded, and there is no separate number here; the client estimates the cost by itself after reading from the metadata.
     type OnchainMinFee = ConstU128<{ primitives::fee_policy::ONCHAIN_MIN_FEE }>;
     type OnchainFeeRate = RuntimeOnchainFeeRate;
     type FLAT_FEE = ConstU128<{ primitives::fee_policy::FLAT_FEE }>;
@@ -795,7 +797,7 @@ pub struct RuntimeNrcAccountProvider;
 impl onchain::NrcAccountProvider<AccountId> for RuntimeNrcAccountProvider {
     fn nrc_account() -> Option<AccountId> {
         Some(AccountId::new(
-            primitives::cid::china::china_cb::CHINA_CB[0].fee_account,
+            primitives::cid::country::country_cb::COUNTRY_CB[0].fee_account,
         ))
     }
 }
@@ -804,7 +806,7 @@ pub struct RuntimeSafetyFundAccountProvider;
 
 impl onchain::SafetyFundAccountProvider<AccountId> for RuntimeSafetyFundAccountProvider {
     fn safety_fund_account() -> AccountId {
-        AccountId::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT)
+        AccountId::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT)
     }
 }
 
@@ -824,7 +826,7 @@ impl OnUnbalanced<Credit<AccountId, Balances>> for RuntimeDustHandler {
 
 pub struct RuntimeFeeRouter;
 
-/// 只允许三个官方入口包含非空、无嵌套的普通转账清单。
+/// 只允许三个官方入口包含非空、无嵌套的普通转账清单。 / Only three official entrances are allowed to contain non-empty and unnested general transfer lists.
 pub fn batch_calls_limit() -> u32 {
     crate::Utility::pallet_constants_metadata().into_iter().find(|c| c.name == "batched_calls_limit")
         .and_then(|c| u32::decode(&mut c.value.as_slice()).ok()).unwrap_or(0)
@@ -861,7 +863,7 @@ fn signer_vote_route(who: &AccountId) -> primitives::fee_policy::FeeRoute<Accoun
     }
 }
 
-/// 严格读取 `(cid_number, 费用账户)`；公权/私权重复、正反索引不一致或账户缺失均失败。
+/// 严格读取 `(cid_number, 费用账户)`；公权/私权重复、正反索引不一致或账户缺失均失败。 / Strictly read `(cid_number, fee account)`; duplicate public/private rights, inconsistent positive and negative indexes or missing accounts all fail.
 fn exact_institution_fee_account(cid_number: &[u8]) -> Option<AccountId> {
     RuntimeInstitutionQuery::lookup_institution_account(
         cid_number,
@@ -869,12 +871,12 @@ fn exact_institution_fee_account(cid_number: &[u8]) -> Option<AccountId> {
     )
 }
 
-/// 账户型机构交易必须显式携带同一 CID 下的具体机构账户，禁止由账户反推或跨 CID 使用。
+/// 账户型机构交易必须显式携带同一 CID 下的具体机构账户，禁止由账户反推或跨 CID 使用。 / Account-type institutional transactions must explicitly carry specific institutional accounts under the same CID, and it is prohibited to be pushed back by the account or used across CID.
 fn exact_institution_account_matches(cid_number: &[u8], account: &AccountId) -> bool {
     RuntimeInstitutionQuery::account_belongs_to(cid_number, account)
 }
 
-/// 机构代付只依据本次调用声明的有效岗位，避免遍历机构的全部岗位任职。
+/// 机构代付只依据本次调用声明的有效岗位，避免遍历机构的全部岗位任职。 / The agency's payment is only based on the valid position of this call statement, and avoids all the positions of the agency.
 fn is_authorized_institution_actor(who: &AccountId, cid_number: &[u8], role_code: &[u8]) -> bool {
     match institution_role_directory(cid_number) {
         Some(true) => PublicEntity::is_active_assignment(cid_number, who, role_code),
@@ -913,7 +915,7 @@ fn institution_account_onchain_route(
     institution_onchain_route(who, cid_number, role_code)
 }
 
-/// 政策代付同时核验该实体的治理发起权，防止其它有效岗位消耗机构操作费。
+/// 政策代付同时核验该实体的治理发起权，防止其它有效岗位消耗机构操作费。 / Policy payment also checks the governance initiator right of the entity to prevent other valid positions from consuming institutional operating fees.
 fn institution_policy_route(
     who: &AccountId,
     cid: &[u8],
@@ -953,7 +955,7 @@ fn proposal_operation_route(
     let Some(plan) = engingcore::Pallet::<Runtime>::proposal_vote_plan(proposal_id) else {
         return FeeRoute::Reject;
     };
-    // 重试和取消仍由发起机构的费用账户代付，签名人须持有该机构仍有效的冻结岗位。
+    // 重试和取消仍由发起机构的费用账户代付，签名人须持有该机构仍有效的冻结岗位。 / Retry and cancellation are still paid by the fee account of the sponsoring institution, and the signatory must hold the still valid frozen position of the institution.
     let eligible = plan.voter_subjects.into_iter().any(|subject| {
         let entitybase::AuthorizationSubject::Institution(role) = &subject else {
             return false;
@@ -977,10 +979,17 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
         use primitives::fee_policy::FeeRoute;
 
         match call {
+            RuntimeCall::CrossChain(crosschain::Call::send { .. } | crosschain::Call::transfer_foreign { .. }) => transfer_fee_route(who, <<Runtime as crosschain::Config>::OutboundFee as frame_support::traits::Get<u128>>::get()),
+            RuntimeCall::CrossChain(crosschain::Call::register_chain { .. }
+                | crosschain::Call::submit_headers { .. }
+                | crosschain::Call::receive { .. }
+                | crosschain::Call::acknowledge { .. }
+                | crosschain::Call::refund { .. }) => FeeRoute::Free,
+            RuntimeCall::CrossChain(_) => FeeRoute::Reject,
             RuntimeCall::Revive(_) if crate::evm_accounts::BackfillEvmAccounts::pending() => {
                 FeeRoute::Reject
             }
-            // 金额只做严格整分转换，费用分类和计算仍走既有 signer_onchain_route。
+            // 金额只做严格整分转换，费用分类和计算仍走既有 signer_onchain_route。 / The amount is only strictly converted, and the cost classification and calculation still follow the existing signer_onchain_route.
             RuntimeCall::Revive(
                 pallet_revive::Call::eth_call { value, .. }
                 | pallet_revive::Call::eth_instantiate_with_code { value, .. },
@@ -1000,7 +1009,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 }) { Some(fee) => transfer_fee_route(who, fee), None => FeeRoute::Reject }
             },
 
-            // 个人多签不是机构；创建提案和管理员变更属于普通链上操作，只有 cast 才是投票。
+            // 个人多签不是机构；创建提案和管理员变更属于普通链上操作，只有 cast 才是投票。 / Individual multi-signing is not an institution; creating proposals and changing administrators are ordinary on-chain operations, and only cast is voting.
             RuntimeCall::Personal(personal::pallet::Call::propose_create {
                 ..
             })
@@ -1009,7 +1018,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 personal::pallet::Call::propose_admin_set_change { .. },
             ) => signer_onchain_route(who, 0),
 
-            // 注册局任职人员用现绑钱包签名，交易费由本次行权机构的费用账户支付。
+            // 注册局任职人员用现绑钱包签名，交易费由本次行权机构的费用账户支付。 / The staff of the registry shall sign with the cash wallet, and the transaction fee shall be paid by the fee account of the authority.
             RuntimeCall::PublicEntity(
                 publicentity::pallet::Call::update_institution_info { actor_cid_number, actor_role_code, .. }
                 | publicentity::pallet::Call::register_institution_roles { actor_cid_number, actor_role_code, .. },
@@ -1073,7 +1082,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 },
             ) => institution_onchain_route(who, actor_cid_number.as_slice(), actor_role_code.as_slice()),
 
-            // 框架固有、共识公益和 Root/内部维护调用免费。
+            // 框架固有、共识公益和 Root/内部维护调用免费。 / Framework inherent, consensus public welfare and Root/internal maintenance calls are free.
             RuntimeCall::System(_)
             | RuntimeCall::Timestamp(_)
             | RuntimeCall::CitizenIssue(_)
@@ -1128,8 +1137,8 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 },
             ) => institution_onchain_route(who, actor_cid_number.as_slice(), actor_role_code.as_slice()),
 
-            // 广场内容域：只有发帖、订阅、取消、换档和创作者档位管理属于签名动作；
-            // 到期续费由 runtime 内部时间戳调度执行，不进入外部 call 路由。
+            // 广场内容域：只有发帖、订阅、取消、换档和创作者档位管理属于签名动作； / Square content domain: only posting, subscription, cancellation, file change and creator file management are signature actions;
+            // 到期续费由 runtime 内部时间戳调度执行，不进入外部 call 路由。 / The expiration renewal is executed by the internal timestamp of runtime and does not enter the external call route.
             RuntimeCall::Square(
                 square::pallet::Call::publish_post { .. }
                 | square::pallet::Call::subscribe { .. }
@@ -1221,8 +1230,8 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 ) {
                     return FeeRoute::Reject;
                 }
-                // 链下费用由各 item 的付款公民承担；这里仍须验证提交机构管理员，
-                // 并保证作为手续费收款方的机构费用账户唯一且正反索引一致。
+                // 链下费用由各 item 的付款公民承担；这里仍须验证提交机构管理员， / The off-chain fee shall be borne by the payment citizens of each item; it is still necessary to verify the administrator of the submitting agency,
+                // 并保证作为手续费收款方的机构费用账户唯一且正反索引一致。 / And ensure that the institutional fee account, which is the recipient of the handling fee, is unique and the positive and negative index is consistent.
                 if !is_authorized_institution_actor(who, actor_cid_number, actor_role_code)
                     || exact_institution_fee_account(actor_cid_number.as_slice()).is_none()
                 {
@@ -1256,7 +1265,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 ..
             }) => FeeRoute::Free,
 
-            // 只有实际投票/表决动作支付固定 1 元，并且始终由投票签名者本人支付。
+            // 只有实际投票/表决动作支付固定 1 元，并且始终由投票签名者本人支付。 / Only the actual voting/voting action is paid a fixed 1 yuan, and it is always paid by the voting signatory himself.
             RuntimeCall::InternalVote(internalvote::pallet::Call::cast { .. })
             | RuntimeCall::JointVote(jointvote::pallet::Call::cast_role_vote { .. })
             | RuntimeCall::JointVote(jointvote::pallet::Call::cast_referendum { .. })
@@ -1271,14 +1280,14 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 electionvote::pallet::Call::cast_popular_vote { .. }
                 | electionvote::pallet::Call::cast_mutual_vote { .. },
             ) => signer_vote_route(who),
-            // onchainissue 当前 10 个公开 call 都是明确的业务占位，授权后直接
-            // `Ok(())`，尚未创建投票或执行资产逻辑。未实装前统一拒绝，禁止形成
-            // “扣了机构操作费但没有业务结果”的假交易。
+            // onchainissue 当前 10 个公开 call 都是明确的业务占位，授权后直接 / Onchainissue The current 10 public calls are all clear business positions, and directly after authorization
+            // `Ok(())`，尚未创建投票或执行资产逻辑。未实装前统一拒绝，禁止形成 / `Ok(())`, voting or execution asset logic has not been created yet. It is rejected uniformly before it is installed, and it is forbidden to form
+            // “扣了机构操作费但没有业务结果”的假交易。 / A fake transaction of "deducting the operating fee of the institution but no business results".
             RuntimeCall::OnchainIssue(_) => FeeRoute::Reject,
 
-            // FRAME call enum 为元数据稳定性生成 `__Ignore` 隐藏分支；每个业务 pallet
-            // 仅把未显式列出的内部 call 归为 Reject。外层 RuntimeCall 不设通配分支，
-            // 因此新增 pallet 仍会触发编译期 non-exhaustive 错误。
+            // FRAME call enum 为元数据稳定性生成 `__Ignore` 隐藏分支；每个业务 pallet / FRAME call enum generates `__Ignore` hidden branch for metadata stability; each business pallet
+            // 仅把未显式列出的内部 call 归为 Reject。外层 RuntimeCall 不设通配分支， / Only internal calls that are not explicitly listed are classified as Reject. The outer layer RuntimeCall does not have a universal branch,
+            // 因此新增 pallet 仍会触发编译期 non-exhaustive 错误。 / Therefore, adding pallet will still trigger non-exhaustive errors during the compilation period.
             RuntimeCall::Onchain(_)
             | RuntimeCall::FullnodeIssue(_)
             | RuntimeCall::ResolutionIssue(_)
@@ -1300,24 +1309,24 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             | RuntimeCall::Address(_)
             | RuntimeCall::Square(_) => FeeRoute::Reject,
 
-            // 两个内核 pallet 的外部入口被 BaseCallFilter 禁用；显式 Reject，不伪装成免费。
+            // 两个内核 pallet 的外部入口被 BaseCallFilter 禁用；显式 Reject，不伪装成免费。 / The external entrance of the two kernel pallets is disabled by BaseCallFilter; explicit Reject, not disguised as free.
             RuntimeCall::Assets(_) | RuntimeCall::Balances(_) => FeeRoute::Reject,
         }
     }
 }
 
-/// 省储行利息模块配置：
-/// - 使用 Balances 作为铸币/记账货币
-/// - 每年区块数统一采用 primitives 中的制度常量
+/// 省储行利息模块配置： / Provincial Reserve Bank Interest Module Configuration:
+/// - 使用 Balances 作为铸币/记账货币 / - Use Balances as coinage/accounting currency
+/// - 每年区块数统一采用 primitives 中的制度常量 / - The number of blocks uniformly adopts the institutional constant in primitives every year.
 impl prbbankissue::Config for Runtime {
     type Currency = Balances;
     type BlocksPerYear = ConstU64<{ primitives::pow_const::BLOCKS_PER_YEAR }>;
     type WeightInfo = crate::evm_accounts::EvmProvincialWeight;
 }
 
-/// PoW 作者解析器：
-/// 从区块 pre-runtime digest 中读取 POW_ENGINE_ID 的负载（sr25519 公钥），
-/// 派生为 AccountId。配合 seal 中的签名实现矿工身份密码学绑定。
+/// PoW 作者解析器： / PoW Author Parser:
+/// 从区块 pre-runtime digest 中读取 POW_ENGINE_ID 的负载（sr25519 公钥）， / Read the load of POW_ENGINE_ID from the block pre-runtime digest (sr25519 public key),
+/// 派生为 AccountId。配合 seal 中的签名实现矿工身份密码学绑定。 / Derived from AccountId. Cooperate with the signature in the seal to realize the cryptographic binding of the miner's identity.
 pub struct PowDigestAuthor;
 
 impl FindAuthor<AccountId> for PowDigestAuthor {
@@ -1340,9 +1349,9 @@ impl FindAuthor<AccountId> for PowDigestAuthor {
     }
 }
 
-/// 全节点发行模块配置：
-/// - 链上货币使用 Balances
-/// - 作者识别完全基于 PoW digest（不依赖 Aura/Grandpa）
+/// 全节点发行模块配置： / Full-node distribution module configuration:
+/// - 链上货币使用 Balances / - On-chain currency uses Balances
+/// - 作者识别完全基于 PoW digest（不依赖 Aura/Grandpa） / - Author identification is completely based on PoW digest (not dependent on Aura/Grandpa)
 impl fullnodeissue::Config for Runtime {
     type Currency = Balances;
     type FindAuthor = PowDigestAuthor;
@@ -1353,46 +1362,46 @@ pub struct RuntimeAccountValidator;
 
 impl primitives::multisig::AccountValidator<AccountId> for RuntimeAccountValidator {
     fn is_valid(account: &AccountId) -> bool {
-        // 禁止零账户。
+        // 禁止零账户。 / Zero accounts are prohibited.
         if account == &AccountId::new([0u8; 32]) {
             return false;
         }
 
-        // 禁止占用“国家储委会/省储委会”的制度保留交易账户。
-        if primitives::cid::china::china_cb::CHINA_CB
+        // 禁止占用“国家储委会/省储委会”的制度保留交易账户。 / It is forbidden to occupy the system of the "National Reserve Commission/Provincial Reserve Committee" to reserve trading accounts.
+        if primitives::cid::country::country_cb::COUNTRY_CB
             .iter()
             .any(|n| account == &AccountId::new(n.main_account))
         {
             return false;
         }
 
-        // 禁止占用“省储行”的制度保留交易账户。
-        if primitives::cid::china::china_ch::CHINA_CH
+        // 禁止占用“省储行”的制度保留交易账户。 / It is forbidden to occupy the system of "Provenal Reserve Bank" to reserve trading accounts.
+        if primitives::cid::country::country_ch::COUNTRY_CH
             .iter()
             .any(|n| account == &AccountId::new(n.main_account))
         {
             return false;
         }
 
-        // 禁止占用省储行费用账户（BLAKE2-256 派生）。
-        if primitives::cid::china::china_ch::CHINA_CH
+        // 禁止占用省储行费用账户（BLAKE2-256 派生）。 / It is forbidden to occupy the Provincial Reserve Bank fee account (BLAKE2-256 derivative).
+        if primitives::cid::country::country_ch::COUNTRY_CH
             .iter()
             .any(|n| account == &AccountId::new(n.fee_account))
         {
             return false;
         }
 
-        // 禁止占用国家储委会安全基金账户。
+        // 禁止占用国家储委会安全基金账户。 / It is forbidden to occupy the safety fund account of the National Reserve Committee.
         if is_safety_fund_account(account) {
             return false;
         }
 
-        // 禁止占用国家储委会两和基金账户。
+        // 禁止占用国家储委会两和基金账户。 / The National Reserve Committee Reconciliation Fund account must not be claimed.
         if is_nrc_he_account(account) {
             return false;
         }
 
-        // 禁止占用储委会费用账户（44 个机构）。
+        // 禁止占用储委会费用账户（44 个机构）。 / It is forbidden to occupy the fee account of the Reserve Committee (44 institutions).
         if is_cb_fee_account(account) {
             return false;
         }
@@ -1418,16 +1427,16 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
         source: &AccountId,
         action: primitives::institution_asset::InstitutionAssetAction,
     ) -> bool {
-        // 匹配顺序很重要——更具体的账户类型必须放在更宽泛的类型之前。
-        // fee_account 同时出现在 CHINA_RESERVED_MAIN_ACCOUNTS 列表中（同由 BLAKE2 派生且统一保留），
-        // 如果 is_reserved_main_account 先匹配，fee_account 会被错误地按主账户规则放行。
+        // 匹配顺序很重要——更具体的账户类型必须放在更宽泛的类型之前。 / The matching order is very important - more specific account types must be placed before the broader types.
+        // fee_account 同时出现在 COUNTRY_RESERVED_MAIN_ACCOUNTS 列表中（同由 BLAKE2 派生且统一保留）， / fee_account also appears in the COUNTRY_RESERVED_MAIN_ACCOUNTS list (derived and retained by BLAKE2),
+        // 如果 is_reserved_main_account 先匹配，fee_account 会被错误地按主账户规则放行。 / If is_reserved_main_account matches first, fee_account will be mistakenly released according to the main account rules.
 
-        // 1. 无私钥系统账户：全禁
+        // 1. 无私钥系统账户：全禁 / 1. No private key system account: all prohibited
         if is_stake_account(source) {
             return false;
         }
 
-        // 2. 省储行费用账户（最具体）：只允许手续费归集
+        // 2. 省储行费用账户（最具体）：只允许手续费归集 / 2. Provincial Reserve Bank fee account (the most specific): Only the collection of handling fees is allowed
         if is_reserved_fee_account(source) {
             return matches!(
                 action,
@@ -1435,7 +1444,7 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
             );
         }
 
-        // 3. 储委会费用账户（44 个机构）：只允许手续费归集
+        // 3. 储委会费用账户（44 个机构）：只允许手续费归集 / 3. Reserve Committee fee account (44 institutions): Only handling fee collection is allowed
         if is_cb_fee_account(source) {
             return matches!(
                 action,
@@ -1443,7 +1452,7 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
             );
         }
 
-        // 4. 公民链基金会费用账户：同样只允许手续费归集；必须先于宽泛保留账户匹配。
+        // 4. 公民链基金会费用账户：同样只允许手续费归集；必须先于宽泛保留账户匹配。 / 4. CitizenChain Foundation fee account: also only the collection of handling fees is allowed; it must be matched before the broad reservation account.
         if is_citizenchain_fee_account(source) {
             return matches!(
                 action,
@@ -1451,15 +1460,15 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
             );
         }
 
-        // 5. 国家储委会安全基金账户：只允许安全基金转账
-        if source == &AccountId::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT) {
+        // 5. 国家储委会安全基金账户：只允许安全基金转账 / 5. National Reserve Committee safety-fund account: allow only safety-fund transfers.
+        if source == &AccountId::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT) {
             return matches!(
                 action,
                 primitives::institution_asset::InstitutionAssetAction::NrcSafetyFundTransfer
             );
         }
 
-        // 6. 多签保留主账户：可为机构创建提供本金，也可执行多签转账和关闭。
+        // 6. 多签保留主账户：可为机构创建提供本金，也可执行多签转账和关闭。 / 6. Multi-sign retention main account: can provide principal for the creation of the institution, and can also carry out multi-sign transfer and closure.
         if is_reserved_main_account(source) {
             return matches!(
                 action,
@@ -1469,9 +1478,9 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
             );
         }
 
-        // 7. 清算行【清算账户】：装用户 L2 存款准备金。只准扫码清算扣款与用户提现；
-        //    管理员经 multisig-transfer / 关闭 / 机构注资一律拒绝，堵死挪用池子。
-        //    清算行主账户不命中此谓词，仍走普通账户放行（银行自有营运资金照常可动）。
+        // 7. 清算行【清算账户】：装用户 L2 存款准备金。只准扫码清算扣款与用户提现； / 7. The clearing bank's clearing account holds reserves for users' L2 deposits. Permit only QR settlement deductions and user withdrawals;
+        //    管理员经 multisig-transfer / 关闭 / 机构注资一律拒绝，堵死挪用池子。 / The administrator refused to be multisig-transfer / closed / institutional injection, and blocked the embezzlement pool.
+        //    清算行主账户不命中此谓词，仍走普通账户放行（银行自有营运资金照常可动）。 / The main account of the clearing bank does not hit this predicate, and it is still released through the ordinary account (the bank's own working capital can be moved as usual).
         if is_clearing_account(source) {
             return matches!(
                 action,
@@ -1480,9 +1489,9 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
             );
         }
 
-        // 8. 联邦公民安全基金（FSC 专属）：只允许经 FSC 内部投票的多签转账支出。
-        //    该基金由联邦安全局的 LR + 局长两岗经内部投票（2/2 严格过半）复用通用多签
-        //    转账动作从中转出；其余资金动作（注资/关闭/费用归集等）一律拒绝，杜绝旁路挪用。
+        // 8. 联邦公民安全基金（FSC 专属）：只允许经 FSC 内部投票的多签转账支出。 / 8. Federal citizen safety fund (FSC exclusive): Only multi-sign transfer expenses voted within FSC are allowed.
+        //    该基金由联邦安全局的 LR + 局长两岗经内部投票（2/2 严格过半）复用通用多签 / The fund is reused by the LR + director of the Federal Security Agency through internal voting (2/2 strictly more than half) to reuse the general multi-sign.
+        //    转账动作从中转出；其余资金动作（注资/关闭/费用归集等）一律拒绝，杜绝旁路挪用。 / The transfer action is transferred out of the middle; the rest of the fund actions (capital injection/closure/cost collection, etc.) are all rejected to eliminate bypass misappropriation.
         if let Some(account) = publicentity::AccountRegisteredCid::<Runtime>::get(source) {
             if account.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_FCSF {
                 return matches!(
@@ -1490,7 +1499,7 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
                     primitives::institution_asset::InstitutionAssetAction::MultisigTransferExecute
                 );
             }
-            // 复用同一次账户反查，仅市注册局主账户需要读达标记录。
+            // 复用同一次账户反查，仅市注册局主账户需要读达标记录。 / Reuse the same account for reverse check, only the main account of the municipal registration bureau needs to read the standard record.
             if publicentity::creg::main_cid::<Runtime>(&account)
                 .is_some_and(|cid| {
                 identity::CityRegistryProgress::<Runtime>::get(cid).rank.is_none()
@@ -1500,51 +1509,51 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
             }
         }
 
-        // 9. 普通账户：全放行
+        // 9. 普通账户：全放行 / 9. Ordinary accounts: allow all actions.
         true
     }
 }
 
 impl primitives::multisig::ReservedAccountGuard<AccountId> for RuntimeReservedAccountGuard {
     fn is_reserved(account: &AccountId) -> bool {
-        // 禁止占用省储行 stake_account（制度保留账户）。
-        if primitives::cid::china::china_ch::CHINA_CH
+        // 禁止占用省储行 stake_account（制度保留账户）。 / It is forbidden to occupy the Provincial Reserve Bank stake_account.
+        if primitives::cid::country::country_ch::COUNTRY_CH
             .iter()
             .any(|n| account == &AccountId::new(n.stake_account))
         {
             return true;
         }
 
-        // 禁止占用省储行费用账户（BLAKE2-256 派生）。
-        if primitives::cid::china::china_ch::CHINA_CH
+        // 禁止占用省储行费用账户（BLAKE2-256 派生）。 / It is forbidden to occupy the Provincial Reserve Bank fee account (BLAKE2-256 derivative).
+        if primitives::cid::country::country_ch::COUNTRY_CH
             .iter()
             .any(|n| account == &AccountId::new(n.fee_account))
         {
             return true;
         }
 
-        // 禁止占用国家储委会安全基金账户。
+        // 禁止占用国家储委会安全基金账户。 / It is forbidden to occupy the safety fund account of the National Reserve Committee.
         if is_safety_fund_account(account) {
             return true;
         }
 
-        // 禁止占用国家储委会两和基金账户。
+        // 禁止占用国家储委会两和基金账户。 / The National Reserve Committee Reconciliation Fund account must not be claimed.
         if is_nrc_he_account(account) {
             return true;
         }
 
-        // 禁止占用储委会费用账户（44 个机构）。
+        // 禁止占用储委会费用账户（44 个机构）。 / It is forbidden to occupy the fee account of the Reserve Committee (44 institutions).
         if is_cb_fee_account(account) {
             return true;
         }
 
-        // 禁止占用任一 SFGF 清算账户地址（承载 L2 用户存款准备金）。
-        // 按名注册已由 account_derive::is_forbidden_account_name 挡下，此处补地址级保护。
+        // 禁止占用任一 SFGF 清算账户地址（承载 L2 用户存款准备金）。 / It is forbidden to occupy any SFGF clearing account address (carrying L2 user deposit reserves).
+        // 按名注册已由 account_derive::is_forbidden_account_name 挡下，此处补地址级保护。 / The registration by name has been blocked by account_derive::is_forbidden_account_name, which is protected at the address level here.
         if is_clearing_account(account) {
             return true;
         }
 
-        // 禁止占用联邦安全局的联邦公民安全基金账户地址。
+        // 禁止占用联邦安全局的联邦公民安全基金账户地址。 / It is forbidden to occupy the federal citizen safety fund account address of the Federal Security Service.
         if is_federal_citizen_security_fund_account(account) {
             return true;
         }
@@ -1676,7 +1685,7 @@ impl address::AddressUpdateAuthority<AccountId> for RuntimeAddressAuthority {
         else {
             return false;
         };
-        // CREG 管理员只能更新本市地址。镇以下地址名称与完整地址仍走本市注册局。
+        // CREG 管理员只能更新本市地址。镇以下地址名称与完整地址仍走本市注册局。 / CREG administrators can only update the city's address. The name and complete address of the address below the town are still registered by the Municipal Registration Bureau.
         issuer_province_code.as_ref() == province_code && issuer_city_code.as_ref() == city_code
     }
 
@@ -1685,15 +1694,15 @@ impl address::AddressUpdateAuthority<AccountId> for RuntimeAddressAuthority {
         if action_code > 4 {
             return None;
         }
-        // 复用现有公开身份基准接口选择真实FRG省专员，不复制其岗位或账户常量。
+        // 复用现有公开身份基准接口选择真实FRG省专员，不复制其岗位或账户常量。 / Reuse the existing public identity benchmark interface to select the real FRG provincial commissioner, and do not copy his position or account constant.
         let (caller, cid, role, province, _) =
             <RuntimeCitizenIdentityAuthority as identity::CitizenIdentityAuthority<
                 AccountId,
                 identity::pallet::SignatureOf<Runtime>,
             >>::benchmark_authority()?;
         let mut area = None;
-        primitives::cid::china::area::for_each_area(|item| {
-            if let primitives::cid::china::area::AreaItem::Town(town) = item {
+        primitives::cid::country::area::for_each_area(|item| {
+            if let primitives::cid::country::area::AreaItem::Town(town) = item {
                 if area.is_none() && town.province_code.as_bytes() == province.as_slice() {
                     area = Some((
                         town.city_code.as_bytes().to_vec(),
@@ -1720,7 +1729,7 @@ impl address::AddressUpdateAuthority<AccountId> for RuntimeAddressAuthority {
                     action_code,
                 )
             } else {
-                // 删除用例先真实写入记录，因此同一主体必须具备写入及删除权限。
+                // 删除用例先真实写入记录，因此同一主体必须具备写入及删除权限。 / To delete the use case, the real record must be written to the record, so the same subject must have the permission to write and delete.
                 (1..=4).all(|action| {
                     Self::can_update_address(
                         &actor.caller,
@@ -1734,8 +1743,8 @@ impl address::AddressUpdateAuthority<AccountId> for RuntimeAddressAuthority {
             }
         };
         if !authorized() {
-            // 只在基准externalities准备缺失状态，唯一写入实现仍归genesis所有。
-            // 不修改创世实现、不直接写兄弟模块storage、不跳过正式岗位授权。
+            // 只在基准externalities准备缺失状态，唯一写入实现仍归genesis所有。 / Only the missing state is prepared in the benchmark externalities, and the only write implementation is still owned by genesis.
+            // 不修改创世实现、不直接写兄弟模块storage、不跳过正式岗位授权。 / Do not modify the creation implementation, do not directly write the brother module storage, and do not skip the official post authorization.
             ::genesis::institution::build::<Runtime>();
         }
         if !authorized() {
@@ -1757,10 +1766,10 @@ impl address::Config for Runtime {
     type MaxAddressDetailLen = ConstU32<128>;
 }
 
-/// 公民身份四个签名域共用的账户验签实现。
+/// 公民身份四个签名域共用的账户验签实现。 / The signature verification of the account shared by the four signature domains of citizenship is realized.
 ///
-/// benchmark 与生产 runtime 必须执行同一函数；feature 只能改变 benchmark 夹具，
-/// 绝不能改变密码学验证结果。
+/// benchmark 与生产 runtime 必须执行同一函数；feature 只能改变 benchmark 夹具， / Benchmark and production runtime must execute the same function; feature can only change benchmark fixtures,
+/// 绝不能改变密码学验证结果。 / The results of cryptographic verification must not be changed.
 fn verify_citizen_identity_account_signature(
     account_id: &AccountId,
     payload: &[u8],
@@ -1771,10 +1780,10 @@ fn verify_citizen_identity_account_signature(
     mldsa::verify_account::<Runtime>(account_id, &message, signature.as_slice())
 }
 
-/// FRAME benchmark 的临时 sr25519 签名夹具。
+/// FRAME benchmark 的临时 sr25519 签名夹具。 / Temporary sr25519 signature fixtures of FRAME benchmark.
 ///
-/// 使用 Polkadot SDK host crypto 把私钥只放在 benchmark externalities keystore；
-/// runtime 代码和链上 Storage 均不保存 benchmark 私钥。
+/// 使用 Polkadot SDK host crypto 把私钥只放在 benchmark externalities keystore； / Use Polkadot SDK host crypto to put the private key only in the benchmark externalities keystore;
+/// runtime 代码和链上 Storage 均不保存 benchmark 私钥。 / The runtime code and on-chain Storage do not save the benchmark private key.
 #[cfg(feature = "runtime-benchmarks")]
 pub struct RuntimeCitizenIdentityBenchmarkHelper;
 
@@ -1790,7 +1799,7 @@ impl identity::BenchmarkHelper<AccountId, identity::pallet::SignatureOf<Runtime>
 
     #[allow(clippy::expect_used)]
     fn sign(signer: &sr25519::Public, message: &[u8]) -> identity::pallet::SignatureOf<Runtime> {
-        // BenchmarkHelper trait 不返回 Result；夹具缺失或越界属于基准环境配置错误，必须停止。
+        // BenchmarkHelper trait 不返回 Result；夹具缺失或越界属于基准环境配置错误，必须停止。 / BenchmarkHelper trait does not return Result; fixtures missing or crossing the boundary is a reference environment configuration error and must be stopped.
         let signature = sp_io::crypto::sr25519_sign(0.into(), signer, message)
             .expect("benchmark keystore must contain the generated sr25519 signer");
         signature
@@ -1801,11 +1810,11 @@ impl identity::BenchmarkHelper<AccountId, identity::pallet::SignatureOf<Runtime>
     }
 }
 
-// 机构自定义账户关闭由签名账户提交明确 CID 与岗位码；业务 pallet 通过统一岗位授权
-// 查询校验人员的有效任职及岗位的具体业务权限。
+// 机构自定义账户关闭由签名账户提交明确 CID 与岗位码；业务 pallet 通过统一岗位授权 / The institutional custom account is closed by the signature account to submit a clear CID and job code; business pallet through unified post authorization
+// 查询校验人员的有效任职及岗位的具体业务权限。 / Inquire about the valid position of the verification personnel and the specific business authority of the position.
 
-/// 完整 CID 的顶层业务能力策略：固定机构、注册局与立法业务各走共享目录，
-/// 普通机构开放自身治理、账户生命周期和原生转账；顶层允许不授予岗位权限。
+/// 完整 CID 的顶层业务能力策略：固定机构、注册局与立法业务各走共享目录， / Complete CID's top-level business capability strategy: fixed institutions, registries and legislative services go through the shared catalog,
+/// 普通机构开放自身治理、账户生命周期和原生转账；顶层允许不授予岗位权限。 / Ordinary institutions are open to self-governance, account lifecycle and native transfer; the top level is allowed not to grant post authority.
 pub struct RuntimeInstitutionCapabilityPolicy;
 
 impl entitybase::InstitutionCapabilityPolicy for RuntimeInstitutionCapabilityPolicy {
@@ -2001,7 +2010,7 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
         else {
             return false;
         };
-        // CREG 管理员只能管理本市公民身份；出生地不参与居住地注册权限。
+        // CREG 管理员只能管理本市公民身份；出生地不参与居住地注册权限。 / CREG administrators can only manage the citizenship of the city; the place of birth does not participate in the registration authority of the place of residence.
         registry_province_code.as_ref() == residence_province_code
             && registry_city_code.as_ref() == residence_city_code
     }
@@ -2045,8 +2054,8 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
         else {
             return false;
         };
-        // 匿名 CID 为全国号、无省市归属:只要求发起主体是在册注册局(省级 FRG /
-        // 市级 CREG)且持 identity 管理权,不做辖区匹配。
+        // 匿名 CID 为全国号、无省市归属:只要求发起主体是在册注册局(省级 FRG / / Anonymous CID is the national number, no province or city belongs to: only the initiator is required to be in the registered registration bureau (provincial FRG /
+        // 市级 CREG)且持 identity 管理权,不做辖区匹配。 / Municipal CREG) and hold the right to manage identity, do not match the jurisdiction.
         const CITY_REGISTRY_CODE: primitives::cid::code::InstitutionCode = *b"CREG";
         if actor_code != primitives::cid::code::FRG && actor_code != CITY_REGISTRY_CODE {
             return false;
@@ -2101,8 +2110,8 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
         identity::AreaCodeBound,
         identity::AreaCodeBound,
     )> {
-        // 基准 externalities 使用 fresh spec-genesis；这里选择 FRG 首个省专员岗位，
-        // 不伪造“管理员即有权”的旁路。计时区间内仍由正式岗位权限目录完成授权。
+        // 基准 externalities 使用 fresh spec-genesis；这里选择 FRG 首个省专员岗位， / The benchmark externalities uses fresh spec-genesis; here is the first provincial commissioner position of FRG,
+        // 不伪造“管理员即有权”的旁路。计时区间内仍由正式岗位权限目录完成授权。 / Do not fake the bypass of "administrator has the right". Within the time interval, the authorization is still completed by the official post authority catalog.
         let province = primitives::cid::code::PROVINCE_CODE_INFOS
             .first()?
             .province_code;
@@ -2176,7 +2185,7 @@ impl square::SquarePostCitizenIdentityProvider<AccountId> for RuntimeSquarePostC
     #[cfg(feature = "runtime-benchmarks")]
     #[allow(clippy::expect_used)]
     fn benchmark_seed_identity(account_id: &AccountId) -> Vec<u8> {
-        // Benchmark 接口必须返回有效 CID；种子未形成双向绑定时立即停止，禁止伪造默认身份。
+        // Benchmark 接口必须返回有效 CID；种子未形成双向绑定时立即停止，禁止伪造默认身份。 / The Benchmark interface must return a valid CID; it will stop immediately when the seed does not form a two-way binding, and it is forbidden to forge the default identity.
         <RuntimeCitizenIdentityReader as engingcore::CitizenIdentityReader<AccountId>>::benchmark_seed_identity(
             account_id,
             &identity::PopulationScope::Country,
@@ -2208,23 +2217,23 @@ impl citizenissue::Config for Runtime {
 }
 
 parameter_types! {
-    /// 决议发行治理参数（统一来源于 primitives 常量）。
+    /// 决议发行治理参数（统一来源于 primitives 常量）。 / Resolve the issuance of governance parameters (unified from primitives constants).
     pub const ResolutionIssuanceMaxReasonLen: u32 = primitives::count_const::RESOLUTION_ISSUANCE_MAX_REASON_LEN;
     pub const ResolutionIssuanceMaxAllocations: u32 = primitives::count_const::RESOLUTION_ISSUANCE_MAX_ALLOCATIONS;
     pub const ResolutionIssuanceMaxTotalIssuance: u128 = u128::MAX;
     pub const ResolutionIssuanceMaxSingleIssuance: u128 = 14_434_973_780_000;
-    /// Runtime 升级治理提案备注最大长度。
+    /// Runtime 升级治理提案备注最大长度。 / Runtime upgrades the maximum length of the governance proposal note.
     pub const RuntimeUpgradeMaxReasonLen: u32 = 1024;
-    /// Runtime wasm 最大长度（字节）。
+    /// Runtime wasm 最大长度（字节）。 / Runtime wasm maximum length (bytes).
     pub const RuntimeUpgradeMaxCodeSize: u32 = 5 * 1024 * 1024;
-    /// 管理员治理：单个注册机构账户管理员上限。
+    /// 管理员治理：单个注册机构账户管理员上限。 / Administrator governance: the upper limit of the account administrator of a single registered institution.
     ///
-    /// 机构岗位快照覆盖1989人场景，不约束个人成员或个人冻结快照。
+    /// 机构岗位快照覆盖1989人场景，不约束个人成员或个人冻结快照。 / Institutional post snapshots cover 1989 people, and do not restrict individual members or personal freeze snapshots.
     pub const MaxSnapshotVoters: u32 = 1989;
-    /// 管理员治理：单个个人账户管理员上限。
+    /// 管理员治理：单个个人账户管理员上限。 / Administrator governance: the upper limit of a single personal account administrator.
     pub const MaxPersonalAccountAdmins: u32 = primitives::multisig::MAX_PERSONAL_ADMINS;
-    /// GRANDPA authority set 变更生效延迟（单位：区块）。
-    /// 取非 0，给运维注入新 gran 私钥预留窗口，避免立即切换导致短时失票。
+    /// GRANDPA authority set 变更生效延迟（单位：区块）。 / GRANDPA authority set change effective delay (unit: block).
+    /// 取非 0，给运维注入新 gran 私钥预留窗口，避免立即切换导致短时失票。 / Take non-0 and inject a new gran private key reserved window into the operation and maintenance to avoid immediate switching leading to short-term ticket loss.
     pub const GrandpaAuthoritySetChangeDelay: u32 = 30;
 }
 
@@ -2247,8 +2256,8 @@ impl grandpakey::Config for Runtime {
     type WeightInfo = grandpakey::weights::SubstrateWeight<Runtime>;
 }
 
-/// 执行期手续费分账适配器：把 `Currency` 产生的 `NegativeImbalance`
-/// 转成统一分账器接收的 `Credit`（80% 全节点 / 10% 国家储委会 / 10% 安全基金）。
+/// 执行期手续费分账适配器：把 `Currency` 产生的 `NegativeImbalance` / Execution period fee split adapter: the `NegativeImbalance` generated by `Currency`
+/// 转成统一分账器接收的 `Credit`（80% 全节点 / 10% 国家储委会 / 10% 安全基金）。 / Converted to the "Credit" received by the unified divider (80% full node / 10% National Reserve Commission / 10% safety fund).
 pub struct OnchainExecutionFeeDistributor;
 
 impl frame_support::traits::OnUnbalanced<pallet_balances::NegativeImbalance<Runtime>>
@@ -2256,13 +2265,13 @@ impl frame_support::traits::OnUnbalanced<pallet_balances::NegativeImbalance<Runt
 {
     fn on_nonzero_unbalanced(amount: pallet_balances::NegativeImbalance<Runtime>) {
         use frame_support::traits::fungible::Balanced;
-        // 将 NegativeImbalance 等额转换为统一分账器使用的 Credit。
+        // 将 NegativeImbalance 等额转换为统一分账器使用的 Credit。 / Convert the equivalent amount of NegativeImbalance into Credit used by the unified divider.
         let value = frame_support::traits::Imbalance::peek(&amount);
-        // 消费 NegativeImbalance，让付款账户的余额变化正式生效。
+        // 消费 NegativeImbalance，让付款账户的余额变化正式生效。 / Consume NegativeImbalance, so that the balance change of the payment account officially takes effect.
         drop(amount);
-        // 用 Balanced trait 从“零”铸造等额 Credit 并交给统一分账器。
-        // 注意：drop(NegativeImbalance) 已将资金从流通中移除，
-        // issue() 再铸回等额 Credit 让 router 分配，总量不变。
+        // 用 Balanced trait 从“零”铸造等额 Credit 并交给统一分账器。 / Use the Balanced trait to mint an equal amount of Credit from "zero" and hand it over to the unified divider.
+        // 注意：drop(NegativeImbalance) 已将资金从流通中移除， / Note: drop (NegativeImbalance) has removed funds from circulation,
+        // issue() 再铸回等额 Credit 让 router 分配，总量不变。 / Issue() Then cast back the same amount of Credit to the router to distribute, and the total amount remains unchanged.
         let credit = <Balances as Balanced<AccountId>>::issue(value);
 
         type DistributionRouter = onchain::OnchainFeeRouter<
@@ -2280,23 +2289,23 @@ pub struct RuntimeMultisigWeights;
 
 impl multisig::weights::WeightInfo for RuntimeMultisigWeights {
     fn propose_transfer() -> Weight {
-        // 多签提案与执行都使用此权重上界，额外计入达标记录的一次读取。
+        // 多签提案与执行都使用此权重上界，额外计入达标记录的一次读取。 / Both multi-sign proposal and execution use this weight upper boundary, and an additional reading of the standard record is included.
         multisig::weights::SubstrateWeight::<Runtime>::propose_transfer()
             .saturating_add(Weight::from_parts(10_000_000, 3_000))
             .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(1))
-            // Also bound background execution, outside the signed fee extension.
+            // 已签名交易费用扩展之外的后台执行同样必须纳入资源预算。 / Also bound background execution, outside the signed fee extension.
             .saturating_add(<crate::evm_accounts::EvmAccountMapping as frame_support::traits::Get<Weight>>::get().saturating_mul(4))
     }
 
     fn propose_safety_fund_transfer() -> Weight {
         multisig::weights::SubstrateWeight::<Runtime>::propose_safety_fund_transfer()
-            // Also bound background execution, outside the signed fee extension.
+            // 已签名交易费用扩展之外的后台执行同样必须纳入资源预算。 / Also bound background execution, outside the signed fee extension.
             .saturating_add(<crate::evm_accounts::EvmAccountMapping as frame_support::traits::Get<Weight>>::get().saturating_mul(4))
     }
 
     fn propose_sweep_to_main() -> Weight {
         multisig::weights::SubstrateWeight::<Runtime>::propose_sweep_to_main()
-            // Also bound background execution, outside the signed fee extension.
+            // 已签名交易费用扩展之外的后台执行同样必须纳入资源预算。 / Also bound background execution, outside the signed fee extension.
             .saturating_add(<crate::evm_accounts::EvmAccountMapping as frame_support::traits::Get<Weight>>::get().saturating_mul(4))
     }
 
@@ -2316,16 +2325,16 @@ impl multisig::Config for Runtime {
     type MaxRemarkLen = ConstU32<256>;
     type OnchainFeeCharger =
         onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
-    // 多签配置查询使用个人完整模块与runtime机构聚合查询。
-    // 转账治理时 multisig-transfer 通过 union 调用,先问个人侧、再问机构侧。
+    // 多签配置查询使用个人完整模块与runtime机构聚合查询。 / Multi-sign configuration query uses personal complete modules and runtime institutional aggregate queries.
+    // 转账治理时 multisig-transfer 通过 union 调用,先问个人侧、再问机构侧。 / When transferring money, multisig-transfer is called through union, ask the individual side first, and then ask the institution side.
     type PersonalQuery = personal::Pallet<Runtime>;
     type InstitutionQuery = RuntimeInstitutionQuery;
     type WeightInfo = RuntimeMultisigWeights;
 }
 
-/// 机构生命周期聚合查询。
+/// 机构生命周期聚合查询。 / Institutional lifecycle aggregate query.
 ///
-/// 下游交易模块只依赖本适配器；runtime 内部按公权、私权顺序查询两个生命周期 pallet。
+/// 下游交易模块只依赖本适配器；runtime 内部按公权、私权顺序查询两个生命周期 pallet。 / The downstream trading module only relies on this adapter; runtime internally queries two lifecycle pallets in the order of public and private rights.
 pub struct RuntimeInstitutionQuery;
 
 impl entitybase::InstitutionMultisigQuery<AccountId> for RuntimeInstitutionQuery {
@@ -2372,7 +2381,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId> for RuntimeInstitutionQuery
     }
 }
 
-/// 机构存在性统一按 CID 查询；公权、私权只是存储分区，不形成第二身份。
+/// 机构存在性统一按 CID 查询；公权、私权只是存储分区，不形成第二身份。 / The existence of the institution is uniformly queried according to CID; public power and private power are only stored in the subdivision and do not form a second identity.
 pub struct RuntimeInstitutionCidQuery;
 
 impl entitybase::InstitutionCidQuery<engingcore::types::CidNumber> for RuntimeInstitutionCidQuery {
@@ -2382,10 +2391,10 @@ impl entitybase::InstitutionCidQuery<engingcore::types::CidNumber> for RuntimeIn
     }
 }
 
-/// 通用机构治理结果路由适配器。
+/// 通用机构治理结果路由适配器。 / General institutional governance result routing adapter.
 ///
-/// 已完成自身业务校验的任免/治理模块可用它按机构码选择 entity 模组；
-/// `electionvote` 不使用本适配器，选举结果必须先回到创建提案的具体选举业务模块复核。
+/// 已完成自身业务校验的任免/治理模块可用它按机构码选择 entity 模组； / The appointment and dismissal/governance module that has completed its own business verification can be used to select the entity module according to the institution code;
+/// `electionvote` 不使用本适配器，选举结果必须先回到创建提案的具体选举业务模块复核。 / `electionvote` does not use this adapter, and the election results must first be reviewed back to the specific election business module that creates the proposal.
 pub struct RuntimeInstitutionGovernanceResultHandler;
 
 impl entitybase::InstitutionGovernanceResultHandler
@@ -2402,7 +2411,7 @@ impl entitybase::InstitutionGovernanceResultHandler
     }
 }
 
-/// 法定代表人及其当前钱包只从所属实体和 identity 查询。
+/// 法定代表人及其当前钱包只从所属实体和 identity 查询。 / The legal representative and his current wallet can only be inquired from the entity and identity to which he belongs.
 pub struct RuntimeInstitutionLegalRepresentativeQuery;
 
 impl entitybase::InstitutionLegalRepresentativeQuery<AccountId> for RuntimeInstitutionLegalRepresentativeQuery {
@@ -2420,10 +2429,10 @@ impl entitybase::InstitutionLegalRepresentativeQuery<AccountId> for RuntimeInsti
     }
 }
 
-// 链下交易清算模块配置
-/// CID 机构登记表查询实现。
+// 链下交易清算模块配置 / Configuration of off-chain transaction clearing module
+/// CID 机构登记表查询实现。 / CID institution registration form query realization.
 ///
-/// 由 runtime 路由到所属公私实体，并以岗位业务权限校验签名。
+/// 由 runtime 路由到所属公私实体，并以岗位业务权限校验签名。 / Route from runtime to the public and private entity to which it belongs, and proofread the signature verification name with the job business authority.
 pub struct MultisigCidAccountQuery;
 
 impl offchain::bank_check::CidAccountQuery<AccountId> for MultisigCidAccountQuery {
@@ -2478,15 +2487,15 @@ impl offchain::bank_check::CidAccountQuery<AccountId> for MultisigCidAccountQuer
         )
     }
 
-    /// 清算行资格由身份注册局 eligible-search 负责筛选。
-    /// 链上不保存 subject_property/sub_type/parent_cid_number，这里只确认该地址属于已登记的
-    /// CID 机构账户,避免把 CID 内部机构类型字段重复落到链上。
+    /// 清算行资格由身份注册局 eligible-search 负责筛选。 / The qualification of the clearing bank is screened by the eligible-search of the Identity Registration Bureau.
+    /// 链上不保存 subject_property/sub_type/parent_cid_number，这里只确认该地址属于已登记的 / subject_property/sub_type/parent_cid_number is not saved on the chain. It is only confirmed that the address is registered.
+    /// CID 机构账户,避免把 CID 内部机构类型字段重复落到链上。 / CID institution account, avoid repeating the CID internal institution type field on the chain.
     fn is_clearing_bank_eligible(addr: &AccountId) -> bool {
         RuntimeInstitutionQuery::account_exists(addr)
     }
 
-    /// 判定 `bank` 主账户对应的机构是否
-    /// 已声明为清算行节点(链上 `ClearingBankNodes` 存在该 cid_number 记录)。
+    /// 判定 `bank` 主账户对应的机构是否 / Determine whether the corresponding institution of `bank` main account
+    /// 已声明为清算行节点(链上 `ClearingBankNodes` 存在该 cid_number 记录)。 / It has been declared as a clearing line node (the cid_number record exists in `ClearingBankNodes` on the chain).
     fn is_registered_clearing_node(bank: &AccountId) -> bool {
         let Some((cid_number, _account_name)) = Self::account_info(bank) else {
             return false;
@@ -2544,20 +2553,20 @@ fn seed_benchmark_public_seats(
 
 #[cfg(feature = "runtime-benchmarks")]
 fn seed_benchmark_joint_members_origin() -> Result<RuntimeOrigin, ()> {
-    use primitives::cid::{china::{china_cb::CHINA_CB, china_ch::CHINA_CH}, code::{NRC, PRC, PRB}};
+    use primitives::cid::{country::{country_cb::COUNTRY_CB, country_ch::COUNTRY_CH}, code::{NRC, PRC, PRB}};
 
-    let nrc = CHINA_CB.first().ok_or(())?;
+    let nrc = COUNTRY_CB.first().ok_or(())?;
     let cid = publicentity::CidNumberOf::<Runtime>::try_from(nrc.cid_number.as_bytes().to_vec())
         .map_err(|_| ())?;
     if !publicentity::Institutions::<Runtime>::contains_key(&cid) {
         ::genesis::institution::build::<Runtime>();
     }
-    // 各机构的合成钱包进入真实的身份和任职校验路径。
+    // 各机构的合成钱包进入真实的身份和任职校验路径。 / The synthetic wallets of each institution enter the real identity and job verification path.
     let proposer = seed_benchmark_public_seats(nrc.cid_number, NRC)?;
-    for entry in CHINA_CB.iter().skip(1) {
+    for entry in COUNTRY_CB.iter().skip(1) {
         seed_benchmark_public_seats(entry.cid_number, PRC)?;
     }
-    for entry in CHINA_CH {
+    for entry in COUNTRY_CH {
         seed_benchmark_public_seats(entry.cid_number, PRB)?;
     }
     Ok(RuntimeOrigin::from(frame_system::RawOrigin::Signed(proposer)))
@@ -2582,8 +2591,8 @@ impl EnsureOrigin<RuntimeOrigin> for EnsureNrcMember {
 }
 
 pub(crate) fn is_nrc_member(who: &AccountId) -> bool {
-    // NRC 是固定创世机构，清单缺失属于不可恢复的 runtime 配置错误。
-    let nrc_cid_number = primitives::cid::china::china_cb::CHINA_CB
+    // NRC 是固定创世机构，清单缺失属于不可恢复的 runtime 配置错误。 / NRC is a fixed creation organization, and the missing list is an irrecoverable runtime configuration error.
+    let nrc_cid_number = primitives::cid::country::country_cb::COUNTRY_CB
         .first()
         .map(|n| n.cid_number.as_bytes())
         .unwrap_or_else(|| panic!("NRC CID must exist"));
@@ -2591,7 +2600,7 @@ pub(crate) fn is_nrc_member(who: &AccountId) -> bool {
     PublicEntity::is_active_assignment(nrc_cid_number, who, primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER)
 }
 
-/// 联合提案发起权限：国家储委会（CHINA_CB[0]）+ 43个省储委会（CHINA_CB[1..44]）。
+/// 联合提案发起权限：国家储委会（COUNTRY_CB[0]）+ 43个省储委会（COUNTRY_CB[1..44]）。 / Joint proposals may be initiated by the National Reserve Committee (COUNTRY_CB[0]) and the 43 Provincial Reserve Committees (COUNTRY_CB[1..44]).
 pub struct EnsureJointProposer;
 
 impl EnsureOrigin<RuntimeOrigin> for EnsureJointProposer {
@@ -2643,8 +2652,8 @@ impl upgrade::RuntimeCodeExecutor for RuntimeSetCodeExecutor {
     ) -> DispatchResult {
         #[cfg(feature = "runtime-benchmarks")]
         {
-            // benchmark 需要衡量治理编排本身的真实路径，
-            // PoW暂存执行真实实现；系统set_code另按SystemWeightInfo计费，此处不重复写:code。
+            // benchmark 需要衡量治理编排本身的真实路径， / Benchmark needs to measure the real path of governance arrangement itself,
+            // PoW暂存执行真实实现；系统set_code另按SystemWeightInfo计费，此处不重复写:code。 / PoW temporary storage execution real implementation; system set_code is billed separately according to SystemWeightInfo, and do not write:code here.
             if code.is_empty() || pow_params.validate().is_err() || activate_at == 0 {
                 Err(sp_runtime::DispatchError::Other("empty runtime code"))
             } else {
@@ -2667,9 +2676,9 @@ impl upgrade::RuntimeCodeExecutor for RuntimeSetCodeExecutor {
 }
 
 parameter_types! {
-    // 立法院模块边界常量(立法与宪法协议,第1步)
+    // 立法院模块边界常量(立法与宪法协议,第1步) / Legislative Yuan Module Boundary Constant (Legislation and Constitutional Agreement, Step 1)
     pub const LegislationMaxTitleLen: u32 = 256;
-    pub const LegislationMaxTextLen: u32 = 8192; // 条/款正文(宪法部分条较长)
+    pub const LegislationMaxTextLen: u32 = 8192; // 条/款正文(宪法部分条较长) / Article/text (the article of the constitution is longer)
     pub const LegislationMaxClausesPerArticle: u32 = 50;
     pub const LegislationMaxArticlesPerSection: u32 = 200;
     pub const LegislationMaxSectionsPerChapter: u32 = 50;
@@ -2682,7 +2691,7 @@ impl election::Config for Runtime {}
 impl legislation::Config for Runtime {
     type ActivationWeightBudget = engingcore::BlockWeightFraction<Runtime, 32>;
     type RuntimeEvent = RuntimeEvent;
-    // 立法投票引擎接真实 legislationvote sub-pallet(立法与宪法协议),投票端到端流程打通。
+    // 立法投票引擎接真实 legislationvote sub-pallet(立法与宪法协议),投票端到端流程打通。 / The legislative voting engine connects the real legislationvote sub-pallet (legislation and constitutional agreement), and the voting end-to-end process is opened.
     type LegislationVoteEngine = LegislationVote;
     type InstitutionCidQuery = RuntimeInstitutionCidQuery;
     type InstitutionRoleAuthorization = RuntimeInstitutionRoleAuthorization;
@@ -2704,6 +2713,7 @@ impl engingcore::JointVoteResultCallback for RuntimeJointVoteResultCallback {
         use upgrade::weights::WeightInfo as _;
         let value = upgrade::weights::SubstrateWeight::<Runtime>::propose_runtime_upgrade()
             .max(resolutionissue::weights::SubstrateWeight::<Runtime>::propose_issuance());
+        // 保留既有回调基线；在其证明大小重置之后再叠加新的映射证明预算，防止新增开销被丢弃。
         // Preserve the existing callback baseline; append the new mapping proof
         // budget after its proof-size reset so the extra cost is not discarded.
         Weight::from_parts(value.ref_time(), 0)
@@ -2767,12 +2777,12 @@ impl engingcore::Config for Runtime {
     type CleanupKeysPerStep = ConstU32<256>;
     type CitizenIdentityReader = RuntimeCitizenIdentityReader;
     type JointVoteResultCallback = RuntimeJointVoteResultCallback;
-    // 内部投票终态回调注册 6 个顶层槽位；公权/私权机构生命周期共用一个 tuple 槽位，
-    // 个人多签生命周期与成员治理由同一个personal回调处理。
-    // 顺序按调用频率降序:transfer / multisig manage 类业务最频繁,
-    // grandpa key 替换最稀有放最后(tuple iterate 时命中越早越省 gas)。
-    // 每个 Executor 通过 MODULE_TAG 前缀 + 独立存储键互斥认领本模块提案,
-    // 非己方提案直接 Ok(()) skip,顺序不影响行为正确性。
+    // 内部投票终态回调注册 6 个顶层槽位；公权/私权机构生命周期共用一个 tuple 槽位， / Internal voting final state callback registration 6 top-level slots; public/private power institutions lifecycle share a tuple slot,
+    // 个人多签生命周期与成员治理由同一个personal回调处理。 / Individual multi-sign lifecycle and member governance are handled by the same personal callback.
+    // 顺序按调用频率降序:transfer / multisig manage 类业务最频繁, / The order is descended by call frequency: transfer / multisig manage business is the most frequent,
+    // grandpa key 替换最稀有放最后(tuple iterate 时命中越早越省 gas)。 / Grandpa key replaces the rarest one and puts it at the end (the sooner the tuple iterate hits, the more gas is saved).
+    // 每个 Executor 通过 MODULE_TAG 前缀 + 独立存储键互斥认领本模块提案, / Each Executor claims this module proposal through the MODULE_TAG prefix + independent storage key mutually exclusive,
+    // 非己方提案直接 Ok(()) skip,顺序不影响行为正确性。 / Non-own proposals are directly Ok(()) skip, and the order does not affect the correctness of the behavior.
     type InternalVoteResultCallback = (
         multisig::InternalVoteExecutor<Runtime>,
         (
@@ -2788,19 +2798,19 @@ impl engingcore::Config for Runtime {
     type MaxSnapshotVoters = MaxSnapshotVoters;
     type TimeProvider = pallet_timestamp::Pallet<Runtime>;
     type WeightInfo = engingcore::weights::SubstrateWeight<Runtime>;
-    // 四类 timeout / cleanup / mode 终态副作用通过递归 Track tuple 派发。
+    // 四类 timeout / cleanup / mode 终态副作用通过递归 Track tuple 派发。 / Four types of timeout / cleanup / mode end-state side effects are distributed by recursive Track tuple.
     type TrackHandlers = (
         InternalVote,
         (JointVote, (LegislationVote, (ElectionVote, ()))),
     );
-    // 立法投票(立法与宪法协议):终态业务回调接 legislation，Track 接 legislationvote。
-    // ProposalOwner 决定由法律、任免或预算业务认领；B1 先装配法律业务壳。
+    // 立法投票(立法与宪法协议):终态业务回调接 legislation，Track 接 legislationvote。 / Legislative voting (legislation and constitutional agreement): final business callback to legislation, Track to legislationvote.
+    // ProposalOwner 决定由法律、任免或预算业务认领；B1 先装配法律业务壳。 / ProposalOwner decides to be claimed by law, appointment and dismissal or budget business; B1 first assembles the legal business shell.
     type LegislationVoteResultCallback = (Legislation,);
     type ElectionVoteResultCallback = ElectionVote;
 }
 
-// Sub-pallet Config 注入。共用基础设施 engingcore::Config 已 impl 完;
-// sub-pallet 各自 Config 需 RuntimeEvent + 自家 WeightInfo。
+// Sub-pallet Config 注入。共用基础设施 engingcore::Config 已 impl 完; / Sub-pallet Config injection. Shared infrastructure engingcore::Config has been completed;
+// sub-pallet 各自 Config 需 RuntimeEvent + 自家 WeightInfo。 / Sub-pallet each Config requires RuntimeEvent + its own WeightInfo.
 impl internalvote::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
@@ -2816,7 +2826,7 @@ impl jointvote::Config for Runtime {
 impl electionvote::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type MaxElectionCandidates = ConstU32<256>;
-    // 互选选民来自 VotePlan 指定岗位的有效任职快照，不从 admins 推导。
+    // 互选选民来自 VotePlan 指定岗位的有效任职快照，不从 admins 推导。 / The valid job snapshots of the alternate voters from the designated positions of VotePlan are not derived from admins.
     type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
     type WeightInfo = electionvote::weights::SubstrateWeight<Runtime>;
 }
@@ -2835,9 +2845,9 @@ frame_support::parameter_types! {
     pub const MaxDeclarationLen: u32 = 2048;
 }
 
-/// 创世机构 seeding 注入实现:runtime 侧调用 institution::build。
-/// Runtime 装配公私实体，可直接复用创世规格播种器，
-/// 因此治理耦合留在 runtime 层,不再作为 genesis pallet Config 的 supertrait。
+/// 创世机构 seeding 注入实现:runtime 侧调用 institution::build。 / Genesis institution seeding injection implementation: runtime side call institution::build.
+/// Runtime 装配公私实体，可直接复用创世规格播种器， / Runtime assembles public and private entities, which can directly reuse the Genesis specification seeder,
+/// 因此治理耦合留在 runtime 层,不再作为 genesis pallet Config 的 supertrait。 / Therefore, the governance coupling remains at the runtime layer and is no longer used as the supertrait of genesis pallet Config.
 pub struct RuntimeGenesisSeeder;
 impl ::genesis::GenesisInstitutionSeeder for RuntimeGenesisSeeder {
     fn seed() {
@@ -2933,7 +2943,7 @@ impl engingcore::InternalVoteProvider<AccountId> for RuntimeInternalVoteProvider
 
 }
 
-/// 跨业务机构岗位授权路由；CID 必须只存在于公权或私权一个机构目录中。
+/// 跨业务机构岗位授权路由；CID 必须只存在于公权或私权一个机构目录中。 / Cross-business agency post authorization routing; CID must only exist in an institutional directory of public or private rights.
 pub struct RuntimeInstitutionRoleAuthorization;
 
 impl InstitutionRoleAuthorizationQuery<AccountId> for RuntimeInstitutionRoleAuthorization {
@@ -2999,7 +3009,7 @@ impl InstitutionRoleAuthorizationQuery<AccountId> for RuntimeInstitutionRoleAuth
     }
 }
 
-/// 返回 `Some(true)` 表示公权、`Some(false)` 表示私权；不存在或双重登记均拒绝。
+/// 返回 `Some(true)` 表示公权、`Some(false)` 表示私权；不存在或双重登记均拒绝。 / Return `Some(true)` means public rights, `Some(false)` means private rights; non-existent or double registration is rejected.
 fn institution_role_directory(cid_number: &[u8]) -> Option<bool> {
     let public_cid =
         publicentity::pallet::CidNumberOf::<Runtime>::try_from(cid_number.to_vec()).ok();
@@ -3018,7 +3028,7 @@ fn institution_role_directory(cid_number: &[u8]) -> Option<bool> {
     }
 }
 
-/// 内部投票与联合投票统一读取公权或私权机构的岗位任职快照。
+/// 内部投票与联合投票统一读取公权或私权机构的岗位任职快照。 / Internal voting and joint voting are unified to read snapshots of the positions of public or private institutions.
 pub struct RuntimeInstitutionRoleProvider;
 
 impl engingcore::InstitutionRoleProvider<AccountId> for RuntimeInstitutionRoleProvider {
@@ -3106,12 +3116,12 @@ impl engingcore::CitizenIdentityReader<AccountId> for RuntimeCitizenIdentityRead
             VotingEligibilityVersions, VotingIdentity, VotingIdentityByCid,
         };
 
-        // identity 按 timestamp 校验护照窗口；benchmark externalities 的
-        // 创世时间为 0，先推进到稳定的 2027 年时间点。
+        // identity 按 timestamp 校验护照窗口；benchmark externalities 的 / Identity check passport window by timestamp; benchmark externalities's
+        // 创世时间为 0，先推进到稳定的 2027 年时间点。 / The creation time is 0, and it will advance to a stable time point of 2027.
         pallet_timestamp::Pallet::<Runtime>::set_timestamp(1_800_000_000_000);
         PopulationReadyDate::<Runtime>::put(identity::Pallet::<Runtime>::current_date_int());
         let now = frame_system::Pallet::<Runtime>::block_number();
-        // 每个 benchmark 账户必须得到不同的公民 CID；固定哈希长度不会超过协议边界。
+        // 每个 benchmark 账户必须得到不同的公民 CID；固定哈希长度不会超过协议边界。 / Each benchmark account must receive a different citizen CID; the fixed hash length will not exceed the agreement boundary.
         let cid_number: identity::CidNumberBound = CidByAccountId::<Runtime>::get(who)
             .unwrap_or_else(|| {
                 let public_key = alloc::format!("{:?}", who);
@@ -3220,25 +3230,25 @@ impl engingcore::CitizenIdentityReader<AccountId> for RuntimeCitizenIdentityRead
         }
     }
 }
-// pallet_assets 内核接入(链上资产发行 第八节)+ OnchainIssue 外壳配置
+// pallet_assets 内核接入(链上资产发行 第八节)+ OnchainIssue 外壳配置 / pallet_assets Kernel Access (On-chain Asset Issuance Section 8) + OnchainIssue Shell Configuration
 //
-// pallet_assets 是用户代币的内核 storage / 资产记账实现,
-// **所有原生 extrinsic 在 RuntimeCallFilter 中 reject**。
-// 业务调用必须经由 OnchainIssue::propose_* → InternalVote/JointVote callback →
-// onchainissue 内部以 Root 调用 pallet_assets 的内核 API。
+// pallet_assets 是用户代币的内核 storage / 资产记账实现, / pallet_assets is the kernel storage / asset accounting implementation of user tokens,
+// **所有原生 extrinsic 在 RuntimeCallFilter 中 reject**。 / **All native extrinsic reject in RuntimeCallFilter**.
+// 业务调用必须经由 OnchainIssue::propose_* → InternalVote/JointVote callback → / Business calls must go through OnchainIssue::propose_* → InternalVote/JointVote callback →
+// onchainissue 内部以 Root 调用 pallet_assets 的内核 API。 / Onchainissue internally calls the kernel API of pallet_assets with Root.
 //
-// pallet_assets 的 deposit 系列常量统一为 0，仅保留底层资产记账能力。
-// 当前 OnchainIssue 对外调用仍由 RuntimeCallFilter 拒绝；后续业务实装时，
-// 费用类型必须进入统一 FeeRoute，实际链上执行费必须复用统一执行收费接口，
-// 不得恢复专用创建费、押金收费或其它旁路。
+// pallet_assets 的 deposit 系列常量统一为 0，仅保留底层资产记账能力。 / The deposit series constant of pallet_assets is unified to 0, and only the bottom asset accounting ability is retained.
+// 当前 OnchainIssue 对外调用仍由 RuntimeCallFilter 拒绝；后续业务实装时， / At present, OnchainIssue external calls are still rejected by RuntimeCallFilter; when the subsequent business is installed,
+// 费用类型必须进入统一 FeeRoute，实际链上执行费必须复用统一执行收费接口， / The fee type must enter the unified FeeRoute, and the actual on-chain execution fee must be reused the unified execution charging interface.
+// 不得恢复专用创建费、押金收费或其它旁路。 / Special creation fees, deposit fees or other bypasses shall not be restored.
 
 parameter_types! {
-    /// 资产 metadata 字符串字段长度上限(name / symbol / description),
-    /// 与 onchainissue::Config::MaxAssetNameLen 等参数对齐。
+    /// 资产 metadata 字符串字段长度上限(name / symbol / description), / Asset metadata string field length limit (name / symbol / description),
+    /// 与 onchainissue::Config::MaxAssetNameLen 等参数对齐。 / Align with parameters such as onchainissue::Config::MaxAssetNameLen.
     pub const AssetsStringLimit: u32 = 64;
-    /// 单批 destroy 时一次清理的账户/审批上限。
+    /// 单批 destroy 时一次清理的账户/审批上限。 / The upper limit of the account/approval cleared at the time of a single batch of destroy.
     pub const AssetsRemoveItemsLimit: u32 = 1000;
-    /// pallet_assets 自身 deposit 系列常量；均设为 0，不承担业务收费职责。
+    /// pallet_assets 自身 deposit 系列常量；均设为 0，不承担业务收费职责。 / pallet_assets own deposit series constants; all set to 0, do not bear the responsibility of business charges.
     pub const AssetsDepositZero: Balance = 0;
 }
 
@@ -3249,10 +3259,10 @@ impl pallet_assets::Config for Runtime {
     type AssetId = u32;
     type AssetIdParameter = codec::Compact<u32>;
     type Currency = Balances;
-    /// 外部 extrinsic 全部被 RuntimeCallFilter reject,这里 origin 设啥不影响实际入口。
-    /// CreateOrigin 接 EnsureSigned 仅为满足 trait Success=AccountId 约束;
-    /// ForceOrigin 接 EnsureRoot(Success=())。OnchainIssue 内部经 fungibles trait
-    /// (Create / Mutate)直接调内核 API,不走 extrinsic origin 路径。
+    /// 外部 extrinsic 全部被 RuntimeCallFilter reject,这里 origin 设啥不影响实际入口。 / External extrinsic are all rejected by RuntimeCallFilter, and the origin setting here does not affect the actual entrance.
+    /// CreateOrigin 接 EnsureSigned 仅为满足 trait Success=AccountId 约束; / CreateOrigin connects to EnsureSigned only to meet the trait Success=AccountId constraint;
+    /// ForceOrigin 接 EnsureRoot(Success=())。OnchainIssue 内部经 fungibles trait / ForceOrigin connects to EnsureRoot(Success=()). OnchainIssue internal through fungibles trait
+    /// (Create / Mutate)直接调内核 API,不走 extrinsic origin 路径。 / (Create / Mutate) Directly tune the kernel API without taking the extrinsic origin path.
     type CreateOrigin =
         frame_support::traits::AsEnsureOriginWithArg<frame_system::EnsureSigned<AccountId>>;
     type ForceOrigin = frame_system::EnsureRoot<AccountId>;
@@ -3285,8 +3295,8 @@ parameter_types! {
 impl onchainissue::pallet::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
-    /// pallet_assets 内核类型绑定。onchainissue 通过该类型调内核 create / mint_into 等内部 API,
-    /// 不走原生 extrinsic(已被 RuntimeCallFilter 拦截)。
+    /// pallet_assets 内核类型绑定。onchainissue 通过该类型调内核 create / mint_into 等内部 API, / pallet_assets kernel type binding. Onchainissue through this type tone the kernel create / mint_into and other internal APIs,
+    /// 不走原生 extrinsic(已被 RuntimeCallFilter 拦截)。 / Do not go native extrinsic (intercepted by RuntimeCallFilter).
     type Assets = Assets;
     type InstitutionQuery = RuntimeInstitutionQuery;
     type InstitutionRoleAuthorization = RuntimeInstitutionRoleAuthorization;
@@ -3301,14 +3311,14 @@ impl onchainissue::pallet::Config for Runtime {
 }
 
 parameter_types! {
-    /// 零存储押金，不增设任何收费或退款规则。
+    /// 零存储押金，不增设任何收费或退款规则。 / Zero storage deposit, no additional charges or refund rules.
     pub const ReviveCodeHashLockupDepositPercent: Perbill = Perbill::zero();
-    /// 资源上限固定取正常单笔预算的一半，与手续费无关。
+    /// 资源上限固定取正常单笔预算的一半，与手续费无关。 / The upper limit of resources is fixed at half of the normal single budget, which has nothing to do with the handling fee.
     pub const ReviveMaxEthExtrinsicWeight: sp_runtime::FixedU128 =
         sp_runtime::FixedU128::from_rational(1, 2);
 }
 
-/// 只读报价与付款预检复用当前交易支付配置；实际扣款由同一收费器执行一次。
+/// 只读报价与付款预检复用当前交易支付配置；实际扣款由同一收费器执行一次。 / Read-only quotation and payment pre-checking reuse the current transaction payment configuration; the actual deduction is executed once by the same toll collector.
 pub struct RuntimeNativeFee;
 
 fn native_fee_error(
@@ -3355,7 +3365,7 @@ impl pallet_revive::evm::fees::NativeFee<Runtime> for RuntimeNativeFee {
     }
 }
 
-/// Ethereum 使用同一个整分余额账本；gas 仅约束执行资源，费用仍完全归原有制度。
+/// Ethereum 使用同一个整分余额账本；gas 仅约束执行资源，费用仍完全归原有制度。 / Ethereum uses the same whole-point balance ledger; gas only constrains the execution resources, and the cost is still completely under the original system.
 impl pallet_revive::Config for Runtime {
     type Time = crate::Timestamp;
     type Balance = Balance;
@@ -3429,7 +3439,7 @@ impl legislation::benchmarks::BenchmarkSetup for Runtime {
         System::set_block_number(1);
         super::Timestamp::set_timestamp(1800000000000);
         let find = |code| {
-            primitives::cid::china::china_lf::CHINA_LF
+            primitives::cid::country::country_lf::COUNTRY_LF
                 .iter()
                 .find(|entry| {
                     primitives::cid::code::institution_code_from_cid_number(entry.cid_number)
@@ -3506,7 +3516,7 @@ impl legislation::benchmarks::BenchmarkSetup for Runtime {
                 house.cid_number.as_bytes().to_vec(),
                 senate.cid_number.as_bytes().to_vec(),
             ],
-            executive: primitives::cid::china::china_zf::CHINA_ZF[0]
+            executive: primitives::cid::country::country_zf::COUNTRY_ZF[0]
                 .cid_number
                 .as_bytes()
                 .to_vec(),
@@ -3523,7 +3533,7 @@ impl engingcore::benchmarks::BenchmarkSetup for Runtime {
         use frame_system::RawOrigin;
         System::set_block_number(1);
         super::Timestamp::set_timestamp(1800000000000);
-        let entry = &primitives::cid::china::china_cb::CHINA_CB[0];
+        let entry = &primitives::cid::country::country_cb::COUNTRY_CB[0];
         let proposer: AccountId = frame_benchmarking::account(entry.cid_number, 0, 0);
         let cid: engingcore::CidNumber = entry.cid_number.as_bytes().to_vec().try_into().unwrap();
         let role: engingcore::RoleCode = primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
@@ -3533,7 +3543,7 @@ impl engingcore::benchmarks::BenchmarkSetup for Runtime {
         let id = engingcore::Pallet::<Runtime>::next_proposal_id();
         if cancel {
                 use ed25519_dalek::{Signer, SigningKey};
-            let pair = SigningKey::from_bytes(&[117u8; 32]); // 公开确定性基准输入，不用于任何真实节点。
+            let pair = SigningKey::from_bytes(&[117u8; 32]); // 公开确定性基准输入，不用于任何真实节点。 / Public deterministic benchmark input is not used for any real node.
             let new_key = pair.verifying_key().to_bytes();
             let old_key = SigningKey::from_bytes(&[116; 32]).verifying_key().to_bytes();
             if let Some(old) = grandpakey::CurrentGrandpaKeys::<Runtime>::get(&cid) {
@@ -3570,7 +3580,7 @@ impl engingcore::benchmarks::BenchmarkSetup for Runtime {
                 signature,
             )
             .unwrap();
-            // 发起人退出后提案已不可执行；另一名原快照委员执行合法取消。
+            // 发起人退出后提案已不可执行；另一名原快照委员执行合法取消。 / After the promoter withdrew, the proposal was no longer enforceable; another former snapshot member executed the legal cancellation.
             let caller = frame_benchmarking::account(entry.cid_number, 1, 0);
             let accounts = (0..primitives::count_const::NRC_COMMITTEE_SEATS).map(|index| {
                 let label = if index == 0 { "replacement" } else { entry.cid_number };
@@ -3581,7 +3591,7 @@ impl engingcore::benchmarks::BenchmarkSetup for Runtime {
             (id, caller)
         } else {
             let fund =
-                AccountId::decode(&mut &primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT[..])
+                AccountId::decode(&mut &primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT[..])
                     .unwrap();
             let fee = AccountId::decode(&mut &entry.fee_account[..]).unwrap();
             let beneficiary =
@@ -3606,4 +3616,46 @@ impl engingcore::benchmarks::BenchmarkSetup for Runtime {
 impl mldsa::Config for Runtime {
     type ChainPhase = mldsa::GenesisChainPhase<Runtime>;
     type WeightInfo = mldsa::weights::SubstrateWeight<Runtime>;
+}
+
+
+frame_support::parameter_types! {
+    pub const CrossChainCountry: [u8; 2] = primitives::cid::code::COUNTRY_CN;
+    pub const CrossChainDecimals: u8 = primitives::core_const::TOKEN_DECIMALS as u8;
+}
+
+pub struct CrossChainRegistrationMetadata;
+impl frame_support::traits::Get<sp_core::H256> for CrossChainRegistrationMetadata {
+    fn get() -> sp_core::H256 {
+        use primitives::core_const::*;
+        crosschain::registration_metadata(
+            CHAIN_NAME,
+            CHAIN_ID,
+            "Live",
+            CHAIN_ID,
+            CrossChainCountry::get(),
+            CC58_FORMAT,
+            TOKEN_SYMBOL,
+            CrossChainDecimals::get(),
+            crosschain::TRANSACTION_ALGORITHMS,
+            crosschain::FINALITY_ALGORITHMS,
+        )
+    }
+}
+pub struct RuntimeCrossChainFeeCharger;
+impl crosschain::FeeCharger for RuntimeCrossChainFeeCharger {
+    fn charge(who: &AccountId, fee: Balance) -> frame_support::dispatch::DispatchResult {
+        onchain::OnchainExecutionFeeCharger::<Runtime, Balances, OnchainExecutionFeeDistributor>::charge_exact(who, fee).map(|_| ())
+    }
+}
+impl crosschain::Config for Runtime {
+    type Currency = Balances;
+    type Assets = Assets;
+    type Time = crate::Timestamp;
+    type Country = CrossChainCountry;
+    type NativeDecimals = CrossChainDecimals;
+    type RegistrationMetadata = CrossChainRegistrationMetadata;
+    type OutboundFee = ConstU128<{ primitives::fee_policy::ONCHAIN_MIN_FEE }>;
+    type FeeCharger = RuntimeCrossChainFeeCharger;
+    type WeightInfo = crosschain::weights::SubstrateWeight<Runtime>;
 }

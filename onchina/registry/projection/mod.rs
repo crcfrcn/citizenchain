@@ -1,4 +1,4 @@
-//! 合并链上公民事实，事务更新本地注册局投影及增量同步进度。
+//! 合并链上公民事实，事务更新本地注册局投影及增量同步进度。 / Merge the citizen facts on the chain, and update the local registry projection and incremental synchronization progress.
 
 use crate::citizens::admin_entry::CitizenWrites;
 use crate::citizens::chain_identity::IdentityOperations;
@@ -19,16 +19,16 @@ use onchina::database::Db;
 #[cfg(test)]
 use onchina::institutions::LegalRepresentative;
 
-/// 链上公民数据(由 chain_read 层从 CidRegistry/VotingIdentity/AccountId/Candidate 读出)。
+/// 链上公民数据(由 chain_read 层从 CidRegistry/VotingIdentity/AccountId/Candidate 读出)。 / On-chain citizen data (read from CidRegistry/VotingIdentity/AccountId/Candidate by chain_read layer).
 ///
-/// `family_name` 等竞选专属字段只有竞选身份存在时才是 `Some`;投票身份公民链上无姓名,为 `None`,
-/// 此时保留本地正本姓名(如注册局补录)。
+/// `family_name` 等竞选专属字段只有竞选身份存在时才是 `Some`;投票身份公民链上无姓名,为 `None`, / Campaign-specific fields such as `family_name` are `Some` only when the campaign identity exists; there is no name on the voting identity CitizenChain, which is `None`,
+/// 此时保留本地正本姓名(如注册局补录)。 / At this time, keep the local original name (such as the registry supplement).
 #[derive(Debug, Clone)]
 pub(crate) struct ChainCitizen {
     pub(crate) cid_number: String,
-    /// 居住省码(链上 residence),= 归属省。
+    /// 居住省码(链上 residence),= 归属省。 / Residence province code (on-chain residence), = belongs to the province.
     pub(crate) province_code: String,
-    /// 居住市码(链上 residence),= 归属市。
+    /// 居住市码(链上 residence),= 归属市。 / Residence city code (on-chain residence), = belongs to the city.
     pub(crate) city_code: String,
     pub(crate) town_code: String,
     pub(crate) account_id: Option<String>,
@@ -39,7 +39,7 @@ pub(crate) struct ChainCitizen {
     pub(crate) status_normal: bool,
     pub(crate) passport_valid_from: Option<String>,
     pub(crate) passport_valid_until: Option<String>,
-    // 竞选身份专属(投票身份为 None):
+    // 竞选身份专属(投票身份为 None): / Exclusive to campaign status (voting status is None):
     pub(crate) family_name: Option<String>,
     pub(crate) given_name: Option<String>,
     pub(crate) citizen_sex: Option<String>,
@@ -50,8 +50,8 @@ pub(crate) struct ChainCitizen {
 }
 
 impl ChainCitizen {
-    /// 是否具投票资格:状态正常 + 护照有效期两端都在链上(窗口存在)。
-    /// 具体"今日是否落在窗口内"由投票引擎按链上时间判定;此处只表达"链上身份可投"。
+    /// 是否具投票资格:状态正常 + 护照有效期两端都在链上(窗口存在)。 / Whether you are eligible to vote: the status is normal + both ends of the passport validity are on the chain (the window exists).
+    /// 具体"今日是否落在窗口内"由投票引擎按链上时间判定;此处只表达"链上身份可投"。 / The specific "whether it falls in the window today" is determined by the voting engine according to the time on the chain; here it only expresses "the identity of the chain can be voted".
     fn voting_eligible(&self) -> bool {
         self.status_normal
             && self.passport_valid_from.is_some()
@@ -59,13 +59,13 @@ impl ChainCitizen {
     }
 }
 
-/// 新公民仅接收本范围；已有公民迁出时仍更新链上地域，使旧范围查询立即排除。
+/// 新公民仅接收本范围；已有公民迁出时仍更新链上地域，使旧范围查询立即排除。 / New citizens only accept this scope; when existing citizens move out, the geographical area on the chain is still updated, so that the old scope query is immediately excluded.
 ///
-/// - **作用域**:新行按当前 residence 归属；已有行迁出仍保留正本并刷新地域，不复制或删除附件。
-/// - **链上来源列**(投影权威):居住省/市/镇、账户、状态、护照有效期、投票资格;竞选存在时姓名/性别/
-///   出生日期/出生地。
-/// - **链下正本列**(绝不覆盖,从 existing 原样带回):passport_no、archive_hash、
-///   onchain_* 展示、创建人;以及投票身份公民链上无姓名时的姓名/性别/出生日期(保留本地补录)。
+/// - **作用域**:新行按当前 residence 归属；已有行迁出仍保留正本并刷新地域，不复制或删除附件。 / - **Scope**: The new line belongs to the current residence; if the line has been moved out, the original is still retained and the region is refreshed, and the attachment is not copied or deleted.
+/// - **链上来源列**(投影权威):居住省/市/镇、账户、状态、护照有效期、投票资格;竞选存在时姓名/性别/ / - **Source column on the chain** (projection authority): province/city/town of residence, account, status, passport validity period, voting qualification; name/gender/
+///   出生日期/出生地。 / Date of birth/place of birth.
+/// - **链下正本列**(绝不覆盖,从 existing 原样带回):passport_no、archive_hash、 / - **Original column under the chain** (never cover, bring back from existing as it is): passport_no, archive_hash,
+///   onchain_* 展示、创建人;以及投票身份公民链上无姓名时的姓名/性别/出生日期(保留本地补录)。 / Onchain_* Display, creator; and voting identity Name/gender/date of birth when there is no name on CitizenChain (keep the local supplement).
 pub(crate) fn merge_citizen_record(
     chain: &ChainCitizen,
     existing: Option<&CitizenRecord>,
@@ -87,9 +87,9 @@ pub(crate) fn merge_citizen_record(
     Some(CitizenRecord {
         id: existing.map(|e| e.id).unwrap_or(0),
         cid_number: chain.cid_number.clone(),
-        // ── 链下正本:保留 existing,新建则空 ──
+        // ── 链下正本:保留 existing,新建则空 ── / ── Under-chain original: keep existing, newly created is empty ──
         passport_no: existing.map(|e| e.passport_no.clone()).unwrap_or_default(),
-        // 姓名/性别/出生日期:竞选身份链上有 → 用链上;投票身份链上无 → 保留本地正本。
+        // 姓名/性别/出生日期:竞选身份链上有 → 用链上;投票身份链上无 → 保留本地正本。 / Name/gender/date of birth: on the campaign identity chain → on the chain; none on the voting identity chain → keep the local original.
         family_name: chain_or_local_str(
             &chain.family_name,
             existing.map(|e| e.family_name.as_str()),
@@ -103,8 +103,8 @@ pub(crate) fn merge_citizen_record(
             &chain.birth_date,
             existing.map(|e| e.citizen_birth_date.as_str()),
         ),
-        // ── 链上来源列:投影权威 ──
-        // 当前账户完全以 finalized 链快照为准；链上无有效账户时禁止回退本地旧账户。
+        // ── 链上来源列:投影权威 ── / ── Source column on the chain: Projection authority ──
+        // 当前账户完全以 finalized 链快照为准；链上无有效账户时禁止回退本地旧账户。 / The current account is completely subject to the finalized chain snapshot; if there is no valid account on the chain, it is forbidden to return to the local old account.
         account_id: chain.account_id.clone(),
         binding_revision: chain.binding_revision,
         binding_block_number: Some(chain.binding_block_number),
@@ -135,7 +135,7 @@ pub(crate) fn merge_citizen_record(
             &chain.birth_town_code,
             existing.map(|e| e.birth_town_code.as_str()),
         ),
-        // ── 链下正本 / 展示:保留 existing ──
+        // ── 链下正本 / 展示:保留 existing ── / ── Under-chain original / Display: keep existing ──
         archive_hash: existing.and_then(|e| e.archive_hash.clone()),
         onchain_tx_hash: existing.and_then(|e| e.onchain_tx_hash.clone()),
         onchain_block_number: existing.and_then(|e| e.onchain_block_number),
@@ -150,9 +150,9 @@ pub(crate) fn merge_citizen_record(
     })
 }
 
-// ───────────────────────── 链读映射 + writer(接线层) ─────────────────────────
+// ───────────────────────── 链读映射 + writer(接线层) ───────────────────────── / ───────────────────────── Chain reading mapping + writer (junction layer) ────────────────────────
 
-/// 链日期只接受真实日历日；None 仍表示该身份尚无该日期。
+/// 链日期只接受真实日历日；None 仍表示该身份尚无该日期。 / The chain date only accepts the real calendar day; None still means that the identity has no date.
 pub(crate) fn chain_date(value: Option<u32>) -> Result<Option<String>, String> {
     value
         .map(|value| {
@@ -198,8 +198,8 @@ fn chain_citizen_from_detail(d: OnChainCitizenDetail) -> Result<ChainCitizen, St
     })
 }
 
-/// 按 CID 投影单个公民进本地库(读链→映射→保正本 merge→upsert)。
-/// `false` = 链上无此公民或不在本作用域(跳过)。
+/// 按 CID 投影单个公民进本地库(读链→映射→保正本 merge→upsert)。 / Project a single citizen into the local library according to CID (read chain → map → protect the original merge → upsert).
+/// `false` = 链上无此公民或不在本作用域(跳过)。 / `false` = There is no such citizen on the chain or not in this scope (skip).
 pub(crate) async fn project_citizen_by_cid(
     db: &Db,
     cid_number: &str,
@@ -208,7 +208,7 @@ pub(crate) async fn project_citizen_by_cid(
     project_citizen_by_cid_at(db, cid_number, scope, None).await
 }
 
-/// Indexer 必须投影事件所在 finalized 块，不能在追块时偷读更晚 head。
+/// Indexer 必须投影事件所在 finalized 块，不能在追块时偷读更晚 head。 / Indexer must project the finalized block where the event is located, and cannot steal the later head when chasing the block.
 pub(crate) async fn project_citizen_by_cid_at(
     db: &Db,
     cid_number: &str,
@@ -235,7 +235,7 @@ pub(crate) async fn project_citizen_by_cid_at(
     })
 }
 
-/// 防止旧 finalized 视图覆盖较新绑定；同 revision 的账户不一致同样是链/投影冲突。
+/// 防止旧 finalized 视图覆盖较新绑定；同 revision 的账户不一致同样是链/投影冲突。 / Prevent the old finalized view from overwriting the newer binding; inconsistency with the account of revision is also a chain/projection conflict.
 fn ensure_binding_projection_monotonic(
     chain: &ChainCitizen,
     existing: Option<&CitizenRecord>,
@@ -261,8 +261,8 @@ fn ensure_binding_projection_monotonic(
     Ok(())
 }
 
-/// 按 CID 投影单个私权机构进本地库。公权机构走 gov 投影,此处只收私权。
-/// `false` = 链上无此机构 / 非私权 / 不在本作用域(跳过)。
+/// 按 CID 投影单个私权机构进本地库。公权机构走 gov 投影,此处只收私权。 / Project a single private institution into the local library according to CID. Public authorities go to the gov projection, and only private rights are collected here.
+/// `false` = 链上无此机构 / 非私权 / 不在本作用域(跳过)。 / `false` = no such institution on the chain / non-private rights / not in this scope (skip).
 pub(crate) async fn project_private_institution_by_cid(
     db: &Db,
     cid_number: &str,
@@ -273,7 +273,7 @@ pub(crate) async fn project_private_institution_by_cid(
     };
     let chain = chain_institution_from_lookup(cid_number, oci)?;
     if !chain.is_private {
-        return Ok(false); // 公权机构由 gov 投影负责
+        return Ok(false); // 公权机构由 gov 投影负责 / Public authorities are responsible for gov projection.
     }
     db.with_client(move |conn| {
         let mut tx = conn
@@ -287,7 +287,7 @@ pub(crate) async fn project_private_institution_by_cid(
     })
 }
 
-/// 网络读取与数据库写入分离；所有实体都读取同一个 finalized 区块。
+/// 网络读取与数据库写入分离；所有实体都读取同一个 finalized 区块。 / Network reading is separated from database writing; all entities read the same finalized block.
 pub(crate) struct ProjectionBatch {
     citizens: Vec<ChainCitizen>,
     institutions: Vec<ChainInstitution>,
@@ -315,7 +315,7 @@ impl ProjectionBinding {
     }
 }
 
-/// 只有下级注册局使用常驻实体投影；联邦按市查看仍走既有 drill-in。
+/// 只有下级注册局使用常驻实体投影；联邦按市查看仍走既有 drill-in。 / Only the lower registry uses the resident entity projection; the federal government still uses the existing drill-in to view by city.
 pub(crate) fn projection_binding(db: &Db) -> Result<Option<ProjectionBinding>, String> {
     let Some(binding) = onchina::authentication::repo::active_node_binding(db)? else {
         return Ok(None);
@@ -438,7 +438,7 @@ fn apply_citizen_projection_conn(
 ) -> Result<bool, String> {
     Db::lock_citizen_conn(conn, &chain.cid_number)?;
     let existing = Db::find_citizen_by_cid_conn(conn, &chain.cid_number)?;
-    // 用户刚完成的较新链交易已经落库时，历史追块不能把它退回旧块。
+    // 用户刚完成的较新链交易已经落库时，历史追块不能把它退回旧块。 / When the new chain transaction that the user has just completed has been dropped, the historical block cannot be returned to the old block.
     if existing
         .as_ref()
         .and_then(|row| row.binding_block_number)
@@ -454,7 +454,7 @@ fn apply_citizen_projection_conn(
     Ok(true)
 }
 
-/// 数据与进度原子提交。旧绑定、重复批次或任一实体失败均不能推进游标。
+/// 数据与进度原子提交。旧绑定、重复批次或任一实体失败均不能推进游标。 / Data and progress atoms are submitted. Old bindings, duplicate batches or any entity failure cannot advance the cursor.
 pub(crate) fn commit_projection_batch(
     db: &Db,
     binding: &ProjectionBinding,
@@ -486,14 +486,14 @@ fn valid_projection_advance(previous: Option<i64>, next: i64) -> bool {
     next >= 0 && previous.map_or(true, |previous| previous.checked_add(1) == Some(next))
 }
 
-/// M3 联邦 drill-in:把目标 (省,市) 的链上全部公民 + 私权机构投影进本地库。
-/// 返回 (投影公民数, 投影私权机构数)。公权机构由 gov 投影负责,不在此。
-/// 每条内部按作用域 + 保正本 merge;单条失败向上抛(由调用方决定是否整体失败)。
+/// M3 联邦 drill-in:把目标 (省,市) 的链上全部公民 + 私权机构投影进本地库。 / M3 Federal drill-in: Project all citizens + private rights institutions on the chain of the target (provinces, cities) into the local library.
+/// 返回 (投影公民数, 投影私权机构数)。公权机构由 gov 投影负责,不在此。 / Return (project the number of citizens, project the number of private rights institutions). The public authority is the responsibility of the gov projection, not here.
+/// 每条内部按作用域 + 保正本 merge;单条失败向上抛(由调用方决定是否整体失败)。 / Each internal merge by scope + protect the original; a single failure is thrown up (it is up to the caller to decide whether the whole fails).
 pub(crate) async fn drill_in_project_scope(
     db: &Db,
     scope: &NodeScope,
 ) -> Result<(usize, usize), String> {
-    // 公民:按链上 residence 枚举本市 CID。
+    // 公民:按链上 residence 枚举本市 CID。 / Citizens: Enumerate the CID of the city according to the residence on the chain.
     let mut citizen_cids: Vec<String> = Vec::new();
     onchina::chain_runtime::for_each_chain_citizen_cid_in_scope(
         scope.province_code.as_str(),
@@ -508,14 +508,14 @@ pub(crate) async fn drill_in_project_scope(
         }
     }
 
-    // 私权机构:走私权专用投影(联邦按市查看私权机构列表时也复用它)。
+    // 私权机构:走私权专用投影(联邦按市查看私权机构列表时也复用它)。 / Private rights institutions: special projection for smuggling rights (the federal government also reuses it when viewing the list of private rights institutions by city).
     let institutions = drill_in_project_private_scope(db, scope).await?;
     Ok((citizens, institutions))
 }
 
-/// M3 私权部分:只投影目标 (省,市) 的链上私权机构。
-/// 联邦(Tier1)省组管理员按市查看私权机构列表时触发它(枚举全部私权 CID,按 CID 市码粗过滤本市,
-/// 逐个投影;私权数量有限,不涉及公民全表扫)。返回投影的私权机构数。
+/// M3 私权部分:只投影目标 (省,市) 的链上私权机构。 / M3 Private rights part: on-chain private rights institutions that only project the target (provincial, city).
+/// 联邦(Tier1)省组管理员按市查看私权机构列表时触发它(枚举全部私权 CID,按 CID 市码粗过滤本市, / Federal (Tier1) provincial group administrators trigger it when viewing the list of private rights institutions by city (enumerate all private rights CID, coarsely filter the city by CID city code,
+/// 逐个投影;私权数量有限,不涉及公民全表扫)。返回投影的私权机构数。 / Projection one by one; the number of private rights is limited, and it does not involve citizens' full-table scanning). Return the number of private institutions projected.
 pub(crate) async fn drill_in_project_private_scope(
     db: &Db,
     scope: &NodeScope,
@@ -538,7 +538,7 @@ pub(crate) async fn drill_in_project_private_scope(
     Ok(institutions)
 }
 
-/// 联邦 drill-in 投影请求:目标省市名(前端选市时提交)。
+/// 联邦 drill-in 投影请求:目标省市名(前端选市时提交)。 / Federal drill-in projection request: the name of the target province and city (submitted when selecting the city at the front end).
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -547,9 +547,9 @@ pub(crate) struct DrillInProjectQuery {
     pub(crate) city_name: String,
 }
 
-/// 联邦注册局省组管理员进入本省某市 → 把该市链上全部公民 + 私权机构投影进联邦本地库。
+/// 联邦注册局省组管理员进入本省某市 → 把该市链上全部公民 + 私权机构投影进联邦本地库。 / The administrator of the provincial group of the Federal Registry entered a city in the province → projected all citizens + private rights institutions on the city chain into the federal local library.
 ///
-/// 访问控制:仅联邦(Tier1)可调;目标省必须是该省组管理员分管的省,越省 403。
+/// 访问控制:仅联邦(Tier1)可调;目标省必须是该省组管理员分管的省,越省 403。 / Access control: only the federal (Tier1) can be adjusted; the target province must be the province under the responsibility of the provincial group administrator, and the province is 403.
 pub(crate) async fn drill_in_project_city(
     axum::extract::State(state): axum::extract::State<onchina::AppState>,
     headers: axum::http::HeaderMap,
@@ -565,7 +565,7 @@ pub(crate) async fn drill_in_project_city(
     if !is_tier1_registry(ctx.institution_code.as_str()) {
         return onchina::api_error(StatusCode::FORBIDDEN, 1003, "只有联邦注册局可以按市投影");
     }
-    // 省级访问控制:目标省必须是该省组管理员分管的省。
+    // 省级访问控制:目标省必须是该省组管理员分管的省。 / Provincial access control: The target province must be the province under the responsibility of the provincial group administrator.
     let scope_province = ctx.scope_province_name.as_deref().unwrap_or_default();
     if scope_province.is_empty() || scope_province != query.province_name.as_str() {
         return onchina::api_error(StatusCode::FORBIDDEN, 1003, "只能进入本省下辖的市");
@@ -607,7 +607,7 @@ pub(crate) async fn drill_in_project_city(
 #[path = "../tests/projection.rs"]
 mod tests;
 
-/// 注册局既有创世档案投影，保留原有调用时机与幂等行为。
+/// 注册局既有创世档案投影，保留原有调用时机与幂等行为。 / Project the registrar's existing genesis records, retaining the original invocation timing and idempotent behavior.
 #[path = "genesis.rs"]
 pub(crate) mod genesis;
 
@@ -646,7 +646,7 @@ async fn project_entities_once(db_pool: &Db) -> Result<(), String> {
     {
         Some(cursor) => cursor,
         None => {
-            // 初始化/补漏只读固定 finalized 快照，不重写交易流水，也不清除链下正本。
+            // 初始化/补漏只读固定 finalized 快照，不重写交易流水，也不清除链下正本。 / Initialization and gap filling read only a fixed finalized snapshot; they neither rewrite the transaction history nor clear the authoritative off-chain records.
             let batch =
                 projection::prepare_projection_snapshot(db_pool, &binding.scope, head_hash.0)
                     .await?;
@@ -665,7 +665,7 @@ async fn project_entities_once(db_pool: &Db) -> Result<(), String> {
     if cursor.0 > latest {
         return Err("entity projection cursor is ahead of finalized chain".into());
     }
-    // 每轮最多 64 块，绑定改变时尽快交回下一轮；每块都在事务内重核绑定。
+    // 每轮最多 64 块，绑定改变时尽快交回下一轮；每块都在事务内重核绑定。 / Each round has a maximum of 64 blocks, and it should be returned to the next round as soon as possible when the binding is changed; each block is re-bound in the transaction.
     let end = latest.min(cursor.0.saturating_add(64));
     while cursor.0 < end {
         let number = cursor.0 + 1;

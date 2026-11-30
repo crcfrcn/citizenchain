@@ -1,6 +1,6 @@
-// 宿主和同机模块只通过统一公信 HTTPS 提供服务；证书任务跟随所属进程退出。
+// 宿主和同机模块只通过统一公信 HTTPS 提供服务；证书任务跟随所属进程退出。 / The host and the same-machine module only provide services through unified public HTTPS; the certificate task exits with the process to which it belongs.
 fn report_startup_error(error: &str) {
-    // 标准输出是本产品公开诊断通道；只交付已去除机密的产品错误。
+    // 标准输出是本产品公开诊断通道；只交付已去除机密的产品错误。 / The standard output is the public diagnosis channel of this product; only product errors that have been removed from confidentiality are delivered.
     println!("{}", serde_json::json!({"onchina_error": error}));
 }
 async fn serve_console(
@@ -27,7 +27,7 @@ async fn serve_console(
         .handle(handle.clone())
         .serve(service);
     tokio::pin!(server);
-    // 预留 TCP 端口不代表 HTTPS 就绪；只在证书、数据库、模块及监听都就绪后回传地址。
+    // 预留 TCP 端口不代表 HTTPS 就绪；只在证书、数据库、模块及监听都就绪后回传地址。 / Reserving the TCP port does not mean that HTTPS is ready; the address is only sent back after the certificate, database, module and listening are ready.
     let mut report_address = host && std::env::var_os("ONCHINA_PARENT_PIPE").is_some();
     let result = loop {
         tokio::select! {
@@ -55,7 +55,7 @@ async fn serve_console(
     }
 }
 
-/// 父管道在数据库、链读取和模块启动之前监听；独立启动不把终端EOF当退出信号。
+/// 父管道在数据库、链读取和模块启动之前监听；独立启动不把终端EOF当退出信号。 / The parent pipeline listens before the database, chain reading and module startup; independent startup does not use the terminal EOF as an exit signal.
 fn parent_shutdown() -> tokio::sync::watch::Receiver<bool> {
     let (sender, receiver) = tokio::sync::watch::channel(false);
     if std::env::var_os("ONCHINA_PARENT_PIPE").is_some()
@@ -78,7 +78,7 @@ fn parent_shutdown() -> tokio::sync::watch::Receiver<bool> {
     receiver
 }
 
-/// Ctrl-C/SIGTERM与父管道共用关闭路径；失去独立启动的发送端不等于父进程退出。
+/// Ctrl-C/SIGTERM与父管道共用关闭路径；失去独立启动的发送端不等于父进程退出。 / Ctrl-C/SIGTERM shares the closing path with the parent pipeline; losing the sender of independent startup does not mean that the parent process exits.
 async fn shutdown_signal(mut parent: tokio::sync::watch::Receiver<bool>) {
     let parent_exit = async move {
         loop {
@@ -102,10 +102,10 @@ async fn shutdown_signal(mut parent: tokio::sync::watch::Receiver<bool>) {
     }
 }
 
-// chain pull 端点(multisig_info / joint_vote / vote_eligibility)无 attestor 鉴权需求,
-// 全局 rate limiter 防滥用,凭证签名本身就是反伪造保护。
+// chain pull 端点(multisig_info / joint_vote / vote_eligibility)无 attestor 鉴权需求, / Chain pull endpoint (multisig_info / joint_vote / vote_eligibility) has no attestor authentication requirements,
+// 全局 rate limiter 防滥用,凭证签名本身就是反伪造保护。 / Global rate limiter prevents abuse, and the voucher signature itself is anti-counterfeiting protection.
 
-/// 宿主管理公共资源；模块只接入已有数据库并运行自己的业务。
+/// 宿主管理公共资源；模块只接入已有数据库并运行自己的业务。 / The host manages public resources; the module only accesses the existing database and runs its own business.
 pub fn run_backend(local: Option<Arc<dyn modules::model::ModuleBusiness>>) {
     if std::env::args().nth(1).as_deref() == Some("--describe") {
         let value = match &local {
@@ -171,7 +171,7 @@ pub fn run_backend(local: Option<Arc<dyn modules::model::ModuleBusiness>>) {
         shutdown_signal(signal_parent).await;
         let _ = signal_sender.send(true);
     });
-    // 先选择并绑定监听地址，再准备证书；启动失败不初始化数据库或链任务。
+    // 先选择并绑定监听地址，再准备证书；启动失败不初始化数据库或链任务。 / Select and bind the listening address first, and then prepare the certificate; if the startup fails, the database or chain task will not be initialized.
     let listener = if matches!(command, BackendCommand::Serve) {
         let address = if is_host {
             lan::listen_address(PLATFORM_PORT).unwrap_or_else(|error| {
@@ -342,7 +342,7 @@ pub fn run_backend(local: Option<Arc<dyn modules::model::ModuleBusiness>>) {
             cancel,
         )
         .await;
-        // 没有确认子模块退出就不退出宿主；节点超时只返回失败，不能误报可替换文件。
+        // 没有确认子模块退出就不退出宿主；节点超时只返回失败，不能误报可替换文件。 / If the submodule exits without confirmation, it will not exit the host; the node timeout will only return failure and cannot misreport the replaceable file.
         while let Err(error) = state.modules.stop_all() {
             tracing::error!(%error, "modules still stopping");
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -351,7 +351,7 @@ pub fn run_backend(local: Option<Arc<dyn modules::model::ModuleBusiness>>) {
             crate::database_embedded::stop();
         }
     });
-    // 后台任务清理期间保留数据库连接池，最后由同步线程释放。
+    // 后台任务清理期间保留数据库连接池，最后由同步线程释放。 / The database connection pool is retained during the background task cleaning, and finally released by the synchronous thread.
     drop(runtime);
     drop(state);
 }

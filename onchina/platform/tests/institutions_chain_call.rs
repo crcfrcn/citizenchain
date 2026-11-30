@@ -1,4 +1,4 @@
-//! 冷签生产端编码须能由实际Runtime完整解码，禁止残留管理员钱包调用。
+//! 冷签生产端编码须能由实际Runtime完整解码，禁止残留管理员钱包调用。 / The cold signature production code must be completely decoded by the actual Runtime, and the residual administrator wallet call is prohibited.
 use super::*;
 use codec::{DecodeAll, Encode};
 fn action() -> entitybase::InstitutionGovernanceAction {

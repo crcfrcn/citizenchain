@@ -1,4 +1,4 @@
-//! 司法工作台只覆盖现有能力、分区和禁用条件。
+//! 司法工作台只覆盖现有能力、分区和禁用条件。 / The judicial workbench only covers existing capabilities, subdivisions and disabled conditions.
 use super::*;
 use onchina::modules::capability::{CapabilitySet, EMPTY};
 use onchina::modules::model::WorkspaceSectionKind;

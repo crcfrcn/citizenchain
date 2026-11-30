@@ -1,6 +1,6 @@
-//! 严格解析机构转账明确指定的账户标识。
+//! 严格解析机构转账明确指定的账户标识。 / Strictly analyze the account identification clearly designated by the institution for transfer.
 
-/// 严格解析机构交易明确传入的账户，不接受 CID、前缀身份串或主账户回退。
+/// 严格解析机构交易明确传入的账户，不接受 CID、前缀身份串或主账户回退。 / Strictly analyze the account clearly transmitted from institutional transactions, and do not accept CID, prefix identity string or main account return.
 
 pub(crate) fn institution_account_from_id(account_id: &str) -> Result<[u8; 32], String> {
     let account_id = nodedesktop::validation::normalize_account_id(account_id)?;

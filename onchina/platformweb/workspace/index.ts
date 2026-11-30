@@ -1,4 +1,4 @@
-// 宿主SDK唯一公开装配入口；业务产物复用同一React、认证、HTTP和扫码实现。
+// 宿主SDK唯一公开装配入口；业务产物复用同一React、认证、HTTP和扫码实现。 / The host SDK is the only public assembly entrance; business artifacts reuse the same React, authentication, HTTP and scanning implementation.
 import * as react from 'react';
 export { react };
 export * as react_dom_client from 'react-dom/client';
@@ -43,6 +43,6 @@ export * as platform_institutions_AssignmentsView from "../institutions/Assignme
 export * as platform_institutions_RepresentativeView from "../institutions/RepresentativeView";
 export * as platform_institutions_GovernanceReview from "../institutions/GovernanceReview";
 
-// 统一身份CID号展示；只公开UI组件，不改变机构或签名接口。
+// 统一身份CID号展示；只公开UI组件，不改变机构或签名接口。 / Unified identity CID number display; only open UI components, do not change the institution or signature interface.
 export * as platform_codes_identityCid from "../codes/identityCid";
 export * as platform_controls_IdentityCidInput from "../controls/IdentityCidInput";

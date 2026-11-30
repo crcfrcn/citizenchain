@@ -1,4 +1,4 @@
-//! 以真实注册局岗位授权基准测量身份写入及有界人口维护。
+//! 以真实注册局岗位授权基准测量身份写入及有界人口维护。 / Write and maintain the bounded population with the real registration bureau's position authorization benchmark measurement.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -88,7 +88,7 @@ fn signature<T: Config>(
     T::BenchmarkHelper::sign(signer, &message)
 }
 
-/// 身份基准与生产接口共用完整授权载荷，按链上当前身份版本和有效时间签名。
+/// 身份基准与生产接口共用完整授权载荷，按链上当前身份版本和有效时间签名。 / The identity benchmark shares the complete authorization payload with the production interface, and signs according to the current identity version and effective time on the chain.
 fn identity_signature<T: Config>(
     signer: &sp_core::sr25519::Public,
     cid_number: &CidNumberBound,
@@ -432,7 +432,7 @@ mod benchmarks {
     #[benchmark]
     fn self_rebind_cid_account_id() {
         set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        // 先自助占号建立当前绑定，再换绑到新账户。
+        // 先自助占号建立当前绑定，再换绑到新账户。 / First, self-service account to establish the current binding, and then change the binding to the new account.
         let (current_signer, current_account_id) = signer::<T>();
         let new_account_id: T::AccountId = whitelisted_caller();
         let cid_number = citizen_cid(8);
@@ -472,7 +472,7 @@ mod benchmarks {
     #[benchmark]
     fn registrar_rebind_cid() {
         set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        // 先自助占号建立当前绑定，再由注册局代换绑到新账户。
+        // 先自助占号建立当前绑定，再由注册局代换绑到新账户。 / First, self-service account to establish the current binding, and then the registry will bind it to the new account.
         let authority = authority::<T>();
         let current_account_id: T::AccountId = account("registrar_rebind_current", 0, 0);
         let (new_signer, new_account_id) = signer::<T>();

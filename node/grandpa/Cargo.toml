@@ -1,4 +1,4 @@
-# 实现GRANDPA最终性共识及节点密钥管理。
+# 实现GRANDPA最终性共识及节点密钥管理。 / Implement GRANDPA finality consensus and node key management.
 [package]
 autotests = false
 name = "sc-consensus-grandpa"

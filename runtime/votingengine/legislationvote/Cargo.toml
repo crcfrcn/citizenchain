@@ -1,7 +1,7 @@
 [package]
-# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。
+# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。 / Root tests store unit tests uniformly, and independent integration targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "legislationvote"  # 立法投票 sub-pallet:立法机构专属投票(单院/两院/特别案强制公投,立法与宪法协议)
+name = "legislationvote"  # 立法投票 sub-pallet:立法机构专属投票(单院/两院/特别案强制公投,立法与宪法协议) / Legislative voting sub-pallet: exclusive voting of the legislature (single house/two houses/special case compulsory referendum, legislative and constitutional agreement)
 edition.workspace = true
 version.workspace = true
 authors.workspace = true

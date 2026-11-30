@@ -1,4 +1,4 @@
-//! 通过真实共享包接口核验导出块，金标只归本包tests。
+//! 通过真实共享包接口核验导出块，金标只归本包tests。 / Verify the export block through the real shared package interface, and golden fixtures only belong to this package tests.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use blockchain_harness::*;
 const BLOCK0_JSON_LINE: &str = include_str!("block.json");

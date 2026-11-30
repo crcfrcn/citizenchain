@@ -1,6 +1,6 @@
-//! 管理PostgreSQL连接池、短事务及最终结构的初始化和核验。
+//! 管理PostgreSQL连接池、短事务及最终结构的初始化和核验。 / Manage the initialization and verification of PostgreSQL connection pools, short transactions and final structures.
 
-// 主体分区初始化使用的完整表名清单。
+// 主体分区初始化使用的完整表名清单。 / A complete list of table names used for the initialization of the main partition.
 const PARTITIONED_TABLES: &[&str] = &[
     "subject",
     "citizen",
@@ -19,7 +19,7 @@ use std::{
     thread,
 };
 
-/// 展开 PostgreSQL 的 SQLSTATE、message、detail 和 hint，保留真实启动错误。
+/// 展开 PostgreSQL 的 SQLSTATE、message、detail 和 hint，保留真实启动错误。 / Expand the SQLSTATE, message, detail and hint of PostgreSQL, and keep the real startup error.
 pub(crate) fn postgres_error_text(err: &postgres::Error) -> String {
     let Some(db_error) = err.as_db_error() else {
         return err.to_string();
@@ -34,12 +34,12 @@ pub(crate) fn postgres_error_text(err: &postgres::Error) -> String {
     parts.join("; ")
 }
 
-// PostgreSQL原生schema注释只记录格式版本；不是业务数据副本。
+// PostgreSQL原生schema注释只记录格式版本；不是业务数据副本。 / PostgreSQL native schema comments only record the format version; not copies of business data.
 const SCHEMA_FORMAT: &str = "onchina:4";
 
 #[derive(Clone)]
 pub struct Db {
-    /// 仅单元/隔离HTTP测试注入明确的人员任职快照；正式构建不存在此字段。
+    /// 仅单元/隔离HTTP测试注入明确的人员任职快照；正式构建不存在此字段。 / Only unit/isolated HTTP test injects a snapshot of specific personnel; this field does not exist in the formal construction.
     #[cfg(test)]
     pub(crate) role_snapshot: Arc<Mutex<Option<crate::authentication::login::AdminAuthContext>>>,
     #[cfg(test)]
@@ -53,7 +53,7 @@ impl Db {
     pub(crate) fn from_database_url(database_url: &str) -> Result<Self, String> {
         Self::connect_database(database_url, true)
     }
-    /// 模块只连接宿主已初始化的数据库，不能重复初始化或启动PostgreSQL。
+    /// 模块只连接宿主已初始化的数据库，不能重复初始化或启动PostgreSQL。 / The module only connects to the database that the host has initialized, and cannot repeat the initialization or start PostgreSQL.
     pub(crate) fn connect_existing(database_url: &str) -> Result<Self, String> {
         Self::connect_database(database_url, false)
     }
@@ -126,7 +126,7 @@ impl Db {
         })
     }
 
-    /// 既有库只读核验，禁止在旧库旁创建新表或补修损坏结构。
+    /// 既有库只读核验，禁止在旧库旁创建新表或补修损坏结构。 / The existing library has read-only verification, and it is forbidden to create a new table or repair the damaged structure next to the old library.
     fn schema_ready(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
         let row=conn.query_one("SELECT obj_description(n.oid,'pg_namespace'),
             (SELECT count(*) FROM pg_catalog.pg_class c WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND NOT c.relispartition),
@@ -139,7 +139,7 @@ impl Db {
         let columns: i64 = row.get(2);
         let names: bool = row.get(3);
         let objects: i64 = row.get(4);
-        // 新建命名空间或PostgreSQL官方空public空间，才允许第一次初始化。
+        // 新建命名空间或PostgreSQL官方空public空间，才允许第一次初始化。 / Create a new namespace or PostgreSQL official empty public space to allow the first initialization.
         if objects == 0 && matches!(format.as_deref(), None | Some("standard public schema")) {
             return Ok(false);
         }

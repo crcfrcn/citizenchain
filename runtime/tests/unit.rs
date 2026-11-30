@@ -1,4 +1,4 @@
-//! 总装配常量、标签与块类型的单元约束。
+//! 总装配常量、标签与块类型的单元约束。 / Unit constraints of total assembly constants, labels and block types.
 use super::*;
 
 #[test]
@@ -52,7 +52,7 @@ fn runtime_version_and_block_types_are_sane() {
 
 #[test]
 fn pow_digest_author_finds_pow_engine_author() {
-    // pre_digest 现在存储 sr25519 公钥，PowDigestAuthor 解码后派生 AccountId。
+    // pre_digest 现在存储 sr25519 公钥，PowDigestAuthor 解码后派生 AccountId。 / pre_digest now stores sr25519 public key, and PowDigestAuthor decodes and derives AccountId.
     let public = sp_core::sr25519::Public::from_raw([21u8; 32]);
     let expected_account: AccountId = sp_runtime::MultiSigner::from(public).into_account();
     let encoded = public.encode();

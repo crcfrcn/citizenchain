@@ -1,6 +1,6 @@
-// 验证MetaMask接入页HTTPS、固定链配置及钱包权限和失败处理。
+// 验证MetaMask接入页HTTPS、固定链配置及钱包权限和失败处理。 / Verify MetaMask access page HTTPS, fixed chain configuration and wallet permissions and failure handling.
 
-import {installHtml} from '../desktop/metamask.mjs';
+import {installHtml,renderInstallHtml} from '../desktop/metamask.mjs';
 import {fileURLToPath} from 'node:url';
 const generator = new URL('../desktop/metamask.mjs', import.meta.url);
 const generatorPath = fileURLToPath(generator);
@@ -13,7 +13,7 @@ const { default: assert } = await import('node:assert/strict');
   const html = installHtml;
   const plain = value => JSON.parse(JSON.stringify(value));
 
-  // 执行实际接入页脚本；钱包替身只验证请求合同，不冒充 MetaMask 实机验收。
+  // 执行实际接入页脚本；钱包替身只验证请求合同，不冒充 MetaMask 实机验收。 / Execute the actual access page script; the wallet stand-in only verifies the request contract and does not pretend to be MetaMask for real machine acceptance.
   const page = ({ href = 'https://localhost:9443/', provider, request, pageHtml = html } = {}) => {
     const elements = Object.fromEntries(['rpc', 'add-network', 'status'].map(id => [id, {
       value: id === 'rpc' ? pageHtml.match(/id="rpc"[^>]*value="([^"]+)"/)[1] : '',
@@ -28,7 +28,7 @@ const { default: assert } = await import('node:assert/strict');
         return request ? request(input) : input.method === 'eth_chainId' ? '0x7eb' : null;
       },
     } : provider;
-    // 保留可变的注入对象，覆盖钱包缺失及页面加载后的真实注入时序。
+    // 保留可变的注入对象，覆盖钱包缺失及页面加载后的真实注入时序。 / Keep the variable injection object and overwrite the real injection timing after the missing wallet and the page is loaded.
     const window = {
       ethereum: fakeProvider,
       addEventListener(name, callback) { listeners[name] = callback; },
@@ -239,9 +239,9 @@ const { default: assert } = await import('node:assert/strict');
     assert.equal(p.calls.length, 6);
   });
 
-  // 文本只展示 Runtime 真源的制度，不在页面维护第二套收费实现。
+  // 文本只展示 Runtime 真源的制度，不在页面维护第二套收费实现。 / The text only shows the system of Runtime true source, and does not maintain the second set of charges on the page.
   test('链号、EVM 精度、固定费率与最低手续费仍与 Runtime 真源一致', () => {
-    // 环境变量是原生文件路径；Windows盘符不能直接作为URL的base。
+    // 环境变量是原生文件路径；Windows盘符不能直接作为URL的base。 / Environment variables are native file paths; Windows disk characters cannot be directly used as the base of URLs.
     const root = resolve(process.env.CITIZENCHAIN_SOURCE_ROOT || resolve(import.meta.dirname, '../../..'));
     const policy = readFileSync(join(root, 'runtime/primitives/src/fee_policy.rs'), 'utf8');
     const units = readFileSync(join(root, 'runtime/primitives/src/core_const.rs'), 'utf8');
@@ -251,7 +251,7 @@ const { default: assert } = await import('node:assert/strict');
     assert.match(units, /ETHEREUM_CHAIN_ID: u64 = 2027/);
   });
 
-  // 子进程移除测试上下文，准确模拟生产生成入口，避免把测试调度误作页面输出。
+  // 子进程移除测试上下文，准确模拟生产生成入口，避免把测试调度误作页面输出。 / The sub-process removes the test context, accurately simulates the production generation entrance, and avoids mistaking the test scheduling as a page output.
   test('正式生成入口只输出唯一 HTML，不混入测试代码或测试报告', () => {
     const { NODE_TEST_CONTEXT, ...environment } = process.env;
     const generated = execFileSync(process.execPath, [generatorPath], { env: environment, encoding: 'utf8' });
@@ -268,7 +268,7 @@ const { default: assert } = await import('node:assert/strict');
     }
   });
 
-  // 仅测试入口处理生成视图；三个准确绑定点同时替换，不改正式CLI或钱包业务脚本。
+  // 仅测试入口处理生成视图；三个准确绑定点同时替换，不改正式CLI或钱包业务脚本。 / Only test the entrance to process the generated view; three accurate binding points are replaced at the same time, and the formal CLI or wallet business script is not changed.
   const isolatedOrigin = 'https://metamask-test.crcfrcn.com';
   const isolatePage = (input, origin) => {
     if (origin !== isolatedOrigin) throw Error('隔离入口只允许已确认的测试HTTPS域');
@@ -328,3 +328,24 @@ const { default: assert } = await import('node:assert/strict');
     writeFileSync(output, isolatePage(html, isolatedOrigin), { flag: 'wx', mode: 0o444 });
     assert.equal(readFileSync(output, 'utf8'), isolatePage(html, isolatedOrigin));
   });
+
+test('国家文件决定接入参数，禁用与损坏配置不能生成页面', () => {
+  const config = JSON.parse(readFileSync(new URL('../../../chains/citizenchain-cn.json', import.meta.url), 'utf8'));
+  assert.equal(renderInstallHtml(config), html);
+  const changed = structuredClone(config);
+  changed.id = 'citizenchain-zz';
+  Object.assign(changed.properties, {countryCode: 'ZZ', ethereumChainId: 4242, tokenSymbol: 'TEST',
+    rpcUrl: 'https://rpc.synthetic.example/', supportUrl: 'https://support.synthetic.example/'});
+  const alternate = renderInstallHtml(changed);
+  assert.match(alternate, /chainId: '0x1092'/);
+  assert.match(alternate, /symbol: 'TEST'/);
+  assert.doesNotMatch(alternate, /nrcrpc|www\.crcfrcn|GMB/);
+  for (const [key, value] of [['enabled', false], ['enabled', null], ['ethereumChainId', 0],
+      ['ethereumChainId', Number.MAX_SAFE_INTEGER + 1], ['tokenSymbol', ''], ['evmDecimals', -1],
+      ['rpcUrl', 'http://rpc.synthetic.example/'], ['rpcUrl', 'https://user@rpc.synthetic.example/'],
+      ['rpcUrl', 'https://rpc.synthetic.example/?key=fixture'], ['supportUrl', 'http://support.synthetic.example/']]) {
+    const invalid = structuredClone(config);
+    invalid.properties[key] = value;
+    assert.throws(() => renderInstallHtml(invalid), undefined, key);
+  }
+});

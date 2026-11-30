@@ -1,4 +1,4 @@
-// 加载并呈现白皮书和其他随包说明文档。
+// 加载并呈现白皮书和其他随包说明文档。 / Load and present the white paper and other package description documents.
 
 import { otherTabsApi } from './api';
 import { sanitizeError } from "../client/tauri";
@@ -7,7 +7,7 @@ import { RuntimeConstitutionViewer } from "../guard/RuntimeConstitutionViewer";
 import type { LocalDoc, OtherTabsPayload } from "./types";
 import { useEffect, useState } from 'react';
 
-// 正文仅在当前程序会话缓存；并发挂载共享请求，失败后允许重试。
+// 正文仅在当前程序会话缓存；并发挂载共享请求，失败后允许重试。 / The body is only cached in the current program session; the concurrent mount sharing request is allowed to retry after failure.
 let whitepaper: LocalDoc | null = null;
 let whitepaperRequest: Promise<LocalDoc> | null = null;
 function loadWhitepaper(): Promise<LocalDoc> {
@@ -70,7 +70,7 @@ export function OtherTabsSection({ activeKey }: Props) {
     };
   }, [activeKey]);
 
-  // 白皮书正文随节点内置；目录和正文继续使用原有本地渲染器。
+  // 白皮书正文随节点内置；目录和正文继续使用原有本地渲染器。 / The body of the white paper is built-in with the node; the table of contents and the body continue to use the original local renderer.
   if (activeKey === 'whitepaper') {
     return (
       <section className="section other-tab-section" key="whitepaper">

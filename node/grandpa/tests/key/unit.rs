@@ -1,4 +1,4 @@
-//! 验证密钥字节和CID编码的准确长度及非法输入拒绝。
+//! 验证密钥字节和CID编码的准确长度及非法输入拒绝。 / Verify the exact length of the key byte and CID encoding and the illegal input rejection.
 
 use super::*;
 

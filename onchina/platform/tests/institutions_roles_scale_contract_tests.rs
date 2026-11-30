@@ -1,4 +1,4 @@
-//! 与Runtime共享类型核对岗位、人员任职、状态哈希及纯岗位治理边界。
+//! 与Runtime共享类型核对岗位、人员任职、状态哈希及纯岗位治理边界。 / Share the type with Runtime to check the position, personnel position, status hash and pure job governance boundaries.
 use super::*;
 use codec::{DecodeAll, Encode};
 fn fixture() -> RegistrationSnapshot {

@@ -1,4 +1,4 @@
-//! Indexer API 路由：按规范账户 ID 查询交易记录。
+//! Indexer API 路由：按规范账户 ID 查询交易记录。 / Indexer API routing: query transaction records according to the standard account ID.
 
 use axum::{
     extract::{Path, Query, State},
@@ -57,7 +57,7 @@ pub(crate) async fn account_transactions(
     };
 
     let limit = query.limit.unwrap_or(20).clamp(1, 100);
-    // 多查一条以判断 has_more
+    // 多查一条以判断 has_more / Check one more to judge has_more
     let fetch_limit = limit + 1;
 
     let Some(genesis) = crate::chain_runtime::cached_chain_genesis_hash_hex() else {
@@ -123,14 +123,14 @@ pub(crate) async fn account_transactions(
     .into_response()
 }
 
-/// 判断交易方向：out = 我是付款方，in = 我是收款方。
+/// 判断交易方向：out = 我是付款方，in = 我是收款方。 / Judge the transaction direction: out = I am the payer, in = I am the payee.
 fn determine_direction(my_account_id: &str, from: Option<&str>, to: Option<&str>) -> &'static str {
     if from.is_some_and(|f| f == my_account_id) {
         "out"
     } else if to.is_some_and(|t| t == my_account_id) {
         "in"
     } else {
-        // 无 from/to 的系统事件（如 gov_issuance 汇总事件）
+        // 无 from/to 的系统事件（如 gov_issuance 汇总事件） / System events without from/to (such as gov_issue summary events)
         "info"
     }
 }

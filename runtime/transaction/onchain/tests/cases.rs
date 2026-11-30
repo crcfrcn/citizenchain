@@ -1,4 +1,4 @@
-//! 验证转账及备注事件、费用路由、指定付款人和输入边界。
+//! 验证转账及备注事件、费用路由、指定付款人和输入边界。 / Verify transfer and note events, fee routing, designated payer and input boundaries.
 
 #![cfg(test)]
 
@@ -166,7 +166,7 @@ fn ordinary_transfer_remark_charges_once_in_quote_precheck_and_withdrawal() {
             assert_eq!(Balances::free_balance(&who), 1_000 - expected);
             assert!(System::events().iter().any(|event| matches!(&event.event,
                 RuntimeEvent::Onchain(pallet::Event::FeePaid { account_id, fee }) if account_id == &who && *fee == expected)));
-            // 差一分必须拒绝，恰好留下 ED 时可支付；报价与预检不扣款。
+            // 差一分必须拒绝，恰好留下 ED 时可支付；报价与预检不扣款。 / One point shorter must be rejected, and it can be paid when ED is left; no deduction will be deducted for quotation and pre-inspection.
             drop(credit);
             use frame_support::traits::fungible::Mutate;
             <Balances as Mutate<AccountId32>>::set_balance(&who, expected);
@@ -227,7 +227,7 @@ fn execution_charger_uses_same_formula_exact_payer_and_ed_rule() {
             let poor = account(3);
             let poor_before = Balances::free_balance(&poor);
             assert!(Charger::charge(&poor, 1, has_remark).is_err());
-            // 扣款失败必须保持原账户余额不变，也绝不能转向无关签名者代付。
+            // 扣款失败必须保持原账户余额不变，也绝不能转向无关签名者代付。 / If the deduction fails, the balance of the original account must be kept unchanged, and it must not turn to the unrelated signatory to pay.
             assert_eq!(Balances::free_balance(&poor), poor_before);
             assert_eq!(Balances::free_balance(&unrelated_signer), signer_before);
         });
@@ -283,7 +283,7 @@ fn fee_router_distributes_to_bound_author_reward_account_and_nrc_and_safety_fund
         let miner = account(9);
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 100u128;
         let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
@@ -328,7 +328,7 @@ fn fee_router_distributes_to_bound_author_reward_account_and_nrc_and_safety_fund
         );
         assert_eq!(Balances::free_balance(&nrc), expected_nrc);
         assert_eq!(Balances::free_balance(&safety_fund), expected_safety_fund);
-        // 所有手续费都已分配到各账户，无销毁。
+        // 所有手续费都已分配到各账户，无销毁。 / All handling fees have been allocated to each account, and there is no destruction.
         assert_eq!(Balances::total_issuance(), issuance_before);
     });
 }
@@ -340,7 +340,7 @@ fn fee_router_burns_fullnode_share_when_author_not_bound() {
         let miner = account(7);
         let missing_reward_account_id = account(6);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 100u128;
         let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
@@ -357,7 +357,7 @@ fn fee_router_burns_fullnode_share_when_author_not_bound() {
             remainder.saturating_mul(nrc_percent) / nrc_percent.saturating_add(safety_fund_percent)
         };
         let expected_safety_fund = remainder.saturating_sub(expected_nrc);
-        // 无作者奖励账户时：全节点分成销毁，NRC 和安全基金正常分配。
+        // 无作者奖励账户时：全节点分成销毁，NRC 和安全基金正常分配。 / When there is no author's reward account: the whole node is divided and destroyed, and NRC and safety fund are distributed normally.
         let expected_burn = expected_fullnode;
 
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = Some(miner.clone()));
@@ -400,7 +400,7 @@ fn fee_router_burns_fullnode_share_when_author_not_found() {
     new_test_ext().execute_with(|| {
         let payer_account_id = account(1);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 100u128;
         let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
@@ -417,7 +417,7 @@ fn fee_router_burns_fullnode_share_when_author_not_found() {
             remainder.saturating_mul(nrc_percent) / nrc_percent.saturating_add(safety_fund_percent)
         };
         let expected_safety_fund = remainder.saturating_sub(expected_nrc);
-        // 无作者时：全节点分成销毁，NRC 和安全基金正常分配。
+        // 无作者时：全节点分成销毁，NRC 和安全基金正常分配。 / When there is no author: the whole node is divided into destruction, and NRC and safety fund are distributed normally.
         let expected_burn = expected_fullnode;
 
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = None);
@@ -455,7 +455,7 @@ fn fee_router_burns_nrc_share_when_nrc_account_missing() {
         let payer_account_id = account(1);
         let miner = account(9);
         let reward_account_id = account(8);
-        let safety_fund = AccountId32::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 100u128;
         let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
@@ -466,7 +466,7 @@ fn fee_router_burns_nrc_share_when_nrc_account_missing() {
             .saturating_add(safety_fund_percent);
         let expected_fullnode = total_fee.saturating_mul(fullnode_percent) / total_percent;
         let remainder = total_fee.saturating_sub(expected_fullnode);
-        // NRC 账户缺失时：NRC 份额的 nrc_credit 被 drop（销毁），安全基金正常分配。
+        // NRC 账户缺失时：NRC 份额的 nrc_credit 被 drop（销毁），安全基金正常分配。 / When the NRC account is missing: the nrc_credit of the NRC share is dropped (destroyed), and the safety fund is distributed normally.
         let expected_nrc_for_split = if nrc_percent.saturating_add(safety_fund_percent) == 0 {
             0
         } else {
@@ -515,7 +515,7 @@ fn fee_router_burns_fullnode_share_when_reward_account_id_resolve_fails() {
         let miner = account(9);
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let total_fee = 50u128;
         let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
         let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
@@ -530,7 +530,7 @@ fn fee_router_burns_fullnode_share_when_reward_account_id_resolve_fails() {
         let expected_safety_fund = remainder.saturating_sub(expected_nrc);
 
         TestExistentialDeposit::set(100);
-        // 只让全节点奖励账户保持未创建状态，确保本用例命中 fullnode resolve 失败。
+        // 只让全节点奖励账户保持未创建状态，确保本用例命中 fullnode resolve 失败。 / Only keep the full node reward account uncreated to ensure that this use case fails to hit the fullnode resolve.
         let _ = Balances::deposit_creating(&nrc, 100);
         let _ = Balances::deposit_creating(&safety_fund, 100);
         let issuance_before = Balances::total_issuance();
@@ -587,7 +587,7 @@ fn fee_router_burns_nrc_share_when_resolve_fails() {
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProviderResolveFail::nrc_account()
             .expect("nrc account must exist for resolve failure test");
-        let safety_fund = AccountId32::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let total_fee = 500u128;
         let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
         let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
@@ -600,12 +600,12 @@ fn fee_router_burns_nrc_share_when_resolve_fails() {
         let expected_nrc =
             remainder.saturating_mul(nrc_percent) / nrc_percent.saturating_add(safety_fund_percent);
         let expected_safety_fund = remainder.saturating_sub(expected_nrc);
-        // NRC resolve 失败（ED 过高），NRC 份额销毁；安全基金正常分配。
+        // NRC resolve 失败（ED 过高），NRC 份额销毁；安全基金正常分配。 / NRC resolve failed (ED is too high), NRC share is destroyed; safety fund is distributed normally.
         let expected_burn = expected_nrc;
 
         TestExistentialDeposit::set(100);
-        // 本用例只验证 NRC 新账户低于 ED 时被销毁；
-        // 安全基金账户先置为已存在账户，避免同样低于 ED 的份额也被销毁。
+        // 本用例只验证 NRC 新账户低于 ED 时被销毁； / This use case only verifies that the new NRC account is destroyed when it is lower than ED;
+        // 安全基金账户先置为已存在账户，避免同样低于 ED 的份额也被销毁。 / The safety fund account is set up as an existing account first to avoid the destruction of the share that is also lower than ED.
         let safety_fund_initial = 100;
         let _ = Balances::deposit_creating(&safety_fund, safety_fund_initial);
         let issuance_before = Balances::total_issuance();
@@ -655,7 +655,7 @@ fn fee_router_burns_safety_fund_share_when_resolve_fails() {
         let miner = account(9);
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let total_fee = 500u128;
         let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
         let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
@@ -670,7 +670,7 @@ fn fee_router_burns_safety_fund_share_when_resolve_fails() {
         let expected_safety_fund = remainder.saturating_sub(expected_nrc);
 
         TestExistentialDeposit::set(100);
-        // 全节点奖励账户与 NRC 账户先置为已存在账户，只让安全基金新账户低于 ED。
+        // 全节点奖励账户与 NRC 账户先置为已存在账户，只让安全基金新账户低于 ED。 / The full-node reward account and NRC account are set as existing accounts first, and only the safety fund new account is lower than ED.
         let _ = Balances::deposit_creating(&reward_account_id, 100);
         let _ = Balances::deposit_creating(&nrc, 100);
         let issuance_before = Balances::total_issuance();
@@ -730,7 +730,7 @@ fn correct_and_deposit_does_not_refund_overpayment() {
         let who = account(1);
         let call = sample_call();
         let info = call.get_dispatch_info();
-        let safety_fund = AccountId32::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 50u128;
         let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
@@ -747,7 +747,7 @@ fn correct_and_deposit_does_not_refund_overpayment() {
             remainder.saturating_mul(nrc_percent) / nrc_percent.saturating_add(safety_fund_percent)
         };
         let expected_safety_fund = remainder.saturating_sub(expected_nrc_split);
-        // 无作者 + 无 NRC 账户：全节点分成和 NRC 分成销毁，安全基金正常分配。
+        // 无作者 + 无 NRC 账户：全节点分成和 NRC 分成销毁，安全基金正常分配。 / No author + no NRC account: full node share and NRC share are destroyed, and the safety fund is distributed normally.
         let expected_burn = total_fee.saturating_sub(expected_safety_fund);
 
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = None);
@@ -761,7 +761,7 @@ fn correct_and_deposit_does_not_refund_overpayment() {
                 &who,
                 &info,
                 &Default::default(),
-                1, // pretend corrected fee is tiny; adapter intentionally ignores it
+                1, // 假设修正后的费用极低；适配器有意忽略该值。 / pretend corrected fee is tiny; adapter intentionally ignores it
                 0,
                 liquidity,
             )
@@ -869,12 +869,12 @@ fn charge_transaction_amount_path_routes_fee_to_all_accounts() {
         let miner = account(9);
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::china::china_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
 
         fullnodeissue::RewardAccountIdByMiner::<Test>::insert(&miner, &reward_account_id);
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = Some(miner));
 
-        // FeeRouteOnchain 固定返回 50_000 分,链上资金交易费率 0.1%,应扣 50 分。
+        // FeeRouteOnchain 固定返回 50_000 分,链上资金交易费率 0.1%,应扣 50 分。 / FeeRouteOnchain returns 50_000 points, and the on-chain fund transaction rate is 0.1%, and 50 points should be deducted.
         let total_fee = 50u128;
         let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
         let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
@@ -919,11 +919,11 @@ fn charge_transaction_amount_path_routes_fee_to_all_accounts() {
     });
 }
 
-/// 下发到 metadata 的三项收费参数必须逐字等于费率库真源。
+/// 下发到 metadata 的三项收费参数必须逐字等于费率库真源。 / The three charging parameters sent to metadata must be verbally equal to the true source of the rate library.
 ///
-/// 这三个常量只为把链上收费口径带给客户端（客户端据此预估费用、做余额预检），
-/// 本 pallet 与任何客户端都不得另立交易费常量；本用例即是「只转发、不另立」的守卫：
-/// 一旦有人在 runtime 绑定处改写数字，这里立刻红。
+/// 这三个常量只为把链上收费口径带给客户端（客户端据此预估费用、做余额预检）， / These three constants are only to bring the on-chain charge caliber to the client (the client estimates the cost and pre-checks the balance accordingly),
+/// 本 pallet 与任何客户端都不得另立交易费常量；本用例即是「只转发、不另立」的守卫： / This pallet and any client shall not set up a separate transaction fee constant; this use case is the guard of "forwarding only, not separately":
+/// 一旦有人在 runtime 绑定处改写数字，这里立刻红。 / Once someone rewrites the number at the runtime binding, it will be popular immediately.
 #[test]
 fn exposed_fee_constants_forward_fee_policy_exactly() {
     use frame_support::traits::Get;
@@ -938,7 +938,7 @@ fn exposed_fee_constants_forward_fee_policy_exactly() {
     assert_eq!(vote_fee, primitives::fee_policy::FLAT_FEE);
 }
 
-/// 多次报价必须保持整个链上状态不变，五类路由仍由原制度决定。
+/// 多次报价必须保持整个链上状态不变，五类路由仍由原制度决定。 / Multiple quotations must keep the status of the whole chain unchanged, and the five types of routes are still determined by the original system.
 #[test]
 fn charge_details_is_read_only_for_existing_fee_routes() {
     new_test_ext().execute_with(|| {
@@ -983,7 +983,7 @@ fn charge_details_is_read_only_for_existing_fee_routes() {
     });
 }
 
-/// 零金额调用复用现有最低费；报价拒绝非零 tip，不能产生第二套费用规则。
+/// 零金额调用复用现有最低费；报价拒绝非零 tip，不能产生第二套费用规则。 / Zero amount call reuses the existing minimum fee; the quotation rejects non-zero tip, and the second set of fee rules cannot be generated.
 #[test]
 fn charge_details_zero_amount_keeps_minimum_fee_and_rejects_tip() {
     struct ZeroAmountFeeRoute;
@@ -1019,7 +1019,7 @@ fn charge_details_zero_amount_keeps_minimum_fee_and_rejects_tip() {
     });
 }
 
-/// 报价中的实际付款账户和金额必须与实扣一致，签名者不能成为备用付款人。
+/// 报价中的实际付款账户和金额必须与实扣一致，签名者不能成为备用付款人。 / The actual payment account and amount in the quotation must be consistent with the actual deduction, and the signatory cannot be a backup payer.
 #[test]
 fn charge_details_matches_actual_payer_and_single_withdrawal() {
     type Adapter = OnchainChargeAdapter<Balances, (), FeeRouteTinyAccount2>;
@@ -1070,7 +1070,7 @@ fn charge_details_matches_actual_payer_and_single_withdrawal() {
     });
 }
 
-/// 只读报价不是余额许可：余额不足仍由原收费器拒绝，预检不得留下扣款或事件。
+/// 只读报价不是余额许可：余额不足仍由原收费器拒绝，预检不得留下扣款或事件。 / The read-only quotation is not a balance permission: if the balance is insufficient, it will still be rejected by the original charger, and the pre-inspection shall not leave deductions or events.
 #[test]
 fn charge_details_does_not_bypass_existing_balance_validation() {
     type Adapter = OnchainChargeAdapter<Balances, (), FeeRouteOnchain>;

@@ -1,4 +1,4 @@
-//! 验证坏块构造只更改首个状态根，拒绝同根及异常输入。
+//! 验证坏块构造只更改首个状态根，拒绝同根及异常输入。 / Verify that constructing an invalid block changes only the first state root and rejects identical roots and malformed inputs.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use blockchain_harness::*;

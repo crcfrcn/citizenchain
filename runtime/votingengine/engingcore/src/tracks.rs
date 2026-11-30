@@ -1,49 +1,49 @@
-//! 按提案类型路由模式阶段、超时终结和有界账本清理。
+//! 按提案类型路由模式阶段、超时终结和有界账本清理。 / Routing mode stage, timeout termination and bounded ledger cleaning according to the type of proposal.
 
 use crate::{traits::CleanupChunkResult, Proposal};
 use frame_support::dispatch::DispatchResult;
 use frame_support::weights::Weight;
 
-/// 单个投票类型的完整生命周期处理器。
+/// 单个投票类型的完整生命周期处理器。 / A complete lifecycle processor for a single voting type.
 pub trait ProposalTrackHandler<BlockNumber, AccountId> {
-    /// 当前处理器是否认领该提案类型。
+    /// 当前处理器是否认领该提案类型。 / The current processor is denying the type of proposal.
     fn handles(kind: u8) -> bool;
 
-    /// 终结当前类型的超时阶段。
+    /// 终结当前类型的超时阶段。 / End the timeout stage of the current type.
     ///
-    /// `None` 表示不认领该类型；`Some(Err(_))` 表示已认领但阶段或状态非法。
+    /// `None` 表示不认领该类型；`Some(Err(_))` 表示已认领但阶段或状态非法。 / `None` means that the type is not claimed; `Some(Err(_))` means that it has been claimed but the stage or state is illegal.
     fn finalize_timeout(
         proposal: &Proposal<BlockNumber, AccountId>,
         proposal_id: u128,
     ) -> Option<DispatchResult>;
 
-    /// 在一个有界步骤内清理当前类型自己的大账本。
+    /// 在一个有界步骤内清理当前类型自己的大账本。 / Clean up your own large ledger of the current type in a bounded step.
     fn cleanup_chunk(kind: u8, proposal_id: u128, limit: u32) -> Option<CleanupChunkResult>;
 
-    /// 清理当前类型的小型终态存储。
+    /// 清理当前类型的小型终态存储。 / Clean up the current type of small terminal storage.
     fn cleanup_terminal(kind: u8, proposal_id: u128) -> Option<()>;
 
-    /// 当前阶段超时判定的 mode-specific 权重。
+    /// 当前阶段超时判定的 mode-specific 权重。 / The mode-specific weight of the timeout determination in the current stage.
     fn timeout_weight(stage: u8) -> Option<Weight>;
 
-    /// 一个有界模式账本清理步骤的权重。
+    /// 一个有界模式账本清理步骤的权重。 / The weight of a bounded mode ledger cleaning step.
     fn cleanup_chunk_weight(kind: u8, limit: u32) -> Option<Weight>;
 
-    /// 模式终态小存储清理权重。
+    /// 模式终态小存储清理权重。 / Mode end-state small storage cleaning weight.
     fn cleanup_terminal_weight(kind: u8) -> Option<Weight>;
 
-    /// 提案执行成功后的类型侧副作用。
+    /// 提案执行成功后的类型侧副作用。 / Type-side side effects after the successful implementation of the proposal.
     fn on_proposal_executed(kind: u8, _proposal_id: u128) -> Option<DispatchResult> {
         Self::handles(kind).then_some(Ok(()))
     }
 
-    /// 提案进入终态后的类型侧副作用。
+    /// 提案进入终态后的类型侧副作用。 / Type-side side effects after the proposal enters the final state.
     fn on_proposal_terminal(kind: u8, _proposal_id: u128, _status: u8) -> Option<DispatchResult> {
         Self::handles(kind).then_some(Ok(()))
     }
 }
 
-/// Runtime 注册的 Track tuple 统一派发接口。
+/// Runtime 注册的 Track tuple 统一派发接口。 / Runtime registered Track tuple unified distribution interface.
 pub trait ProposalTracks<BlockNumber, AccountId> {
     fn finalize_timeout(
         proposal: &Proposal<BlockNumber, AccountId>,
@@ -120,7 +120,7 @@ impl<BlockNumber, AccountId> ProposalTracks<BlockNumber, AccountId> for () {
     }
 }
 
-/// 递归 tuple：`(当前 Track, 其余 Track)`。
+/// 递归 tuple：`(当前 Track, 其余 Track)`。 / Recursive tuple: `(Current Track, Remaining Track)`.
 impl<BlockNumber, AccountId, Head, Tail> ProposalTracks<BlockNumber, AccountId> for (Head, Tail)
 where
     Head: ProposalTrackHandler<BlockNumber, AccountId>,

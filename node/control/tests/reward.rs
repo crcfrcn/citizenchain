@@ -1,4 +1,4 @@
-//! 验证矿工密钥文件名的类型和公钥长度。
+//! 验证矿工密钥文件名的类型和公钥长度。 / Verify the type of miner key file name and public key length.
 
 use super::*;
 

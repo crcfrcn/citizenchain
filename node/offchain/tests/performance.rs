@@ -1,4 +1,4 @@
-//! 测量清算存款写入和快照的固定工作量预算。
+//! 测量清算存款写入和快照的固定工作量预算。 / Measure the fixed workload budget for clearing deposit writing and snapshots.
 
 use super::*;
 
@@ -10,7 +10,7 @@ fn ledger_deposit_and_snapshot_fixed_workload_budget() {
         .parse()
         .expect("性能预算必须为正整数毫秒");
     assert!(budget > 0);
-    // 不持久化、不创建目录；只测本包内存余额/汇总路径。
+    // 不持久化、不创建目录；只测本包内存余额/汇总路径。 / Do not persist and do not create a directory; only measure the memory balance/summary path of this package.
     let ledger = OffchainLedger::new(&std::env::temp_dir());
     let account = AccountId32::new([17u8; 32]);
     let start = std::time::Instant::now();

@@ -1,4 +1,4 @@
-// 以席位色块和图例呈现代表的赞成、反对及未投票状态。
+// 以席位色块和图例呈现代表的赞成、反对及未投票状态。 / The approval, opposition and non-voting status of the representative are presented with seat color blocks and legends.
 
 import React from 'react';
 import type { SeatView } from './types';
@@ -10,7 +10,7 @@ interface Props {
   pendingCount: number;
 }
 
-/** 投票态 → 席位色板(边框 + 底色 + 文案)。语义色单源自此。 */
+/** 投票态 → 席位色板(边框 + 底色 + 文案)。语义色单源自此。 / Voting state → seat color plate (border + background color + copywriting). The semantic color list comes from here. */
 const VOTE_STYLE = {
   approved: { border: '#16a34a', bg: 'rgba(22,163,74,0.10)', dot: '#16a34a', label: '赞成' },
   rejected: { border: '#dc2626', bg: 'rgba(220,38,38,0.10)', dot: '#dc2626', label: '反对' },

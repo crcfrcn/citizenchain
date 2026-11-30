@@ -1,13 +1,10 @@
-//! 装配PoW出块、GRANDPA最终性、网络、RPC及全节点后台任务。
+//! 装配PoW出块、GRANDPA最终性、网络、RPC及全节点后台任务。 / Assemble PoW block, GRANDPA finality, network, RPC and full-node background tasks.
 
 #![allow(clippy::result_large_err)]
 use runtime;
 
-use codec::Decode;
 use codec::Encode;
 use frame_metadata::RuntimeMetadata;
-use frame_metadata::RuntimeMetadataPrefixed;
-use frame_metadata::META_RESERVED;
 use futures::FutureExt;
 use nodeclient::codec::decode_runtime_metadata;
 use nodeclient::network::LocalNetworkReader;
@@ -21,7 +18,7 @@ use sc_client_api::Backend;
 use sc_client_api::BlockBackend;
 use sc_client_api::HeaderBackend;
 use sc_client_api::StorageProvider;
-use sc_consensus_pow::MiningHandle;
+#[cfg(test)]
 use sc_consensus_pow::PowAlgorithm;
 use sc_consensus_pow::PowBlockImport;
 use sc_network::NetworkBackend as _;
@@ -37,31 +34,22 @@ use sp_api::Metadata as _;
 use sp_api::ProvideRuntimeApi as _;
 use sp_consensus::NoNetwork;
 use sp_consensus::SyncOracle;
-use sp_core::crypto::KeyTypeId;
 use sp_core::sr25519;
-use sp_core::Pair as _;
-use sp_core::U256;
 use sp_crypto_hashing::blake2_256;
 use sp_crypto_hashing::twox_128;
 use sp_keystore::Keystore;
-use sp_runtime::traits::Block as BlockT;
 use sp_storage::StorageKey;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::thread;
 use std::time::Duration;
-use std::time::Instant;
 
 const POW_MINING_TIMEOUT_SECS: u64 = 2;
 
 const POW_PROPOSAL_BUILD_SECS: u64 = 2;
 
-const GRANDPA_JUSTIFICATION_PERIOD: u32 = 64;
+const GRANDPA_JUSTIFICATION_PERIOD: u32 = 1;
 
-/// Ethereum方法只在Runtime实际注册Revive时初始化；创世旧版只提供原生TLS RPC。
+/// Ethereum方法只在Runtime实际注册Revive时初始化；创世旧版只提供原生TLS RPC。 / The Ethereum method is only initialized when Runtime actually registers Revive; the old version of Genesis only provides native TLS RPC.
 fn ethereum_rpc_available(metadata: &[u8], spec_version: u32) -> Result<bool, String> {
     let has_revive = match decode_runtime_metadata(metadata)? {
         RuntimeMetadata::V14(value) => value.pallets.iter().any(|pallet| pallet.name == "Revive"),
@@ -78,8 +66,8 @@ fn ethereum_rpc_available(metadata: &[u8], spec_version: u32) -> Result<bool, St
     Err("运行期Runtime缺少必需的Revive，拒绝启动Ethereum RPC".into())
 }
 
-/// 返回 (pre_digest 编码字节, 矿工公钥)。
-/// pre_digest 中存储的是 sr25519 公钥而非 AccountId，配合 seal 中的签名实现密码学绑定。
+/// 返回 (pre_digest 编码字节, 矿工公钥)。 / Return (pre_digest encoding byte, miner public key).
+/// pre_digest 中存储的是 sr25519 公钥而非 AccountId，配合 seal 中的签名实现密码学绑定。 / The sr25519 public key is stored in pre_digest, not the AccountId, and the signature in the seal realizes cryptographic binding.
 fn author_pre_digest(keystore: &sp_keystore::KeystorePtr) -> Option<(Vec<u8>, sr25519::Public)> {
     let keys = keystore.sr25519_public_keys(POW_AUTHOR_KEY_TYPE);
     let author_public = keys.into_iter().next()?;
@@ -91,9 +79,9 @@ fn ensure_powr_key(keystore: &sp_keystore::KeystorePtr) -> Result<(), ServiceErr
     if !keys.is_empty() {
         return Ok(());
     }
-    // 传 None 让 Substrate 生成 BIP39 助记词并写入 keystore 磁盘文件，
-    // 节点桌面端后续能读取同一把密钥来签名绑定交易。
-    // 注意：传 Some(suri) 只存内存不写磁盘，重启后丢失。
+    // 传 None 让 Substrate 生成 BIP39 助记词并写入 keystore 磁盘文件， / Pass None to let Substrate generate BIP39 mnemonic phrase and write it to the keystore disk file,
+    // 节点桌面端后续能读取同一把密钥来签名绑定交易。 / The node desktop terminal can read the same key to sign and bind the transaction in the future.
+    // 注意：传 Some(suri) 只存内存不写磁盘，重启后丢失。 / Note: Some(suri) only stores memory without writing disk, and it will be lost after restarting.
     keystore
         .sr25519_generate_new(POW_AUTHOR_KEY_TYPE, None)
         .map_err(|e| ServiceError::Other(format!("failed to generate powr key: {e}")))?;
@@ -102,7 +90,7 @@ fn ensure_powr_key(keystore: &sp_keystore::KeystorePtr) -> Result<(), ServiceErr
 
 type RpcTaskError = Box<dyn std::error::Error + Send + Sync>;
 
-/// 初始化和历史解码可能同步执行Wasm，使用独立阻塞任务避免占用原生RPC反应器。
+/// 初始化和历史解码可能同步执行Wasm，使用独立阻塞任务避免占用原生RPC反应器。 / Initialization and historical decoding may execute Wasm synchronously, and use independent blocking tasks to avoid occupying the native RPC reactor.
 fn spawn_ethereum_index(
     manager: &TaskManager,
     work: impl std::future::Future<Output = Result<(), RpcTaskError>> + Send + 'static,
@@ -116,7 +104,7 @@ fn spawn_ethereum_index(
         });
 }
 
-// 只增加阶段上下文，原错误仍作为 source 保留，不以清理错误或固定提示替代。
+// 只增加阶段上下文，原错误仍作为 source 保留，不以清理错误或固定提示替代。 / Only add the stage context, and the original error is still reserved as a source, and it is not replaced by cleaning errors or fixed prompts.
 #[derive(Debug)]
 struct RpcStageError {
     stage: &'static str,
@@ -142,10 +130,10 @@ fn rpc_stage_error(stage: &'static str, source: impl Into<RpcTaskError>) -> RpcT
     })
 }
 
-/// 返回当前允许矿工消费的 ready 交易数。
+/// 返回当前允许矿工消费的 ready 交易数。 / Return the number of ready transactions currently allowed for miners to consume.
 ///
-/// 只在 major sync 期间暂停挖矿；peer 连接状态不是 PoW 出块权限，调用方不得把
-/// `is_offline()` 混入本门控。交易池为空时原样返回 0，继续禁止提交空块。
+/// 只在 major sync 期间暂停挖矿；peer 连接状态不是 PoW 出块权限，调用方不得把 / Only suspend mining during major sync; peer connection status is not PoW block permission, and the caller must not
+/// `is_offline()` 混入本门控。交易池为空时原样返回 0，继续禁止提交空块。 / `is_offline()` mixed into this gate control. When the trading pool is empty, it returns 0 as it is, and continues to prohibit the submission of empty blocks.
 fn mining_ready_transactions(ready: usize, is_major_syncing: bool) -> usize {
     if is_major_syncing {
         0
@@ -157,7 +145,7 @@ fn mining_ready_transactions(ready: usize, is_major_syncing: bool) -> usize {
 const MAPPING_PROGRESS: &[u8] = b":citizenchain:evm-account-mapping:progress:v1";
 const MAPPING_COMPLETE: &[u8] = b":citizenchain:evm-account-mapping:v1";
 
-/// 只记录维护任务的事实，不参与等待、超时、验签、提交或退出判断。
+/// 只记录维护任务的事实，不参与等待、超时、验签、提交或退出判断。 / Only record the facts of maintenance tasks, and do not participate in waiting, timeout, signature verification, submission or exit judgment.
 struct MappingAudit {
     base: std::path::PathBuf,
     phase: &'static str,
@@ -182,7 +170,7 @@ impl MappingAudit {
     }
 
     fn record(&self, phase: &str, details: serde_json::Value) {
-        // JSON 转义换行，保证一个状态只有一条审计行；不记录密钥、签名或原始交易。
+        // JSON 转义换行，保证一个状态只有一条审计行；不记录密钥、签名或原始交易。 / JSON esapeses line to ensure that there is only one audit line in a state; no key, signature or original transaction is recorded.
         let status = serde_json::json!({
             "pid": std::process::id(), "phase": phase, "at": self.phase,
             "tx": self.tx, "lastStatus": self.last_status, "details": details,
@@ -191,7 +179,7 @@ impl MappingAudit {
         if let Err(error) =
             nodedesktop::security::append_audit_log_at(&self.base, "evm_mapping", &status)
         {
-            // 日志写入失败不改变原有维护任务的返回值和退出规则。
+            // 日志写入失败不改变原有维护任务的返回值和退出规则。 / Failure to write the log does not change the return value and exit rule of the original maintenance task.
             log::error!("EVM维护审计写入失败: {error}");
         }
     }
@@ -202,7 +190,7 @@ impl MappingAudit {
     }
 
     fn wait(&mut self, details: serde_json::Value) {
-        // 未变化的等待快照不重复落盘；不按等待时长判断异常。
+        // 未变化的等待快照不重复落盘；不按等待时长判断异常。 / Unchanged waiting snapshots do not repeat the disk; do not judge the abnormality according to the waiting time.
         if self.last_wait.as_ref() != Some(&details) {
             self.step("waiting_idle", details.clone());
             self.last_wait = Some(details);
@@ -226,7 +214,7 @@ impl MappingAudit {
 impl Drop for MappingAudit {
     fn drop(&mut self) {
         if !self.finished {
-            // TaskManager 关闭会取消 Future；取消与维护函数主动报错分别记录。
+            // TaskManager 关闭会取消 Future；取消与维护函数主动报错分别记录。 / When TaskManager is closed, Future will be canceled; the active error of the cancellation and maintenance function will be recorded separately.
             let phase = if std::thread::panicking() {
                 "panicked"
             } else {
@@ -237,7 +225,7 @@ impl Drop for MappingAudit {
     }
 }
 
-/// 游标只按原字节比较，不复制 Runtime 私有的阶段或账户迭代实现。
+/// 游标只按原字节比较，不复制 Runtime 私有的阶段或账户迭代实现。 / The cursor is only compared by the original byte, and does not copy the private stage or account iteration of Runtime.
 fn mapping_cursor(
     progress: Option<Vec<u8>>,
     complete: Option<Vec<u8>>,
@@ -274,73 +262,153 @@ fn read_mapping_cursor(
     mapping_cursor(read(MAPPING_PROGRESS)?, read(MAPPING_COMPLETE)?)
 }
 
-/// 状态解释归Runtime；节点只比较不透明读取快照，不复制迁移游标结构。
-fn institution_progress(read:impl Fn(&[u8])->Result<Option<Vec<u8>>,String>) -> Result<Option<Vec<u8>>,String> {
+/// 状态解释归Runtime；节点只比较不透明读取快照，不复制迁移游标结构。 / The state explanation belongs to Runtime; the node only reads snapshots opaquely and does not copy the migration cursor structure.
+fn institution_progress(
+    read: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, String>,
+) -> Result<Option<Vec<u8>>, String> {
     let reads = std::cell::RefCell::new(std::collections::BTreeMap::new());
     let errors = std::cell::RefCell::new(None);
-    let state = runtime::guard_migration_state(|key| {
-        match read(key) {
-            Ok(raw) => { reads.borrow_mut().insert(key.to_vec(),raw.clone()); raw },
-            Err(error) => { *errors.borrow_mut()=Some(error.to_string()); None },
+    let state = runtime::guard_migration_state(|key| match read(key) {
+        Ok(raw) => {
+            reads.borrow_mut().insert(key.to_vec(), raw.clone());
+            raw
         }
-    }).map_err(|e|format!("机构迁移状态非法: {e:?}"))?;
-    if let Some(error)=errors.into_inner() { return Err(error); }
+        Err(error) => {
+            *errors.borrow_mut() = Some(error.to_string());
+            None
+        }
+    })
+    .map_err(|e| format!("机构迁移状态非法: {e:?}"))?;
+    if let Some(error) = errors.into_inner() {
+        return Err(error);
+    }
     if state == runtime::MigrationState::Running {
-        let mut cursor=vec![0]; cursor.extend_from_slice(&blake2_256(&reads.into_inner().encode()));
+        let mut cursor = vec![0];
+        cursor.extend_from_slice(&blake2_256(&reads.into_inner().encode()));
         return Ok(Some(cursor));
     }
     Ok(None)
 }
 
-fn read_maintenance_cursor(client: &nodeclient::types::FullClient, at: runtime::Hash) -> Result<Option<Vec<u8>>, String> {
-    if let Some(cursor)=institution_progress(|key|client.storage(at,&StorageKey(key.to_vec())).map(|v|v.map(|v|v.0)).map_err(|e|e.to_string()))? {return Ok(Some(cursor));}
-    read_mapping_cursor(client,at).map(|cursor|cursor.map(|raw|{let mut v=vec![1];v.extend(raw);v}))
+fn read_maintenance_cursor(
+    client: &nodeclient::types::FullClient,
+    at: runtime::Hash,
+) -> Result<Option<Vec<u8>>, String> {
+    if let Some(cursor) = institution_progress(|key| {
+        client
+            .storage(at, &StorageKey(key.to_vec()))
+            .map(|v| v.map(|v| v.0))
+            .map_err(|e| e.to_string())
+    })? {
+        return Ok(Some(cursor));
+    }
+    read_mapping_cursor(client, at).map(|cursor| {
+        cursor.map(|raw| {
+            let mut v = vec![1];
+            v.extend(raw);
+            v
+        })
+    })
 }
 
 const MAINTENANCE_PENDING: &[u8] = b":citizenchain:maintenance:pending:v1";
 
-/// 未决标记只归节点已有aux数据库，不写链上业务状态。
-fn maintenance_marker(client: &nodeclient::types::FullClient, value: Option<&serde_json::Value>) -> Result<(), String> {
+/// 未决标记只归节点已有aux数据库，不写链上业务状态。 / The outstanding mark only belongs to the node's existing aux database, and does not write the business status on the chain.
+fn maintenance_marker(
+    client: &nodeclient::types::FullClient,
+    value: Option<&serde_json::Value>,
+) -> Result<(), String> {
     use sc_client_api::AuxStore;
-    if let Some(value)=value {
-        let bytes=serde_json::to_vec(value).map_err(|e|e.to_string())?;
-        client.insert_aux(&[(MAINTENANCE_PENDING,bytes.as_slice())],&[]).map_err(|e|e.to_string())
-    } else { client.insert_aux(&[],&[MAINTENANCE_PENDING]).map_err(|e|e.to_string()) }
+    if let Some(value) = value {
+        let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+        client
+            .insert_aux(&[(MAINTENANCE_PENDING, bytes.as_slice())], &[])
+            .map_err(|e| e.to_string())
+    } else {
+        client
+            .insert_aux(&[], &[MAINTENANCE_PENDING])
+            .map_err(|e| e.to_string())
+    }
 }
 
-fn pending_maintenance(raw:&[u8])->Result<(String,u32,Vec<u8>),String>{
-    let pending:serde_json::Value=serde_json::from_slice(raw).map_err(|_|"维护未决记录损坏")?;
-    let hash=pending.get("hash").and_then(|v|v.as_str()).filter(|v|v.len()==66&&v.starts_with("0x")&&v[2..].bytes().all(|b|b.is_ascii_hexdigit())).ok_or("上次维护提交结果未知，停止且不重发")?.to_owned();
-    let from=pending.get("from").and_then(|v|v.as_u64()).and_then(|v|u32::try_from(v).ok()).ok_or("维护起点损坏")?;
-    let cursor=pending.get("cursor").and_then(|v|v.as_str()).and_then(|v|hex::decode(v).ok()).filter(|v|v.first()==Some(&0)&&v.len()==33||v.first()==Some(&1)&&v.len()>1).ok_or("维护快照损坏")?;
-    Ok((hash,from,cursor))
+fn pending_maintenance(raw: &[u8]) -> Result<(String, u32, Vec<u8>), String> {
+    let pending: serde_json::Value = serde_json::from_slice(raw).map_err(|_| "维护未决记录损坏")?;
+    let hash = pending
+        .get("hash")
+        .and_then(|v| v.as_str())
+        .filter(|v| {
+            v.len() == 66 && v.starts_with("0x") && v[2..].bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        .ok_or("上次维护提交结果未知，停止且不重发")?
+        .to_owned();
+    let from = pending
+        .get("from")
+        .and_then(|v| v.as_u64())
+        .and_then(|v| u32::try_from(v).ok())
+        .ok_or("维护起点损坏")?;
+    let cursor = pending
+        .get("cursor")
+        .and_then(|v| v.as_str())
+        .and_then(|v| hex::decode(v).ok())
+        .filter(|v| v.first() == Some(&0) && v.len() == 33 || v.first() == Some(&1) && v.len() > 1)
+        .ok_or("维护快照损坏")?;
+    Ok((hash, from, cursor))
 }
 
-/// 重启只核验已有最终结果；未知、失败或缺少哈希均停止，绝不补签重发。
+/// 重启只核验已有最终结果；未知、失败或缺少哈希均停止，绝不补签重发。 / Restart only to verify the final result; unknown, failed or missing hashes will be stopped, and will never be re-signed and reissued.
 fn recover_maintenance(client: &nodeclient::types::FullClient) -> Result<(), String> {
     use sc_client_api::{AuxStore, BlockBackend};
     use sp_runtime::traits::Header;
-    let Some(raw)=client.get_aux(MAINTENANCE_PENDING).map_err(|e|e.to_string())? else {return Ok(());};
-    let (hash,from,before)=pending_maintenance(&raw)?;
-    // 重启核对也有界，未找到不能占用后台线程无限追扫历史。
-    let end=client.info().finalized_number.min(from.saturating_add(32));
+    let Some(raw) = client
+        .get_aux(MAINTENANCE_PENDING)
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(());
+    };
+    let (hash, from, before) = pending_maintenance(&raw)?;
+    // 重启核对也有界，未找到不能占用后台线程无限追扫历史。 / There is also a boundary for restarting the check. If you can't find the background thread, you can't occupy the unlimited tracking history.
+    let end = client.info().finalized_number.min(from.saturating_add(32));
     for number in from.saturating_add(1)..=end {
-        let block=client.hash(number).map_err(|e|e.to_string())?.ok_or("维护历史块缺失")?;
-        let body=client.block_body(block).map_err(|e|e.to_string())?.ok_or("维护历史区块体缺失")?;
-        for (index,xt) in body.iter().enumerate() {
-            if format!("0x{}",hex::encode(blake2_256(&xt.encode()))) != hash {continue;}
-            let header=client.header(block).map_err(|e|e.to_string())?.ok_or("维护历史头缺失")?;
-            let metadata=client.runtime_api().metadata(*header.parent_hash()).map_err(|e|e.to_string())?;
-            let events=client.storage(block,&StorageKey(nodeguard::guard::runtime_policy::storage_key::events())).map_err(|e|e.to_string())?.ok_or("维护事件缺失")?;
-            nodeguard::guard::runtime_policy::extrinsic_succeeded(&events.0,metadata.as_slice(),index as u32)?;
-            mapping_progressed(&before,read_maintenance_cursor(client,block)?)?;
-            return maintenance_marker(client,None);
+        let block = client
+            .hash(number)
+            .map_err(|e| e.to_string())?
+            .ok_or("维护历史块缺失")?;
+        let body = client
+            .block_body(block)
+            .map_err(|e| e.to_string())?
+            .ok_or("维护历史区块体缺失")?;
+        for (index, xt) in body.iter().enumerate() {
+            if format!("0x{}", hex::encode(blake2_256(&xt.encode()))) != hash {
+                continue;
+            }
+            let header = client
+                .header(block)
+                .map_err(|e| e.to_string())?
+                .ok_or("维护历史头缺失")?;
+            let metadata = client
+                .runtime_api()
+                .metadata(*header.parent_hash())
+                .map_err(|e| e.to_string())?;
+            let events = client
+                .storage(
+                    block,
+                    &StorageKey(nodeguard::guard::runtime_policy::storage_key::events()),
+                )
+                .map_err(|e| e.to_string())?
+                .ok_or("维护事件缺失")?;
+            nodeguard::guard::runtime_policy::extrinsic_succeeded(
+                &events.0,
+                metadata.as_slice(),
+                index as u32,
+            )?;
+            mapping_progressed(&before, read_maintenance_cursor(client, block)?)?;
+            return maintenance_marker(client, None);
         }
     }
     Err("未决维护在有界核对范围内没有可验证最终结果，停止且不重发".into())
 }
 
-/// 普通 V5 备注仍经过完整签名、资源、权限与交易池检查。
+/// 普通 V5 备注仍经过完整签名、资源、权限与交易池检查。 / Ordinary V5 notes are still checked for complete signatures, resources, permissions and trading pools.
 fn mapping_remark(cursor: &[u8]) -> runtime::RuntimeCall {
     let mut remark = b"evm-account-mapping:".to_vec();
     remark.extend_from_slice(&blake2_256(cursor));
@@ -365,14 +433,14 @@ async fn mapping_finalized(
             | TransactionStatus::InBlock(_)
             | TransactionStatus::Retracted(_) => {}
             TransactionStatus::Finalized(location) => return Ok(location),
-            // 撤块后继续观察同一交易；终止状态仍退出，不重新签名或提交。
+            // 撤块后继续观察同一交易；终止状态仍退出，不重新签名或提交。 / Continue to observe the same transaction after withdrawing the block; the termination status is still exited, and there is no re-signature or submission.
             event => return Err(format!("维护备注未最终确认: {event:?}")),
         }
     }
     Err("维护备注状态流结束，结果不明，停止且不重发".into())
 }
 
-/// 仅桌面进程接线；先自动推进机构迁移，再接续原EVM回填，每次等待一笔真实备注最终确定。
+/// 仅桌面进程接线；先自动推进机构迁移，再接续原EVM回填，每次等待一笔真实备注最终确定。 / Only the desktop process is wired; first automatically promote the mechanism migration, and then continue to fill in the original EVM, and wait for a real note to be finally confirmed each time.
 async fn run_mapping_backfill(
     client: Arc<nodeclient::types::FullClient>,
     pool: Arc<sc_transaction_pool::TransactionPoolHandle<Block, nodeclient::types::FullClient>>,
@@ -419,11 +487,17 @@ async fn run_mapping_backfill(
                 "kind": if before.first()==Some(&0) {"institutions"} else {"evm_mapping"},
             }),
         );
-        maintenance_marker(&client,Some(&serde_json::json!({"from":info.finalized_number,"cursor":hex::encode(&before)})))?;
+        maintenance_marker(
+            &client,
+            Some(&serde_json::json!({"from":info.finalized_number,"cursor":hex::encode(&before)})),
+        )?;
         let call = if before.first() == Some(&0) {
-            let mut remark=b"entity-migration:".to_vec();remark.extend_from_slice(&before[1..]);
-            runtime::RuntimeCall::System(frame_system::Call::remark {remark})
-        } else {mapping_remark(&before[1..])};
+            let mut remark = b"entity-migration:".to_vec();
+            remark.extend_from_slice(&before[1..]);
+            runtime::RuntimeCall::System(frame_system::Call::remark { remark })
+        } else {
+            mapping_remark(&before[1..])
+        };
         let (hash, status) = crate::rpc::submit_powr_signed_tx(
             &client,
             &pool,
@@ -434,7 +508,12 @@ async fn run_mapping_backfill(
         )
         .map_err(|error| format!("维护备注入池失败，停止且不重发: {error}"))?;
         log::info!("桌面EVM回填维护备注已提交: {hash}");
-        maintenance_marker(&client,Some(&serde_json::json!({"hash":hash,"from":info.finalized_number,"cursor":hex::encode(&before)})))?;
+        maintenance_marker(
+            &client,
+            Some(
+                &serde_json::json!({"hash":hash,"from":info.finalized_number,"cursor":hex::encode(&before)}),
+            ),
+        )?;
         audit.tx = Some(hash);
         audit.step("waiting_finality", serde_json::json!({}));
         let (finalized, index) =
@@ -452,14 +531,24 @@ async fn run_mapping_backfill(
             .storage(finalized, &StorageKey(key))
             .map_err(|error| format!("读取维护备注执行结果失败: {error}"))?
             .ok_or("维护备注最终块缺少事件")?;
-        let header=client.header(finalized).map_err(|e|e.to_string())?.ok_or("维护最终块头缺失")?;
-        let metadata=client.runtime_api().metadata(header.parent_hash).map_err(|e|e.to_string())?;
-        nodeguard::guard::runtime_policy::extrinsic_succeeded(&events.0,metadata.as_slice(),index as u32)?;
+        let header = client
+            .header(finalized)
+            .map_err(|e| e.to_string())?
+            .ok_or("维护最终块头缺失")?;
+        let metadata = client
+            .runtime_api()
+            .metadata(header.parent_hash)
+            .map_err(|e| e.to_string())?;
+        nodeguard::guard::runtime_policy::extrinsic_succeeded(
+            &events.0,
+            metadata.as_slice(),
+            index as u32,
+        )?;
         audit.step("checking_progress", serde_json::json!({"block": finalized}));
         let after = read_maintenance_cursor(&client, finalized)?;
         let cursor = after.as_deref().map(|bytes| hex::encode(blake2_256(bytes)));
         let complete = mapping_progressed(&before, after)?;
-        maintenance_marker(&client,None)?;
+        maintenance_marker(&client, None)?;
         audit.step(
             "progress",
             serde_json::json!({"cursor": cursor, "complete": complete}),
@@ -471,7 +560,7 @@ async fn run_mapping_backfill(
     }
 }
 
-/// 在打开链库之前验证归档配置；不修改既有库的模式或历史数据。
+/// 在打开链库之前验证归档配置；不修改既有库的模式或历史数据。 / Verify the archive configuration before opening the chain library; do not modify the pattern or historical data of the existing library.
 pub(crate) fn check_archive(config: &Configuration) -> Result<(), ServiceError> {
     if !matches!(
         config.state_pruning,
@@ -499,7 +588,7 @@ fn new_partial_inner(
     >,
 ) -> Result<Service, ServiceError> {
     check_archive(config)?;
-    // 失败作为守卫诊断交付，不以 ? 传播成服务构造失败。
+    // 失败作为守卫诊断交付，不以 ? 传播成服务构造失败。 / Failure is delivered as a guard diagnosis, not with? Spread to service construction failure.
     #[cfg(any(test, feature = "test-support"))]
     let genesis = match test_genesis_identity {
         Some(_) => nodeguard::guard::testing::TestGenesisIdentity::genesis_state(
@@ -520,14 +609,36 @@ fn new_partial_inner(
         })
         .transpose()?;
 
+    // 验证实际使用的子目录和密钥文件，并保持父目录句柄。 / Validate actual directories and key files and retain parent handles.
+    let mut key_directories = Vec::new();
+    if let Some(path) = config.keystore.path() {
+        let directory = private::Directory::open(path, true).map_err(ServiceError::Other)?;
+        directory.validate_files().map_err(ServiceError::Other)?;
+        key_directories.push(directory);
+    }
+    if let Some(path) = &config.network.net_config_path {
+        key_directories.push(private::Directory::open(path, true).map_err(ServiceError::Other)?);
+    }
+    if let sc_network::config::NodeKeyConfig::Ed25519(sc_network::config::Secret::File(path)) = &config.network.node_key {
+        let directory = private::Directory::open(path.parent().ok_or_else(||ServiceError::Other("network-key parent missing".into()))?, true).map_err(ServiceError::Other)?;
+        directory.open_file(path.file_name().and_then(|v|v.to_str()).ok_or_else(||ServiceError::Other("invalid network-key filename".into()))?).map_err(ServiceError::Other)?;
+        key_directories.push(directory);
+    }
+    let ledger_directory = config
+        .database
+        .path()
+        .map(|path| private::Directory::open(path, true))
+        .transpose()
+        .map_err(ServiceError::Other)?;
     let executor = sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor);
-    let (client, backend, keystore_container, task_manager) =
+    let (client, backend, keystore_container, mut task_manager) =
         sc_service::new_full_parts::<Block, RuntimeApi, _>(
             config,
             telemetry.as_ref().map(|(_, telemetry)| telemetry.handle()),
             executor,
             vec![Arc::new(sc_consensus_grandpa::GrandpaPruningFilter)],
         )?;
+    task_manager.keep_alive((ledger_directory, key_directories));
     let client = Arc::new(client);
 
     let telemetry = telemetry.map(|(worker, telemetry)| {
@@ -571,9 +682,9 @@ fn new_partial_inner(
         },
     );
 
-    // 节点守卫统一承载宪法以外的节点级死规则。启动自检只产生诊断；
-    // 后续区块、完整状态和候选 runtime 导入仍由守卫强拒绝。
-    // 测试链只替换声明的创世信任输入，所有身份和导入规则仍完整核验。
+    // 节点守卫统一承载宪法以外的节点级死规则。启动自检只产生诊断； / The node guard uniformly carries the node-level death rules outside the Constitution. Starting self-examination only produces diagnosis;
+    // 后续区块、完整状态和候选 runtime 导入仍由守卫强拒绝。 / Subsequent blocks, complete status and candidate runtime imports are still rejected by the guard.
+    // 测试链只替换声明的创世信任输入，所有身份和导入规则仍完整核验。 / The test chain only replaces the declared Genesis trust input, and all identities and import rules are still fully verified.
     #[cfg(any(test, feature = "test-support"))]
     let node_guard = match test_genesis_identity {
         Some(identity) => nodeguard::guard::NodeGuard::new_for_test(
@@ -598,8 +709,8 @@ fn new_partial_inner(
         genesis.clone(),
     );
 
-    // 宪法守卫保持独立且位于最外层(立法与宪法协议)：先执行整条链最高优先级的
-    // 不可修改条款校验，再进入节点守卫及 PoW 导入；runtime 升级无法绕过两层执法。
+    // 宪法守卫保持独立且位于最外层(立法与宪法协议)：先执行整条链最高优先级的 / The constitutional guard remains independent and located at the outermost layer (legislation and constitutional agreement): implement the highest priority of the whole chain first.
+    // 不可修改条款校验，再进入节点守卫及 PoW 导入；runtime 升级无法绕过两层执法。 / The clause verification cannot be modified, and then enter the node guard and PoW import; the runtime upgrade cannot bypass the two-layer law enforcement.
     let guarded_import = nodeguard::constitution::guard::ConstitutionGuard::new(
         node_guard,
         client.clone(),
@@ -627,11 +738,11 @@ fn new_partial_inner(
     })
 }
 
-/// 网络后端类型：固定使用 libp2p 承载 WSS，P2P 身份由 Noise 验证。
+/// 网络后端类型：固定使用 libp2p 承载 WSS，P2P 身份由 Noise 验证。 / Network back-end type: fixed use of libp2p to carry WSS, and P2P identity is verified by Noise.
 pub(crate) type NetworkBackend =
     sc_network::NetworkWorker<Block, <Block as sp_runtime::traits::Block>::Hash>;
 
-/// Builds a new service for a full client.
+/// 为全客户端构建新的服务。 / Builds a new service for a full client.
 pub(crate) fn new_full(
     config: Configuration,
     mining_threads: usize,
@@ -663,23 +774,23 @@ pub(crate) fn new_full_with_network_reader(
     gpu_device: Option<usize>,
     desktop_rpc_tls: Option<nodedesktop::tls::RpcTls>,
     desktop_rpc_failure: Option<Arc<Mutex<Option<String>>>>,
-    // 清算行机构 CID(None=本节点不做清算行角色)
+    // 清算行机构 CID(None=本节点不做清算行角色) / Clearing bank institution CID (None = this node does not play the role of clearing bank)
     bank_cid: Option<String>,
-    // 清算批次提交岗位码；必须与 CID 和签名钱包任职同时匹配
+    // 清算批次提交岗位码；必须与 CID 和签名钱包任职同时匹配 / Clearing batch submission job code; must be matched with CID and signature wallet at the same time
     bank_role: Option<String>,
-    // 解锁 `nodeoffchain::keystore` 的密码
+    // 解锁 `nodeoffchain::keystore` 的密码 / Unlock the password of `nodeoffchain::keystore`
     clearing_bank_password: Option<String>,
-    // nodeoffchain::reserve 对账周期(秒),None=默认 300,Some(0)=关闭
+    // nodeoffchain::reserve 对账周期(秒),None=默认 300,Some(0)=关闭 / Nodeoffchain::reserve reconciliation cycle (seconds), None=default 300,Some(0)=off
     reserve_interval_secs: Option<u64>,
     local_network: Option<LocalNetworkReader>,
 ) -> Result<TaskManager, ServiceError> {
-    // 复用现有桌面接线识别本机任务，不增加服务器或外部RPC入口。
+    // 复用现有桌面接线识别本机任务，不增加服务器或外部RPC入口。 / Reuse the existing desktop wiring to identify local tasks without adding server or external RPC entrances.
     let desktop_mapping = local_network.is_some();
     let mapping_base = config.base_path.path().to_path_buf();
-    // 先装载可信 RPC 证书并取走端点，禁止上游 spawn_tasks 同时开启明文监听。
-    // 进程内 RpcHandlers 仍正常创建，CLI 和桌面共用本服务入口。
+    // 先装载可信 RPC 证书并取走端点，禁止上游 spawn_tasks 同时开启明文监听。 / First, load the trusted RPC certificate and remove the endpoint, and prohibit the upstream spawn_tasks from opening plaintext monitoring at the same time.
+    // 进程内 RpcHandlers 仍正常创建，CLI 和桌面共用本服务入口。 / RpcHandlers is still created normally in the process, and CLI and desktop share the service entrance.
     let rpc_endpoints = config.rpc.addr.take().unwrap_or_default();
-    // SDK 的显式空端点表示只保留进程内 RPC；None 会重开默认明文回环端口。
+    // SDK 的显式空端点表示只保留进程内 RPC；None 会重开默认明文回环端口。 / The explicit empty endpoint of the SDK indicates that only the in-process RPC is kept; None will reopen the default plaintext loop port.
     config.rpc.addr = Some(Vec::new());
     let rpc_tls = if rpc_endpoints.is_empty() {
         None
@@ -687,7 +798,7 @@ pub(crate) fn new_full_with_network_reader(
         let tls = desktop_rpc_tls.map_or_else(nodedesktop::tls::RpcTls::load, Ok);
         Some(tls.map_err(|error| ServiceError::Other(format!("装载 RPC TLS 失败: {error}")))?)
     };
-    // 生成或加载 TLS 自签证书，注入到网络配置中。
+    // 生成或加载 TLS 自签证书，注入到网络配置中。 / Generate or load TLS self-visa letter and inject it into the network configuration.
     let tls_cert = nodedesktop::certificate::load_or_generate_tls_cert(config.base_path.path())
         .map_err(ServiceError::Other)?;
     config.network.tls_private_key_der = Some(tls_cert.private_key_der);
@@ -731,8 +842,8 @@ pub(crate) fn new_full_with_network_reader(
         .ok_or_else(|| ServiceError::Other("创世区块不存在".to_string()))?;
     let grandpa_protocol_name =
         sc_consensus_grandpa::protocol_standard_name(&genesis_hash, &config.chain_spec);
-    // 所有节点统一注册 GRANDPA 网络协议，保证协议栈一致，避免协议协商不对称导致连接断开。
-    // 权威节点启动 grandpa-voter 消费 notification_service；普通节点启动 grandpa-observer 消费。
+    // 所有节点统一注册 GRANDPA 网络协议，保证协议栈一致，避免协议协商不对称导致连接断开。 / All nodes register the GRANDPA network protocol uniformly to ensure the consistency of the protocol stack and avoid disconnection due to asymmetry in protocol negotiation.
+    // 权威节点启动 grandpa-voter 消费 notification_service；普通节点启动 grandpa-observer 消费。 / The authoritative node starts grandpa-voter consumption notification_service; the ordinary node starts grandpa-observer consumption.
     let (grandpa_protocol_config, grandpa_notification_service) =
         sc_consensus_grandpa::grandpa_peers_set_config::<_, NetworkBackend>(
             grandpa_protocol_name.clone(),
@@ -786,7 +897,7 @@ pub(crate) fn new_full_with_network_reader(
 
     let prometheus_registry = config.prometheus_registry().cloned();
 
-    // GPU 哈希率函数指针：仅在 gpu-mining feature 且用户启用 GPU 时传入。
+    // GPU 哈希率函数指针：仅在 gpu-mining feature 且用户启用 GPU 时传入。 / GPU hash rate function pointer: only passed in when gpu-mining feature and the user enables GPU.
     let gpu_hashrate_fn: Option<fn() -> f64> = {
         #[cfg(feature = "gpu-mining")]
         {
@@ -802,7 +913,7 @@ pub(crate) fn new_full_with_network_reader(
         }
     };
 
-    // 清算行启动细节归入 `nodeoffchain::bootstrap`,service.rs 只做节点通用接线。
+    // 清算行启动细节归入 `nodeoffchain::bootstrap`,service.rs 只做节点通用接线。 / The start-up details of the clearing line are classified into `nodeoffchain::bootstrap`, and service.rs only does node general wiring.
     let clearing_rpc_impl = nodeoffchain::bootstrap::start_from_cli(
         bank_cid.as_deref(),
         bank_role.as_deref(),
@@ -830,7 +941,7 @@ pub(crate) fn new_full_with_network_reader(
                 miner_signing: miner_signing.clone(),
                 cpu_hashrate_fn: cpu_hashrate as fn() -> f64,
                 gpu_hashrate_fn,
-                // 清算行 RPC 命名空间(None 时跳过注入)
+                // 清算行 RPC 命名空间(None 时跳过注入) / Clearing line RPC namespace (skip injection when None)
                 offchain_clearing_rpc: clearing_rpc_impl.clone(),
             };
             crate::rpc::create_full(deps).map_err(Into::into)
@@ -860,7 +971,7 @@ pub(crate) fn new_full_with_network_reader(
     }
 
     if let Some(rpc_tls) = rpc_tls {
-        // 原生TLS立即监听。Ethereum初始化、回填及同步独立，不能阻止节点就绪或关闭原生RPC。
+        // 原生TLS立即监听。Ethereum初始化、回填及同步独立，不能阻止节点就绪或关闭原生RPC。 / Native TLS listens immediately. Ethereum initialization, backfilling and synchronization are independent, which cannot prevent nodes from being ready or turning off native RPC.
         let native = (*rpc_handlers.handle()).clone();
         let (modules, updates) = tokio::sync::watch::channel(native.clone());
         let rpc_client = client.clone();
@@ -909,9 +1020,9 @@ pub(crate) fn new_full_with_network_reader(
             });
     }
 
-    // 普通全节点不会像 GRANDPA voter 那样把交易池交给最终性组件持有。
-    // 这里显式让 TaskManager 持有一个 clone，避免 `new_full` 返回后交易池句柄提前释放，
-    // 导致 txpool-background 认为所有视图已关闭并触发 essential task 自退。
+    // 普通全节点不会像 GRANDPA voter 那样把交易池交给最终性组件持有。 / Unlike a GRANDPA voter, an ordinary full node does not transfer ownership of the transaction-pool handle to the finality component.
+    // 这里显式让 TaskManager 持有一个 clone，避免 `new_full` 返回后交易池句柄提前释放， / Here, TaskManager is explicitly allowed to hold a clone to avoid the release of the trading pool handle in advance after `new_full` returns.
+    // 导致 txpool-background 认为所有视图已关闭并触发 essential task 自退。 / Causes txpool-background to think that all views have been closed and trigger the essential task to retreat.
     let transaction_pool_keepalive = transaction_pool.clone();
     task_manager.spawn_handle().spawn(
         "transaction-pool-keepalive",
@@ -921,7 +1032,7 @@ pub(crate) fn new_full_with_network_reader(
             .boxed(),
     );
 
-    // 本链制度要求"安装全节点软件即可参与挖矿"，不再依赖 authority 角色开关。
+    // 本链制度要求"安装全节点软件即可参与挖矿"，不再依赖 authority 角色开关。 / This chain system requires "installing full-node software to participate in mining" and no longer relies on authority role switches.
     ensure_powr_key(&keystore)?;
 
     if desktop_mapping {
@@ -944,7 +1055,7 @@ pub(crate) fn new_full_with_network_reader(
                 .await;
                 audit.finish(&result);
                 if let Err(error) = result {
-                    // 维护失败只停止此任务，保留正常节点与全部共识安全检查。
+                    // 维护失败只停止此任务，保留正常节点与全部共识安全检查。 / If the maintenance fails, only this task will be stopped, and the normal node and all consensus security checks will be kept.
                     log::error!("桌面EVM回填维护停止: {error}");
                 }
             });
@@ -974,9 +1085,9 @@ pub(crate) fn new_full_with_network_reader(
         },
     );
 
-    // 空块不提交：构造一个闭包，返回交易池中允许打包的 ready 交易数。
-    // CPU 和 GPU 矿工在交易池为空时跳过挖矿；major sync 期间暂停挖矿，
-    // 但 peer 连接状态不属于 PoW 出块权限，无 peer 且有有效交易时仍允许挖矿。
+    // 空块不提交：构造一个闭包，返回交易池中允许打包的 ready 交易数。 / Empty block does not submit: construct a closure and return the number of ready transactions allowed to be packaged in the trading pool.
+    // CPU 和 GPU 矿工在交易池为空时跳过挖矿；major sync 期间暂停挖矿， / CPU and GPU miners skip mining when the trading pool is empty; suspend mining during major sync,
+    // 但 peer 连接状态不属于 PoW 出块权限，无 peer 且有有效交易时仍允许挖矿。 / However, the peer connection status does not belong to the PoW block authority. Mining is still allowed when there is no peer and there is a valid transaction.
     let pool_ready: Arc<dyn Fn() -> usize + Send + Sync> = {
         use sc_transaction_pool_api::TransactionPool;
         let pool = transaction_pool.clone();
@@ -989,10 +1100,10 @@ pub(crate) fn new_full_with_network_reader(
         })
     };
 
-    // PoW mining worker：在 propose 前检查 pool_ready，交易池为空时跳过 propose。
-    // 新最佳块刚导入时，交易池维护可能尚未移除已打包交易；此时即使 ready 暂时非零，
-    // 也必须先跳过一轮，等待交易池在新链头上稳定，避免构造只有 timestamp 的空 proposal。
-    // runtime 的空块断言仍是最终共识闸门，本地门控只负责减少诚实节点的无效提案。
+    // PoW mining worker：在 propose 前检查 pool_ready，交易池为空时跳过 propose。 / PoW mining worker: Check pool_ready before propose, and skip propose when the trading pool is empty.
+    // 新最佳块刚导入时，交易池维护可能尚未移除已打包交易；此时即使 ready 暂时非零， / When the new best block is first imported, the trading pool maintenance may not have removed the packaged transactions; at this time, even if ready is temporarily non-zero,
+    // 也必须先跳过一轮，等待交易池在新链头上稳定，避免构造只有 timestamp 的空 proposal。 / You must also skip a round first and wait for the trading pool to stabilize on the new chain head to avoid constructing an empty proposal with only timestamp.
+    // runtime 的空块断言仍是最终共识闸门，本地门控只负责减少诚实节点的无效提案。 / The empty block assertions of runtime is still the final consensus gate, and the local gate control is only responsible for reducing the invalid proposals of honest nodes.
     let should_propose = {
         let pr = pool_ready.clone();
         use sp_blockchain::HeaderBackend;
@@ -1019,8 +1130,8 @@ pub(crate) fn new_full_with_network_reader(
             pr() > 0
         }
     };
-    // 本地挖矿导入路径与网络导入路径使用相同的节点守卫；启动自检不杀节点，
-    // 挖出的坏块仍必须在委派 PoW/GRANDPA 前被拒绝。
+    // 本地挖矿导入路径与网络导入路径使用相同的节点守卫；启动自检不杀节点， / The local mining import path and the network import path use the same node guard; start the self-test without killing the node,
+    // 挖出的坏块仍必须在委派 PoW/GRANDPA 前被拒绝。 / The bad blocks dug up must still be rejected before assigning PoW/GRANDPA.
     let genesis = crate::chain::guard_genesis();
     let mining_node_guard = nodeguard::guard::NodeGuard::new(
         pow_block_import,
@@ -1029,8 +1140,8 @@ pub(crate) fn new_full_with_network_reader(
         genesis.clone(),
     );
 
-    // 宪法守卫在挖矿路径同样保持独立最外层，确保最高规则不会被普通节点守卫
-    // 的后续扩展、重排或 runtime 升级稀释。
+    // 宪法守卫在挖矿路径同样保持独立最外层，确保最高规则不会被普通节点守卫 / The constitutional guard also maintains an independent outer layer in the mining path to ensure that the highest rule will not be guarded by ordinary nodes.
+    // 的后续扩展、重排或 runtime 升级稀释。 / Subsequent expansion, rearrangement or runtime upgrade dilution.
     let guarded_mining_import = nodeguard::constitution::guard::ConstitutionGuard::new(
         mining_node_guard,
         client.clone(),
@@ -1073,7 +1184,7 @@ pub(crate) fn new_full_with_network_reader(
         task_manager.keep_alive(miners);
     }
 
-    // GPU 矿工（仅在 gpu-mining feature 编译时可用）。
+    // GPU 矿工（仅在 gpu-mining feature 编译时可用）。 / GPU miner (only available when compiling gpu-mining feature).
     #[cfg(feature = "gpu-mining")]
     if let Some(device) = gpu_device {
         match nodemining::gpu::try_start(
@@ -1088,7 +1199,7 @@ pub(crate) fn new_full_with_network_reader(
         }
     }
 
-    // 避免 unused 警告（无 gpu-mining feature 时 gpu_device 未使用）。
+    // 避免 unused 警告（无 gpu-mining feature 时 gpu_device 未使用）。 / Avoid unused warning (gpu_device is not used when there is no gpu-mining feature).
     #[cfg(not(feature = "gpu-mining"))]
     let _ = gpu_device;
 
@@ -1096,7 +1207,7 @@ pub(crate) fn new_full_with_network_reader(
 
     if enable_grandpa {
         if has_local_grandpa_authority {
-            // 权威节点启动 grandpa-voter，参与最终性投票。
+            // 权威节点启动 grandpa-voter，参与最终性投票。 / Authority nodes run grandpa-voter and participate in finality voting.
             let grandpa_config = sc_consensus_grandpa::Config {
                 gossip_duration: Duration::from_millis(333),
                 justification_generation_period: GRANDPA_JUSTIFICATION_PERIOD,
@@ -1114,10 +1225,10 @@ pub(crate) fn new_full_with_network_reader(
                 network: network.clone(),
                 sync: Arc::new(sync_service),
                 notification_service: grandpa_notification_service,
-                // (最终确认块读取 出块即固化)：`()` 是官方无约束投票规则，
-                // 允许 GRANDPA 投票到链尾(best)。默认规则集含 BeforeBestBlockBy(2)，
-                // 在"跳空块"链上会让链尾两块永不固化(死水期 finalized 卡在 best−2)；
-                // 全端 finalized 单一口径(最终确认块读取)依赖本规则放开。
+                // (最终确认块读取 出块即固化)：`()` 是官方无约束投票规则， / (Final confirmation of block reading and solidification when the block comes out): `()` is the official unrestrained voting rule,
+                // 允许 GRANDPA 投票到链尾(best)。默认规则集含 BeforeBestBlockBy(2)， / Allow GRANDPA to vote to the tail of the chain (best). The default rule set includes BeforeBestBlockBy(2),
+                // 在"跳空块"链上会让链尾两块永不固化(死水期 finalized 卡在 best−2)； / On the "jumping block" chain, the two pieces at the end of the chain will never be solidified (finalized in the dead water period is stuck in best−2);
+                // 全端 finalized 单一口径(最终确认块读取)依赖本规则放开。 / Full-end finalized single caliber (final confirmation block reading) depends on this rule to release.
                 voting_rule: (),
                 prometheus_registry,
                 shared_voter_state: sc_consensus_grandpa::SharedVoterState::empty(),
@@ -1131,8 +1242,8 @@ pub(crate) fn new_full_with_network_reader(
                 sc_consensus_grandpa::run_grandpa_voter(grandpa_params)?,
             );
         } else {
-            // 普通节点启动 grandpa-observer，只接收最终性结果不投票，
-            // 同时消费 notification_service 避免空接收端导致 EssentialTaskClosed。
+            // 普通节点启动 grandpa-observer，只接收最终性结果不投票， / Ordinary nodes run grandpa-observer to receive finality results without voting,
+            // 同时消费 notification_service 避免空接收端导致 EssentialTaskClosed。 / At the same time, consume notification_service to avoid the empty receiver causing EssentialTaskClosed.
             let grandpa_config = sc_consensus_grandpa::Config {
                 gossip_duration: Duration::from_millis(333),
                 justification_generation_period: GRANDPA_JUSTIFICATION_PERIOD,
@@ -1176,7 +1287,7 @@ pub mod testing;
 #[path = "tests/performance.rs"]
 mod performance_tests;
 
-/// 节点部分服务装配类型；客户端、导入队列、交易池与最终性连接保持原样。
+/// 节点部分服务装配类型；客户端、导入队列、交易池与最终性连接保持原样。 / Node partial-service assembly types; retain the existing client, import queue, transaction pool, and finality wiring.
 pub type Service = sc_service::PartialComponents<
     FullClient,
     FullBackend,

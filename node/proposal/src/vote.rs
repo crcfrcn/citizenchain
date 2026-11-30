@@ -1,4 +1,4 @@
-//! 投票专用的冻结资格、原签名会话及恢复；不授予现任业务权限。
+//! 投票专用的冻结资格、原签名会话及恢复；不授予现任业务权限。 / Freeze the qualification, original signature session and recovery for voting; current business permissions are not granted.
 use crate::types::{FrozenVoteBinding, FrozenVoteView, FrozenVoter, ProposalVoteSubmitResult};
 use codec::{DecodeAll, Encode};
 use nodeclient::session::{remember_chain_sign_session, ChainSignSession};
@@ -248,7 +248,7 @@ pub(crate) fn build_joint_vote_sign_request(
     build_request(pid, &wallet, call, Some(binding))
 }
 
-/// 严格消费原投票调用，不能从投票入口提交其他签名交易。
+/// 严格消费原投票调用，不能从投票入口提交其他签名交易。 / Strictly consume the original voting call, and do not submit other signature transactions from the voting entrance.
 pub(crate) fn decode_vote_call(
     call: &[u8],
 ) -> Result<(u128, Option<String>, Option<String>, bool), String> {
@@ -379,7 +379,7 @@ pub(crate) fn submit_original_vote(
         item.busy = true;
         item.clone()
     };
-    // 恢复只重新登记原材料，绝不取新nonce、换岗或重建已签调用。
+    // 恢复只重新登记原材料，绝不取新nonce、换岗或重建已签调用。 / Only re-register raw materials, and never take new nonce, change posts or rebuild signed calls.
     let result = remember_chain_sign_session(request_id.into(), context.session.clone())
         .and_then(|_| verify_and_submit(request_id, &wallet, hash, call, nonce, block, response));
     context.busy = false;
@@ -396,7 +396,7 @@ pub(crate) fn submit_original_vote(
     })
 }
 
-/// 仅按最终块的同一票据和选择释放已确认本机会话，未知/反向记录不清理。
+/// 仅按最终块的同一票据和选择释放已确认本机会话，未知/反向记录不清理。 / Only the same ticket of the final block and the selection release has confirmed this opportunity, and the unknown/reverse record will not be cleaned up.
 pub(crate) fn observe_completed_contexts(pid: u128, view: &FrozenVoteView) -> Result<(), String> {
     contexts()
         .lock()

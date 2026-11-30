@@ -1,4 +1,4 @@
-//! 验证资料文件和multipart上传的大小、边界及损坏输入。
+//! 验证资料文件和multipart上传的大小、边界及损坏输入。 / Verify the size, boundary and damaged input of the data file and multipart upload.
 
 use super::*;
 

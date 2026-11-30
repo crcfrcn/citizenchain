@@ -1,4 +1,4 @@
-# 解析决议销毁提案详情。
+# 解析决议销毁提案详情。 / Analyze the details of the resolution to destroy the proposal.
 [package]
 name = "nodedestroy"
 description = "CitizenChain nodedestroy"

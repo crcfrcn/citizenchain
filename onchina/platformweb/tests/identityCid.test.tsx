@@ -1,4 +1,4 @@
-// 验证CID缩写呈现及复制时恢复完整原值。
+// 验证CID缩写呈现及复制时恢复完整原值。 / Verify that the CID abbreviation is presented and restored to the full original value when copying.
 
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';

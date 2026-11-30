@@ -1,4 +1,4 @@
-// 验证Passkey次数、HTTP字段、会话失效隔离及扫码授权边界。
+// 验证Passkey次数、HTTP字段、会话失效隔离及扫码授权边界。 / Verify the number of Passkeys, HTTP fields, session invalidation isolation and scanning authorization boundaries.
 
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -146,16 +146,16 @@ describe('查询字段与非JSON拒绝响应', () => {
 });
 
 describe('前端 header 名与 Rust 后端一致(直读后端源码)', () => {
-  // 直接读取本产品后端源码，对齐实际请求头契约。
-  // 两端各自的测试都只对齐自己这一侧,名字漂移会两边全绿而线上 100% 拒绝。
+  // 直接读取本产品后端源码，对齐实际请求头契约。 / Directly read the back-end source code of this product and align the actual request header contract.
+  // 两端各自的测试都只对齐自己这一侧,名字漂移会两边全绿而线上 100% 拒绝。 / The respective tests at both ends are only aligned with their own side, and the name drift will be all green on both sides and 100% rejected online.
   it('SECURITY_GRANT_HEADER 与 authentication/actions.rs 的 ADMIN_SECURITY_GRANT_HEADER 逐字一致', () => {
     const backend = rustConst('authentication/actions.rs', 'ADMIN_SECURITY_GRANT_HEADER');
     expect(SECURITY_GRANT_HEADER).toBe(backend);
   });
 
   it('PASSKEY_ASSERTION_HEADER 与 authentication/passkey.rs 逐字一致', () => {
-    // 严格相等,不做大小写归一:后端 security/http.rs 用 HeaderName::from_static
-    // 注册该头,那个 API 只接受小写、否则 panic,故小写是全仓唯一合法写法。
+    // 严格相等,不做大小写归一:后端 security/http.rs 用 HeaderName::from_static / Strictly equal, not case-sensitive: back-end security/http.rs Use HeaderName::from_static
+    // 注册该头,那个 API 只接受小写、否则 panic,故小写是全仓唯一合法写法。 / Register the header, that API only accepts lowercase, otherwise panic, so lowercase is the only legal way to write the whole warehouse.
     const backend = rustConst(
       'authentication/passkey.rs',
       'PASSKEY_ASSERTION_HEADER',
@@ -169,7 +169,7 @@ describe('三档鉴权的前端头部组装', () => {
   it('本地写(Passkey 档)只带 passkey 断言,不得带冷签 grant 头', async () => {
     const headers = await passkeySubmitHeaders(auth);
     expect(headers[PASSKEY_ASSERTION_HEADER]).toBe('fake-passkey-assertion');
-    // 带上 grant 头意味着把本地写伪装成链上写;后端会去消费一个不存在的 grant。
+    // 带上 grant 头意味着把本地写伪装成链上写;后端会去消费一个不存在的 grant。 / Bringing the grant header means disguising the local writing as on-chain writing; the back-end will consume a non-existent grant.
     expect(headers[SECURITY_GRANT_HEADER]).toBeUndefined();
   });
 
@@ -177,7 +177,7 @@ describe('三档鉴权的前端头部组装', () => {
     const headers = await securityGrantSubmitHeaders(auth, {
       grantId: 'grant-123',
     } as never);
-    // 缺任一个后端都 fail-closed;这里钉死"两者俱全"这个前置条件。
+    // 缺任一个后端都 fail-closed;这里钉死"两者俱全"这个前置条件。 / Fail-closed without any back-end; the precondition of "both" is nailed here.
     expect(headers[SECURITY_GRANT_HEADER]).toBe('grant-123');
     expect(headers[PASSKEY_ASSERTION_HEADER]).toBe('fake-passkey-assertion');
   });

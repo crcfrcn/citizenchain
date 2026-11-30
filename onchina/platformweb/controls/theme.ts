@@ -1,4 +1,4 @@
-// 定义管理端组件主题和视觉参数。
+// 定义管理端组件主题和视觉参数。 / Define the theme and visual parameters of the management component.
 
 import type { ThemeConfig } from 'antd';
 

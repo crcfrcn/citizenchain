@@ -1,4 +1,4 @@
-//! 为原生适配和浏览器公开同一有界传输会话；只处理公开消息，不接收密钥。
+//! 为原生适配和浏览器公开同一有界传输会话；只处理公开消息，不接收密钥。 / Expose the same bounded transport session to native adapters and browsers; process only public messages and accept no keys.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
@@ -27,7 +27,7 @@ pub fn create(mode: u32, input: &[u8]) -> Result<u32, String> {
 
 pub fn release(handle: u32) { if let Ok(mut owner) = store().lock() { owner.entries.remove(&handle); } }
 
-/// 包头：0=接收中，1=显示帧，2=完整消息，3=配置，255=错误；第二字节为进度或动画标志。
+/// 包头：0=接收中，1=显示帧，2=完整消息，3=配置，255=错误；第二字节为进度或动画标志。 / Package header: 0 = receiving, 1 = display frame, 2 = complete message, 3 = configuration, 255 = error; the second byte is the progress or animation logo.
 pub fn step(handle: u32, input: &[u8], capacity: usize) -> Result<Vec<u8>, usize> {
     if handle == 0 {
         let mut value = vec![3, 0]; value.extend_from_slice(profile().as_bytes());
@@ -57,14 +57,14 @@ pub fn step(handle: u32, input: &[u8], capacity: usize) -> Result<Vec<u8>, usize
     Ok(entry.pending.take().expect("已核对的输出必须存在"))
 }
 
-/// C/WASM调用方负责有效内存及对应长度；失败不读取空指针或越界输入。
+/// C/WASM调用方负责有效内存及对应长度；失败不读取空指针或越界输入。 / The C/WASM caller is responsible for the effective memory and the corresponding length; failure does not read the empty pointer or cross-boundary input.
 pub unsafe fn open(mode: u32, input: *const u8, length: usize) -> u32 {
     if length > MAX_MESSAGE_BYTES || input.is_null() && length != 0 { return 0; }
     let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(input, length) } };
     create(mode, bytes).unwrap_or(0)
 }
 
-/// 缓冲区不足返回负的所需长度，缓存本次结果，重试不会推进或重复接收帧。
+/// 缓冲区不足返回负的所需长度，缓存本次结果，重试不会推进或重复接收帧。 / The buffer is not enough to return the negative required length. Cache the result this time. Retry will not advance or repeat the received frame.
 pub unsafe fn copy(handle: u32, input: *const u8, length: usize, output: *mut u8, capacity: usize) -> isize {
     if length > MAX_FRAME_BYTES || input.is_null() && length != 0 || output.is_null() && capacity != 0 { return -1; }
     let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(input, length) } };
@@ -74,7 +74,7 @@ pub unsafe fn copy(handle: u32, input: *const u8, length: usize, output: *mut u8
     }
 }
 
-// 消费者只导出自己的入口名，原生产品不会引入浏览器分配器或第二套算法。
+// 消费者只导出自己的入口名，原生产品不会引入浏览器分配器或第二套算法。 / Consumers only export their own entrance names, and native products will not introduce browser allocators or a second set of algorithms.
 #[macro_export]
 macro_rules! export_transport {
     ($open:ident, $step:ident, $close:ident) => {

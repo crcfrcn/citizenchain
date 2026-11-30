@@ -1,4 +1,4 @@
-//! 验证护照号城市命名空间、校验位、序号和年龄有效期。
+//! 验证护照号城市命名空间、校验位、序号和年龄有效期。 / Verify the city namespace, verification bit, serial number and age validity of the passport number.
 
 use super::{
     build_passport_no, passport_city_namespace, passport_valid_until, passport_validity_years,
@@ -79,7 +79,7 @@ fn passport_counter_returns_last_value_and_rolls_back_without_skipping() {
             Ok(())
         })
         .unwrap();
-    // 同一地域并发领取唯一，且库中值等于最后返回值。
+    // 同一地域并发领取唯一，且库中值等于最后返回值。 / The same region receives the only one at the same time, and the middle value of the library is equal to the last return value.
     let handles = (0..4)
         .map(|_| {
             let db = sandbox.db.clone();

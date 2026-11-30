@@ -1,6 +1,6 @@
-//! SQLite 行政区划只读层。
+//! SQLite 行政区划只读层。 / SQLite administrative division read-only layer.
 
-// 只读行政区数据库是随包权威资产；路径、结构或行数据异常必须在启动时立即失败，禁止降级运行。
+// 只读行政区数据库是随包权威资产；路径、结构或行数据异常必须在启动时立即失败，禁止降级运行。 / The read-only administrative region database is an authoritative asset with the package; path, structure or line data abnormalities must fail immediately at startup, and downgrade operation is prohibited.
 #![allow(clippy::expect_used)]
 
 use std::{
@@ -28,8 +28,8 @@ fn leak_text(value: String) -> &'static str {
 
 fn china_db_path() -> &'static Path {
     CHINA_DB_PATH.get_or_init(|| {
-        // 行政区以开发库 `onchina/platform/codes/china.sqlite` 为权威源。
-        // 生产环境只允许通过 ONCHINA_CHINA_DB 指向随包只读 SQLite,不得在运行中复制或改写。
+        // 行政区以开发库 `onchina/platform/codes/china.sqlite` 为权威源。 / The administrative region takes the development library `onchina/platform/codes/china.sqlite` as the authoritative source.
+        // 生产环境只允许通过 ONCHINA_CHINA_DB 指向随包只读 SQLite,不得在运行中复制或改写。 / The production environment is only allowed to point to the read-only SQLite with the package through ONCHINA_CHINA_DB, and cannot be copied or rewritten during operation.
         if let Some(raw) = std::env::var("ONCHINA_CHINA_DB")
             .ok()
             .map(|value| value.trim().to_string())
@@ -50,10 +50,10 @@ fn open_china_db() -> Connection {
         .expect("open read-only china sqlite database")
 }
 
-/// 使用只读 SQLite 连接执行查询。
+/// 使用只读 SQLite 连接执行查询。 / Use read-only SQLite connection to perform queries.
 ///
-/// 业务模块需要读取 `china.sqlite` 时只能通过本闭包入口,不得复制数据库路径推导逻辑,
-/// 也不得用可写模式打开随包行政区数据库。
+/// 业务模块需要读取 `china.sqlite` 时只能通过本闭包入口,不得复制数据库路径推导逻辑, / When the business module needs to read `china.sqlite`, it can only pass through this closure entrance, and the database path derivation logic must not be copied.
+/// 也不得用可写模式打开随包行政区数据库。 / It is also not allowed to open the database of the packaged administrative region in the writeable mode.
 pub fn with_china_connection<T>(
     f: impl FnOnce(&Connection) -> Result<T, String>,
 ) -> Result<T, String> {
@@ -61,13 +61,13 @@ pub fn with_china_connection<T>(
     f(&conn)
 }
 
-/// 返回当前行政区划 SQLite 文件哈希。
+/// 返回当前行政区划 SQLite 文件哈希。 / Return the current administrative division SQLite file hash.
 ///
-/// 该哈希只用于部署期行政区资源完整性校验。运行时只读打开数据库,
-/// 不会因为哈希变化自动生成公权机构、写库或发布新版本。
+/// 该哈希只用于部署期行政区资源完整性校验。运行时只读打开数据库, / This hash checks administrative-resource integrity only during deployment. Open the database read-only at runtime,
+/// 不会因为哈希变化自动生成公权机构、写库或发布新版本。 / Public authority, library or new version will not be automatically generated due to hash changes.
 pub fn china_sqlite_hash() -> Result<String, String> {
-    // china_db_path 本身已在进程内固定,部署期完整性哈希也随之缓存,
-    // 避免多处读取行政区资源时重复哈希同一个只读 SQLite 文件。
+    // china_db_path 本身已在进程内固定,部署期完整性哈希也随之缓存, / china_db_path itself has been fixed in the process, and the integrity hash of the deployment period is also cached.
+    // 避免多处读取行政区资源时重复哈希同一个只读 SQLite 文件。 / Avoid repeatedly hashing the same read-only SQLite file when reading administrative resources in multiple places.
     if let Some(hash) = CHINA_SQLITE_HASH_CACHE.get() {
         return Ok(hash.clone());
     }
@@ -157,8 +157,8 @@ fn load_provinces() -> &'static [ProvinceDivision] {
         });
     }
 
-    // 铁律:省名、城市名全国唯一；市/镇 code 不可变且不可复用。
-    // 这里在服务启动读取时同步校验,让错误数据立即暴露。
+    // 铁律:省名、城市名全国唯一；市/镇 code 不可变且不可复用。 / Iron rule: the province name and city name are the only ones in the country; the city/town code is immutable and cannot be reused.
+    // 这里在服务启动读取时同步校验,让错误数据立即暴露。 / Here, synchronous verification is done when the service starts to read, so that the error data is immediately exposed.
     let mut province_names = std::collections::HashSet::new();
     let mut city_names = std::collections::HashSet::new();
     let mut town_triples = std::collections::HashSet::new();
@@ -188,7 +188,7 @@ fn load_provinces() -> &'static [ProvinceDivision] {
     Box::leak(provinces.into_boxed_slice())
 }
 
-/// 返回全部省份。首次调用从只读 SQLite 加载并缓存到进程内存。
+/// 返回全部省份。首次调用从只读 SQLite 加载并缓存到进程内存。 / Return to all provinces. The first call is loaded from read-only SQLite and cached to the process memory.
 pub fn provinces() -> &'static [ProvinceDivision] {
     PROVINCE_CACHE.get_or_init(load_provinces)
 }
@@ -208,8 +208,8 @@ pub fn city_code_by_name(province_name: &str, city_name: &str) -> Option<&'stati
         .map(|c| c.city_code)
 }
 
-/// 按 (省名,市名,镇名) 反查镇代码,返回 None 即该镇不在真源内。
-/// 机构创建与作用域校验使用它确认镇名是否落在 china.sqlite 真源内。
+/// 按 (省名,市名,镇名) 反查镇代码,返回 None 即该镇不在真源内。 / Reverse the town code according to (provincial name, city name, town name) and return None, that is, the town is not in the true source.
+/// 机构创建与作用域校验使用它确认镇名是否落在 china.sqlite 真源内。 / Organization creation and scope verification use it to confirm whether the town name is in the true source of china.sqlite.
 pub fn town_code_by_name(
     province_name: &str,
     city_name: &str,
@@ -225,7 +225,7 @@ pub fn town_code_by_name(
         .map(|t| t.town_code)
 }
 
-/// 镇目录详情和后续导入工具需要按代码还原行政区名称,当前查询链路暂未直接调用。
+/// 镇目录详情和后续导入工具需要按代码还原行政区名称,当前查询链路暂未直接调用。 / The details of the town directory and subsequent import tools need to restore the name of the administrative district according to the code, and the current query link has not been called directly.
 pub fn area_name_by_codes(
     province_code: &str,
     city_code: Option<&str>,
@@ -253,11 +253,11 @@ pub fn area_name_by_codes(
     Some((province.province_name, city.map(|c| c.city_name), town))
 }
 
-/// 按 (province_code, city_code, town_code) 派生省/市/镇名字三元组,缺失返回空串。
+/// 按 (province_code, city_code, town_code) 派生省/市/镇名字三元组,缺失返回空串。 / Press (province_code, city_code, town_code) to derive the province/city/town name triplet, missing the empty string.
 ///
-/// 行政区名字单一真源是 china.sqlite,subjects 表不再落地名字副本。
-/// 后端在拼装 DTO 时用本函数把 code 反查成名字,DTO JSON 形状保持不变;
-/// 名字查不到(退役/异常 code)按空串处理,绝不另造名字。
+/// 行政区名字单一真源是 china.sqlite,subjects 表不再落地名字副本。 / The single source of the administrative region name is china.sqlite, and the subjects table no longer has a copy of the name.
+/// 后端在拼装 DTO 时用本函数把 code 反查成名字,DTO JSON 形状保持不变; / The back-end uses this function to reverse the code as a name when assembling DTO, and the DTO JSON shape remains unchanged;
+/// 名字查不到(退役/异常 code)按空串处理,绝不另造名字。 / If the name cannot be found (decommissioned/abnormal code), it will be processed according to the empty string, and never create another name.
 pub fn area_display_names(
     province_code: &str,
     city_code: Option<&str>,
@@ -273,11 +273,11 @@ pub fn area_display_names(
     }
 }
 
-/// 判定 (省,市,镇) 三元组是否对应当前行政区划真源里的一个活镇。
+/// 判定 (省,市,镇) 三元组是否对应当前行政区划真源里的一个活镇。 / Determine whether the (province, city, town) triad corresponds to a living town in the current administrative division.
 ///
-/// 孤儿机构清理的唯一判定依据。若机构 `town_code` 指向一个不存在于
-/// china.sqlite 的镇,即视为孤儿。空 `tc` 永远返回 true(市级机构、
-/// 储委会、部委等合法态没有镇维度),由调用方负责跳过空 town_code 行;此处也对空 tc 直接判存在以防误删。
+/// 孤儿机构清理的唯一判定依据。若机构 `town_code` 指向一个不存在于 / The only basis for judging the cleaning of orphanage institutions. If the institution `town_code` points to a person who does not exist
+/// china.sqlite 的镇,即视为孤儿。空 `tc` 永远返回 true(市级机构、 / The town of china.sqlite is regarded as an orphan. Empty `tc` always returns true (municipal institutions,
+/// 储委会、部委等合法态没有镇维度),由调用方负责跳过空 town_code 行;此处也对空 tc 直接判存在以防误删。 / There is no town dimension in the legal state of the reserve committee, ministries, etc.), the caller is responsible for skipping the empty town_code line; here, the empty tc is also directly judged to exist to prevent accidental deletion.
 pub fn town_exists(pc: &str, cc: &str, tc: &str) -> bool {
     if tc.trim().is_empty() {
         return true;

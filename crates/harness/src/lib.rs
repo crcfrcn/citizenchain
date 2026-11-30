@@ -1,28 +1,28 @@
-//! 提供真实区块导出解析及隔离验收所需的状态和坏块构造工具。
+//! 提供真实区块导出解析及隔离验收所需的状态和坏块构造工具。 / Provide the state and bad block construction tools required for real block export analysis and isolation acceptance.
 
 use sp_core::{sr25519, Pair, H256};
 
-/// 完整导入态必须拒绝的 NodeGuard 永久规则坏样本。
+/// 完整导入态必须拒绝的 NodeGuard 永久规则坏样本。 / Invalid samples that NodeGuard's permanent rules must reject when importing complete state.
 ///
-/// harness 只定义“应当覆盖哪些坏样本”和“应由哪个守卫前缀拒绝”，具体 runtime
-/// storage key 的构造仍留在 node 内部测试里，避免测试工具反向依赖生产节点私有实现。
+/// harness 只定义“应当覆盖哪些坏样本”和“应由哪个守卫前缀拒绝”，具体 runtime / Harness only defines "which bad samples should be covered" and "which guard prefix should reject", the specific runtime
+/// storage key 的构造仍留在 node 内部测试里，避免测试工具反向依赖生产节点私有实现。 / The structure of the storage key is still left in the internal test of the node, so as to avoid the reverse dependence of the test tool on the private implementation of the production node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ImportedStateBadCaseKind {
-    /// 固定治理骨架缺失固定机构管理员账户。
+    /// 固定治理骨架缺失固定机构管理员账户。 / Fixed governance skeleton missing fixed institution administrator account.
     MissingGovernanceAdmin,
-    /// 创世完整态里全节点发行计数不是零。
+    /// 创世完整态里全节点发行计数不是零。 / The total node issuance count in the complete state of Genesis is not zero.
     NonZeroFullnodeIssued,
-    /// 公民认证发行 pallet 下出现未知 storage key。
+    /// 公民认证发行 pallet 下出现未知 storage key。 / An unknown storage key appears under the citizen authentication and issuance pallet.
     UnknownCitizenIssuanceKey,
-    /// 创世模块固定人口上限被改写。
+    /// 创世模块固定人口上限被改写。 / The upper limit of the fixed population of the Genesis module has been rewritten.
     ChangedGenesisCitizenMax,
-    /// 省储行创立发行质押本金账户缺失。
+    /// 省储行创立发行质押本金账户缺失。 / Provincial Reserve Bank's pledge principal account is missing.
     MissingProvincialBankStake,
-    /// 省储行固定发行 pallet 下出现未知 storage key。
+    /// 省储行固定发行 pallet 下出现未知 storage key。 / Unknown storage key appears under the fixed issuance pallet of Provincial Reserve Bank.
     UnknownProvincialBankStorage,
 }
 
-/// NodeGuard 永久规则坏样本矩阵。
+/// NodeGuard 永久规则坏样本矩阵。 / NodeGuard permanent rule bad sample matrix.
 pub const IMPORTED_STATE_BAD_CASES: [ImportedStateBadCaseKind; 6] = [
     ImportedStateBadCaseKind::MissingGovernanceAdmin,
     ImportedStateBadCaseKind::NonZeroFullnodeIssued,
@@ -33,12 +33,12 @@ pub const IMPORTED_STATE_BAD_CASES: [ImportedStateBadCaseKind; 6] = [
 ];
 
 impl ImportedStateBadCaseKind {
-    /// 返回全部永久规则坏样本。
+    /// 返回全部永久规则坏样本。 / Return all the bad samples of permanent rules.
     pub fn all() -> &'static [Self] {
         &IMPORTED_STATE_BAD_CASES
     }
 
-    /// 供日志、CLI 和文档复用的稳定标签。
+    /// 供日志、CLI 和文档复用的稳定标签。 / Stable tags for logs, CLI and document reuse.
     pub fn label(self) -> &'static str {
         match self {
             Self::MissingGovernanceAdmin => "missing_governance_admin",
@@ -50,7 +50,7 @@ impl ImportedStateBadCaseKind {
         }
     }
 
-    /// NodeGuard 拒绝该坏样本时必须命中的守卫类别前缀。
+    /// NodeGuard 拒绝该坏样本时必须命中的守卫类别前缀。 / The guard-category prefix that must match when NodeGuard rejects this invalid sample.
     pub fn expected_error_prefix(self) -> &'static str {
         match self {
             Self::MissingGovernanceAdmin => "固定治理骨架:",
@@ -64,10 +64,10 @@ impl ImportedStateBadCaseKind {
     }
 }
 
-/// `export-blocks` JSON 行格式的轻量摘要。
+/// `export-blocks` JSON 行格式的轻量摘要。 / A lightweight summary of `export-blocks` JSON line format.
 ///
-/// 这里只解析验收所需字段，不把该结构当成权威区块类型；真正导入仍交给
-/// 节点 CLI `import-blocks` / import queue 执行。
+/// 这里只解析验收所需字段，不把该结构当成权威区块类型；真正导入仍交给 / Here, only the fields required for acceptance are analyzed, and the structure is not regarded as an authoritative block type; the real import is still handed over to
+/// 节点 CLI `import-blocks` / import queue 执行。 / Node CLI `import-blocks` / import queue execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportedBlockSummary {
     pub number_hex: String,
@@ -78,10 +78,10 @@ pub struct ExportedBlockSummary {
     pub digest_logs_len: usize,
 }
 
-/// 构造 `System::remark` call data。
+/// 构造 `System::remark` call data。 / Construct `System::remark` call data.
 ///
-/// 当前 runtime 中 `RuntimeCall::System` 的 pallet index 为 0，`frame_system::remark`
-/// 的 call index 为 0；该事实用于验收交易，不承载业务含义。
+/// 当前 runtime 中 `RuntimeCall::System` 的 pallet index 为 0，`frame_system::remark` / The pallet index of `RuntimeCall::System` in the current runtime is 0, `frame_system::remark`
+/// 的 call index 为 0；该事实用于验收交易，不承载业务含义。 / The call index is 0; this fact is used for acceptance transactions and does not carry business implications.
 pub fn system_remark_call_data(remark: &[u8]) -> Vec<u8> {
     let mut call_data = Vec::with_capacity(2 + 5 + remark.len());
     call_data.push(0u8);
@@ -91,10 +91,10 @@ pub fn system_remark_call_data(remark: &[u8]) -> Vec<u8> {
     call_data
 }
 
-/// 使用标准开发测试账户 `//Alice` 构造 signed `System::remark` extrinsic。
+/// 使用标准开发测试账户 `//Alice` 构造 signed `System::remark` extrinsic。 / Use the standard development test account `//Alice` to construct signed `System::remark` extrinsic.
 ///
-/// 该函数用于本地验收链触发真实非空出块，避免每次验收都在 `/tmp` 重写一次性
-/// 签名器。生产代码不得调用本函数。
+/// 该函数用于本地验收链触发真实非空出块，避免每次验收都在 `/tmp` 重写一次性 / This function is used to trigger real non-empty blocks in the local acceptance chain to avoid rewriting in `/tmp` every time acceptance.
+/// 签名器。生产代码不得调用本函数。 / Signer. Production code must not call this function.
 pub fn alice_system_remark_extrinsic_hex(
     genesis_hash_hex: &str,
     nonce: u32,
@@ -118,7 +118,7 @@ pub fn alice_system_remark_extrinsic_hex(
     Ok(chain_signing::signed_extrinsic_hex(&extrinsic))
 }
 
-/// 解析 0x 前缀可选的 32 字节哈希。
+/// 解析 0x 前缀可选的 32 字节哈希。 / Parse the 32-byte hash with the optional 0x prefix.
 pub fn parse_h256(value: &str) -> Result<H256, String> {
     let clean = value.strip_prefix("0x").unwrap_or(value);
     let raw = hex::decode(clean).map_err(|e| format!("哈希 hex 解码失败: {e}"))?;
@@ -129,11 +129,11 @@ pub fn parse_h256(value: &str) -> Result<H256, String> {
     Ok(H256::from(bytes))
 }
 
-/// 读取 `export-blocks` 默认 JSON 输出，返回每个区块的摘要。
+/// 读取 `export-blocks` 默认 JSON 输出，返回每个区块的摘要。 / Read the default JSON output of `export-blocks` and return the summary of each block.
 ///
-/// Substrate `export-blocks` 默认输出 JSON lines，每行一个
-/// `{ block, justifications }` 记录。本函数也容忍外层 JSON array，便于后续测试
-/// 工具组合。解析失败必须显式报错，避免验收脚本把空文件或坏文件当成通过。
+/// Substrate `export-blocks` 默认输出 JSON lines，每行一个 / Substrate `export-blocks` default output JSON lines, one per line
+/// `{ block, justifications }` 记录。本函数也容忍外层 JSON array，便于后续测试 / `{ block, justifications }` record. This function also tolerates the outer JSON array, which is convenient for subsequent testing.
+/// 工具组合。解析失败必须显式报错，避免验收脚本把空文件或坏文件当成通过。 / Combination of tools. Parsing failure must be explicitly reported to avoid the acceptance script from passing empty or bad files.
 pub fn summarize_exported_blocks_json(input: &str) -> Result<Vec<ExportedBlockSummary>, String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -162,11 +162,11 @@ pub fn summarize_exported_blocks_json(input: &str) -> Result<Vec<ExportedBlockSu
     }
 }
 
-/// 生成一个基础无效块文件：只篡改第一条记录的 header.stateRoot。
+/// 生成一个基础无效块文件：只篡改第一条记录的 header.stateRoot。 / Generate a basic invalid block file: only tamper with the header.stateRoot of the first record.
 ///
-/// 该函数用于证明 `import-blocks` / import queue 能拒绝基础 root 不一致的坏文件；
-/// 它不是 NodeGuard 永久规则坏块构造器，因为没有重算合法 state root，也没有生成
-/// 结构完整但违反制度规则的状态转换。
+/// 该函数用于证明 `import-blocks` / import queue 能拒绝基础 root 不一致的坏文件； / This function demonstrates that import-blocks and the import queue reject invalid files whose base roots disagree;
+/// 它不是 NodeGuard 永久规则坏块构造器，因为没有重算合法 state root，也没有生成 / It is not a NodeGuard permanent rule bad block constructor, because it does not recalculate the legal state root, nor does it generate
+/// 结构完整但违反制度规则的状态转换。 / State conversion with a complete structure but violation of institutional rules.
 pub fn tamper_first_state_root_json(
     input: &str,
     replacement_state_root: &str,

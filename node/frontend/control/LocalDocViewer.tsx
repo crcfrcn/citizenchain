@@ -1,4 +1,4 @@
-// 净化和渲染本机文档，生成目录、章节锚点及图片布局。
+// 净化和渲染本机文档，生成目录、章节锚点及图片布局。 / Purify and render native documents, generate table of contents, chapter anchors and picture layouts.
 
 import type { LocalDoc } from "./types";
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -346,7 +346,7 @@ export function LocalDocViewer({ doc }: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [showToTop, setShowToTop] = useState(false);
   const html = useMemo(() => renderMarkdown(doc.markdown), [doc.markdown]);
-  // 目录和重复封面仅在显示层移除；保持属性引用稳定，避免目录状态更新时重写原始 HTML。
+  // 目录和重复封面仅在显示层移除；保持属性引用稳定，避免目录状态更新时重写原始 HTML。 / The directory and duplicate covers are only removed at the display layer; keep the attribute reference stable and avoid rewriting the original HTML when the directory status is updated.
   const htmlPayload = useMemo(() => ({ __html: html }), [html]);
   const flatToc = useMemo(() => flattenToc(tocItems), [tocItems]);
 

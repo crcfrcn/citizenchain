@@ -1,4 +1,4 @@
-//! CID 行政区 / 选项元数据 DTO(管理员控制台元信息接口使用)。
+//! CID 行政区 / 选项元数据 DTO(管理员控制台元信息接口使用)。 / CID administrative region / option metadata DTO (administrator console metadata interface use).
 
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +39,7 @@ pub(crate) struct AdminCidMetaOutput {
     pub(crate) scoped_province_name: Option<String>,
 }
 
-/// 公开机构码标签表(免登录):前端替代原硬编码 INSTITUTION_CODE_LABEL 的单一真源。
+/// 公开机构码标签表(免登录):前端替代原硬编码 INSTITUTION_CODE_LABEL 的单一真源。 / PUBLIC INSTITUTION CODE LABEL TABLE (LOGIN-FREE): THE FRONT-END REPLACES THE SINGLE TRUE SOURCE OF THE ORIGINAL HARD CODE INSTITUTION_CODE_LABEL.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CidLabelsOutput {

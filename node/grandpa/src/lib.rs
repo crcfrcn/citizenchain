@@ -1,5 +1,5 @@
 // This file is part of Substrate.
-// 本目录是固定版本的 Substrate GRANDPA 上游源码；本地只维护集成补丁，不机械改写上游接口与测试风格。
+// 本目录是固定版本的 Substrate GRANDPA 上游源码；本地只维护集成补丁，不机械改写上游接口与测试风格。 / This directory is a fixed version of the Substrate GRANDPA upstream source code; only the integrated patch is maintained locally, and the upstream interface and test style are not mechanically rewritten.
 #![allow(
     clippy::borrowed_box,
     clippy::expect_used,
@@ -133,7 +133,7 @@ macro_rules! grandpa_log {
 	};
 }
 
-/// 节点密钥配置、治理换钥和生效收尾的唯一实现。
+/// 节点密钥配置、治理换钥和生效收尾的唯一实现。 / The only implementation of node key configuration, governance key change and effective closing.
 #[path = "../key/mod.rs"]
 pub mod key;
 
@@ -176,7 +176,7 @@ pub use sp_consensus_grandpa::{
 };
 use std::marker::PhantomData;
 
-/// 在数据库裁剪时保留含 GRANDPA justification 的区块，保证 warp sync 证明可生成。
+/// 在数据库裁剪时保留含 GRANDPA justification 的区块，保证 warp sync 证明可生成。 / Keep the block containing GRANDPA justification when cropping the database to ensure that the warp sync certificate can be generated.
 #[derive(Debug, Clone)]
 pub struct GrandpaPruningFilter;
 
@@ -773,11 +773,11 @@ pub fn grandpa_peers_set_config<B: BlockT, N: NetworkBackend<B, <B as BlockT>::H
         // Notifications reach ~256kiB in size at the time of writing on Kusama and Polkadot.
         1024 * 1024,
         None,
-        // （CitizenChain 补丁）：上游 Polkadot/Kusama 默认 in_peers=0 + Deny 是因为
-        // relay chain 的 GRANDPA peer 全都是 reserved 全节点，开放公链不能这样配。
-        // CitizenChain 是开放链 + 轻客户端 (smoldot) 钱包：必须接受非 reserved peer 进入
-        // GRANDPA 通知集，否则 citizenapp smoldot 一打开 outbound GRANDPA substream 就会被
-        // PSM Reject → 整个 gossip 失败 → 钱包频繁连不上区块链。
+        // （CitizenChain 补丁）：上游 Polkadot/Kusama 默认 in_peers=0 + Deny 是因为 / (CitizenChain Patch): Upstream Polkadot/Kusama Default in_peers=0 + Deny is because
+        // relay chain 的 GRANDPA peer 全都是 reserved 全节点，开放公链不能这样配。 / The GRANDPA peer of the relay chain is all reserved full nodes, and the open public chain cannot be matched like this.
+        // CitizenChain 是开放链 + 轻客户端 (smoldot) 钱包：必须接受非 reserved peer 进入 / CitizenChain is an open chain + light client (smoldot) wallet: non-reserved peer must be accepted to enter
+        // GRANDPA 通知集，否则 citizenapp smoldot 一打开 outbound GRANDPA substream 就会被 / GRANDPA notification set, otherwise citizenapp smoldot will be
+        // PSM Reject → 整个 gossip 失败 → 钱包频繁连不上区块链。 / PSM Reject → The whole gossip failed → The wallet frequently fails to connect to the blockchain.
         sc_network::config::SetConfig {
             in_peers: 25,
             out_peers: 25,

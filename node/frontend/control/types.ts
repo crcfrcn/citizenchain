@@ -1,4 +1,4 @@
-// 定义奖励账户、节点密钥、身份和设置的原生响应类型。
+// 定义奖励账户、节点密钥、身份和设置的原生响应类型。 / Define the native response type of reward account, node key, identity and setting.
 
 export type RewardAccount = {
   accountId: string | null;
@@ -58,7 +58,7 @@ export type DesktopUpdateStatus =
   | 'installing'
   | 'error';
 
-// 更新元数据仅来自当前平台正式Release，下载及安装状态由后端维护。
+// 更新元数据仅来自当前平台正式Release，下载及安装状态由后端维护。 / The updated metadata is only officially released from the current platform, and the download and installation status is maintained by the back-end.
 export type DesktopInstaller = {
   currentVersion: string;
   version: string;
@@ -86,7 +86,7 @@ export type DesktopUpdateInfo = {
   error: string | null;
 };
 
-// 首页节点状态类型，对齐后端 src/home 的 identity/rpc/process 返回值。
+// 首页节点状态类型，对齐后端 src/home 的 identity/rpc/process 返回值。 / Home page node status type, align the identity/rpc/process return value of the back-end src/home.
 
 export type NodeStatus = {
   running: boolean;
@@ -108,6 +108,7 @@ export type NodeIdentity = {
   peerId: string | null;
   role: string | null;
   genesisHash: string | null;
+  countryCode?: string | null;
 };
 
 export type TotalIssuance = {
@@ -122,7 +123,7 @@ export type TotalFrozen = {
   totalFrozen: string | null;
 };
 
-// 其他 tab 内容类型，对齐后端 src/other/other_tabs。
+// 其他 tab 内容类型，对齐后端 src/other/other_tabs。 / Other tab content types, align the back-end src/other/other_tabs.
 
 export type LocalDoc = {
   key: 'whitepaper';

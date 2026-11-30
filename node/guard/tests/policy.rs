@@ -1,4 +1,4 @@
-//! 以真实metadata和交易事件验证固定费用及受保护账户政策。
+//! 以真实metadata和交易事件验证固定费用及受保护账户政策。 / Verify fixed fees and protected account policies with real metadata and transaction events.
 
 use super::*;
 
@@ -521,7 +521,7 @@ fn legacy_metadata() -> [Vec<u8>; 2] {
         runtime::Signature,
         runtime::TxExtension,
     >;
-    // 旧Runtime的地址/签名合同与现行V5构造器的()/Proof不同，必须独立声明。
+    // 旧Runtime的地址/签名合同与现行V5构造器的()/Proof不同，必须独立声明。 / The address/signature contract of the old Runtime is different from the ()/Proof of the current V5 constructor and must be declared independently.
     let pallets = vec![
         v14::PalletMetadata {
             name: "System",
@@ -678,7 +678,7 @@ fn historical_v4_uses_parent_metadata_and_keeps_every_fee_constraint() {
     );
     let opaque = sp_runtime::OpaqueExtrinsic::try_from_encoded_extrinsic(&legacy.encode()).unwrap();
     assert_eq!(opaque.inner()[0], 0x84);
-    // 合成旧Runtime的不同pallet索引，证明不能借用当前Rust枚举解释历史字节。
+    // 合成旧Runtime的不同pallet索引，证明不能借用当前Rust枚举解释历史字节。 / Synthesize the different pallet indexes of the old Runtime to prove that the current Rust enumeration cannot be borrowed to explain the historical bytes.
     let mut raw = opaque.inner().to_vec();
     let call_offset = raw.len() - call_bytes.len();
     assert_eq!(&raw[call_offset..], call_bytes);

@@ -1,4 +1,4 @@
-//! 装配内部投票测试Runtime、机构岗位和冻结钱包版本夹具。
+//! 装配内部投票测试Runtime、机构岗位和冻结钱包版本夹具。 / Assemble internal voting test Runtime, institutional positions and freeze wallet version fixtures.
 
 use super::*;
 use core::cell::RefCell;
@@ -9,9 +9,9 @@ use frame_support::{
 };
 use frame_system as system;
 
-// 引擎核心 storage / 类型 / trait(住在 engingcore 主 crate)。
-// `use super::*` 拉进 internalvote 自有的 pallet items(Pallet/Event/Error/Config/InternalVotesByTicket/...);
-// 这里追加 engingcore 的 storage 与 trait 名,让测试代码用短名引用。
+// 引擎核心 storage / 类型 / trait(住在 engingcore 主 crate)。 / Engine core storage / type / trait (live in engingcore main crate).
+// `use super::*` 拉进 internalvote 自有的 pallet items(Pallet/Event/Error/Config/InternalVotesByTicket/...); / `use super::*` pull into internalvote's own pallet items(Pallet/Event/Error/Config/InternalVotesByTicket/...);
+// 这里追加 engingcore 的 storage 与 trait 名,让测试代码用短名引用。 / Add the storage and trait names of engingcore here, so that the test code can be referenced with a short name.
 use engingcore::pallet::{
     AdminSnapshot, AutoFinalizeDeadLetters, AutoFinalizeRetryStates, CurrentProposalYear,
     ExecutionRetryDeadlines, NextProposalId, PendingCleanupQueue, PendingCleanupQueueHead,
@@ -25,13 +25,13 @@ use engingcore::types::{
     code_bytes, CidNumber, InstitutionCode, ProposalSubject, RoleSubject, NJD, NRC, PMUL, PRB, PRC,
 };
 use primitives::cid::code::PRS;
-// 个人多签按账户键测试；公权、私权法人按机构 CID 键测试。
+// 个人多签按账户键测试；公权、私权法人按机构 CID 键测试。 / Individuals press the account key to test multiple signatures; public and private legal persons test according to the institutional CID key.
 const PERSONAL_CODE: InstitutionCode = PMUL;
 const PUBLIC_CODE: InstitutionCode = code_bytes("CGOV");
 const PRIVATE_CODE: InstitutionCode = code_bytes("SFLP");
-// 六个永久国家单例中的总统府：用于验证“不读取 CID 动态阈值、按提案快照过半”。
+// 六个永久国家单例中的总统府：用于验证“不读取 CID 动态阈值、按提案快照过半”。 / The presidential palace in the six permanent national cases: used to verify that "the CID dynamic threshold is not read and the snapshot is more than half by proposal".
 const PERMANENT_SINGLETON_CODE: InstitutionCode = PRS;
-// joint mode storage 在 jointvote sub-pallet
+// joint mode storage 在 jointvote sub-pallet / Joint mode storage in jointvote sub-pallet
 use engingcore::traits::{
     InternalVoteEngine, InternalVoteProvider, InternalVoteResultCallback, JointVoteEngine,
     JointVoteResultCallback,
@@ -41,9 +41,9 @@ use engingcore::{
     PROPOSAL_KIND_JOINT, STAGE_INTERNAL, STAGE_JOINT, STAGE_REFERENDUM, STATUS_EXECUTED,
     STATUS_EXECUTION_FAILED, STATUS_PASSED, STATUS_REJECTED, STATUS_VOTING,
 };
-use primitives::cid::china::china_cb::CHINA_CB;
-use primitives::cid::china::china_ch::CHINA_CH;
-use primitives::cid::china::china_sf::CHINA_SF;
+use primitives::cid::country::country_cb::COUNTRY_CB;
+use primitives::cid::country::country_ch::COUNTRY_CH;
+use primitives::cid::country::country_sf::COUNTRY_SF;
 use sp_runtime::{
     traits::{Hash as _, IdentityLookup},
     AccountId32, BuildStorage, DispatchError,
@@ -88,8 +88,8 @@ impl system::Config for Test {
     type Lookup = IdentityLookup<Self::AccountId>;
 }
 
-// 本模块验证投票行为/条数/FIFO，资源约束由engingcore预算回归及Runtime预算回归验证。
-// 避免FRAME通用测试默认的小预算掩盖本模块要验证的状态转换。
+// 本模块验证投票行为/条数/FIFO，资源约束由engingcore预算回归及Runtime预算回归验证。 / This module verifies the voting behavior/number of bars/FIFO, and the resource constraints are verified by engingcore budget regression testing and Runtime budget regression testing.
+// 避免FRAME通用测试默认的小预算掩盖本模块要验证的状态转换。 / Avoid the default small budget of FRAME general test to cover up the state conversion to be verified by this module.
 frame_support::parameter_types! { pub const MaintenanceBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -117,7 +117,7 @@ impl engingcore::Config for Test {
     type JointVoteResultCallback = TestJointVoteResultCallback;
     type InternalVoteResultCallback = TestInternalVoteResultCallback;
     type InternalVoteProvider = TestInternalVoteProvider;
-    // 同一测试Runtime覆盖个人成员64人边界；机构资格与阈值仍分别验证。
+    // 同一测试Runtime覆盖个人成员64人边界；机构资格与阈值仍分别验证。 / The same test Runtime covers the boundaries of 64 individual members; institutional qualifications and thresholds are still verified separately.
     type MaxSnapshotVoters = ConstU32<64>;
     type TimeProvider = TestTimeProvider;
     type WeightInfo = ();
@@ -154,11 +154,11 @@ thread_local! {
 thread_local! {
     static JOINT_CALLBACK_OVERRIDE_STATUS: RefCell<Option<u8>> = const { RefCell::new(None) };
 }
-// 内部投票终态回调测试桩。
-// INTERNAL_CALLBACK_SHOULD_FAIL = true → 异步执行回调返回 Err，
-//   提案保留 PASSED，等待执行队列按退避策略重试。
-// INTERNAL_CALLBACK_LOG 记录每次被调用的 (proposal_id, approved),
-//   用于验证回调是否触发 / 触发参数是否正确。
+// 内部投票终态回调测试桩。 / Internal voting terminal callback test pile.
+// INTERNAL_CALLBACK_SHOULD_FAIL = true → 异步执行回调返回 Err， / INTERNAL_CALLBACK_SHOULD_FAIL = true → Asynchronous execution callback returns Err,
+//   提案保留 PASSED，等待执行队列按退避策略重试。 / The proposal is reserved for PASSED, waiting for the execution queue to retry according to the withdrawal strategy.
+// INTERNAL_CALLBACK_LOG 记录每次被调用的 (proposal_id, approved), / INTERNAL_CALLBACK_LOG records each time it is called (proposal_id, approved),
+//   用于验证回调是否触发 / 触发参数是否正确。 / It is used to verify whether the callback is triggered / whether the trigger parameter is correct.
 thread_local! {
     static INTERNAL_CALLBACK_SHOULD_FAIL: RefCell<bool> = const { RefCell::new(false) };
 }
@@ -194,19 +194,19 @@ fn bounded_cid(raw: &[u8]) -> CidNumber {
 }
 
 fn nrc_cid() -> CidNumber {
-    bounded_cid(CHINA_CB[0].cid_number.as_bytes())
+    bounded_cid(COUNTRY_CB[0].cid_number.as_bytes())
 }
 
 fn prc_cid() -> CidNumber {
-    bounded_cid(CHINA_CB[1].cid_number.as_bytes())
+    bounded_cid(COUNTRY_CB[1].cid_number.as_bytes())
 }
 
 fn prb_cid() -> CidNumber {
-    bounded_cid(CHINA_CH[0].cid_number.as_bytes())
+    bounded_cid(COUNTRY_CH[0].cid_number.as_bytes())
 }
 
 fn njd_cid() -> CidNumber {
-    bounded_cid(CHINA_SF[0].cid_number.as_bytes())
+    bounded_cid(COUNTRY_SF[0].cid_number.as_bytes())
 }
 
 fn public_cid() -> CidNumber {
@@ -279,21 +279,21 @@ impl TestInternalVoteProvider {
         cid_number: &[u8],
     ) -> Option<sp_std::vec::Vec<AccountId32>> {
         match institution_code {
-            NRC => CHINA_CB
+            NRC => COUNTRY_CB
                 .iter()
                 .take(1)
                 .find(|n| n.cid_number.as_bytes() == cid_number)
                 .map(|n| seat_wallets(n.cid_number)),
-            PRC => CHINA_CB
+            PRC => COUNTRY_CB
                 .iter()
                 .skip(1)
                 .find(|n| n.cid_number.as_bytes() == cid_number)
                 .map(|n| seat_wallets(n.cid_number)),
-            PRB => CHINA_CH
+            PRB => COUNTRY_CH
                 .iter()
                 .find(|n| n.cid_number.as_bytes() == cid_number)
                 .map(|n| seat_wallets(n.cid_number)),
-            NJD => CHINA_SF
+            NJD => COUNTRY_SF
                 .first()
                 .filter(|n| n.cid_number.as_bytes() == cid_number)
                 .map(|node| seat_wallets(node.cid_number)),
@@ -393,7 +393,7 @@ fn test_institution_role(code: InstitutionCode) -> &'static [u8] {
 
 const DEFAULT_TEST_NOW_SECS: u64 = 1_782_864_000;
 
-/// 测试用时间提供器：默认返回 2026 年中，可由单测覆盖为指定 UTC 秒。
+/// 测试用时间提供器：默认返回 2026 年中，可由单测覆盖为指定 UTC 秒。 / Test time provider: returns to mid-2026 by default, which can be overwritten by a single test to the specified UTC seconds.
 pub struct TestTimeProvider;
 impl frame_support::traits::UnixTime for TestTimeProvider {
     fn now() -> core::time::Duration {
@@ -485,7 +485,7 @@ impl InternalVoteResultCallback for TestInternalVoteResultCallback {
         proposal_id: u128,
         approved: bool,
     ) -> Result<ProposalExecutionOutcome, DispatchError> {
-        // 先记日志；thread_local 不参与 storage transaction，仅用于确认回调调用次数。
+        // 先记日志；thread_local 不参与 storage transaction，仅用于确认回调调用次数。 / Remember the log first; thread_local does not participate in the storage transaction and is only used to confirm the number of callback calls.
         INTERNAL_CALLBACK_LOG.with(|log| log.borrow_mut().push((proposal_id, approved)));
         if INTERNAL_CALLBACK_SHOULD_FAIL.with(|flag| *flag.borrow()) {
             Err(DispatchError::Other("internal callback failed"))
@@ -562,15 +562,15 @@ fn personal_mutex_for(
 }
 
 fn nrc_admin(index: usize) -> AccountId32 {
-    seat_wallet(CHINA_CB[0].cid_number, index)
+    seat_wallet(COUNTRY_CB[0].cid_number, index)
 }
 
 fn njd_admin(index: usize) -> AccountId32 {
-    seat_wallet(CHINA_SF[0].cid_number, index)
+    seat_wallet(COUNTRY_SF[0].cid_number, index)
 }
 
 fn all_prc_institutions() -> Vec<(CidNumber, AccountId32)> {
-    CHINA_CB
+    COUNTRY_CB
         .iter()
         .skip(1)
         .map(|n| {
@@ -583,7 +583,7 @@ fn all_prc_institutions() -> Vec<(CidNumber, AccountId32)> {
 }
 
 fn all_prb_institutions() -> Vec<(CidNumber, AccountId32)> {
-    CHINA_CH
+    COUNTRY_CH
         .iter()
         .map(|n| {
             (
@@ -595,20 +595,20 @@ fn all_prb_institutions() -> Vec<(CidNumber, AccountId32)> {
 }
 
 fn prc_admin(index: usize) -> AccountId32 {
-    seat_wallet(CHINA_CB[1].cid_number, index)
+    seat_wallet(COUNTRY_CB[1].cid_number, index)
 }
 
 fn prb_admin(index: usize) -> AccountId32 {
-    seat_wallet(CHINA_CH[0].cid_number, index)
+    seat_wallet(COUNTRY_CH[0].cid_number, index)
 }
 
 fn institution_admins(cid_number: CidNumber) -> Vec<AccountId32> {
-    CHINA_CB
+    COUNTRY_CB
         .iter()
         .find(|n| n.cid_number.as_bytes() == cid_number.as_slice())
         .map(|n| seat_wallets(n.cid_number))
         .or_else(|| {
-            CHINA_CH
+            COUNTRY_CH
                 .iter()
                 .find(|n| n.cid_number.as_bytes() == cid_number.as_slice())
                 .map(|n| seat_wallets(n.cid_number))
@@ -620,14 +620,14 @@ fn institution_threshold(cid_number: CidNumber) -> usize {
     if cid_number == nrc_cid() {
         return primitives::count_const::NRC_INTERNAL_THRESHOLD as usize;
     }
-    if CHINA_CB
+    if COUNTRY_CB
         .iter()
         .skip(1)
         .any(|n| n.cid_number.as_bytes() == cid_number.as_slice())
     {
         return primitives::count_const::PRC_INTERNAL_THRESHOLD as usize;
     }
-    if CHINA_CH
+    if COUNTRY_CH
         .iter()
         .any(|n| n.cid_number.as_bytes() == cid_number.as_slice())
     {
@@ -662,8 +662,8 @@ fn submit_joint_vote(
     cid_number: CidNumber,
     approve: bool,
 ) -> DispatchResult {
-    // 测试 helper 直调底层 do_joint_vote,绕过 extrinsic 签名包装。
-    let role_code = if CHINA_CH
+    // 测试 helper 直调底层 do_joint_vote,绕过 extrinsic 签名包装。 / Test helper directly adjust the bottom do_joint_vote and bypass the extrinsic signature package.
+    let role_code = if COUNTRY_CH
         .iter()
         .any(|entry| entry.cid_number.as_bytes() == cid_number.as_slice())
     {
@@ -717,7 +717,7 @@ fn try_create_joint_proposal_for(
                 .try_into()
                 .map_err(|_| DispatchError::Other("invalid proposer role"))?,
         });
-    let voter_subjects = CHINA_CB
+    let voter_subjects = COUNTRY_CB
         .iter()
         .map(|entry| {
             engingcore::types::AuthorizationSubject::Institution(engingcore::types::RoleSubject {
@@ -728,7 +728,7 @@ fn try_create_joint_proposal_for(
                     .expect("bounded committee role"),
             })
         })
-        .chain(CHINA_CH.iter().map(|entry| {
+        .chain(COUNTRY_CH.iter().map(|entry| {
             engingcore::types::AuthorizationSubject::Institution(engingcore::types::RoleSubject {
                 cid_number: bounded_cid(entry.cid_number.as_bytes()),
                 role_code: primitives::governance_skeleton::ROLE_CODE_DIRECTOR
@@ -878,16 +878,16 @@ fn create_admin_set_mutation_proposal_via_engine(
     .expect("admin-set mutation proposal should be created")
 }
 
-/// 测试辅助:走公开 `internal_vote` extrinsic 投票。
+/// 测试辅助:走公开 `internal_vote` extrinsic 投票。 / Test assistance: go to the public `internal_vote` extrinsic voting.
 ///
-/// 内部投票只能通过公开 call，
-/// 此函数包裹 `RuntimeOrigin::signed(who)` 让测试代码保持简洁。
+/// 内部投票只能通过公开 call， / Internal voting can only be done through public call,
+/// 此函数包裹 `RuntimeOrigin::signed(who)` 让测试代码保持简洁。 / This function wraps `RuntimeOrigin::signed(who)` to keep the test code concise.
 fn cast_internal_vote_via_extrinsic(
     who: AccountId32,
     proposal_id: u128,
     approve: bool,
 ) -> DispatchResult {
-    // 测试 helper 直调底层 do_internal_vote；保留 extrinsic dispatch 的事务语义。
+    // 测试 helper 直调底层 do_internal_vote；保留 extrinsic dispatch 的事务语义。 / Test helper directly adjust the bottom do_internal_vote; retain the transaction semantics of extrinsic dispatch.
     let proposal = VotingEngine::proposals(proposal_id).expect("测试提案存在");
     let ticket_claim = if let Some(actor_cid_number) = proposal.actor_cid_number {
         let actor_text = core::str::from_utf8(actor_cid_number.as_slice()).expect("测试 CID 合法");
@@ -917,7 +917,7 @@ fn cast_internal_vote_via_extrinsic(
     result
 }
 
-/// 执行当前区块的维护钩子，让 PASSED 提案进入一次异步业务执行尝试。
+/// 执行当前区块的维护钩子，让 PASSED 提案进入一次异步业务执行尝试。 / Execute the maintenance hook of the current block and let the PASSED proposal enter an asynchronous business execution attempt.
 fn process_current_block() {
     let now = System::block_number();
     <VotingEngine as Hooks<u64>>::on_initialize(now);
@@ -932,7 +932,7 @@ fn insert_joint_referendum_proposal(proposal_id: u128, eligible_total: u64, end:
             status: STATUS_VOTING,
             internal_code: None,
             actor_cid_number: Some(
-                CHINA_CB[0]
+                COUNTRY_CB[0]
                     .cid_number
                     .as_bytes()
                     .to_vec()
@@ -994,7 +994,7 @@ mod cases;
 mod dual;
 mod personal;
 
-// 合成账户由机构与席位得出，普通测试和可选的 FRAME 基准用同一输入。
+// 合成账户由机构与席位得出，普通测试和可选的 FRAME 基准用同一输入。 / The composite account is derived by the institution and the seat, and the general test and the optional FRAME benchmark use the same input.
 fn seat_wallet(cid: &'static str, index: usize) -> AccountId32 {
     AccountId32::new(sp_io::hashing::blake2_256(&codec::Encode::encode(&(cid, index as u32, 0u32))))
 }

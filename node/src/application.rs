@@ -1,4 +1,4 @@
-//! 装配并运行节点桌面应用及原生命令。
+//! 装配并运行节点桌面应用及原生命令。 / Assemble and run node desktop applications and native commands.
 
 use crate::lifecycle::cleanup_on_exit;
 use crate::lifecycle::cleanup_on_startup;
@@ -8,9 +8,9 @@ use nodedesktop::publication::publish_desktop_rpc_certificate;
 use std::sync::Mutex;
 use tauri::Manager;
 
-/// 启动 Tauri 桌面应用。
+/// 启动 Tauri 桌面应用。 / Launch the Tauri desktop application.
 ///
-/// Substrate 节点在 setup 阶段后台线程自动启动；首页仍提供手动启停按钮。
+/// Substrate 节点在 setup 阶段后台线程自动启动；首页仍提供手动启停按钮。 / The Substrate node automatically starts the background thread in the setup stage; the home page still provides a manual start-stop button.
 pub fn run_desktop() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -69,7 +69,7 @@ pub fn run_desktop() {
             nodeproposal::commands::get_next_proposal_id,
             nodeproposal::commands::get_institution_proposals,
             nodeproposal::commands::get_institution_proposal_page,
-            // 双层 ID + 反向索引
+            // 双层 ID + 反向索引 / Double-layer ID + reverse index
             nodeproposal::commands::get_proposal_display,
             nodeproposal::commands::list_proposals_by_institution,
             nodeproposal::commands::list_proposals_by_cid,
@@ -109,7 +109,7 @@ pub fn run_desktop() {
             nodeonchain::commands::get_transaction_history,
             nodeonchain::commands::get_transfer_policy,
             nodeonchain::commands::prepare_transfer,
-            // ─── 清算行 offchain tab ───
+            // ─── 清算行 offchain tab ─── / ──— Clearing line offchain tab ───
             nodeinstitution::commands::search_eligible_clearing_banks,
             nodeoffchain::commands::query_clearing_bank_node_info,
             nodeoffchain::commands::query_local_peer_id,
@@ -140,9 +140,9 @@ pub fn run_desktop() {
                 });
             }
             cleanup_on_startup(app.handle());
-            // 先生成本机证书，再让同步守护或节点线程访问 RPC；失败显示在首页。
+            // 先生成本机证书，再让同步守护或节点线程访问 RPC；失败显示在首页。 / Sir, the cost machine certificate, and then let the synchronous guard or node thread access the RPC; the failure is displayed on the home page.
             let tls_error = nodedesktop::tls::prepare_desktop_rpc_tls().err();
-            // 同步守护只读本机 RPC，等待节点启动后再按本机状态自检。
+            // 同步守护只读本机 RPC，等待节点启动后再按本机状态自检。 / Synchronously guard the read-only local RPC, wait for the node to start and then self-check according to the local status.
             nodecontrol::sync::start_sync_guard(app.handle().clone());
             sc_consensus_grandpa::key::rotation::start_monitor(app.handle().clone());
 
@@ -157,14 +157,14 @@ pub fn run_desktop() {
                 return Ok(());
             }
 
-            // 只增加公开证书交付；失败不改变节点原启停及界面流程，外部脚本保持失败关闭。
+            // 只增加公开证书交付；失败不改变节点原启停及界面流程，外部脚本保持失败关闭。 / Only add public certificate delivery; failure does not change the original start-stop and interface flow of the node, and the external script remains closed for failure.
             #[cfg(target_os = "macos")]
             if let Err(error) = publish_desktop_rpc_certificate(app.handle()) {
                 eprintln!("[RPC] 公开证书交付失败: {error}");
             }
 
-            // 自动启动节点。在后台线程跑，避免阻塞 setup 让窗口慢出现。
-            // start_node_blocking 内部带 5s + 2s 等待，前端通过 get_node_status 轮询自然刷新。
+            // 自动启动节点。在后台线程跑，避免阻塞 setup 让窗口慢出现。 / Automatically start the node. Run the thread in the background to avoid blocking setup and make the window appear slowly.
+            // start_node_blocking 内部带 5s + 2s 等待，前端通过 get_node_status 轮询自然刷新。 / start_node_blocking waits internally with 5s + 2s, and the front-end refreshes naturally through get_node_status polling.
             let app_handle = app.handle().clone();
             if let Err(err) = std::thread::Builder::new()
                 .name("auto-start-node".into())
@@ -190,7 +190,7 @@ pub fn run_desktop() {
     app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {
             cleanup_on_exit(app);
-            // 如果用户手动启动过链上中国平台,节点退出时一并停掉子进程。
+            // 如果用户手动启动过链上中国平台,节点退出时一并停掉子进程。 / If the user manually starts the China platform on the chain, the sub-process will be stopped when the node exits.
             crate::platform::stop_onchina();
         }
     });

@@ -1,12 +1,12 @@
 [package]
-# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。
+# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。 / Root tests store unit tests uniformly, and independent integration targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "legislation"  # 立法院模块:法律结构化上链 + 修法走投票引擎(立法与宪法协议)
-edition.workspace = true   # 默认 Rust 版本
-version.workspace = true   # 版本号
-authors.workspace = true   # 作者
-repository.workspace = true  # 项目仓库
-license = "MIT"        # 授权协议 MIT
+name = "legislation"  # 立法院模块:法律结构化上链 + 修法走投票引擎(立法与宪法协议) / Legislative Yuan Module: Legal Structured On-Chain + Law Amendment Voting Engine (Legislation and Constitutional Agreement)
+edition.workspace = true   # 默认 Rust 版本 / Default Rust version
+version.workspace = true   # 版本号 / Version number
+authors.workspace = true   # 作者 / Author
+repository.workspace = true  # 项目仓库 / Project repository
+license = "MIT"        # 授权协议 MIT / Authorization Agreement MIT
 
 [dependencies]
 codec = { workspace = true }
@@ -43,5 +43,5 @@ runtime-benchmarks = ["frame-benchmarking/runtime-benchmarks", "frame-support/ru
 try-runtime = []
 
 [dev-dependencies]
-# 测试 mock 需要 std;internalvote 仅为投票引擎 finalizer 装配,使用其默认(std)特性。
+# 测试 mock 需要 std;internalvote 仅为投票引擎 finalizer 装配,使用其默认(std)特性。 / Test mock requires std;internalvote is only assembled for the voting engine finalizer, using its default (std) features.
 internalvote = { path = "../../votingengine/internalvote" }

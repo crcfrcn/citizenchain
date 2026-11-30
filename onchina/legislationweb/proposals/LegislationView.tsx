@@ -1,4 +1,4 @@
-// 组合立法提案操作、代表表决和进度展示界面。
+// 组合立法提案操作、代表表决和进度展示界面。 / Combine legislative proposal operation, representative voting and progress display interface.
 
 import React from "react";
 import { useState } from "react";
@@ -12,9 +12,9 @@ import { ProposalProgressView } from "../laws/ProposalProgressView";
 import { castRepresentativeVote } from "./api";
 import { submitChainSign, useChainSign } from "@gmb/onchina-platform/qr/useChainSign";
 
-// 立法与表决操作端页面壳(Phase 2B)。立法机构管理员登录后的入口:
-// 顶部院身份 + 立法角色,下方按能力位分区(本级法律 / 发起提案 / 表决与进度)占位,2C–2F 逐块接入。
-// 视觉复用注册局同款 glassCard 毛玻璃卡片,与控制台其它模块一致。
+// 立法与表决操作端页面壳(Phase 2B)。立法机构管理员登录后的入口: / Legislative and voting operation terminal page shell (Phase 2B). The entrance after the administrator of the legislature logs in:
+// 顶部院身份 + 立法角色,下方按能力位分区(本级法律 / 发起提案 / 表决与进度)占位,2C–2F 逐块接入。 / The top court identity + legislative role, and the lower one is occupied by capacity (law at this level / initiating proposals / voting and progress), and 2C–2F block-by-block access.
+// 视觉复用注册局同款 glassCard 毛玻璃卡片,与控制台其它模块一致。 / Visually reuse the same glassCard of the registry, which is consistent with other modules of the console.
 
 
 
@@ -31,7 +31,7 @@ interface Props {
   auth: AdminAuth;
 }
 
-/** 行政层级标签 → 中文。 */
+/** 行政层级标签 → 中文。 / Administrative level label → Chinese. */
 function tierLabel(level?: string | null): string {
   switch (level) {
     case 'NATIONAL':
@@ -45,7 +45,7 @@ function tierLabel(level?: string | null): string {
   }
 }
 
-/** 由能力位派生立法角色文案(单源自后端能力位下发,前端只镜像展示)。 */
+/** 由能力位派生立法角色文案(单源自后端能力位下发,前端只镜像展示)。 / Legislative role copywriting derived from the ability position (the single is sent from the back-end ability position, and the front-end is only mirrored). */
 function roleTag(auth: AdminAuth): { text: string; color: string } {
   const canPropose = !!auth.capabilities?.canProposeLegislation;
   const canVote = !!auth.capabilities?.canCastRepresentativeVote;
@@ -61,7 +61,7 @@ function roleTag(auth: AdminAuth): { text: string; color: string } {
   return { text: '只读', color: 'default' };
 }
 
-/** 当前代表机构表决；后端再次按机构角色校验。 */
+/** 当前代表机构表决；后端再次按机构角色校验。 / At present, the representative agency votes; the back-end checks again according to the role of the institution. */
 function RepresentativeVotePanel({ auth }: Props) {
   const [proposalId, setProposalId] = useState<string | null>(null);
   const [voterRoleCode, setVoterRoleCode] = useState('');
@@ -131,7 +131,7 @@ function RepresentativeVotePanel({ auth }: Props) {
   );
 }
 
-/** 立法与表决操作端页面壳。 */
+/** 立法与表决操作端页面壳。 / Legislative and voting operation terminal page shell. */
 export function LegislationView({ auth }: Props) {
   const [selectedLawId, setSelectedLawId] = useState<number | null>(null);
   const role = roleTag(auth);
@@ -189,7 +189,7 @@ export function LegislationView({ auth }: Props) {
   );
 }
 
-// 立法与表决前端模块导出入口(数据层 + 后续 operator/display 界面)。
+// 立法与表决前端模块导出入口(数据层 + 后续 operator/display 界面)。 / Legislative and voting front-end module export entrance (data layer + follow-up operator/display interface).
 
 export * from "./types";
 export * from "./api";

@@ -1,4 +1,4 @@
-// 验证注册局管理员登记请求和提交状态的准确传递。
+// 验证注册局管理员登记请求和提交状态的准确传递。 / Verify the accurate transmission of the registration request and submission status of the administrator of the registry.
 
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -172,7 +172,7 @@ describe('正常岗位配置请求参数衔接', () => {
   });
 });
 
-// 正常机构浏览与详情拆页共用岗位、任职、法代页面。
+// 正常机构浏览与详情拆页共用岗位、任职、法代页面。 / Normal institutions browse and share the pages of positions, positions and legal representations with detailed pages.
 describe('机构详情非管理员治理入口', () => {
   it('公权和私权详情保留正常治理页面，删除钱包维护入口', async () => {
     vi.resetModules();
@@ -214,7 +214,7 @@ describe('机构详情非管理员治理入口', () => {
 });
 
 
-// 第4步使用原真实HTTP包装器、Passkey和提交入口；无需新建JSON夹具或DOM配置。
+// 第4步使用原真实HTTP包装器、Passkey和提交入口；无需新建JSON夹具或DOM配置。 / Step 4 Use the original real HTTP wrapper, Password and submission entrance; no need to create new JSON fixtures or DOM configuration.
 import type { GovernanceState, InstitutionRegistrationInput } from '@gmb/onchina-platform/institutions/governance';
 const regAccount = (n: number) => '0x' + n.toString(16).padStart(2, '0').repeat(32);
 const regCid = 'NX013-CREGN-937676656-2026';
@@ -454,7 +454,7 @@ describe('第5步通用页面与原投票语义', () => {
     const sign = vi.fn(async () => ({ accountId: regAccount(9), signature: '0x' + '55'.repeat(64) }));
     try {
       const result = await runInstitutionRegistration({ auth, cidNumber: regCid, input, pending: null, sign, remember: () => {}, check: () => {}, mode: 'governance' });
-      expect(result.state.roles[2].assignments[0].personCid).toBe(regPerson(3)); // 仅提案上链，名单尚未变化。
+      expect(result.state.roles[2].assignments[0].personCid).toBe(regPerson(3)); // 仅提案上链，名单尚未变化。 / Only the proposal is on the chain, and the list has not changed.
       expect(bodies[0].path).toBe('/api/admin/institution/governance/prepare');
       expect(bodies[0].body).toMatchObject({ cidNumber: regCid, proposerRoleCode: 'R_GOV', assignmentChanges: input.assignmentChanges });
       expect(bodies[0].body).not.toHaveProperty('admins');

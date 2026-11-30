@@ -1,4 +1,4 @@
-//! 定义地址范围查询、名称列表和地址变更接口模型。
+//! 定义地址范围查询、名称列表和地址变更接口模型。 / Define the address range query, name list and address change interface model.
 
 use serde::{Deserialize, Serialize};
 

@@ -1,4 +1,4 @@
-// 金额始终使用整数分；费率与Rust费用政策的跨端金标共同验证。
+// 金额始终使用整数分；费率与Rust费用政策的跨端金标共同验证。 / The amount is always used in integer points; the rate is verified together with the cross-end golden fixtures of the Rust fee policy.
 import type { TransferItem } from './types';
 declare const FLAT_FEE: number;
 const MAX = (1n << 128n) - 1n;

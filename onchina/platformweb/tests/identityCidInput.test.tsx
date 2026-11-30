@@ -1,4 +1,4 @@
-// 验证CID输入框编辑、光标选区和完整原值处理。
+// 验证CID输入框编辑、光标选区和完整原值处理。 / Verify CID input box editing, cursor selection and complete original value processing.
 
 import { expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';

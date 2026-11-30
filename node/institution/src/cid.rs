@@ -1,4 +1,4 @@
-//! 通过链上中国公开接口搜索可用清算行身份。
+//! 通过链上中国公开接口搜索可用清算行身份。 / Search for the identity of the available clearing line through the China public interface on the chain.
 
 use crate::types::EligibleClearingBankCandidate;
 use serde::Deserialize;
@@ -6,9 +6,9 @@ use std::time::Duration;
 
 const ONCHINA_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// OnChina `ApiResponse<Vec<EligibleClearingBankRow>>` 的反序列化形态。
+/// OnChina `ApiResponse<Vec<EligibleClearingBankRow>>` 的反序列化形态。 / The deserialization form of OnChina `ApiResponse<Vec<EligibleClearingBankRow>>`.
 ///
-/// OnChina 端用统一 `ApiResponse { code, message, data }`,`data` 直接是 Vec(无 items 信封)。
+/// OnChina 端用统一 `ApiResponse { code, message, data }`,`data` 直接是 Vec(无 items 信封)。 / OnChina uses the unified `ApiResponse { code, message, data }`, `data` is directly Vec (no items envelope).
 #[derive(Deserialize)]
 struct EligibleSearchEnvelope {
     code: Option<u32>,
@@ -18,7 +18,7 @@ struct EligibleSearchEnvelope {
     message: Option<String>,
 }
 
-/// OnChina 端原始字段(snake_case)。仅本文件内部用,不对外暴露。
+/// OnChina 端原始字段(snake_case)。仅本文件内部用,不对外暴露。 / OnChina terminal original field (snake_case). This document is for internal use only, not for external exposure.
 #[derive(Deserialize)]
 struct CidEligibleRow {
     cid_number: String,
@@ -57,7 +57,7 @@ fn into_candidate(row: CidEligibleRow) -> EligibleClearingBankCandidate {
     }
 }
 
-/// `q` 关键字模糊匹配 cid_number 或机构名。`limit` 上限 50,默认 20。
+/// `q` 关键字模糊匹配 cid_number 或机构名。`limit` 上限 50,默认 20。 / The keyword `q` fuzzy matches cid_number or institution name. `limit` The upper limit is 50, and the default is 20.
 pub(crate) fn search_eligible_clearing_banks(
     q: &str,
     limit: u32,
@@ -75,8 +75,8 @@ pub(crate) fn search_eligible_clearing_banks(
 
     let response = client
         .get(&url)
-        // reqwest::query 自动按 application/x-www-form-urlencoded 转义 q 中的特殊字符,
-        // 避免手动拼接时遇到中文/% 等导致 OnChina 端解析失败。
+        // reqwest::query 自动按 application/x-www-form-urlencoded 转义 q 中的特殊字符, / Reqwest::query automatically press application/x-www-form-urlencoded to escape the special characters in q,
+        // 避免手动拼接时遇到中文/% 等导致 OnChina 端解析失败。 / Avoid encountering Chinese/% etc. when manually splicing, which will lead to OnChina end parsing failure.
         .query(&[("q", q_trim), ("limit", &limit.to_string())])
         .send()
         .map_err(|e| format!("OnChina eligible-search 请求失败:{e}"))?;
@@ -100,7 +100,7 @@ pub(crate) fn search_eligible_clearing_banks(
     Ok(body.data.into_iter().map(into_candidate).collect())
 }
 
-// 清算行查询与节点健康检查使用同一公开入口，正常验证公信链和域名。
+// 清算行查询与节点健康检查使用同一公开入口，正常验证公信链和域名。 / The clearing bank query and node health check use the same public entrance to verify the public trust chain and domain name normally.
 fn onchina_client(
     deployment: &nodedesktop::cid::PlatformDeployment,
 ) -> reqwest::blocking::ClientBuilder {

@@ -1,4 +1,4 @@
-//! 装配多签转账测试Runtime、机构账户及身份和投票夹具。
+//! 装配多签转账测试Runtime、机构账户及身份和投票夹具。 / Assemble multi-sign transfer test Runtime, institutional account and identity and voting fixtures.
 
 #![cfg(test)]
 
@@ -13,13 +13,13 @@ use frame_support::{
     traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Hooks, WithdrawReasons},
 };
 use frame_system as system;
-use primitives::cid::china::china_ch::CHINA_CH;
-use primitives::cid::china::china_sf::CHINA_SF;
-use primitives::cid::china::china_zf::CHINA_ZF;
+use primitives::cid::country::country_ch::COUNTRY_CH;
+use primitives::cid::country::country_sf::COUNTRY_SF;
+use primitives::cid::country::country_zf::COUNTRY_ZF;
 use sp_core::{sr25519, Pair as PairT};
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
 
-// 测试用机构码:个人多签 / 私权法人,均属"注册多签动态账户"。
+// 测试用机构码:个人多签 / 私权法人,均属"注册多签动态账户"。 / Test institution code: individual multi-sign / private legal person, both belong to "registered multi-sign dynamic account".
 const PERSONAL_CODE: InstitutionCode = PMUL;
 const PRIVATE_CODE: InstitutionCode = code_bytes("SFLP");
 
@@ -332,7 +332,7 @@ thread_local! {
         const { core::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
-/// 测试注入：机构管理员只按 `(institution_code, cid_number)` 寻址。
+/// 测试注入：机构管理员只按 `(institution_code, cid_number)` 寻址。 / Test injection: The institutional administrator only addresses by `(institution_code, cid_number)`.
 fn set_institution_admins(code: InstitutionCode, cid_number: &[u8], admins: Vec<AccountId32>) {
     EXTRA_ADMINS.with(|m| {
         m.borrow_mut().insert((code, cid_number.to_vec()), admins);
@@ -408,7 +408,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
     }
 }
 
-/// 测试回调与生产逻辑使用同一链上费公式，并真实从明确付款账户扣费。
+/// 测试回调与生产逻辑使用同一链上费公式，并真实从明确付款账户扣费。 / The test callback and production logic use the same on-chain fee formula, and the fee is actually deducted from the clear payment account.
 pub struct TestOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(
@@ -454,7 +454,7 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -472,10 +472,10 @@ impl engingcore::Config for Test {
     type CleanupKeysPerStep = ConstU32<64>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
     type JointVoteResultCallback = ();
-    // 挂上本模块 Executor,3 组业务提案通过后自动走 callback 执行。
+    // 挂上本模块 Executor,3 组业务提案通过后自动走 callback 执行。 / Hang this module Executor, and the callback will be automatically executed after the 3 groups of business proposals are approved.
     type InternalVoteResultCallback = crate::InternalVoteExecutor<Test>;
     type InternalVoteProvider = TestInternalVoteProvider;
-    // 与真实 runtime 一致(1989)。联邦注册局创世内置 215 管理员,mock 上限须覆盖。
+    // 与真实 runtime 一致(1989)。联邦注册局创世内置 215 管理员,mock 上限须覆盖。 / Consistent with the real runtime (1989). The Federal Registry Genesis has a built-in 215 administrator, and the upper limit of mock must be covered.
     type MaxSnapshotVoters = ConstU32<1989>;
     type MaxProposalDataLen = ConstU32<1024>;
     type MaxProposalObjectLen = ConstU32<{ 10 * 1024 }>;
@@ -523,17 +523,17 @@ impl pallet::Config for Test {
     type ProtectedSourceChecker = TestProtectedSourceChecker;
     type MaxRemarkLen = ConstU32<256>;
     type OnchainFeeCharger = TestOnchainFeeCharger;
-    // 测试 mock 把个人生命周期和成员集合灌进 personal，动态阈值灌进 internalvote。
-    // InstitutionQuery 使用 CID 唯一主键的测试聚合查询。
+    // 测试 mock 把个人生命周期和成员集合灌进 personal，动态阈值灌进 internalvote。 / Test mock pours personal lifecycle and member collection into personal, and pours dynamic threshold into internalvote.
+    // InstitutionQuery 使用 CID 唯一主键的测试聚合查询。 / InstitutionQuery uses the test aggregate query of the CID unique primary key.
     type PersonalQuery = personal::Pallet<Test>;
     type InstitutionQuery = TestInstitutionQuery;
     type WeightInfo = ();
 }
 
-/// 测试 helper：从 `(institution_code, seed_context, index)` 派生 sr25519 keypair。
+/// 测试 helper：从 `(institution_code, seed_context, index)` 派生 sr25519 keypair。 / Test helper: derive sr25519 keypair from `(institution_code, seed_context, index)`.
 ///
-/// `seed_context` 只保证测试密钥确定性，不承担机构身份或管理员寻址语义。
-/// 公钥的 32 字节直接作为 AccountId32,满足 `pubkey_from_accountid` 的铁律。
+/// `seed_context` 只保证测试密钥确定性，不承担机构身份或管理员寻址语义。 / `seed_context` only guarantees the certainty of the test key and does not assume the semantics of institutional identity or administrator addressing.
+/// 公钥的 32 字节直接作为 AccountId32,满足 `pubkey_from_accountid` 的铁律。 / The 32 bytes of public key directly act as AccountId32, satisfying the iron rule of `pubkey_from_accountid`.
 fn derive_admin_pair(
     institution_code: InstitutionCode,
     seed_context: &AccountId32,
@@ -542,7 +542,7 @@ fn derive_admin_pair(
     let mut seed_bytes = [0u8; 32];
     seed_bytes[0] = institution_code[0];
     seed_bytes[1] = index;
-    // 后 30 字节由机构 AccountId 前 30 字节填充,保证不同机构的 seed 不同。
+    // 后 30 字节由机构 AccountId 前 30 字节填充,保证不同机构的 seed 不同。 / The last 30 bytes are filled with the first 30 bytes of the institution's AccountId to ensure that the seeds of different institutions are different.
     let context_bytes: &[u8] = seed_context.as_ref();
     seed_bytes[2..32].copy_from_slice(&context_bytes[..30]);
     let pair = sr25519::Pair::from_seed(&seed_bytes);
@@ -570,38 +570,38 @@ fn njd_admin(index: usize) -> AccountId32 {
     derive_admin_pair(NJD, &njd_main_account(), index as u8).0
 }
 
-// 统一状态机整改:业务模块不再持有独立 vote/finalize call,投票统一走
-// `InternalVote::cast`;`cast_transfer_votes_n` 直接用 admin 账户逐个投票。
+// 统一状态机整改:业务模块不再持有独立 vote/finalize call,投票统一走 / Unified status machine rectification: the business module no longer holds an independent vote/finalize call, and the vote is unified.
+// `InternalVote::cast`;`cast_transfer_votes_n` 直接用 admin 账户逐个投票。 / `InternalVote::cast`;`cast_transfer_votes_n` directly use the admin account to vote one by one.
 
 fn nrc_main_account() -> AccountId32 {
-    AccountId32::new(CHINA_CB[0].main_account)
+    AccountId32::new(COUNTRY_CB[0].main_account)
 }
 
 fn nrc_fee_account() -> AccountId32 {
-    AccountId32::new(CHINA_CB[0].fee_account)
+    AccountId32::new(COUNTRY_CB[0].fee_account)
 }
 
 fn prc_main_account() -> AccountId32 {
-    AccountId32::new(CHINA_CB[1].main_account)
+    AccountId32::new(COUNTRY_CB[1].main_account)
 }
 
 fn prc_fee_account() -> AccountId32 {
-    AccountId32::new(CHINA_CB[1].fee_account)
+    AccountId32::new(COUNTRY_CB[1].fee_account)
 }
 
 fn prb_main_account() -> AccountId32 {
-    AccountId32::new(CHINA_CH[0].main_account)
+    AccountId32::new(COUNTRY_CH[0].main_account)
 }
 
 fn prb_fee_account() -> AccountId32 {
-    AccountId32::new(CHINA_CH[0].fee_account)
+    AccountId32::new(COUNTRY_CH[0].fee_account)
 }
 
-fn frg_node() -> &'static primitives::cid::china::china_zf::ChinaZf {
-    CHINA_ZF
+fn frg_node() -> &'static primitives::cid::country::country_zf::CountryZf {
+    COUNTRY_ZF
         .iter()
         .find(|node| institution_code_from_cid_number(node.cid_number) == Some(FRG))
-        .expect("FRG must exist in CHINA_ZF")
+        .expect("FRG must exist in COUNTRY_ZF")
 }
 
 fn frg_main_account() -> AccountId32 {
@@ -612,11 +612,11 @@ fn frg_fee_account() -> AccountId32 {
     AccountId32::new(frg_node().fee_account)
 }
 
-fn njd_node() -> &'static primitives::cid::china::china_sf::ChinaSf {
-    CHINA_SF
+fn njd_node() -> &'static primitives::cid::country::country_sf::CountrySf {
+    COUNTRY_SF
         .iter()
         .find(|node| institution_code_from_cid_number(node.cid_number) == Some(NJD))
-        .expect("NJD must exist in CHINA_SF")
+        .expect("NJD must exist in COUNTRY_SF")
 }
 
 fn njd_main_account() -> AccountId32 {
@@ -628,15 +628,15 @@ fn njd_fee_account() -> AccountId32 {
 }
 
 fn nrc_actor_cid() -> CidNumber {
-    protocol_cid_number(CHINA_CB[0].cid_number.as_bytes())
+    protocol_cid_number(COUNTRY_CB[0].cid_number.as_bytes())
 }
 
 fn prc_actor_cid() -> CidNumber {
-    protocol_cid_number(CHINA_CB[1].cid_number.as_bytes())
+    protocol_cid_number(COUNTRY_CB[1].cid_number.as_bytes())
 }
 
 fn prb_actor_cid() -> CidNumber {
-    protocol_cid_number(CHINA_CH[0].cid_number.as_bytes())
+    protocol_cid_number(COUNTRY_CH[0].cid_number.as_bytes())
 }
 
 fn frg_actor_cid() -> CidNumber {
@@ -655,8 +655,8 @@ fn personal_account_admin(index: usize) -> AccountId32 {
     personal_account_pair(index).0
 }
 
-/// 注册个人账户(PERSONAL_CODE)的 admin sr25519 keypair helper。
-/// seed 按 (PERSONAL_CODE, personal_account_id, index) 派生,保证确定性。
+/// 注册个人账户(PERSONAL_CODE)的 admin sr25519 keypair helper。 / Register the admin sr25519 keypair helper of the personal account (PERSONAL_CODE).
+/// seed 按 (PERSONAL_CODE, personal_account_id, index) 派生,保证确定性。 / Seed is derived according to (PERSONAL_CODE, personal_account_id, index) to ensure certainty.
 fn personal_account_pair(index: usize) -> (AccountId32, sr25519::Pair) {
     derive_admin_pair(PERSONAL_CODE, &personal_account_id(), index as u8)
 }
@@ -679,7 +679,7 @@ fn institution_admin(index: usize) -> AccountId32 {
     institution_pair(index).0
 }
 
-/// 机构账户(PRIVATE_CODE / 0x05)的 admin sr25519 keypair helper。
+/// 机构账户(PRIVATE_CODE / 0x05)的 admin sr25519 keypair helper。 / The admin sr25519 keypair helper of the institutional account (PRIVATE_CODE / 0x05).
 fn institution_pair(index: usize) -> (AccountId32, sr25519::Pair) {
     derive_admin_pair(PRIVATE_CODE, &institution_account_id(), index as u8)
 }
@@ -734,7 +734,7 @@ fn insert_active_institution_account(
     set_institution_threshold(PRIVATE_CODE, cid_number.as_slice(), 2);
 }
 
-/// 为固定治理机构登记 CID、账户归属、岗位权限与任职，供 `VotePlan` 建立快照。
+/// 为固定治理机构登记 CID、账户归属、岗位权限与任职，供 `VotePlan` 建立快照。 / Register CID, account ownership, post authority and position for fixed governance institutions to establish snapshots for `VotePlan`.
 fn insert_active_fixed_institution_account(
     institution_code: InstitutionCode,
     account: &AccountId32,
@@ -762,17 +762,17 @@ fn insert_active_fixed_institution_account(
     );
 }
 
-/// 收款人：使用一个不是管理员也不是机构的普通地址
+/// 收款人：使用一个不是管理员也不是机构的普通地址 / Receiver: Use an ordinary address that is neither an administrator nor an institution
 fn beneficiary_account_id() -> AccountId32 {
     AccountId32::new([99u8; 32])
 }
 
-/// 获取最近一次 create_internal_proposal 分配的 proposal_id。
+/// 获取最近一次 create_internal_proposal 分配的 proposal_id。 / Get the proposal_id assigned by the latest create_internal_proposal.
 fn last_proposal_id() -> u128 {
     engingcore::Pallet::<Test>::next_proposal_id().saturating_sub(1)
 }
 
-/// 返回 `(institution_code, seed_context)` 对应的前 `count` 个 sr25519 测试 keypair。
+/// 返回 `(institution_code, seed_context)` 对应的前 `count` 个 sr25519 测试 keypair。 / Return the first `count` sr25519 test keypair corresponding to `(institution_code, seed_context)`.
 fn admin_pairs(
     institution_code: InstitutionCode,
     seed_context: AccountId32,
@@ -819,10 +819,10 @@ fn prb_pass_pairs() -> Vec<(AccountId32, sr25519::Pair)> {
     prb_pairs(primitives::count_const::PRB_INTERNAL_THRESHOLD as u8)
 }
 
-/// 测试辅助:走投票引擎公开 `internal_vote` extrinsic,
-/// 让 `pairs` 前 `n` 个成员各投一张赞成票。
+/// 测试辅助:走投票引擎公开 `internal_vote` extrinsic, / Test assistance: go to the voting engine public `internal_vote` extrinsic,
+/// 让 `pairs` 前 `n` 个成员各投一张赞成票。 / Let the previous `n` members of `pairs` cast one vote in favor.
 ///
-/// 发起人已在创建提案事务中自动赞成，调用方只传剩余补票人。
+/// 发起人已在创建提案事务中自动赞成，调用方只传剩余补票人。 / The promoter has automatically approved in the creation of the proposal transaction, and the caller only transmits the remaining supplementary ballot.
 fn cast_transfer_votes_n(
     pairs: &[(AccountId32, sr25519::Pair)],
     n: usize,
@@ -862,7 +862,7 @@ fn cast_transfer_votes_n(
         .map(|proposal| proposal.status != STATUS_VOTING)
         .unwrap_or(false)
     {
-        // 通过判定只入队；转账回调由 engingcore 维护管线异步执行。
+        // 通过判定只入队；转账回调由 engingcore 维护管线异步执行。 / Only enter the team through the judgment; the transfer callback is performed asynchronously by the engingcore maintenance pipeline.
         <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
     }
     Ok(())
@@ -898,9 +898,9 @@ fn new_test_ext() -> sp_io::TestExternalities {
         INSTITUTION_THRESHOLDS.with(|thresholds| thresholds.borrow_mut().clear());
         INSTITUTION_ACCOUNTS.with(|accounts| accounts.borrow_mut().clear());
         INSTITUTION_NAMED_ACCOUNTS.with(|accounts| accounts.borrow_mut().clear());
-        // 为储备治理三档注入 sr25519 派生 admin。
-        // 注入数量必须覆盖 engingcore 的固定制度阈值,保证投票测试走真实状态机。
-        // 管理员提供器只按 `(institution_code, actor_cid_number)` 读取本测试注入值。
+        // 为储备治理三档注入 sr25519 派生 admin。 / Inject sr25519 derived admin into the third gear of reserve governance.
+        // 注入数量必须覆盖 engingcore 的固定制度阈值,保证投票测试走真实状态机。 / The injection quantity must cover the fixed system threshold of engingcore to ensure that the voting test goes through the real state machine.
+        // 管理员提供器只按 `(institution_code, actor_cid_number)` 读取本测试注入值。 / The administrator provider only reads the injection value of this test by pressing `(institution_code, actor_cid_number)`.
         let frg = frg_main_account();
         let njd = njd_main_account();
         let dq = personal_account_id();
@@ -913,35 +913,35 @@ fn new_test_ext() -> sp_io::TestExternalities {
         let njd_accts: Vec<AccountId32> = (0..primitives::count_const::NJD_INTERNAL_THRESHOLD)
             .map(|index| njd_admin(index as usize))
             .collect();
-        set_institution_admins(NRC, CHINA_CB[0].cid_number.as_bytes(), nrc_accts);
-        set_institution_admins(PRC, CHINA_CB[1].cid_number.as_bytes(), prc_accts);
-        set_institution_admins(PRB, CHINA_CH[0].cid_number.as_bytes(), prb_accts);
+        set_institution_admins(NRC, COUNTRY_CB[0].cid_number.as_bytes(), nrc_accts);
+        set_institution_admins(PRC, COUNTRY_CB[1].cid_number.as_bytes(), prc_accts);
+        set_institution_admins(PRB, COUNTRY_CH[0].cid_number.as_bytes(), prb_accts);
         set_institution_admins(FRG, frg_node().cid_number.as_bytes(), frg_accts);
         set_institution_admins(NJD, njd_node().cid_number.as_bytes(), njd_accts);
         insert_active_fixed_institution_account(
             NRC,
             &nrc_main_account(),
-            CHINA_CB[0].cid_number.as_bytes(),
+            COUNTRY_CB[0].cid_number.as_bytes(),
         );
         insert_active_fixed_institution_account(
             PRC,
             &prc_main_account(),
-            CHINA_CB[1].cid_number.as_bytes(),
+            COUNTRY_CB[1].cid_number.as_bytes(),
         );
         insert_active_fixed_institution_account(
             PRB,
             &prb_main_account(),
-            CHINA_CH[0].cid_number.as_bytes(),
+            COUNTRY_CH[0].cid_number.as_bytes(),
         );
         insert_active_fixed_institution_account(FRG, &frg, frg_node().cid_number.as_bytes());
         insert_active_fixed_institution_account(NJD, &njd, njd_node().cid_number.as_bytes());
-        // 个人多签管理员由 personal 提供；机构管理员统一按 CID 注入。
+        // 个人多签管理员由 personal 提供；机构管理员统一按 CID 注入。 / Individual multi-signature administrators are provided by personal; institutional administrators are uniformly injected according to CID.
         let _ = dq;
     });
     ext
 }
 
-/// 普通机构基准和回归共用真实建案、投票及执行，不为计时复制转账实现。
+/// 普通机构基准和回归共用真实建案、投票及执行，不为计时复制转账实现。 / General institutional benchmarks and regression testing share real case construction, voting and execution, which is not realized for timed copying and transfer.
 pub(crate) fn measure_ordinary_snapshot(count: u8) -> (u128, frame_support::weights::Weight) {
     new_test_ext().execute_with(|| {
         use entitybase::InstitutionRoleAuthorizationQuery;

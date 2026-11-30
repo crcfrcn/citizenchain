@@ -1,4 +1,4 @@
-//! 保留空业务pallet合同，不能因源码拆分出现可构造的业务调用。
+//! 保留空业务pallet合同，不能因源码拆分出现可构造的业务调用。 / Keep the empty business pallet contract, and there can be no constructible business call due to the source code splitting.
 use super::*;
 use codec::Decode;
 

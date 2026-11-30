@@ -1,4 +1,4 @@
-//! 读取提案编号、分页索引及机构管理提案的链状态。
+//! 读取提案编号、分页索引及机构管理提案的链状态。 / Read the chain status of the proposal number, paging index and institutional management proposal.
 
 use nodeupgrade::types::RuntimeUpgradeDetail;
 
@@ -43,18 +43,18 @@ use crate::types::ProposalPageResult;
 use crate::types::VoterRoleSubject;
 use entitybase::AuthorizationSubject;
 
-/// 机构管理提案 TAG — 不属于治理提案，在治理列表中过滤掉。
-/// 机构管理已拆分公权/私权两 pallet,各自 MODULE_TAG:publicentity=`pub-mgmt`、privateentity=`pri-mgmt`。
+/// 机构管理提案 TAG — 不属于治理提案，在治理列表中过滤掉。 / Institutional management proposal TAG - not a governance proposal, filtered out in the governance list.
+/// 机构管理已拆分公权/私权两 pallet,各自 MODULE_TAG:publicentity=`pub-mgmt`、privateentity=`pri-mgmt`。 / Institutional management has split two pallets of public rights/private rights, respectively MODULE_TAG:publicentity=`pub-mgmt`, privateentity=`pri-mgmt`.
 const TAG_PUBLIC_MANAGE: &[u8] = b"pub-mgmt";
 
 const TAG_PRIVATE_MANAGE: &[u8] = b"pri-mgmt";
 
-// ──── 公开查询函数 ────
+// ──── 公开查询函数 ──── / ──── Public query function ────
 
-/// 查询 NextProposalId（VotingEngine 全局递增 ID）。
+/// 查询 NextProposalId（VotingEngine 全局递增 ID）。 / Query NextProposalId (VotingEngine Global Incremental ID).
 pub(crate) fn fetch_next_proposal_id() -> Result<u128, String> {
     let key = nodeclient::query::value_key("VotingEngine", "NextProposalId");
-    // (最终确认块读取):业务读取统一经 chain_query 钉 finalized,禁止 best。
+    // (最终确认块读取):业务读取统一经 chain_query 钉 finalized,禁止 best。 / (Final confirmation block reading): Business reading is unified through chain_query nail finalized, and best is prohibited.
     match nodeclient::query::fetch_finalized_storage(&key)? {
         None => Ok(0),
         Some(hex_data) => {
@@ -64,14 +64,14 @@ pub(crate) fn fetch_next_proposal_id() -> Result<u128, String> {
     }
 }
 
-/// 已存在的计数器必须恰好为 u128；坏数据不能冒充未分配过的零值。
+/// 已存在的计数器必须恰好为 u128；坏数据不能冒充未分配过的零值。 / The existing counter must be exactly u128; bad data cannot pretend to be an unassigned zero value.
 fn decode_next_proposal_id(data: &[u8]) -> Result<u128, String> {
     let encoded = <[u8; 16]>::try_from(data)
         .map_err(|_| "NextProposalId 长度无效，必须为16字节".to_string())?;
     Ok(u128::from_le_bytes(encoded))
 }
 
-/// 倒序分页包含零号，checked_sub 同时处理接近零和 u128 上限的边界。
+/// 倒序分页包含零号，checked_sub 同时处理接近零和 u128 上限的边界。 / Reverse paging contains zeros, and checked_sub also handles boundaries close to zero and the upper limit of u128.
 fn proposal_page_ids(start_id: u128, count: u32) -> (impl Iterator<Item = u128>, bool) {
     let has_more = count > 0 && start_id.checked_sub(u128::from(count)).is_some();
     (
@@ -80,8 +80,8 @@ fn proposal_page_ids(start_id: u128, count: u32) -> (impl Iterator<Item = u128>,
     )
 }
 
-/// 检查提案是否为机构管理提案（创建/关闭机构多签账户），这类提案不在治理列表中显示。
-/// 机构管理已拆公权/私权两 pallet,命中 `pub-mgmt` 或 `pri-mgmt` 任一前缀即认定。
+/// 检查提案是否为机构管理提案（创建/关闭机构多签账户），这类提案不在治理列表中显示。 / Check whether the proposal is an institutional management proposal (create/close an institutional multi-sign account). Such proposals are not displayed in the governance list.
+/// 机构管理已拆公权/私权两 pallet,命中 `pub-mgmt` 或 `pri-mgmt` 任一前缀即认定。 / The agency management has dismantled the two pallets of public/private rights, and hit any prefix `pub-mgmt` or `pri-mgmt` to be recognized.
 fn is_institution_manage_proposal(proposal_id: u128) -> bool {
     let Ok(Some(raw)) = fetch_proposal_data_raw(proposal_id) else {
         return false;
@@ -89,7 +89,7 @@ fn is_institution_manage_proposal(proposal_id: u128) -> bool {
     if raw.is_empty() {
         return false;
     }
-    // ProposalData 存储为 BoundedVec<u8>：Compact<len> + bytes
+    // ProposalData 存储为 BoundedVec<u8>：Compact<len> + bytes / ProposalData is stored as BoundedVec<u8>: Compact<len> + bytes
     let Ok((vec_len, len_bytes)) = read_compact_u32(&raw, 0) else {
         return false;
     };
@@ -101,10 +101,10 @@ fn is_institution_manage_proposal(proposal_id: u128) -> bool {
     })
 }
 
-/// 分页查询提案列表(从 start_id 往前 count 个,按 ID 倒序)。
-/// 自动过滤多签管理提案(创建/关闭多签账户),这些在多签账户详情页单独展示。
+/// 分页查询提案列表(从 start_id 往前 count 个,按 ID 倒序)。 / Page query the list of proposals (count from start_id to the front, in reverse order by ID).
+/// 自动过滤多签管理提案(创建/关闭多签账户),这些在多签账户详情页单独展示。 / Automatically filter multi-sign management proposals (create/close multi-sign accounts), which are displayed separately on the multi-sign account details page.
 ///
-/// 双层 ID：主键从 0 起单调累加，所以下界用 0（不再按年份切）。
+/// 双层 ID：主键从 0 起单调累加，所以下界用 0（不再按年份切）。 / Double-layer ID: The primary key is monotonously accumulated from 0, so 0 is used in the lower bound (no longer cut by year).
 pub(crate) fn fetch_proposal_page(
     start_id: u128,
     count: u32,
@@ -116,11 +116,11 @@ pub(crate) fn fetch_proposal_page(
     for id in ids {
         match fetch_proposal_meta(id) {
             Ok(Some(meta)) => {
-                // 多签管理提案(创建/关闭多签账户)不在治理列表中显示。
+                // 多签管理提案(创建/关闭多签账户)不在治理列表中显示。 / The multi-sign management proposal (create/close the multi-sign account) is not displayed in the governance list.
                 if is_institution_manage_proposal(id) {
                     continue;
                 }
-                // 协议升级摘要只保存展示字段，真实状态统一读取 engingcore。
+                // 协议升级摘要只保存展示字段，真实状态统一读取 engingcore。 / The protocol upgrade summary only saves the display field, and the real state reads engingcore uniformly.
                 let display = match fetch_proposal_display(id, &meta) {
                     Ok(v) => v,
                     Err(_) => ProposalDisplayInfo {
@@ -131,7 +131,7 @@ pub(crate) fn fetch_proposal_page(
                     },
                 };
                 let cid_full_name = resolve_cid_full_name_by_subjects(&meta.subject_cid_numbers);
-                // 双层 ID：展示号从 ProposalDisplayId 反查；查不到时回退为 `#id`。
+                // 双层 ID：展示号从 ProposalDisplayId 反查；查不到时回退为 `#id`。 / Double-layer ID: The display number is checked back from ProposalDisplayId; when it cannot be found, it will be reversed to `#id`.
                 let display_meta = fetch_proposal_display_id(id).ok().flatten();
 
                 items.push(ProposalListItem {
@@ -148,7 +148,7 @@ pub(crate) fn fetch_proposal_page(
                     card: display.card,
                 });
             }
-            Ok(None) => {} // 提案不存在,跳过
+            Ok(None) => {} // 提案不存在,跳过 / The proposal does not exist, skip
             Err(e) => {
                 warnings.push(format!("查询提案 {id} 失败: {e}"));
             }
@@ -166,16 +166,16 @@ pub(crate) fn fetch_proposal_page(
     })
 }
 
-/// 查询单个提案完整信息。
+/// 查询单个提案完整信息。 / Query the complete information of a single proposal.
 ///
-/// 业务动作统一走 [`resolve_proposal_action`] 解析,再按变体填入对应 `*_detail` 字段;
-/// 投票计数按 kind/stage 独立查询(保留原有条件)。
+/// 业务动作统一走 [`resolve_proposal_action`] 解析,再按变体填入对应 `*_detail` 字段; / The business action is unified [`resolve_proposal_action`] parsed, and then fills in the corresponding `*_detail` field according to the variant;
+/// 投票计数按 kind/stage 独立查询(保留原有条件)。 / The vote count is independently queried by kind/stage (retain the original conditions).
 pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo, String> {
     let at = nodeclient::query::fetch_finalized_head()?;
     let meta = fetch_proposal_meta_at(proposal_id, &at)?
         .ok_or_else(|| format!("提案 {proposal_id} 不存在"))?;
 
-    // 业务动作:一次性解析,按变体分发到 7 个 *_detail 字段。
+    // 业务动作:一次性解析,按变体分发到 7 个 *_detail 字段。 / Business action: one-time analysis, distributed to 7 *_detail fields by variant.
     let action = resolve_proposal_action(proposal_id, &meta)?;
     let (
         business_details,
@@ -235,10 +235,10 @@ pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo,
     })
 }
 
-/// 把 [`ProposalAction`] 展开成 `ProposalFullInfo` 的业务详情字段。
+/// 把 [`ProposalAction`] 展开成 `ProposalFullInfo` 的业务详情字段。 / Expand [`ProposalAction`] into the business details field of `ProposalFullInfo`.
 ///
-/// 业务模块详情由共享适配层承载，再 flatten 到接口返回值中；
-/// 其它治理详情仍保留在本聚合层。
+/// 业务模块详情由共享适配层承载，再 flatten 到接口返回值中； / The details of the business module are supported by the shared adaptation layer, and then flatten to the interface return value;
+/// 其它治理详情仍保留在本聚合层。 / Other governance details are still retained in this aggregation layer.
 #[allow(clippy::type_complexity)]
 fn split_action_into_details(
     action: ProposalAction,
@@ -289,10 +289,10 @@ fn split_action_into_details(
     }
 }
 
-/// 分页查询指定机构的所有存在提案（从 start_id 往前，按 ID 倒序）。
+/// 分页查询指定机构的所有存在提案（从 start_id 往前，按 ID 倒序）。 / Page query all existing proposals of the designated institution (from start_id forward, in reverse order by ID).
 ///
-/// 通过机构 CID 反向索引读取本机构提案。
-/// 每页最多返回 count 条，has_more 表示是否还有更早的提案。
+/// 通过机构 CID 反向索引读取本机构提案。 / Read the proposal of the institution through the reverse index of the institution CID.
+/// 每页最多返回 count 条，has_more 表示是否还有更早的提案。 / Each page returns a maximum of count bars, and has_more indicates whether there are any earlier proposals.
 pub(crate) fn fetch_institution_proposal_page(
     cid_number: &str,
     start_id: u128,
@@ -301,12 +301,12 @@ pub(crate) fn fetch_institution_proposal_page(
     let mut items = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
 
-    // 双层 ID：走 ProposalsByCid 反向索引，复杂度为 O（本机构提案数），
-    // 不再扫主键 + 客户端过滤。
+    // 双层 ID：走 ProposalsByCid 反向索引，复杂度为 O（本机构提案数）， / Double-layer ID: Go to ProposalsByCid reverse index, the complexity is O (the number of proposals of the institution),
+    // 不再扫主键 + 客户端过滤。 / No more sweeping the primary key + client filtering.
     let mut ids = fetch_proposals_by_cid(cid_number)?;
-    ids.sort_by(|a, b| b.cmp(a)); // 降序(主键单调,降序即按时间倒序)
+    ids.sort_by(|a, b| b.cmp(a)); // 降序(主键单调,降序即按时间倒序) / Descending order (the primary key is monotonous, and the descending order is in reverse order of time)
 
-    // start_id 是上一次翻页返回的最后一个 id - 1。本次取 ids 中 ≤ start_id 的部分。
+    // start_id 是上一次翻页返回的最后一个 id - 1。本次取 ids 中 ≤ start_id 的部分。 / Start_id is the last id - 1 returned from the last page turn. This time, take the part of ≤ start_id in ids.
     let from_idx = ids
         .iter()
         .position(|id| *id <= start_id)
@@ -321,7 +321,7 @@ pub(crate) fn fetch_institution_proposal_page(
 
     for id in take_ids {
         if is_institution_manage_proposal(id) {
-            // 防御性过滤：多签管理提案不属于治理机构列表，详情页不展示。
+            // 防御性过滤：多签管理提案不属于治理机构列表，详情页不展示。 / Defensive filtering: The multi-sign management proposal is not in the list of governance institutions, and the details page is not displayed.
             continue;
         }
         match fetch_proposal_meta(id) {
@@ -351,7 +351,7 @@ pub(crate) fn fetch_institution_proposal_page(
                     card: display.card,
                 });
             }
-            Ok(None) => {} // 提案不存在,跳过
+            Ok(None) => {} // 提案不存在,跳过 / The proposal does not exist, skip
             Err(e) => {
                 warnings.push(format!("查询提案 {id} 失败: {e}"));
             }
@@ -371,11 +371,11 @@ pub(crate) fn fetch_institution_proposal_page(
     })
 }
 
-/// 查询机构的活跃提案 ID 列表。
+/// 查询机构的活跃提案 ID 列表。 / Query the list of active proposal IDs of the institution.
 pub(crate) fn fetch_active_proposal_ids(cid_number: &str) -> Result<Vec<u128>, String> {
     let subject_key = proposal_subject_institution_cid_key(cid_number)?;
     let key = nodeclient::query::map_key("VotingEngine", "ActiveProposalsBySubject", &subject_key);
-    // (最终确认块读取):活跃提案索引按 finalized 口径读取,避免 best 漂移漏列。
+    // (最终确认块读取):活跃提案索引按 finalized 口径读取,避免 best 漂移漏列。 / (Final confirmation block reading): The active proposal index is read according to the finalized caliber to avoid the best drift omission column.
     match nodeclient::query::fetch_finalized_storage(&key)? {
         None => Ok(Vec::new()),
         Some(hex_data) => {
@@ -385,7 +385,7 @@ pub(crate) fn fetch_active_proposal_ids(cid_number: &str) -> Result<Vec<u128>, S
     }
 }
 
-// ──── 内部查询 ────
+// ──── 内部查询 ──── / ──── Internal inquiry ────
 
 pub(crate) fn fetch_proposal_meta(proposal_id: u128) -> Result<Option<ProposalMeta>, String> {
     let at = nodeclient::query::fetch_finalized_head()?;
@@ -407,7 +407,7 @@ pub(crate) fn fetch_proposal_meta_at(
 fn fetch_proposal_data_raw(proposal_id: u128) -> Result<Option<Vec<u8>>, String> {
     let key =
         nodeclient::query::map_key("VotingEngine", "ProposalData", &proposal_id.to_le_bytes());
-    // 提案动作里包含金额字段,详情和摘要按 finalized 口径展示。
+    // 提案动作里包含金额字段,详情和摘要按 finalized 口径展示。 / The proposal action includes the amount field, and the details and summaries are displayed according to the finalized caliber.
     match nodeclient::query::fetch_finalized_storage(&key)? {
         None => Ok(None),
         Some(hex_data) => {
@@ -417,29 +417,29 @@ fn fetch_proposal_data_raw(proposal_id: u128) -> Result<Option<Vec<u8>>, String>
     }
 }
 
-/// 按优先级依次查询所有提案动作来源,返回命中的第一个业务动作。
+/// 按优先级依次查询所有提案动作来源,返回命中的第一个业务动作。 / Query the source of all proposal actions in order of priority, and return the first business action that hits.
 ///
-/// 查找顺序(命中即返回,不重复查询):
-/// 1. `VotingEngine::ProposalData`(业务模块/升级/发行/销毁,按 kind 分流)
-/// 2. 业务模块独立 storage 动作
-/// 3. 全部未命中 → [`ProposalAction::Unknown`]
+/// 查找顺序(命中即返回,不重复查询): / Search order (return as soon as you hit, do not repeat the query):
+/// 1. `VotingEngine::ProposalData`(业务模块/升级/发行/销毁,按 kind 分流) / 1. `VotingEngine::ProposalData` (business module/upgrade/release/destruction, diversion by kind)
+/// 2. 业务模块独立 storage 动作 / 2. Business module independent storage action
+/// 3. 全部未命中 → [`ProposalAction::Unknown`] / 3. All missed → [`ProposalAction::Unknown`]
 ///
-/// 常见提案(业务模块/升级/销毁/发行)1 次 RPC 即可命中;少量业务 detail
-/// 存在独立 pallet 存储,会多查 1~2 次,但这几类提案频率极低。
+/// 常见提案(业务模块/升级/销毁/发行)1 次 RPC 即可命中;少量业务 detail / Common proposals (business module/upgrade/destruction/issue) 1 RPC can be hit; a small amount of business detail
+/// 存在独立 pallet 存储,会多查 1~2 次,但这几类提案频率极低。 / There is an independent pallet storage, which will be checked 1~2 times more, but the frequency of these types of proposals is extremely low.
 pub(crate) fn resolve_proposal_action(
     proposal_id: u128,
     meta: &ProposalMeta,
 ) -> Result<ProposalAction, String> {
-    // ── Step 1:尝试从 VotingEngine::ProposalData 解码 ──
+    // ── Step 1:尝试从 VotingEngine::ProposalData 解码 ── / —— Step 1: Try to decode from VotingEngine::ProposalData ──
     if let Some(raw) = fetch_proposal_data_raw(proposal_id)? {
         if !raw.is_empty() {
-            // ProposalData 存储为 BoundedVec<u8>:Compact<len> + bytes
+            // ProposalData 存储为 BoundedVec<u8>:Compact<len> + bytes / ProposalData is stored as BoundedVec<u8>:Compact<len> + bytes
             let (vec_len, len_bytes) = read_compact_u32(&raw, 0)?;
             let offset = len_bytes;
             if offset + vec_len as usize <= raw.len() {
                 let data = &raw[offset..offset + vec_len as usize];
                 if meta.kind == 1 {
-                    // 联合投票:先 runtime 升级,再决议发行
+                    // 联合投票:先 runtime 升级,再决议发行 / Joint vote: upgrade the runtime first, and then decide to issue
                     if let Some(detail) = decode_runtime_upgrade_action(proposal_id, data) {
                         return Ok(crate::types::ProposalAction::RuntimeUpgrade(Box::new(
                             detail,
@@ -451,7 +451,7 @@ pub(crate) fn resolve_proposal_action(
                         )));
                     }
                 } else {
-                    // 内部投票:先交给业务模块适配层识别,再识别治理侧销毁。
+                    // 内部投票:先交给业务模块适配层识别,再识别治理侧销毁。 / Internal voting: first hand over to the business module adaptation layer to identify, and then identify the governance side for destruction.
                     if let Some(action) =
                         crate::business::decode_internal_proposal_data_action(proposal_id, data)
                     {
@@ -467,12 +467,12 @@ pub(crate) fn resolve_proposal_action(
         }
     }
 
-    // ── Step 2:业务模块独立 storage ──
+    // ── Step 2:业务模块独立 storage ── / ── Step 2: Business module independent storage ──
     if let Some(action) = crate::business::fetch_stored_action(proposal_id)? {
         return Ok(crate::types::ProposalAction::Business(Box::new(action)));
     }
 
-    // Step 3:全部未命中
+    // Step 3:全部未命中 / Step 3: All missed
     Ok(crate::types::ProposalAction::Unknown)
 }
 
@@ -497,7 +497,7 @@ fn decode_proposal_meta(proposal_id: u128, data: &[u8]) -> Option<ProposalMeta> 
             None
         }
     } else {
-        offset += 1; // skip 0x00 (None)
+        offset += 1; // 跳过 0x00，即 None。 / skip 0x00 (None)
         None
     };
 
@@ -506,7 +506,7 @@ fn decode_proposal_meta(proposal_id: u128, data: &[u8]) -> Option<ProposalMeta> 
         offset += 1;
         Some(decode_cid_number(data, &mut offset)?)
     } else {
-        offset += 1; // skip 0x00 (None)
+        offset += 1; // 跳过 0x00，即 None。 / skip 0x00 (None)
         None
     };
     // execution_account_id: Option<AccountId32>
@@ -567,8 +567,8 @@ fn proposal_subject_institution_cid_key(cid_number: &str) -> Result<Vec<u8>, Str
     Ok(out)
 }
 
-/// 查询 `VotingEngine::ProposalDisplayId[id]` → `ProposalDisplayMeta { year:u32, seq_in_year:u64 }`。
-/// 12 字节 SCALE:u32 LE + u64 LE。
+/// 查询 `VotingEngine::ProposalDisplayId[id]` → `ProposalDisplayMeta { year:u32, seq_in_year:u64 }`。 / Query `VotingEngine::ProposalDisplayId[id]` → `ProposalDisplayMeta { year:u32, seq_in_year:u64 }`.
+/// 12 字节 SCALE:u32 LE + u64 LE。 / 12-byte SCALE: u32 LE + u64 LE.
 pub(crate) fn fetch_proposal_display_id(
     proposal_id: u128,
 ) -> Result<Option<ProposalDisplayMeta>, String> {
@@ -577,7 +577,7 @@ pub(crate) fn fetch_proposal_display_id(
         "ProposalDisplayId",
         &proposal_id.to_le_bytes(),
     );
-    // (最终确认块读取):展示号反查按 finalized 口径读取,禁止 best。
+    // (最终确认块读取):展示号反查按 finalized 口径读取,禁止 best。 / (Final confirmation block reading): The display number is reversed and read according to the finalized caliber, and best is prohibited.
     let hex_value = match nodeclient::query::fetch_finalized_storage(&key)? {
         Some(s) => s,
         None => return Ok(None),
@@ -592,11 +592,11 @@ pub(crate) fn fetch_proposal_display_id(
     Ok(Some(ProposalDisplayMeta { year, seq_in_year }))
 }
 
-/// 通用反向索引迭代器:列举 `StorageDoubleMap<_, Twox64Concat, K1, Twox64Concat, u128, ()>`
-/// 在指定 K1 下的所有 proposal_id。每条 key 末 16 字节 = u128 LE = proposal_id。
+/// 通用反向索引迭代器:列举 `StorageDoubleMap<_, Twox64Concat, K1, Twox64Concat, u128, ()>` / Universal reverse index iterator: enumerate `StorageDoubleMap<_, Twox64Concat, K1, Twox64Concat, u128, ()>`
+/// 在指定 K1 下的所有 proposal_id。每条 key 末 16 字节 = u128 LE = proposal_id。 / All proposal_id under the specified K1. 16 bytes at the end of each key = u128 LE = proposal_id.
 fn fetch_proposal_ids_by_index(storage_name: &str, key1: &[u8]) -> Result<Vec<u128>, String> {
     let prefix = nodeclient::query::twox64_concat_prefix("VotingEngine", storage_name, key1);
-    // (最终确认块读取):反向索引列举按 finalized 口径,best 漂移会列出半新半旧 key 集。
+    // (最终确认块读取):反向索引列举按 finalized 口径,best 漂移会列出半新半旧 key 集。 / (Final confirmation block reading): The reverse index enumeration is according to the finalized caliber, and the best drift will list the semi-new and half-old key sets.
     let keys = nodeclient::query::fetch_finalized_keys_paged(&prefix, 1000, None)?;
     let mut ids = Vec::with_capacity(keys.len());
     for s in &keys {
@@ -614,10 +614,10 @@ fn fetch_proposal_ids_by_index(storage_name: &str, key1: &[u8]) -> Result<Vec<u1
     Ok(ids)
 }
 
-/// 反向索引:`ProposalsByCode[institution_code]` → 该机构码下所有 proposal_id。
+/// 反向索引:`ProposalsByCode[institution_code]` → 该机构码下所有 proposal_id。 / Reverse index: `ProposalsByCode[institution_code]` → All proposals_id under the institution code.
 ///
-/// 链上第一腿 key 已从 `org: u8`(1 字节)改为 `InstitutionCode`([u8;4]),
-/// `institution_code` 入参是 4 字符机构码字符串(如 "NRC"/"CGOV")。
+/// 链上第一腿 key 已从 `org: u8`(1 字节)改为 `InstitutionCode`([u8;4]), / The first leg key on the chain has been changed from `org: u8` (1 byte) to `InstitutionCode`([u8;4]),
+/// `institution_code` 入参是 4 字符机构码字符串(如 "NRC"/"CGOV")。 / The `institution_code` input is a 4-character institution code string (such as "NRC"/"CGOV").
 pub(crate) fn fetch_proposals_by_institution_code(
     institution_code: &str,
 ) -> Result<Vec<u128>, String> {
@@ -625,14 +625,14 @@ pub(crate) fn fetch_proposals_by_institution_code(
     fetch_proposal_ids_by_index("ProposalsByCode", &code)
 }
 
-/// 反向索引:`ProposalsByCid[cid_number]` → 本机构主体所有关联 proposal_id。
+/// 反向索引:`ProposalsByCid[cid_number]` → 本机构主体所有关联 proposal_id。 / Reverse index: `ProposalsByCid[cid_number]` → All related proposal_id of the main body of this institution.
 pub(crate) fn fetch_proposals_by_cid(cid_number: &str) -> Result<Vec<u128>, String> {
     let cid_key = cid_number_key(cid_number)?;
     fetch_proposal_ids_by_index("ProposalsByCid", &cid_key)
 }
 
-/// 反向索引:`ProposalsByOwner[module_tag]` → 该业务模块所有 proposal_id。
-/// `module_tag` 入参为 BoundedVec<u8> 的 SCALE 编码体(Compact<len> + bytes)。
+/// 反向索引:`ProposalsByOwner[module_tag]` → 该业务模块所有 proposal_id。 / Reverse index: `ProposalsByOwner[module_tag]` → All proposal_id of this business module.
+/// `module_tag` 入参为 BoundedVec<u8> 的 SCALE 编码体(Compact<len> + bytes)。 / `module_tag` is the SCALE code of BoundedVec<u8> (Compact<len> + bytes).
 pub(crate) fn fetch_proposals_by_owner(module_tag_scale: &[u8]) -> Result<Vec<u128>, String> {
     fetch_proposal_ids_by_index("ProposalsByOwner", module_tag_scale)
 }
@@ -679,7 +679,7 @@ pub(crate) fn load_frozen_vote_view_at(
     Ok(view)
 }
 
-/// 可注入只读同块读取器，测试不得连接或写运行链。
+/// 可注入只读同块读取器，测试不得连接或写运行链。 / A read-only same-block reader can be injected, and the test must not be connected or written to the running chain.
 pub(crate) fn read_frozen_vote_view(
     pid: u128,
     at: &str,
@@ -778,7 +778,7 @@ pub(crate) fn read_frozen_vote_view(
                 });
             }
         } else if proposal.status != 0 {
-            // 仅终态历史读取原始钱包布局，绝不将其转换为人员CID或新投票资格。
+            // 仅终态历史读取原始钱包布局，绝不将其转换为人员CID或新投票资格。 / Only the final history reads the original wallet layout, and never converts it into personnel CID or new voting qualifications.
             let key = nodeclient::query::double_map_key(
                 "VotingEngine",
                 "VoterSnapshot",

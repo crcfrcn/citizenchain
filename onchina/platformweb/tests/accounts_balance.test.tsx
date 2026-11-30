@@ -1,4 +1,4 @@
-// 验证账户余额零值和大额精度，以及余额列与地址和链状态的排列。
+// 验证账户余额零值和大额精度，以及余额列与地址和链状态的排列。 / Verify the zero value and large amount accuracy of the account balance, as well as the arrangement of the balance column with the address and chain status.
 
 import { expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';

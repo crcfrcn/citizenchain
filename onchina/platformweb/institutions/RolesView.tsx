@@ -1,4 +1,4 @@
-// 展示机构岗位并提供创建、改名和删除治理入口。
+// 展示机构岗位并提供创建、改名和删除治理入口。 / Display institutional positions and provide entrances to create, change names and delete governance.
 
 import { useState } from 'react';
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Steps, Table, Typography } from 'antd';
@@ -8,7 +8,7 @@ import { assignmentSummary, governanceProposers, permissionLabel, dateFromDay, t
 import { notice } from '../controls/notice';
 import { CID_MODAL_Z_INDEX } from '../controls/modalStack';
 export function RolesView(props: GovernanceViewProps) {
-    // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。
+    // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
     return <RolesPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.bindingRevision}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
 }
 function RolesPanel(props: GovernanceViewProps) {
@@ -130,7 +130,7 @@ function RolesPanel(props: GovernanceViewProps) {
   </section>;
 }
 
-/** 创建与政策替换共用权限编辑器，链上权限由原生规则最终校验。 */
+/** 创建与政策替换共用权限编辑器，链上权限由原生规则最终校验。 / Create a shared permission editor with policy replacement, and the on-chain permissions are finally verified by native rules. */
 function PermissionEditor({ permissions, onChange, moduleTag }: { permissions: GovernancePermission[]; onChange: (values: GovernancePermission[]) => void; moduleTag: string }) {
     return <Space direction="vertical" style={{ width: '100%' }}>{permissions.map((p, index) => <Space key={index} wrap>
         <Input aria-label={`权限模块${index + 1}`} placeholder="业务模块标签" value={p.moduleTag} onChange={e => onChange(permissions.map((v, i) => i === index ? { ...v, moduleTag: e.target.value } : v))}/>

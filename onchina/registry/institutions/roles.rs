@@ -1,4 +1,4 @@
-//! 注册局正常岗位登记；业务权限、当前人员任职和辖区均在同一最终块复核。
+//! 注册局正常岗位登记；业务权限、当前人员任职和辖区均在同一最终块复核。 / The registration of the normal position of the registry; the business authority, current personnel position and jurisdiction are all reviewed in the same final block.
 use crate::*;
 use axum::{
     extract::State,

@@ -1,4 +1,4 @@
-//! 核对受保护机构实体、岗位容量和人员CID任职结构。
+//! 核对受保护机构实体、岗位容量和人员CID任职结构。 / Check the entity, job capacity and personnel CID service structure of the protected institution.
 
 use codec::Decode;
 use codec::Encode;
@@ -73,7 +73,7 @@ fn decode_exact<T: Decode>(raw: &[u8]) -> Result<T, ()> {
     Ok(value)
 }
 
-/// 只读取投票引擎提案稳定分类前缀，不解码业务字段，避免把普通提案完整布局冻结进 NodeGuard。
+/// 只读取投票引擎提案稳定分类前缀，不解码业务字段，避免把普通提案完整布局冻结进 NodeGuard。 / Read only the voting-engine proposal's stable classification prefix, without decoding business fields, so NodeGuard does not freeze the complete layout of ordinary proposals.
 fn proposal_internal_code(raw: &[u8]) -> Result<Option<[u8; 4]>, GuardError> {
     let mut input = raw;
     u8::decode(&mut input)
@@ -125,8 +125,8 @@ where
             spec.institution.code,
         ));
     }
-    // 创世先登记机构与法代岗位；成员岗位尚未建立时仍是合法的未组成状态。
-    // 任职或权限已经存在却没有对应岗位，仍按孤立数据拒绝。
+    // 创世先登记机构与法代岗位；成员岗位尚未建立时仍是合法的未组成状态。 / The establishment of the first registration agency and the legal position; the member position is still legal and uncomposed when it has not been established.
+    // 任职或权限已经存在却没有对应岗位，仍按孤立数据拒绝。 / If the position or authority already exists but there is no corresponding position, it is still rejected according to isolated data.
     if role.is_none() && rows.is_none() && permissions.is_none() {
         return Ok(CompositionState::Unconstituted);
     }
@@ -157,8 +157,8 @@ where
     }) {
         return Err(GuardError::PermissionsChanged(spec.institution.code));
     }
-    // 各业务的具体发起和表决权限仍由所属Runtime入口按同一RoleSubject裁决。
-    // ValueQuery的缺失任职键就是空任职；机构资料和规则岗位必须真实存在。
+    // 各业务的具体发起和表决权限仍由所属Runtime入口按同一RoleSubject裁决。 / The specific initiation and voting authority of each business is still decided by the Runtime entrance according to the same RoleSubject.
+    // ValueQuery的缺失任职键就是空任职；机构资料和规则岗位必须真实存在。 / The missing position key of ValueQuery is empty position; institutional information and rule positions must be real.
     let assignments = rows
         .map(|raw| runtime::guard_assignments(&raw, legacy(&assignments_key)))
         .transpose()
@@ -210,7 +210,7 @@ where
 {
     let proposal_key = storage_key::proposal_for_threshold(key)?;
     let Some(raw_proposal) = read(&proposal_key) else {
-        // 没有提案就无法归类为固定治理事项；普通投票的清理由 runtime 负责。
+        // 没有提案就无法归类为固定治理事项；普通投票的清理由 runtime 负责。 / Without a proposal, it cannot be classified as a fixed governance matter; runtime is responsible for clearing the reason for ordinary voting.
         return Ok(());
     };
     let Some(code) = proposal_internal_code(&raw_proposal)? else {
@@ -223,8 +223,8 @@ where
         .ok_or(crate::guard::national_body_composition::GuardError::FixedThresholdMissing(code))?;
     let threshold: u32 = decode_exact(&raw_threshold)
         .map_err(|_| crate::guard::national_body_composition::GuardError::ThresholdDecodeFailed)?;
-    // 五类固定治理码不能在创世后新建同码机构，FRG 又以省岗位组账户作为投票上下文；
-    // 因此阈值守卫按固定治理码覆盖全部合法上下文，不错误限定为 FRG 主账户。
+    // 五类固定治理码不能在创世后新建同码机构，FRG 又以省岗位组账户作为投票上下文； / Five types of fixed governance codes cannot create new institutions with the same code after the creation of the world, and FRG uses the provincial post group account as the voting context;
+    // 因此阈值守卫按固定治理码覆盖全部合法上下文，不错误限定为 FRG 主账户。 / Therefore, the threshold guard covers all legal contexts according to the fixed governance code, and is not mistakenly qualified as FRG main account.
     if threshold != expected {
         return Err(
             crate::guard::national_body_composition::GuardError::FixedThresholdChanged {
@@ -237,14 +237,14 @@ where
     Ok(())
 }
 
-/// 固定治理提案必须继续使用规范内部阈值快照；普通机构和六个国家单例不施加固定值。
+/// 固定治理提案必须继续使用规范内部阈值快照；普通机构和六个国家单例不施加固定值。 / Fixed governance proposals must continue to use snapshots of standard internal thresholds; ordinary institutions and six countries do not impose fixed values in single cases.
 fn check_proposal<F>(key: &[u8], read: &F) -> Result<(), GuardError>
 where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
 {
     let threshold_key = storage_key::threshold_for_proposal(key)?;
     let Some(raw_proposal) = read(key) else {
-        // 删除后的提案不再属于可分类的固定治理事项；终态清理由 runtime 负责。
+        // 删除后的提案不再属于可分类的固定治理事项；终态清理由 runtime 负责。 / The deleted proposal is no longer a classifiable fixed governance matter; runtime is responsible for the final state clearing.
         return Ok(());
     };
     if proposal_internal_code(&raw_proposal)?
@@ -256,7 +256,7 @@ where
     Ok(())
 }
 
-/// 启动允许三个机构尚未组成，但不允许半组成或非法组成。
+/// 启动允许三个机构尚未组成，但不允许半组成或非法组成。 / The start-up allows three institutions that have not yet been formed, but semi-composed or illegal formation is not allowed.
 #[cfg(test)]
 pub(crate) fn check_full_state<F>(read: F) -> Result<(), GuardError>
 where
@@ -265,7 +265,7 @@ where
     check_full_state_with_layout(read, |_| false)
 }
 
-/// 历史或迁移中状态逐条按实际布局验证，钱包事实不转换为人员授权。
+/// 历史或迁移中状态逐条按实际布局验证，钱包事实不转换为人员授权。 / The status of history or migration is verified according to the actual layout, and the facts of the wallet are not converted into personnel authorization.
 pub(crate) fn check_full_state_with_layout<F, L>(read: F, legacy: L) -> Result<(), GuardError>
 where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
@@ -277,7 +277,7 @@ where
     Ok(())
 }
 
-/// 普通区块按 delta 检查组成状态单向性，并双向复核提案与固定阈值快照。
+/// 普通区块按 delta 检查组成状态单向性，并双向复核提案与固定阈值快照。 / Ordinary blocks check the one-way nature of the composition state according to delta, and review the proposal and fixed threshold snapshots in both directions.
 #[cfg(test)]
 pub(crate) fn check_transition<FParent, FPost>(
     delta: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
@@ -300,7 +300,7 @@ where
     )
 }
 
-/// 跨布局只允许迁移所有者核验的准确任职转换；普通块仍保持组成不可撤销规则。
+/// 跨布局只允许迁移所有者核验的准确任职转换；普通块仍保持组成不可撤销规则。 / The cross-layout only allows the accurate job conversion verified by the migration owner; ordinary blocks still maintain irrevocable rules.
 pub(crate) fn check_transition_with_layout<FParent, FPost, LParent, LPost>(
     delta: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     parent: FParent,
@@ -370,7 +370,7 @@ where
     Ok(())
 }
 
-/// 启动和 runtime 升级时同时复核提案与快照，防止只移除一侧绕过。
+/// 启动和 runtime 升级时同时复核提案与快照，防止只移除一侧绕过。 / Review the proposal and snapshot at the same time when starting and upgrading to prevent removing only one side of the bypass.
 pub(crate) fn check_vote_state_keys<I, K, F>(keys: I, read: F) -> Result<(), GuardError>
 where
     I: IntoIterator<Item = K>,
@@ -465,7 +465,7 @@ pub mod storage_key {
         ]
     }
 
-    // 只关联相同哈希后缀，不解析或冻结 runtime 的业务编号字段类型。
+    // 只关联相同哈希后缀，不解析或冻结 runtime 的业务编号字段类型。 / Only associate the same hash suffix, and do not parse or freeze the business number field type of runtime.
     fn paired_key(key: &[u8], from: &[u8], to: Vec<u8>) -> Result<Vec<u8>, ()> {
         let suffix = key.strip_prefix(from).ok_or(())?;
         if suffix.len() <= 16 || blake2_128(&suffix[16..]) != suffix[..16] {

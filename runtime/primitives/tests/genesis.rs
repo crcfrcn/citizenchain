@@ -1,4 +1,4 @@
-//! 验证创世法律地区、声明和固定数据的编码约束。
+//! 验证创世法律地区、声明和固定数据的编码约束。 / Verify the coding constraints of Genesis legal areas, declarations and fixed data.
 
 mod genesis {
 
@@ -20,7 +20,7 @@ mod genesis {
             LawRegion::from_codes(3, b"GD", b"999").unwrap().city_number,
             999
         );
-        // 不新增“市号必须大于零”的编号规则；合法性仍由原 CID/字典入口负责。
+        // 不新增“市号必须大于零”的编号规则；合法性仍由原 CID/字典入口负责。 / The numbering rule of "the city number must be greater than zero" is not added; the legality is still the responsibility of the original CID/dictionary entrance.
         assert_eq!(
             LawRegion::from_codes(3, b"GD", b"000").unwrap().city_number,
             0
@@ -46,13 +46,13 @@ mod genesis {
 
     #[test]
     fn genesis_issuance_matches_population() {
-        // 创世发行 = 人口 × 10_000 分。
+        // 创世发行 = 人口 × 10_000 分。 / Genesis distribution = population × 10_000 points.
         assert_eq!(GENESIS_ISSUANCE, GENESIS_CITIZEN_MAX as u128 * 10_000u128);
     }
 
     #[test]
     fn he_fund_issuance_matches_whitepaper() {
-        // 两和基金发行 = 195,818,501,966.00 元 × 100 分/元。
+        // 两和基金发行 = 195,818,501,966.00 元 × 100 分/元。 / Reconciliation Fund issuance = 195,818,501,966.00 yuan × 100 fen per yuan.
         assert_eq!(HE_FUND_ISSUANCE, 195_818_501_966u128 * 100);
     }
 

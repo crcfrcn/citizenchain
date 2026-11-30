@@ -1,4 +1,4 @@
-//! 验证销毁载荷逐段截断、错误属主和尾随数据拒绝。
+//! 验证销毁载荷逐段截断、错误属主和尾随数据拒绝。 / Verify the segment-by-segment truncation of the destruction load, the error belongs to the master and the tailing data rejection.
 
 use crate::decode::decode_resolution_destroy_action;
 use codec::Encode;

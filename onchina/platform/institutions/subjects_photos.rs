@@ -1,4 +1,4 @@
-//! 法定代表人照片的 PostgreSQL 正本；不使用文件系统保存上传内容。
+//! 法定代表人照片的 PostgreSQL 正本；不使用文件系统保存上传内容。 / The original PostgreSQL of the photo of the legal representative; do not use the file system to save the uploaded content.
 use super::model::{Institution, LegalRepresentativePhoto};
 use crate::Db;
 
@@ -88,7 +88,7 @@ impl Db {
         })
     }
 
-    /// 锁定机构和照片，核验归属；照片只保存在本表，机构查询通过唯一CID关联读取。
+    /// 锁定机构和照片，核验归属；照片只保存在本表，机构查询通过唯一CID关联读取。 / Pinned institutions and photos to verify the ownership; photos are only saved in this table, and the institution query is read through the unique CID association.
     pub(crate) fn save_institution_with_photo(
         &self,
         inst: Institution,

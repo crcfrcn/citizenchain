@@ -1,4 +1,4 @@
-// 展示机构其他账户及其公开余额资料。
+// 展示机构其他账户及其公开余额资料。 / Display other accounts of the institution and their public balance information.
 
 import { IdentityCidText } from '../client/identityCid';
 import { accountIdToCc58 } from "../client/cc58";

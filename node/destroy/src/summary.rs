@@ -1,4 +1,4 @@
-//! 生成决议销毁机构、账户及金额的展示摘要。
+//! 生成决议销毁机构、账户及金额的展示摘要。 / Generate a display summary of the resolution to destroy the institution, account and amount.
 
 use crate::types::ResolutionDestroyDetail;
 

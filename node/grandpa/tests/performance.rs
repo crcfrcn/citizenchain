@@ -1,4 +1,4 @@
-//! 测量GRANDPA投票快照恢复的固定工作量预算。
+//! 测量GRANDPA投票快照恢复的固定工作量预算。 / Measure the fixed workload budget for the recovery of GRANDPA voting snapshots.
 
 use super::*;
 use sp_keyring::Ed25519Keyring;

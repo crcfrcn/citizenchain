@@ -1,4 +1,4 @@
-//! 个人多签的建案、钱包投票、阈值和阈值生命周期；不解析机构岗位或人员CID。
+//! 个人多签的建案、钱包投票、阈值和阈值生命周期；不解析机构岗位或人员CID。 / Individual multi-signed case construction, wallet voting, threshold and threshold lifecycle; do not analyze institutional positions or personnel CID.
 use super::*;
 
 fn is_personal_admin<T: Config>(personal_account_id: T::AccountId, who: &T::AccountId) -> bool {
@@ -6,7 +6,7 @@ fn is_personal_admin<T: Config>(personal_account_id: T::AccountId, who: &T::Acco
 }
 
 impl<T: Config> Pallet<T> {
-    /// 普通个人提案采用1..=成员数；创建和注销另行强制全员。
+    /// 普通个人提案采用1..=成员数；创建和注销另行强制全员。 / Ordinary personal proposal adopts 1.. = Number of members; creation and cancellation are mandatory for all members.
     pub(crate) fn ensure_personal_threshold(admins_len: u32, threshold: u32) -> DispatchResult {
         ensure!(
             admins_len >= 2
@@ -65,7 +65,7 @@ impl<T: Config> Pallet<T> {
     ) -> Result<u128, DispatchError> {
         let now = frame_system::Pallet::<T>::block_number();
         engingcore::Pallet::<T>::register_proposal_data(proposal_id, module_tag, data, now)?;
-        // 先登记完整owner/data再投首票，1/N也只能排队执行已绑定的业务。
+        // 先登记完整owner/data再投首票，1/N也只能排队执行已绑定的业务。 / Register the complete owner/data before voting first, and 1/N can only queue up to execute the bound business.
         Self::vote_personal(who, proposal_id, true)?;
         Ok(proposal_id)
     }
@@ -271,7 +271,7 @@ impl<T: Config> Pallet<T> {
     }
 
     pub(crate) fn ensure_all_admin_threshold(admins_len: u32, threshold: u32) -> DispatchResult {
-        // 账户链上注册与注销会改变账户生命周期，必须由该账户快照内全体管理员通过。
+        // 账户链上注册与注销会改变账户生命周期，必须由该账户快照内全体管理员通过。 / Registration and cancellation on the account chain will change the account lifecycle, which must be approved by all administrators in the account snapshot.
         ensure!(
             admins_len > 0 && threshold == admins_len,
             Error::<T>::InvalidThresholdSnapshot

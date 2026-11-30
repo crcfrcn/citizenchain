@@ -1,4 +1,4 @@
-//! 构造CID存储键并读取链上清算行节点端点。
+//! 构造CID存储键并读取链上清算行节点端点。 / Construct the CID storage key and read the clearing line node endpoint on the chain.
 
 use crate::types::ClearingBankNodeOnChainInfo;
 use codec::DecodeAll;
@@ -7,10 +7,10 @@ use sp_core::ConstU32;
 use sp_runtime::AccountId32;
 use sp_runtime::BoundedVec;
 
-// 直接解码现有offchain公开节点信息，不另维护字段序镜像。
-/// SCALE 编码 cid_number 的全仓统一 `BoundedVec<u8, ConstU32<32>>` 形式。
+// 直接解码现有offchain公开节点信息，不另维护字段序镜像。 / Directly decode the existing offchain public node information without maintaining the field sequence mirror image.
+/// SCALE 编码 cid_number 的全仓统一 `BoundedVec<u8, ConstU32<32>>` 形式。 / The whole warehouse of SCALE code cid_number is unified in the form of `BoundedVec<u8, ConstU32<32>>`.
 ///
-/// 字段编码:`Compact<u32>(len)` + `bytes`。
+/// 字段编码:`Compact<u32>(len)` + `bytes`。 / Field code: `Compact<u32>(len)` + `bytes`.
 fn encode_cid_key_data(cid_number: &str) -> Result<Vec<u8>, String> {
     let raw = cid_number.as_bytes();
     if raw.is_empty() || raw.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize {
@@ -26,7 +26,7 @@ fn encode_cid_key_data(cid_number: &str) -> Result<Vec<u8>, String> {
     Ok(bv.encode())
 }
 
-/// 构造 `Offchain::ClearingBankNodes(cid_number)` 的 storage key(hex 含 0x 前缀)。
+/// 构造 `Offchain::ClearingBankNodes(cid_number)` 的 storage key(hex 含 0x 前缀)。 / Construct the storage key of `Offchain::ClearingBankNodes(cid_number)` (hex contains 0x prefix).
 pub fn clearing_bank_nodes_key(cid_number: &str) -> Result<String, String> {
     let key_data = encode_cid_key_data(cid_number)?;
     Ok(nodeclient::query::map_key(
@@ -36,12 +36,12 @@ pub fn clearing_bank_nodes_key(cid_number: &str) -> Result<String, String> {
     ))
 }
 
-/// 链上查询单条清算行节点声明信息。返回 None 表示该 cid_number 尚未注册节点。
+/// 链上查询单条清算行节点声明信息。返回 None 表示该 cid_number 尚未注册节点。 / On-chain query single clearing line node declaration information. Returning None means that the cid_number has not registered the node.
 pub(crate) fn fetch_clearing_bank_node(
     cid_number: &str,
 ) -> Result<Option<ClearingBankNodeOnChainInfo>, String> {
     let key = clearing_bank_nodes_key(cid_number)?;
-    // (最终确认块读取):节点声明属于业务读取,按 finalized 口径,禁止 best。
+    // (最终确认块读取):节点声明属于业务读取,按 finalized 口径,禁止 best。 / (Final confirmation block reading): The node declaration belongs to business reading, and best is prohibited according to the finalized caliber.
     match nodeclient::query::fetch_finalized_storage(&key)? {
         None => Ok(None),
         Some(hex_data) => {

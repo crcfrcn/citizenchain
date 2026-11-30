@@ -1,4 +1,4 @@
-// 只读展示法律章节条款、版本和双语宪法正文。
+// 只读展示法律章节条款、版本和双语宪法正文。 / Provide a read-only display of law chapters, sections, articles, clauses, versions, and the bilingual constitution text.
 
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Spin, Switch, Tag } from "antd";
@@ -13,7 +13,7 @@ interface Props {
   onBack: () => void;
 }
 
-/** 双语取值:开启英文且有英文则显示英文,否则中文。 */
+/** 双语取值:开启英文且有英文则显示英文,否则中文。 / Bilingual value: English is turned on and English is displayed if there is English, otherwise it is Chinese. */
 function text(
   zh: string,
   en: string | null | undefined,
@@ -97,7 +97,7 @@ function immutableTag(showEn: boolean) {
   );
 }
 
-/** 章>节>条>款 编辑体渲染。 */
+/** 章>节>条>款 编辑体渲染。 / Chapter>section>Article>section Edit rendering. */
 function renderChapter(
   chapter: LawChapter,
   showEn: boolean,
@@ -171,7 +171,7 @@ function renderChapter(
   );
 }
 
-/** 法律详情只读视图。 */
+/** 法律详情只读视图。 / Read-only view of legal details. */
 export function LawDetailView({ auth, lawId, onBack }: Props) {
   const [law, setLaw] = useState<LawView | null>(null);
   const [loading, setLoading] = useState(true);

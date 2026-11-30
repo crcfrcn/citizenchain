@@ -1,4 +1,4 @@
-//! 验证账户状态、真实余额及缺失展示数据的处理。
+//! 验证账户状态、真实余额及缺失展示数据的处理。 / Verify the account status, real balance and the processing of missing display data.
 
 #[test]
 fn actual_chain_account_dto_exposes_status_without_changing_account_name() {
@@ -14,7 +14,7 @@ fn actual_chain_account_dto_exposes_status_without_changing_account_name() {
     assert_eq!(value["accountId"], format!("0x{}", "11".repeat(32)));
     assert_eq!(value["canClose"], true);
     assert!(value["createdAt"].is_null());
-    // 对照前端 DTO 的全部真实协议账户分类，独立基金账户不得被漏成普通账户。
+    // 对照前端 DTO 的全部真实协议账户分类，独立基金账户不得被漏成普通账户。 / Compared with the classification of all real agreement accounts of the front-end DTO, independent fund accounts shall not be leaked into ordinary accounts.
     let source = include_str!("../../platformweb/institutions/api.ts");
     assert!(source.contains("'federal_citizen_security_fund'"));
 }

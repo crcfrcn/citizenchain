@@ -1,4 +1,4 @@
-// 统一呈现待签二维码、响应扫描及签名状态反馈。
+// 统一呈现待签二维码、响应扫描及签名状态反馈。 / Uniformly present the QR code to be signed, response scan and signature status feedback.
 
 import type { ReactNode } from "react";
 import { QrScanner } from "./scanner";
@@ -19,10 +19,10 @@ type ModalProps = {
 };
 
 /**
- * Node 桌面端统一扫码签名弹窗。
+ * Node 桌面端统一扫码签名弹窗。 / Node desktop unified code scanning signature pop-up window.
  *
- * 外层弹窗只处理居中遮罩和关闭行为，签名展示交给
- * CitizenSignaturePanel，业务页面只需要传入二维码内容和扫码回调。
+ * 外层弹窗只处理居中遮罩和关闭行为，签名展示交给 / The outer pop-up window only handles the neutral masking and closing behavior, and the signature display is handed over to
+ * CitizenSignaturePanel，业务页面只需要传入二维码内容和扫码回调。 / CitizenSignaturePanel, the business page only needs to input the QR code content and scan the code callback.
  */
 export function CitizenSignatureModal({
   open,
@@ -84,11 +84,11 @@ function defaultStatusTitle(status: CitizenSignatureStatus): string {
 }
 
 /**
- * 公民钱包扫码签名统一面板。
+ * 公民钱包扫码签名统一面板。 / CitizenWallet scans the code to sign the unified panel.
  *
- * 本组件只负责“签名请求二维码 + 签名响应扫码框”的通用 UI，
- * 不解析业务载荷、不展示签名账户地址，也不提交链上交易，
- * 避免投票、转账、激活等流程耦合在一起。
+ * 本组件只负责“签名请求二维码 + 签名响应扫码框”的通用 UI， / This component is only responsible for the general UI of "signature request QR code + signature response scanning box".
+ * 不解析业务载荷、不展示签名账户地址，也不提交链上交易， / Do not analyze the business load, do not display the signed account address, and do not submit on-chain transactions,
+ * 避免投票、转账、激活等流程耦合在一起。 / Avoid voting, transfer, activation and other processes being coupled.
  */
 export function CitizenSignaturePanel({
   qrValue,

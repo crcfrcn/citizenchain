@@ -1,9 +1,9 @@
-//! 验证活跃提案编号、主体键和逐席投票的SCALE解码。
+//! 验证活跃提案编号、主体键和逐席投票的SCALE解码。 / Verify the active proposal number, the main key and the SCALE decoding of the one-by-seat voting.
 
 use super::*;
 use codec::Encode;
 
-/// 活跃提案 ID 列表:`BoundedVec<u128>` 与 `Vec<u128>` 同编码,镜像 decode 一致。
+/// 活跃提案 ID 列表:`BoundedVec<u128>` 与 `Vec<u128>` 同编码,镜像 decode 一致。 / Active proposal ID list: `BoundedVec<u128>` and `Vec<u128>` are the same coding, and the mirror decode is the same.
 #[test]
 fn active_proposal_ids_decode_from_vec_u128_golden() {
     let ids: Vec<u128> = vec![7, u64::MAX as u128 + 1, u128::MAX];
@@ -12,7 +12,7 @@ fn active_proposal_ids_decode_from_vec_u128_golden() {
     assert_eq!(decoded, ids);
 }
 
-/// 空列表(点查缺省)解码为空。
+/// 空列表(点查缺省)解码为空。 / Empty list (clice to check the default) is decoded as empty.
 #[test]
 fn active_proposal_ids_decode_empty() {
     let encoded = Vec::<u128>::new().encode();
@@ -30,7 +30,7 @@ fn active_proposal_ids_reject_trailing_and_truncated_bytes() {
     assert!(decode_active_proposal_ids(&[]).is_err());
 }
 
-/// 活跃提案键必须是 ProposalSubject::InstitutionCid(CID),不是机构主账户。
+/// 活跃提案键必须是 ProposalSubject::InstitutionCid(CID),不是机构主账户。 / The active proposal key must be ProposalSubject::InstitutionCid(CID), not the main account of the institution.
 #[test]
 fn proposal_subject_institution_cid_key_encodes_scale_enum() {
     let key = proposal_subject_institution_cid_key("LN001-NRP0G-000000001-2026")
@@ -45,7 +45,7 @@ fn proposal_subject_institution_cid_key_encodes_scale_enum() {
     assert!(proposal_subject_institution_cid_key("").is_err());
 }
 
-/// 逐席投票值 bool 解码(赞成/反对)。
+/// 逐席投票值 bool 解码(赞成/反对)。 / Vote-by-seat value bool decoding (pros/appose).
 #[test]
 fn ballot_value_decodes_bool() {
     assert!(bool::decode(&mut &true.encode()[..]).expect("decode true"));
@@ -65,7 +65,7 @@ fn representative_ticket_key_decodes_complete_role_identity() {
         },
     )
         .encode();
-    // 独立金标：真实 pallet/item 前缀、Blake2_128Concat(1u128)、第二键哈希。
+    // 独立金标：真实 pallet/item 前缀、Blake2_128Concat(1u128)、第二键哈希。 / Independent golden fixtures: real pallet/item prefix, Blake2_128Concat(1u128), second key hash.
     let mut storage_key = hex::decode(concat!(
         "a5cba9989141c780c7f6d6d7614e72a159c12635b4bcb711dcf8e56871ead02f",
         "3ba80a3778f04ebf45e806d19a052025",

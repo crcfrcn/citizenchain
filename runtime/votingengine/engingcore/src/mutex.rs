@@ -1,4 +1,4 @@
-//! 管理同主体内部提案与管理员集合变更之间的互斥。
+//! 管理同主体内部提案与管理员集合变更之间的互斥。 / Management is the mutual exclusion between the internal proposal of the main body and the change of the administrator's collection.
 
 use frame_support::ensure;
 use frame_support::pallet_prelude::DispatchResult;

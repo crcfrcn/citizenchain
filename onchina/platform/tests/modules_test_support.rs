@@ -1,6 +1,6 @@
-//! 提供业务模块声明及真实HTTPS服务的公共测试夹具。
+//! 提供业务模块声明及真实HTTPS服务的公共测试夹具。 / Provide public test fixtures for business module declarations and real HTTPS services.
 
-/// 每个业务金标只有其所属tests中的一份，公共测试按需组合。
+/// 每个业务金标只有其所属tests中的一份，公共测试按需组合。 / Each business golden fixture has only one of its tests, and the public test is combined on demand.
 
 pub fn fixture_cases() -> Vec<serde_json::Value> {
     let mut values = serde_json::from_str::<serde_json::Value>(include_str!("layout.json"))
@@ -74,7 +74,7 @@ pub fn fixture_catalog() -> ModuleCatalog {
     ModuleCatalog::new(Some(Arc::new(FixtureModule)))
 }
 
-// 真实HTTPS/父管道测试夹具：临时证书和输入只归本用例，不连接数据库或链。
+// 真实HTTPS/父管道测试夹具：临时证书和输入只归本用例，不连接数据库或链。 / Real HTTPS/parent pipeline test fixtures: Temporary certificates and inputs only belong to this use case and do not connect to the database or chain.
 pub struct HttpsFixture {
     pub catalog: Arc<ModuleCatalog>,
     pub address: std::net::SocketAddr,
@@ -85,8 +85,8 @@ pub struct HttpsFixture {
 impl HttpsFixture {
     pub async fn restart(&mut self, version: &str, slow: bool) {
         self.catalog.stop_all().unwrap();
-        // 直接复用当前测试程序；每次子进程仍有独立输入、父管道和退出回收。
-        // 标准stderr直接交给测试日志，不隐藏子进程的启动诊断。
+        // 直接复用当前测试程序；每次子进程仍有独立输入、父管道和退出回收。 / Directly reuse the current test program; each sub-process still has independent input, parent pipeline and exit recovery.
+        // 标准stderr直接交给测试日志，不隐藏子进程的启动诊断。 / The standard stderr is directly delivered to the test log and does not hide the startup diagnosis of the sub-process.
         let mut child = ModuleProcess(
             Command::new(std::env::current_exe().unwrap())
                 .args(["--ignored", "--exact", "modules::tests::https_child"])
@@ -119,7 +119,7 @@ impl HttpsFixture {
                 child.try_wait().unwrap().is_none(),
                 "HTTPS test child exited"
             );
-            // 只报告本夹具健康请求的失败；原重试、超时、证书与主机名校验不变。
+            // 只报告本夹具健康请求的失败；原重试、超时、证书与主机名校验不变。 / Only report the failure of this fixtures health request; the original retry, timeout, certificate and host name verification remain unchanged.
             if let Ok(response) = client
                 .get(format!("{endpoint}/api/health"))
                 .timeout(Duration::from_millis(250))
@@ -210,9 +210,9 @@ pub async fn https_fixture(id: &str) -> HttpsFixture {
     assert!(valid_id(id));
     let _ = rustls::crypto::ring::default_provider().install_default();
     let directory =
-        std::env::temp_dir().join(format!("onchina-module-test-{}", uuid::Uuid::new_v4()));
+        std::env::temp_dir().canonicalize().unwrap().join(format!("onchina-module-test-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&directory).unwrap();
-    // 目录一创建就交给守卫，证书生成或启动失败同样清理自己的现场。
+    // 目录一创建就交给守卫，证书生成或启动失败同样清理自己的现场。 / As soon as the directory is created, it will be handed over to the guard. If the certificate is generated or startup fails, it will also clean up your own workspace.
     let mut fixture = HttpsFixture {
         catalog: Arc::new(ModuleCatalog::new(None)),
         address: (Ipv4Addr::LOCALHOST, 0).into(),
@@ -228,7 +228,7 @@ pub async fn https_fixture(id: &str) -> HttpsFixture {
     }
     let ca_key = rcgen::KeyPair::generate().unwrap();
     let mut ca_params = rcgen::CertificateParams::default();
-    // 沿用rcgen官方CA签发示例，名称与密钥标识明确区分颁发者和服务器。
+    // 沿用rcgen官方CA签发示例，名称与密钥标识明确区分颁发者和服务器。 / Using the rcgen official CA issuance example, the name and key identification clearly distinguish between the issuer and the server.
     ca_params
         .distinguished_name
         .push(rcgen::DnType::CommonName, "OnChina test CA");

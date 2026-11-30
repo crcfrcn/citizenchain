@@ -1,4 +1,4 @@
-//! 按提案分块清理全部代表机构选票、公投及终态账本。
+//! 按提案分块清理全部代表机构选票、公投及终态账本。 / Clean up all the ballots, referendums and final ledgers of representative institutions according to the proposal.
 
 pub(crate) const fn has_more(cursor_present: bool) -> bool {
     cursor_present

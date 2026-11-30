@@ -1,4 +1,4 @@
-//! 验证网络脱离与同步异常识别及正常状态不降级。
+//! 验证网络脱离与同步异常识别及正常状态不降级。 / Verify the abnormal identification of network detachment and synchronization and the normal state is not downgraded.
 
 use super::*;
 

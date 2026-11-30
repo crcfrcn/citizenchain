@@ -1,4 +1,4 @@
-//! 组织随包SQLite行政区划真源及行政范围查询。
+//! 组织随包SQLite行政区划真源及行政范围查询。 / Organize the query of the real source and administrative scope of the administrative division of SQLite.
 
 #[path = "china_admin.rs"]
 pub mod admin;

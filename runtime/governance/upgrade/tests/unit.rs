@@ -1,4 +1,4 @@
-//! 验证升级岗位授权、联合投票及通过或拒绝后的代码执行。
+//! 验证升级岗位授权、联合投票及通过或拒绝后的代码执行。 / Verify the authorization of upgraded positions, joint voting and code execution after passing or rejecting.
 
 use super::*;
 
@@ -88,7 +88,7 @@ fn administrator_without_committee_role_cannot_propose_runtime_upgrade() {
 fn proposal_data_stored_in_engingcore() {
     new_test_ext().execute_with(|| {
         propose_ok();
-        // proposal_id comes from NEXT_JOINT_ID which starts at 100
+        // proposal_id 来自 NEXT_JOINT_ID，其起始值为 100。 / proposal_id comes from NEXT_JOINT_ID which starts at 100
         assert!(
             engingcore::Pallet::<Test>::get_proposal_data(100).is_some(),
             "proposal data should be stored in voting engine"
@@ -199,7 +199,7 @@ fn approved_joint_vote_execution_failure_emits_event() {
             !code_executed,
             "runtime code executor should fail in this test"
         );
-        // 投票引擎侧应为 STATUS_EXECUTION_FAILED
+        // 投票引擎侧应为 STATUS_EXECUTION_FAILED / The voting engine side should be STATUS_EXECUTION_FAILED
         let engine_proposal = engingcore::pallet::Proposals::<Test>::get(100).unwrap();
         assert_eq!(engine_proposal.status, engingcore::STATUS_EXECUTION_FAILED);
     });
@@ -236,7 +236,7 @@ fn approved_success_marks_engine_status_executed() {
         insert_engine_proposal(100);
         assert_ok!(call_joint_callback(100, true));
 
-        // 执行成功时在回调作用域内静默写入 EXECUTED，最终事件由投票引擎外层发出。
+        // 执行成功时在回调作用域内静默写入 EXECUTED，最终事件由投票引擎外层发出。 / When the execution is successful, the EXECUTED is silently written in the callback scope, and the final event is sent by the outer layer of the voting engine.
         let engine_proposal = engingcore::pallet::Proposals::<Test>::get(100).unwrap();
         assert_eq!(
             engine_proposal.status,
@@ -251,9 +251,9 @@ fn joint_vote_callback_requires_voting_status() {
     new_test_ext().execute_with(|| {
         propose_ok();
         insert_engine_proposal(100);
-        // First finalize
+        // 首次完成。 / First finalize
         assert_ok!(call_joint_callback(100, true));
-        // Second finalize should fail - no longer voting
+        // 第二次完成应失败，因为已不再处于投票状态。 / Second finalize should fail - no longer voting
         assert_noop!(
             call_joint_callback(100, true),
             pallet::Error::<Test>::ProposalNotVoting
@@ -271,7 +271,7 @@ fn finalize_nonexistent_proposal_fails() {
     });
 }
 
-// ─── developer_direct_upgrade 测试 ─────────────────────────────────
+// ─── developer_direct_upgrade 测试 ───────────────────────────────── / ─── developer_direct_upgrade test ──────────────────────────────
 
 #[test]
 fn developer_direct_upgrade_allows_nrc_admin_when_enabled() {

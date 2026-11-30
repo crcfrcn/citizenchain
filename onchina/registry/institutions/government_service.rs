@@ -1,4 +1,4 @@
-//! 注册局辖区内公权机构列表查询；公共投影由平台提供。
+//! 注册局辖区内公权机构列表查询；公共投影由平台提供。 / Query the list of public authorities within the jurisdiction of the Registry Bureau; public projection is provided by the platform.
 use crate::*;
 use axum::response::{IntoResponse, Response};
 use onchina::indexer::db::government::{chain_projection_ready, current_chain_projection_version};

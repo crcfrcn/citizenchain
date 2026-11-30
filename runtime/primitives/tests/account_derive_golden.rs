@@ -1,4 +1,4 @@
-//! 以冻结向量验证账户派生，支持显式更新所属黄金样例。
+//! 以冻结向量验证账户派生，支持显式更新所属黄金样例。 / Verify the account derived from the frozen vector, and support the explicit update of the gold sample to which it belongs.
 
 use primitives::account_derive::AccountKind;
 use primitives::core_const::{GMB, CC58_FORMAT};
@@ -10,7 +10,7 @@ const FIXTURE_PATH: &str = concat!(
 
 const UPDATE_ENV: &str = "ACCOUNT_DERIVE_UPDATE";
 
-// 极简 hex 编解码。
+// 极简 hex 编解码。 / Minimalist hex coding and decoding.
 
 fn hex_encode(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -28,10 +28,10 @@ fn hex_decode(s: &str) -> Vec<u8> {
         .collect()
 }
 
-/// 解析 规范形式的 account_id 文本:小写 `0x` + 64 位十六进制。
+/// 解析 规范形式的 account_id 文本:小写 `0x` + 64 位十六进制。 / Parse the account_id text in the standardized form: lowercase `0x` + 64-bit hexadecimal.
 ///
-/// 这里**强制**要求 `0x` 前缀而非宽容接受:金标 fixture 里的账户字段一律走规范
-/// 形式,写成裸 hex 应当当场失败,而不是被静默接受后与 Dart 侧产生格式分叉。
+/// 这里**强制**要求 `0x` 前缀而非宽容接受:金标 fixture 里的账户字段一律走规范 / Here **compulsory** requires `0x` prefix instead of tolerance: account fields in golden fixtures fixture are all standardized.
+/// 形式,写成裸 hex 应当当场失败,而不是被静默接受后与 Dart 侧产生格式分叉。 / Form, written as naked hex should fail on the spot, instead of being silently accepted and generating a format fork with the Dart side.
 fn hex_decode_32(s: &str) -> [u8; 32] {
     let body = s
         .strip_prefix("0x")
@@ -43,9 +43,9 @@ fn hex_decode_32(s: &str) -> [u8; 32] {
     out
 }
 
-// 用 account_derive 唯一入口派生向量。
+// 用 account_derive 唯一入口派生向量。 / Use account_derive to derive the vector from the only entrance.
 
-/// 解析向量并计算地址。
+/// 解析向量并计算地址。 / Analyze the vector and calculate the address.
 fn derive_vector(v: &serde_json::Value) -> [u8; 32] {
     let kind = v["kind"].as_str().expect("向量缺少 kind");
     let cid = v.get("cid_number").and_then(|x| x.as_str());
@@ -101,19 +101,19 @@ fn load_fixture() -> serde_json::Value {
     serde_json::from_str(&raw).expect("金标 fixture 不是合法 JSON")
 }
 
-/// 查询 china_*.rs 字面地址常量。
-fn china_literal(cid: &str, kind: &str) -> Option<[u8; 32]> {
-    use primitives::cid::china::china_cb::{CHINA_CB, NRC_HE_ACCOUNT, SAFETY_FUND_ACCOUNT};
-    use primitives::cid::china::china_ch::CHINA_CH;
-    use primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION;
+/// 查询 china_*.rs 字面地址常量。 / Query the china_*.rs literal address constant.
+fn country_literal(cid: &str, kind: &str) -> Option<[u8; 32]> {
+    use primitives::cid::country::country_cb::{COUNTRY_CB, NRC_HE_ACCOUNT, SAFETY_FUND_ACCOUNT};
+    use primitives::cid::country::country_ch::COUNTRY_CH;
+    use primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
 
     match kind {
-        "InstitutionMain" => CHINA_CB
+        "InstitutionMain" => COUNTRY_CB
             .iter()
             .find(|c| c.cid_number == cid)
             .map(|c| c.main_account)
             .or_else(|| {
-                CHINA_CH
+                COUNTRY_CH
                     .iter()
                     .find(|c| c.cid_number == cid)
                     .map(|c| c.main_account)
@@ -122,12 +122,12 @@ fn china_literal(cid: &str, kind: &str) -> Option<[u8; 32]> {
                 (CITIZENCHAIN_FOUNDATION.cid_number == cid)
                     .then_some(CITIZENCHAIN_FOUNDATION.main_account)
             }),
-        "InstitutionFee" => CHINA_CB
+        "InstitutionFee" => COUNTRY_CB
             .iter()
             .find(|c| c.cid_number == cid)
             .map(|c| c.fee_account)
             .or_else(|| {
-                CHINA_CH
+                COUNTRY_CH
                     .iter()
                     .find(|c| c.cid_number == cid)
                     .map(|c| c.fee_account)
@@ -136,7 +136,7 @@ fn china_literal(cid: &str, kind: &str) -> Option<[u8; 32]> {
                 (CITIZENCHAIN_FOUNDATION.cid_number == cid)
                     .then_some(CITIZENCHAIN_FOUNDATION.fee_account)
             }),
-        "InstitutionStake" => CHINA_CH
+        "InstitutionStake" => COUNTRY_CH
             .iter()
             .find(|c| c.cid_number == cid)
             .map(|c| c.stake_account),
@@ -148,7 +148,7 @@ fn china_literal(cid: &str, kind: &str) -> Option<[u8; 32]> {
 
 #[test]
 fn account_derive_golden_vectors() {
-    // fixture 头部必须与链端常量一致。
+    // fixture 头部必须与链端常量一致。 / The fixture head must be consistent with the chain end constant.
     let mut fixture = load_fixture();
     assert_eq!(
         fixture["cc58_format"].as_u64(),
@@ -177,17 +177,17 @@ fn account_derive_golden_vectors() {
         let kind = v["kind"].as_str().unwrap();
         let cid = v.get("cid_number").and_then(|x| x.as_str()).unwrap_or("");
 
-        // china 来源必须等于源码字面常量。
-        if let Some(lit) = china_literal(cid, kind) {
+        // country 来源必须等于源码字面常量。 / The source of country must be equal to the literal constant of the source code.
+        if let Some(lit) = country_literal(cid, kind) {
             assert_eq!(
                 computed, lit,
                 "kind={kind} cid={cid}: account_derive 结果与 china_*.rs 字面常量不一致(行为非中性!)"
             );
         }
 
-        // 账户标识规范:account_id 的规范文本形式 = 小写 `0x` + 64 位十六进制。
-        // 金标 fixture 直接以规范形式落盘，Dart 侧 `accountIdText()` 可逐字节对比，
-        // 两端不再各自处理前缀（少一处能悄悄分叉的地方）。
+        // 账户标识规范:account_id 的规范文本形式 = 小写 `0x` + 64 位十六进制。 / Account identification specification: the standard text form of account_id = small `0x` + 64-bit hexadecimal.
+        // 金标 fixture 直接以规范形式落盘，Dart 侧 `accountIdText()` 可逐字节对比， / Golden fixtures fixture is directly in the form of specifications, and the Dart side `accountIdText()` can be compared by byte,
+        // 两端不再各自处理前缀（少一处能悄悄分叉的地方）。 / The two ends no longer handle prefixes separately (one less place where it can be quietly forked).
         let computed_text = format!("0x{computed_hex}");
 
         if update {

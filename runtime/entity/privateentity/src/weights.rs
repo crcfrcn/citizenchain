@@ -1,4 +1,4 @@
-//! 定义私权机构账户和治理登记的执行及数据库读写权重。
+//! 定义私权机构账户和治理登记的执行及数据库读写权重。 / Define the execution of private authority accounts and governance registration and the weight of database reading and writing.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
@@ -8,9 +8,9 @@
 use frame_support::{traits::Get, weights::{constants::RocksDbWeight, Weight}};
 use core::marker::PhantomData;
 
-/// FRAME实测权重接口。
+/// FRAME实测权重接口。 / FRAME actual measurement weight interface.
 pub trait WeightInfo {
-    /// 普通政策的有界扫描、身份核验和写入预算；不是替代原基准的回归拟合。
+    /// 普通政策的有界扫描、身份核验和写入预算；不是替代原基准的回归拟合。 / Bounded scanning, identity checks, and write budgets for ordinary policies; this is not a regression fit replacing the original benchmarks.
     fn policy_state(r: u32, p: u32, a: u32, n: u32) -> Weight {
         Weight::from_parts(1_000_000_000_000, 8192)
             .saturating_add(Weight::from_parts(20_000_000_000, 8192).saturating_mul(r.into()))
@@ -78,27 +78,27 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `PrivateAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// The range of component `n` is `[1, 1989]`.
 	fn register_institution_roles(n: u32, r: u32, p: u32, a: u32) -> Weight {
-        // 保留原实测组合为下限；本次不是全范围回归拟合。M5 Pro、SDK 05e0e9e
-        // release omni-bencher + optimized WASM：Operation/1989人办理方名册，
-        // n=2..128,r=1..2,p=2..4,a=2，最慢实测28_494_000ns（非验收预算）。
+        // 保留原实测组合为下限；本次不是全范围回归拟合。M5 Pro、SDK 05e0e9e / Keep the original actual measurement combination as the lower limit; this time it is not a full-range regression testing fitting. M5 Pro, SDK 05e0e9e
+        // release omni-bencher + optimized WASM：Operation/1989人办理方名册， / Release omni-bencher + optimized WASM: Operation/1989 handler roster,
+        // n=2..128,r=1..2,p=2..4,a=2，最慢实测28_494_000ns（非验收预算）。 / N=2..128,r=1..2,p=2..4,a=2, the slowest actual measurement is 28_494_000ns (non-acceptance budget).
         let base = Weight::from_parts(687_535_068, 0)
 			.saturating_add(Weight::from_parts(0, 1298900))
 			// Standard Error: 3_569
 			.saturating_add(Weight::from_parts(838_244, 0).saturating_mul(n.into()))
 			.saturating_add(T::DbWeight::get().reads(9))
 			.saturating_add(T::DbWeight::get().writes(1));
-        // actor/target名册各覆盖一次。每位实名人员额外4次身份读取；n含旧名册及
-        // 编码输入，n+1保守覆盖办理人。10333保留每账户四项身份/钱包/岗位引用的证明预算。
+        // actor/target名册各覆盖一次。每位实名人员额外4次身份读取；n含旧名册及 / The actor/target roster is covered once each. Each real-name person has an additional 4 identity readings; n includes the old list and
+        // 编码输入，n+1保守覆盖办理人。10333保留每账户四项身份/钱包/岗位引用的证明预算。 / Code input, n+1 conservatively covers the handler. 10333 retains the proof budget of four identity/wallet/job citations for each account.
         Weight::from_parts(base.ref_time().saturating_mul(u64::from(r).saturating_add(1)), base.proof_size())
             .saturating_add(Weight::from_parts(0, 8192).saturating_mul(u64::from(r)))
             .saturating_add(Weight::from_parts(2514732, 512).saturating_mul(u64::from(p).saturating_add(u64::from(a))))
             .saturating_add(T::DbWeight::get().reads(4u64.saturating_add(u64::from(r).saturating_mul(6))))
             .saturating_add(T::DbWeight::get().writes(3u64.saturating_add(u64::from(r).saturating_mul(4))))
-            // 最慢Operation样本作为附加成本，覆盖最大办理方名册的重复解析。
+            // 最慢Operation样本作为附加成本，覆盖最大办理方名册的重复解析。 / The slowest Operation sample is used as an additional cost to cover the repeated analysis of the largest list of handlers.
             .saturating_add(Weight::from_parts(28_494_000_000, 0))
             .saturating_add(Weight::from_parts(0, 13_936).saturating_mul(u64::from(n).saturating_add(1)))
             .saturating_add(T::DbWeight::get().reads(u64::from(n).saturating_add(1).saturating_mul(4)))
-            // 名单同步校验旧版本/岗位引用并登记或退役；含首次System引用的保守读写预算。
+            // 名单同步校验旧版本/岗位引用并登记或退役；含首次System引用的保守读写预算。 / The list synchronously checks the old version/position reference and registers or retires; including the conservative reading and writing budget of the first System reference.
             .saturating_add(T::DbWeight::get().reads_writes(u64::from(n).saturating_mul(5), u64::from(n).saturating_mul(3)))
     }
 	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
@@ -179,7 +179,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `649945`
 		// Minimum execution time: 1_109_087_000_000 picoseconds.
 		Weight::from_parts(1_128_357_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16638))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(T::DbWeight::get().reads(72))
@@ -255,7 +255,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `649945`
 		// Minimum execution time: 1_106_644_000_000 picoseconds.
 		Weight::from_parts(1_118_521_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16630))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(T::DbWeight::get().reads(23))
@@ -331,7 +331,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `649945`
 		// Minimum execution time: 1_107_820_000_000 picoseconds.
 		Weight::from_parts(1_115_684_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16630))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(T::DbWeight::get().reads(23))
@@ -417,7 +417,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `649945`
 		// Minimum execution time: 1_110_989_000_000 picoseconds.
 		Weight::from_parts(1_116_190_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16638))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(T::DbWeight::get().reads(30))
@@ -431,7 +431,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `105893`
 		// Minimum execution time: 32_000_000 picoseconds.
 		Weight::from_parts(32_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 8))
 			.saturating_add(Weight::from_parts(0, 105893))
 			.saturating_add(T::DbWeight::get().reads(1))
@@ -446,12 +446,12 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `105893`
 		// Minimum execution time: 10_000_000 picoseconds.
 		Weight::from_parts(11_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16))
 			.saturating_add(Weight::from_parts(0, 105893))
 			.saturating_add(T::DbWeight::get().reads(1))
 			.saturating_add(T::DbWeight::get().writes(1))
-            // 管理员写入新增现有nonce的读写。
+            // 管理员写入新增现有nonce的读写。 / The administrator writes the read and write of adding the existing nonce.
             .saturating_add(T::DbWeight::get().reads_writes(1, 1))
 	}
 }
@@ -498,27 +498,27 @@ impl WeightInfo for () {
 	/// Proof: `PrivateAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// The range of component `n` is `[1, 1989]`.
 	fn register_institution_roles(n: u32, r: u32, p: u32, a: u32) -> Weight {
-        // 保留原实测组合为下限；本次不是全范围回归拟合。M5 Pro、SDK 05e0e9e
-        // release omni-bencher + optimized WASM：Operation/1989人办理方名册，
-        // n=2..128,r=1..2,p=2..4,a=2，最慢实测28_494_000ns（非验收预算）。
+        // 保留原实测组合为下限；本次不是全范围回归拟合。M5 Pro、SDK 05e0e9e / Keep the original actual measurement combination as the lower limit; this time it is not a full-range regression testing fitting. M5 Pro, SDK 05e0e9e
+        // release omni-bencher + optimized WASM：Operation/1989人办理方名册， / Release omni-bencher + optimized WASM: Operation/1989 handler roster,
+        // n=2..128,r=1..2,p=2..4,a=2，最慢实测28_494_000ns（非验收预算）。 / N=2..128,r=1..2,p=2..4,a=2, the slowest actual measurement is 28_494_000ns (non-acceptance budget).
         let base = Weight::from_parts(687_535_068, 0)
 			.saturating_add(Weight::from_parts(0, 1298900))
 			// Standard Error: 3_569
 			.saturating_add(Weight::from_parts(838_244, 0).saturating_mul(n.into()))
 			.saturating_add(RocksDbWeight::get().reads(9))
 			.saturating_add(RocksDbWeight::get().writes(1));
-        // actor/target名册各覆盖一次。每位实名人员额外4次身份读取；n含旧名册及
-        // 编码输入，n+1保守覆盖办理人。10333保留每账户四项身份/钱包/岗位引用的证明预算。
+        // actor/target名册各覆盖一次。每位实名人员额外4次身份读取；n含旧名册及 / The actor/target roster is covered once each. Each real-name person has an additional 4 identity readings; n includes the old list and
+        // 编码输入，n+1保守覆盖办理人。10333保留每账户四项身份/钱包/岗位引用的证明预算。 / Code input, n+1 conservatively covers the handler. 10333 retains the proof budget of four identity/wallet/job citations for each account.
         Weight::from_parts(base.ref_time().saturating_mul(u64::from(r).saturating_add(1)), base.proof_size())
             .saturating_add(Weight::from_parts(0, 8192).saturating_mul(u64::from(r)))
             .saturating_add(Weight::from_parts(2514732, 512).saturating_mul(u64::from(p).saturating_add(u64::from(a))))
             .saturating_add(RocksDbWeight::get().reads(4u64.saturating_add(u64::from(r).saturating_mul(6))))
             .saturating_add(RocksDbWeight::get().writes(3u64.saturating_add(u64::from(r).saturating_mul(4))))
-            // 最慢Operation样本作为附加成本，覆盖最大办理方名册的重复解析。
+            // 最慢Operation样本作为附加成本，覆盖最大办理方名册的重复解析。 / The slowest Operation sample is used as an additional cost to cover the repeated analysis of the largest list of handlers.
             .saturating_add(Weight::from_parts(28_494_000_000, 0))
             .saturating_add(Weight::from_parts(0, 13_936).saturating_mul(u64::from(n).saturating_add(1)))
             .saturating_add(RocksDbWeight::get().reads(u64::from(n).saturating_add(1).saturating_mul(4)))
-            // 名单同步校验旧版本/岗位引用并登记或退役；含首次System引用的保守读写预算。
+            // 名单同步校验旧版本/岗位引用并登记或退役；含首次System引用的保守读写预算。 / The list synchronously checks the old version/position reference and registers or retires; including the conservative reading and writing budget of the first System reference.
             .saturating_add(RocksDbWeight::get().reads_writes(u64::from(n).saturating_mul(5), u64::from(n).saturating_mul(3)))
     }
 	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
@@ -599,7 +599,7 @@ impl WeightInfo for () {
 		//  Estimated: `649945`
 		// Minimum execution time: 1_109_087_000_000 picoseconds.
 		Weight::from_parts(1_128_357_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16638))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(RocksDbWeight::get().reads(72))
@@ -675,7 +675,7 @@ impl WeightInfo for () {
 		//  Estimated: `649945`
 		// Minimum execution time: 1_106_644_000_000 picoseconds.
 		Weight::from_parts(1_118_521_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16630))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(RocksDbWeight::get().reads(23))
@@ -751,7 +751,7 @@ impl WeightInfo for () {
 		//  Estimated: `649945`
 		// Minimum execution time: 1_107_820_000_000 picoseconds.
 		Weight::from_parts(1_115_684_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16630))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(RocksDbWeight::get().reads(23))
@@ -837,7 +837,7 @@ impl WeightInfo for () {
 		//  Estimated: `649945`
 		// Minimum execution time: 1_110_989_000_000 picoseconds.
 		Weight::from_parts(1_116_190_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16638))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(RocksDbWeight::get().reads(30))
@@ -851,7 +851,7 @@ impl WeightInfo for () {
 		//  Estimated: `105893`
 		// Minimum execution time: 32_000_000 picoseconds.
 		Weight::from_parts(32_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 8))
 			.saturating_add(Weight::from_parts(0, 105893))
 			.saturating_add(RocksDbWeight::get().reads(1))
@@ -866,12 +866,12 @@ impl WeightInfo for () {
 		//  Estimated: `105893`
 		// Minimum execution time: 10_000_000 picoseconds.
 		Weight::from_parts(11_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16))
 			.saturating_add(Weight::from_parts(0, 105893))
 			.saturating_add(RocksDbWeight::get().reads(1))
 			.saturating_add(RocksDbWeight::get().writes(1))
-            // 管理员写入新增现有nonce的读写。
+            // 管理员写入新增现有nonce的读写。 / The administrator writes the read and write of adding the existing nonce.
             .saturating_add(RocksDbWeight::get().reads_writes(1, 1))
 	}
 }

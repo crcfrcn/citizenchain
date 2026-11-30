@@ -1,10 +1,10 @@
-//! 验证白皮书与两张图片引用唯一原件及章节顺序。
+//! 验证白皮书与两张图片引用唯一原件及章节顺序。 / Verify that the white paper and the two pictures cite the unique original and chapter order.
 
 use crate::documents::{get_other_tabs_content, get_whitepaper_document};
 
 #[test]
 fn bundled_whitepaper_uses_root_source_and_embeds_both_original_images() {
-    // 验证命令实际返回完整正文及可解码的原始配图，无须访问网络。
+    // 验证命令实际返回完整正文及可解码的原始配图，无须访问网络。 / The verification command actually returns the full text and decodable original map without accessing the network.
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let document = runtime.block_on(get_whitepaper_document()).unwrap();
     let mut expected = include_str!("../../../CitizenChainWhitepaper.md").to_string();
@@ -20,7 +20,7 @@ fn bundled_whitepaper_uses_root_source_and_embeds_both_original_images() {
     ] {
         let reference = format!("./icons/{name}");
         assert!(expected.contains(&reference));
-        // 按原文位置逐张解码，防止只内嵌其中一张。
+        // 按原文位置逐张解码，防止只内嵌其中一张。 / Decode one by one according to the position of the original text to prevent only one of them from being embedded.
         let prefix = expected.split(&reference).next().unwrap();
         let actual = &document.markdown[prefix.len()..];
         assert!(actual.starts_with("data:image/svg+xml,"));
@@ -77,7 +77,7 @@ fn chapter_five_matches_current_module_groups() {
 fn personal_belongs_to_misc_and_entitybase_has_no_independent_state() {
     let source = include_str!("../../../CitizenChainWhitepaper.md");
     let manifest = include_str!("../../../runtime/Cargo.toml");
-    // 白皮书归属同时核对真实模块声明，防止个人多签重新进入实体模组。
+    // 白皮书归属同时核对真实模块声明，防止个人多签重新进入实体模组。 / The white paper belongs to and checks the real module statement at the same time to prevent individuals from re-entering the entity module.
     for (name, path, heading) in [
         ("entitybase", "entity/entitybase", "5.6.1.实体基础库"),
         ("personal", "misc/personal", "5.9.5.个人多签"),

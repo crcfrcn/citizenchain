@@ -1,4 +1,4 @@
-//! 串行启动和停止节点，将数据库锁及启动失败转换为用户状态。
+//! 串行启动和停止节点，将数据库锁及启动失败转换为用户状态。 / Start and stop nodes serially, and convert the database lock and startup failure into user status.
 
 use crate::initialization::install_genesis_state_if_available;
 use crate::initialization::needs_local_chain_initialization;
@@ -6,10 +6,10 @@ use nodeclient::handle::NodeHandle;
 use nodecontrol::identity::current_status;
 use nodecontrol::identity::NodeStatus;
 use nodecontrol::state::lock_node_lifecycle;
-use nodecontrol::state::node_data_dir;
 use nodecontrol::state::set_runtime_state;
 use nodecontrol::state::AppState;
 use nodecontrol::state::NodeLifecycleState;
+use nodedesktop::security::app_data_dir as node_data_dir;
 
 use std::path::PathBuf;
 
@@ -28,9 +28,10 @@ const NODE_RPC_READY_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 fn is_database_lock_error(error: &str) -> bool {
     let lower = error.to_ascii_lowercase();
-    lower.contains("lock hold by current process")
+    lower.contains("national data lock held")
+        || lower.contains("lock hold by current process")
         || lower.contains("no locks available")
-        || (lower.contains("/db/full/lock") && lower.contains("lock"))
+        || (lower.contains("/full/lock") && lower.contains("lock"))
 }
 
 fn state_for_start_error(error: &str) -> NodeLifecycleState {
@@ -67,15 +68,15 @@ fn start_node_in_process_with_retry(
             base_path.clone(),
             chain_spec.clone(),
             rpc_port,
-            None, // 节点名称已移除，不再使用
+            None, // 节点名称已移除，不再使用 / The node name has been removed and is no longer used.
             enable_grandpa_validator,
             mining_threads,
             None, // gpu_device
         ) {
             Ok(handle) => return Ok(handle),
             Err(err) if is_database_lock_error(&err) && attempt < NODE_LOCK_RETRY_LIMIT => {
-                // RocksDB 同进程锁释放偶发滞后，启动失败时只做有限重试，
-                // 失败后把状态标记为 lock_held，避免前端继续误认为是普通停止。
+                // RocksDB 同进程锁释放偶发滞后，启动失败时只做有限重试， / RocksDB and process lock release occasional lag, only limited retry when startup fails,
+                // 失败后把状态标记为 lock_held，避免前端继续误认为是普通停止。 / After failure, mark the status as lock_held to avoid the front-end continuing to mistake it for a normal stop.
                 thread::sleep(NODE_LOCK_RETRY_DELAY);
             }
             Err(err) => return Err(start_error_for_user(&err)),
@@ -84,20 +85,20 @@ fn start_node_in_process_with_retry(
     Err("节点启动失败: database lock retry exhausted".to_string())
 }
 
-/// 启动时清理（进程内模式下只需清理 RPC 缓存）。
+/// 启动时清理（进程内模式下只需清理 RPC 缓存）。 / Clean up at startup (only need to clean up the RPC cache in in-process mode).
 pub(crate) fn cleanup_on_startup(app: &AppHandle) {
-    let _ = app; // 不再需要杀孤儿进程或清理临时文件
+    let _ = app; // 不再需要杀孤儿进程或清理临时文件 / There is no need to kill orphans or clean up temporary documents.
     nodedesktop::rpc::clear_genesis_hash_cache();
 }
 
-/// 退出时清理：停止进程内节点。
-/// 句柄 drop 内部会发送 shutdown 信号 + join 后台线程，
-/// 并等待后台线程退出；若 RocksDB 同进程锁释放滞后，启动路径会转入 lock_held。
+/// 退出时清理：停止进程内节点。 / Clean up when exiting: stop the node in the process.
+/// 句柄 drop 内部会发送 shutdown 信号 + join 后台线程， / The handle drop will send a shutdown signal + join the background thread,
+/// 并等待后台线程退出；若 RocksDB 同进程锁释放滞后，启动路径会转入 lock_held。 / And wait for the background thread to exit; if RocksDB and the process lock are delayed, the startup path will be transferred to lock_held.
 pub(crate) fn cleanup_on_exit(app: &AppHandle) {
-    // 先停同步守护，避免退出时守护线程同时触发节点重启。
+    // 先停同步守护，避免退出时守护线程同时触发节点重启。 / Stop the synchronous guard first to avoid the daemon thread triggering the node restart at the same time when exiting.
     nodecontrol::sync::stop_sync_guard();
     let _lifecycle_guard = lock_node_lifecycle();
-    // 先把 handle 取出再 drop，避免在持有 state 锁期间 join 线程。
+    // 先把 handle 取出再 drop，避免在持有 state 锁期间 join 线程。 / Take out the handle first and then drop to avoid joining the thread while holding the state lock.
     let old_handle = match app.state::<AppState>().0.lock() {
         Ok(mut state) => {
             state.node_state = nodecontrol::state::NodeLifecycleState::Stopping;
@@ -138,11 +139,11 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             }
         }
 
-        // 三平台桌面节点在创建服务前准备一次会话证书；失败保留首页错误状态。
+        // 三平台桌面节点在创建服务前准备一次会话证书；失败保留首页错误状态。 / The three-platform desktop node prepares a session certificate before creating the service; if it fails, it will keep the home page error status.
         nodedesktop::tls::prepare_desktop_rpc_tls()?;
 
-        // 停止已有节点（如果在运行）。
-        // 取出后立即释放 state 锁再 drop，避免 drop（join 线程）期间阻塞 get_node_status 等查询。
+        // 停止已有节点（如果在运行）。 / Stop the existing node (if it is running).
+        // 取出后立即释放 state 锁再 drop，避免 drop（join 线程）期间阻塞 get_node_status 等查询。 / Release the state lock and then drop immediately after taking it out to avoid blocking queries such as get_node_status during the drop (join thread).
         let old_handle = {
             let app_state = app.state::<AppState>();
             let mut state = app_state
@@ -177,11 +178,11 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             None,
         )?;
 
-        // UI 模式下 `node_runner.rs` 传 `None,None,None` 到 `new_full`,不启动清算行
-        // 组件,启动路径仅承担 PoW + GRANDPA 基础职能;生产清算行节点通过 CLI 的
-        // `--clearing-bank` 启动。
+        // UI 模式下 `runner.rs` 向 `new_full_with_network_reader` 的清算行参数传 `None`，不启动清算行 / In UI mode, runner.rs passes None for the clearing-bank arguments to new_full_with_network_reader and does not start clearing-bank
+        // 组件,启动路径仅承担 PoW + GRANDPA 基础职能;生产清算行节点通过 CLI 的 / Components, the startup path only undertakes the basic functions of PoW + GRANDPA; the production liquidation line node through CLI
+        // `--clearing-bank` 启动。 / '--clearing-bank` starts.
 
-        // 准备启动参数。
+        // 准备启动参数。 / Prepare to start the parameters.
         let base_path = node_data_dir(&app)?;
         let initializing = needs_local_chain_initialization(&base_path)?;
         if initializing {
@@ -192,7 +193,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             )?;
         }
         install_genesis_state_if_available(&app, &base_path)?;
-        // clean-run 本机重新创世时注入 fresh plain chainspec；普通启动仍用冻结主网 spec。
+        // clean-run 本机重新创世时注入 fresh plain chainspec；普通启动仍用冻结主网 spec。 / Clean-run injects fresh plain chainspec when the machine is re-created; the normal start still freezes the main network spec.
         let chain_spec = std::env::var("CITIZENCHAIN_CHAIN_SPEC")
             .ok()
             .filter(|value| !value.trim().is_empty());
@@ -203,7 +204,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             .map(|n| n.get())
             .unwrap_or(1);
 
-        // 在进程内启动 Substrate 节点。
+        // 在进程内启动 Substrate 节点。 / Start the Substrate node in the process.
         let handle = start_node_in_process_with_retry(
             base_path,
             chain_spec,
@@ -212,7 +213,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             mining_threads,
         )?;
 
-        // 存储句柄。首次准备本地数据保留“初始化中”，已有数据库保持“启动中”。
+        // 存储句柄。首次准备本地数据保留“初始化中”，已有数据库保持“启动中”。 / Store the handle. For the first time, the local data is reserved as "initializing", and the existing database is maintained as "starting".
         {
             let app_state = app.state::<AppState>();
             let mut state = app_state
@@ -230,7 +231,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             state.last_error = None;
         }
 
-        // 等待 RPC 就绪:只有能读到 chain_getBlockHash(0),首页和 OnChina 才能认为链可用。
+        // 等待 RPC 就绪:只有能读到 chain_getBlockHash(0),首页和 OnChina 才能认为链可用。 / Wait for RPC to be ready: Only if you can read chain_getBlockHash(0), the home page and OnChina can think that the chain is available.
         nodedesktop::rpc::wait_for_local_rpc_ready(NODE_RPC_READY_TIMEOUT, || {
             let app_state = app.state::<AppState>();
             let state = app_state
@@ -274,9 +275,9 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             state.last_error = None;
         }
 
-        // 验证 GRANDPA 配置。
+        // 验证 GRANDPA 配置。 / Verify the GRANDPA configuration.
         if let Err(err) = sc_consensus_grandpa::key::local::verify_grandpa_after_start(&app) {
-            // 回滚：停止节点。
+            // 回滚：停止节点。 / Rollback: stop the node.
             let bad_handle = match app.state::<AppState>().0.lock() {
                 Ok(mut state) => {
                     state.node_state = nodecontrol::state::NodeLifecycleState::Failed;
@@ -318,9 +319,9 @@ fn stop_node_sync(app: AppHandle) -> Result<NodeStatus, String> {
         eprintln!("[审计] stop_node attempt 日志写入失败: {e}");
     }
     let result = (|| -> Result<NodeStatus, String> {
-        // UI 模式不启动清算行组件(通过 CLI `--clearing-bank` 启动)。
-        // CLI 模式下的 graceful shutdown + pending 检查需要把 OffchainComponents 挂到
-        // task_manager 的 spawn_essential_handle 生命周期而非全局 static。
+        // UI 模式不启动清算行组件(通过 CLI `--clearing-bank` 启动)。 / The UI mode does not start the clearing line component (started through CLI `--clearing-bank`).
+        // CLI 模式下的 graceful shutdown + pending 检查需要把 OffchainComponents 挂到 / Graceful shutdown + pending check in CLI mode needs to hang OffchainComponents to
+        // task_manager 的 spawn_essential_handle 生命周期而非全局 static。 / task_manager's spawn_essential_handle lifecycle instead of global static.
         let old_handle = {
             let app_state = app.state::<AppState>();
             let mut state = app_state
@@ -355,13 +356,13 @@ fn stop_node_sync(app: AppHandle) -> Result<NodeStatus, String> {
     result
 }
 
-/// 启动节点（同步阻塞调用）。供 `desktop::run_desktop` 的 setup 自动启动以及
-/// 设置页 `set_grandpa_key` / `set_bootnode_key` 的"保存即重启"复用。
+/// 启动节点（同步阻塞调用）。供 `desktop::run_desktop` 的 setup 自动启动以及 / Start the node (synchronous blocking call). For the automatic start of the setup of `desktop::run_desktop` and
+/// 设置页 `set_grandpa_key` / `set_bootnode_key` 的"保存即重启"复用。 / Reset the "Save is restart" of the setting page `set_grandpa_key` / `set_bootnode_key`.
 pub(crate) fn start_node_blocking(app: AppHandle) -> Result<NodeStatus, String> {
     start_node_sync(app)
 }
 
-/// 手动启动节点。若自动启动已经完成，则直接返回当前运行状态，避免重复重启。
+/// 手动启动节点。若自动启动已经完成，则直接返回当前运行状态，避免重复重启。 / Manually start the node. If the automatic start has been completed, it will directly return to the current running state to avoid repeated restarts.
 #[tauri::command]
 pub(crate) async fn start_node(app: AppHandle) -> Result<NodeStatus, String> {
     nodecontrol::task::join_blocking_task(
@@ -371,12 +372,12 @@ pub(crate) async fn start_node(app: AppHandle) -> Result<NodeStatus, String> {
     .await
 }
 
-/// 停止节点（同步阻塞调用）。供设置页"保存即重启"流程复用。
+/// 停止节点（同步阻塞调用）。供设置页"保存即重启"流程复用。 / Stop the node (synchronous blocking call). For the reuse of the "Save is restart" process on the setting page.
 pub(crate) fn stop_node_blocking(app: AppHandle) -> Result<NodeStatus, String> {
     stop_node_sync(app)
 }
 
-/// 手动停止节点。停止后 App 继续运行，用户可在首页再次手动启动。
+/// 手动停止节点。停止后 App 继续运行，用户可在首页再次手动启动。 / Stop the node manually. After stopping, the App will continue to run, and users can manually start it again on the home page.
 #[tauri::command]
 pub(crate) async fn stop_node(app: AppHandle) -> Result<NodeStatus, String> {
     nodecontrol::task::join_blocking_task(

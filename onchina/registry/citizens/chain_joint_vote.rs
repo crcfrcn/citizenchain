@@ -1,4 +1,4 @@
-//! 查询本地公民档案人数，返回公民端展示用统计。
+//! 查询本地公民档案人数，返回公民端展示用统计。 / Check the number of local citizen files and return to the citizen side to display the statistics.
 
 use axum::{
     extract::{Query, State},

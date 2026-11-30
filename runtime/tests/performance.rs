@@ -1,5 +1,5 @@
-//! 原生pallet直接转账基准，不含签名扩展、调用过滤、交易池、网络和共识成本。
-//! 统一环境提供已确认的平均耗时上限；缺失阈值不允许当作性能通过。
+//! 原生pallet直接转账基准，不含签名扩展、调用过滤、交易池、网络和共识成本。 / Native pallet direct transfer benchmark does not include signature extension, call filtering, trading pool, network and consensus costs.
+//! 统一环境提供已确认的平均耗时上限；缺失阈值不允许当作性能通过。 / The unified environment provides a confirmed average time-consuming upper limit; the missing threshold is not allowed to be passed as performance.
 use super::*;
 
 #[test]
@@ -39,7 +39,7 @@ fn native_transfer_dispatch_meets_declared_budget_and_preserves_balances() {
     });
 }
 
-/// 实际整链默认配置的内存初始化成本；不写冻结链规格、不创建磁盘链数据。
+/// 实际整链默认配置的内存初始化成本；不写冻结链规格、不创建磁盘链数据。 / The memory initialization cost of the actual default configuration of the whole chain; do not write freeze chain specifications and do not create disk chain data.
 #[test]
 #[ignore = "第5步固定环境并提供CITIZENCHAIN_PERF_GENESIS_NS阈值后执行"]
 fn full_genesis_initialization_meets_budget_and_preserves_fixed_catalog() {
@@ -64,7 +64,7 @@ fn full_genesis_initialization_meets_budget_and_preserves_fixed_catalog() {
     assert!(elapsed <= budget, "完整内存初始化超过声明预算");
 }
 
-/// 不替代上面的预算门禁：只交付原始实测，预算未提供时绝不伪称性能通过。
+/// 不替代上面的预算门禁：只交付原始实测，预算未提供时绝不伪称性能通过。 / Do not replace the above budget access control: only deliver the original actual measurement, and never falsely claim that the performance is passed when the budget is not provided.
 #[test]
 #[ignore = "显式执行原生内存实测；没有预算时仅报告，不判定预算通过"]
 fn report_native_measurements_without_invented_budget() {
@@ -135,7 +135,7 @@ fn report_operation_registration_measurements() {
                 sp_io::storage::start_transaction();
                 let (ns,work)=publicentity::benchmarks::measure_operation_registration::<Runtime>(n,r,p,a);
                 assert_eq!(Genesis::phase(),::genesis::ChainPhase::Operation);
-                // ABI元组由真实identity存储类型读取，不能只靠手工编码夹具自证。
+                // ABI元组由真实identity存储类型读取，不能只靠手工编码夹具自证。 / ABI tuples are read by the real identity storage type, and cannot be verified by manual coding fixtures alone.
                 let bound=identity::CidByAccountId::<Runtime>::iter().find(|(_,cid)|cid.as_slice().starts_with(b"CN001-CTZN")).unwrap();
                 assert_eq!(identity::AccountIdByCid::<Runtime>::get(&bound.1),Some(bound.0.clone()));
                 assert!(identity::Pallet::<Runtime>::citizen_subject(&bound.0).is_some());
@@ -168,10 +168,10 @@ fn operation_binding_proof_bounds_come_from_current_runtime_metadata() {
         }
     }
     assert_eq!(sizes.len(), 4);
-    // FRAME writer默认1,000,000项对应5层，每层15个33字节散列；沿用其MEL策略。
+    // FRAME writer默认1,000,000项对应5层，每层15个33字节散列；沿用其MEL策略。 / FRAME writer defaults 1,000,000 items corresponding to 5 layers, with 15 33-byte hasches per layer; follow its MEL strategy.
     let proof_per_citizen = sizes.into_iter().sum::<u32>() + 4 * 5 * 15 * 33;
     eprintln!("IDENTITY_PROOF_PER_CITIZEN_BYTES={proof_per_citizen}");
-    // 直接核对Runtime元数据与正式权重的增长量；元数据变更不得静默低估证明。
+    // 直接核对Runtime元数据与正式权重的增长量；元数据变更不得静默低估证明。 / Directly check the growth of Runtime metadata and the official weight; metadata changes should not silently underestimate the proof.
     for (low, high) in [
         (<publicentity::weights::SubstrateWeight<Runtime> as publicentity::weights::WeightInfo>::register_institution_roles(2, 2, 4, 2),
          <publicentity::weights::SubstrateWeight<Runtime> as publicentity::weights::WeightInfo>::register_institution_roles(128, 2, 4, 2)),

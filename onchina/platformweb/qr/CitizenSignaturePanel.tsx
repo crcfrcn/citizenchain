@@ -1,4 +1,4 @@
-// 展示待签二维码并扫描签名响应，统一摄像头生命周期。
+// 展示待签二维码并扫描签名响应，统一摄像头生命周期。 / Display the QR code to be signed and scan the signature response, and unify the camera lifecycle.
 
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { ScannerView, createQrAssembler, SigningQr } from '@gmb/scanner-react';
@@ -18,7 +18,7 @@ export interface CitizenSignaturePanelProps {
   scannerButtonText?: string;
   scannerActiveText?: string;
   scannerDisabled?: boolean;
-  /** 登录第一步需先读账户码，再创建挑战；普通签名流程仍等待真实请求。 */
+  /** 登录第一步需先读账户码，再创建挑战；普通签名流程仍等待真实请求。 / The first step of logging in is to read the account code before creating a challenge; the ordinary signature process is still waiting for the real request. */
   scannerRequiresQr?: boolean;
   scannerLoading?: boolean;
   onDetected: (raw: string) => void | Promise<void>;
@@ -100,7 +100,7 @@ export function CitizenSignaturePanel({
               transition: 'filter 0.3s ease',
             }}
           >
-            {/* 占位与挑战共用同一320px二维码组件及四模块留白；固定文本不创建凭证。 */}
+            {/* 占位与挑战共用同一320px二维码组件及四模块留白；固定文本不创建凭证。 / Placeotion and challenge share the same 320px QR code component and four modules to leave white space; fixed text does not create credentials. */}
             <SigningQr value={qrValue || 'ONCHINA_QR_PLACEHOLDER'} />
           </div>
         </div>

@@ -1,4 +1,4 @@
-//! 固定同一最终块读取实体岗位、任职及identity当前绑定，全部SCALE使用所属共享类型。
+//! 固定同一最终块读取实体岗位、任职及identity当前绑定，全部SCALE使用所属共享类型。 / Fix the same final block to read the current binding of the entity position, position and identity, and all SCALEs use the shared type to which they belong.
 use crate::roles::*;
 use codec::{DecodeAll, Encode};
 use entitybase::{
@@ -58,7 +58,7 @@ fn storage_key(pallet: &str, item: &str, keys: &[Vec<u8>]) -> String {
     }
     nodedesktop::storage::to_hex(&bytes)
 }
-/// 允许调用方注入已固定块的只读入口；解码/闭环规则仍只有此处实现。
+/// 允许调用方注入已固定块的只读入口；解码/闭环规则仍只有此处实现。 / Allow the caller to inject the read-only entrance of the fixed block; decoding/closed-loop rules are still only implemented here.
 pub fn person_binding(
     person: &str,
     read: &mut impl FnMut(&str) -> Result<Option<String>, String>,
@@ -110,7 +110,7 @@ pub fn person_binding_at(person: &str, at: &str) -> Result<Option<(String, Strin
     })
 }
 
-/// 姓名优先读取人员档案；已有创世公民缺档时，仅使用同块链上法代公开资料。
+/// 姓名优先读取人员档案；已有创世公民缺档时，仅使用同块链上法代公开资料。 / The name gives priority to reading personnel files; when there is a missing file for Genesis citizens, only use the legal representative on the same blockchain to disclose information.
 fn person_name(
     person: &str,
     read: &mut impl FnMut(&str) -> Result<Option<String>, String>,
@@ -128,11 +128,11 @@ fn person_name(
             utf8(profile.given_name.to_vec())?,
         ));
     }
-    use primitives::cid::china::{china_zf::CHINA_ZF, citizenchain};
+    use primitives::cid::country::{country_zf::COUNTRY_ZF, citizenchain};
     if person != citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER {
         return Ok((String::new(), String::new()));
     }
-    let security = CHINA_ZF
+    let security = COUNTRY_ZF
         .iter()
         .find(|entry| {
             primitives::cid::code::institution_code_from_cid_number(entry.cid_number)

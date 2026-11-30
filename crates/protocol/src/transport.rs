@@ -1,4 +1,4 @@
-//! 统一二维码传输参数、UR编码、喷泉码恢复和完整性检查；不改变业务或签名字节。
+//! 统一二维码传输参数、UR编码、喷泉码恢复和完整性检查；不改变业务或签名字节。 / Unify QR transport parameters, UR encoding, fountain-code recovery, and integrity checks without changing business logic or signed bytes.
 
 use crc::{Crc, CRC_32_ISO_HDLC};
 
@@ -10,7 +10,7 @@ pub const QUIET_ZONE: usize = 4;
 pub const MAX_VERSION: usize = 20;
 pub const IDLE_MS: u64 = 300_000;
 pub const MAX_FRAME_BYTES: usize = 2048;
-// 宿主传输容纳塔塔既有大请求；各产品仍执行自身更严格的业务上限。
+// 宿主传输容纳塔塔既有大请求；各产品仍执行自身更严格的业务上限。 / The host transmission accommodates Tata's existing large requests; each product still implements its own stricter business ceiling.
 pub const MAX_MESSAGE_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_PARTS: usize = (MAX_MESSAGE_BYTES + 9).div_ceil(FRAGMENT_BYTES);
 pub fn profile() -> String {
@@ -20,7 +20,7 @@ pub fn profile() -> String {
 const UR_TYPE: &str = "citizen";
 const CRC: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
 
-// 平台只提供单调时钟；超时重置和恢复规则仍只在公共核心实现。
+// 平台只提供单调时钟；超时重置和恢复规则仍只在公共核心实现。 / The platform only provides monotonous clocks; timeout reset and recovery rules are still only implemented in the public core.
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
 extern "C" { fn qr_now_ms() -> f64; }
@@ -52,7 +52,7 @@ fn message_text(bytes: &[u8]) -> Result<String, String> {
     String::from_utf8(text.to_vec()).map_err(|_| "二维码消息不是UTF-8".into())
 }
 
-/// 短消息只显示一张；长消息持续产生新的冗余帧，不循环固定片段。
+/// 短消息只显示一张；长消息持续产生新的冗余帧，不循环固定片段。 / Only one short message is displayed; long messages continue to generate new redundant frames and do not loop fixed fragments.
 pub struct Encoder {
     single: Option<String>,
     fountain: Option<ur::Encoder>,
@@ -63,7 +63,7 @@ impl Encoder {
     pub fn new(text: &str) -> Result<Self, String> {
         let message = cbor_message(text)?;
         let frame = ur::encode(&message, UR_TYPE).to_ascii_uppercase();
-        // Model 2版本20/M可容纳970个字母数字字符；静态判定与400字节分片独立。
+        // Model 2版本20/M可容纳970个字母数字字符；静态判定与400字节分片独立。 / Model 2 version 20/M can accommodate 970 alphanumeric characters; static judgment is independent of 400-byte fragmentation.
         if frame.len() <= 970 {
             return Ok(Self { single: Some(frame), fountain: None, sequence: 0 });
         }
@@ -76,7 +76,7 @@ impl Encoder {
 
     pub fn next_frame(&mut self) -> Result<String, String> {
         if let Some(frame) = &self.single { return Ok(frame.clone()); }
-        // 所选上游URI解析器使用u16序号；不能产生接收方无法解析的帧。
+        // 所选上游URI解析器使用u16序号；不能产生接收方无法解析的帧。 / The selected upstream URI parser uses u16 sequence numbers; do not generate frames the receiver cannot parse.
         if self.sequence >= u16::MAX as usize { return Err("二维码播放会话已结束，请重新打开".into()); }
         self.sequence += 1;
         let frame = self.fountain.as_mut().ok_or("二维码编码器已关闭")?
@@ -90,7 +90,7 @@ impl Encoder {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Metadata { count: usize, length: usize, checksum: u32, fragment: usize }
 
-/// 进度只是估计值；只有恢复、CRC及消息封装全部核验后才返回完整消息。
+/// 进度只是估计值；只有恢复、CRC及消息封装全部核验后才返回完整消息。 / The progress is only an estimate; the full message will only be returned after recovery, CRC and message encapsulation are all verified.
 #[derive(Debug, PartialEq)]
 pub struct Received { pub progress: u8, pub text: Option<String> }
 
@@ -149,7 +149,7 @@ impl Decoder {
             self.updated = Some(now);
             return Ok(Received { progress: self.fountain.progress().min(99), text: None });
         }
-        // 限制每个窗口的有效处理预算，重复或恶意输入不能无限积累状态。
+        // 限制每个窗口的有效处理预算，重复或恶意输入不能无限积累状态。 / Bound each window's effective processing budget so repeated or malicious input cannot accumulate unbounded state.
         if self.received >= MAX_PARTS * 4 { return Err("二维码接收会话超限，请重新扫描".into()); }
         self.fountain.receive(&frame).map_err(|error| format!("二维码恢复失败：{error}"))?;
         self.seen.insert(sequence, digest);

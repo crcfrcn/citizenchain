@@ -1,9 +1,9 @@
-//! 以黄金布局验证机构记录的SCALE字段顺序。
+//! 以黄金布局验证机构记录的SCALE字段顺序。 / Verify the order of the SCALE fields recorded by the institution with a golden layout.
 
 use crate::*;
 use codec::Encode;
 
-/// 机构记录的声明序就是 SCALE 存储契约，NodeGuard 按同一顺序完整解码。
+/// 机构记录的声明序就是 SCALE 存储契约，NodeGuard 按同一顺序完整解码。 / The declaration order of the institution's record is the SCALE storage contract, and NodeGuard decodes completely in the same order.
 #[test]
 fn institution_info_field_order_matches_node_guard() {
     let value = InstitutionInfo {

@@ -1,4 +1,4 @@
-//! 运行时交易与阶段切换的专属测试，入口和夹具均归本模块。
+//! 运行时交易与阶段切换的专属测试，入口和夹具均归本模块。 / The exclusive test of runtime trading and stage switching, entrance and fixtures belong to this module.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use codec::{Decode, Encode};
@@ -17,7 +17,7 @@ use sp_runtime::{
     transaction_validity::TransactionSource,
 };
 
-// 保留原交易测试的初始化条件，夹具不再依赖外部测试模块。
+// 保留原交易测试的初始化条件，夹具不再依赖外部测试模块。 / Keep the initialization conditions of the original transaction test, and fixtures no longer rely on external test modules.
 fn new_test_ext() -> sp_io::TestExternalities {
     let storage = RuntimeGenesisConfig::default()
         .build_storage()
@@ -248,7 +248,7 @@ fn sr_v5_transfer_keeps_the_original_amount_fee_nonce_and_key_storage() {
 fn ethereum_general_transport_keeps_the_sdk_validation_path() {
     use sp_runtime::traits::Checkable;
     use sp_runtime::transaction_validity::{InvalidTransaction, TransactionValidityError};
-    // 仅构造不可通过Ethereum解码的公开负例；确认抵达SDK检查而非普通原生认证闸门。
+    // 仅构造不可通过Ethereum解码的公开负例；确认抵达SDK检查而非普通原生认证闸门。 / Only construct a public negative instance that cannot be decoded through Ethereum; confirm that it reaches the SDK inspection instead of the ordinary native authentication gate.
     let call = RuntimeCall::decode(&mut &[35u8, 0, 4, 0][..]).unwrap();
     let transaction: UncheckedExtrinsic = generic::UncheckedExtrinsic::from_parts(call,
         Preamble::General(ExtensionVariant::V0(extra(0)))).into();

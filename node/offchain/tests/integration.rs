@@ -1,4 +1,4 @@
-//! 验证最近清算批次序号的链存储键布局。
+//! 验证最近清算批次序号的链存储键布局。 / Verify the chain storage key layout of the recently cleared batch serial number.
 
 use super::*;
 

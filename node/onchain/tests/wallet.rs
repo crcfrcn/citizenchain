@@ -1,4 +1,4 @@
-//! 验证钱包名称、签名模式和账户目录持久化合同。
+//! 验证钱包名称、签名模式和账户目录持久化合同。 / Verify the wallet name, signature mode and account directory persistence contract.
 
 use crate::wallet::decode_store;
 use crate::wallet::SignMode;
@@ -146,7 +146,7 @@ fn current_store_rejects_duplicates_and_inconsistent_accounts() {
     let mut dangling = store;
     dangling.active_account_id =
         Some("0x2222222222222222222222222222222222222222222222222222222222222222".to_string());
-    // Cold 文件的活动标识可能指向动态 Hot；读取时只校验规范格式并原样保留。
+    // Cold 文件的活动标识可能指向动态 Hot；读取时只校验规范格式并原样保留。 / The active identification of the Cold file may point to the dynamic Hot; when reading, only check the standard format and keep it as it is.
     assert_eq!(
         decode_store(&serde_json::to_string(&dangling).unwrap()).unwrap(),
         dangling

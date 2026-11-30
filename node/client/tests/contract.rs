@@ -1,4 +1,4 @@
-//! 验证账户存储键及逐钱包真实资金事件的只读解码。
+//! 验证账户存储键及逐钱包真实资金事件的只读解码。 / Verify the read-only decoding of account storage keys and real fund events in each wallet.
 
 use crate::query::system_account_key;
 
@@ -6,7 +6,7 @@ use crate::query::system_account_key;
 fn system_account_key_has_correct_length() {
     let account_id = "0xa5423e483bba281da84b99620a670718d5a7eceb5ae720f7d492e8b5c2570d84";
     let key = system_account_key(account_id).unwrap();
-    // 0x 前缀 + (16+16+16+32)*2 hex 字符 = 2 + 160 = 162
+    // 0x 前缀 + (16+16+16+32)*2 hex 字符 = 2 + 160 = 162 / 0x prefix + (16+16+16+32)*2 hex characters = 2 + 160 = 162
     assert_eq!(key.len(), 162);
 }
 
@@ -24,7 +24,7 @@ fn transaction_history_reads_actual_batch_receipts_without_guard_dependencies(){
             runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),payer.clone().into(),50_000).unwrap();
             runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),recipient.clone().into(),111).unwrap();
             runtime::System::reset_events();runtime::System::note_finished_initialize();
-            // 从Runtime公开调用编码构造合成批次，不改变Runtime或守卫。
+            // 从Runtime公开调用编码构造合成批次，不改变Runtime或守卫。 / Publicly call the coding structure from Runtime to synthesize the batch without changing the Runtime or guard.
             let make=|to:sp_runtime::AccountId32,amount:u128|(4u8,0u8,to,amount,Vec::<u8>::new()).encode();
             let mut encoded=vec![27,if atomic{2}else{4}];encoded.extend(codec::Compact(3u32).encode());
             for (to,amount) in [(recipient.clone(),100u128),(sp_runtime::AccountId32::new([204;32]),1),(recipient,last)]{encoded.extend(make(to,amount));}
@@ -61,7 +61,7 @@ fn transaction_history_reads_signed_v4_with_declared_parent_types(){
         let body=vec![sp_runtime::OpaqueExtrinsic::try_from_encoded_extrinsic(&legacy.encode()).unwrap()];
         let result=call.dispatch(runtime::RuntimeOrigin::signed(payer));runtime::System::note_applied_extrinsic(&result,Default::default());
         let published=runtime::Runtime::metadata_at_version(15).unwrap();let frame_metadata::RuntimeMetadata::V15(mut parent)=crate::codec::decode_runtime_metadata(published.as_slice()).unwrap() else{panic!("需要V15元数据")};
-        // 用SDK公开的历史类型声明父交易格式；不引用守卫或重算收费规则。
+        // 用SDK公开的历史类型声明父交易格式；不引用守卫或重算收费规则。 / Use the history type published by the SDK to declare the parent transaction format; do not refer to the guarding or recalculating the charging rules.
         let address=parent.types.types.iter().find(|ty|ty.ty.path.segments.last().is_some_and(|name|name=="MultiAddress")).expect("公开地址类型").id;
         let signature=parent.types.types.iter().find(|ty|ty.ty.path.segments.last().is_some_and(|name|name=="MultiSignature")).expect("公开签名类型").id;
         parent.extrinsic.version=4;parent.extrinsic.address_ty=address.into();parent.extrinsic.signature_ty=signature.into();parent.extrinsic.signed_extensions.retain(|extension|extension.identifier!=<chain_signing::mldsa::Authenticate<runtime::Runtime> as TransactionExtension<runtime::RuntimeCall>>::IDENTIFIER);
@@ -81,7 +81,7 @@ fn transaction_history_includes_finalization_income_without_extrinsic(){
         runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),payer.clone().into(),50_000).unwrap();
         runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),recipient.clone().into(),111).unwrap();
         runtime::System::reset_events();runtime::System::note_finished_extrinsics();
-        // 合成最终化阶段真实余额事件，保证区块奖励等非交易收入不被查询遗漏。
+        // 合成最终化阶段真实余额事件，保证区块奖励等非交易收入不被查询遗漏。 / The real balance event in the finalization stage ensures that non-transaction income such as block rewards is not missed.
         let call=runtime::RuntimeCall::decode(&mut (4u8,0u8,recipient,1000u128,Vec::<u8>::new()).encode().as_slice()).unwrap();
         call.dispatch(runtime::RuntimeOrigin::signed(payer)).unwrap();
         let metadata=runtime::Runtime::metadata_at_version(16).unwrap();
@@ -103,7 +103,7 @@ fn transaction_history_reads_dust_amount_without_duplicate_endowment(){
         runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),payer.clone().into(),ed*10).unwrap();
         runtime::System::reset_events();runtime::System::note_finished_extrinsics();
         let amount=ed*10-1;
-        // 使用Runtime内部余额接口产生尘埃事件；不开放链端已禁止的Balances外部调用。
+        // 使用Runtime内部余额接口产生尘埃事件；不开放链端已禁止的Balances外部调用。 / Use the Runtime internal balance interface to generate dust events; do not open the external calls of Balances that have been banned on the chain.
         runtime::Balances::transfer_allow_death(runtime::RuntimeOrigin::signed(payer),recipient.into(),amount).unwrap();
         let metadata=runtime::Runtime::metadata_at_version(16).unwrap();
         let raw=runtime::System::events().encode();

@@ -1,4 +1,4 @@
-// 展示并绑定或更换矿工奖励账户。
+// 展示并绑定或更换矿工奖励账户。 / Display and bind or replace the miner reward account.
 
 import { sanitizeError } from "../client/tauri";
 import { AddressScanModal } from "../desktop/scanner";
@@ -15,7 +15,7 @@ type Props = {
 
 type BindStatus = null | 'binding' | 'success' | 'failed' | 'timeout';
 
-/** 管理奖励账户；账户 ID 是唯一标识，CC58 地址仅用于输入与展示。 */
+/** 管理奖励账户；账户 ID 是唯一标识，CC58 地址仅用于输入与展示。 / Manage reward accounts; account ID is the unique identification, and the CC58 address is only used for input and display. */
 export function RewardAccountSection({ rewardAccount, onUpdated }: Props) {
   const [input, setInput] = useState('');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -29,7 +29,7 @@ export function RewardAccountSection({ rewardAccount, onUpdated }: Props) {
   const hasBoundAddress = boundAddress !== null;
   const actionText = hasBoundAddress ? '变更地址' : '绑定地址';
 
-  // 监听后台链上绑定结果事件（仅在用户主动发起绑定后才响应）
+  // 监听后台链上绑定结果事件（仅在用户主动发起绑定后才响应） / Listen to the binding result event on the background chain (only respond after the user takes the initiative to initiate the binding)
   useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
@@ -56,7 +56,7 @@ export function RewardAccountSection({ rewardAccount, onUpdated }: Props) {
           },
         );
       } catch {
-        // listen 不可用时静默降级
+        // listen 不可用时静默降级 / Listen downgrade silently when it is not available
       }
     })();
     return () => {

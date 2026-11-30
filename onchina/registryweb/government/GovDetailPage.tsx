@@ -1,4 +1,4 @@
-// 展示公权机构详情及其账户和资料入口。
+// 展示公权机构详情及其账户和资料入口。 / Display the details of public authorities and their accounts and information entrances.
 
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
 import { RolesView } from '@gmb/onchina-platform/institutions/RolesView';
@@ -19,23 +19,23 @@ import { institutionDetailCacheKey, readCachedInstitutionDetail, writeCachedInst
 import { InstitutionDetailNavLayout } from '@gmb/onchina-platform/workspace/DetailLayout';
 import { OperationRecords } from './OperationRecords';
 import { InstitutionConfigurationPanel as InstitutionGovernancePanel } from '../controls/Configuration';
-// 机构详情页(调度器)。各类机构统一使用左侧导航详情布局;
-// 私权机构仍由 PrivateDetailLayout 承接本模块独有编辑逻辑。
+// 机构详情页(调度器)。各类机构统一使用左侧导航详情布局; / Agency details page (scheduler). All kinds of institutions uniformly use the detailed layout of the left navigation;
+// 私权机构仍由 PrivateDetailLayout 承接本模块独有编辑逻辑。 / Private rights institutions are still undertaken by PrivateDetailLayout's unique editing logic of this module.
 
 interface Props {
   auth: AdminAuth;
   cidNumber: string;
   canWrite: boolean;
-  /** 不传则隐藏返回按钮(注册局机构直接进详情、或联邦注册局无上一级时)。 */
+  /** 不传则隐藏返回按钮(注册局机构直接进详情、或联邦注册局无上一级时)。 / If it is not transmitted, the return button is hidden (when the registry directly enters the details, or when the Federal Registry has no upper level). */
   onBack?: () => void;
-  /** 返回按钮文案,默认「返回列表」。 */
+  /** 返回按钮文案,默认「返回列表」。 / Return button copy, default "back to list". */
   backLabel?: string;
   /**
-   * 详情数据加载覆盖。不传则走默认 getInstitution(auth, cidNumber)(带 scope 校验)。
-   * 联邦注册局走 scope-bypass 的 getFederalRegistry,通过此 prop 注入。
+   * 详情数据加载覆盖。不传则走默认 getInstitution(auth, cidNumber)(带 scope 校验)。 / Detailed data loading overlay. If you don't pass, go to the default getInstitution(auth, cidNumber) (with scope verification).
+   * 联邦注册局走 scope-bypass 的 getFederalRegistry,通过此 prop 注入。 / The Federal Registry goes to the scope-bypass getFederalRegistry and injects through this prop.
    */
   loadDetail?: () => Promise<InstitutionDetail>;
-  /** 初始机构详情分区。 */
+  /** 初始机构详情分区。 / The initial institutional details subdivision. */
   initialActiveKey?: string;
 }
 
@@ -69,7 +69,7 @@ export const GovDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, onBa
         setDetail(next);
         writeCachedInstitutionDetail(detailCacheKey, next);
       })
-      .catch(() => { /* 静默：后台刷新失败不弹窗 */ })
+      .catch(() => { /* 静默：后台刷新失败不弹窗 / Silent: No pop-up window when the background refresh fails */ })
       .finally(() => {
         if (!cached) setLoading(false);
       });
@@ -148,7 +148,7 @@ export const GovDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, onBa
     );
 
     const accountListSection = (
-      // 注册局详情页账户列表只读:能看不能增删,增删归机构自己的工作台。
+      // 注册局详情页账户列表只读:能看不能增删,增删归机构自己的工作台。 / The account list on the details page of the registry is read-only: it can be seen and cannot be added or deleted. The addition and deletion belongs to the agency's own workbench.
       <Card type="inner" title={`账户列表(${accounts.length})`}>
         <AccountList accounts={accounts} loading={loading} canDelete={false} />
       </Card>
@@ -214,7 +214,7 @@ export const GovDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, onBa
 
       {inst && detail && (
         <>
-          {/* ── 私权机构:保留独立编辑逻辑,接入共享左侧导航布局。 ── */}
+          {/* ── 私权机构:保留独立编辑逻辑,接入共享左侧导航布局。 ── / ── Private authority: retain independent editing logic and access the shared left navigation layout. ── */}
           {inst.category === 'PRIVATE_INSTITUTION' ? (
             <PrivateDetailLayout
               auth={auth}

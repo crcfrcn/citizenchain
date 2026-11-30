@@ -1,4 +1,4 @@
-//! 使用旧链 SCALE 布局和本机最终状态副本排演机构升级。
+//! 使用旧链 SCALE 布局和本机最终状态副本排演机构升级。 / Use the old chain SCALE layout and the local final state copy rehearsal agency to upgrade.
 
 use super::*;
 use crate::migrations::{
@@ -28,7 +28,7 @@ fn fixture() -> (
     AccountId,
     identity::CidNumberBound,
 ) {
-    let entry = &CHINA_CB[0];
+    let entry = &COUNTRY_CB[0];
     let cid = test_cid_number(entry.cid_number.as_bytes());
     let wallet = AccountId::new([19; 32]);
     let person = fixture_person(&wallet, "CTZN");
@@ -374,7 +374,7 @@ fn idle_proposal(status: u8, personal: bool) -> engingcore::Proposal<BlockNumber
         } else {
             primitives::cid::code::NRC
         }),
-        actor_cid_number: (!personal).then(|| test_cid_number(CHINA_CB[0].cid_number.as_bytes())),
+        actor_cid_number: (!personal).then(|| test_cid_number(COUNTRY_CB[0].cid_number.as_bytes())),
         execution_account_id: personal.then(|| AccountId::new([81; 32])),
         subject_cid_numbers: Default::default(),
         start: 1,
@@ -515,7 +515,7 @@ fn entity_preflight_preserves_terminal_history_and_valid_retry_deadline_referenc
                 sp_io::storage::set(&key, &value);
                 saved.push((key, value));
             }
-            // 只有历史个人提案、票据和原保留期，不构成旧个人有效账户或待执行动作。
+            // 只有历史个人提案、票据和原保留期，不构成旧个人有效账户或待执行动作。 / Only historical personal proposals, bills and original retention periods do not constitute old personal valid accounts or pending actions.
             let key = engingcore::ScheduledCleanups::<Runtime>::hashed_key_for(0u64);
             let value = if legacy_ids {
                 (21703u32, 0u64).encode()
@@ -651,7 +651,7 @@ fn entity_preflight_allows_empty_legacy_personal_and_current_personal_after_migr
     });
 }
 
-/// 迁移以有界钩子推进，普通签名交易仍可组成合法非空块，治理写入暂停。
+/// 迁移以有界钩子推进，普通签名交易仍可组成合法非空块，治理写入暂停。 / Migration is promoted by bounded hooks, and ordinary signature transactions can still form legal non-empty blocks, and the management of writing is suspended.
 #[test]
 fn entity_migration_keeps_nonempty_blocks_and_rejects_governance_writes() {
     use sp_runtime::traits::Header as _;
@@ -693,10 +693,10 @@ fn entity_migration_keeps_nonempty_blocks_and_rejects_governance_writes() {
     });
 }
 
-/// 使用现有公民 CID，合成旧钱包任职及已换绑状态；不创建第二个创世公民。
+/// 使用现有公民 CID，合成旧钱包任职及已换绑状态；不创建第二个创世公民。 / Use the existing citizen CID, synthesize the old wallet to serve and change the binding status; do not create a second Genesis citizen.
 fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
     use crate::migrations::OldRepresentative;
-    use primitives::cid::china::{china_zf, citizenchain};
+    use primitives::cid::country::{country_zf, citizenchain};
     let person = test_cid_number(citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER.as_bytes());
     let old = AccountId::new([71; 32]);
     let current = AccountId::new([72; 32]);
@@ -715,21 +715,21 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
             revoked_at: None,
         },
     );
-    let security = china_zf::CHINA_ZF
+    let security = country_zf::COUNTRY_ZF
         .iter()
         .find(|entry| {
             primitives::cid::code::institution_code_from_cid_number(entry.cid_number)
                 == Some(primitives::cid::code::FSC)
         })
         .unwrap();
-    let registry = china_zf::CHINA_ZF
+    let registry = country_zf::COUNTRY_ZF
         .iter()
         .find(|entry| {
             primitives::cid::code::institution_code_from_cid_number(entry.cid_number)
                 == Some(primitives::cid::code::FRG)
         })
         .unwrap();
-    let judicial = primitives::cid::china::china_sf::CHINA_SF
+    let judicial = primitives::cid::country::country_sf::COUNTRY_SF
         .iter()
         .find(|entry| {
             primitives::cid::code::institution_code_from_cid_number(entry.cid_number)
@@ -755,7 +755,7 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
             security.cid_number,
             security.main_account,
             security.fee_account,
-            china_zf::FSC_FIXED_ROLES
+            country_zf::FSC_FIXED_ROLES
                 .iter()
                 .map(|r| r.to_vec())
                 .collect(),
@@ -764,9 +764,9 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
         ),
         (
             true,
-            CHINA_CB[0].cid_number,
-            CHINA_CB[0].main_account,
-            CHINA_CB[0].fee_account,
+            COUNTRY_CB[0].cid_number,
+            COUNTRY_CB[0].main_account,
+            COUNTRY_CB[0].fee_account,
             vec![COMMITTEE.to_vec()],
             false,
             13,
@@ -905,7 +905,7 @@ fn assert_founder_assignments(person: &identity::CidNumberBound, current: &Accou
         .unwrap();
     let registry = primitives::governance_skeleton::federal_registry_institution();
     let expected = [
-        (CHINA_CB[0].cid_number, COMMITTEE.to_vec()),
+        (COUNTRY_CB[0].cid_number, COMMITTEE.to_vec()),
         (
             registry.cid_number,
             primitives::governance_skeleton::province_commissioner_role_code(*b"GZ"),
@@ -1007,7 +1007,7 @@ fn assert_founder_assignments(person: &identity::CidNumberBound, current: &Accou
         .collect();
     assert_eq!(representatives.len(), 2);
     assert!(representatives.iter().all(|row| &row.person_cid == person));
-    let nrc = test_cid_number(CHINA_CB[0].cid_number.as_bytes());
+    let nrc = test_cid_number(COUNTRY_CB[0].cid_number.as_bytes());
     let role: publicentity::RoleCodeOf = COMMITTEE.to_vec().try_into().unwrap();
     assert_eq!(
         publicentity::InstitutionRoles::<Runtime>::get(&nrc, &role)
@@ -1038,7 +1038,7 @@ fn entity_migration_keeps_five_rebound_assignments_and_adds_seven_seats_once() {
     sp_io::TestExternalities::default().execute_with(|| {
         let (person, old, current) = founder_fixture();
         System::set_block_number(726);
-        // 旧钱包即使后来属于另一人员，也不得把五条原任职转给该人员。
+        // 旧钱包即使后来属于另一人员，也不得把五条原任职转给该人员。 / Even if the old wallet belongs to another person later, the original position of the five articles shall not be transferred to that person.
         let other = fixture_person(&old, "CTZN");
         assert_ne!(other, person);
         genesis::Phase::<Runtime>::put(genesis::ChainPhase::Operation);
@@ -1123,7 +1123,7 @@ fn migration_guard_institution_uses_explicit_layout_and_never_restores_wallet_au
     sp_io::TestExternalities::default().execute_with(|| {
         let (person, old, current) = founder_fixture();
         let cid = test_cid_number(
-            primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION
+            primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION
                 .cid_number
                 .as_bytes(),
         );
@@ -1340,7 +1340,7 @@ fn entity_migration_rejects_invalid_founder_evidence_before_writing() {
                 }),
                 _ => {
                     let cid = test_cid_number(
-                        primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION
+                        primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION
                             .cid_number
                             .as_bytes(),
                     );
@@ -1366,7 +1366,7 @@ fn entity_migration_rejects_invalid_founder_evidence_before_writing() {
 fn entity_migration_founder_target_conflict_does_not_write_any_new_seat() {
     sp_io::TestExternalities::default().execute_with(|| {
         let (person, _, current) = founder_fixture();
-        let cid = test_cid_number(CHINA_CB[0].cid_number.as_bytes());
+        let cid = test_cid_number(COUNTRY_CB[0].cid_number.as_bytes());
         let role: publicentity::RoleCodeOf = COMMITTEE.to_vec().try_into().unwrap();
         let mut key = storage_key(OLD, b"InstitutionRoleAssignments", &cid);
         add_key(&mut key, &role);
@@ -1485,7 +1485,7 @@ fn entity_migration_late_duplicate_or_full_seat_rolls_back_all_seven_replacement
             }
             assert!(Institutions::ongoing());
             assert!(!sp_io::storage::exists(RESULT));
-            let nrc = test_cid_number(CHINA_CB[0].cid_number.as_bytes());
+            let nrc = test_cid_number(COUNTRY_CB[0].cid_number.as_bytes());
             let committee: publicentity::RoleCodeOf = COMMITTEE.to_vec().try_into().unwrap();
             assert!(
                 publicentity::InstitutionRoleAssignments::<Runtime>::get(&nrc, &committee)
@@ -1537,7 +1537,7 @@ fn entity_migration_replays_finalized_chain_state() {
         ..Default::default()
     };
     let mut ext = sp_io::TestExternalities::new_with_state_version(storage, version);
-    // 使用锁定SDK真实证明记录器只读枚举全部来源和目标；不绕过生产迁移预算。
+    // 使用锁定SDK真实证明记录器只读枚举全部来源和目标；不绕过生产迁移预算。 / Enumerate all sources and targets read-only using the pinned SDK's actual proof recorder; do not bypass the production migration budget.
     let ((scanned, payload), proof) = ext.execute_and_prove(|| {
         let mut scanned = 0usize;
         let mut payload = 0usize;
@@ -1598,7 +1598,7 @@ fn entity_migration_replays_finalized_chain_state() {
         let source_accounts = history(&prefix(b"PublicManage", b"InstitutionAccounts")).len()
             + history(&prefix(b"PrivateManage", b"InstitutionAccounts")).len();
         let foundation = test_cid_number(
-            primitives::cid::china::citizenchain::CITIZENCHAIN_FOUNDATION
+            primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION
                 .cid_number
                 .as_bytes(),
         );
@@ -1611,7 +1611,7 @@ fn entity_migration_replays_finalized_chain_state() {
             .unwrap()
             .cid_number;
         <Runtime as frame_system::Config>::SingleBlockMigrations::on_runtime_upgrade();
-        // 原岗位中当前已绑定的人员逐条保留；创世原五职和七个接替岗位另行精确断言。
+        // 原岗位中当前已绑定的人员逐条保留；创世原五职和七个接替岗位另行精确断言。 / The currently bound personnel in the original position are retained one by one; the original five positions of Genesis and seven succession positions will be accurately asserted separately.
         let mut bound_rows = Vec::new();
         for public in [true, false] {
             let pallet = if public {
@@ -1719,7 +1719,7 @@ fn grandpa_storage(pallet: &[u8]) -> std::collections::BTreeMap<Vec<u8>, Vec<u8>
 
 fn seed_old_grandpa_keys() -> (engingcore::CidNumber, [u8; 32]) {
     let mut result = None;
-    for (index, institution) in CHINA_CB.iter().enumerate() {
+    for (index, institution) in COUNTRY_CB.iter().enumerate() {
         let cid = test_cid_number(institution.cid_number.as_bytes());
         let key = sp_core::ed25519::Pair::from_seed(&[(index + 1) as u8; 32])
             .public()
@@ -1765,7 +1765,7 @@ fn assert_grandpa_prefix_moved() {
     assert_eq!(grandpa_storage(b"Grandpa"), consensus);
     assert_eq!(
         grandpakey::CurrentGrandpaKeys::<Runtime>::iter().count(),
-        CHINA_CB.len(),
+        COUNTRY_CB.len(),
     );
     for (cid, key) in grandpakey::CurrentGrandpaKeys::<Runtime>::iter() {
         assert_eq!(
@@ -1867,7 +1867,7 @@ fn grandpa_key_migration_replays_finalized_authority_state() {
     });
 }
 
-/// 查看整个外部执行环境的原始状态，包含此次迁移不会触达的上游存储。
+/// 查看整个外部执行环境的原始状态，包含此次迁移不会触达的上游存储。 / View the original state of the entire external execution environment, including the upstream storage that will not be reached by this migration.
 fn top_storage() -> std::collections::BTreeMap<Vec<u8>, Vec<u8>> {
     let mut cursor = Vec::new();
     let mut result = std::collections::BTreeMap::new();
@@ -1979,7 +1979,7 @@ fn prefix_migrations_accept_only_frame_initialized_version_keys() {
             sp_io::storage::set(&prefix(old.as_bytes(), b"Fixture"), &[1, 2, 3]);
         }
         let (cid, _) = seed_old_grandpa_keys();
-        // 与 Executive 相同：FRAME 先初始化所有新注册名，再运行本链迁移。
+        // 与 Executive 相同：FRAME 先初始化所有新注册名，再运行本链迁移。 / Same as Executive: FRAME initializes all new registered names first, and then runs this chain migration.
         AllPalletsWithSystem::before_all_runtime_migrations();
         crate::migrations::RenamePallets::on_runtime_upgrade();
         for (old, new, _) in crate::migrations::renamed_pallets() {
@@ -1990,7 +1990,7 @@ fn prefix_migrations_accept_only_frame_initialized_version_keys() {
                     .as_ref(),
                 &[1, 2, 3]
             );
-            // 框架刚写的代码版本不能冒充旧模块的实际存储版本。
+            // 框架刚写的代码版本不能冒充旧模块的实际存储版本。 / The newly written code version of the framework cannot pretend to be the actual storage version of the old module.
             assert_eq!(
                 unhashed::get::<u16>(&prefix(new.as_bytes(), b":__STORAGE_VERSION__:")),
                 Some(0)
@@ -2043,8 +2043,8 @@ fn first_party_prefix_move_replays_finalized_state_and_keeps_upstream() {
     });
 }
 
-/// 必须交付完整最终状态和本轮候选；普通单元测试不连接节点，也不隐式下载候选。
-/// 所有业务迁移均由真实 Wasm API 执行，原生环境仅负责迁移前后对账。
+/// 必须交付完整最终状态和本轮候选；普通单元测试不连接节点，也不隐式下载候选。 / The complete final state and this round of candidates must be delivered; ordinary unit tests do not connect nodes and do not implicitly download candidates.
+/// 所有业务迁移均由真实 Wasm API 执行，原生环境仅负责迁移前后对账。 / All business migrations are performed by the real Wasm API, and the native environment is only responsible for reconciliation before and after migration.
 #[test]
 #[ignore = "通过塔塔控制台显式交付全量最终状态与本轮 Wasm 候选"]
 fn full_state_wasm_migration_replay() {
@@ -2074,8 +2074,8 @@ fn full_state_wasm_migration_replay() {
         .map(|row| (bytes(&row[0]), bytes(&row[1])))
         .collect();
     assert_eq!(original.len(), rows.len(), "快照不得包含重复键");
-    // 为真实节点的隔离RPC验收交付近期归档；只保存一个完整基点和后续真实状态差量。
-    // 末尾完成记录必须在全部业务对账通过后写入，不能将中断现场当作通过的检查点。
+    // 为真实节点的隔离RPC验收交付近期归档；只保存一个完整基点和后续真实状态差量。 / For the isolated RPC acceptance and delivery of the real node, the recent archiving; only one complete base point and the subsequent real status difference are kept.
+    // 末尾完成记录必须在全部业务对账通过后写入，不能将中断现场当作通过的检查点。 / The final completion record must be written after all business reconciliations are passed, and the interrupted workspace cannot be treated as a passing checkpoint.
     let mut archive = std::env::var_os("CITIZENCHAIN_REPLAY_ARCHIVE").map(|path| {
         let first = std::env::var("CITIZENCHAIN_REPLAY_ARCHIVE_FROM")
             .expect("归档起点必须显式交付")
@@ -2091,8 +2091,8 @@ fn full_state_wasm_migration_replay() {
     let state_version =
         StateVersion::try_from(snapshot["version"]["stateVersion"].as_u64().unwrap() as u8)
             .unwrap();
-    // SDK 计量后端的构造器固定采用 V1；从空后端按原链真实 V0 布局导入，
-    // 避免重编码长值节点而改变状态根，也不改动锁定 SDK。
+    // SDK 计量后端的构造器固定采用 V1；从空后端按原链真实 V0 布局导入， / The constructor of the SDK measurement back-end is fixedly V1; from the empty back-end, it is imported according to the real V0 layout of the original chain,
+    // 避免重编码长值节点而改变状态根，也不改动锁定 SDK。 / Avoid recoding long-value nodes to change the state root, and do not change the pinned SDK.
     let backend = BackendState::new(Storage::default(), None, true, true).unwrap();
     let (root, transaction) = backend.storage_root(
         original
@@ -2105,7 +2105,7 @@ fn full_state_wasm_migration_replay() {
         .unwrap();
     assert_eq!(root.as_bytes(), bytes(&snapshot["header"]["stateRoot"]));
 
-    // 先验证未替换代码时的真实状态根；仅离线后端接收候选，不写真实链。
+    // 先验证未替换代码时的真实状态根；仅离线后端接收候选，不写真实链。 / Verify the real state root when the code is not replaced first; only the offline back-end receives the candidate, not the real chain.
     let candidate =
         std::fs::read(std::env::var_os("CITIZENCHAIN_REPLAY_WASM").expect("需要本轮 Wasm 候选"))
             .unwrap();
@@ -2117,8 +2117,8 @@ fn full_state_wasm_migration_replay() {
     };
     let mut overlay = OverlayedChanges::<BlakeTwo256>::default();
     overlay.set_storage(b":code".to_vec(), Some(candidate.clone()));
-    // 单独加入公开合成测试账户，用真实 V5 ML-DSA 备注交易组成非空区块。
-    // 原链账户、机构、任职和历史不改；原状态根已在加入夹具前逐字节核对。
+    // 单独加入公开合成测试账户，用真实 V5 ML-DSA 备注交易组成非空区块。 / Join the public synthetic test account separately and use the real V5 ML-DSA note transaction to form a non-empty block.
+    // 原链账户、机构、任职和历史不改；原状态根已在加入夹具前逐字节核对。 / The original chain account, institution, position and history have not been changed; the original status root has been checked by byte before adding fixtures.
     let child = [0x5c; 32];
     let public = mldsa::public_key(&child);
     let signer = AccountId::new(mldsa::account_id(&public));
@@ -2153,7 +2153,7 @@ fn full_state_wasm_migration_replay() {
     commit(&mut overlay);
     let mut executor =
         sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::builder().build();
-    // API耗时含执行器编译和宿主调用，单独排除测试签名、提交及归档。
+    // API耗时含执行器编译和宿主调用，单独排除测试签名、提交及归档。 / API is time-consuming, including actuator compilation and host call, and excludes test signatures, submissions and archiving separately.
     let api_elapsed = Cell::new(Duration::ZERO);
     let invoke = |executor: &sc_executor::WasmExecutor<sp_io::SubstrateHostFunctions>,
                   overlay: &mut OverlayedChanges<BlakeTwo256>,
@@ -2248,7 +2248,7 @@ fn full_state_wasm_migration_replay() {
         implicit
     });
     for step in 0..12_000u32 {
-        // 丢弃执行器缓存后仅凭已提交后端继续，检验升级和续跑不会依赖进程内状态。
+        // 丢弃执行器缓存后仅凭已提交后端继续，检验升级和续跑不会依赖进程内状态。 / After discarding the actuator cache, only the submitted back-end will continue, and the check upgrade and continuation will not depend on the in-process state.
         if step == 32 {
             executor =
                 sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::builder().build();
@@ -2320,7 +2320,7 @@ fn full_state_wasm_migration_replay() {
         .unwrap();
         parent = finalized.hash();
         let (proof, delta) = commit(&mut overlay);
-        // 只统计区块执行与提交；归档全量枚举不是 Runtime 读取。
+        // 只统计区块执行与提交；归档全量枚举不是 Runtime 读取。 / Only count block execution and submission; archive full enumeration is not Runtime reading.
         let counts = backend.read_write_count();
         let charged = frame_system::ConsumedWeight::decode_all(
             &mut backend
@@ -2435,7 +2435,7 @@ fn full_state_wasm_migration_replay() {
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect()
     };
-    // 即使后续对账失败也保留真实计量，只有全部断言完成后才标记通过。
+    // 即使后续对账失败也保留真实计量，只有全部断言完成后才标记通过。 / Even if the subsequent reconciliation fails, the real measurement will be retained, and only after all assertions are completed will it be marked as approved.
     let output = std::env::var_os("CITIZENCHAIN_REPLAY_REPORT").expect("需要计量结果路径");
     std::fs::write(&output, serde_json::to_vec_pretty(&serde_json::json!({
         "passed": false, "at": snapshot["at"], "wasm_hash": hex::encode(&code.hash),
@@ -2469,8 +2469,8 @@ fn full_state_wasm_migration_replay() {
         let mut keys = engingcore::ExecutionRetryDeadlines::<Runtime>::iter()
             .filter(|(deadline, _)| *deadline <= first + measurements.len() as u32 - 1)
             .map(|(deadline, ids)| {
-                // 正常区块会消费已到期的历史重试桶；只允许预检确认的终态引用，
-                // 原提案、票据、计票及21703清理安排仍逐字节对账。
+                // 正常区块会消费已到期的历史重试桶；只允许预检确认的终态引用， / Normal blocks will consume the expired historical retry bucket; only the final state reference of pre-checking confirmation is allowed,
+                // 原提案、票据、计票及21703清理安排仍逐字节对账。 / The original proposal, bills, counting and 21703 clearance arrangements are still reconciled by byte.
                 assert!(ids
                     .iter()
                     .all(|id| engingcore::Proposals::<Runtime>::get(id).is_some_and(
@@ -2563,7 +2563,7 @@ fn full_state_wasm_migration_replay() {
             source_accounts
         );
         let person = test_cid_number(
-            primitives::cid::china::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER
+            primitives::cid::country::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER
                 .as_bytes(),
         );
         let current = Identity::person_account(&person).unwrap();
@@ -2603,7 +2603,7 @@ fn full_state_wasm_migration_replay() {
         eprintln!("完整 Wasm 对账通过：{:?}", counts);
     });
     if let Some(path) = std::env::var_os("CITIZENCHAIN_REPLAY_STATE") {
-        // 只给后续隔离RPC测试交付已完成全部对账的公开状态；不是主链升级或共识证明。
+        // 只给后续隔离RPC测试交付已完成全部对账的公开状态；不是主链升级或共识证明。 / Only the public status of completing all reconciliations is delivered to the subsequent isolated RPC test; it is not the main chain upgrade or consensus certificate.
         let rows = final_rows
             .iter()
             .map(|(key, value)| {

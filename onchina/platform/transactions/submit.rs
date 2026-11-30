@@ -1,4 +1,4 @@
-//! 组装冷签交易，核验签名材料后提交并读取准确最终执行结果。
+//! 组装冷签交易，核验签名材料后提交并读取准确最终执行结果。 / Assemble the cold signature transaction, check the signature verification materials, submit and read the accurate final execution result.
 
 use codec::Encode;
 use serde_json::{json, Value};
@@ -8,9 +8,9 @@ use subxt::tx::SubmittableTransaction;
 use super::chain_url::{chain_http_url, chain_ws_url, online_client};
 
 const RPC_TIMEOUT_SECS: u64 = 10;
-/// 客户端等待确认的观察窗口，不是 PoW 最晚出块期限；窗口结束后交易仍可能继续等待进块。
+/// 客户端等待确认的观察窗口，不是 PoW 最晚出块期限；窗口结束后交易仍可能继续等待进块。 / The observation window where the client is waiting for confirmation is not the latest block period of PoW; after the end of the window, the transaction may continue to wait for the block.
 const WAIT_CONFIRMATION_OBSERVATION_SECS: u64 = 20 * 60;
-/// 单次请求最多扫描的 finalized 块数，防止长期会话把一次 HTTP 请求放大成无界 O(N)。
+/// 单次请求最多扫描的 finalized 块数，防止长期会话把一次 HTTP 请求放大成无界 O(N)。 / The maximum number of finalized blocks scanned in a single request prevents a long-term session from enlarging an HTTP request into an boundless O(N).
 const FINALIZED_RECOVERY_BATCH_BLOCKS: usize = 128;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -32,12 +32,12 @@ pub(crate) struct SubmissionAttempt {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum FinalizedRecoveryScan {
     Found(FinalizedChainSubmit),
-    /// 本批尚未抵达提交前锚点；游标指向下一批第一个尚未扫描的块。
+    /// 本批尚未抵达提交前锚点；游标指向下一批第一个尚未扫描的块。 / This batch has not yet reached the anchor point before submission; the cursor points to the next batch of the first block that has not been scanned.
     Continue {
         cursor_block_number: u64,
         cursor_block_hash: [u8; 32],
     },
-    /// 已完整扫描到提交前 finalized 锚点，目标交易不在该区间内。
+    /// 已完整扫描到提交前 finalized 锚点，目标交易不在该区间内。 / It has been completely scanned to the finalized anchor point before submission, and the target transaction is not in this interval.
     Exhausted,
 }
 
@@ -75,18 +75,18 @@ impl From<String> for ChainSubmitError {
     }
 }
 
-/// prepare 阶段产物:随会话持久化,submit 阶段重建校验。
+/// prepare 阶段产物:随会话持久化,submit 阶段重建校验。 / Prepare stage artifacts: with session persistence, rebuild verification in the submit stage.
 pub struct PreparedChainSign {
     pub nonce: u32,
-    /// 给 QR `b.d` 的完整审阅载荷字节；不得用 32 字节签名哈希替代。
+    /// 给 QR `b.d` 的完整审阅载荷字节；不得用 32 字节签名哈希替代。 / Give QR `b.d` a full review load bytes; do not replace it with a 32-byte signature hash.
     pub payload: Vec<u8>,
-    /// sha256(签名输入) hex,submit 阶段重建校验防 runtime 漂移。
+    /// sha256(签名输入) hex,submit 阶段重建校验防 runtime 漂移。 / Sha256 (signature input) hex, submit stage reconstruction verification to prevent runtime drift.
     pub signing_hash_hex: String,
 }
 
 async fn rpc_post(method: &str, params: Value) -> Result<Value, String> {
     let url = chain_http_url()?;
-    // 与链读入口共用桌面证书信任，超时仍按每次 RPC 请求单独限制。
+    // 与链读入口共用桌面证书信任，超时仍按每次 RPC 请求单独限制。 / Share desktop certificate trust with the chain read portal, and the timeout is still limited separately for each RPC request.
     let client = super::chain_url::rpc_http_client()?;
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
     let resp: Value = client
@@ -133,7 +133,7 @@ fn public_key_to_cc58(account_id: &str) -> Result<String, String> {
     Ok(public.to_cc58check_with_version(sp_core::crypto::Cc58AddressFormat::custom(2027)))
 }
 
-/// 实时读链上 nonce(死规则 P-SIGN-001:nonce 只来自链,不缓存不自增)。
+/// 实时读链上 nonce(死规则 P-SIGN-001:nonce 只来自链,不缓存不自增)。 / Real-time reading on the chain nonce (dead rule P-SIGN-001:nonce only comes from the chain, no cache and no self-increment).
 pub(crate) async fn fetch_nonce(account_id: &str) -> Result<u32, String> {
     let cc58 = public_key_to_cc58(account_id)?;
     let result = rpc_post(
@@ -147,7 +147,7 @@ pub(crate) async fn fetch_nonce(account_id: &str) -> Result<u32, String> {
         .ok_or_else(|| "accountNextIndex malformed".to_string())
 }
 
-/// prepare:实时取 nonce/版本/创世哈希,构建 QR 审阅载荷与签名校验哈希。
+/// prepare:实时取 nonce/版本/创世哈希,构建 QR 审阅载荷与签名校验哈希。 / Prepare: take nonce/version/creation hash in real time, build QR review load and signature verification hash.
 pub async fn prepare_signing(
     call_data: &[u8],
     account_id: &str,
@@ -171,7 +171,7 @@ pub async fn prepare_signing(
     })
 }
 
-/// submit:重建材料校验哈希 → 本地验签 → dry-run → 提交,返回交易哈希。
+/// submit:重建材料校验哈希 → 本地验签 → dry-run → 提交,返回交易哈希。 / Submit: Rebuild material verification hash → local signature verification → dry-run → submit, return to the transaction hash.
 pub(crate) async fn assemble_and_submit<F>(
     call_data: &[u8],
     account_id: &str,
@@ -192,7 +192,7 @@ where
         spec_version,
         tx_version,
     )?;
-    // 会话期间 runtime 版本/创世哈希不得漂移,否则签名对不上载荷。
+    // 会话期间 runtime 版本/创世哈希不得漂移,否则签名对不上载荷。 / During the session, the runtime version/Genesis hash must not drift, otherwise the signature will not match the load.
     if chain_signing::sha256_hex(
         &material.signing_message(&chain_signing::parse_sr25519_public_key(account_id)?.0),
     ) != expected_signing_hash
@@ -230,8 +230,8 @@ where
     let extrinsic_hex = chain_signing::signed_extrinsic_hex(&extrinsic);
     let extrinsic_bytes = extrinsic.encode();
 
-    // dry-run 是提交前硬预检。任何 RuntimeApi trap、交易无效或 RPC 不可用都必须
-    // 停止提交，禁止跳过预检后把 wasm panic 原样推给浏览器。
+    // dry-run 是提交前硬预检。任何 RuntimeApi trap、交易无效或 RPC 不可用都必须 / Dry-run is a pre-submission pre-inspection. Any RuntimeApi trap, transaction invalid or RPC unavailable must
+    // 停止提交，禁止跳过预检后把 wasm panic 原样推给浏览器。 / Stop submitting, do not skip the pre-check and push the wasm panic to the browser as it is.
     match rpc_post(
         "system_dryRun",
         Value::Array(vec![Value::from(extrinsic_hex.clone())]),
@@ -276,10 +276,10 @@ where
         recovery_block_number: None,
         recovery_block_hash: None,
     };
-    // 在任何网络提交前先持久化 tx_hash 与 finalized 扫描锚点；DB 失败时绝不提交。
+    // 在任何网络提交前先持久化 tx_hash 与 finalized 扫描锚点；DB 失败时绝不提交。 / Persistent tx_hash and finalized scanning anchor points before submitting any network; never submit when DB fails.
     before_submit(&attempt)?;
-    // submit-and-watch 精确绑定本次 extrinsic；只有进入 finalized block 且出现
-    // System.ExtrinsicSuccess 才返回，Dropped/Invalid/ExtrinsicFailed/超时全部失败。
+    // submit-and-watch 精确绑定本次 extrinsic；只有进入 finalized block 且出现 / Submit-and-watch accurately binds this extrinsic; only enter the finalized block and appear
+    // System.ExtrinsicSuccess 才返回，Dropped/Invalid/ExtrinsicFailed/超时全部失败。 / System.ExtrinsicSuccess just returned, Dropped/Invalid/ExtrinsicFailed/Timeout all failed.
     let finalized_result = tokio::time::timeout(
         std::time::Duration::from_secs(WAIT_CONFIRMATION_OBSERVATION_SECS),
         async {
@@ -327,9 +327,9 @@ where
     })
 }
 
-/// 恢复 submit-and-watch 断线/超时后的结果：从 finalized head（或持久化游标）
-/// 分批向提交前锚点回扫，并要求目标 extrinsic 自身存在 System.ExtrinsicSuccess。
-/// 只有确实扫描到锚点才返回 Exhausted；中途必须返回并持久化下一批游标。
+/// 恢复 submit-and-watch 断线/超时后的结果：从 finalized head（或持久化游标） / Restore the result after submit-and-watch disconnection/timeout: from finalized head (or persistent cursor)
+/// 分批向提交前锚点回扫，并要求目标 extrinsic 自身存在 System.ExtrinsicSuccess。 / Scan back to the anchor points before submission in batches, and require the target extrinsic itself to exist System.ExtrinsicSuccess.
+/// 只有确实扫描到锚点才返回 Exhausted；中途必须返回并持久化下一批游标。 / Only when it is really scanned to the anchor point will it return Exhausted; it must return halfway and persist the next batch of cursors.
 pub(crate) async fn find_finalized_success(
     tx_hash_hex: &str,
     from_block_number: u64,
@@ -402,7 +402,7 @@ pub(crate) async fn find_finalized_success(
     })
 }
 
-/// 只核对已持久化的最终结果，不提交交易；拒绝非 canonical/finalized 区块和失败 extrinsic。
+/// 只核对已持久化的最终结果，不提交交易；拒绝非 canonical/finalized 区块和失败 extrinsic。 / Only check the persistent final results and do not submit transactions; reject non-canonical/finalized blocks and failure extrinsic.
 pub(crate) async fn verify_finalized_submit(
     finalized: &FinalizedChainSubmit,
 ) -> Result<(), String> {
@@ -485,12 +485,12 @@ async fn block_has_successful_extrinsic(
 }
 
 #[cfg(test)]
-// 交易编码夹具失败即代表链调用契约回归，断言式解包仅限测试。
+// 交易编码夹具失败即代表链调用契约回归，断言式解包仅限测试。 / The failure of transaction coding fixtures represents the chain call contract regression testing, and assertions unpacking is only for testing.
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 #[path = "../tests/transactions_submit.rs"]
 mod tests;
 
-/// 交易哈希固定32字节解析，沿用原实现。
+/// 交易哈希固定32字节解析，沿用原实现。 / The transaction hash is fixed and parsed by 32 bytes, and the original implementation is used.
 pub fn parse_hex32(value: &str) -> Option<[u8; 32]> {
     let raw = hex::decode(value.strip_prefix("0x")?).ok()?;
     raw.try_into().ok()

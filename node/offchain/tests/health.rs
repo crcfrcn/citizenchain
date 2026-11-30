@@ -1,4 +1,4 @@
-//! 验证DNS快速失败及多项连通性检查的结果汇总。
+//! 验证DNS快速失败及多项连通性检查的结果汇总。 / Summary of the results of verifying DNS quick failure and multiple connection checks.
 
 use crate::health::finalize;
 use crate::health::run_dns_check;

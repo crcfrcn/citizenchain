@@ -1,14 +1,14 @@
-//! 定义国家、省及机构静态码表，并提供代码与名称转换。
+//! 定义国家、省及机构静态码表，并提供代码与名称转换。 / Define the static code table of countries, provinces and institutions, and provide code and name conversion.
 
 pub type CountryCode = [u8; 2];
 
-/// 省行政区码。
+/// 省行政区码。 / Provincial administrative code.
 pub type ProvinceCode = [u8; 2];
 
-/// 机构码链上表示。
+/// 机构码链上表示。 / Indicated on the institutional code chain.
 pub type InstitutionCode = [u8; 4];
 
-/// 国家代码元数据。
+/// 国家代码元数据。 / Country code metadata.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CountryCodeInfo {
     pub country_code: CountryCode,
@@ -18,14 +18,14 @@ pub struct CountryCodeInfo {
     pub country_short_name_en: &'static str,
 }
 
-/// 省行政区代码元数据。
+/// 省行政区代码元数据。 / Provincial administrative code metadata.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProvinceCodeInfo {
     pub province_code: ProvinceCode,
     pub province_name: &'static str,
 }
 
-/// 机构码元数据。
+/// 机构码元数据。 / Institutional code metadata.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InstitutionCodeInfo {
     pub institution_code: InstitutionCode,
@@ -33,36 +33,36 @@ pub struct InstitutionCodeInfo {
     pub institution_code_label: &'static str,
 }
 
-/// 机构码所属行政层。
+/// 机构码所属行政层。 / The administrative level to which the institution code belongs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdminLevel {
-    /// 国家码 2位 ASCII Base36 字符集。
+    /// 国家码 2位 ASCII Base36 字符集。 / Country code 2-bit ASCII Base36 character set.
     National,
-    /// 省行政区 2位 ASCII Base36 字符集。
+    /// 省行政区 2位 ASCII Base36 字符集。 / Provincial administrative region 2-bit ASCII Base36 character set.
     Province,
-    /// 市行政区 4位 ASCII Base36 字符集 市行政区码3位 000-999。
+    /// 市行政区 4位 ASCII Base36 字符集 市行政区码3位 000-999。 / City administrative region 4-digit ASCII Base36 character set City administrative region code 3-digit 000-999.
     City,
-    /// 镇行政区 4位 ASCII Base36 字符集 镇行政区码3位 001-999。
+    /// 镇行政区 4位 ASCII Base36 字符集 镇行政区码3位 001-999。 / Town administrative region 4-digit ASCII Base36 character set Town administrative region code 3-digit 001-999.
     Town,
 }
 
-/// 机构码盈利策略。
+/// 机构码盈利策略。 / Profit strategy of institutional code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfitPolicy {
-    /// 固定非盈利。
+    /// 固定非盈利。 / Fixed non-profit.
     NonProfit,
-    /// 固定盈利。
+    /// 固定盈利。 / Fixed profit.
     Profit,
-    /// 按实例可变。
+    /// 按实例可变。 / Variable according to the instance.
     Variable,
-    /// 继承父级法人盈利属性。
+    /// 继承父级法人盈利属性。 / Inherit the profit attribute of the parent legal person.
     InheritParent,
 }
 
-/// 国家代码:中华民族联邦共和国。
+/// 国家代码:中华民族联邦共和国。 / Country code: Chinese Federal Republic of China.
 pub const COUNTRY_CN: CountryCode = *b"CN";
 
-/// 国家代码信息。
+/// 国家代码信息。 / Country code information.
 pub const COUNTRY_CN_INFO: CountryCodeInfo = CountryCodeInfo {
     country_code: COUNTRY_CN,
     country_full_name: "中华民族联邦共和国",
@@ -71,7 +71,7 @@ pub const COUNTRY_CN_INFO: CountryCodeInfo = CountryCodeInfo {
     country_short_name_en: "Chinese Federation",
 };
 
-/// 从文本机构码构造链上字节表示。
+/// 从文本机构码构造链上字节表示。 / Byte representation on the text mechanism code construction chain.
 pub const fn code_bytes(s: &str) -> InstitutionCode {
     let b = s.as_bytes();
     let mut out = [0u8; 4];
@@ -83,7 +83,7 @@ pub const fn code_bytes(s: &str) -> InstitutionCode {
     out
 }
 
-/// 省行政区代码表。
+/// 省行政区代码表。 / Provincial administrative district code table.
 pub const PROVINCE_CODE_INFOS: [ProvinceCodeInfo; 43] = [
     ProvinceCodeInfo {
         province_code: *b"ZS",
@@ -269,15 +269,15 @@ const fn province_codes_from_infos() -> [ProvinceCode; 43] {
     out
 }
 
-/// 全部省行政区代码,顺序与 `PROVINCE_CODE_INFOS` 一致。
+/// 全部省行政区代码,顺序与 `PROVINCE_CODE_INFOS` 一致。 / All provincial administrative administrative codes are in the same order as `PROVINCE_CODE_INFOS`.
 pub const PROVINCE_CODES: [ProvinceCode; 43] = province_codes_from_infos();
 
-/// 国家码转文本。
+/// 国家码转文本。 / Country code to text.
 pub fn country_code_text(code: &CountryCode) -> Option<&str> {
     core::str::from_utf8(code).ok()
 }
 
-/// 省行政区码转文本。
+/// 省行政区码转文本。 / Provincial administrative code to text.
 pub fn province_code_text(code: &ProvinceCode) -> Option<&'static str> {
     let matched = PROVINCE_CODE_INFOS
         .iter()
@@ -285,7 +285,7 @@ pub fn province_code_text(code: &ProvinceCode) -> Option<&'static str> {
     core::str::from_utf8(&matched.province_code).ok()
 }
 
-/// 省行政区名称转两位省码。
+/// 省行政区名称转两位省码。 / The name of the provincial administrative region is changed to two provincial codes.
 pub fn province_code_by_name(province_name: &str) -> Option<ProvinceCode> {
     PROVINCE_CODE_INFOS
         .iter()
@@ -293,52 +293,52 @@ pub fn province_code_by_name(province_name: &str) -> Option<ProvinceCode> {
         .map(|info| info.province_code)
 }
 
-/// 两位省码转省行政区名称。
+/// 两位省码转省行政区名称。 / Two provincial codes are transferred to the name of the provincial administrative region.
 pub fn province_name_by_code(code: &ProvinceCode) -> Option<&'static str> {
     PROVINCE_CODE_INFOS
         .iter()
         .find(|info| info.province_code.eq_ignore_ascii_case(code))
         .map(|info| info.province_name)
 }
-// 机构码清单按 A-I 九组排列。
-/// 国家储委会。
+// 机构码清单按 A-I 九组排列。 / The institutional code list is arranged according to nine groups A-I.
+/// 国家储委会。 / National Reserve Committee.
 pub const NRC: InstitutionCode = *b"NRC\0";
-/// 省公民储备委员会。
+/// 省公民储备委员会。 / Provincial Citizen Reserve Committee.
 pub const PRC: InstitutionCode = *b"PRC\0";
-/// 省公民储备银行。
+/// 省公民储备银行。 / Provincial Citizen Reserve Bank.
 pub const PRB: InstitutionCode = *b"PRB\0";
-/// 联邦注册局。
+/// 联邦注册局。 / Federal Registry.
 pub const FRG: InstitutionCode = *b"FRG\0";
-/// 国家司法院。
+/// 国家司法院。 / National Court of Justice.
 pub const NJD: InstitutionCode = *b"NJD\0";
-/// 总统府。
+/// 总统府。 / Presidential Palace.
 pub const PRS: InstitutionCode = *b"PRS\0";
-/// 联邦安全局(总统府下属;唯一持有「联邦公民安全基金」协议账户)。
+/// 联邦安全局(总统府下属;唯一持有「联邦公民安全基金」协议账户)。 / Federal Security Agency (subordinate to the presidential office; the only one holding the "Federal citizen safety fund" agreement account).
 pub const FSC: InstitutionCode = *b"FSC\0";
-/// 国家立法院。
+/// 国家立法院。 / National Legislative Yuan.
 pub const NLG: InstitutionCode = *b"NLG\0";
-/// 国家参议会。
+/// 国家参议会。 / National Council.
 pub const NSN: InstitutionCode = *b"NSN\0";
-/// 国家众议会。
+/// 国家众议会。 / National Assembly.
 pub const NRP: InstitutionCode = *b"NRP\0";
-/// 国家监察院。
+/// 国家监察院。 / State Supervisory Service.
 pub const NSP: InstitutionCode = *b"NSP\0";
-/// 国家教委会。
+/// 国家教委会。 / National Education Commission.
 pub const NED: InstitutionCode = *b"NED\0";
 
-/// 个人多签账户,不发 CID 号。
+/// 个人多签账户,不发 CID 号。 / Individuals sign more than one account, and the CID number will not be issued.
 pub const PMUL: InstitutionCode = *b"PMUL";
 
-/// 私法人股份公司(清算行资格机构)。
+/// 私法人股份公司(清算行资格机构)。 / Private legal person joint stock company (qualification bank qualification institution).
 pub const SFGF: InstitutionCode = *b"SFGF";
 
-/// 非法人组织。唯一必挂法人父级(盈利策略 `InheritParent`)的机构码;
-/// 父级为 `SFGF` 时即股份公司的非法人分支机构,同样具备清算行资格。
+/// 非法人组织。唯一必挂法人父级(盈利策略 `InheritParent`)的机构码; / Unincorporated organization. The only institution code that must be hung at the parent level of the legal person (profit strategy `InheritParent`);
+/// 父级为 `SFGF` 时即股份公司的非法人分支机构,同样具备清算行资格。 / When the parent level is `SFGF`, the unincorporated branch of the joint stock company is also qualified as a liquidation bank.
 pub const UNIN: InstitutionCode = *b"UNIN";
 
-/// 全部 104 个机构码信息,按 A-I 九组排列。
+/// 全部 104 个机构码信息,按 A-I 九组排列。 / All 104 institution code information are arranged in groups A-I nine.
 pub const INSTITUTION_CODE_INFOS: [InstitutionCodeInfo; 104] = [
-    // A 国家码单体(38,3 位,公法人,非盈利)
+    // A 国家码单体(38,3 位,公法人,非盈利) / A country code unit (38,3 digits, public legal person, non-profit)
     InstitutionCodeInfo {
         institution_code: PRS,
         institution_code_text: "PRS",
@@ -379,7 +379,7 @@ pub const INSTITUTION_CODE_INFOS: [InstitutionCodeInfo; 104] = [
         institution_code_text: "MDF",
         institution_code_label: "国防部",
     },
-    // 国防部下属军政部门与作战/军种司令部,均属国家公权机构码。
+    // 国防部下属军政部门与作战/军种司令部,均属国家公权机构码。 / The military and administrative departments under the Ministry of National Defense and the combat/military headquarters are all under the code of state public authority.
     InstitutionCodeInfo {
         institution_code: *b"ARM\0",
         institution_code_text: "ARM",
@@ -530,7 +530,7 @@ pub const INSTITUTION_CODE_INFOS: [InstitutionCodeInfo; 104] = [
         institution_code_text: "NRC",
         institution_code_label: "国家储委会",
     },
-    // B 省类型(17,3 位,43 省共用,R5 省码区分实例,非盈利)
+    // B 省类型(17,3 位,43 省共用,R5 省码区分实例,非盈利) / B province type (17, 3 bits, 43 provinces shared, R5 province code distinction instance, non-profit)
     InstitutionCodeInfo {
         institution_code: *b"PGV\0",
         institution_code_text: "PGV",
@@ -616,7 +616,7 @@ pub const INSTITUTION_CODE_INFOS: [InstitutionCodeInfo; 104] = [
         institution_code_text: "PTR",
         institution_code_label: "省交通厅",
     },
-    // C 市类型(17,4 位,非盈利)
+    // C 市类型(17,4 位,非盈利) / C city type (17,4, non-profit)
     InstitutionCodeInfo {
         institution_code: *b"CGOV",
         institution_code_text: "CGOV",
@@ -702,7 +702,7 @@ pub const INSTITUTION_CODE_INFOS: [InstitutionCodeInfo; 104] = [
         institution_code_text: "CPOL",
         institution_code_label: "市公安局",
     },
-    // D 镇类型(14,4 位,非盈利)
+    // D 镇类型(14,4 位,非盈利) / D town type (14,4 bits, non-profit)
     InstitutionCodeInfo {
         institution_code: *b"TGOV",
         institution_code_text: "TGOV",
@@ -773,7 +773,7 @@ pub const INSTITUTION_CODE_INFOS: [InstitutionCodeInfo; 104] = [
         institution_code_text: "TJUD",
         institution_code_label: "镇司法院",
     },
-    // E 私权机构(7,4 位)
+    // E 私权机构(7,4 位) / E Private rights institutions (7,4 positions)
     InstitutionCodeInfo {
         institution_code: *b"SFGT",
         institution_code_text: "SFGT",
@@ -809,7 +809,7 @@ pub const INSTITUTION_CODE_INFOS: [InstitutionCodeInfo; 104] = [
         institution_code_text: "SFAS",
         institution_code_label: "注册协会",
     },
-    // F 教育学校(6:公私教大学 3 位 / 公私教中小初学 4 位)
+    // F 教育学校(6:公私教大学 3 位 / 公私教中小初学 4 位) / F Education School (6: 3 public and private teaching universities / 4 public and private teaching primary and secondary schools)
     InstitutionCodeInfo {
         institution_code: *b"GUN\0",
         institution_code_text: "GUN",
@@ -840,7 +840,7 @@ pub const INSTITUTION_CODE_INFOS: [InstitutionCodeInfo; 104] = [
         institution_code_text: "JSCH",
         institution_code_label: "教会学校",
     },
-    // G 个人主体(3,4 位)
+    // G 个人主体(3,4 位) / G personal subject (3,4 digits)
     InstitutionCodeInfo {
         institution_code: *b"CTZN",
         institution_code_text: "CTZN",
@@ -856,13 +856,13 @@ pub const INSTITUTION_CODE_INFOS: [InstitutionCodeInfo; 104] = [
         institution_code_text: "SMTP",
         institution_code_label: "智能人",
     },
-    // H 非法人组织(1,4 位)
+    // H 非法人组织(1,4 位) / H Unincorporated Organization (1,4)
     InstitutionCodeInfo {
         institution_code: *b"UNIN",
         institution_code_text: "UNIN",
         institution_code_label: "非法人组织",
     },
-    // I 个人多签(1,4 位,不发号)
+    // I 个人多签(1,4 位,不发号) / I Individually sign more (1, 4 people, no number)
     InstitutionCodeInfo {
         institution_code: *b"PMUL",
         institution_code_text: "PMUL",
@@ -880,7 +880,7 @@ const fn institution_codes_from_infos() -> [InstitutionCode; 104] {
     out
 }
 
-/// 全部 104 个机构码,顺序与 `INSTITUTION_CODE_INFOS` 一致。
+/// 全部 104 个机构码,顺序与 `INSTITUTION_CODE_INFOS` 一致。 / ALL 104 INSTITUTION CODES ARE IN THE SAME ORDER AS `INSTITUTION_CODE_INFOS`.
 pub const ALL_CODES: [InstitutionCode; 104] = institution_codes_from_infos();
 
 fn institution_info(code: &InstitutionCode) -> Option<&'static InstitutionCodeInfo> {
@@ -889,17 +889,17 @@ fn institution_info(code: &InstitutionCode) -> Option<&'static InstitutionCodeIn
         .find(|info| info.institution_code == *code)
 }
 
-/// 机构码字节转 3/4 字符文本。
+/// 机构码字节转 3/4 字符文本。 / Institutional code byte to 3/4 character text.
 pub fn institution_code_text(code: &InstitutionCode) -> Option<&'static str> {
     institution_info(code).map(|info| info.institution_code_text)
 }
 
-/// 机构码对应的中文标签。
+/// 机构码对应的中文标签。 / The Chinese label corresponding to the institution code.
 pub fn institution_code_label(code: &InstitutionCode) -> Option<&'static str> {
     institution_info(code).map(|info| info.institution_code_label)
 }
 
-/// 解析机构码:接受 3/4 字符机构码或机构码中文标签。
+/// 解析机构码:接受 3/4 字符机构码或机构码中文标签。 / Parsing institutional code: accept 3/4 character institutional code or institutional code Chinese label.
 pub fn institution_code_from_str(value: &str) -> Option<InstitutionCode> {
     let v = value.trim();
     INSTITUTION_CODE_INFOS
@@ -908,17 +908,17 @@ pub fn institution_code_from_str(value: &str) -> Option<InstitutionCode> {
         .map(|info| info.institution_code)
 }
 
-/// 机构码字符长度。
+/// 机构码字符长度。 / The character length of the mechanism code.
 pub fn institution_code_len(code: &InstitutionCode) -> Option<usize> {
     institution_code_text(code).map(str::len)
 }
 
-/// 是否为 3 字符码。
+/// 是否为 3 字符码。 / Whether it is a 3-character code.
 pub fn is_three_char_code(code: &InstitutionCode) -> bool {
     institution_code_len(code) == Some(3)
 }
 
-/// 从 CID 号第二段解析机构码。
+/// 从 CID 号第二段解析机构码。 / Analyze the institution code from the second paragraph of the CID number.
 pub fn institution_code_from_cid_number(cid_number: &str) -> Option<InstitutionCode> {
     let seg2 = cid_number.split('-').nth(1)?;
     let b = seg2.as_bytes();
@@ -942,7 +942,7 @@ fn text_matches(code: &InstitutionCode, values: &[&str]) -> bool {
     values.contains(&text)
 }
 
-/// 获取机构码盈利策略。
+/// 获取机构码盈利策略。 / Obtain the profit strategy of the institution code.
 pub fn profit_policy(code: &InstitutionCode) -> Option<ProfitPolicy> {
     let text = institution_code_text(code)?;
     let policy = match text {
@@ -954,20 +954,20 @@ pub fn profit_policy(code: &InstitutionCode) -> Option<ProfitPolicy> {
     Some(policy)
 }
 
-/// 是否个人主体(公民 CTZN / 居民 NATP / 智能人 SMTP)。
+/// 是否个人主体(公民 CTZN / 居民 NATP / 智能人 SMTP)。 / Whether it is an individual subject (citizen CTZN / resident NATP / intelligent person SMTP).
 ///
-/// 人主体 CID 去地域化,与机构 CID 生成方式彻底分开:R5 = CN 国家码 + 号码高 3 位、
-/// N9 低 9 位(号段 12 位 = 1e12/年,不承载省/市码);机构 CID 才用省码 + 市码。
+/// 人主体 CID 去地域化,与机构 CID 生成方式彻底分开:R5 = CN 国家码 + 号码高 3 位、 / The human body CID is de-regionalized and completely separated from the institutional CID generation method: R5 = CN country code + 3 digits higher,
+/// N9 低 9 位(号段 12 位 = 1e12/年,不承载省/市码);机构 CID 才用省码 + 市码。 / N9 low 9 bits (segment 12 bits = 1e12/year, does not carry provincial/city code); the institution CID only uses provincial code + city code.
 pub fn is_person_code(code: &InstitutionCode) -> bool {
     text_matches(code, &["CTZN", "NATP", "SMTP"])
 }
 
-/// 是否非法人。
+/// 是否非法人。 / Whether it is illegal or not.
 pub fn is_unincorporated_code(code: &InstitutionCode) -> bool {
     text_matches(code, &["SFGT", "SFGP", "UNIN"])
 }
 
-/// 是否私法人。
+/// 是否私法人。 / Whether it is a private legal person.
 pub fn is_private_legal_code(code: &InstitutionCode) -> bool {
     text_matches(
         code,
@@ -977,49 +977,49 @@ pub fn is_private_legal_code(code: &InstitutionCode) -> bool {
     )
 }
 
-/// 机构码所属行政层。
+/// 机构码所属行政层。 / The administrative level to which the institution code belongs.
 pub fn admin_level(code: &InstitutionCode) -> Option<AdminLevel> {
     let text = institution_code_text(code)?;
     match text {
-        // A 国家单体(38)
+        // A 国家单体(38) / A National Single (38)
         "PRS" | "FSC" | "FIB" | "FSS" | "FPR" | "FRG" | "MFA" | "MDF" | "ARM" | "NAV" | "AIR"
         | "SPF" | "JOS" | "ARC" | "NVC" | "AFC" | "SFC" | "MHS" | "NGB" | "NGC" | "MCW" | "FDA"
         | "MHU" | "MAG" | "MCM" | "MFT" | "MEN" | "MTR" | "NLG" | "NSN" | "NRP" | "NJD" | "NSP"
         | "FAC" | "FAU" | "FIV" | "NED" | "NRC" => Some(AdminLevel::National),
-        // B 省类型(17)
+        // B 省类型(17) / B Province Type (17)
         "PGV" | "PLG" | "PSN" | "PRP" | "PJD" | "PSP" | "PRC" | "PRB" | "PDF" | "PHS" | "PCW"
         | "PHU" | "PAG" | "PCM" | "PFT" | "PEN" | "PTR" => Some(AdminLevel::Province),
-        // C 市类型(17)
+        // C 市类型(17) / C City Type (17)
         "CGOV" | "CLEG" | "CSUP" | "CJUD" | "CEDU" | "CSLF" | "CDEF" | "CHSC" | "CCWF" | "CHUD"
         | "CAGR" | "CCOM" | "CFIN" | "CENR" | "CTRN" | "CREG" | "CPOL" => Some(AdminLevel::City),
-        // D 镇类型(14)
+        // D 镇类型(14) / D Town Type (14)
         "TGOV" | "TCWF" | "THUD" | "TAGR" | "TFIN" | "TDEF" | "THSC" | "TCOM" | "TENR" | "TTRN"
         | "TPOL" | "TSLF" | "TSUP" | "TJUD" => Some(AdminLevel::Town),
         _ => None,
     }
 }
 
-/// 是否公法人。
+/// 是否公法人。 / Whether it is a public legal person.
 pub fn is_public_legal_code(code: &InstitutionCode) -> bool {
     admin_level(code).is_some() || text_matches(code, &["GUN", "GSCH"])
 }
 
-/// 是否教育机构。
+/// 是否教育机构。 / Whether it is an educational institution.
 pub fn is_education_institution_code(code: &InstitutionCode) -> bool {
     text_matches(code, &["GUN", "SUN", "JUN", "GSCH", "SFSC", "JSCH"])
 }
 
-/// 是否基础教育学校。
+/// 是否基础教育学校。 / Whether it is a basic education school.
 pub fn requires_education_level(code: &InstitutionCode) -> bool {
     text_matches(code, &["GSCH", "SFSC", "JSCH"])
 }
 
-/// 是否固定治理档机构码。
+/// 是否固定治理档机构码。 / Whether to fix the governance file institutional code.
 pub fn is_fixed_governance_code(code: &InstitutionCode) -> bool {
     matches!(*code, NRC | PRC | PRB | FRG | NJD)
 }
 
-/// 固定治理档机构码的制度阈值。
+/// 固定治理档机构码的制度阈值。 / The institutional threshold of the fixed governance file code.
 pub fn fixed_governance_pass_threshold(code: &InstitutionCode) -> Option<u32> {
     use crate::count_const::{
         FRG_INTERNAL_THRESHOLD, NJD_INTERNAL_THRESHOLD, NRC_INTERNAL_THRESHOLD,
@@ -1035,12 +1035,12 @@ pub fn fixed_governance_pass_threshold(code: &InstitutionCode) -> Option<u32> {
     }
 }
 
-/// 是否个人多签账户机构码。
+/// 是否个人多签账户机构码。 / Whether the individual signs more than one account institution code.
 pub fn is_personal_code(code: &InstitutionCode) -> bool {
     *code == PMUL
 }
 
-/// 是否机构账户机构码。
+/// 是否机构账户机构码。 / Whether the institutional account is the institutional code.
 pub fn is_institution_code(code: &InstitutionCode) -> bool {
     !is_fixed_governance_code(code)
         && (is_public_legal_code(code)
@@ -1048,12 +1048,12 @@ pub fn is_institution_code(code: &InstitutionCode) -> bool {
             || is_unincorporated_code(code))
 }
 
-/// 是否注册多签动态阈值账户机构码。
+/// 是否注册多签动态阈值账户机构码。 / Whether to register a multi-sign dynamic threshold account institution code.
 pub fn is_registered_multisig_code(code: &InstitutionCode) -> bool {
     is_personal_code(code) || is_institution_code(code)
 }
 
-/// 是否内部投票支持的治理机构码。
+/// 是否内部投票支持的治理机构码。 / Whether the internal vote supports the governance agency code.
 pub fn is_valid_governance_code(code: &InstitutionCode) -> bool {
     is_fixed_governance_code(code) || is_registered_multisig_code(code)
 }

@@ -1,4 +1,4 @@
-//! 装配创世pallet测试Runtime、空播种器和外部执行环境。
+//! 装配创世pallet测试Runtime、空播种器和外部执行环境。 / Assemble the Genesis pallet to test Runtime, empty seeder and external execution environment.
 
 #![cfg(test)]
 
@@ -40,8 +40,8 @@ frame_support::parameter_types! {
     pub const MaxDeclarationLen: u32 = 2048;
 }
 
-/// 测试用空 seeder:genesis 单测只碰非治理 storage(Phase/declarations),
-/// 不触发机构 seeding,故给空实现即可,无需 mock 整套治理栈。
+/// 测试用空 seeder:genesis 单测只碰非治理 storage(Phase/declarations), / Test empty seeder: genesis single test only touches non-governance storage(Phase/declarations),
+/// 不触发机构 seeding,故给空实现即可,无需 mock 整套治理栈。 / It does not trigger the institutional seeding, so it can be implemented empty, and there is no need to mock the whole set of governance stacks.
 pub struct NoopSeeder;
 impl GenesisInstitutionSeeder for NoopSeeder {
     fn seed() {}

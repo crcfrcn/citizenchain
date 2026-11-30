@@ -1,4 +1,4 @@
-// 填写并准备安全基金转账提案。
+// 填写并准备安全基金转账提案。 / Fill in and prepare the safety fund transfer proposal.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
 
@@ -10,7 +10,7 @@ import { AddressScanModal } from "../desktop/scanner";
 import { multisigTransferApi as api } from "./api";
 import type { RoleSigner, VoteSignRequestResult } from "./types";
 import scanIcon from "../../../icons/scan.svg?url";
-// 安全基金转账提案页面：表单 + QR 签名流程。
+// 安全基金转账提案页面：表单 + QR 签名流程。 / Safety fund transfer proposal page: form + QR signature process.
 import { useState, useRef, useEffect, useCallback } from 'react';
 
 type Props = {
@@ -134,7 +134,7 @@ export function SafetyFundProposalPage({ actorCidNumber, cidFullName, institutio
       scanner={showAddressScan && (
         <AddressScanModal
           onResult={({ cc58Address }) => {
-            // 账户码只声明账户，不带金额与备注；两者一律由本端手工填写。
+            // 账户码只声明账户，不带金额与备注；两者一律由本端手工填写。 / The account code only declares the account, without the amount and notes; both are filled in manually by this terminal.
             setBeneficiary(cc58Address);
             setShowAddressScan(false);
           }}

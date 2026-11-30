@@ -1,11 +1,11 @@
-//! 查询链状态和发行量，校验RPC节点、版本及余额。
+//! 查询链状态和发行量，校验RPC节点、版本及余额。 / Query the chain status and circulation, and check the RPC node, version and balance.
 
 use crate::identity::current_status;
 use codec::{Decode, Encode};
 use entitybase::RegisteredInstitution;
 use nodedesktop::constants::EXPECTED_CC58_PREFIX;
 use nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE;
-use primitives::cid::china::china_ch::CHINA_CH;
+use primitives::cid::country::country_ch::COUNTRY_CH;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -37,7 +37,7 @@ pub(crate) fn rpc_post(method: &str, params: Value) -> Result<Value, String> {
     Err(last_err)
 }
 
-/// 保留给节点切换前的快速自检入口，当前主流程改由 genesis 校验直接兜底。
+/// 保留给节点切换前的快速自检入口，当前主流程改由 genesis 校验直接兜底。 / Retain this entry point for quick checks before switching nodes; genesis validation now directly safeguards the main flow.
 #[allow(dead_code)]
 pub(super) fn is_expected_rpc_node() -> bool {
     let Ok(properties) = rpc_post("system_properties", Value::Array(vec![])) else {
@@ -65,7 +65,7 @@ pub(super) fn is_expected_rpc_node() -> bool {
         return false;
     }
 
-    // 补充 genesis hash 校验：首次连接缓存，后续比对。
+    // 补充 genesis hash 校验：首次连接缓存，后续比对。 / Supplement genesis hash verification: connect the cache for the first time, and then compare.
     if nodedesktop::rpc::verify_genesis_hash().is_err() {
         return false;
     }
@@ -86,7 +86,7 @@ fn header_block_height(header: &Value) -> Option<u64> {
 }
 
 fn finalized_block_height() -> Option<u64> {
-    // (最终确认块读取):finalized 钉块哈希统一取自 nodeclient::query 收口。
+    // (最终确认块读取):finalized 钉块哈希统一取自 nodeclient::query 收口。 / (Final confirmation block reading): finalized nail block hash is uniformly taken from nodeclient::query closing.
     let hash = nodeclient::query::fetch_finalized_head().ok()?;
     let header = rpc_post("chain_getHeader", Value::Array(vec![Value::String(hash)])).ok()?;
     header_block_height(&header)
@@ -113,20 +113,20 @@ fn syncing_flag() -> Option<bool> {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 首页和设置页使用的链状态。
+/// 首页和设置页使用的链状态。 / The chain status used on the home page and setting page.
 pub struct ChainStatus {
     pub block_height: Option<u64>,
     pub finalized_height: Option<u64>,
     pub syncing: Option<bool>,
-    /// 链上 runtime 的 spec_version（节点运行时可用）。
+    /// 链上 runtime 的 spec_version（节点运行时可用）。 / spec_version of runtime on the chain (node runtime available).
     pub spec_version: Option<u32>,
-    /// 链上 runtime 的交易签名版本。
+    /// 链上 runtime 的交易签名版本。 / The transaction signature version of the on-chain runtime.
     pub transaction_version: Option<u32>,
-    /// 节点程序版本号（始终可用）。
+    /// 节点程序版本号（始终可用）。 / Node program version number (always available).
     pub node_version: String,
 }
 
-/// 本平台本次交付的唯一节点产品版本，由产品编译入口统一注入。
+/// 本平台本次交付的唯一节点产品版本，由产品编译入口统一注入。 / The unique node product version delivered by this platform is uniformly injected by the product compilation entrance.
 pub const NODE_VERSION: &str = env!("CITIZENCHAIN_RELEASE_VERSION");
 
 fn parse_runtime_versions(result: &Value) -> (Option<u32>, Option<u32>) {
@@ -162,7 +162,7 @@ fn get_chain_status_sync(app: AppHandle) -> Result<ChainStatus, String> {
         .and_then(header_block_height);
     let finalized_height = finalized_block_height();
     let syncing = syncing_flag();
-    // 同一份 RPC 响应对应同一个链上 Runtime，升级期间也不会混用两个版本。
+    // 同一份 RPC 响应对应同一个链上 Runtime，升级期间也不会混用两个版本。 / The same RPC response corresponds to the same chain Runtime, and two versions will not be mixed during the upgrade.
     let (spec_version, transaction_version) =
         rpc_post("state_getRuntimeVersion", Value::Array(vec![]))
             .as_ref()
@@ -188,7 +188,7 @@ pub async fn get_chain_status(app: AppHandle) -> Result<ChainStatus, String> {
     .await
 }
 
-// ── 全链发行总额（Balances.TotalIssuance）──
+// ── 全链发行总额（Balances.TotalIssuance）── / ── Total Chain Issue (Balances.Total Issuance) -
 
 static TOTAL_ISSUANCE_STORAGE_KEY_CACHE: OnceLock<String> = OnceLock::new();
 
@@ -204,7 +204,7 @@ fn total_issuance_storage_key() -> String {
 }
 
 fn hex_to_bytes(hex: &str) -> Option<Vec<u8>> {
-    // 按十六进制字节解码；非ASCII输入返回None，不切片UTF-8字符。
+    // 按十六进制字节解码；非ASCII输入返回None，不切片UTF-8字符。 / Decode by hexadecimal bytes; non-ASCII input returns None, and does not slice UTF-8 characters.
     hex::decode(hex.strip_prefix("0x").unwrap_or(hex)).ok()
 }
 
@@ -218,12 +218,12 @@ fn scale_u128_from_storage_hex(hex: &str) -> Option<u128> {
     Some(u128::from_le_bytes(raw))
 }
 
-/// 将分（u128）格式化为带千分位分隔符和两位小数的元字符串。
+/// 将分（u128）格式化为带千分位分隔符和两位小数的元字符串。 / Format the division (u128) into a metastring with a thousandth separator and two decimal places.
 fn format_fen_to_yuan(amount_fen: u128) -> String {
     let major = amount_fen / 100;
     let minor = (amount_fen % 100) as u32;
 
-    // 千分位分隔
+    // 千分位分隔 / Thousand-digit separation
     let major_str = major.to_string();
     let mut result = String::with_capacity(major_str.len() + major_str.len() / 3 + 3);
     for (i, ch) in major_str.chars().rev().enumerate() {
@@ -238,7 +238,7 @@ fn format_fen_to_yuan(amount_fen: u128) -> String {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 全链发行总额。
+/// 全链发行总额。 / The total amount of the whole chain issuance.
 pub struct TotalIssuance {
     pub total_issuance: Option<String>,
 }
@@ -275,17 +275,17 @@ pub async fn get_total_issuance(app: AppHandle) -> Result<TotalIssuance, String>
     .await
 }
 
-// ── 永久质押金额（43 个省储行 stake_account 余额之和）──
+// ── 永久质押金额（43 个省储行 stake_account 余额之和）── / ── Permanent staking amount (the sum of 43 Provincial Reserve Bank stake_account balances)--
 
-/// 构造 System.Account 的完整 storage key（Blake2_128Concat hasher，委托 shared 单源）。
+/// 构造 System.Account 的完整 storage key（Blake2_128Concat hasher，委托 shared 单源）。 / Construct the complete storage key of System.Account (Blake2_128Concat hasher, entrusted shared single source).
 fn system_account_storage_key(account_id: &[u8; 32]) -> String {
     nodedesktop::storage::to_hex(&nodedesktop::storage::blake2_map(
         b"System", b"Account", account_id,
     ))
 }
 
-/// 从 System.Account SCALE 编码中提取 free balance（u128，小端，偏移 16 字节）。
-/// AccountInfo<Nonce, AccountData> 布局：
+/// 从 System.Account SCALE 编码中提取 free balance（u128，小端，偏移 16 字节）。 / Extract free balance (u128, small end, offset 16 bytes) from System.Account SCALE coding.
+/// AccountInfo<Nonce, AccountData> 布局： / AccountInfo<Nonce, AccountData> Layout:
 ///   nonce: u32 (4 bytes)
 ///   consumers: u32 (4 bytes)
 ///   providers: u32 (4 bytes)
@@ -293,7 +293,7 @@ fn system_account_storage_key(account_id: &[u8; 32]) -> String {
 ///   data.free: u128 (16 bytes)  ← offset 16
 fn extract_free_balance(storage_hex: &str) -> Option<u128> {
     let bytes = hex_to_bytes(storage_hex)?;
-    // free balance 起始于偏移 16 字节处
+    // free balance 起始于偏移 16 字节处 / Free balance starts at the offset of 16 bytes
     if bytes.len() < 32 {
         return None;
     }
@@ -304,7 +304,7 @@ fn extract_free_balance(storage_hex: &str) -> Option<u128> {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 永久质押金额。
+/// 永久质押金额。 / Permanent staking amount.
 pub struct TotalStake {
     pub total_stake: Option<String>,
 }
@@ -316,11 +316,11 @@ fn get_total_stake_sync(app: AppHandle) -> Result<TotalStake, String> {
 
     let mut total: u128 = 0;
 
-    // 金额类展示统一读取 finalized 块，避免 best 头金额先行变化。
+    // 金额类展示统一读取 finalized 块，避免 best 头金额先行变化。 / The amount class display uniformly reads the finalized block to avoid the best head amount from changing first.
     let finalized_hash = nodeclient::query::fetch_finalized_head()?;
 
-    // 批量构造 43 个存储键，逐个查询。
-    for bank in CHINA_CH.iter() {
+    // 批量构造 43 个存储键，逐个查询。 / Construct 43 storage keys in batches and query them one by one.
+    for bank in COUNTRY_CH.iter() {
         let key = system_account_storage_key(&bank.stake_account);
         let raw = match rpc_post(
             "state_getStorage",
@@ -330,7 +330,7 @@ fn get_total_stake_sync(app: AppHandle) -> Result<TotalStake, String> {
             ]),
         ) {
             Ok(v) => v,
-            Err(_) => continue, // 单个查询失败跳过，不中断
+            Err(_) => continue, // 单个查询失败跳过，不中断 / Single query fails to skip without interruption
         };
 
         if let Some(balance) = raw.as_str().and_then(extract_free_balance) {
@@ -352,7 +352,7 @@ pub async fn get_total_stake(app: AppHandle) -> Result<TotalStake, String> {
     .await
 }
 
-// ── 临时冻结金额：尚未达标的市注册局主账户 free 余额合计 ──
+// ── 临时冻结金额：尚未达标的市注册局主账户 free 余额合计 ── / ── Temporary frozen amount: the total balance of the main account free of the municipal registry that has not yet met the standard ──
 
 const FROZEN_QUERY_PAGE_SIZE: usize = 256;
 static TOTAL_FROZEN_CACHE: Mutex<Option<(String, u128)>> = Mutex::new(None);
@@ -373,7 +373,7 @@ fn decode_frozen_storage<T: Decode>(hex: &str, label: &str) -> Result<T, String>
     Ok(value)
 }
 
-/// 同一 finalized 快照批量读完整结果；缺项、重复项或错误快照均不能当作零余额。
+/// 同一 finalized 快照批量读完整结果；缺项、重复项或错误快照均不能当作零余额。 / The same finalized snapshot reads the full result in batches; missing items, duplicate items or error snapshots cannot be regarded as zero balance.
 fn frozen_storage_batch(
     keys: &[String],
     hash: &str,
@@ -416,8 +416,8 @@ fn frozen_storage_batch(
     Ok(values)
 }
 
-/// 与 RuntimeInstitutionAsset 一致：按账户反查中的 CREG + 主账户识别，rank=None 才计入。
-/// 遍历链上实际登记表，覆盖创世和后续新增市注册局，不以固定城市名单推算。
+/// 与 RuntimeInstitutionAsset 一致：按账户反查中的 CREG + 主账户识别，rank=None 才计入。 / Consistent with RuntimeInstitutionAsset: according to the CREG + main account identification in the account reverse check, rank=None is included.
+/// 遍历链上实际登记表，覆盖创世和后续新增市注册局，不以固定城市名单推算。 / The actual registration form on the traverse chain covers the creation and subsequent new municipal registration bureaus, and does not extraper from the fixed city list.
 fn total_frozen_at(
     hash: &str,
     rpc: &impl Fn(&str, Value) -> Result<Value, String>,
@@ -438,7 +438,7 @@ fn total_frozen_at(
         let mut previous = start.as_deref();
         for value in page {
             let key = value.as_str().ok_or("冻结金额账户存储键无效")?;
-            // Blake2_128Concat<AccountId32> = 32 字节前缀 + 16 字节哈希 + 32 字节账户。
+            // Blake2_128Concat<AccountId32> = 32 字节前缀 + 16 字节哈希 + 32 字节账户。 / Blake2_128Concat<AccountId32> = 32-byte prefix + 16-byte hash + 32-byte account.
             let bytes = hex_to_bytes(key)
                 .filter(|bytes| bytes.len() == 80)
                 .ok_or("冻结金额账户存储键长度无效")?;
@@ -484,8 +484,8 @@ fn total_frozen_at(
         let progress = frozen_storage_batch(&progress_keys, hash, rpc)?;
         let mut frozen_keys = Vec::new();
         for (balance_key, progress_key) in cities {
-            // CityRegistryProgress 是 ValueQuery，缺失记录等同默认 registered=0、rank=None。
-            // SCALE 字段沿用链上顺序 (u64, Option<u32>)，不在 Node 重算达标阈值。
+            // CityRegistryProgress 是 ValueQuery，缺失记录等同默认 registered=0、rank=None。 / CityRegistryProgress is ValueQuery, and the missing record is equivalent to the default registered=0, rank=None.
+            // SCALE 字段沿用链上顺序 (u64, Option<u32>)，不在 Node 重算达标阈值。 / The SCALE field follows the order on the chain (u64, Option<u32>), and does not recalculate the standard threshold in Node.
             let (_, rank): (u64, Option<u32>) = match progress[&progress_key].as_deref() {
                 Some(raw) => decode_frozen_storage(raw, "市注册局达标记录")?,
                 None => (0, None),
@@ -497,7 +497,7 @@ fn total_frozen_at(
         let balances = frozen_storage_batch(&frozen_keys, hash, rpc)?;
         for balance in balances.values() {
             let amount = match balance {
-                None => 0, // 未充值的 System.Account 不存在，实际余额为零。
+                None => 0, // 未充值的 System.Account 不存在，实际余额为零。 / The unrecharged System.Account does not exist, and the actual balance is zero.
                 Some(raw) => extract_free_balance(raw).ok_or("市注册局主账户余额解码失败")?,
             };
             total = total.checked_add(amount).ok_or("冻结金额合计溢出")?;
@@ -510,7 +510,7 @@ fn total_frozen_at(
     Ok(total)
 }
 
-/// 只缓存完整成功的 finalized 统计；锁同时合并首页并发请求，避免重复扫描全链账户。
+/// 只缓存完整成功的 finalized 统计；锁同时合并首页并发请求，避免重复扫描全链账户。 / Only cache the complete and successful finalized statistics; lock and merge the home page concurrent requests at the same time to avoid repeated scanning of the whole chain account.
 fn cached_total_frozen(
     cache: &Mutex<Option<(String, u128)>>,
     hash: &str,

@@ -1,4 +1,4 @@
-# 解析决议发行提案详情。
+# 解析决议发行提案详情。 / Analyze the details of the proposal issued by the resolution.
 [package]
 name = "noderesolutionissue"
 description = "CitizenChain noderesolutionissue"

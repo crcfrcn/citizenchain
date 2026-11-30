@@ -1,4 +1,4 @@
-//! 查询本地档案的投票资格提示状态。
+//! 查询本地档案的投票资格提示状态。 / Check the voting qualification prompt status of the local file.
 
 use crate::citizens::admin_entry::CitizenQueries;
 use axum::{

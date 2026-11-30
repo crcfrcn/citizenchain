@@ -1,19 +1,19 @@
-//! 从统一机构原语读取CID、全称及中英文简称。
+//! 从统一机构原语读取CID、全称及中英文简称。 / Read CID, full name and Chinese and English abbreviations from the original language of the unified institution.
 
 use crate::council::GovernanceOverview;
 use crate::council::InstitutionListItem;
 use crate::council::InstitutionType;
-use primitives::cid::china::china_cb::ChinaCb;
-use primitives::cid::china::china_cb::CHINA_CB;
-use primitives::cid::china::china_cb::{NRC_HE_ACCOUNT, SAFETY_FUND_ACCOUNT};
-use primitives::cid::china::china_ch::ChinaCh;
-use primitives::cid::china::china_ch::CHINA_CH;
+use primitives::cid::country::country_cb::CountryCb;
+use primitives::cid::country::country_cb::COUNTRY_CB;
+use primitives::cid::country::country_cb::{NRC_HE_ACCOUNT, SAFETY_FUND_ACCOUNT};
+use primitives::cid::country::country_ch::CountryCh;
+use primitives::cid::country::country_ch::COUNTRY_CH;
 
 #[derive(Clone, Copy)]
 pub enum InstitutionRef {
-    Nrc(&'static ChinaCb),
-    Prc(&'static ChinaCb),
-    Prb(&'static ChinaCh),
+    Nrc(&'static CountryCb),
+    Prc(&'static CountryCb),
+    Prb(&'static CountryCh),
 }
 
 impl InstitutionRef {
@@ -135,17 +135,17 @@ impl InstitutionRef {
 
 pub(crate) fn governance_overview() -> GovernanceOverview {
     GovernanceOverview {
-        national_councils: CHINA_CB
+        national_councils: COUNTRY_CB
             .first()
             .map(|item| crate::registry::InstitutionRef::Nrc(item).to_list_item())
             .into_iter()
             .collect(),
-        provincial_councils: CHINA_CB
+        provincial_councils: COUNTRY_CB
             .iter()
             .skip(1)
             .map(|item| crate::registry::InstitutionRef::Prc(item).to_list_item())
             .collect(),
-        provincial_banks: CHINA_CH
+        provincial_banks: COUNTRY_CH
             .iter()
             .map(|item| crate::registry::InstitutionRef::Prb(item).to_list_item())
             .collect(),
@@ -154,18 +154,18 @@ pub(crate) fn governance_overview() -> GovernanceOverview {
 }
 
 pub fn find_institution(cid_number: &str) -> Option<InstitutionRef> {
-    if let Some(index) = CHINA_CB
+    if let Some(index) = COUNTRY_CB
         .iter()
         .position(|item| item.cid_number == cid_number)
     {
         return Some(if index == 0 {
-            crate::registry::InstitutionRef::Nrc(&CHINA_CB[index])
+            crate::registry::InstitutionRef::Nrc(&COUNTRY_CB[index])
         } else {
-            crate::registry::InstitutionRef::Prc(&CHINA_CB[index])
+            crate::registry::InstitutionRef::Prc(&COUNTRY_CB[index])
         });
     }
 
-    CHINA_CH
+    COUNTRY_CH
         .iter()
         .find(|item| item.cid_number == cid_number)
         .map(crate::registry::InstitutionRef::Prb)

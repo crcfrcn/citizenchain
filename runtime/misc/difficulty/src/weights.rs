@@ -1,4 +1,4 @@
-//! 定义PoW难度调整的执行及数据库读写权重。
+//! 定义PoW难度调整的执行及数据库读写权重。 / Define the execution of PoW difficulty adjustment and the database read and write weight.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]

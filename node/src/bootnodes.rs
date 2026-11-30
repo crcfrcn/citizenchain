@@ -1,4 +1,4 @@
-//! 将选定引导节点身份及密钥配置到节点启动现场。
+//! 将选定引导节点身份及密钥配置到节点启动现场。 / Configure the identity and key of the selected boot node to start workspace.
 
 use nodecontrol::bootnodes::find_genesis_bootnode_cid_short_name_by_peer_id;
 use nodecontrol::bootnodes::is_genesis_bootnode_peer_id;
@@ -37,8 +37,8 @@ pub(crate) fn set_bootnode_key(
     write_secret_ed25519(&app, &secret_bytes)?;
     save_bootnode_meta(&app, &derived_peer_id, cid_short_name.clone())?;
 
-    // 若节点当前在运行，保存新私钥后立即重启以应用新的 p2p 身份，
-    // 并轮询确认本机 PeerId 已切换到目标引导节点。
+    // 若节点当前在运行，保存新私钥后立即重启以应用新的 p2p 身份， / If the node is currently running, restart immediately after saving the new private key to apply the new p2p identity.
+    // 并轮询确认本机 PeerId 已切换到目标引导节点。 / And poll to confirm that the local PeerId has been switched to the target boot node.
     if nodecontrol::identity::current_status(&app)?.running {
         if let Err(err) = (|| -> Result<(), String> {
             let _ = crate::lifecycle::stop_node_blocking(app.clone())?;

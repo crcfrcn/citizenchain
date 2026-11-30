@@ -1,4 +1,4 @@
-//! 构建主Runtime的WASM产物及特性要求。
+//! 构建主Runtime的WASM产物及特性要求。 / Build the WASM artifacts and feature requirements of the main Runtime.
 
 #[cfg(feature = "std")]
 fn main() {
@@ -7,10 +7,10 @@ fn main() {
         substrate_wasm_builder::WasmBuilder::build_using_defaults();
         return;
     }
-    // 强制环境切换时重新运行 build.rs，确保嵌入的 WASM 来源明确。
+    // 强制环境切换时重新运行 build.rs，确保嵌入的 WASM 来源明确。 / Rerun build.rs when forcing the environment to switch to ensure that the embedded WASM source is clear.
     println!("cargo:rerun-if-env-changed=WASM_FILE");
     if let Ok(wasm_file) = std::env::var("WASM_FILE") {
-        // ── 使用 CI 预编译的 WASM（本地启动脚本、全新创世、升级工具）──
+        // ── 使用 CI 预编译的 WASM（本地启动脚本、全新创世、升级工具）── / ── USE CI PRE-COMPILED WASM (LOCAL STARTUP SCRIPT, NEW CREATION, UPGRADE TOOL) ──
         let out_dir =
             std::env::var("OUT_DIR").unwrap_or_else(|error| panic!("OUT_DIR not set: {error}"));
         let dest = std::path::Path::new(&out_dir).join("wasm_binary.rs");
@@ -32,9 +32,9 @@ pub const WASM_BINARY_BLOATY: Option<&[u8]> = Some(include_bytes!("{wasm_path_st
 
         eprintln!("使用 CI WASM: {wasm_path_str}");
     } else {
-        // ── 普通桌面端打包：不内置 runtime WASM。
-        // 现有链运行时从链上状态读取 runtime code，不依赖安装包内置 WASM。
-        // 只有本地重新创世或 runtime 升级工具才需要通过 WASM_FILE 显式提供 WASM。
+        // ── 普通桌面端打包：不内置 runtime WASM。 / ── Ordinary desktop packaging: no built-in runtime WASM.
+        // 现有链运行时从链上状态读取 runtime code，不依赖安装包内置 WASM。 / The existing chain reads the runtime code from the on-chain state and does not rely on the built-in WASM of the installation package.
+        // 只有本地重新创世或 runtime 升级工具才需要通过 WASM_FILE 显式提供 WASM。 / Only local re-creation or runtime upgrade tools need to explicitly provide WASM through WASM_FILE.
         let out_dir =
             std::env::var("OUT_DIR").unwrap_or_else(|error| panic!("OUT_DIR not set: {error}"));
         let dest = std::path::Path::new(&out_dir).join("wasm_binary.rs");

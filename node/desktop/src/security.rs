@@ -1,9 +1,7 @@
-//! 管理矿工转移一次性令牌及安全路径和审计辅助。
+//! 管理矿工转移一次性令牌及安全路径和审计辅助。 / Manage miners to transfer one-time tokens and security paths and audit assistance.
 
 #![warn(missing_docs)]
 use std::fs;
-
-use sp_keystore::Keystore;
 
 use std::collections::HashSet;
 use std::fs::OpenOptions;
@@ -18,13 +16,12 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
 use tauri::AppHandle;
-use tauri::Manager;
 
 static MINER_TRANSFER_TOKENS: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
-/// 签发一次性矿工热钱包转账令牌。
+/// 签发一次性矿工热钱包转账令牌。 / Issue a one-time miner hot wallet transfer token.
 ///
-/// 令牌只在当前进程内保存，供 Tauri 命令在完成设备密码校验后调用本机 RPC。
+/// 令牌只在当前进程内保存，供 Tauri 命令在完成设备密码校验后调用本机 RPC。 / The token is only saved in the current process for the Tauri command to call the local RPC after completing the device password verification.
 pub fn issue_miner_transfer_token() -> Result<String, String> {
     let token = hex::encode(rand::random::<[u8; 32]>());
     let tokens = MINER_TRANSFER_TOKENS.get_or_init(|| Mutex::new(HashSet::new()));
@@ -35,7 +32,7 @@ pub fn issue_miner_transfer_token() -> Result<String, String> {
     Ok(token)
 }
 
-/// 回收尚未被 RPC 消费的一次性矿工热钱包转账令牌。
+/// 回收尚未被 RPC 消费的一次性矿工热钱包转账令牌。 / Recover the one-time miner hot wallet transfer tokens that have not been consumed by RPC.
 pub fn revoke_miner_transfer_token(token: &str) {
     let Some(tokens) = MINER_TRANSFER_TOKENS.get() else {
         return;
@@ -61,16 +58,10 @@ const AUDIT_LOG_MAX_BYTES: u64 = 5 * 1024 * 1024;
 
 const AUDIT_LOG_MAX_BACKUPS: usize = 5;
 
-const DATA_PROFILE_ENV: &str = "CITIZENCHAIN_DATA_PROFILE";
-
-const PROD_APP_DATA_DIR_NAME: &str = "gmb";
-
-const DEV_APP_DATA_DIR_NAME: &str = "gmb.dev";
-
 static AUDIT_LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
-/// 对路径做脱敏处理：仅保留文件名，去除父目录信息。
-/// 用于返回给前端的错误消息，避免泄露服务器/本地文件系统布局。
+/// 对路径做脱敏处理：仅保留文件名，去除父目录信息。 / Desensitization of the path: only keep the file name and remove the parent directory information.
+/// 用于返回给前端的错误消息，避免泄露服务器/本地文件系统布局。 / It is used to return error messages to the front-end to avoid leaking the server/local file system layout.
 pub fn sanitize_path(path: &Path) -> String {
     path.file_name()
         .and_then(|v| v.to_str())
@@ -78,41 +69,35 @@ pub fn sanitize_path(path: &Path) -> String {
         .to_string()
 }
 
-fn app_data_dir_name() -> Result<&'static str, String> {
-    let profile = std::env::var(DATA_PROFILE_ENV).ok();
-    match profile.as_deref().map(str::trim) {
-        Some("prod" | "production" | "release") => Ok(PROD_APP_DATA_DIR_NAME),
-        Some("dev" | "development" | "debug") => Ok(DEV_APP_DATA_DIR_NAME),
-        Some(other) if !other.is_empty() => Err(format!("invalid {DATA_PROFILE_ENV}: {other}")),
-        _ if cfg!(debug_assertions) => Ok(DEV_APP_DATA_DIR_NAME),
-        _ => Ok(PROD_APP_DATA_DIR_NAME),
-    }
+/// 桌面与CLI使用公共存储库的同一个根目录。 / Desktop and CLI share one storage-root implementation.
+pub fn app_data_dir(_app: &AppHandle) -> Result<PathBuf, String> {
+    let path = default_data_root()?;
+    private::Directory::open(&path, true)?;
+    Ok(path)
+}
+pub fn default_data_root() -> Result<PathBuf, String> {
+    private::data_root()
+}
+pub fn chain_data_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
+    private::country_dir(root, id)
+}
+/// 本Fork国别由现有链ID常量决定，加载器保持同国校验。 / Existing chain ID selects this fork's country; loading enforces that identity.
+pub fn national_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let path = chain_data_dir(&app_data_dir(app)?, primitives::core_const::CHAIN_ID)?;
+    private::Directory::open(&path, true)?;
+    Ok(path)
 }
 
-pub fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let default_app_data = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("resolve app data dir failed: {e}"))?;
-    let app_data_parent = default_app_data.parent().ok_or_else(|| {
-        format!(
-            "resolve app data parent failed: {}",
-            default_app_data.display()
-        )
-    })?;
-    // Tauri identifier 只作为应用身份，正式版/开发版数据命名空间统一使用短目录。
-    let app_data = app_data_parent.join(app_data_dir_name()?);
-    fs::create_dir_all(&app_data).map_err(|e| format!("create app data dir failed: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&app_data, fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("set app data dir permission failed: {e}"))?;
-    }
-    Ok(app_data)
+pub fn read_text(path: &Path) -> Result<Option<String>, String> {
+    use std::io::Read;
+    let directory = private::Directory::open(path.parent().ok_or("metadata parent missing")?, false)?;
+    let Some(mut file) = directory.open_file(path.file_name().and_then(|v|v.to_str()).ok_or("invalid metadata filename")?)? else { return Ok(None) };
+    let mut value=String::new();file.read_to_string(&mut value).map_err(|e| e.to_string())?;
+    Ok(Some(value))
 }
-
 pub fn write_text_atomic(path: &Path, content: &str) -> Result<(), String> {
+    let directory = private::Directory::open(path.parent().ok_or("metadata parent missing")?, true)?;
+    directory.open_file(path.file_name().and_then(|v|v.to_str()).ok_or("invalid metadata filename")?)?;
     private::write_bytes_atomic(path, content.as_bytes())
 }
 
@@ -121,10 +106,12 @@ pub fn write_secret_text_atomic(path: &Path, content: &str) -> Result<(), String
 }
 
 pub fn write_secret_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let directory = private::Directory::open(path.parent().ok_or("private-file parent missing")?, true)?;
+    directory.open_file(path.file_name().and_then(|v|v.to_str()).ok_or("invalid private filename")?)?;
     private::write_secret_bytes_atomic(path, bytes)
 }
 
-/// 对非密钥但仍需限制读取权限的文件（如缓存、速率限制状态）使用受限写入。
+/// 对非密钥但仍需限制读取权限的文件（如缓存、速率限制状态）使用受限写入。 / Use restricted writing for files that are not key but still need to have limited read permissions (such as cache and rate limit status).
 pub fn write_text_atomic_restricted(path: &Path, content: &str) -> Result<(), String> {
     write_secret_bytes_atomic(path, content.as_bytes())
 }
@@ -200,8 +187,8 @@ pub fn append_audit_log(app: &AppHandle, action: &str, status: &str) -> Result<(
     append_audit_log_at(&app_data_dir(app)?, action, status)
 }
 
-/// 节点后台任务使用其已核对的数据根目录，复用同一审计文件、锁和轮转实现。
-/// 此接口不创建目录、不改变权限，不接受外部 RPC 提供的路径。
+/// 节点后台任务使用其已核对的数据根目录，复用同一审计文件、锁和轮转实现。 / The background task of the node uses its checked data root directory to reuse the same audit file, lock and rotation.
+/// 此接口不创建目录、不改变权限，不接受外部 RPC 提供的路径。 / This interface does not create a directory, does not change permissions, and does not accept the path provided by the external RPC.
 pub fn append_audit_log_at(base: &Path, action: &str, status: &str) -> Result<(), String> {
     let path = base.join(AUDIT_LOG_FILE_NAME);
     let lock = AUDIT_LOG_LOCK.get_or_init(|| Mutex::new(()));

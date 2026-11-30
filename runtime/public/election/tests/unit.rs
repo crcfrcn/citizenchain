@@ -1,4 +1,4 @@
-//! 验证选举占位pallet无业务入口且默认钩子无状态和权重影响。
+//! 验证选举占位pallet无业务入口且默认钩子无状态和权重影响。 / Verify that the election place-occupying pallet has no business entrance and the default hook has no status and weight influence.
 
 use super::*;
 

@@ -1,4 +1,4 @@
-// 始终展示本机节点配置状态，按有效岗位授权和设备密码管理密钥导入。
+// 始终展示本机节点配置状态，按有效岗位授权和设备密码管理密钥导入。 / Always display the configuration status of the local node and import it according to the valid job authorization and device password management key.
 
 import { sanitizeError } from "../client/tauri";
 import { settingsApi as api } from "./api";
@@ -14,7 +14,7 @@ type Props = {
 
 type KeyAction = 'bootnode' | 'grandpa' | 'onchina';
 type HostKeyStatus = { configured: boolean | null; error?: string };
-// 仅保留公开的配置状态，切换 tab 时先显示上次结果；不缓存任何密钥材料。
+// 仅保留公开的配置状态，切换 tab 时先显示上次结果；不缓存任何密钥材料。 / Only keep the public configuration state, and display the last result first when switching tab; do not cache any key material.
 let lastHostKeyConfigured: boolean | null = null;
 const HOST_KEY_PLACEHOLDER = '请输入链上中国主机HTTPS密钥';
 
@@ -30,7 +30,7 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 配置状态始终可见；授权失效时立即清除输入与待确认密码，不保留可提交草稿。
+  // 配置状态始终可见；授权失效时立即清除输入与待确认密码，不保留可提交草稿。 / The configuration status is always visible; when the authorization fails, the input and the password to be confirmed will be cleared immediately, and the draft can be submitted without reservation.
   useEffect(() => {
     if (canManage) return;
     setInput('');setGrandpaInput('');setHostKeyInput('');
@@ -38,7 +38,7 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
   }, [canManage]);
 
   useEffect(() => {
-    // 保持原有授权后的读取边界，未核验的配置不能显示为“未设置”。
+    // 保持原有授权后的读取边界，未核验的配置不能显示为“未设置”。 / Maintain the read boundary after the original authorization, and the unverificationd configuration cannot be displayed as "not set".
     if (!canManage) return;
     hostKeyUploaded.current = false;
     let cancelled = false;
@@ -173,7 +173,7 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
           onPaste={(e) => {
             const pasted = e.clipboardData.getData('text');
             if (/[\r\n]/.test(pasted)) {
-              // 单行密码框会丢弃换行，直接保留剪贴板中的多行 PEM。
+              // 单行密码框会丢弃换行，直接保留剪贴板中的多行 PEM。 / The single-line password box will discard the line change and directly retain the multi-line PEM in the clipboard.
               e.preventDefault();
               setHostKeyInput(pasted);
             }

@@ -1,4 +1,4 @@
-//! 平台统一链交易提交与恢复；业务投影仍调用原所属业务实现。
+//! 平台统一链交易提交与恢复；业务投影仍调用原所属业务实现。 / The platform unifies the submission and recovery of chain transactions; the business projection still calls the original business implementation.
 use super::session::{ChainSignSession, SessionLease};
 use crate::authentication::login::AdminAuthContext;
 use crate::chain_submit;
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ChainSubmitInput {
     pub(crate) request_id: String,
-    /// 冷钱包扫码回签(前端已从响应 QR 解析);后端按会话签名字节重新验签。
+    /// 冷钱包扫码回签(前端已从响应 QR 解析);后端按会话签名字节重新验签。 / The cold wallet scans the code to sign back (the front-end has been resolved from the response QR); the back-end re-signature verification according to the session signature byte.
     pub(crate) account_id: String,
     pub(crate) signature: String,
 }
@@ -93,11 +93,11 @@ fn stored_finalized_submit(
 
 #[derive(Debug, PartialEq, Eq)]
 enum ChainResumePhase {
-    /// 尚未尝试网络提交，可以执行完整的提交前授权复查和 dry-run。
+    /// 尚未尝试网络提交，可以执行完整的提交前授权复查和 dry-run。 / If you haven't tried online submission, you can perform a complete pre-submission authorization review and dry-run.
     Submit,
-    /// 已持久化提交哈希与 finalized 锚点，必须先恢复结果，禁止直接盲目重提。
+    /// 已持久化提交哈希与 finalized 锚点，必须先恢复结果，禁止直接盲目重提。 / The persistent submission of the hash and finalized anchor point must be restored first, and it is forbidden to mention it directly and blindly.
     Recover(chain_submit::SubmissionAttempt),
-    /// 链上结果已确认并持久化，本次重试只能核对 finalized 状态并补本地投影。
+    /// 链上结果已确认并持久化，本次重试只能核对 finalized 状态并补本地投影。 / The results on the chain have been confirmed and persisted. This retry can only check the finalized status and make up for the local projection.
     Project(chain_submit::FinalizedChainSubmit),
 }
 
@@ -156,7 +156,7 @@ fn persist_submission_attempt(
         "submitted_block_hash".to_string(),
         serde_json::Value::String(format!("0x{}", hex::encode(attempt.from_block_hash))),
     );
-    // 每次真正重提都会建立新的 finalized 锚点；旧扫描游标必须清除。
+    // 每次真正重提都会建立新的 finalized 锚点；旧扫描游标必须清除。 / Every time it is really repeated, a new finalized anchor point will be established; the old scanning cursor must be cleared.
     map.remove("recovery_block_number");
     map.remove("recovery_block_hash");
     lease.update_context(&context)
@@ -235,8 +235,8 @@ async fn submit_with_persisted_attempt(
     .await
 }
 
-/// 首次提交和安全重提共用同一套应用层授权复查；finalized 恢复与投影补写不复查，
-/// 否则管理员在链交易成功后被撤权会导致本地投影永久无法完成。
+/// 首次提交和安全重提共用同一套应用层授权复查；finalized 恢复与投影补写不复查， / The first submission and security re-re-refer to share the same set of application layer authorization review; finalized recovery and projection supplementary writing do not review,
+/// 否则管理员在链交易成功后被撤权会导致本地投影永久无法完成。 / Otherwise, if the administrator is de-powered after the chain transaction is successful, the local projection will not be completed permanently.
 async fn recheck_chain_submit_authorization(
     state: &AppState,
     ctx: &AdminAuthContext,
@@ -269,7 +269,7 @@ async fn recheck_chain_submit_authorization(
     recheck_business_submit_authorization(state, ctx, session).await
 }
 
-/// 现有岗位、辖区和所属业务回调；统一钱包复核通过后才进入。
+/// 现有岗位、辖区和所属业务回调；统一钱包复核通过后才进入。 / The existing position, jurisdiction and affiliated business will be returned; only enter after the unified wallet review is passed.
 async fn recheck_business_submit_authorization(
     state: &AppState,
     ctx: &AdminAuthContext,
@@ -335,7 +335,7 @@ async fn recheck_business_submit_authorization(
     ))
 }
 
-/// 统一链交易 submit:验签者一致 → 组装/dry-run/提交 → finalized 成功 → 按 purpose 落正式投影。
+/// 统一链交易 submit:验签者一致 → 组装/dry-run/提交 → finalized 成功 → 按 purpose 落正式投影。 / Unified chain transaction submit: signature verification consistent → assembly/dry-run/submission → finalized successful → formal projection according to purpose.
 pub(crate) async fn submit_chain_sign(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -345,11 +345,11 @@ pub(crate) async fn submit_chain_sign(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    // 链上写(PasskeyColdSign 档)由两原语搭成:passkey 在冷签会话创建那一步消费
-    // (由 `PasskeyProof` 类型强制),钱包冷签在本步消费。故本步不再要求第二次
-    // passkey——那会变成"一个操作两次 passkey",与三档契约的"一次"相违。
-    // 本步的会话归属校验(session.account_id == ctx.account_id)+ 签名者一致校验
-    // + 链上授权复核共同保证提交方就是发起方。
+    // 链上写(PasskeyColdSign 档)由两原语搭成:passkey 在冷签会话创建那一步消费 / On-chain writing (PasskeyColdSign file) is composed of two original words: passkey is consumed in the step of creating the cold signature session.
+    // (由 `PasskeyProof` 类型强制),钱包冷签在本步消费。故本步不再要求第二次 / (Forced by `PasskeyProof` type), the wallet is coldly signed for consumption at this step. Therefore, this step will no longer require a second time.
+    // passkey——那会变成"一个操作两次 passkey",与三档契约的"一次"相违。 / Passkey - that will become "one operation twice passkey", which is contrary to the "one time" of the three-speed contract.
+    // 本步的会话归属校验(session.account_id == ctx.account_id)+ 签名者一致校验 / Session attribution check in this step (session.account_id == ctx.account_id) + signer consistency check
+    // + 链上授权复核共同保证提交方就是发起方。 / + On-chain authorization review jointly guarantees that the submitter is the initiator.
     let session = match state.db.find_chain_sign_session(input.request_id.as_str()) {
         Ok(Some(v)) => v,
         Ok(None) => return api_error(StatusCode::NOT_FOUND, 1004, "冷签会话不存在"),
@@ -414,7 +414,7 @@ pub(crate) async fn submit_chain_sign(
         delete_session_best_effort(&state, session.request_id.as_str(), "expired");
         return api_error(StatusCode::GONE, 1005, "冷签会话已过期,请重新发起");
     }
-    // 同一人员的新绑定只能核对已有链上尝试，不能提交或重签原钱包调用。
+    // 同一人员的新绑定只能核对已有链上尝试，不能提交或重签原钱包调用。 / The new binding of the same person can only check the existing on-chain attempts, and cannot submit or re-sign the original wallet call.
     let person_recovery = has_chain_attempt
         && session.context["origin_person_cid"].as_str() == Some(ctx.person_cid.as_str())
         && session.context["origin_institution_cid"].as_str()
@@ -509,8 +509,8 @@ pub(crate) async fn submit_chain_sign(
                     return api_error(StatusCode::BAD_GATEWAY, 2004, detail.as_str());
                 }
                 Ok(chain_submit::FinalizedRecoveryScan::Exhausted) => {
-                    // 已完整扫描到原始 finalized 锚点。先清除旧游标，让后续任何失败重试
-                    // 都会从新的 finalized head 再扫，避免漏掉扫描期间刚进块的原交易。
+                    // 已完整扫描到原始 finalized 锚点。先清除旧游标，让后续任何失败重试 / It has been completely scanned to the original finalized anchor point. Clear the old cursor first and let any subsequent failures try again.
+                    // 都会从新的 finalized head 再扫，避免漏掉扫描期间刚进块的原交易。 / It will be scanned from the new finalized head to avoid missing the original transaction that has just entered the block during the scanning.
                     if let Err(err) = clear_recovery_cursor(&session, &lease) {
                         tracing::error!(error = %err, "clear finalized recovery cursor failed");
                         return api_error(
@@ -520,9 +520,9 @@ pub(crate) async fn submit_chain_sign(
                         );
                     }
 
-                    // system_accountNextIndex 等于原 nonce，才表明查询节点尚未消费该 nonce，
-                    // 且未把同 nonce 计入本地交易池；此时重发完全相同的 extrinsic（同一
-                    // tx hash）不会创建第二个业务动作。nonce 不等时只恢复，禁止盲重放。
+                    // system_accountNextIndex 等于原 nonce，才表明查询节点尚未消费该 nonce， / system_accountNextIndex is equal to the original nonce, indicating that the query node has not consumed the nonce.
+                    // 且未把同 nonce 计入本地交易池；此时重发完全相同的 extrinsic（同一 / And the same nonce is not included in the local trading pool; at this time, the exact same extrinsic (the same
+                    // tx hash）不会创建第二个业务动作。nonce 不等时只恢复，禁止盲重放。 / Tx hash) will not create a second business action. Nonce can only be restored when it is not waiting, and blind replay is prohibited.
                     let nonce_is_available = match chain_submit::fetch_nonce(
                         session.account_id.as_str(),
                     )
@@ -539,7 +539,7 @@ pub(crate) async fn submit_chain_sign(
                         None => true,
                     };
                     if nonce_is_available && target_is_pending {
-                        // 首次提交和重提都复用相同授权复查；恢复/投影本身不依赖当前岗位。
+                        // 首次提交和重提都复用相同授权复查；恢复/投影本身不依赖当前岗位。 / The same authorization review is used for the first submission and re-re-examination; the recovery/projection itself does not depend on the current position.
                         if let Err(resp) =
                             recheck_chain_submit_authorization(&state, &ctx, &session).await
                         {
@@ -625,7 +625,7 @@ pub(crate) async fn submit_chain_sign(
     .await
 }
 
-/// 只消费已证实的链上结果；不读取当前成员权限、不重新签名或提交网络交易。
+/// 只消费已证实的链上结果；不读取当前成员权限、不重新签名或提交网络交易。 / Only consume verified on-chain results; do not read the current member permissions, do not re-sign or submit network transactions.
 async fn finish_finalized_session(
     state: &AppState,
     headers: &HeaderMap,
@@ -667,7 +667,7 @@ async fn finish_finalized_session(
         .unwrap_or_default()
         .to_string();
 
-    // 业务模块回写与共有会话完成器保持同一事务；恢复不要求原管理员仍在职。
+    // 业务模块回写与共有会话完成器保持同一事务；恢复不要求原管理员仍在职。 / The business module writeback maintains the same transaction as the shared session finisher; the recovery does not require the original administrator to remain on duty.
     let result = match &state.modules.local {
         Some(module) => module.commit_projection(&state.db, session, lease, finalized_submit, finalized_cid_snapshot.as_ref()).await,
         None => commit_projection(&state.db, session, lease, &tx_hash, |_| Ok(None)).map_err(|error| {
@@ -679,7 +679,7 @@ async fn finish_finalized_session(
         Ok(output) => output,
         Err(response) => return response,
     };
-    // 已完成事务后才清理短期会话；清理失败也不会再次执行投影。
+    // 已完成事务后才清理短期会话；清理失败也不会再次执行投影。 / The short-term session will not be cleaned up until the transaction is completed; if the cleaning fails, the projection will not be executed again.
     delete_session_best_effort(state, &session.request_id, "completed");
     if let Some(citizen) = &citizen_output {
         crate::audit_runtime::append_audit_log(
@@ -763,7 +763,7 @@ pub fn origin_matches_binding(
     session.context["origin_binding_id"].as_str() == Some(binding.binding_id.as_str())
 }
 
-/// 后台只恢复已留有提交/最终确认锚点的会话；不需要原管理员仍在职，不会代替用户签名或重提。
+/// 后台只恢复已留有提交/最终确认锚点的会话；不需要原管理员仍在职，不会代替用户签名或重提。 / The background only restores sessions with submission/final confirmation anchor points; the original administrator does not need to be still on duty, and will not sign or re-re-replace on behalf of the user.
 pub(crate) async fn recover_chain_sessions_loop(state: AppState) {
     loop {
         if let Err(error) = recover_chain_sessions_once(&state).await {
@@ -848,7 +848,7 @@ pub mod tests;
 #[path = "../tests/transactions_support.rs"]
 pub mod test_support;
 
-/// 仅接受现行机构ABI；旧钱包操作及旧枚举布局不能广播或重提。
+/// 仅接受现行机构ABI；旧钱包操作及旧枚举布局不能广播或重提。 / Only the current institutional ABI is accepted; the operation of the old wallet and the layout of the old enumeration cannot be broadcasted or re-re-relised.
 fn validate_institution_write(call: &[u8]) -> Result<Option<(Vec<u8>, Vec<u8>)>, &'static str> {
     use codec::DecodeAll;
     if !matches!(call.first(), Some(30) | Some(31)) {

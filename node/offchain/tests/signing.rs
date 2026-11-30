@@ -1,4 +1,4 @@
-//! 验证清算登记、注销和更新调用布局及输入边界。
+//! 验证清算登记、注销和更新调用布局及输入边界。 / Verify the clearing registration, cancel and update the call layout and input boundary.
 
 use crate::signing::build_register_call_data;
 use crate::signing::build_unregister_call_data;
@@ -18,7 +18,7 @@ fn register_call_data_starts_with_pallet_and_call() {
     .unwrap();
     assert_eq!(cd[0], 19);
     assert_eq!(cd[1], 50);
-    // tail 应为 little-endian u16 端口
+    // tail 应为 little-endian u16 端口 / Tail should be a little-endian u16 port
     let n = cd.len();
     assert_eq!(u16::from_le_bytes([cd[n - 2], cd[n - 1]]), 9944);
 }

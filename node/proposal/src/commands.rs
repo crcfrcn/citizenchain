@@ -1,9 +1,9 @@
-//! 提供提案分页、详情和机构提案查询的桌面命令。
+//! 提供提案分页、详情和机构提案查询的桌面命令。 / Desktop commands that provide proposal paging, details and institutional proposal inquiries.
 
 #![allow(clippy::too_many_arguments)]
 use tauri::AppHandle;
 
-/// 获取提案分页列表（需要节点运行）。
+/// 获取提案分页列表（需要节点运行）。 / Get the page list of proposals (requires node execution).
 #[tauri::command]
 pub async fn get_proposal_page(
     app: AppHandle,
@@ -22,7 +22,7 @@ pub async fn get_proposal_page(
         .map_err(|e| format!("proposal page task failed: {e}"))?
 }
 
-/// 获取单个提案完整信息（需要节点运行）。
+/// 获取单个提案完整信息（需要节点运行）。 / Get the complete information of a single proposal (requires node execution).
 #[tauri::command]
 pub async fn get_proposal_detail(
     app: AppHandle,
@@ -40,7 +40,7 @@ pub async fn get_proposal_detail(
         .map_err(|e| format!("proposal detail task failed: {e}"))?
 }
 
-/// 获取 NextProposalId（需要节点运行）。
+/// 获取 NextProposalId（需要节点运行）。 / Get NextProposalId (requires node execution).
 #[tauri::command]
 pub async fn get_next_proposal_id(app: AppHandle) -> Result<String, String> {
     let status = nodecontrol::identity::current_status(&app)?;
@@ -54,7 +54,7 @@ pub async fn get_next_proposal_id(app: AppHandle) -> Result<String, String> {
     .map_err(|e| format!("next proposal id task failed: {e}"))?
 }
 
-/// 获取机构活跃提案 ID 列表（需要节点运行）。
+/// 获取机构活跃提案 ID 列表（需要节点运行）。 / Get the list of active proposal IDs of the institution (requires node execution).
 #[tauri::command]
 pub async fn get_institution_proposals(
     app: AppHandle,
@@ -78,9 +78,9 @@ pub async fn get_institution_proposals(
     .map_err(|e| format!("institution proposals task failed: {e}"))?
 }
 
-/// 分页查询指定机构的所有提案（需要节点运行）。
+/// 分页查询指定机构的所有提案（需要节点运行）。 / Paging queries all the proposals of the designated institution (requires node operation).
 ///
-/// 从 start_id 倒序遍历，过滤属于该机构的提案，返回分页结果。
+/// 从 start_id 倒序遍历，过滤属于该机构的提案，返回分页结果。 / Reverse traversal from start_id, filter the proposals belonging to the institution, and return the paging results.
 #[tauri::command]
 pub async fn get_institution_proposal_page(
     app: AppHandle,
@@ -102,9 +102,9 @@ pub async fn get_institution_proposal_page(
     .map_err(|e| format!("institution proposal page task failed: {e}"))?
 }
 
-// ──── 双层 ID 与反向索引 ────
+// ──── 双层 ID 与反向索引 ──── / ──── Double-layer ID and reverse index ────
 
-/// 查询提案展示号 `ProposalDisplayId[id] = ProposalDisplayMeta { year, seq_in_year }`。
+/// 查询提案展示号 `ProposalDisplayId[id] = ProposalDisplayMeta { year, seq_in_year }`。 / Query the proposal display number `ProposalDisplayId[id] = ProposalDisplayMeta { year, seq_in_year }`.
 #[tauri::command]
 pub async fn get_proposal_display(
     app: AppHandle,
@@ -124,7 +124,7 @@ pub async fn get_proposal_display(
     .map_err(|e| format!("proposal display task failed: {e}"))?
 }
 
-/// 反向索引:列出 `ProposalsByCode[institutionCode]` 下所有 proposal_id。
+/// 反向索引:列出 `ProposalsByCode[institutionCode]` 下所有 proposal_id。 / Reverse index: List all proposal_id under `ProposalsByCode[institutionCode]`.
 #[tauri::command]
 pub async fn list_proposals_by_institution(
     app: AppHandle,
@@ -142,7 +142,7 @@ pub async fn list_proposals_by_institution(
     .map_err(|e| format!("proposals by org task failed: {e}"))?
 }
 
-/// 反向索引:列出 `ProposalsByCid[cidNumber]` 下所有 proposal_id。
+/// 反向索引:列出 `ProposalsByCid[cidNumber]` 下所有 proposal_id。 / Reverse index: List all proposal_id under `ProposalsByCid[cidNumber]`.
 #[tauri::command]
 pub async fn list_proposals_by_cid(
     app: AppHandle,
@@ -160,8 +160,8 @@ pub async fn list_proposals_by_cid(
     .map_err(|e| format!("proposals by cid task failed: {e}"))?
 }
 
-/// 反向索引:列出 `ProposalsByOwner[module_tag]` 下所有 proposal_id。
-/// `module_tag` 是 BoundedVec<u8> 的 SCALE 编码字节(Compact<len> + bytes)。
+/// 反向索引:列出 `ProposalsByOwner[module_tag]` 下所有 proposal_id。 / Reverse index: List all proposal_id under `ProposalsByOwner[module_tag]`.
+/// `module_tag` 是 BoundedVec<u8> 的 SCALE 编码字节(Compact<len> + bytes)。 / `module_tag` is the SCALE encoding byte (Compact<len> + bytes) of BoundedVec<u8>.
 #[tauri::command]
 pub async fn list_proposals_by_owner(
     app: AppHandle,
@@ -181,7 +181,7 @@ pub async fn list_proposals_by_owner(
     .map_err(|e| format!("proposals by owner task failed: {e}"))?
 }
 
-/// 构建投票签名请求 QR JSON（需要节点运行）。
+/// 构建投票签名请求 QR JSON（需要节点运行）。 / Build a voting signature request QR JSON (requering node execution).
 #[tauri::command]
 pub async fn build_vote_request(
     app: AppHandle,
@@ -209,7 +209,7 @@ pub async fn build_vote_request(
     .map_err(|e| format!("build vote request task failed: {e}"))?
 }
 
-/// 构建联合投票签名请求 QR JSON（需要节点运行）。
+/// 构建联合投票签名请求 QR JSON（需要节点运行）。 / Build a joint voting signature request QR JSON (requering node execution).
 #[tauri::command]
 pub async fn build_joint_vote_request(
     app: AppHandle,
@@ -239,9 +239,9 @@ pub async fn build_joint_vote_request(
     .map_err(|e| format!("build joint vote request task failed: {e}"))?
 }
 
-/// 验证签名响应并提交投票（通用，支持内部和联合投票）。
+/// 验证签名响应并提交投票（通用，支持内部和联合投票）。 / Verify the signature response and submit the vote (general, support internal and joint voting).
 ///
-/// call_data_hex 为完整的 SCALE call data hex（不含 0x 前缀）。
+/// call_data_hex 为完整的 SCALE call data hex（不含 0x 前缀）。 / call_data_hex is the complete SCALE call data hex (without 0x prefix).
 #[tauri::command]
 pub async fn submit_vote(
     app: AppHandle,
@@ -276,7 +276,7 @@ pub async fn submit_vote(
     .map_err(|e| format!("submit vote task failed: {e}"))?
 }
 
-/// 查询用户投票状态（需要节点运行）。
+/// 查询用户投票状态（需要节点运行）。 / Query the user's voting status (requires node operation).
 #[tauri::command]
 pub async fn check_vote_status(
     app: AppHandle,

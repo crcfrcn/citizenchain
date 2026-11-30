@@ -1,4 +1,4 @@
-//! 提供公民列表、公开身份及法定代表人查询并核对范围。
+//! 提供公民列表、公开身份及法定代表人查询并核对范围。 / Provide the list of citizens, public identity and legal representatives to inquire and check the scope.
 
 #![allow(clippy::result_large_err)]
 
@@ -358,9 +358,9 @@ pub(crate) async fn public_identity_search(
     headers: HeaderMap,
     Query(query): Query<PublicIdentitySearchQuery>,
 ) -> impl IntoResponse {
-    // 查询结果仅含公开信息（CID 码等），无需 token 认证。
-    // 全局 rate limiter 已防滥用。
-    // 公开查询只返回公民档案已登记后的公开字段。
+    // 查询结果仅含公开信息（CID 码等），无需 token 认证。 / The query results only contain public information (CID code, etc.) and do not require token authentication.
+    // 全局 rate limiter 已防滥用。 / Global rate limiter has prevented abuse.
+    // 公开查询只返回公民档案已登记后的公开字段。 / Public query only returns the public field after the citizen file has been registered.
     let identity_code = query.identity_code.as_deref().map(str::trim).unwrap_or("");
     let account_id = query.account_id.as_deref().map(str::trim).unwrap_or("");
     if identity_code.is_empty() && account_id.is_empty() {

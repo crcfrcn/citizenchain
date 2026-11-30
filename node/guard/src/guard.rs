@@ -1,4 +1,4 @@
-//! 组装创世制度状态，在导入和升级边界执行节点守卫。
+//! 组装创世制度状态，在导入和升级边界执行节点守卫。 / Assemble the state of the creation system, and execute node guards in the introduction and upgrade of the boundary.
 
 use codec::Decode;
 use nodeclient::types::FullBackend;
@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use nodeclient::codec::RuntimeStorage;
 
-/// 除宪法外的节点永久规则统一导入包装器。
+/// 除宪法外的节点永久规则统一导入包装器。 / Except for the Constitution, the permanent rules of nodes are uniformly imported into the wrapper.
 pub struct NodeGuard<I> {
     inner: I,
     client: Arc<FullClient>,
@@ -39,7 +39,7 @@ pub struct NodeGuard<I> {
     expected_root: sp_core::H256,
 }
 
-/// 两类守卫共用的只读创世输入；字段私有，验证后不能改写存储内容。
+/// 两类守卫共用的只读创世输入；字段私有，验证后不能改写存储内容。 / The two types of guards share the read-only Genesis input; the field is private, and the stored content cannot be rewritten after verification.
 pub struct GenesisState {
     storage: sp_storage::Storage,
     hash: sp_core::H256,
@@ -47,7 +47,7 @@ pub struct GenesisState {
 }
 
 impl GenesisState {
-    /// 按冻结输入自身的状态版本计算全部主/子trie；只分配内存，不打开链库。
+    /// 按冻结输入自身的状态版本计算全部主/子trie；只分配内存，不打开链库。 / Calculate all the main/sub-trie according to the frozen input of its own status version; only allocate memory and do not open the chain library.
     fn from_storage(storage: sp_storage::Storage, version: sp_storage::StateVersion) -> Self {
         use sp_runtime::traits::{BlakeTwo256, Hash as _};
         let (state_root, _) = Self::memory_state(&storage, version);
@@ -96,7 +96,7 @@ impl GenesisState {
         (*state.root(), state)
     }
 
-    /// 正式基准必须同时匹配冻结状态根和完整块0哈希。
+    /// 正式基准必须同时匹配冻结状态根和完整块0哈希。 / The official benchmark must match the frozen state root and the complete block 0 hash at the same time.
     pub fn new(
         storage: sp_storage::Storage,
         version: sp_storage::StateVersion,
@@ -125,8 +125,8 @@ impl GenesisState {
             && self.state_root == sp_core::H256::from(primitives::genesis::GENESIS_STATE_ROOT)
     }
 
-    // 仅解释已验证冻结块0的原始存储命名；这些值的SCALE布局没有改变。
-    // 不用于运行态查询，不先读新键再回退，也不生成或改写任何链状态。
+    // 仅解释已验证冻结块0的原始存储命名；这些值的SCALE布局没有改变。 / ONLY EXPLAIN THE ORIGINAL STORAGE NAME OF BLOCK 0 THAT HAS BEEN VERIFIED; THE SCALE LAYOUT OF THESE VALUES HAS NOT CHANGED.
+    // 不用于运行态查询，不先读新键再回退，也不生成或改写任何链状态。 / It is not used for running state queries, does not read the new key first and then reverts, and does not generate or rewrite any chain state.
     fn baseline_key(key: &[u8], frozen: bool) -> Vec<u8> {
         for (current, original) in [
             ("Legislation", "LegislationYuan"),
@@ -184,7 +184,7 @@ impl GenesisState {
     }
 }
 
-/// 只读取数据库中的真实块 0 头，不使用创世 storage 中的 BlockHash(0) 占位值。
+/// 只读取数据库中的真实块 0 头，不使用创世 storage 中的 BlockHash(0) 占位值。 / Read the actual block-0 header from the database, not the placeholder BlockHash(0) in genesis storage.
 #[cfg(test)]
 fn verify_genesis_identity<C: HeaderBackend<Block>>(client: &C) -> Result<(), String> {
     let expected_hash = sp_core::H256::from(primitives::genesis::GENESIS_HASH);
@@ -192,7 +192,7 @@ fn verify_genesis_identity<C: HeaderBackend<Block>>(client: &C) -> Result<(), St
     verify_genesis_identity_against(client, expected_hash, expected_root)
 }
 
-// 生产入口的期望值只来自冻结常量；共用核验不从客户端事实推导信任值。
+// 生产入口的期望值只来自冻结常量；共用核验不从客户端事实推导信任值。 / The expected value of the production entrance only comes from the frozen constant; the shared verification does not derive the trust value from the client's facts.
 fn verify_genesis_identity_against<C: HeaderBackend<Block>>(
     client: &C,
     expected_hash: sp_core::H256,
@@ -238,16 +238,16 @@ fn verify_genesis_identity_against<C: HeaderBackend<Block>>(
     Ok(())
 }
 
-/// 合法 finalize 原生发行仅登记金额，由 `NodeGuard` 核对总发行差额。
+/// 合法 finalize 原生发行仅登记金额，由 `NodeGuard` 核对总发行差额。 / Legal finalize native issuance only registers the amount, and `NodeGuard` will check the total issuance difference.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(super) struct FinalizeIssuancePlan {
     total: u128,
 }
 
-/// 两层守卫共用的最终导入闸门：只有全部原生规则明确验证成功才允许调用内层导入器。
+/// 两层守卫共用的最终导入闸门：只有全部原生规则明确验证成功才允许调用内层导入器。 / The final import gate shared by the two-layer guard: only when all native rules are clearly verified successfully can the inner importer be called.
 ///
-/// 把委派动作单独收口后，测试可以直接证明 `Err` 路径返回 `KnownBad` 且内层调用次数为零，
-/// 避免某个包装器以后在日志分支中误调用内层导入器。
+/// 把委派动作单独收口后，测试可以直接证明 `Err` 路径返回 `KnownBad` 且内层调用次数为零， / After closing the delegation action separately, the test can directly prove that the `Err` path returns to `KnownBad` and the number of inner calls is zero.
+/// 避免某个包装器以后在日志分支中误调用内层导入器。 / Avoid a wrapler mistakenly calling the inner importer in the log branch in the future.
 pub(crate) async fn import_if_verified<I>(
     inner: &I,
     params: BlockImportParams<Block>,
@@ -262,7 +262,7 @@ where
     }
 }
 
-/// 节点镜像的 `frame_system::AccountInfo<u32, pallet_balances::AccountData<u128>>`。
+/// 节点镜像的 `frame_system::AccountInfo<u32, pallet_balances::AccountData<u128>>`。 / `frame_system::AccountInfo<u32, pallet_balances::AccountData<u128>>` of node mirroring.
 #[derive(Debug, Decode, codec::Encode, Eq, PartialEq)]
 pub(super) struct MAccountInfo {
     nonce: u32,
@@ -297,12 +297,12 @@ fn signed_delta(before: u128, after: u128) -> i128 {
     }
 }
 
-/// timestamp inherent 之外必须至少有一笔用户交易；在执行 runtime 前判断，避免空提案触发 panic。
+/// timestamp inherent 之外必须至少有一笔用户交易；在执行 runtime 前判断，避免空提案触发 panic。 / There must be at least one user transaction outside the timestamp inherent; judge before executing runtime to avoid empty proposals triggering panic.
 fn has_user_transaction(extrinsic_count: usize) -> bool {
     extrinsic_count > 1
 }
 
-/// finalize 总发行增量必须等于各合法发行来源登记的金额。
+/// finalize 总发行增量必须等于各合法发行来源登记的金额。 / Finalize The total issuance increment must be equal to the amount registered by each legal distribution source.
 fn verify_finalize_issuance<FPre, FPost>(
     pre: &FPre,
     post: &FPost,
@@ -373,7 +373,7 @@ impl FinalizeIssuancePlan {
 }
 
 impl<I> NodeGuard<I> {
-    /// 启动自检只报告诊断；创世身份与规则校验在入链前继续严格执行。
+    /// 启动自检只报告诊断；创世身份与规则校验在入链前继续严格执行。 / Start self-examination and only report diagnosis; Genesis identity and rule verification will continue to be strictly implemented before entering the chain.
     pub fn new(
         inner: I,
         client: Arc<FullClient>,
@@ -417,8 +417,8 @@ impl<I> NodeGuard<I> {
                 let read = |key: &[u8]| state.read_baseline(key);
                 let entries = state.baseline_entries();
                 let keys = entries.keys().cloned().collect::<Vec<_>>();
-                // 冻结块0只存在准确的旧实体布局；按已验证创世输入核对真实成员，
-                // 不能因新命名空间没有记录而误判为尚未组成。
+                // 冻结块0只存在准确的旧实体布局；按已验证创世输入核对真实成员， / Freeze block 0 only has an accurate old entity layout; check the real members according to the verified Genesis input,
+                // 不能因新命名空间没有记录而误判为尚未组成。 / The new namespace should not be mistakenly judged as not yet to be composed because there is no record.
                 let composition_error = std::cell::RefCell::new(None);
                 let composition_read = |key: &[u8]| {
                     if !state.is_frozen() {
@@ -598,9 +598,9 @@ impl<I> NodeGuard<I> {
         if root != *params.header.state_root() {
             return Err("完整状态根与区块头不匹配".into());
         }
-        // 完整状态和普通执行块使用同一归属规则：布局由写入该块的Runtime确定。
-        // set_code所在块已存新代码，不能以新代码的元数据解释仍为旧布局的值。
-        // 无法证明写入者时明确拒绝，不猜测布局或用另一种解码回退。
+        // 完整状态和普通执行块使用同一归属规则：布局由写入该块的Runtime确定。 / The complete state and the ordinary execution block use the same attribution rule: the layout is determined by the Runtime written to the block.
+        // set_code所在块已存新代码，不能以新代码的元数据解释仍为旧布局的值。 / The block where set_code is located has stored a new code, and the metadata of the new code cannot be interpreted as the value of the old layout.
+        // 无法证明写入者时明确拒绝，不猜测布局或用另一种解码回退。 / When the writer cannot be proved, it is clearly rejected, and the layout is not guessed or reverted with another decoding.
         let writer = if *params.header.number() == 0 {
             params.post_hash()
         } else {
@@ -655,7 +655,7 @@ impl<I> NodeGuard<I> {
         if let Some(reason) = read_error.into_inner() {
             return Err(reason);
         }
-        // 与普通升级块复用同一候选runtime检查；内存状态精确来自下载态，不混入父状态。
+        // 与普通升级块复用同一候选runtime检查；内存状态精确来自下载态，不混入父状态。 / The same candidate runtime check is used as the ordinary upgrade block; the memory status is exactly from the download state and is not mixed into the parent state.
         crate::guard::runtime_policy::check_candidate_runtime(
             &memory,
             *params.header.parent_hash(),
@@ -666,7 +666,7 @@ impl<I> NodeGuard<I> {
         Ok(())
     }
 
-    /// 枚举运行态CID规范表供runtime升级全检；创世基准仅由已验证的内存输入提供。
+    /// 枚举运行态CID规范表供runtime升级全检；创世基准仅由已验证的内存输入提供。 / Enumeration of the running state CID specification table for runtime upgrade full inspection; the Genesis benchmark is only provided by verified memory input.
     fn cid_state_keys(
         client: &Arc<FullClient>,
         at: <Block as BlockT>::Hash,
@@ -687,7 +687,7 @@ impl<I> NodeGuard<I> {
         Ok(keys.into_keys().collect())
     }
 
-    /// 枚举保留的费率、提案和阈值存储子树。
+    /// 枚举保留的费率、提案和阈值存储子树。 / Enumerate the reserved rates, proposals and threshold storage subtrees.
     fn state_keys_for_prefixes(
         client: &Arc<FullClient>,
         at: <Block as BlockT>::Hash,
@@ -709,7 +709,7 @@ impl<I> NodeGuard<I> {
         Ok(keys.into_keys().collect())
     }
 
-    /// 对正常执行型区块统一预执行一次，并检查当前已注册的全部节点永久策略。
+    /// 对正常执行型区块统一预执行一次，并检查当前已注册的全部节点永久策略。 / Pre-execute the normal execution block once, and check the permanent policies of all currently registered nodes.
     fn detect_violation(&self, params: &mut BlockImportParams<Block>) -> Result<bool, String> {
         let body = params
             .body
@@ -732,7 +732,7 @@ impl<I> NodeGuard<I> {
             .state_at(parent_hash, TrieCacheContext::Untrusted)
             .map_err(|e| format!("取父状态失败:{e}"))?;
 
-        // 第一阶段只执行 initialize + extrinsics，不运行 finalize，用来隔离 runtime on_finalize 的净变化。
+        // 第一阶段只执行 initialize + extrinsics，不运行 finalize，用来隔离 runtime on_finalize 的净变化。 / The first stage only executes initialize + extrinsics and does not run finalize, which is used to isolate the net change of runtime on_finalize.
         let pre_api = self.client.runtime_api();
         pre_api
             .initialize_block(parent_hash, &params.header)
@@ -750,7 +750,7 @@ impl<I> NodeGuard<I> {
         let raw_pre_delta: BTreeMap<Vec<u8>, Option<Vec<u8>>> =
             pre_changes.main_storage_changes.into_iter().collect();
 
-        // 第二阶段完整执行同一区块，得到 finalize 后状态；两阶段都只在 overlay 中执行，不提交后端。
+        // 第二阶段完整执行同一区块，得到 finalize 后状态；两阶段都只在 overlay 中执行，不提交后端。 / The second stage executes the same block completely and obtains the state after finalize; both stages are only executed in the overlay and do not submit the back-end.
         let block = Block::new(params.header.clone(), body.clone());
         let api = self.client.runtime_api();
         api.execute_block(parent_hash, block.into())
@@ -761,8 +761,8 @@ impl<I> NodeGuard<I> {
         let raw_post_delta: BTreeMap<Vec<u8>, Option<Vec<u8>>> =
             changes.main_storage_changes.iter().cloned().collect();
 
-        // 元数据来自执行该块的父 Runtime。只建立规则读取视图；提交和候选 Wasm
-        // 排演继续使用原始物理变更，不能把前缀定位结果写回真实状态或执行器。
+        // 元数据来自执行该块的父 Runtime。只建立规则读取视图；提交和候选 Wasm / The metadata comes from the parent Runtime that executes the block. Only establish a rule reading view; submit and candidate Wasm
+        // 排演继续使用原始物理变更，不能把前缀定位结果写回真实状态或执行器。 / The rehearsal continues to use the original physical changes, and the prefix positioning result cannot be written back to the real state or actuator.
         let parent_metadata = self
             .client
             .runtime_api()
@@ -786,8 +786,8 @@ impl<I> NodeGuard<I> {
                 None => raw_parent(key),
             }
         };
-        // 父状态按写入它的Runtime解释；本块两个执行阶段按执行Runtime及各自进度解释。
-        // set_code后的首块不能把尚未搬迁的父状态误当成已经完成的新存储。
+        // 父状态按写入它的Runtime解释；本块两个执行阶段按执行Runtime及各自进度解释。 / The parent state is explained according to the Runtime written to it; the two execution stages of this block are explained according to the execution Runtime and their respective progress.
+        // set_code后的首块不能把尚未搬迁的父状态误当成已经完成的新存储。 / The first block after set_code cannot mistake the parent state that has not been relocated for a new storage that has been completed.
         let storage =
             RuntimeStorage::at_state(&self.client, parent_hash)?.with_state(&raw_parent)?;
         let pre_storage =
@@ -812,7 +812,7 @@ impl<I> NodeGuard<I> {
             return Err(reason);
         }
         if phase_changed && post_storage.migration() == runtime::MigrationState::Complete {
-            // 进度或版本键不能替代真实清理证据；已知来源必须在完成态全部为空。
+            // 进度或版本键不能替代真实清理证据；已知来源必须在完成态全部为空。 / The progress or version key cannot replace the real cleaning evidence; all known sources must be empty in the completed state.
             let keys = self
                 .client
                 .storage_keys(parent_hash, None, None)
@@ -825,7 +825,7 @@ impl<I> NodeGuard<I> {
         }
         let pre_delta = storage.transition_changes(&pre_storage, &raw_pre_delta, &raw_parent)?;
         let post_delta = storage.transition_changes(&post_storage, &raw_post_delta, &raw_parent)?;
-        // 既有规则接口用Option表达不存在，所有读取/解码错误另行保留，最终必须拒绝导入。
+        // 既有规则接口用Option表达不存在，所有读取/解码错误另行保留，最终必须拒绝导入。 / The existing rule interface does not exist in Option expression, and all reading/decoding errors are kept separately, and the import must be refused in the end.
         let read_error = std::cell::RefCell::new(None);
         let checked = |result: Result<Option<Vec<u8>>, String>| match result {
             Ok(value) => value,
@@ -862,7 +862,7 @@ impl<I> NodeGuard<I> {
             );
             return Ok(true);
         }
-        // 事件由父块 Runtime 执行时编码；升级块不能用节点内置的新事件类型解码。
+        // 事件由父块 Runtime 执行时编码；升级块不能用节点内置的新事件类型解码。 / The event is executed by the parent block Runtime; the upgrade block cannot be decoded with the new event type built into the node.
         if let Err(reason) =
             crate::guard::runtime_policy::check_block(&body, read_post, parent_metadata.as_slice())
         {
@@ -1015,8 +1015,8 @@ impl<I> NodeGuard<I> {
         }
 
         if post_delta.contains_key(sp_storage::well_known_keys::CODE) {
-            // 候选 runtime 生效前全量复核当前/待生效清算行费率；不能只看升级块
-            // 自己触及的 key，否则新 WASM 可以把存量非法值留到后续块再激活。
+            // 候选 runtime 生效前全量复核当前/待生效清算行费率；不能只看升级块 / Candidate runtime Full review of the current/to-effective clearing bank rate before it takes effect; you can't just look at the upgrade block.
+            // 自己触及的 key，否则新 WASM 可以把存量非法值留到后续块再激活。 / The key you touch, otherwise the new WASM can leave the illegal value of the stock to the subsequent block before activating.
             let mut fee_keys = Self::state_keys_for_prefixes(
                 &self.client,
                 parent_hash,
@@ -1090,8 +1090,8 @@ impl<I> NodeGuard<I> {
             }
         }
 
-        // runtime 升级必须复核升级前已存在、升级后仍存在以及本块新增/删除的全部内部
-        // 提案和阈值快照，防止新 WASM 通过移走旧 storage 绕过五类固定治理阈值语义。
+        // runtime 升级必须复核升级前已存在、升级后仍存在以及本块新增/删除的全部内部 / The runtime upgrade must review all the internals that exist before the upgrade, still exist after the upgrade, and all the new/deleted internals of this block.
+        // 提案和阈值快照，防止新 WASM 通过移走旧 storage 绕过五类固定治理阈值语义。 / Proposals and threshold snapshots to prevent the new WASM from bypassing the five types of fixed governance threshold semantics by removing the old storage.
         let runtime_upgrade_vote_keys =
             if post_delta.contains_key(sp_storage::well_known_keys::CODE) {
                 let mut keys = Self::state_keys_for_prefixes(
@@ -1148,7 +1148,7 @@ impl<I> NodeGuard<I> {
         if let Some(reason) = read_error.into_inner() {
             return Err(reason);
         }
-        // 普通执行块只导入本节点已验证的执行结果，不消费外来预计算变更。
+        // 普通执行块只导入本节点已验证的执行结果，不消费外来预计算变更。 / Ordinary execution blocks only import the verified execution results of this node, and do not consume external precalculation changes.
         if !matches!(&params.state_action, StateAction::Skip) {
             params.state_action = StateAction::ApplyChanges(StorageChanges::Changes(changes));
         }
@@ -1193,7 +1193,7 @@ where
         let verdict = match self.detect_violation(&mut params) {
             Ok(true) => Err("节点永久规则明确判定为违规".to_string()),
             Ok(false) => Ok(()),
-            // 沿用现有 fail-closed 口径：无法完成节点规则检查时不导入未经验证的区块。
+            // 沿用现有 fail-closed 口径：无法完成节点规则检查时不导入未经验证的区块。 / Follow the existing fail-closed caliber: do not import unverified blocks when the node rule check cannot be completed.
             Err(reason) => {
                 log::error!(
                     target: "node-guard",

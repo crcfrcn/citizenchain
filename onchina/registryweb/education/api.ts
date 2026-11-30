@@ -1,8 +1,8 @@
-// 调用教育机构查名、登记、照片上传和所属法人搜索接口。
+// 调用教育机构查名、登记、照片上传和所属法人搜索接口。 / Call the search interface of educational institutions to check names, register, upload photos and belong to legal persons.
 
 import { passkeySubmitHeaders } from '@gmb/onchina-platform/authentication/security';
-// 教育机构前端 API。JY 教育机构统一从这里调用后端:
-// 市详情确定性市公民教育委员会直接列表展示,学校和 F+JY 非法人教育机构按精确搜索返回。
+// 教育机构前端 API。JY 教育机构统一从这里调用后端: / Front-end API of educational institutions. JY educational institutions call the back-end from here:
+// 市详情确定性市公民教育委员会直接列表展示,学校和 F+JY 非法人教育机构按精确搜索返回。 / The city's details are determined by the direct list of the Municipal Civic Education Committee, and schools and F+JY unincorporated educational institutions are returned by precise search.
 
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { adminRequest } from '@gmb/onchina-platform/http';
@@ -41,7 +41,7 @@ export async function checkCidFullName(
   );
 }
 
-// 创建教育机构只返回最终链交易签名请求；管理员使用签名钱包签名由表单统一处理一次。
+// 创建教育机构只返回最终链交易签名请求；管理员使用签名钱包签名由表单统一处理一次。 / The creation of educational institutions only returns the final chain transaction signature request; the administrator uses the signature wallet signature to be processed by the form once.
 export async function createInstitution(
   auth: AdminAuth,
   input: CreateInstitutionInput,
@@ -70,8 +70,8 @@ export async function uploadLegalRepresentativePhoto(
   );
 }
 
-// 所属法人搜索(分校模式 f_institution=JY → 只返回本市学校本部)。
-// 后端按 onchina/platform/institutions/subjects_unincorporated_org.rs 规则预过滤,前端不再兜底过滤。
+// 所属法人搜索(分校模式 f_institution=JY → 只返回本市学校本部)。 / Affiliated legal person search (branch model f_institution=JY → only return to the school headquarters of the city).
+// 后端按 onchina/platform/institutions/subjects_unincorporated_org.rs 规则预过滤,前端不再兜底过滤。 / The backend prefilters according to onchina/platform/institutions/subjects_unincorporated_org.rs; the frontend no longer applies fallback filtering.
 export async function searchParentInstitutions(
   auth: AdminAuth,
   q: string,
@@ -93,7 +93,7 @@ export async function listEducationInstitutions(
   query?: Omit<ListInstitutionsQuery, 'category'>,
 ): Promise<PageResult<InstitutionListRow>> {
   const params = new URLSearchParams();
-  // EDUCATION_FORM 是列表过滤维度(后端 InstitutionListFilter),不是存储 category
+  // EDUCATION_FORM 是列表过滤维度(后端 InstitutionListFilter),不是存储 category / EDUCATION_FORM is a list filtering dimension (back-end InstitutionListFilter), not a storage category
   params.set('category', 'EDUCATION_FORM');
   if (query?.provinceName) params.set('provinceName', query.provinceName);
   if (query?.cityName) params.set('cityName', query.cityName);

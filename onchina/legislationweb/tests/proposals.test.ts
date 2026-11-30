@@ -1,4 +1,4 @@
-// 验证法律提案真实请求及一次Passkey准备失败不自动重试。
+// 验证法律提案真实请求及一次Passkey准备失败不自动重试。 / Verify the real request of the legal proposal and a password preparation failure will not be automatically retryed.
 
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';

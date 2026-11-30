@@ -32,7 +32,7 @@ fn dialer_connects_to_listener_wss_ipv4() {
         .server(private_key, [certificate])
         .expect("configure test TLS server");
 
-    // 真实监听和拨号必须完成 TCP、TLS 与 WebSocket 三层握手。
+    // 真实监听和拨号必须完成 TCP、TLS 与 WebSocket 三层握手。 / Real monitoring and dialing must complete the three-layer handshake of TCP, TLS and WebSocket.
     let address = "/ip4/127.0.0.1/tcp/0/wss".parse().unwrap();
     futures::executor::block_on(connect_with_tls(address, builder.finish()))
 }

@@ -1,4 +1,4 @@
-//! 按机构能力生成注册局工作台分区。
+//! 按机构能力生成注册局工作台分区。 / Generate the workbench subdivision of the registry bureau according to the capacity of the institution.
 
 use onchina::modules::capability::CapabilitySet;
 use onchina::workspace::manifest::{action, section};

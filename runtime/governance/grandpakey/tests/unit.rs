@@ -1,4 +1,4 @@
-//! 验证密钥正常轮换、持钥证明和内部投票紧急恢复。
+//! 验证密钥正常轮换、持钥证明和内部投票紧急恢复。 / Verify the normal rotation of the key, the key holding certificate and the emergency recovery of internal voting.
 
 #![cfg(test)]
 
@@ -176,7 +176,7 @@ fn rejected_emergency_recovery_releases_active_state_and_reserved_key() {
         assert_ok!(propose_emergency(1, 0, &new_pair));
         let proposal_id = last_proposal_id();
 
-        // 发起人自动计入反对票之外，再补足足够反对票使提案终态否决。
+        // 发起人自动计入反对票之外，再补足足够反对票使提案终态否决。 / The promoter automatically counts the vote against, and then replenishes enough votes to make the proposal finally rejected.
         for admin_index in 1..5 {
             assert_ok!(cast_vote(cb_admin(1, admin_index), proposal_id, false));
         }
@@ -423,7 +423,7 @@ fn emergency_execution_remains_retryable_while_another_grandpa_change_is_pending
 #[test]
 fn non_active_catalog_key_cannot_be_rotated_or_recovered() {
     new_test_ext().execute_with(|| {
-        // 测试 authority set 只启用前三把；目录中其余 PRC 公钥不能假装成活跃 authority。
+        // 测试 authority set 只启用前三把；目录中其余 PRC 公钥不能假装成活跃 authority。 / The test authority set only enables the first three; the rest of the PRC public key in the directory cannot pretend to be active authority.
         let node_index = 3;
         let new_pair = key_pair(44);
         let who = cb_admin(node_index, 0);

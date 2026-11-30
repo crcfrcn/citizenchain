@@ -1,4 +1,4 @@
-//! 核对全节点发行的区块奖励、计数及审计不变量。
+//! 核对全节点发行的区块奖励、计数及审计不变量。 / Check the block rewards, counting and audit invariants issued by the whole node.
 
 use crate::guard::FinalizeIssuancePlan;
 use codec::Decode;
@@ -13,8 +13,8 @@ const FULLNODE_PALLET: &[u8] = b"FullnodeIssue";
 
 const BALANCES_PALLET: &[u8] = b"Balances";
 
-/// 节点镜像的 `frame_system::AccountInfo<u32, pallet_balances::AccountData<u128>>`。
-/// 节点只读取 free；其余字段占位保持 SCALE 顺序。
+/// 节点镜像的 `frame_system::AccountInfo<u32, pallet_balances::AccountData<u128>>`。 / `frame_system::AccountInfo<u32, pallet_balances::AccountData<u128>>` of node mirroring.
+/// 节点只读取 free；其余字段占位保持 SCALE 顺序。 / The node reads only free; retain the other fields as placeholders to preserve SCALE field order.
 #[derive(Debug, PartialEq)]
 pub(crate) enum GuardError {
     PowAuthorMissing,
@@ -64,7 +64,7 @@ fn expected_total(block: u32) -> u128 {
     FULLNODE_BLOCK_REWARD * u128::from(expected_rewarded_blocks(block))
 }
 
-/// 从节点已验证的 PoW pre-runtime digest 解析矿工账户。
+/// 从节点已验证的 PoW pre-runtime digest 解析矿工账户。 / Analyze the miner account from the verified PoW pre-runtime digest of the node.
 pub(crate) fn author_from_header(header: &Header) -> Option<[u8; 32]> {
     header.digest().logs().iter().find_map(|digest| {
         let (engine_id, data) = digest.as_pre_runtime()?;
@@ -77,7 +77,7 @@ pub(crate) fn author_from_header(header: &Header) -> Option<[u8; 32]> {
     })
 }
 
-/// 校验一个普通执行型区块在 finalize 前后的全节点奖励状态变化。
+/// 校验一个普通执行型区块在 finalize 前后的全节点奖励状态变化。 / Check the change of the full node reward status of an ordinary execution block before and after finalize.
 pub(crate) fn check_transition<FParent, FPre, FPost>(
     block: u32,
     author: Option<[u8; 32]>,
@@ -210,7 +210,7 @@ where
     Ok(())
 }
 
-/// 节点启动时直接从 block#0 后端读取发行累计状态，阻止污染创世基准启动。
+/// 节点启动时直接从 block#0 后端读取发行累计状态，阻止污染创世基准启动。 / When the node starts, it reads the cumulative status of distribution directly from the back-end of block#0 to prevent the start of the pollution creation benchmark.
 pub(crate) fn check_genesis<F>(read: F) -> Result<(), GuardError>
 where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
@@ -265,7 +265,7 @@ pub mod storage_key {
     use crate::guard::fullnode_issuance::FULLNODE_PALLET;
     use sp_crypto_hashing::twox_128;
 
-    // `nodedesktop::storage` 单源的薄委托;blake2_map 传裸 32 字节账户(AccountId32 无长度前缀)。
+    // `nodedesktop::storage` 单源的薄委托;blake2_map 传裸 32 字节账户(AccountId32 无长度前缀)。 / `nodedesktop::storage` single-source thin delegation; blake2_map transmits a naked 32-byte account (AccountId32 without length prefix).
     fn storage_value(pallet: &[u8], storage: &[u8]) -> Vec<u8> {
         nodedesktop::storage::prefix(pallet, storage)
     }

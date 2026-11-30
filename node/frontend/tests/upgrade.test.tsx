@@ -1,4 +1,4 @@
-// 验证PoW参数读取及升级准备IPC和失败不自动重放。
+// 验证PoW参数读取及升级准备IPC和失败不自动重放。 / Verify PoW parameter reading and upgrade preparation IPC and failure will not be automatically replayed.
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {runtimeUpgradeApi} from '../upgrade/api';

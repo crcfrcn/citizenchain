@@ -1,7 +1,7 @@
 [package]
-# 测试源统一归tests；独立目标只显式注册，避免重复发现。
+# 测试源统一归tests；独立目标只显式注册，避免重复发现。 / The test source is unified to tests; independent targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "address" # 地址变更上链模块
+name = "address" # 地址变更上链模块 / Address change on-chain module
 edition.workspace = true
 version.workspace = true
 authors.workspace = true

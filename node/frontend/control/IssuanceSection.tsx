@@ -1,4 +1,4 @@
-// 展示公民币发行及相关金额指标。
+// 展示公民币发行及相关金额指标。 / Display the issuance of citizen coins and related amount indicators.
 
 import { formatAmount } from "../client/format";
 import { MetricHelp } from "../desktop/MetricHelp";

@@ -1,15 +1,15 @@
 [package]
-# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。
+# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。 / Root tests store unit tests uniformly, and independent integration targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "runtime"  # 运行时状态模块
+name = "runtime"  # 运行时状态模块 / Runtime status module
 description = "CitizenChain runtime built with Substrate."
 homepage.workspace = true
 publish = false
-edition.workspace = true   # 默认 Rust 版本
-version.workspace = true   # 版本号
-authors.workspace = true   # 作者
-repository.workspace = true  #项目仓库
-license = "MIT"        # 授权协议 MIT
+edition.workspace = true   # 默认 Rust 版本 / Default Rust version
+version.workspace = true   # 版本号 / Version number
+authors.workspace = true   # 作者 / Author
+repository.workspace = true  #项目仓库 / Project repository
+license = "MIT"        # 授权协议 MIT / Authorization Agreement MIT
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]
@@ -23,26 +23,26 @@ scale-info = { features = ["derive", "serde"], workspace = true }
 serde_json = { workspace = true, default-features = false, features = ["alloc"] }
 hex = { version = "0.4", default-features = false }
 hex-literal = "0.4"
-primitives = { path = "primitives", default-features = false } # 引用统一常量
+primitives = { path = "primitives", default-features = false } # 引用统一常量 / Refer to unified constants
 
-# frame
+# FRAME 框架依赖。 / frame
 frame-executive = { workspace = true }
 frame-metadata-hash-extension = { workspace = true }
 frame-support = { features = ["experimental"], workspace = true }
 frame-system = { workspace = true }
 frame-try-runtime = { optional = true, workspace = true }
 
-# frame pallets
+# FRAME Pallet 模块。 / frame pallets
 pallet-assets = { workspace = true }
 pallet-balances = { workspace = true }
 pallet-utility = { workspace = true }
 pallet-grandpa = { workspace = true }
-# 与工作空间固定的SDK提交统一，提供已注册的官方Ethereum执行模块。
+# 与工作空间固定的SDK提交统一，提供已注册的官方Ethereum执行模块。 / It is unified with the SDK submission fixed in the workspace, and provides the registered official Ethereum execution module.
 pallet-revive = { workspace = true }
 pallet-timestamp = { workspace = true }
 pallet-transaction-payment = { workspace = true }
 
-# primitives
+# 原语依赖。 / primitives
 sp-api = { workspace = true }
 sp-block-builder = { workspace = true }
 sp-consensus-pow = { workspace = true }
@@ -58,11 +58,11 @@ sp-storage = { workspace = true }
 sp-transaction-pool = { workspace = true }
 sp-version = { features = ["serde"], workspace = true }
 
-# RPC related
+# RPC 相关依赖。 / RPC related
 frame-system-rpc-runtime-api = { workspace = true }
 pallet-transaction-payment-rpc-runtime-api = { workspace = true }
 
-# Used for runtime benchmarking
+# 用于 Runtime 基准测试。 / Used for runtime benchmarking
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["alloc"], optional = true }
 
 frame-benchmarking = { optional = true, workspace = true }
@@ -77,6 +77,7 @@ difficulty = { path = "misc/difficulty", default-features = false }
 address = { path = "misc/address", default-features = false }
 square = { path = "misc/square", default-features = false }
 onchain = { path = "transaction/onchain", default-features = false }
+crosschain = { path = "transaction/crosschain", default-features = false }
 entitybase = { path = "entity/entitybase", default-features = false }
 publicentity = { path = "entity/publicentity", default-features = false }
 privateentity = { path = "entity/privateentity", default-features = false }
@@ -104,6 +105,7 @@ genesis = { path = "genesis", default-features = false }
 substrate-wasm-builder = { optional = true, workspace = true, default-features = true }
 
 [features]
+crosschain-test-fixtures = ["crosschain/test-helpers"]
 operation = ["mldsa/operation"]
 default = ["std"]
 std = [
@@ -130,6 +132,7 @@ std = [
 	"address/std",
 	"square/std",
 	"onchain/std",
+	"crosschain/std",
 	"entitybase/std",
 	"publicentity/std",
 	"privateentity/std",
@@ -197,6 +200,7 @@ runtime-benchmarks = [
 	"address/runtime-benchmarks",
 	"square/runtime-benchmarks",
 	"onchain/runtime-benchmarks",
+	"crosschain/runtime-benchmarks",
 	"publicentity/runtime-benchmarks",
 	"privateentity/runtime-benchmarks",
 	"personal/runtime-benchmarks",
@@ -239,6 +243,7 @@ try-runtime = [
 	"address/try-runtime",
 	"square/try-runtime",
 	"onchain/try-runtime",
+	"crosschain/try-runtime",
 	"publicentity/try-runtime",
 	"privateentity/try-runtime",
 	"personal/try-runtime",
@@ -260,8 +265,9 @@ try-runtime = [
 	"sp-runtime/try-runtime",
 ]
 
-# Enable the metadata hash generation.
+# 启用元数据哈希生成。 / Enable the metadata hash generation.
 #
+# 此功能会增加编译时间，因此通过 feature 控制。WASM 二进制需编译两次：第一次提取元数据并生成元数据哈希，第二次设置 RUNTIME_METADATA_HASH 环境变量，供 CheckMetadataHash 扩展使用。
 # This is hidden behind a feature because it increases the compile time.
 # The wasm binary needs to be compiled twice, once to fetch the metadata,
 # generate the metadata hash and then a second time with the
@@ -269,6 +275,7 @@ try-runtime = [
 # extension.
 metadata-hash = ["substrate-wasm-builder/metadata-hash"]
 
+# 用于链上正式发布构建的便捷 feature，统一启用相关功能。
 # A convenience feature for enabling things when doing a build
 # for an on-chain release.
 on-chain-release-build = ["metadata-hash", "sp-api/disable-logging"]
@@ -276,15 +283,15 @@ on-chain-release-build = ["metadata-hash", "sp-api/disable-logging"]
 
 [dev-dependencies]
 ed25519-dalek = "2.2.0"
-# 全量离线排演使用锁定 SDK 的真实 Wasm 执行器和 FRAME 存储计量后端。
+# 全量离线排演使用锁定 SDK 的真实 Wasm 执行器和 FRAME 存储计量后端。 / Full offline rehearsal uses the real Wasm actuator of pinned SDK and FRAME storage measurement back-end.
 sc-client-db = { workspace = true }
 sc-executor = { workspace = true }
 sp-state-machine = { workspace = true, features = ["std"] }
 sp-tracing = { workspace = true, features = ["std"] }
-# 原生回归需要生成真实ML-DSA测试签名，生产WASM仍只使用正式依赖的验签特性。
+# 原生回归需要生成真实ML-DSA测试签名，生产WASM仍只使用正式依赖的验签特性。 / Native regression tests generate real ML-DSA test signatures; production WASM still enables only the release dependency's verification features.
 mldsa = { path = "transaction/mldsa", default-features = false, features = ["signing"] }
 
-# 真实节点端到端只注册一次，普通运行明确忽略，完整验收显式执行。
+# 真实节点端到端只注册一次，普通运行明确忽略，完整验收显式执行。 / The real node is only registered once end-to-end, the normal operation is clearly ignored, and the complete acceptance is explicitly executed.
 [[test]]
 name = "e2e"
 path = "tests/e2e.rs"

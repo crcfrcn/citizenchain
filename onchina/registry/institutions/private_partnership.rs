@@ -1,4 +1,4 @@
-//! 统一处理有限和无限合伙资料、合伙人及登记和列表。
+//! 统一处理有限和无限合伙资料、合伙人及登记和列表。 / Unified handling of limited and unlimited partnership information, partners, registration and list.
 
 use axum::{
     extract::{Query, State},
@@ -17,7 +17,7 @@ use crate::institutions::registration::{self, ListInstitutionQuery};
 use onchina::institutions::CreateInstitutionInput;
 use onchina::AppState;
 
-/// 合伙企业特有资料边界。
+/// 合伙企业特有资料边界。 / The unique information boundary of the partnership.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PartnershipProfile {

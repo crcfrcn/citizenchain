@@ -1,4 +1,4 @@
-//! 定义股权公司资料、出资参与关系及登记和列表入口。
+//! 定义股权公司资料、出资参与关系及登记和列表入口。 / Define equity company information, investment participation relationship and registration and list entrance.
 
 use axum::{
     extract::{Query, State},

@@ -1,4 +1,4 @@
-//! 验证决议发行的委员会岗位、主体授权和提案执行边界。
+//! 验证决议发行的委员会岗位、主体授权和提案执行边界。 / Verify the position of the committee, the authority of the subject and the boundaries of the implementation of the proposal issued by the resolution.
 
 #![cfg(test)]
 
@@ -166,7 +166,7 @@ fn approved_referendum_callback_executes_issuance() {
             allocations_ok(4300)
         ));
 
-        // 联合投票未直接通过、进入公投后，终态 stage 会保留为 REFERENDUM。
+        // 联合投票未直接通过、进入公投后，终态 stage 会保留为 REFERENDUM。 / After the joint vote is not directly passed and enters the referendum, the final stage will be reserved as REFERENDUM.
         insert_engine_proposal_with_stage_and_status(
             100,
             engingcore::STAGE_REFERENDUM,

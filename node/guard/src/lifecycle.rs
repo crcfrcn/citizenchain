@@ -1,4 +1,4 @@
-//! 解码机构与CID生命周期，校验固定身份和合法状态转换。
+//! 解码机构与CID生命周期，校验固定身份和合法状态转换。 / Decoding agency and CID lifecycle, verify fixed identity and legal status conversion.
 
 use codec::Decode;
 use codec::Encode;
@@ -71,7 +71,7 @@ pub(crate) enum CitizenStatus {
     Revoked,
 }
 
-/// 公民投票身份以永久 CID 为主键；账户仅通过独立双向索引表达当前签名绑定。
+/// 公民投票身份以永久 CID 为主键；账户仅通过独立双向索引表达当前签名绑定。 / The referendum status takes permanent CID as the key; the account only expresses the current signature binding through independent two-way index.
 #[derive(Clone, Debug, Decode, Encode, Eq, PartialEq)]
 struct CitizenVotingIdentity {
     passport_valid_from: u32,
@@ -89,7 +89,7 @@ enum CitizenSex {
     Female,
 }
 
-/// 竞选身份同样以永久 CID 为主键；当前账户不进入档案，也不参与字段连续性。
+/// 竞选身份同样以永久 CID 为主键；当前账户不进入档案，也不参与字段连续性。 / The campaign identity also takes permanent CID as the main key; the current account does not enter the file and does not participate in field continuity.
 #[derive(Clone, Debug, Decode, Encode, Eq, PartialEq)]
 struct CitizenCandidateIdentity {
     birth_province_code: Vec<u8>,
@@ -128,7 +128,7 @@ struct InstitutionAccountRecord {
     created_at: u32,
 }
 
-/// 创世机构只冻结不可替换的身份字段；名称和法定代表人仍由 runtime 业务管理。
+/// 创世机构只冻结不可替换的身份字段；名称和法定代表人仍由 runtime 业务管理。 / The creation agency only freezes non-replaceable identity fields; the name and legal representative are still managed by the runtime business.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct GenesisInstitutionIdentity {
     institution_code: InstitutionCode,
@@ -136,10 +136,10 @@ struct GenesisInstitutionIdentity {
     created_at: u32,
 }
 
-/// block#0 的机构身份基准。
+/// block#0 的机构身份基准。 / The institutional identity benchmark of block#0.
 ///
-/// 普通机构不进入本集合，后续可以依法修改或删除；节点只永久保护创世机构本身不被
-/// 删除、跨命名空间复制或替换成另一主体。
+/// 普通机构不进入本集合，后续可以依法修改或删除；节点只永久保护创世机构本身不被 / Ordinary institutions do not enter this collection, and can be modified or deleted in accordance with the law in the future; the node only permanently protects the creation institution itself from
+/// 删除、跨命名空间复制或替换成另一主体。 / Delete, copy or replace into another body across the namespace.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GenesisReference {
     institutions: BTreeMap<(u8, Vec<u8>), GenesisInstitutionIdentity>,
@@ -271,11 +271,11 @@ fn checksum_acc(parts: &[&[u8]]) -> usize {
 }
 
 fn valid_province_city(code: InstitutionCode, r5: &[u8]) -> bool {
-    // 人主体(公民/居民/智能人)去地域化:R5 = CN 国家码 + 号码高 3 位(数字),不承载省/市码。
+    // 人主体(公民/居民/智能人)去地域化:R5 = CN 国家码 + 号码高 3 位(数字),不承载省/市码。 / Human subject (citizen/resident/smart person) de-regionalization: R5 = CN country code + 3 digits higher (number), does not carry the provincial/city code.
     if is_person_code(&code) {
         return r5.len() == 5 && &r5[..2] == b"CN" && r5[2..].iter().all(u8::is_ascii_digit);
     }
-    // 机构:省码 + 市码必须都命中区划真源。
+    // 机构:省码 + 市码必须都命中区划真源。 / Organization: Provincial code + city code must be the real source of the zoning.
     let Ok(province): Result<[u8; 2], _> = r5[..2].try_into() else {
         return false;
     };
@@ -284,8 +284,8 @@ fn valid_province_city(code: InstitutionCode, r5: &[u8]) -> bool {
     }
     let city = &r5[2..];
     let mut found = false;
-    primitives::cid::china::area::for_each_area(|item| {
-        if let primitives::cid::china::area::AreaItem::City(candidate) = item {
+    primitives::cid::country::area::for_each_area(|item| {
+        if let primitives::cid::country::area::AreaItem::City(candidate) = item {
             if candidate.province_code.as_bytes() == province
                 && candidate.city_code.as_bytes() == city
             {
@@ -296,10 +296,10 @@ fn valid_province_city(code: InstitutionCode, r5: &[u8]) -> bool {
     found
 }
 
-/// 节点只背书省市码、机构码、盈利属性和校验码四项制度规则。
+/// 节点只背书省市码、机构码、盈利属性和校验码四项制度规则。 / The node only endorses the four institutional rules of provincial and municipal code, institutional code, profit attributes and verification code.
 ///
-/// 中间随机段和末尾年份段只作为校验码原始载荷使用，本函数不判断其长度、字符、
-/// 随机派生值或具体年份。
+/// 中间随机段和末尾年份段只作为校验码原始载荷使用，本函数不判断其长度、字符、 / The intermediate random segment and the last year segment are only used as the original load of the check code. This function does not judge its length, characters,
+/// 随机派生值或具体年份。 / Random derived value or specific year.
 fn parse_cid(cid: &[u8]) -> Result<InstitutionCode, GuardError> {
     let segments = cid.split(|byte| *byte == b'-').collect::<Vec<_>>();
     if segments.len() != 4 || segments[0].len() != 5 || segments[1].len() != 5 {
@@ -467,9 +467,9 @@ fn validate_required_accounts<F>(
 where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
 {
-    // 这里校验「必备账户是否都在」：主/费用等恒必备项与父级无关，故传 None。
-    // UNIN 的清算账户是否必备取决于父级（链上不保存），不算必备项；它的合法性
-    // 由「允许集」`allowed_protocol_account_kinds` 兜住。
+    // 这里校验「必备账户是否都在」：主/费用等恒必备项与父级无关，故传 None。 / Check here to check whether the required account is available: the main/cost and other permanent essential items have nothing to do with the parent level, so it is passed on.
+    // UNIN 的清算账户是否必备取决于父级（链上不保存），不算必备项；它的合法性 / Whether the clearing account of UNIN is required depends on the parent level (not saved on the chain), which is not a must; its legality
+    // 由「允许集」`allowed_protocol_account_kinds` 兜住。 / Pocketed by "allowed set" `allowed_protocol_account_kinds`.
     let required = primitives::institution_constraints::required_protocol_account_kinds(
         record.institution_code,
         cid,
@@ -595,7 +595,7 @@ where
     }
 }
 
-/// 普通区块只对本块触及的 CID、机构和账户执行单调性与正反索引校验。
+/// 普通区块只对本块触及的 CID、机构和账户执行单调性与正反索引校验。 / Ordinary blocks only perform monotony and positive and negative index checks on the CID, institutions and accounts touched by this block.
 pub(crate) fn check_transition<FParent, FPost>(
     block: u32,
     delta: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
@@ -667,8 +667,8 @@ where
                             crate::guard::cid_lifecycle::GuardError::GenesisInstitutionDeleted,
                         );
                     }
-                    // 普通机构可以由 runtime 依法删除；关联账户和索引由后续全状态检查
-                    // 确认已经同时清空，NodeGuard 不再把普通主体永久化。
+                    // 普通机构可以由 runtime 依法删除；关联账户和索引由后续全状态检查 / Ordinary institutions can be deleted by runtime according to law; associated accounts and indexes can be checked by subsequent full status.
+                    // 确认已经同时清空，NodeGuard 不再把普通主体永久化。 / It is confirmed that it has been emptied at the same time, and NodeGuard will no longer make the ordinary subject permanent.
                     continue;
                 };
                 let post_record: InstitutionRecord = decode_exact(&post_raw, "Institutions")?;
@@ -760,8 +760,8 @@ where
                             decode_exact(&after, "InstitutionAccounts")?;
                         validate_account_record(&cid, &name, &account)?;
                         if let Some(protocol_kind) = institution_protocol_kind_by_name(&name) {
-                            // 用「允许集」而非「必备集」：链上不保存 UNIN 的父级，守卫
-                            // 无从判定它是不是股份公司分支，故其清算账户必须可有可无。
+                            // 用「允许集」而非「必备集」：链上不保存 UNIN 的父级，守卫 / Use "Allowed Set" instead of "Required Set": do not save the parent level of UNIN on the chain, guard
+                            // 无从判定它是不是股份公司分支，故其清算账户必须可有可无。 / There is no reason to determine whether it is a branch of a joint-stock company, so its liquidation account must be dis dissable.
                             let allowed =
                                 primitives::institution_constraints::allowed_protocol_account_kinds(
                                     institution.institution_code,
@@ -896,7 +896,7 @@ where
                 .ok_or(crate::guard::cid_lifecycle::GuardError::AccountWithoutInstitution)?;
                 let institution: InstitutionRecord =
                     decode_exact(&institution_raw, "Institutions")?;
-                // 同上：用「允许集」，否则会把带清算账户的合法银行分支行判成非法。
+                // 同上：用「允许集」，否则会把带清算账户的合法银行分支行判成非法。 / Same as above: Use "allow set", otherwise the legal bank branch with a clearing account will be judged as illegal.
                 let allowed = primitives::institution_constraints::allowed_protocol_account_kinds(
                     institution.institution_code,
                     &cid,
@@ -997,12 +997,12 @@ where
 }
 
 impl GenesisReference {
-    /// 冻结块0的机构记录只提取不可变身份，不恢复旧任职或钱包授权。
+    /// 冻结块0的机构记录只提取不可变身份，不恢复旧任职或钱包授权。 / The institutional record of frozen block 0 only extracts the unchangeable identity, and does not restore the old position or wallet authorization.
     pub(crate) fn from_frozen(state: &crate::guard::GenesisState) -> Result<Self, GuardError> {
         if !state.is_frozen() {
             return Err(GuardError::StorageValueDecodeFailed("未经验证的冻结输入"));
         }
-        // 原始块0的值布局由迁移所有者严格解释；节点不复制旧法代和账户编码。
+        // 原始块0的值布局由迁移所有者严格解释；节点不复制旧法代和账户编码。 / The value layout of the original block 0 is strictly explained by the migration owner; the node does not copy the old legal generation and account code.
         let mut institutions = BTreeMap::new();
         for pallet in [b"PublicManage".as_slice(), b"PrivateManage".as_slice()] {
             let prefix = nodedesktop::storage::prefix(pallet, b"Institutions");
@@ -1017,7 +1017,7 @@ impl GenesisReference {
                 if code != record.institution_code {
                     return Err(GuardError::GenesisInstitutionChanged);
                 }
-                // UNIN在实体迁移后由私权命名空间拥有；不可变字段仍取冻结原值。
+                // UNIN在实体迁移后由私权命名空间拥有；不可变字段仍取冻结原值。 / UNIN is owned by the private namespace after the entity migration; the immutable field still takes the frozen original value.
                 let namespace = if is_private_legal_code(&code) || is_unincorporated_code(&code) {
                     Namespace::Private
                 } else {
@@ -1186,7 +1186,7 @@ pub mod storage_key {
         map_account(namespace.pallet(), b"AccountRegisteredCid", account)
     }
 
-    /// 启动、runtime 升级和 block#0 状态检查枚举的全部 CID 规范表。
+    /// 启动、runtime 升级和 block#0 状态检查枚举的全部 CID 规范表。 / All CID specification tables enumerated for startup, runtime upgrade and block#0 status check.
     pub fn enumerated_prefixes() -> Vec<Vec<u8>> {
         vec![
             citizen_registry_prefix(),

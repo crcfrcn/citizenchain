@@ -1,4 +1,4 @@
-# 管理节点身份、网络、密码及运行控制。
+# 管理节点身份、网络、密码及运行控制。 / Manage node identity, network, password and operation control.
 [package]
 name = "nodecontrol"
 description = "CitizenChain nodecontrol"

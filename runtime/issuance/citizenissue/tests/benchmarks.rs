@@ -1,4 +1,4 @@
-//! 公民发行模块 benchmark 定义。
+//! 公民发行模块 benchmark 定义。 / Benchmark definition of citizen issuance module.
 
 #![cfg(feature = "runtime-benchmarks")]
 

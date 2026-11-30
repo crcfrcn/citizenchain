@@ -1,4 +1,4 @@
-//! 验证省储行存储键、本金保护及年度发行不变量。
+//! 验证省储行存储键、本金保护及年度发行不变量。 / Verify the storage key, principal protection and annual issuance variables of Provincial Reserve Bank.
 
 use crate::guard::provincialbank_interest::check_recorded_state;
 use crate::guard::provincialbank_interest::check_transition;
@@ -8,7 +8,7 @@ use crate::guard::provincialbank_interest::expected_year;
 use crate::guard::provincialbank_interest::interest_bp;
 use crate::guard::provincialbank_interest::NEW_BALANCES_FLAGS;
 use codec::Encode;
-use primitives::cid::china::china_ch::CHINA_CH;
+use primitives::cid::country::country_ch::COUNTRY_CH;
 use primitives::pow_const::BLOCKS_PER_YEAR;
 use sp_crypto_hashing::blake2_128;
 use sp_crypto_hashing::twox_128;
@@ -28,7 +28,7 @@ fn account(principal: u128) -> Vec<u8> {
 }
 
 fn genesis_state() -> BTreeMap<Vec<u8>, Vec<u8>> {
-    CHINA_CH
+    COUNTRY_CH
         .iter()
         .map(|bank| {
             (
@@ -66,9 +66,9 @@ fn genesis_allows_stake_topup_but_rejects_principal_spend() {
     let state = genesis_state();
     assert_eq!(check_recorded_state(0, state.iter()), Ok(()));
 
-    let first = &CHINA_CH[0];
+    let first = &COUNTRY_CH[0];
 
-    // 转入/增加（free > 本金）放行:质押账户只禁支出，不禁转入。
+    // 转入/增加（free > 本金）放行:质押账户只禁支出，不禁转入。 / Transfer/increase (free > principal) release: The pledge account is only prohibited from spending, and it can't be transferred.
     let mut topped_up = state.clone();
     topped_up.insert(
         crate::guard::provincialbank_interest::storage_key::system_account(&first.stake_account),
@@ -76,7 +76,7 @@ fn genesis_allows_stake_topup_but_rejects_principal_spend() {
     );
     assert_eq!(check_recorded_state(0, topped_up.iter()), Ok(()));
 
-    // 支出/减少（free < 本金）拒绝:本金被动用即违规。
+    // 支出/减少（free < 本金）拒绝:本金被动用即违规。 / Expenditure/reduction (free < principal) refusal: Passive use of principal is a violation.
     let mut spent = state.clone();
     spent.insert(
         crate::guard::provincialbank_interest::storage_key::system_account(&first.stake_account),
@@ -196,7 +196,7 @@ fn recorded_interest_rejects_wrong_audit_principal_and_unknown_key() {
         check_recorded_state(block, state.iter()),
         Err(crate::guard::provincialbank_interest::GuardError::LastAuditInvalid)
     );
-    let first = &CHINA_CH[0];
+    let first = &COUNTRY_CH[0];
     let mut state = valid.clone();
     state.insert(
         crate::guard::provincialbank_interest::storage_key::system_account(&first.stake_account),
@@ -336,11 +336,11 @@ fn annual_transition_rejects_wrong_audit_and_stake_mutation() {
         Err(crate::guard::provincialbank_interest::GuardError::TotalInterestIssuedInvalid { .. })
     ));
 
-    let first = &CHINA_CH[0];
+    let first = &COUNTRY_CH[0];
     let key =
         crate::guard::provincialbank_interest::storage_key::system_account(&first.stake_account);
 
-    // 支出/减少质押本金 → 拒绝（本金被动用即违规）。
+    // 支出/减少质押本金 → 拒绝（本金被动用即违规）。 / Spend/reduce the pledge principal → refuse (passive use of principal is illegal).
     let mut spent = parent.clone();
     spent.insert(key.clone(), account(first.stake_amount - 1));
     let spent_delta = BTreeMap::from([(key.clone(), Some(spent[&key].clone()))]);
@@ -355,7 +355,7 @@ fn annual_transition_rejects_wrong_audit_and_stake_mutation() {
     )
     .is_err());
 
-    // 转入/增加质押账户 → 放行（只禁支出，不禁转入）。
+    // 转入/增加质押账户 → 放行（只禁支出，不禁转入）。 / Transfer/add pledge account → release (only expenditure is prohibited, can't be transferred).
     let mut topped_up = parent.clone();
     topped_up.insert(key.clone(), account(first.stake_amount + 1));
     let topup_delta = BTreeMap::from([(key.clone(), Some(topped_up[&key].clone()))]);

@@ -1,4 +1,4 @@
-//! 验证显式HTTPS来源及明文、凭据和歧义地址拒绝。
+//! 验证显式HTTPS来源及明文、凭据和歧义地址拒绝。 / Verify the explicit HTTPS source and explicit text, credentials and ambiguous address rejection.
 
 use crate::cid::validate_base_url as endpoint;
 

@@ -1,4 +1,4 @@
-//! 定义CID登记和身份维护的执行及数据库读写权重。
+//! 定义CID登记和身份维护的执行及数据库读写权重。 / Define the execution of CID registration and identity maintenance and the weight of database reading and writing.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]

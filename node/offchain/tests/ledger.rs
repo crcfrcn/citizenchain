@@ -1,4 +1,4 @@
-//! 验证支付意图布局、签名域及存款和待处理支付账本。
+//! 验证支付意图布局、签名域及存款和待处理支付账本。 / Verify the payment intention layout, signature domain and deposit and pending payment ledger.
 
 use super::*;
 
@@ -39,7 +39,7 @@ fn pending_intent_preserves_flat_scale_layout() {
     let pair = <sr25519::Pair as Pair>::from_seed(&[0x41u8; 32]);
     let (intent, payer_sig) = signed_intent(&pair, 1, b"bank-a".to_vec(), b"bank-b".to_vec(), 7);
     let accepted_at = 1_717_000_000u64;
-    // 原持久化字段序金标；只验证嵌入公开类型不改变既有有效记录字节。
+    // 原持久化字段序金标；只验证嵌入公开类型不改变既有有效记录字节。 / The original persistent field order golden fixtures; only verify that the embedded public type does not change the existing valid record bytes.
     let mut golden = intent.tx_id.encode();
     golden.extend(intent.payer_account_id.encode());
     golden.extend(intent.payer_bank_cid.encode());
@@ -132,12 +132,12 @@ fn settled_same_bank_moves_pending_to_confirmed() {
     let ledger = crate::ledger::OffchainLedger::new(&tmp);
     let my_bank: Vec<u8> = b"ZS001-PRB08-233384677-2026".to_vec();
     ledger.on_deposited(&acc(1), 1000);
-    // 模拟本地扣款 pending_debit
+    // 模拟本地扣款 pending_debit / Simulate local deduction pending_debit
     {
         let mut inner = ledger.inner.write().unwrap();
         let st = inner.accounts.entry(acc(1)).or_default();
         st.pending_debit = 100;
-        // 模拟 B 的状态不存在,settled 时会创建(同行)
+        // 模拟 B 的状态不存在,settled 时会创建(同行) / The state of simulated B does not exist, and it will be created when settled (peer)
     }
     ledger.on_payment_settled(
         H256::repeat_byte(1),
@@ -149,7 +149,7 @@ fn settled_same_bank_moves_pending_to_confirmed() {
         99,
         1,
     );
-    // A:confirmed 1000 - 100 = 900,pending_debit 归 0
+    // A:confirmed 1000 - 100 = 900,pending_debit 归 0 / A:confirmed 1000 - 100 = 900,pending_debit returns to 0
     assert_eq!(ledger.available_balance(&acc(1)), 900);
     // B:confirmed 99
     assert_eq!(ledger.available_balance(&acc(2)), 99);
@@ -157,9 +157,9 @@ fn settled_same_bank_moves_pending_to_confirmed() {
 
 #[test]
 fn settled_cross_bank_payer_side_only_no_ghost_recipient() {
-    // 跨行场景:my_bank == payer_bank != recipient_bank。
-    // 修复前:recipient 在本地 accounts 会被误建 ghost 账户 confirmed=amount。
-    // 修复后:只动 payer,recipient 不出现在本地 accounts。
+    // 跨行场景:my_bank == payer_bank != recipient_bank。 / Cross-bank scenario: my_bank == payer_bank ! = recipient_bank.
+    // 修复前:recipient 在本地 accounts 会被误建 ghost 账户 confirmed=amount。 / Before repair: the recipient will be mistakenly established in the local accounts. The ghost account confirmed=amount.
+    // 修复后:只动 payer,recipient 不出现在本地 accounts。 / After repair: only payer, recipient does not appear in local accounts.
     let tmp = std::env::temp_dir().join("offchain_ledger_settled_cross_payer_test");
     let _ = fs::remove_dir_all(&tmp);
     let ledger = crate::ledger::OffchainLedger::new(&tmp);
@@ -176,14 +176,14 @@ fn settled_cross_bank_payer_side_only_no_ghost_recipient() {
         &acc(1),
         &my_bank,
         &acc(2),
-        &other_bank, // 收款方在别行
+        &other_bank, // 收款方在别行 / The payee is in another bank.
         &my_bank,
         99,
         1,
     );
-    // A:正常扣减
+    // A:正常扣减 / A: Normal deduction
     assert_eq!(ledger.available_balance(&acc(1)), 900);
-    // B 不应有 ghost 账户
+    // B 不应有 ghost 账户 / B should not have a ghost account
     let inner = ledger.inner.read().unwrap();
     assert!(
         !inner.accounts.contains_key(&acc(2)),
@@ -193,34 +193,34 @@ fn settled_cross_bank_payer_side_only_no_ghost_recipient() {
 
 #[test]
 fn settled_cross_bank_recipient_side_only() {
-    // 跨行场景:my_bank == recipient_bank != payer_bank。
-    // 只动 recipient,payer 不在本行不动。
+    // 跨行场景:my_bank == recipient_bank != payer_bank。 / Cross-bank scenario: my_bank == recipient_bank ! = payer_bank.
+    // 只动 recipient,payer 不在本行不动。 / Only the recipient is moved, and the payer does not move in the bank.
     let tmp = std::env::temp_dir().join("offchain_ledger_settled_cross_recipient_test");
     let _ = fs::remove_dir_all(&tmp);
     let ledger = crate::ledger::OffchainLedger::new(&tmp);
     let my_bank: Vec<u8> = b"ZS001-PRB08-233384677-2026".to_vec();
     let other_bank: Vec<u8> = b"AH001-PRB0X-111111111-2026".to_vec();
-    // 付款方 A 在 other_bank,但 A 在本行 ledger 里也有历史状态(不该被错扣)
-    ledger.on_deposited(&acc(1), 500); // 本行里 A 的旧余额(比如用户曾经绑过我们)
+    // 付款方 A 在 other_bank,但 A 在本行 ledger 里也有历史状态(不该被错扣) / The payer A is in other_bank, but A also has a historical status in the ledger of the bank (should not be deducted by mistake)
+    ledger.on_deposited(&acc(1), 500); // 本行里 A 的旧余额(比如用户曾经绑过我们) / The old balance of A in this bank (for example, the user once tied us)
     ledger.on_payment_settled(
         H256::repeat_byte(3),
         &acc(1),
-        &other_bank, // 付款方在别行
+        &other_bank, // 付款方在别行 / The payer is in another bank.
         &acc(2),
         &my_bank,
         &my_bank,
         99,
         1,
     );
-    // A 在本行的 confirmed 不动(非本行 payer)
+    // A 在本行的 confirmed 不动(非本行 payer) / A confirmed in the bank does not move (non-payer in the bank)
     assert_eq!(ledger.available_balance(&acc(1)), 500);
-    // B 新建 + 加 99
+    // B 新建 + 加 99 / B New + Add 99
     assert_eq!(ledger.available_balance(&acc(2)), 99);
 }
 
 #[test]
 fn settled_sum_invariant_same_bank_drops_by_fee() {
-    // 同行场景对账不变式:settle 后本地 `Σ confirmed` 变化 = -fee。
+    // 同行场景对账不变式:settle 后本地 `Σ confirmed` 变化 = -fee。 / Peer scenario reconciliation invariant formula: local `Σ confirmed` change = -fee after settlement.
     let tmp = std::env::temp_dir().join("offchain_ledger_sum_invariant_test");
     let _ = fs::remove_dir_all(&tmp);
     let ledger = crate::ledger::OffchainLedger::new(&tmp);
@@ -238,8 +238,8 @@ fn settled_sum_invariant_same_bank_drops_by_fee() {
         &acc(2),
         &my_bank,
         &my_bank,
-        99, // amount
-        1,  // fee
+        99, // 金额。 / amount
+        1,  // 手续费。 / fee
     );
     let after = ledger.confirmed_sum_snapshot();
     assert_eq!(after, before.saturating_sub(1), "Σ confirmed 应减 fee=1");
@@ -247,8 +247,8 @@ fn settled_sum_invariant_same_bank_drops_by_fee() {
 
 #[test]
 fn accept_cross_bank_recipient_uses_chain_balance_without_ghost_payer() {
-    // 跨行扫码由收款方清算节点接受 pending:付款方余额与 nonce 来自链上,
-    // 本地 ledger 不应该创建付款方账户,否则 reserve 对账会被污染。
+    // 跨行扫码由收款方清算节点接受 pending:付款方余额与 nonce 来自链上, / Cross-bank scanning is accepted by the recipient's clearing node pending: the payer's balance and nonce come from the chain,
+    // 本地 ledger 不应该创建付款方账户,否则 reserve 对账会被污染。 / The local ledger should not create a payer account, otherwise the reserve reconciliation will be contaminated.
     let tmp = std::env::temp_dir().join("offchain_ledger_accept_cross_recipient_test");
     let _ = fs::remove_dir_all(&tmp);
     let ledger = crate::ledger::OffchainLedger::new(&tmp);
@@ -283,7 +283,7 @@ fn accept_cross_bank_recipient_uses_chain_balance_without_ghost_payer() {
 
 #[test]
 fn accept_cross_bank_recipient_nonce_counts_local_pending() {
-    // 链上 nonce 尚未更新前,第二笔跨行 pending 应接在第一笔后面。
+    // 链上 nonce 尚未更新前,第二笔跨行 pending 应接在第一笔后面。 / Before the nonce on the chain is updated, the second cross-bank pending should be followed by the first one.
     let tmp = std::env::temp_dir().join("offchain_ledger_accept_cross_nonce_test");
     let _ = fs::remove_dir_all(&tmp);
     let ledger = crate::ledger::OffchainLedger::new(&tmp);

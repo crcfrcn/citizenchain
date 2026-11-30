@@ -1,4 +1,4 @@
-//! 验证私权机构账户、岗位和治理登记的授权及状态变化。
+//! 验证私权机构账户、岗位和治理登记的授权及状态变化。 / Verify the authorization and status changes of the account, position and governance registration of private rights institutions.
 
 use super::*;
 use engingcore::{types::code_bytes, InternalVoteEngine as _};
@@ -211,7 +211,7 @@ fn operation_phase_requires_complete_legal_representative() {
         let lr_code = primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec();
         set_operation_phase(true);
 
-        // 运行期:空姓名 → 拒。
+        // 运行期:空姓名 → 拒。 / Running period: empty name → reject.
         assert_noop!(
             PrivateEntity::apply_institution_governance_result(
                 entitybase::InstitutionGovernanceResult {
@@ -234,7 +234,7 @@ fn operation_phase_requires_complete_legal_representative() {
             Error::<Test>::EmptyLegalRepresentativeName
         );
 
-        // 运行期:空 CID → 拒。
+        // 运行期:空 CID → 拒。 / Running period: empty CID → reject.
         assert_noop!(
             PrivateEntity::apply_institution_governance_result(
                 entitybase::InstitutionGovernanceResult {
@@ -257,7 +257,7 @@ fn operation_phase_requires_complete_legal_representative() {
             Error::<Test>::InvalidAssignmentPerson
         );
 
-        // 运行期:四要素齐全 → Ok。
+        // 运行期:四要素齐全 → Ok。 / Operation period: Four elements are complete → Ok.
         assert_ok!(PrivateEntity::apply_institution_governance_result(
             entitybase::InstitutionGovernanceResult {
                 institution_code: code,
@@ -310,7 +310,7 @@ fn create_uses_cid_as_the_only_institution_identity() {
             Some(cid_number.clone())
         );
 
-        // 管理员和投票阈值均按 CID 寻址，机构账户不再充当管理员根或阈值 key。
+        // 管理员和投票阈值均按 CID 寻址，机构账户不再充当管理员根或阈值 key。 / Administrators and voting thresholds are addressed according to CID, and institutional accounts no longer act as administrator root or threshold key.
         assert_eq!(
             InternalVote::active_institution_threshold(code, cid_number.as_slice()),
             Some(2)
@@ -415,7 +415,7 @@ fn update_and_add_account_keep_cid_as_the_target_key() {
             account_name("更新简称".as_bytes())
         );
 
-        // 新增账户改为本机构提案 → 内部投票通过 → finalizer 落库。
+        // 新增账户改为本机构提案 → 内部投票通过 → finalizer 落库。 / The new account is changed to this institution's proposal → internal vote approval → finalizer.
         assert_ok!(propose_add_custom_account(
             RuntimeOrigin::signed(admin(1)),
             cid_number.clone(),
@@ -456,7 +456,7 @@ fn add_account_proposal_then_vote_inserts_account() {
             &[new_name],
         ));
         let proposal_id = VotingEngine::next_proposal_id().saturating_sub(1);
-        // 发起后 Pending 命中,尚未落库。
+        // 发起后 Pending 命中,尚未落库。 / After launching, the pending hit has not been dropped yet.
         assert_eq!(
             pallet::InstitutionPendingAdd::<Test>::get(&cid_number),
             Some(proposal_id)
@@ -468,7 +468,7 @@ fn add_account_proposal_then_vote_inserts_account() {
 
         assert_ok!(cast_yes_votes(proposal_id));
 
-        // 通过后账户落库、反向索引写入、Pending 清除。
+        // 通过后账户落库、反向索引写入、Pending 清除。 / After passing, the account is deposited, the reverse index is written, and the Pending is cleared.
         let added = account_of(&cid_number, new_name);
         assert!(
             sp_io::storage::exists(&codec::Encode::encode(&(
@@ -499,7 +499,7 @@ fn add_account_requires_institution_admin_and_role() {
                 (crate::RESERVED_NAME_FEE, 0)
             ]),
         ));
-        // 非本机构管理员账户发起 → build_institution_vote_plan 授权失败。
+        // 非本机构管理员账户发起 → build_institution_vote_plan 授权失败。 / Non-institution administrator account initiated → build_institution_vote_plan authorization failed.
         assert_noop!(
             propose_add_custom_account(
                 RuntimeOrigin::signed(admin(9)),
@@ -508,7 +508,7 @@ fn add_account_requires_institution_admin_and_role() {
             ),
             pallet::Error::<Test>::PermissionDenied
         );
-        // 不存在的机构 → InstitutionNotFound。
+        // 不存在的机构 → InstitutionNotFound。 / Non-existent institutions → InstitutionNotFound.
         let ghost = generated_cid("private-add-ghost", "SFLP");
         assert_noop!(
             propose_add_custom_account(
@@ -533,7 +533,7 @@ fn add_account_rejects_protocol_names_and_duplicate_custom_names() {
                 (crate::RESERVED_NAME_FEE, 0)
             ]),
         ));
-        // 保留名/重复名在发起阶段即被派生校验链拒绝,不写 Pending、不建提案。
+        // 保留名/重复名在发起阶段即被派生校验链拒绝,不写 Pending、不建提案。 / The derivation-validation chain rejects reserved or duplicate names during initiation, without writing Pending or creating a proposal.
         assert_noop!(
             propose_add_custom_account(
                 RuntimeOrigin::signed(admin(1)),
@@ -565,7 +565,7 @@ fn duplicate_add_proposal_is_rejected_while_pending() {
                 (crate::RESERVED_NAME_FEE, 0)
             ]),
         ));
-        // 首次发起成功后 InstitutionPendingAdd 命中,同机构重复发起新增必须被拒。
+        // 首次发起成功后 InstitutionPendingAdd 命中,同机构重复发起新增必须被拒。 / After the first successful launch, InstitutionPendingAdd is hit, and the repeated initiation of the new addition with the same institution must be rejected.
         assert_ok!(propose_add_custom_account(
             RuntimeOrigin::signed(admin(1)),
             cid_number.clone(),
@@ -613,7 +613,7 @@ fn rejected_add_is_cleaned_only_by_engingcore_callback() {
             ),
             Ok(engingcore::ProposalExecutionOutcome::Executed)
         );
-        // 否决由投票引擎回调清 Pending,账户不落库。
+        // 否决由投票引擎回调清 Pending,账户不落库。 / The rejection will be cleared by the voting engine, and the account will not be withdrawn.
         assert!(!pallet::InstitutionPendingAdd::<Test>::contains_key(
             &cid_number
         ));
@@ -633,7 +633,7 @@ fn only_named_account_can_be_closed_and_institution_stays_alive() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                // 关闭操作的链上费必须由本机构费用账户支付；余额不足时不得回落管理员。
+                // 关闭操作的链上费必须由本机构费用账户支付；余额不足时不得回落管理员。 / The institution's fee account must pay the on-chain closure fee; insufficient funds must not fall back to an administrator's account.
                 (crate::RESERVED_NAME_FEE, 1_000),
                 ("项目账户".as_bytes(), 1_000),
             ]),
@@ -838,7 +838,7 @@ fn private_role_accepts_resident_cid() {
     });
 }
 
-// 原生政策回归：真实建案、原阈值投票、回调执行和失败终态。
+// 原生政策回归：真实建案、原阈值投票、回调执行和失败终态。 / Native policy regression testing: real case construction, original threshold voting, callback execution and failure final state.
 fn policy_fixture(tag: &str) -> (pallet::CidNumberOf<Test>, crate::RoleCodeOf) {
     let cid = generated_cid(tag, "SFLP");
     assert_ok!(create_institution(

@@ -1,7 +1,7 @@
 [package]
-# 测试源统一归tests；独立目标只显式注册，避免重复发现。
+# 测试源统一归tests；独立目标只显式注册，避免重复发现。 / The test source is unified to tests; independent targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "election" # 公民选举模块：当前仅占位
+name = "election" # 公民选举模块：当前仅占位 / Citizen Election Module: Currently only occupies a seat
 edition.workspace = true
 version.workspace = true
 authors.workspace = true
@@ -32,6 +32,6 @@ try-runtime = ["frame-support/try-runtime", "frame-system/try-runtime"]
 sp-io = { workspace = true }
 sp-runtime = { workspace = true }
 
-# 库入口归src，原FRAME定义独立成文件，测试唯一归同级tests。
+# 库入口归src，原FRAME定义独立成文件，测试唯一归同级tests。 / The library entrance belongs to src, the original FRAME definition is independent into a file, and the test only belongs to the same level of tests.
 [lib]
 path = "src/lib.rs"

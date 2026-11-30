@@ -1,4 +1,4 @@
-//! 声明未开放代币业务的零权重占位实现。
+//! 声明未开放代币业务的零权重占位实现。 / It is declared that the zero-weighted position of the token business has not been opened.
 
 use frame_support::weights::Weight;
 
@@ -15,9 +15,9 @@ pub trait WeightInfo {
     fn monitor_force_close() -> Weight;
 }
 
-/// 默认 zero weight 实现,仅供 mock runtime / 框架阶段 cargo check 通过。
+/// 默认 zero weight 实现,仅供 mock runtime / 框架阶段 cargo check 通过。 / The default zero weight implementation is only for the mock runtime / frame stage cargo check pass.
 ///
-/// 实装时换成 `SubstrateWeight<T>` 模式 + benchmarks 自动生成。
+/// 实装时换成 `SubstrateWeight<T>` 模式 + benchmarks 自动生成。 / When installed, change to `SubstrateWeight<T>` mode + benchmarks automatically generated.
 pub struct ZeroWeight;
 
 impl WeightInfo for ZeroWeight {

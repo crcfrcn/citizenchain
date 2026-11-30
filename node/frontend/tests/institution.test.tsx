@@ -1,4 +1,4 @@
-// 验证机构岗位与升级提案交互、IPC参数及失败重试状态。
+// 验证机构岗位与升级提案交互、IPC参数及失败重试状态。 / Verify the interaction between the position of the institution and the upgrade proposal, IPC parameters and failure retry status.
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
@@ -30,7 +30,7 @@ import {PrcSection} from '../institution/PrcSection';
 import {PrbSection} from '../institution/PrbSection';
 import { InstitutionAssignmentCard } from '../institution/InstitutionAssignmentCard';
 
-// 2da4e79：本轮重构前省级目录的原始布局金标。
+// 2da4e79：本轮重构前省级目录的原始布局金标。 / 2da4e79: This round of reconstruction of the original layout of the former provincial catalog golden fixtures.
 const originalDirectoryStyles = `
 .institution-grid {
   display: grid;
@@ -120,7 +120,7 @@ it('省级目录与原版完整样式一致，不继承其他卡片的居中和�
  expect(actualLayout).toEqual({...originalLayout,other:['1fr 1fr']});
 });
 
-// 卡片以一个人员岗位任职为单位，姓名、序号、真实绑定、席位及操作均保留。
+// 卡片以一个人员岗位任职为单位，姓名、序号、真实绑定、席位及操作均保留。 / The card is based on the position of a person, and the name, serial number, real binding, seat and operation are all retained.
 it.each([{familyName:'合成',givenName:'人员',name:'合成人员'},{familyName:'',givenName:'',name:'姓名未填写'},{familyName:'  ',givenName:'\t',name:'姓名未填写'}])('岗位任职卡片显示$name并保留操作',({familyName,givenName,name})=>{
  const click=vi.fn();const {container,unmount}=render(<InstitutionAssignmentCard index={3} balanceFen="12345" action={<button onClick={click}>原操作</button>} assignment={{personCid:'fixture-person',accountId:accountId('01'),bindingRevision:'1',familyName,givenName,roleCode:'MEMBER',roleName:'委员',seats:19,termRequired:true,termStart:1,termEnd:2,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x0100',permissions:[],active:true,effective:true}}/>);
  expect(container.textContent).toContain(name);expect(container.textContent).toContain('3. 委员');expect(container.textContent).toContain('fixture-person');expect(container.textContent).toContain('席位容量：19');expect(container.textContent).toContain('1970-01-02 至 1970-01-03');expect(container.textContent).toContain(accountIdToCc58(accountId('01')));expect(Array.from(container.querySelectorAll('p')).slice(-3).map(node=>node.textContent)).toEqual(['账户余额：123.45 元','身份CID号：fixture-person',`绑定账户：${accountIdToCc58(accountId('01'))}`]);fireEvent.click(within(container).getByRole('button',{name:'原操作'}));expect(click).toHaveBeenCalledOnce();unmount();
@@ -675,7 +675,7 @@ it('省储委会在链上没有划转发起权时不可打开手续费划转', a
 });
 
 function activationRequest(seconds=300){return {requestId:'role-request',requestJson:JSON.stringify({e:Math.floor(Date.now()/1000)+seconds}),expectedPayloadHash:'hash',payloadHex:'0x00'};}
-// 同一人兼任委员／董事和法代，页面仍只能激活指定的委员／董事岗位。
+// 同一人兼任委员／董事和法代，页面仍只能激活指定的委员／董事岗位。 / If the same person is also a member/director and legal representative, the page can only activate the designated member/director position.
 function assignmentState(orgType=0){
  const person={personCid:'same-person',accountId:signerAccountId,bindingRevision:'1',familyName:'合成',givenName:'人员',termStart:0,termEnd:0,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00',active:true,effective:true};
  return {cidNumber:'role-test',roles:[
@@ -926,7 +926,7 @@ it('旧卡片关键样式对照2da4e79金标，新增样式仅限三个储委会
  try{
   const rules=Array.from(style.sheet!.cssRules) as CSSStyleRule[];
   expect(rules.every(rule=>rule.selectorText.split(',').every(selector=>selector.trim().startsWith('.institution-roster ')))).toBe(true);
-  // 以下属性取自重构前历史版本，锁定布局、序号、操作及字段行，避免重画卡片。
+  // 以下属性取自重构前历史版本，锁定布局、序号、操作及字段行，避免重画卡片。 / The following attributes are taken from the pre-reconstruction historical version, pinned layout, serial number, operation and field lines to avoid redrawing the card.
   const golden:Record<string,Record<string,string>>={
    '.institution-roster .institution-admin-list-grid':{display:'grid','grid-template-columns':'repeat(3, minmax(300px, 1fr))',gap:'8px','overflow-x':'auto'},
    '.institution-roster .institution-assignment-card .admin-card-index':{display:'inline-flex','min-width':'28px',height:'28px','border-radius':'8px','font-size':'12px','font-weight':'700'},
@@ -958,7 +958,7 @@ it.each([{orgType:1,Section:PrcSection},{orgType:2,Section:PrbSection}])('省级
 
 
 it.each([0,1,2])('类型%s卡片在余额后显示任职公民身份CID号，并统一显示绑定账户',async orgType=>{
- const citizenCid='GZ001-CTZN0-000000001-2026'; // 合成公民CID，区别于机构CID。
+ const citizenCid='GZ001-CTZN0-000000001-2026'; // 合成公民CID，区别于机构CID。 / Synthetic citizen CID is different from institutional CID.
  const state=assignmentState(orgType);state.roles[0].assignments[0].personCid=citizenCid;mockRosterInterface(orgType,state);
  const page=render(<AssignmentsPage orgType={orgType} cidNumber="role-test" accountRef={{cidNumber:'role-test'}} onBack={()=>{}}/>);
  await screen.findByText('123.45 元');

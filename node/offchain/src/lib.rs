@@ -1,4 +1,4 @@
-//! 链下支付与清算组件。
+//! 链下支付与清算组件。 / Under-chain payment and clearing components.
 
 pub mod bootstrap;
 pub mod commands;

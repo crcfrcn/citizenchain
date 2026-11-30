@@ -1,4 +1,4 @@
-//! 验证升级调用与Runtime metadata一致，并保持准备提交的原因字节。
+//! 验证升级调用与Runtime metadata一致，并保持准备提交的原因字节。 / Verify that the upgrade call is consistent with the Runtime metadata, and keep the reason byte ready for submission.
 
 use super::*;
 
@@ -20,7 +20,7 @@ fn manual_call_encoding_matches_runtime_metadata_contract() {
     let proposal_call =
         propose_runtime_upgrade("LN001-NRC0G-944805165-2026", &code, reason, params)
             .expect("call data");
-    // 冻结正常输入的原调用字节，规范化与前置校验不得改变签名载荷结构。
+    // 冻结正常输入的原调用字节，规范化与前置校验不得改变签名载荷结构。 / Freeze the original call bytes of normal input, and the standardization and pre-checking shall not change the signature load structure.
     assert_eq!(hex::encode(&proposal_call), "0c00684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d42455230e58d87e7baa7e58f82e695b00c010203010000000100407e0500000000005802000004000000000000000400000000000000");
     let decoded = runtime::RuntimeCall::decode_all(&mut proposal_call.as_slice())
         .expect("治理升级 call_data 必须被真实 RuntimeCall 完整解码");

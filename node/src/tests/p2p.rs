@@ -1,4 +1,4 @@
-//! 验证节点P2P连接及真实区块导入和停止行为。
+//! 验证节点P2P连接及真实区块导入和停止行为。 / Verify node P2P connection and real block import and stop behavior.
 
 use super::*;
 
@@ -96,7 +96,7 @@ struct TestNode {
 }
 
 impl TestNode {
-    // 消费节点时释放全部持有者；官方登记表仍可核对后台任务是否真正退出。
+    // 消费节点时释放全部持有者；官方登记表仍可核对后台任务是否真正退出。 / All holders are released at the time of consumption node; the official registration form can still check whether the background task is really withdrawn.
     fn stop(self) -> sc_service::TaskRegistry {
         self._task_manager.into_task_registry()
     }
@@ -145,7 +145,7 @@ pub(super) fn test_config(node_name: &str, tokio_handle: tokio::runtime::Handle)
         .duration_since(std::time::UNIX_EPOCH)
         .expect("system time after unix epoch")
         .as_nanos();
-    let root = std::env::temp_dir().join(format!(
+    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
         "gmb-p2p-bad-block-{node_name}-{}-{unique}",
         std::process::id()
     ));
@@ -302,8 +302,8 @@ fn mutate_to_self_consistent_guarded_state(
         "本坏块样本只篡改主存储，若出现 child delta 必须显式扩展重算逻辑"
     );
 
-    // Genesis::CitizenMax 是 NodeGuard 钉死的创世事实之一。
-    // 这里写入一个自洽但非法的新值，证明 P2P 同步入口不是只靠 state root 拒绝。
+    // Genesis::CitizenMax 是 NodeGuard 钉死的创世事实之一。 / Genesis::CitizenMax is one of the founding facts nailed by NodeGuard.
+    // 这里写入一个自洽但非法的新值，证明 P2P 同步入口不是只靠 state root 拒绝。 / Write a self-coherrent but illegal new value here to prove that the P2P synchronization entrance is not rejected only by state root.
     let guarded_key = storage_value_key(b"Genesis", b"CitizenMax");
     let guarded_value = 1_443_497_379u64.encode();
     if let Some((_, value)) = changes
@@ -342,8 +342,8 @@ fn mutate_to_self_consistent_guarded_state(
     params.header.set_state_root(bad_root);
 }
 
-/// 在预计算 delta 中直接篡改 manifest；测试随后移除 body，确保 ConstitutionGuard 走
-/// `ApplyChanges(Changes)` 的真实提交前分支，而不是靠执行失败间接拒块。
+/// 在预计算 delta 中直接篡改 manifest；测试随后移除 body，确保 ConstitutionGuard 走 / Directly tamper with manifest in the forecast delta; the test then removes the body to ensure that ConstitutionGuard goes
+/// `ApplyChanges(Changes)` 的真实提交前分支，而不是靠执行失败间接拒块。 / The real pre-submission branch of `ApplyChanges(Changes)', instead of indirectly rejecting the block by execution failure.
 fn mutate_precomputed_manifest(params: &mut BlockImportParams<Block>, client: &Arc<FullClient>) {
     let parent_hash = *params.header.parent_hash();
     let StateAction::ApplyChanges(StorageChanges::Changes(changes)) = &mut params.state_action
@@ -599,7 +599,7 @@ fn constitution_guard_rejects_manifest_delta_and_then_accepts_legal_delta() {
     assert_eq!(imports.load(Ordering::SeqCst), 0);
     assert_eq!(client.info().best_number, 0);
 
-    // 同一个无状态守卫拒绝非法块后，下一份合法预计算 delta 仍能委派，节点无需重启。
+    // 同一个无状态守卫拒绝非法块后，下一份合法预计算 delta 仍能委派，节点无需重启。 / After the same stateless guard rejects the illegal block, the next legal precalculation delta can still be delegated, and the node does not need to be restarted.
     let mut legal = legal_remark_block_params(&client);
     legal.body = None;
     let accepted = runtime
@@ -681,7 +681,7 @@ fn p2p_sync_rejects_self_consistent_bad_node_guard_block() {
                 .config
                 .base_path
                 .path()
-                .starts_with(std::env::temp_dir()),
+                .starts_with(std::env::temp_dir().canonicalize().unwrap()),
             "测试节点必须只使用临时目录"
         );
         assert!(
@@ -689,7 +689,7 @@ fn p2p_sync_rejects_self_consistent_bad_node_guard_block() {
                 .config
                 .base_path
                 .path()
-                .starts_with(std::env::temp_dir()),
+                .starts_with(std::env::temp_dir().canonicalize().unwrap()),
             "测试节点必须只使用临时目录"
         );
         let malicious_base = malicious.config.base_path.path().to_path_buf();
@@ -714,7 +714,7 @@ fn p2p_sync_rejects_self_consistent_bad_node_guard_block() {
     });
 }
 
-/// 使用产品参数入口而非手写归档配置，真实执行257个含用户交易的最终块后重开同库。
+/// 使用产品参数入口而非手写归档配置，真实执行257个含用户交易的最终块后重开同库。 / Use the product parameter entrance instead of handwritten archiving configuration, and reopen the same library after really executing 257 final blocks containing user transactions.
 #[cfg(feature = "runtime-tests")]
 #[test]
 fn archive_default_survives_257_finalized_blocks_and_restart() {
@@ -735,7 +735,7 @@ fn archive_default_survives_257_finalized_blocks_and_restart() {
         .unwrap();
     config.state_pruning = defaults.state_pruning;
     config.blocks_pruning = defaults.blocks_pruning;
-    // 仅隔离夹具降低PoW工作量，全部签名、执行、两类守卫及真实数据库导入保持。
+    // 仅隔离夹具降低PoW工作量，全部签名、执行、两类守卫及真实数据库导入保持。 / Only isolate fixtures to reduce the workload of PoW, and all signatures, executions, two types of guards and real database import and maintenance.
     let mut storage = config
         .chain_spec
         .as_storage_builder()

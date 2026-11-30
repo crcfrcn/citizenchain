@@ -1,4 +1,4 @@
-// 验证独立前端构建产物的装载和模块交付边界。
+// 验证独立前端构建产物的装载和模块交付边界。 / Verify the loading and module delivery boundaries of independent front-end build artifacts.
 
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   const { default: dayjs } = await import('dayjs');
   const { renderToString } = await import('react-dom/server');
   const bindings = { SharedSDK: await import("../workspace/index") };
-  // 执行宿主真实初始化表达式，SDK字段只取真实公开index.ts。
+  // 执行宿主真实初始化表达式，SDK字段只取真实公开index.ts。 / Execute the host's real initialization expression, and the SDK field only takes the real public index.ts.
   const main = readFileSync(join(import.meta.dirname, '../workspace/main.tsx'), 'utf8');
   const initializer = main.match(/globalThis\.OnChinaPlatform = (Object\.freeze\(\{[\s\S]*?\}\));/);
   if (!initializer) throw new Error('宿主公开对象初始化声明不存在');
@@ -33,7 +33,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   const layout = JSON.parse(readFileSync(join(import.meta.dirname, '../../platform/tests/layout.json'), 'utf8')) as {
     capabilityCases: { code: string; owner: string | null; kind: string; flags: string[]; sections: unknown[] }[];
   };
-  // 能力与工作台预期读取所属Rust包的唯一金标，不能遗漏拆包后的业务用例。
+  // 能力与工作台预期读取所属Rust包的唯一金标，不能遗漏拆包后的业务用例。 / The ability and workbench expect to read the only golden fixtures of the Rust package to which it belongs, and the business use case after unpacking cannot be omitted.
   for (const owner of ['registry', 'legislation', 'private', 'judicial']) {
     layout.capabilityCases.push(...JSON.parse(readFileSync(join(import.meta.dirname, '../../' + owner + '/tests/capabilities.json'), 'utf8')));
   }

@@ -1,4 +1,4 @@
-// 填写并准备机构费用账户归集提案。
+// 填写并准备机构费用账户归集提案。 / Fill in and prepare the institutional fee account collection proposal.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
 
@@ -8,7 +8,7 @@ import { CitizenSignaturePanel } from "../desktop/signing";
 import { TransferProposalDialog, type TransferProposalStep } from "./TransferProposalDialog";
 import { multisigTransferApi as api } from "./api";
 import type { RoleSigner, VoteSignRequestResult } from "./types";
-// 手续费划转提案页面：金额输入 + QR 签名流程。
+// 手续费划转提案页面：金额输入 + QR 签名流程。 / Handling fee transfer proposal page: amount input + QR signature process.
 import { useState, useRef, useEffect, useCallback } from 'react';
 
 type Props = {

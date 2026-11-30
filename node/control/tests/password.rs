@@ -1,4 +1,4 @@
-//! 验证设备用户名输入及认证失败窗口的账户隔离。
+//! 验证设备用户名输入及认证失败窗口的账户隔离。 / Verify the account isolation of the device user name input and authentication failure window.
 
 use super::*;
 

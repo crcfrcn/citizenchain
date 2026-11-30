@@ -1,4 +1,4 @@
-[workspace]                                  # 公民区块链主体的子工作空间
+[workspace]                                  # 公民区块链主体的子工作空间 / The sub-workspace of the citizen blockchain subject
 members = [
     "node/guard",
     "node/institution",
@@ -13,57 +13,58 @@ members = [
     "node/upgrade",
     "node/resolutionissue",
     "node/destroy",
-    "node",                                  # 链节点程序
-    "node/grandpa",                           # 本地覆盖的 GRANDPA voter 持久化实现
-    "node/libp2p",                 # 本地覆盖的 libp2p WebSocket 传输(经 [patch.crates-io] 生效)
-    "onchina/platform",           # 链上中国公共库与宿主
+    "node",                                  # 链节点程序 / Chain node program
+    "node/grandpa",                           # 本地覆盖的 GRANDPA voter 持久化实现 / Local coverage of GRANDPA voter persistence realization
+    "node/libp2p",                 # 本地覆盖的 libp2p WebSocket 传输(经 [patch.crates-io] 生效) / Locally covered libp2p WebSocket transmission (effective through [patch.crates-io])
+    "onchina/platform",           # 链上中国公共库与宿主 / China's public library and host on the chain
     "onchina/registry",
     "onchina/legislation",
     "onchina/private",
     "onchina/judicial",
-    "crates/harness",             # 区块链真实验收与坏块构造测试工具（非生产路径）
-    "crates/private",             # 节点与链上中国共用的私密文件写入
-    "crates/signing",                  # Rust host 端链交易签名材料唯一真源
-    "runtime",                               # 链上运行时
-    "runtime/primitives",                    # 运行时共享常量与基础类型
+    "crates/harness",             # 区块链真实验收与坏块构造测试工具（非生产路径） / Blockchain real acceptance and bad block construction test tool (non-production path)
+    "crates/private",             # 节点与链上中国共用的私密文件写入 / Private file writing shared by the node and China on the chain
+    "crates/signing",                  # Rust host 端链交易签名材料唯一真源 / The only true source of Rust host end-chain transaction signature materials
+    "runtime",                               # 链上运行时 / On-chain runtime
+    "runtime/primitives",                    # 运行时共享常量与基础类型 / Runtime sharing constants and basic types
 
-    "runtime/governance/grandpakey",         # 治理-GRANDPA 密钥治理模块 pallet
-    "runtime/governance/destroy",   # 治理-决议销毁模块 pallet
-    "runtime/governance/upgrade",    # 治理-协议升级模块 pallet
-    "runtime/public/legislation",       # 公权模组-立法院模块 pallet(法律结构化上链,立法与宪法协议)
-    "runtime/public/election",       # 公权模组-公民选举模块 pallet（当前仅占位）
-    "runtime/votingengine/engingcore",    # 投票引擎核心(共用基础设施:Proposals/反向索引/状态机/快照/锁/清理)
-    "runtime/votingengine/internalvote",  # 内部投票 pallet（岗位人员票据与个人成员票据）
-    "runtime/votingengine/jointvote",     # 联合投票 pallet（机构岗位投票与全民公投）
-    "runtime/votingengine/electionvote",   # 选举投票 pallet(普选+互选,Phase 3)
-    "runtime/votingengine/legislationvote",  # 立法投票 pallet(立法机构专属:单院/两院/特别案公投,立法与宪法协议)
+    "runtime/governance/grandpakey",         # 治理-GRANDPA 密钥治理模块 pallet / Governance-GRANDPA Key Governance Module pallet
+    "runtime/governance/destroy",   # 治理-决议销毁模块 pallet / Governance - Resolution to destroy the module pallet
+    "runtime/governance/upgrade",    # 治理-协议升级模块 pallet / Governance-Protocol Upgrade Module pallet
+    "runtime/public/legislation",       # 公权模组-立法院模块 pallet(法律结构化上链,立法与宪法协议) / Public Power Module - Legislative Yuan Module Pallet (Legal Structured Chain, Legislative and Constitutional Agreement)
+    "runtime/public/election",       # 公权模组-公民选举模块 pallet（当前仅占位） / Public Power Module - Citizen Election Module pallet (currently only occupied)
+    "runtime/votingengine/engingcore",    # 投票引擎核心(共用基础设施:Proposals/反向索引/状态机/快照/锁/清理) / Voting engine core (shared infrastructure: Proposals/reverse index/state machine/snapshot/lock/cleanup)
+    "runtime/votingengine/internalvote",  # 内部投票 pallet（岗位人员票据与个人成员票据） / Internal voting pallet (post personnel bills and individual member bills)
+    "runtime/votingengine/jointvote",     # 联合投票 pallet（机构岗位投票与全民公投） / Joint voting pallet (institutional post voting and referendum)
+    "runtime/votingengine/electionvote",   # 选举投票 pallet(普选+互选,Phase 3) / Election voting pallet (general election + mutual election, Phase 3)
+    "runtime/votingengine/legislationvote",  # 立法投票 pallet(立法机构专属:单院/两院/特别案公投,立法与宪法协议) / Legislative voting pallet (exclusive to the legislative body: single house/two houses/special case referendum, legislative and constitutional agreement)
 
-    "runtime/issuance/citizenissue", # 发行-公民发行模块 pallet
-    "runtime/issuance/fullnodeissue",        # 发行-全节点发行模块 pallet
-    "runtime/issuance/onchainissue",         # 发行-链上发行代币(Plain FT, 链上资产发行) pallet
-    "runtime/issuance/resolutionissue",        # 发行-决议发行完整流程模块 pallet
-    "runtime/issuance/prbbankissue",   # 发行-省储行利息模块 pallet
-    "runtime/misc/identity",    # 其他-链上公民身份模块 pallet
-    "runtime/misc/difficulty",   # 其他-PoW 动态难度调整模块 pallet
-    "runtime/misc/address",   # 其他-地址变更上链模块 pallet
-    "runtime/misc/square",   # 其他-广场动态链上发布索引模块 pallet
-    "runtime/genesis",                           # 创世模块 pallet
+    "runtime/issuance/citizenissue", # 发行-公民发行模块 pallet / Distribution - Citizen Distribution Module pallet
+    "runtime/issuance/fullnodeissue",        # 发行-全节点发行模块 pallet / Distribution - Full Node Distribution Module pallet
+    "runtime/issuance/onchainissue",         # 发行-链上发行代币(Plain FT, 链上资产发行) pallet / Issuance - On-chain issuance of tokens (Plain FT, on-chain asset issuance) pallet
+    "runtime/issuance/resolutionissue",        # 发行-决议发行完整流程模块 pallet / Release-Resolution to issue the complete process module pallet
+    "runtime/issuance/prbbankissue",   # 发行-省储行利息模块 pallet / Issuance - Provincial Reserve Bank Interest Module pallet
+    "runtime/misc/identity",    # 其他-链上公民身份模块 pallet / Other-on-chain citizenship module pallet
+    "runtime/misc/difficulty",   # 其他-PoW 动态难度调整模块 pallet / Other-PoW Dynamic Difficulty Adjustment Module pallet
+    "runtime/misc/address",   # 其他-地址变更上链模块 pallet / Other-Address change on-chain module pallet
+    "runtime/misc/square",   # 其他-广场动态链上发布索引模块 pallet / Other - Square dynamic chain release index module pallet
+    "runtime/genesis",                           # 创世模块 pallet / Genesis module pallet
 
-    "runtime/transaction/offchain", # 交易-链下交易手续费模块 pallet
-    "runtime/transaction/mldsa",   # 统一ML-DSA-65密码学与交易认证
-    "runtime/transaction/onchain",  # 交易-链上交易手续费模块 pallet
-    "runtime/entity/entitybase",          # 实体模组-生命周期共用类型与 trait
-    "runtime/entity/publicentity",              # 实体模组-公权机构生命周期
-    "runtime/entity/privateentity",             # 实体模组-私权机构生命周期
-    "runtime/misc/personal",            # misc 模组-个人多签生命周期与成员治理
-    "runtime/transaction/multisig",     # 交易-机构多签名地址转账模块 pallet
+    "runtime/transaction/offchain", # 交易-链下交易手续费模块 pallet / Transaction-off-chain transaction fee module pallet
+    "runtime/transaction/mldsa",   # 统一ML-DSA-65密码学与交易认证 / Unified ML-DSA-65 cryptography and transaction authentication
+    "runtime/transaction/crosschain",
+    "runtime/transaction/onchain",  # 交易-链上交易手续费模块 pallet / Transaction-on-chain transaction fee module pallet
+    "runtime/entity/entitybase",          # 实体模组-生命周期共用类型与 trait / Entity module - lifecycle shared type and trait
+    "runtime/entity/publicentity",              # 实体模组-公权机构生命周期 / Entity Module - Public Power Agency lifecycle
+    "runtime/entity/privateentity",             # 实体模组-私权机构生命周期 / Entity Module - Private Rights Organization lifecycle
+    "runtime/misc/personal",            # misc 模组-个人多签生命周期与成员治理 / Misc module - personal multi-sign lifecycle and member governance
+    "runtime/transaction/multisig",     # 交易-机构多签名地址转账模块 pallet / Transaction-Institutional multi-signature address transfer module pallet
 
 ]
-# QR 协议位于本产品目录，由根部轻量工具 workspace 单独验证；节点通过 path 使用。
+# QR 协议位于本产品目录，由根部轻量工具 workspace 单独验证；节点通过 path 使用。 / The QR protocol is located in this product catalog and is verified separately by the root lightweight tool workspace; the node is used through the path.
 exclude = ["crates/protocol"]
 resolver = "2"
 
-[workspace.package]                                         # 子工作空间元信息
+[workspace.package]                                         # 子工作空间元信息 / Sub-workspace meta information
 edition = "2021"
 version = "1.0.0"
 authors = ["VoyagerRhett <chinanation@icloud.com>"]
@@ -71,10 +72,10 @@ repository = "https://github.com/crcfrcn/citizenchain"
 homepage = "https://github.com/crcfrcn/citizenchain"
 license = "MIT"
 
-[workspace.lints.rust]                                      # 统一 Rust lint 规则
+[workspace.lints.rust]                                      # 统一 Rust lint 规则 / Unify Rust lint rules
 unsafe_code = "warn"
 
-[workspace.lints.clippy]                                    # 统一 Clippy lint 规则（阶段1：先收紧到 warn）
+[workspace.lints.clippy]                                    # 统一 Clippy lint 规则（阶段1：先收紧到 warn） / Unify Clippy lint rules (Stage 1: Tighten to warn first)
 all = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
@@ -82,12 +83,15 @@ dbg_macro = "warn"
 todo = "warn"
 
 [workspace.dependencies]
-# 属性测试复用原锁唯一版本，仅由包的dev-dependencies消费。
+bp-header-chain = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
+bp-runtime = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
+
+# 属性测试复用原锁唯一版本，仅由包的dev-dependencies消费。 / The attribute test reuses the unique version of the original lockfile, which is only consumed by the dev-dependencies of the package.
 proptest = "=1.11.0"
-# 本地
+# 本地 / This locality
 runtime = { path = "runtime" }
 
-# 工具
+# 工具 / Tool
 codec      = { package = "parity-scale-codec", version = "3.6.1", default-features = false, features = ["derive"] }
 scale-info = { version = "2.10.0", default-features = false, features = ["derive"] }
 serde      = { version = "=1.0.229", default-features = false, features = ["derive", "alloc"] }
@@ -108,7 +112,7 @@ rand = { version = "0.8.5", default-features = false }
 thiserror = { version = "=2.0.20" }
 tokio = { version = "1.45.0", default-features = false }
 
-# SDK 核心零件（统一使用指定 Polkadot SDK 提交）
+# SDK 核心零件（统一使用指定 Polkadot SDK 提交） / SDK core parts (unified use of designated Polkadot SDK submission)
 sp-api = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 sp-application-crypto = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 sp-arithmetic = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
@@ -128,6 +132,7 @@ sp-offchain = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2ef
 sp-runtime = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 sp-session = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 sp-state-machine = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
+sp-trie = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 sp-storage = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 sp-std = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 sp-tracing = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
@@ -171,18 +176,18 @@ frame-try-runtime = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev =
 frame-metadata-hash-extension = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 frame-benchmarking-cli = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6" }
 
-# Runtime API
+# 运行时 API / Runtime API
 frame-system-rpc-runtime-api = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 pallet-transaction-payment-rpc-runtime-api = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 
-# Pallets
+# Pallet 模块。 / Pallets
 pallet-assets = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 pallet-utility = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 pallet-balances = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 pallet-grandpa = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
-# Revive自带REVM执行后端，与现有FRAME组件固定为同一SDK来源和提交。
+# Revive自带REVM执行后端，与现有FRAME组件固定为同一SDK来源和提交。 / Revive has its own REVM execution back-end, which is fixed to the same SDK source and submission as the existing FRAME component.
 pallet-revive = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
-# 官方 Ethereum RPC 必须与全部 FRAME 依赖消费同一个已保存提交。
+# 官方 Ethereum RPC 必须与全部 FRAME 依赖消费同一个已保存提交。 / The official Ethereum RPC must be saved and submitted in the same as all FRAME dependent consumption.
 pallet-revive-eth-rpc = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6" }
 sc-rpc = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6" }
 sc-rpc-api = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6" }
@@ -193,17 +198,17 @@ pallet-transaction-payment = { git = "https://github.com/crcfrcn/polkadot-sdk.gi
 pallet-transaction-payment-rpc = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6" }
 substrate-frame-rpc-system = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6" }
 
-# Build 工具
+# Build 工具 / Build tools
 substrate-build-script-utils = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6" }
 substrate-wasm-builder = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6" }
 
-# 本地覆盖 libp2p-websocket：公开 tls::Config 的 client 字段，
-# 允许自签证书传输使用 rustls provider 验证握手签名；
-# 节点身份仍由 Noise 协议按 peer ID 校验。
+# 本地覆盖 libp2p-websocket：公开 tls::Config 的 client 字段， / Local coverage of libp2p-websocket: public client field of tls::Config,
+# 允许自签证书传输使用 rustls provider 验证握手签名； / Allow self-signed certificate transport while using the rustls provider to verify handshake signatures;
+# 节点身份仍由 Noise 协议按 peer ID 校验。 / The node identity is still verified by the Noise protocol by peer ID.
 [patch.crates-io]
-# CC58 中国链地址注册表：固定组织维护的源码，保持 2027 与既有地址字节兼容。
-cc58 = { git = "https://github.com/crcfrcn/cc58.git", rev = "20e1bc040416442663e528ce4294dd0f23e15356" }
+# CC58 中国链地址注册表：固定组织维护的源码，保持 2027 与既有地址字节兼容。 / CC58 China Chain Address Registry: Fix the source code maintained by the organization to keep 2027 compatible with the existing address bytes.
+cc58 = { git = "https://github.com/crcfrcn/cc58.git", tag = "v1.53.0" }
 
 libp2p-websocket = { path = "node/libp2p" }
-# RISC-V 夹具与原生闭包共用上游固定原子能力补丁；来源由正式声明及锁文件控制。
+# RISC-V 夹具与原生闭包共用上游固定原子能力补丁；来源由正式声明及锁文件控制。 / RISC-V fixtures and the native dependency closure share the pinned upstream atomics-support patch; the release declarations and lockfiles control its provenance.
 radium = { git = "https://github.com/paritytech/radium-0.7-fork.git", rev = "a5da15a15c90fd169d661d206cf0db592487f52b" }

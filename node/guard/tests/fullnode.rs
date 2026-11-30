@@ -1,4 +1,4 @@
-//! 验证全节点奖励存储键、合法发行及异常状态转换拒绝。
+//! 验证全节点奖励存储键、合法发行及异常状态转换拒绝。 / Verify the full node reward storage key, legal issuance and abnormal status conversion rejection.
 
 use super::*;
 

@@ -1,10 +1,10 @@
-//! 准备节点构建工作目录，生成并嵌入所需前端和构建资源。
+//! 准备节点构建工作目录，生成并嵌入所需前端和构建资源。 / Prepare the node construction work directory, generate and embed the required front-end and construction resources.
 
 use serde_json::Value;
 use std::{env, fs, path::Path};
 use substrate_build_script_utils::rerun_if_git_head_changed;
 
-// 只统一Windows盘符及UNC扩展长度前缀的表示，不解析链接、不折叠..或改写目录大小写。
+// 只统一Windows盘符及UNC扩展长度前缀的表示，不解析链接、不折叠..或改写目录大小写。 / Only unify the representation of Windows disk characters and UNC extension length prefixes, do not parse links, do not fold... Or rewrite the capitalization of the directory.
 fn comparison_path(path: &Path) -> std::path::PathBuf {
     #[cfg(windows)]
     {
@@ -70,7 +70,7 @@ fn main() {
     }
 }
 
-// 两个构建目标共用原有源码及输出归属校验，各自只生成所属OUT_DIR中的资源。
+// 两个构建目标共用原有源码及输出归属校验，各自只生成所属OUT_DIR中的资源。 / The two construction goals share the original source code and output attribution verification, and each only generates the resources in OUT_DIR.
 fn build_context() -> Result<(std::path::PathBuf, std::path::PathBuf), Box<dyn std::error::Error>> {
     let current = env::current_dir()?;
     let source = if env::var("CARGO_PKG_NAME").as_deref() == Ok("nodedesktop") {
@@ -81,7 +81,7 @@ fn build_context() -> Result<(std::path::PathBuf, std::path::PathBuf), Box<dyn s
     let output = std::path::PathBuf::from(env::var_os("OUT_DIR").ok_or("缺少 OUT_DIR")?);
     let work = output.join("tauri");
     let repository = source.parent().ok_or("缺少仓库根目录")?.canonicalize()?;
-    // 远端工程副本读取自身源码，编译输出仍只能属于原产品的对应平台现场。
+    // 远端工程副本读取自身源码，编译输出仍只能属于原产品的对应平台现场。 / The remote engineering copy reads its own source code, and the compilation output can only belong to the corresponding platform workspace of the original product.
     let platforms = ["macos", "windows", "linux-arm", "linux-amd", "wasm"];
     let target_root = match (
         env::var_os("CITIZENCHAIN_SOURCE_ROOT"),
@@ -134,8 +134,8 @@ fn build_context() -> Result<(std::path::PathBuf, std::path::PathBuf), Box<dyn s
     Ok((source, output))
 }
 
-// tauri-build 固定向当前目录写 gen/schemas；只在本仓 target 内的规范 OUT_DIR 中运行它。
-// Rust 源码和 generate_context! 仍读取原始工程，权限直接来自 tauri.conf.json。
+// tauri-build 固定向当前目录写 gen/schemas；只在本仓 target 内的规范 OUT_DIR 中运行它。 / Tauri-build writes gen/schemas to the current directory; only runs it in the specification OUT_DIR in the target of this warehouse.
+// Rust 源码和 generate_context! 仍读取原始工程，权限直接来自 tauri.conf.json。 / Rust source code and generate_context! It still reads the original project, and the permission comes directly from tauri.conf.json.
 fn build_tauri() -> Result<(), Box<dyn std::error::Error>> {
     let (source, output) = build_context()?;
     let work = output.join("tauri");
@@ -155,7 +155,27 @@ fn build_tauri() -> Result<(), Box<dyn std::error::Error>> {
             &serde_json::from_str(&value.to_string_lossy())?,
         );
     }
-    // 保持源码配置和 CLI 覆盖中的资源引用含义，不受临时工作目录影响。
+    // 身份规则复用现有JS配置，直接Cargo构建也按目标平台生成。 / Reuse the JS identity rule even for direct Cargo builds.
+    let platform = match env::var("CARGO_CFG_TARGET_OS")?.as_str() {
+        "macos" => "macos",
+        "windows" => "windows",
+        "linux" if env::var("CARGO_CFG_TARGET_ARCH")? == "aarch64" => "linux-arm",
+        "linux" => "linux-amd",
+        _ => return Err("unsupported desktop platform".into()),
+    };
+    let settings = source.join("../scripts/config.mjs");
+    println!("cargo:rerun-if-changed={}", settings.display());
+    let identity = std::process::Command::new(env::var("NODE")?)
+        .args(["--input-type=module", "-e", "const {applicationIdentifier}=await import(process.argv[1]);process.stdout.write(applicationIdentifier(process.argv[2]));"])
+        .arg(settings.canonicalize()?).arg(platform).output()?;
+    if !identity.status.success() { return Err("application identity unavailable".into()); }
+    config["identifier"] = String::from_utf8(identity.stdout)?.into();
+    if platform == "macos" {
+        config["app"]["windows"][0]["decorations"] = true.into();
+        config["app"]["windows"][0]["titleBarStyle"] = "Overlay".into();
+        config["app"]["windows"][0]["hiddenTitle"] = true.into();
+    }
+    // 保持源码配置和 CLI 覆盖中的资源引用含义，不受临时工作目录影响。 / Maintain the resource reference meaning in the source code configuration and CLI coverage, and not be affected by the temporary working directory.
     if let Some(resources) = config.pointer_mut("/bundle/resources") {
         match resources {
             Value::Array(paths) => paths
@@ -186,7 +206,7 @@ fn build_tauri() -> Result<(), Box<dyn std::error::Error>> {
         absolute_path(path, &source);
     }
     fs::create_dir_all(&work)?;
-    // Cargo.toml 的 workspace 继承继续指向原始工作空间；不复制或编译另一套源码。
+    // Cargo.toml 的 workspace 继承继续指向原始工作空间；不复制或编译另一套源码。 / The workspace inheritance of Cargo.toml continues to point to the original workspace; do not copy or compile another set of source code.
     let workspace = serde_json::to_string(&source.parent().ok_or("缺少工作空间")?)?;
     let manifest = fs::read_to_string(source.join("Cargo.toml"))?.replacen(
         "[package]",
@@ -196,6 +216,7 @@ fn build_tauri() -> Result<(), Box<dyn std::error::Error>> {
     write_if_changed(&work.join("Cargo.toml"), manifest.as_bytes())?;
     let config = serde_json::to_string(&config)?;
     write_if_changed(&work.join("tauri.conf.json"), config.as_bytes())?;
+    println!("cargo:rustc-env=TAURI_CONFIG={config}");
     env::set_current_dir(&work)?;
     env::set_var("TAURI_CONFIG", &config);
     let result = tauri_build::try_build(tauri_build::Attributes::new());
@@ -207,9 +228,10 @@ fn build_tauri() -> Result<(), Box<dyn std::error::Error>> {
     result.map_err(Into::into)
 }
 
-// 接入页只从唯一 JS 真源生成到已核对的 OUT_DIR，正式节点不依赖外置静态目录。
+// 接入页只从唯一 JS 真源生成到已核对的 OUT_DIR，正式节点不依赖外置静态目录。 / The access page is only generated from the unique JS true source to the checked OUT_DIR, and the official node does not rely on the external static directory.
 fn build_rpc_assets(source: &Path, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let generator = source.join("frontend/desktop/metamask.mjs");
+    println!("cargo:rerun-if-changed={}", source.join("../chains/citizenchain-cn.json").display());
     let icon = source.join("../icons/gmb.png");
     println!("cargo:rerun-if-changed={}", generator.display());
     println!("cargo:rerun-if-changed={}", icon.display());
@@ -228,7 +250,7 @@ fn build_rpc_assets(source: &Path, output: &Path) -> Result<(), Box<dyn std::err
         .env_remove("NODE_PATH")
         .env_remove("CITIZENCHAIN_TEST_PAGE_OUTPUT")
         .output()?;
-    // 错误只报告固定原因，生成器的环境和诊断不进入构建日志。
+    // 错误只报告固定原因，生成器的环境和诊断不进入构建日志。 / The error only reports the fixed cause, and the environment and diagnosis of the generator do not enter the build log.
     if !result.status.success() || !result.stderr.is_empty() {
         return Err("唯一接入页生成入口执行失败".into());
     }

@@ -1,4 +1,4 @@
-//! 验证法律及版本读取保持省市范围和准确院CID。
+//! 验证法律及版本读取保持省市范围和准确院CID。 / Verify the law and version reading to maintain the scope of provinces and cities and the accurate CID of the court.
 
 use super::super::chain_propose::{ArticleArg, ClauseArg, SectionArg};
 use super::*;
@@ -30,7 +30,7 @@ fn sample_chapters() -> Vec<ChapterArg> {
     }]
 }
 
-/// 范围夹具复用既有 CID 生成规则，只用于法律地域读取回归。
+/// 范围夹具复用既有 CID 生成规则，只用于法律地域读取回归。 / Scope fixtures reuses existing CID generation rules and is only used for legal geographical reading regression testing.
 fn scoped_law(tier: u8, province: &str, city: &str) -> OnChainLaw {
     let cid = primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {
@@ -97,7 +97,7 @@ fn all_saved_house_cids_must_match_the_requested_region() {
 
 #[test]
 fn constitution_scope_keeps_national_legislature_ownership() {
-    let nlg = primitives::cid::china::china_lf::CHINA_LF[0]
+    let nlg = primitives::cid::country::country_lf::COUNTRY_LF[0]
         .cid_number
         .as_bytes()
         .to_vec();
@@ -133,7 +133,7 @@ fn stored_region_must_agree_with_original_house_cids() {
     assert!(!law_matches_scope(&law, &scope));
 }
 
-/// 用链端现有 `Tier`/`LawStatus` 编码 golden，镜像解码字段保持一致。
+/// 用链端现有 `Tier`/`LawStatus` 编码 golden，镜像解码字段保持一致。 / Encode golden with the existing `Tier`/`LawStatus` at the chain end, and keep the mirror decoding field consistent.
 #[test]
 fn law_decodes_from_runtime_encoded_bytes() {
     let houses = vec![
@@ -143,7 +143,7 @@ fn law_decodes_from_runtime_encoded_bytes() {
     let mut golden = Vec::new();
     golden.extend(7u64.encode());
     golden.extend(Tier::National.encode());
-    golden.extend(0u32.encode()); // 合法全国地域固定四零字节
+    golden.extend(0u32.encode()); // 合法全国地域固定四零字节 / A valid national region is encoded as four zero bytes.
     golden.extend(houses.encode());
     golden.extend(Some(3u32).encode());
     golden.extend(3u32.encode());
@@ -152,19 +152,19 @@ fn law_decodes_from_runtime_encoded_bytes() {
 
     let law = decode_law(&golden).expect("decode Law");
     assert_eq!(law.law_id, 7);
-    assert_eq!(law.tier, 1); // National
+    assert_eq!(law.tier, 1); // 国家级。 / National
     assert_eq!(law.region, LawRegion::NATIONAL);
     assert_eq!(law.houses.len(), 2);
     assert_eq!(law.houses[0], b"LN001-NRP0G-000000001-2026");
     assert_eq!(law.effective_version, Some(3));
     assert_eq!(law.latest_version, 3);
     assert_eq!(law.pending_version, None);
-    assert_eq!(law.status, 1); // Effective
+    assert_eq!(law.status, 1); // 已生效。 / Effective
     let mut trailing = golden.clone();
     trailing.push(0);
     assert!(decode_law(&trailing).is_err());
     let mut invalid = golden.clone();
-    invalid[8] = 2; // 省级不能使用全国零地域。
+    invalid[8] = 2; // 省级不能使用全国零地域。 / The provincial level cannot use the national zero area.
     assert!(decode_law(&invalid).is_err());
     for (province, city) in [(b"GD", b"001"), (b"GZ", b"001")] {
         let region = LawRegion::from_codes(3, province, city).unwrap();
@@ -177,7 +177,7 @@ fn law_decodes_from_runtime_encoded_bytes() {
     }
 }
 
-/// LawVersion 镜像解码 + 组装 LawView(章节字节→String、houses→CID、hash→0x hex)。
+/// LawVersion 镜像解码 + 组装 LawView(章节字节→String、houses→CID、hash→0x hex)。 / LawVersion mirror decoding + assembly LawView (chapter byte→String, houses→CID, hash→0x hex).
 #[test]
 fn law_version_decodes_and_builds_view() {
     let chapters = sample_chapters();
@@ -195,7 +195,7 @@ fn law_version_decodes_and_builds_view() {
 
     let version = decode_law_version(&golden).expect("decode LawVersion");
     assert_eq!(version.version, 2);
-    assert_eq!(version.vote_type, 2); // Major
+    assert_eq!(version.vote_type, 2); // 重要案。 / Major
     assert_eq!(version.chapters.len(), 1);
     assert_eq!(version.title, "道路交通安全法".as_bytes());
 

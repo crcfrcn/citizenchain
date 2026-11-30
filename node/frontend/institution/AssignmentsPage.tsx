@@ -1,4 +1,4 @@
-// 储委会仅展示委员、储行仅展示董事；恢复原任职卡片，保留当前绑定钱包的激活流程。
+// 储委会仅展示委员、储行仅展示董事；恢复原任职卡片，保留当前绑定钱包的激活流程。 / The Reserve Committee only shows the members, and the Reserve Bank only shows the directors; restore the original card and keep the activation process of the current binding wallet.
 import {useState,useEffect,useRef} from 'react';
 import {rolesApi} from './roles';
 import {assignmentRows,type RoleAccess,type RoleAccessRequest,type InstitutionRef,type InstitutionRolesState,type AssignmentRow} from './assignments';
@@ -42,7 +42,7 @@ export function AssignmentsPage({cidNumber,orgType,accountRef,onBack}:{cidNumber
   }}).catch(e=>{if(active)setError(sanitizeError(e));}).finally(()=>{if(active)setLoading(false);});
   return()=>{active=false;++epoch.current;pending.current=false;};
  },[cidNumber,orgType,accountRef.cidNumber,accountRef.institutionCode,revision]);
- // 由签名请求的实际到期时间驱动倒计时，不另设与原生合同不一致的有效期。
+ // 由签名请求的实际到期时间驱动倒计时，不另设与原生合同不一致的有效期。 / The countdown is driven by the actual expiration time of the signature request, and there is no separate validity period that is inconsistent with the original contract.
  useEffect(()=>{
   if(step==='done'){const timer=setTimeout(()=>{setStep('idle');setRequest(null);setSelected(null);},2000);return()=>clearTimeout(timer);}
   if(step!=='qr'||!request)return;

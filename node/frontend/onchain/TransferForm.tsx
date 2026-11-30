@@ -1,4 +1,4 @@
-// 单笔与批量共用当前钱包；分组仅用于输入，签名前展开为确定清单。
+// 单笔与批量共用当前钱包；分组仅用于输入，签名前展开为确定清单。 / Single and batch share the current wallet; grouping is only used for input, and it is expanded to determine the list before signing.
 import { ADDRESS_INPUT_PLACEHOLDER, normalizeCc58Address } from '../client/cc58';
 import { AddressScanModal } from '../desktop/scanner';
 import { MetricHelp } from '../desktop/MetricHelp';
@@ -108,7 +108,7 @@ export function TransferForm({ activeWallet, batchEnabled = true, nodeReady = tr
     {(error || submitError) && !open && <div className="error" role="alert">{error ?? submitError}</div>}
     <button className="transfer-form-submit" disabled={locked || !toAddress.trim() || singleTotal === '0' || new TextEncoder().encode(remark).length > 99} onClick={() => submit(false)}>{disabled ? '签名中...' : '签名交易'}</button>
     {open && <div className="wallet-manager-modal-mask"><section ref={dialogRef} onKeyDown={event => {
-                // 说明弹窗经Portal进入原生顶层，键盘行为交由该弹窗处理。
+                // 说明弹窗经Portal进入原生顶层，键盘行为交由该弹窗处理。 / It means that the pop-up window enters the native top layer through Portal, and the keyboard behavior is handled by the pop-up window.
                 if (!event.currentTarget.contains(event.target as Node))
                     return;
                 if (event.key === 'Escape') {

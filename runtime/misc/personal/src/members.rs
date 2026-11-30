@@ -1,4 +1,4 @@
-//! 保存和查询个人多签成员，按原内部投票结果执行成员变更。
+//! 保存和查询个人多签成员，按原内部投票结果执行成员变更。 / Save and query individual multi-signed members, and implement member changes according to the original internal voting results.
 
 use crate::*;
 use engingcore::ProposalSubject;
@@ -326,7 +326,7 @@ impl<T: Config> Pallet<T> {
     }
 }
 
-/// 成员变更仍按原owner和裸动作解码，否决无成员写入。
+/// 成员变更仍按原owner和裸动作解码，否决无成员写入。 / Member changes are still decoded according to the original owner and naked action, and no member is written.
 pub(crate) fn execute_admin_change<T: Config>(
     proposal_id: u128,
     approved: bool,

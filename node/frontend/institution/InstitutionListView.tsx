@@ -1,14 +1,14 @@
-// 展示机构目录并打开机构详情。
+// 展示机构目录并打开机构详情。 / Display the institutional directory and open the institutional details.
 
 import { councilApi } from './council';
 import { sanitizeError } from "../client/tauri";
 import type { GovernanceOverview, InstitutionListItem } from "./council";
-// 机构列表：按 orgTypeFilter 过滤显示省储委会或省储行，点击进入详情。
+// 机构列表：按 orgTypeFilter 过滤显示省储委会或省储行，点击进入详情。 / List of institutions: Filter and display the Provincial Reserve Committee or Provincial Reserve Bank by orgTypeFilter, click to enter the details.
 import { useEffect, useState } from 'react';
 
 type Props = {
   onSelect: (cidNumber: string) => void;
-  /** 按机构类型过滤：1=省储委会, 2=省储行。不传则显示全部。 */
+  /** 按机构类型过滤：1=省储委会, 2=省储行。不传则显示全部。 / Filter by institution type: 1 = Provincial Reserve Bank, 2 = Provincial Reserve Bank. If it is not transmitted, it will show all. */
   orgTypeFilter?: number;
 };
 
@@ -42,7 +42,7 @@ export function InstitutionListView({ onSelect, orgTypeFilter }: Props) {
 
   if (!data) return null;
 
-  // 根据 orgTypeFilter 选择要显示的机构列表
+  // 根据 orgTypeFilter 选择要显示的机构列表 / Select the list of institutions to be displayed according to orgTypeFilter
   let items: InstitutionListItem[];
   if (orgTypeFilter === 1) {
     items = data.provincialCouncils;

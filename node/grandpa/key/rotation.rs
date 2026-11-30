@@ -1,4 +1,4 @@
-//! 监视GRANDPA密钥更换状态并协调本机轮换。
+//! 监视GRANDPA密钥更换状态并协调本机轮换。 / Monitor the replacement status of the GRANDPA key and coordinate the local rotation.
 
 use crate::key::proof::decode_hex_32;
 use crate::key::proof::fetch_authorities;
@@ -60,8 +60,8 @@ fn monitor_once(app: &AppHandle) -> Result<(), String> {
             );
         }
         Action::Discard => {
-            // 用户未提交且证明窗口已过期时清理候选新私钥；已提交的内部投票可能持续更久，
-            // 不能按证明提交期限误删仍待治理通过的新私钥。
+            // 用户未提交且证明窗口已过期时清理候选新私钥；已提交的内部投票可能持续更久， / Clean up the new candidate private key when the user has not submitted it and the proof window has expired; the submitted internal voting may last longer,
+            // 不能按证明提交期限误删仍待治理通过的新私钥。 / The new private key that is still pending approval cannot be deleted by mistake according to the certification deadline.
             crate::key::local::discard_rotation_candidate(app, &new_public_key)?;
             clear_pending(app)?;
         }
@@ -70,7 +70,7 @@ fn monitor_once(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 桌面应用启动后持续监视 finalized 状态，确保重启后仍能完成旧私钥清理。
+/// 桌面应用启动后持续监视 finalized 状态，确保重启后仍能完成旧私钥清理。 / After the desktop application starts, continuously monitor the finalized status to ensure that the old private key can still be cleaned up after restarting.
 pub fn start_monitor(app: AppHandle) {
     if let Err(error) = thread::Builder::new()
         .name("grandpa-key-rotation-monitor".into())
@@ -85,7 +85,7 @@ pub fn start_monitor(app: AppHandle) {
     }
 }
 
-/// 原最终性监视器的三种收尾状态。
+/// 原最终性监视器的三种收尾状态。 / The three possible outcomes of the existing finality monitor.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Finalize,
@@ -93,7 +93,7 @@ pub(crate) enum Action {
     Wait,
 }
 
-/// 新公钥登记与权威集同时生效才切换；已提交治理不会按持钥证明期限误清理。
+/// 新公钥登记与权威集同时生效才切换；已提交治理不会按持钥证明期限误清理。 / The new public key registration takes effect at the same time as the authority set; the submitted governance will not be cleaned up by mistake according to the key holding period.
 pub(crate) fn next_action(
     current_matches: bool,
     new_is_active: bool,

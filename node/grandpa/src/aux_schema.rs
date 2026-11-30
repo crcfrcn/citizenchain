@@ -516,14 +516,14 @@ pub(crate) fn write_concluded_round<Block: BlockT, B: AuxStore>(
     backend: &B,
     round_data: &CompletedRound<Block>,
 ) -> ClientResult<()> {
-    // `concluded_rounds` 在当前生产恢复路径中未被读取，只会按轮次追加写入 AUX。
-    // 这里显式停掉这类持久化，保留必要的覆盖写状态，避免 GRANDPA 节点长期运行时无限膨胀。
+    // `concluded_rounds` 在当前生产恢复路径中未被读取，只会按轮次追加写入 AUX。 / `concluded_rounds` is not read in the current production recovery path, and only AUX will be added by round.
+    // 这里显式停掉这类持久化，保留必要的覆盖写状态，避免 GRANDPA 节点长期运行时无限膨胀。 / This kind of persistence is explicitly stopped here, and the necessary overwrite state is retained to avoid the infinite expansion of the GRANDPA node during long-term operation.
     let _ = backend;
     let _ = round_data;
     Ok(())
 }
 
-// 本地覆盖的voter恢复合同及固定预算测试归所属tests。
+// 本地覆盖的voter恢复合同及固定预算测试归所属tests。 / Locally covered voter recovery contracts and fixed budget tests belong to tests.
 
 #[cfg(test)]
 #[path = "../tests/recovery.rs"]

@@ -9,32 +9,32 @@ citizenui/desktop/src-tauri/gen/schemas/
 nodekey_*
 *.sst
 
-# Local chain state
+# 本地链状态。 / Local chain state
 .local-node/
 
-# Frontend build artifacts
+# 前端构建产物。 / Frontend build artifacts
 node/frontend/dist/
 
-# Python cache
+# Python 缓存 / Python cache
 **/__pycache__/
 *.pyc
 
 # Local/generated backup files
 *.spec*-backup
 
-# OS / Editor junk
+# 操作系统与编辑器杂项 / OS / Editor junk
 .DS_Store
 **/.DS_Store
 *.swp
 *.tmp
 *.log
 
-# IDE local settings
+# IDE 本地设置 / IDE local settings
 .vscode/
 .idea/
 
-# JS/TS local artifacts
-# 开发依赖解析目录或本机链接均不进入Git。
+# JS/TS 本地构建产物 / JS/TS local artifacts
+# 开发依赖解析目录或本机链接均不进入Git。 / The development relies on parsing the directory or the local link will not enter Git.
 **/node_modules
 **/*.tsbuildinfo
 
@@ -59,22 +59,22 @@ node/frontend/dist/
 **/android/.gradle/
 **/android/local.properties
 
-# Android 系统错误报告可能包含设备与网络诊断信息，禁止进入仓库。
+# Android 系统错误报告可能包含设备与网络诊断信息，禁止进入仓库。 / Android system error reports may contain device and network diagnostics and must not enter the repository.
 /bugreport-*.zip
 
-# Android signing secrets
+# Android 签名机密材料。 / Android signing secrets
 
-# 注册局前端构建产物
+# 注册局前端构建产物 / Registration Bureau frontend build artifacts
 registry/frontend/dist/
 
-# Flutter IDE user state
+# Flutter IDE 用户状态 / Flutter IDE user state
 **/ios/Runner.xcworkspace/xcuserdata/
 **/ios/Runner.xcodeproj/xcuserdata/
 
 # CitizenApp native generated artifacts
 **/android/.kotlin/
 
-# 本机 AI 入口直接解析唯一规则；产品源码不跟踪本机链接。
+# 本机 AI 入口直接解析唯一规则；产品源码不跟踪本机链接。 / Local AI entry points resolve the sole rule source directly; product sources do not track local links.
 /CODEX.md
 /CLAUDE.md
 

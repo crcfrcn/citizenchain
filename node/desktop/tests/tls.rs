@@ -1,4 +1,4 @@
-//! 通过真实HTTPS和WSS验证资源路由、证书匹配及明文拒绝。
+//! 通过真实HTTPS和WSS验证资源路由、证书匹配及明文拒绝。 / Verify resource routing, certificate matching and plaintext rejection through real HTTPS and WSS.
 
 use super::*;
 
@@ -59,7 +59,7 @@ fn missing_relative_invalid_and_mismatched_credentials_are_rejected() {
     )
     .is_err());
     assert!(crate::tls::RpcTls::from_der(vec![], PrivatePkcs8KeyDer::from(vec![1, 2, 3])).is_err());
-    // 隔离测试材料不属于用户密钥，不写入源码或磁盘。
+    // 隔离测试材料不属于用户密钥，不写入源码或磁盘。 / The quarantine test material is not a user key and is not written to the source code or disk.
     let first = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let second = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     assert!(crate::tls::RpcTls::from_der(
@@ -77,7 +77,7 @@ fn missing_relative_invalid_and_mismatched_credentials_are_rejected() {
 #[tokio::test]
 async fn https_wss_certificate_validation_safe_methods_and_plaintext_rejection() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    // 三平台桌面实际会话证书不依赖运行环境文件；重启节点继续信任同一证书。
+    // 三平台桌面实际会话证书不依赖运行环境文件；重启节点继续信任同一证书。 / The actual session certificate of the three-platform desktop does not depend on the running environment file; the restart node continues to trust the same certificate.
     prepare_desktop_rpc_tls().unwrap();
     let certificate = desktop_rpc_certificate().unwrap().to_vec();
     prepare_desktop_rpc_tls().unwrap();
@@ -159,12 +159,12 @@ async fn https_wss_certificate_validation_safe_methods_and_plaintext_rejection()
     .await
     .unwrap();
     assert_eq!(response["result"], "0x7eb");
-    // 桌面正式使用的阻塞客户端也须验证自动生成证书与回环IP。
+    // 桌面正式使用的阻塞客户端也须验证自动生成证书与回环IP。 / Blocking clients officially used on the desktop also need to verify the automatically generated certificate and loop IP.
     let blocking_certificate = certificate.clone();
     let blocking_request = request.clone();
     let blocking_url = format!("https://127.0.0.1:{}", address.port());
     let blocking_response = tokio::task::spawn_blocking(move || {
-        // 阻塞客户端的创建、请求和析构都必须位于阻塞线程，不能嵌套异步 runtime。
+        // 阻塞客户端的创建、请求和析构都必须位于阻塞线程，不能嵌套异步 runtime。 / The creation, request and deconstruction of the blocking client must be located in the blocking thread and cannot be nested in asynchronous runtime.
         let blocking_client = crate::rpc::build_local_rpc_client(&blocking_certificate).unwrap();
         blocking_client
             .post(blocking_url)
@@ -177,7 +177,7 @@ async fn https_wss_certificate_validation_safe_methods_and_plaintext_rejection()
     .await
     .unwrap();
     assert_eq!(blocking_response["result"], "0x7eb");
-    // 同一真实 TLS 端点交付编译期资源；GET/HEAD 不得改变 POST 与 WSS 合同。
+    // 同一真实 TLS 端点交付编译期资源；GET/HEAD 不得改变 POST 与 WSS 合同。 / The same real TLS endpoint delivers compilation resources; GET/HEAD must not change the POST and WSS contract.
     for (path, bytes, content_type) in [
         ("/", INSTALL_PAGE, "text/html; charset=utf-8"),
         ("/icons/gmb.png", GMB_ICON, "image/png"),
@@ -328,7 +328,7 @@ async fn https_wss_certificate_validation_safe_methods_and_plaintext_rejection()
     match plain_result {
         Ok(Ok(0)) | Ok(Err(_)) => {}
         Ok(Ok(length)) => {
-            // TLS 拒绝明文可先发送致命告警；只接受完整告警及断连，不能接受 HTTP/JSON。
+            // TLS 拒绝明文可先发送致命告警；只接受完整告警及断连，不能接受 HTTP/JSON。 / TLS refuses to send fatal alarms in plain text first; only accepts complete alarms and disconnections, and cannot accept HTTP/JSON.
             let mut alert = [0u8; 7];
             assert!(length <= alert.len(), "明文连接收到非 TLS 告警响应");
             alert[..length].copy_from_slice(&buffer[..length]);

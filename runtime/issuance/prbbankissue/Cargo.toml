@@ -1,12 +1,12 @@
 [package]
-# 测试源统一归tests；独立目标只显式注册，避免重复发现。
+# 测试源统一归tests；独立目标只显式注册，避免重复发现。 / The test source is unified to tests; independent targets are only explicitly registered to avoid duplicate discovery.
 autotests = false
-name = "prbbankissue"  # 省储行利息模块
-edition.workspace = true   # 默认 Rust 版本
-version.workspace = true   # 版本号
-authors.workspace = true   # 作者
-repository.workspace = true  #项目仓库
-license = "MIT"        # 授权协议 MIT
+name = "prbbankissue"  # 省储行利息模块 / Provincial Reserve Bank Interest Module
+edition.workspace = true   # 默认 Rust 版本 / Default Rust version
+version.workspace = true   # 版本号 / Version number
+authors.workspace = true   # 作者 / Author
+repository.workspace = true  #项目仓库 / Project repository
+license = "MIT"        # 授权协议 MIT / Authorization Agreement MIT
 
 [dependencies]
 codec = { workspace = true }
@@ -23,7 +23,7 @@ primitives = { path = "../../primitives", default-features = false }
 [features]
 default = ["std"]
 runtime-benchmarks = [
-    # benchmark/test runtime 使用 pallet-balances，feature 链路需显式传播。
+    # benchmark/test runtime 使用 pallet-balances，feature 链路需显式传播。 / Benchmark/test runtime uses pallet-balances, and the feature link needs to be explicitly propagated.
     "frame-benchmarking/runtime-benchmarks",
     "frame-support/runtime-benchmarks",
     "frame-system/runtime-benchmarks",

@@ -1,4 +1,4 @@
-//! 将登录态业务能力整理成操作、显示和记录页面清单。
+//! 将登录态业务能力整理成操作、显示和记录页面清单。 / Organize the login business capabilities into a list of operation, display and recording pages.
 
 use crate::modules::capability::CapabilitySet;
 
@@ -72,7 +72,7 @@ pub fn own_institution_sections(_capabilities: CapabilitySet) -> Vec<WorkspaceSe
     ]
 }
 
-/// 构建当前登录机构的工作台清单。
+/// 构建当前登录机构的工作台清单。 / Build a workbench list of the current registered institution.
 pub fn build_institution_workspace(
     catalog: &crate::modules::ModuleCatalog,
     institution_code: &str,
@@ -85,8 +85,8 @@ pub fn build_institution_workspace(
         .workspace(institution_code)
         .map(|w| w.sections)
         .unwrap_or_else(|| own_institution_sections(capabilities));
-    // 宿主汇总已装载入口；业务进程的local实现不是宿主安装目录。
-    // 实例级业务标识保留原职责，默认工作台不再独占宿主模块清单。
+    // 宿主汇总已装载入口；业务进程的local实现不是宿主安装目录。 / The host summary has loaded the entrance; the local implementation of the business process is not the host installation directory.
+    // 实例级业务标识保留原职责，默认工作台不再独占宿主模块清单。 / The instance-level business identification retains its original responsibilities, and the default workbench no longer monopolizes the host module list.
     if catalog.local.is_none() {
         for id in catalog.workspace_ids(institution_code) {
             if !workspace_modules.contains(&id) {

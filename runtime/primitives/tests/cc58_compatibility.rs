@@ -1,4 +1,4 @@
-//! CC58 注册表接入后，真实 SDK 必须原样编码冻结创世中的中国地址。
+//! CC58 注册表接入后，真实 SDK 必须原样编码冻结创世中的中国地址。 / After accessing the CC58 registry, the real SDK must code and freeze the Chinese address in Genesis as it is.
 
 use sp_core::crypto::{Cc58AddressFormat, Cc58Codec};
 
@@ -13,7 +13,7 @@ fn actual_sdk_uses_cc58_registry_and_china_default() {
 #[test]
 fn frozen_genesis_addresses_round_trip_without_changing_a_character() {
     let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../node/citizenchain.json");
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../chains/citizenchain-cn.json");
     let document: serde_json::Value =
         serde_json::from_slice(&std::fs::read(path).expect("冻结创世链规必须可读"))
             .expect("冻结链规 JSON 必须有效");

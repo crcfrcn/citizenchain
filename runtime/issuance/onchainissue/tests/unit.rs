@@ -1,9 +1,9 @@
-//! 验证代币动作标识、禁词及输入校验，并区分未实现业务。
+//! 验证代币动作标识、禁词及输入校验，并区分未实现业务。 / Verify the token action identification, forbidden words and input verification, and distinguish unrealized business.
 
 mod blacklist {
-    //! 字符串黑名单默认词表契约测试。
+    //! 字符串黑名单默认词表契约测试。 / String blacklist default word list contract test.
     //!
-    //! 这里只锁定当前已有校验及协议；执行拒绝由完整Runtime安全矩阵覆盖。
+    //! 这里只锁定当前已有校验及协议；执行拒绝由完整Runtime安全矩阵覆盖。 / Here, only pinned has the verification and protocol at present; the execution rejection is covered by the complete Runtime security matrix.
 
     #[test]
     fn default_blacklist_keeps_currency_and_anchor_terms() {
@@ -16,9 +16,9 @@ mod blacklist {
     }
 }
 mod cases {
-    //! 业务动作协议常量测试(issue/mint/burn/close/transfer)。
+    //! 业务动作协议常量测试(issue/mint/burn/close/transfer)。 / Business action protocol constant test (issue/mint/burn/close/transfer).
     //!
-    //! 这里只锁定当前已有校验及协议；执行拒绝由完整Runtime安全矩阵覆盖。
+    //! 这里只锁定当前已有校验及协议；执行拒绝由完整Runtime安全矩阵覆盖。 / Here, only pinned has the verification and protocol at present; the execution rejection is covered by the complete Runtime security matrix.
 
     #[test]
     fn business_action_codes_are_stable_and_distinct() {
@@ -41,9 +41,9 @@ mod cases {
     }
 }
 mod monitor {
-    //! NRC 监管 5 动作协议常量测试(freeze/unfreeze/confiscate/forceTransfer/forceClose)。
+    //! NRC 监管 5 动作协议常量测试(freeze/unfreeze/confiscate/forceTransfer/forceClose)。 / NRC supervises 5 action protocol constant test (freeze/unfreeze/confiscate/forceTransfer/forceClose).
     //!
-    //! 这里只锁定当前已有校验及协议；执行拒绝由完整Runtime安全矩阵覆盖。
+    //! 这里只锁定当前已有校验及协议；执行拒绝由完整Runtime安全矩阵覆盖。 / Here, only pinned has the verification and protocol at present; the execution rejection is covered by the complete Runtime security matrix.
 
     #[test]
     fn monitor_action_codes_are_stable_and_distinct() {
@@ -107,10 +107,10 @@ mod validation {
 
     #[test]
     fn blacklist_hits_chinese_bytes() {
-        // 「人民币」UTF-8 字节序
+        // 「人民币」UTF-8 字节序 / "RMB" UTF-8 byte order
         let rmb_bytes = b"\xe4\xba\xba\xe6\xb0\x91\xe5\xb8\x81".to_vec();
         let blacklist = vec![rmb_bytes];
-        // 「数字人民币」字段命中「人民币」
+        // 「数字人民币」字段命中「人民币」 / The "Digital RMB" field hits "RMB"
         let field = b"\xe6\x95\xb0\xe5\xad\x97\xe4\xba\xba\xe6\xb0\x91\xe5\xb8\x81";
         assert!(contains_blacklisted_word(field, &blacklist));
     }

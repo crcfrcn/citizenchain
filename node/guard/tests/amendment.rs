@@ -1,4 +1,4 @@
-//! 验证四类宪法篡改被拒绝且不阻断后续合法区块导入。
+//! 验证四类宪法篡改被拒绝且不阻断后续合法区块导入。 / Verify that the four types of constitutional tampering are rejected and do not block the subsequent legal block import.
 
 use super::*;
 
@@ -70,7 +70,7 @@ fn four_constitution_tamper_classes_return_known_bad_without_stopping_next_impor
         assert_eq!(inner.imports.load(Ordering::SeqCst), 0);
     }
 
-    // 闸门无跨块污染：连续拒绝后，下一合法区块仍可正常委派给旧 runtime 的内层导入器。
+    // 闸门无跨块污染：连续拒绝后，下一合法区块仍可正常委派给旧 runtime 的内层导入器。 / No cross-block pollution of the gate: After continuous rejection, the next legal block can still be normally delegated to the inner importer of the old runtime.
     let accepted = futures::executor::block_on(crate::guard::import_if_verified(
         &inner,
         import_params(5),
@@ -94,7 +94,7 @@ fn genesis_input_errors_are_retained_as_diagnostics() {
 fn frozen_chainspec_builds_verified_constitution_reference_without_block_zero_database() {
     use sc_service::ChainSpec;
     let spec =
-        node::chain::ChainSpec::from_json_bytes(include_bytes!("../../citizenchain.json").to_vec())
+        node::chain::ChainSpec::from_json_bytes(include_bytes!("../../../chains/citizenchain-cn.json").to_vec())
             .unwrap();
     let mut storage = spec.as_storage_builder().build_storage().unwrap();
     let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
@@ -131,7 +131,7 @@ fn constitution_fixture() -> &'static (ImmutableReference, BTreeMap<Vec<u8>, Vec
     FIXTURE.get_or_init(|| {
         use sc_service::ChainSpec as _;
         let spec = node::chain::ChainSpec::from_json_bytes(
-            include_bytes!("../../citizenchain.json").to_vec(),
+            include_bytes!("../../../chains/citizenchain-cn.json").to_vec(),
         )
         .unwrap();
         let storage = spec.as_storage_builder().build_storage().unwrap();
@@ -180,7 +180,7 @@ fn physical_constitution(layout: &RuntimeStorage) -> BTreeMap<Vec<u8>, Vec<u8>> 
 
 #[test]
 fn code_upgrade_checks_constitution_using_the_writer_metadata() {
-    // 任意实际metadata名称均可定位；不存在新名称下的值时，不能因此把旧合法状态当作缺失。
+    // 任意实际metadata名称均可定位；不存在新名称下的值时，不能因此把旧合法状态当作缺失。 / Any actual metadata name can be located; if there is no value under the new name, the old legal state cannot be regarded as missing.
     for name in ["LegislationYuan", "ExecutedLaws", "Legislation"] {
         let layout = legislation_layout(name);
         let state = physical_constitution(&layout);

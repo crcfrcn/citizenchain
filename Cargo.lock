@@ -2810,8 +2810,8 @@ dependencies = [
 
 [[package]]
 name = "cc58"
-version = "1.51.2"
-source = "git+https://github.com/crcfrcn/cc58.git?rev=20e1bc040416442663e528ce4294dd0f23e15356#20e1bc040416442663e528ce4294dd0f23e15356"
+version = "1.53.0"
+source = "git+https://github.com/crcfrcn/cc58.git?tag=v1.53.0#a2bc433e05fea652fa7ece948067b7e8200bf2a1"
 dependencies = [
  "Inflector",
  "num-format",
@@ -3587,6 +3587,31 @@ name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
+name = "crosschain"
+version = "1.0.0"
+dependencies = [
+ "bp-header-chain",
+ "bp-runtime",
+ "cc58",
+ "ed25519-dalek",
+ "finality-grandpa",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "pallet-assets",
+ "pallet-balances",
+ "parity-scale-codec",
+ "primitives",
+ "scale-info",
+ "sp-consensus-grandpa",
+ "sp-core",
+ "sp-io",
+ "sp-runtime",
+ "sp-state-machine",
+ "sp-trie",
+]
 
 [[package]]
 name = "crunchy"
@@ -9847,6 +9872,7 @@ dependencies = [
  "blockchain-harness",
  "chain-signing",
  "clap",
+ "crosschain",
  "ed25519-dalek",
  "frame-benchmarking-cli",
  "frame-metadata",
@@ -9883,6 +9909,7 @@ dependencies = [
  "pallet-transaction-payment-rpc",
  "parity-scale-codec",
  "primitives",
+ "private",
  "rcgen 0.13.2",
  "reqwest",
  "runtime",
@@ -9943,6 +9970,7 @@ dependencies = [
  "blake2b_simd",
  "bs58",
  "chain-signing",
+ "crosschain",
  "entitybase",
  "frame-metadata",
  "frame-system",
@@ -9969,6 +9997,7 @@ dependencies = [
  "sha2 0.10.9",
  "sp-api",
  "sp-consensus",
+ "sp-consensus-grandpa",
  "sp-core",
  "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
  "sp-io",
@@ -9976,6 +10005,7 @@ dependencies = [
  "sp-runtime",
  "sp-storage",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -10016,6 +10046,7 @@ dependencies = [
  "log",
  "nodeclient",
  "parity-scale-codec",
+ "primitives",
  "private",
  "rand 0.8.8",
  "rcgen 0.13.2",
@@ -14971,6 +15002,8 @@ dependencies = [
 name = "private"
 version = "1.0.0"
 dependencies = [
+ "dirs 6.0.0",
+ "libc",
  "rand 0.8.8",
 ]
 
@@ -16323,6 +16356,7 @@ version = "1.0.0"
 dependencies = [
  "address",
  "citizenissue",
+ "crosschain",
  "destroy",
  "difficulty",
  "ed25519-dalek",

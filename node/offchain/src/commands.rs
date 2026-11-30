@@ -1,4 +1,4 @@
-//! 提供清算行节点登记状态、PeerID及端点连通性测试命令。
+//! 提供清算行节点登记状态、PeerID及端点连通性测试命令。 / Provide clearing line node registration status, PeerID and endpoint connectivity test commands.
 
 use crate::types::ClearingBankNodeOnChainInfo;
 use crate::types::ClearingDecryptInfo;
@@ -21,7 +21,7 @@ fn rpc_post(method: &str, params: Value) -> Result<Value, String> {
     )
 }
 
-/// 链上查询某机构的清算行节点声明信息。返回 None = 该机构未声明节点。
+/// 链上查询某机构的清算行节点声明信息。返回 None = 该机构未声明节点。 / Query the declaration information of the clearing line node of an institution on the chain. Return None = The institution does not declare the node.
 #[tauri::command]
 pub async fn query_clearing_bank_node_info(
     app: AppHandle,
@@ -38,7 +38,7 @@ pub async fn query_clearing_bank_node_info(
     .map_err(|e| format!("query_clearing_bank_node_info task failed:{e}"))?
 }
 
-/// 通过 RPC `system_localPeerId` 拿本机 libp2p PeerId。
+/// 通过 RPC `system_localPeerId` 拿本机 libp2p PeerId。 / Get the native libp2p PeerId through RPC `system_localPeerId`.
 #[tauri::command]
 pub async fn query_local_peer_id(app: AppHandle) -> Result<String, String> {
     let status = nodecontrol::identity::current_status(&app)?;
@@ -55,7 +55,7 @@ pub async fn query_local_peer_id(app: AppHandle) -> Result<String, String> {
     .map_err(|e| format!("query_local_peer_id task failed:{e}"))?
 }
 
-/// 用户填的对外 RPC 域名+端口连通性自测,提交注册前强制 all_ok 才允许签名。
+/// 用户填的对外 RPC 域名+端口连通性自测,提交注册前强制 all_ok 才允许签名。 / The external RPC domain name + port connection self-test filled in by the user, and all_ok is forced before submitting the registration to allow signature.
 #[tauri::command]
 pub async fn test_clearing_bank_endpoint_connectivity(
     domain: String,

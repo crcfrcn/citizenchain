@@ -1,4 +1,4 @@
-//! 按管理员查询条件返回公权机构目录。
+//! 按管理员查询条件返回公权机构目录。 / Return to the directory of public authorities according to the administrator's query conditions.
 
 use axum::{
     extract::State,
@@ -14,7 +14,7 @@ use onchina::codes::china::{city_code_by_name, province_code_by_name, town_code_
 use onchina::institutions::InstitutionListRow;
 use onchina::response::ApiResponse;
 
-// 注册局原辖区查询参数。
+// 注册局原辖区查询参数。 / Query parameters of the original jurisdiction of the registry.
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,7 +24,7 @@ pub(crate) struct ListOfficialInstitutionQuery {
     pub city_name: Option<String>,
     pub town_name: Option<String>,
     pub q: Option<String>,
-    /// 机构码精确过滤(单源,如市注册局=CREG);空=不过滤。
+    /// 机构码精确过滤(单源,如市注册局=CREG);空=不过滤。 / Accurate filtering of institutional code (single source, such as city registry = CREG); empty = no filtering.
     pub institution_code: Option<String>,
     pub cursor: Option<String>,
     pub page_size: Option<usize>,
@@ -32,8 +32,8 @@ pub(crate) struct ListOfficialInstitutionQuery {
 
 /// GET /api/institutions/gov
 ///
-/// 公权机构列表来自链上投影缓存,进入市详情时直接展示。
-/// `q` 只作为已展示列表的过滤条件,不能再作为是否返回数据的前提。
+/// 公权机构列表来自链上投影缓存,进入市详情时直接展示。 / The list of public authorities comes from the on-chain projection cache and is displayed directly when entering the market details.
+/// `q` 只作为已展示列表的过滤条件,不能再作为是否返回数据的前提。 / `q` is only used as a filter for the displayed list, and can no longer be used as a prerequisite for whether to return the data.
 pub(crate) async fn list_official_institutions(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -110,7 +110,7 @@ pub(crate) async fn list_official_institutions(
         },
         None => None,
     };
-    // 镇级管理员只见本镇公权机构;镇维度要求省+市齐备(china.sqlite 真源校验)。
+    // 镇级管理员只见本镇公权机构;镇维度要求省+市齐备(china.sqlite 真源校验)。 / The township-level administrator only sees the public authority of the town; the town dimension requires the province + city to be complete (china.sqlite true source verification).
     let town_code = match (city.as_deref(), town.as_deref()) {
         (Some(city_name), Some(town_name)) => {
             match town_code_by_name(&province, city_name, town_name) {

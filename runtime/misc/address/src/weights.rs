@@ -1,4 +1,4 @@
-//! 定义地址目录和地址变更的执行及数据库读写权重。
+//! 定义地址目录和地址变更的执行及数据库读写权重。 / Define the execution of address directory and address change and the database read and write weight.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
@@ -8,7 +8,7 @@
 use frame_support::{traits::Get, weights::{constants::RocksDbWeight, Weight}};
 use core::marker::PhantomData;
 
-/// FRAME实测权重接口。
+/// FRAME实测权重接口。 / FRAME actual measurement weight interface.
 pub trait WeightInfo {
     fn set_catalog_version() -> Weight;
     fn set_address_name() -> Weight;

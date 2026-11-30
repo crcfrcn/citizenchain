@@ -1,4 +1,4 @@
-// 验证钱包名称与删除确认、地址保留及转账费用和冷签边界。
+// 验证钱包名称与删除确认、地址保留及转账费用和冷签边界。 / Verify the wallet name and deletion confirmation, address retention and transfer fees and cold signature boundaries.
 
 import { parseYuanToFen, transferFeeFen, quoteTransfers } from "../onchain/fee";
 import {readFileSync} from 'node:fs';
@@ -14,7 +14,7 @@ import { parseAddressQr } from "../client/parseAddressQr";
 import { accountIdToCc58 } from "../client/cc58";
 import type { Wallet } from "../onchain/types";
 // @vitest-environment jsdom
-// 使用本产品 scanner 原锁的组件测试工具；执行真实组件与 IPC 参数，不发送生产交易。
+// 使用本产品 scanner 原锁的组件测试工具；执行真实组件与 IPC 参数，不发送生产交易。 / Use the component test tool of this product scanner original lockfile; execute real components and IPC parameters, and do not send production transactions.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import accountCode from '../../../crates/protocol/tests/account_id_code.json';
@@ -105,7 +105,7 @@ it('倒计时读取原请求的300秒期限，跨越时间和过期均不另起�
  finally{vi.useRealTimers();}
 });
 
-// 新增只读准备与能力查询共用合成边界，不替代任何签名或提交断言。
+// 新增只读准备与能力查询共用合成边界，不替代任何签名或提交断言。 / New read-only preparation and capacity query share synthetic boundaries, which do not replace any signature or submit assertions.
 function readonlyFixture(command:string,args?:unknown):unknown {
   if(command==='get_transfer_policy')return {executionFee:true,batchEnabled:true};
   if(command==='get_transfer_result')return {state:'pending',cursor:0};
@@ -473,7 +473,7 @@ describe('现有确认、扫码与提交', () => {
     });
     await act(async () => pending.resolve({ txHash, scanFrom:0 }));
     expect(screen.getByText('转账已提交')).toBeTruthy();
-    // 已排队的摄像头回调即使在提交完成后到达，也不能再次提交同一会话。
+    // 已排队的摄像头回调即使在提交完成后到达，也不能再次提交同一会话。 / Even if the queued camera callback arrives after the submission is completed, the same session cannot be submitted again.
     await act(async () => scan('合成响应'));
     expect(mocks.invoke).toHaveBeenCalledTimes(1);
     expect(callbacks.onSuccess).toHaveBeenCalledExactlyOnceWith({txHash,scanFrom:0});
@@ -534,7 +534,7 @@ describe('现有确认、扫码与提交', () => {
   });
 });
 
-// 用真实父子组件验证表单清空时点，仅替换IPC和设备签名边界。
+// 用真实父子组件验证表单清空时点，仅替换IPC和设备签名边界。 / Empty the time point with the real parent-child component verification form, and only replace the IPC and device signature boundaries.
 describe('提交成功后的表单输入', () => {
   async function draft(signMode: Wallet['signMode'] = 'cold') {
     mocks.invoke.mockResolvedValueOnce({ wallets: [{ ...wallet, signMode }], activeAccountId: wallet.accountId });
@@ -578,7 +578,7 @@ describe('提交成功后的表单输入', () => {
         expect(c.address.value).toBe(destination); expect(c.remark.value).toBe('');
         expect(c.view.container.querySelector('.transfer-form-remark-counter')?.textContent).toBe('0/99 字节');
         for (const line of c.view.container.querySelectorAll('.transfer-form-summary-line')) expect(line.textContent).toContain('0.00 元');
-        // 成功弹窗尚未关闭，表单已经清空；完成/关闭不应再次触发成功。
+        // 成功弹窗尚未关闭，表单已经清空；完成/关闭不应再次触发成功。 / The success pop-up window has not been closed, and the form has been emptied; completion/closing should not trigger success again.
         expect(screen.getByRole('button', { name: '完成' })).toBeTruthy();
         if (close === '完成') fireEvent.click(screen.getByRole('button', { name: '完成' }));
         else fireEvent.click(c.view.container.querySelector('.transfer-signing-close')!);
@@ -621,7 +621,7 @@ describe('提交成功后的表单输入', () => {
 
   it('二维码过期保留金额备注和地址', async () => {
     const c = await draft();
-    // 必须在二维码倒计时首次创建前接管时钟，避免残留真实定时器。
+    // 必须在二维码倒计时首次创建前接管时钟，避免残留真实定时器。 / The clock must be taken over before the QR code countdown is created for the first time to avoid leaving the real timer.
     vi.useFakeTimers();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '确认转账' })));
     expect(screen.getByText('合成扫码界面')).toBeTruthy();

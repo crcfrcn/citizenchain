@@ -1,4 +1,4 @@
-//! 管理本机原生RPC只读会话及固定网络查询。
+//! 管理本机原生RPC只读会话及固定网络查询。 / Manage native RPC read-only sessions and fixed network queries.
 
 #![allow(clippy::result_large_err)]
 
@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-/// 每次启动独有的桌面网络只读入口；不接受来自前端的方法名或参数。
+/// 每次启动独有的桌面网络只读入口；不接受来自前端的方法名或参数。 / Start the unique desktop network read-only entrance every time; method names or parameters from the front-end are not accepted.
 #[derive(Clone, Default)]
 pub struct LocalNetworkReader(Arc<Mutex<LocalNetworkSession>>);
 
@@ -82,7 +82,7 @@ impl LocalNetworkReader {
         };
         let method = query.method();
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        // 在节点自己的 Runtime 执行，调用方不持有节点状态锁，也不嵌套 block_on。
+        // 在节点自己的 Runtime 执行，调用方不持有节点状态锁，也不嵌套 block_on。 / In the runtime execution of the node itself, the caller does not hold the node status lock, nor does it nest block_on.
         runtime.spawn(async move {
             let result = tokio::time::timeout(
                 Duration::from_secs(4),
@@ -96,7 +96,7 @@ impl LocalNetworkReader {
         let result = receiver
             .recv_timeout(Duration::from_secs(5))
             .map_err(|error| format!("本机 {method} 查询未完成: {error}"))?;
-        // 停机期间返回的旧响应不能被交给新一轮界面或同步诊断。
+        // 停机期间返回的旧响应不能被交给新一轮界面或同步诊断。 / Old responses returned during downtime cannot be handed over to a new round of interface or synchronous diagnosis.
         if self.0.lock().map_err(|_| "本机网络查询状态锁异常")?.closed {
             return Err("本机节点网络查询入口已关闭".into());
         }

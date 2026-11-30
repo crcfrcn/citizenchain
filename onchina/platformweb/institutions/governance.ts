@@ -1,4 +1,4 @@
-// 机构岗位与人员CID任职合同；钱包只属于当前identity绑定，不属于机构名单。
+// 机构岗位与人员CID任职合同；钱包只属于当前identity绑定，不属于机构名单。 / CID employment contract for institutional positions and personnel; the wallet only belongs to the current identity binding, not to the institutional list.
 import type { AdminAuth } from '../authentication/types';
 import type { InstitutionDetail } from './api';
 import { adminHeaders, adminRequest, request } from '../workspace/http';
@@ -46,7 +46,7 @@ export function validateAssignments(state: GovernanceState, role: Pick<Governanc
   if (rows.length < role.minAssignments || rows.length > role.maxAssignments) throw new Error('任职人数不符合岗位席位规则');
   const seen = new Set<string>();
   for (const a of rows) {
-    // 前端只提示规范格式；登记状态和当前绑定必须由后端同块读取identity验证。
+    // 前端只提示规范格式；登记状态和当前绑定必须由后端同块读取identity验证。 / The front-end only prompts the standard format; the registration status and current binding must be verified by the back-end reading identity from the same block.
     const parts = /^([A-Z0-9]{5})-(CTZN|NATP)[A-Z0-9]-[0-9]{9}-([0-9]{4,10})$/.exec(a.personCid);
     const year = parts ? Number(parts[3]) : NaN;
     if (!parts || year > 0xffff_ffff || String(year).padStart(4, '0') !== parts[3] || state.moduleTag === 'pub-mgmt' && parts[2] !== 'CTZN') throw new Error('人员CID类别或格式无效');

@@ -1,4 +1,4 @@
-//! 验证私权模块真实能力、工作台、业务路由和认证。
+//! 验证私权模块真实能力、工作台、业务路由和认证。 / Verify the real ability, workbench, business routing and authentication of the private rights module.
 
 use super::*;
 use onchina::modules::model::ModuleBusiness;
@@ -100,6 +100,6 @@ async fn real_owned_router_preserves_authentication_and_missing_api_status() {
     let bytes = axum::body::to_bytes(missing.into_body(), 4096)
         .await
         .unwrap();
-    // 原内部模块未匹配路由返回空404；公共宿主另核验JSON错误。
+    // 原内部模块未匹配路由返回空404；公共宿主另核验JSON错误。 / The original internal module does not match the route and returns an empty 404; the public host checks the JSON error separately.
     assert!(bytes.is_empty());
 }

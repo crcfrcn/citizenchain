@@ -1,11 +1,11 @@
-//! 验证模块路径交接、宿主身份、公开快捷入口及子进程归属。
+//! 验证模块路径交接、宿主身份、公开快捷入口及子进程归属。 / Verify the module path handover, host identity, public shortcut entrance and sub-process attribution.
 
 use super::*;
 
 use crate::platform::wait_onchina_exit;
 use std::process::Child;
 
-// 使用当前测试程序作为子进程，覆盖Windows/Unix父管道；不启动业务、数据库或链。
+// 使用当前测试程序作为子进程，覆盖Windows/Unix父管道；不启动业务、数据库或链。 / Use the current test program as a sub-process to cover the Windows/Unix parent pipeline; do not start the business, database or chain.
 #[test]
 #[ignore = "仅供父进程测试通过精确名称拉起"]
 fn pipe_child() {
@@ -13,7 +13,7 @@ fn pipe_child() {
         return;
     }
     use std::io::Read;
-    // 独立子进程持有真实端口，验证停止本次宿主不会终止其他实例或释放其端口。
+    // 独立子进程持有真实端口，验证停止本次宿主不会终止其他实例或释放其端口。 / The independent subprocess holds the real port, and it is verified that stopping the host will not terminate other instances or release its port.
     let listener = std::env::var_os("ONCHINA_PIPE_CHILD_LISTEN").map(|_| {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .expect("bind other child port");
@@ -119,15 +119,15 @@ fn module_paths_separate_bundle_from_activity_without_creating_directories() {
     assert_eq!(bundle, Some(resources.join("onchina-bin/modules")));
     assert!(!base.exists());
 
-    // 无随包PG/资源时仍交付活动根；正式与开发命名空间不共用模块目录。
-    let development = base.join("gmb.dev");
+    // 无随包PG/资源时仍交付活动根；正式与开发命名空间不共用模块目录。 / When there is no accompanying PG/resource, the active root is still delivered; the module directory is not officially shared with the development namespace.
+    let development = base.join("chains.dev");
     assert_eq!(
         module_paths(&development, None, None, None).unwrap(),
         (development.join("modules"), None)
     );
     assert_eq!(
-        module_paths(&base.join("gmb"), None, None, None).unwrap(),
-        (base.join("gmb/modules"), None)
+        module_paths(&base.join("chains"), None, None, None).unwrap(),
+        (base.join("chains/modules"), None)
     );
     let explicit = base.join("custom modules");
     let source = base.join("initial packages");

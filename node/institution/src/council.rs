@@ -1,4 +1,4 @@
-//! 装配机构治理概览、岗位与账户余额的桌面命令响应。
+//! 装配机构治理概览、岗位与账户余额的桌面命令响应。 / Overview of the governance of the assembly institution, the desktop command response of the position and account balance.
 
 #![allow(clippy::too_many_arguments)]
 use crate::registry::InstitutionRef;
@@ -6,7 +6,7 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 fn internal_threshold(org_type: InstitutionType) -> u32 {
-    // 阈值单一真源 = primitives::count_const，桌面端不再硬编码。
+    // 阈值单一真源 = primitives::count_const，桌面端不再硬编码。 / Threshleshle true source = primitives::count_const, and the desktop is no longer hard-coded.
     use primitives::count_const::{
         NRC_INTERNAL_THRESHOLD, PRB_INTERNAL_THRESHOLD, PRC_INTERNAL_THRESHOLD,
     };
@@ -18,7 +18,7 @@ fn internal_threshold(org_type: InstitutionType) -> u32 {
 }
 
 fn joint_vote_weight(org_type: InstitutionType) -> u32 {
-    // 联合投票票数单一真源 = primitives::count_const。
+    // 联合投票票数单一真源 = primitives::count_const。 / Joint vote number single true source = primitives::count_const.
     use primitives::count_const::{
         NRC_JOINT_VOTE_WEIGHT, PRB_JOINT_VOTE_WEIGHT, PRC_JOINT_VOTE_WEIGHT,
     };
@@ -255,13 +255,13 @@ pub(crate) fn build_institution_balance_update_sync(
     })
 }
 
-/// 获取治理首页机构分类列表（直接读取 runtime 常量，不依赖节点运行）。
+/// 获取治理首页机构分类列表（直接读取 runtime 常量，不依赖节点运行）。 / Obtain the classification list of governance home page institutions (directly read the runtime constant, do not rely on node operation).
 #[tauri::command]
 pub async fn get_governance_overview() -> Result<GovernanceOverview, String> {
     Ok(crate::registry::governance_overview())
 }
 
-/// 获取指定机构的详细信息（地址来自 runtime 常量，金额来自链上 finalized 快照）。
+/// 获取指定机构的详细信息（地址来自 runtime 常量，金额来自链上 finalized 快照）。 / Get the detailed information of the designated institution (the address comes from the runtime constant, and the amount comes from the finalized snapshot on the chain).
 #[tauri::command]
 pub async fn get_institution_detail(
     app: AppHandle,
@@ -272,15 +272,15 @@ pub async fn get_institution_detail(
         .map_err(|e| format!("institution detail task failed: {e}"))?
 }
 
-/// 机构类型枚举，数值与链上 `org` 编码一致。
+/// 机构类型枚举，数值与链上 `org` 编码一致。 / The institutional type is enumerated, and the value is consistent with the `org` code on the chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum InstitutionType {
-    /// 国家储委会 National Reserve Committee
+    /// 国家储委会 National Reserve Committee / National Reserve Committee
     Nrc = 0,
-    /// 省储委会 Provincial Reserve Committee
+    /// 省储委会 Provincial Reserve Committee / Provincial Reserve Committee
     Prc = 1,
-    /// 省储行 Provincial Reserve Bank
+    /// 省储行 Provincial Reserve Bank / Provincial Reserve Bank Provincial Reserve Bank
     Prb = 2,
 }
 
@@ -297,109 +297,109 @@ impl InstitutionType {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstitutionDetail {
-    /// 机构中文全称,字段唯一对齐 runtime/CID 的 `cid_full_name`。
+    /// 机构中文全称,字段唯一对齐 runtime/CID 的 `cid_full_name`。 / The full name of the institution in Chinese, the field is uniquely aligned with runtime/CID `cid_full_name`.
     pub cid_full_name: String,
-    /// 机构中文简称,字段唯一对齐 runtime/CID 的 `cid_short_name`。
+    /// 机构中文简称,字段唯一对齐 runtime/CID 的 `cid_short_name`。 / The Chinese abbreviation of the institution is `cid_short_name` uniquely aligned with runtime/CID in the field.
     pub cid_short_name: String,
-    /// 机构英文全称,读取当前固定 runtime/CID 接口 `full_name_en`。
+    /// 机构英文全称,读取当前固定 runtime/CID 接口 `full_name_en`。 / The full English name of the institution, read the current fixed runtime/CID interface `full_name_en`.
     pub full_name_en: String,
-    /// 机构英文简称,读取当前固定 runtime/CID 接口 `short_name_en`。
+    /// 机构英文简称,读取当前固定 runtime/CID 接口 `short_name_en`。 / The English abbreviation of the institution reads the current fixed runtime/CID interface `short_name_en`.
     pub short_name_en: String,
-    /// 链上身份标识。
+    /// 链上身份标识。 / Identity on the chain.
     pub cid_number: String,
-    /// 机构类型：0=NRC, 1=PRC, 2=PRB。
+    /// 机构类型：0=NRC, 1=PRC, 2=PRB。 / Institution type: 0=NRC, 1=PRC, 2=PRB.
     pub org_type: u8,
-    /// 机构类型显示标签。
+    /// 机构类型显示标签。 / The type of institution displays the label.
     pub org_type_label: String,
-    /// 主账户 ID，固定为小写 `0x` + 64 位十六进制。
+    /// 主账户 ID，固定为小写 `0x` + 64 位十六进制。 / Main account ID, fixed as lowercase `0x` + 64-bit hexadecimal.
     pub main_account_id: String,
-    /// 主账户链上余额（分），节点未运行时为 null。
+    /// 主账户链上余额（分），节点未运行时为 null。 / Main account on-chain balance (points), null when the node is not running.
     pub balance_fen: Option<String>,
     pub roles: Vec<crate::roles::InstitutionRoleInfo>,
-    /// 内部投票通过阈值。
+    /// 内部投票通过阈值。 / Internal vote to pass the threshold.
     pub internal_threshold: u32,
-    /// 联合投票权重。
+    /// 联合投票权重。 / Joint voting weight.
     pub joint_vote_weight: u32,
-    /// 永久质押账户 AccountId hex（仅 PRB）。
+    /// 永久质押账户 AccountId hex（仅 PRB）。 / Permanent staking account AccountId hex (PRB only).
     pub stake_account_id: Option<String>,
-    /// 永久质押账户余额（分，仅 PRB）。
+    /// 永久质押账户余额（分，仅 PRB）。 / Permanent staking account balance (points, PRB only).
     pub staking_balance_fen: Option<String>,
-    /// 手续费账户 AccountId hex（仅 PRB）。
+    /// 手续费账户 AccountId hex（仅 PRB）。 / Handling fee account AccountId hex (PRB only).
     pub fee_account_id: Option<String>,
-    /// 手续费账户余额（分，仅 PRB）。
+    /// 手续费账户余额（分，仅 PRB）。 / Handling fee account balance (points, PRB only).
     pub fee_balance_fen: Option<String>,
-    /// 储委会费用账户 AccountId hex（省储委会，仅 PRC）。
+    /// 储委会费用账户 AccountId hex（省储委会，仅 PRC）。 / Reserve Committee fee account AccountId hex (Provincial Reserve Committee, PRC only).
     pub cb_account_id: Option<String>,
-    /// 储委会费用账户余额（分，仅 PRC）。
+    /// 储委会费用账户余额（分，仅 PRC）。 / Reserve committee fee account balance (points, PRC only).
     pub cb_fee_fen: Option<String>,
-    /// 国家储委会费用账户 AccountId hex（仅 NRC）。
+    /// 国家储委会费用账户 AccountId hex（仅 NRC）。 / National Reserve Committee fee account AccountId hex (NRC only).
     pub nrc_account_id: Option<String>,
-    /// 国家储委会手续费账户余额（分，仅 NRC）。
+    /// 国家储委会手续费账户余额（分，仅 NRC）。 / The balance of the handling fee account of the National Reserve Board (points, NRC only).
     pub nrc_fee_fen: Option<String>,
-    /// 国家储委会安全基金账户 AccountId hex（仅 NRC）。
+    /// 国家储委会安全基金账户 AccountId hex（仅 NRC）。 / National Reserve Commission safety fund account AccountId hex (NRC only).
     pub fund_account_id: Option<String>,
-    /// 国家储委会安全基金账户余额（分，仅 NRC）。
+    /// 国家储委会安全基金账户余额（分，仅 NRC）。 / National Reserve Committee safety fund account balance (points, NRC only).
     pub fund_balance_fen: Option<String>,
-    /// 国家储委会两和基金账户 AccountId hex（仅 NRC）。
+    /// 国家储委会两和基金账户 AccountId hex（仅 NRC）。 / AccountId hex for the National Reserve Committee Reconciliation Fund account (NRC only).
     pub he_account_id: Option<String>,
-    /// 国家储委会两和基金账户余额（分，仅 NRC）。
+    /// 国家储委会两和基金账户余额（分，仅 NRC）。 / National Reserve Committee Reconciliation Fund account balance, in fen (NRC only).
     pub he_balance_fen: Option<String>,
-    /// 告警信息。
+    /// 告警信息。 / Alarm information.
     pub warning: Option<String>,
 }
 
-/// 治理详情页余额更新事件，仅覆盖链上金额和告警，不改页面结构。
+/// 治理详情页余额更新事件，仅覆盖链上金额和告警，不改页面结构。 / The balance update event on the governance details page only covers the amount and alarm on the chain, and does not change the page structure.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstitutionBalanceUpdate {
-    /// 链上身份标识，用于前端过滤当前页面事件。
+    /// 链上身份标识，用于前端过滤当前页面事件。 / On-chain identification is used to filter current page events at the front end.
     pub cid_number: String,
-    /// 主账户链上余额（分）。
+    /// 主账户链上余额（分）。 / Main account on-chain balance (points).
     pub balance_fen: Option<String>,
-    /// 永久质押账户链上余额（分，仅 PRB）。
+    /// 永久质押账户链上余额（分，仅 PRB）。 / Permanent staking account on-chain balance (points, PRB only).
     pub staking_balance_fen: Option<String>,
-    /// 费用账户链上余额（分，仅 PRB）。
+    /// 费用账户链上余额（分，仅 PRB）。 / Fee account on-chain balance (points, PRB only).
     pub fee_balance_fen: Option<String>,
-    /// 省储委会费用账户链上余额（分，仅 PRC）。
+    /// 省储委会费用账户链上余额（分，仅 PRC）。 / Provincial Reserve Committee fee account on-chain balance (points, PRC only).
     pub cb_fee_fen: Option<String>,
-    /// 国家储委会费用账户链上余额（分，仅 NRC）。
+    /// 国家储委会费用账户链上余额（分，仅 NRC）。 / National Reserve Committee fee account on-chain balance (points, NRC only).
     pub nrc_fee_fen: Option<String>,
-    /// 国家储委会安全基金账户链上余额（分，仅 NRC）。
+    /// 国家储委会安全基金账户链上余额（分，仅 NRC）。 / Balance on the chain of the safety fund account of the National Reserve Commission (points, NRC only).
     pub fund_balance_fen: Option<String>,
-    /// 国家储委会两和基金账户余额（分，仅 NRC）。
+    /// 国家储委会两和基金账户余额（分，仅 NRC）。 / National Reserve Committee Reconciliation Fund account balance, in fen (NRC only).
     pub he_balance_fen: Option<String>,
-    /// 链上查询告警。
+    /// 链上查询告警。 / On-chain query alarm.
     pub warning: Option<String>,
 }
 
-/// 机构列表项，用于治理首页机构列表。
+/// 机构列表项，用于治理首页机构列表。 / The list of institutions is used to govern the list of institutions on the home page.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstitutionListItem {
-    /// 机构中文全称,字段唯一对齐 runtime/CID 的 `cid_full_name`。
+    /// 机构中文全称,字段唯一对齐 runtime/CID 的 `cid_full_name`。 / The full name of the institution in Chinese, the field is uniquely aligned with runtime/CID `cid_full_name`.
     pub cid_full_name: String,
-    /// 机构中文简称,字段唯一对齐 runtime/CID 的 `cid_short_name`。
+    /// 机构中文简称,字段唯一对齐 runtime/CID 的 `cid_short_name`。 / The Chinese abbreviation of the institution is `cid_short_name` uniquely aligned with runtime/CID in the field.
     pub cid_short_name: String,
-    /// 机构英文全称,读取当前固定 runtime/CID 接口 `full_name_en`。
+    /// 机构英文全称,读取当前固定 runtime/CID 接口 `full_name_en`。 / The full English name of the institution, read the current fixed runtime/CID interface `full_name_en`.
     pub full_name_en: String,
-    /// 机构英文简称,读取当前固定 runtime/CID 接口 `short_name_en`。
+    /// 机构英文简称,读取当前固定 runtime/CID 接口 `short_name_en`。 / The English abbreviation of the institution reads the current fixed runtime/CID interface `short_name_en`.
     pub short_name_en: String,
     pub cid_number: String,
     pub org_type: u8,
     pub org_type_label: String,
-    /// 主账户 ID，固定为小写 `0x` + 64 位十六进制。
+    /// 主账户 ID，固定为小写 `0x` + 64 位十六进制。 / Main account ID, fixed as lowercase `0x` + 64-bit hexadecimal.
     pub main_account_id: String,
 }
 
-/// 治理首页聚合数据。
+/// 治理首页聚合数据。 / Manage the aggregate data of the home page.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GovernanceOverview {
-    /// 国家储委会列表。
+    /// 国家储委会列表。 / List of the National Reserve Committee.
     pub national_councils: Vec<InstitutionListItem>,
-    /// 省储委会列表。
+    /// 省储委会列表。 / List of provincial reserve committees.
     pub provincial_councils: Vec<InstitutionListItem>,
-    /// 省储行列表。
+    /// 省储行列表。 / List of Provincial Reserve Bank.
     pub provincial_banks: Vec<InstitutionListItem>,
     pub warning: Option<String>,
 }

@@ -1,4 +1,4 @@
-//! 通过实际区块导入验证时间戳、用户交易及制度守卫。
+//! 通过实际区块导入验证时间戳、用户交易及制度守卫。 / Verify time stamps, user transactions and system guards through the actual block import.
 
 use super::*;
 
@@ -66,7 +66,7 @@ fn metadata_with_genesis_name(name: &str) -> Vec<u8> {
 
 #[test]
 fn runtime_storage_uses_executing_metadata_and_preserves_immutable_guards() {
-    // 名称由元数据决定，不能靠预设的新旧名称或版本回退通过这个用例。
+    // 名称由元数据决定，不能靠预设的新旧名称或版本回退通过这个用例。 / The name is determined by the metadata, and this use case cannot be passed by the preset old and new name or version return.
     let metadata = metadata_with_genesis_name("ExecutedGenesis");
     let storage = RuntimeStorage::from_metadata(&metadata).unwrap();
     let key = |name: &[u8]| nodedesktop::storage::prefix(b"ExecutedGenesis", name);
@@ -108,7 +108,7 @@ fn runtime_storage_uses_executing_metadata_and_preserves_immutable_guards() {
     );
     assert_eq!(state, untouched);
     state.remove(&key(b"CitizensDeclaration"));
-    // 候选名称下的同值记录不能冒充执行 Runtime 的真实存储。
+    // 候选名称下的同值记录不能冒充执行 Runtime 的真实存储。 / The same value record under the candidate name cannot pretend to be the real storage of running Runtime.
     state.insert(
         immutable.clone(),
         primitives::genesis::CITIZENS.as_bytes().to_vec().encode(),
@@ -149,7 +149,7 @@ fn runtime_storage_rejects_invalid_or_ambiguous_metadata() {
     assert_eq!(identity.key(&key, true), key);
 }
 
-/// 用最终状态及明确类型的用户已签交易重放升级或升级后的首块；不另签、不提交。
+/// 用最终状态及明确类型的用户已签交易重放升级或升级后的首块；不另签、不提交。 / Use the final status and clear type of users who have signed the transaction to replay the upgrade or the first block after the upgrade; do not sign or submit separately.
 fn replay_signed_block(
     snapshot: &serde_json::Value,
     state: &BTreeMap<Vec<u8>, Vec<u8>>,
@@ -235,7 +235,7 @@ fn replay_signed_block(
         |overlay: &mut sp_state_machine::OverlayedChanges<sp_runtime::traits::BlakeTwo256>,
          method: &str,
          data: &[u8]| {
-            // 与真实客户端一样，让实际执行器读取候选版本；不以测试常量替代set_code校验。
+            // 与真实客户端一样，让实际执行器读取候选版本；不以测试常量替代set_code校验。 / Like the real client, let the actual actuator read the candidate version; do not replace the set_code check with the test constant.
             let mut context = sp_state_machine::BasicExternalities::new_empty();
             context.register_extension(sp_core::traits::ReadRuntimeVersionExt::new(
                 executor.clone(),
@@ -304,7 +304,7 @@ fn replay_signed_block(
             .unwrap_or_else(|| state.get(key).cloned()))
     };
     let before = layout.clone().with_state(parent).unwrap();
-    // 父状态归写入它的元数据，本次差量归实际执行代码；set_code所在块仍由旧代码执行。
+    // 父状态归写入它的元数据，本次差量归实际执行代码；set_code所在块仍由旧代码执行。 / The parent state is written to its metadata, and this difference is attributed to the actual execution code; the block where set_code is located is still executed by the old code.
     let after = RuntimeStorage::from_metadata(metadata)
         .unwrap()
         .with_state(post)
@@ -374,8 +374,8 @@ fn replay_signed_block(
     );
 }
 
-/// 使用完整真实Wasm差量核对三阶段存储视图及永久事实；不把离线合成账户当作主链交易。
-/// 归档初始准备合并到首个差量；PoW、费用及签名执行仍由独立真实导入用例验证。
+/// 使用完整真实Wasm差量核对三阶段存储视图及永久事实；不把离线合成账户当作主链交易。 / Use the complete real Wasm difference to check the three-stage storage view and permanent facts; do not treat offline synthetic accounts as main chain transactions.
+/// 归档初始准备合并到首个差量；PoW、费用及签名执行仍由独立真实导入用例验证。 / The initial preparation for archiving is merged into the first difference; PoW, cost and signature execution are still verified by independent real import use cases.
 #[test]
 #[ignore = "通过塔塔显式交付完成的Wasm归档、原状态和本轮候选"]
 fn replayed_migration_preserves_storage_views_and_permanent_facts() {
@@ -456,7 +456,7 @@ fn replayed_migration_preserves_storage_views_and_permanent_facts() {
     let old_layout = RuntimeStorage::from_metadata(&old_metadata).unwrap();
     let new_layout = RuntimeStorage::from_metadata(&new_metadata).unwrap();
     let spec =
-        node::chain::ChainSpec::from_json_bytes(include_bytes!("../../citizenchain.json").to_vec())
+        node::chain::ChainSpec::from_json_bytes(include_bytes!("../../../chains/citizenchain-cn.json").to_vec())
             .unwrap();
     let constitution =
         crate::constitution::guard::ConstitutionGuard::<CountingImport>::build_reference(Ok(
@@ -549,7 +549,7 @@ fn replayed_migration_preserves_storage_views_and_permanent_facts() {
                 .iter()
                 .map(|pair| (bytes(&pair[0]), bytes(&pair[1])))
                 .collect();
-            // 保留实际差量中的同值写入；只补入离线基点的候选及合成账户准备差异。
+            // 保留实际差量中的同值写入；只补入离线基点的候选及合成账户准备差异。 / Keep the same value in the actual difference; only make up the candidates for the offline base point and the difference in the preparation of the composite account.
             for key in state.keys().chain(initial.keys()) {
                 if !raw.contains_key(key) && state.get(key) != initial.get(key) {
                     raw.insert(key.clone(), initial.get(key).cloned());
@@ -815,10 +815,10 @@ fn test_chain_spec() -> node::chain::ChainSpec {
 }
 
 fn test_config(tokio_handle: tokio::runtime::Handle) -> Configuration {
-    // SDK 的 new_temp_dir 在同一进程复用目录；服务测试必须各自持有独立数据库。
-    // 子目录归调用方的本轮临时现场，工具退出且结果消费后由产品生命周期统一清场。
+    // SDK 的 new_temp_dir 在同一进程复用目录；服务测试必须各自持有独立数据库。 / The new_temp_dir of the SDK is reused in the directory in the same process; service tests must have separate databases.
+    // 子目录归调用方的本轮临时现场，工具退出且结果消费后由产品生命周期统一清场。 / The subdirectory belongs to the temporary workspace of the caller for this round. After the tool is exited and the result is consumed, it will be cleared by the product lifecycle.
     static NEXT_BASE: AtomicUsize = AtomicUsize::new(0);
-    // 标准库默认临时目录保持本机路径表示，避免Windows扩展前缀传入RocksDB。
+    // 标准库默认临时目录保持本机路径表示，避免Windows扩展前缀传入RocksDB。 / The default temporary directory of the standard library maintains the native path representation to avoid the Windows extension prefix from entering RocksDB.
     let root = std::env::temp_dir().join(format!(
         "node-guard-bad-block-{}-{}",
         std::process::id(),
@@ -1000,7 +1000,7 @@ fn guarded_import_delegates_only_after_explicit_success() {
     assert_eq!(rejected_again, ImportResult::KnownBad);
     assert_eq!(inner.imports.load(Ordering::SeqCst), 1);
 
-    // 连续拒绝不保存污染状态；随后合法区块仍只委派一次。
+    // 连续拒绝不保存污染状态；随后合法区块仍只委派一次。 / Continuously refuse to preserve the contaminated state; then the legal block is still only assigned once.
     let accepted_after_rejection =
         futures::executor::block_on(import_if_verified(&inner, import_params(4), Ok(())))
             .expect("verified import after rejection");
@@ -1030,7 +1030,7 @@ fn finalize_total_issuance_is_exact_and_overflow_is_rejected() {
 #[ignore = "requires explicitly supplied WASM_FILE"]
 fn candidate_runtime_interface_rules_are_enforced() {
     let wasm = std::fs::read(std::env::var_os("WASM_FILE").expect("WASM_FILE is required; no skipped assertion")).expect("必须读取本轮准确Wasm");
-    // 当前父metadata包含成功收费标记与Utility27；旧Wasm不能冒充本轮候选。
+    // 当前父metadata包含成功收费标记与Utility27；旧Wasm不能冒充本轮候选。 / The current parent metadata contains the successful charging mark and Utility27; the old Wasm cannot be a candidate for this round.
     let parent_metadata = runtime::Runtime::metadata_at_version(16).expect("V16 metadata");
     assert_eq!(crate::guard::runtime_policy::transfer_policy(parent_metadata.as_slice()).unwrap(),(true,true));
     let backend: sp_state_machine::InMemoryBackend<sp_runtime::traits::BlakeTwo256> = (
@@ -1113,7 +1113,7 @@ fn normal_import_uses_only_its_verified_execution_result() {
         identity,
         genesis.clone(),
     );
-    // 与生产导入顺序一致，独立宪法包装器也必须实际执行；不能只覆盖内层制度守卫。
+    // 与生产导入顺序一致，独立宪法包装器也必须实际执行；不能只覆盖内层制度守卫。 / Consistent with the order of production introduction, the independent constitutional packager must also be actually implemented; it cannot only cover the inner system guard.
     let guard = crate::constitution::guard::ConstitutionGuard::new(guard, client, backend, genesis);
     let result = rt.block_on(guard.import_block(p)).unwrap();
     assert!(matches!(result, ImportResult::Imported(_)));
@@ -1122,7 +1122,7 @@ fn normal_import_uses_only_its_verified_execution_result() {
 
 #[test]
 fn complete_state_import_checks_root_rules_and_runtime_before_delegating() {
-    // 保留生产拒绝原因，避免完整状态回归只剩 KnownBad 断言而无法定位规则。
+    // 保留生产拒绝原因，避免完整状态回归只剩 KnownBad 断言而无法定位规则。 / Retain the reason for production rejection to avoid the complete state regression testing leaving only KnownBad assertions and unable to locate the rules.
     struct GuardLogger;
     impl log::Log for GuardLogger {
         fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {

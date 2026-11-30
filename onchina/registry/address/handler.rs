@@ -1,4 +1,4 @@
-//! 校验管理员地址范围并处理地址列表和变更签名准备。
+//! 校验管理员地址范围并处理地址列表和变更签名准备。 / Check the address range of the administrator and process the address list and change the signature preparation.
 
 #![allow(clippy::result_large_err)]
 
@@ -189,8 +189,8 @@ pub(crate) async fn prepare_chain_call(
     if let Err(resp) = onchina::authorization::rules::ensure_registry_admin(&ctx) {
         return resp;
     }
-    // 链上写(PasskeyColdSign 档):本入口产出待冷签的地址上链 call,
-    // 不经冷签会话表,拿不到 PasskeyProof 的类型约束,故在此显式断言。
+    // 链上写(PasskeyColdSign 档):本入口产出待冷签的地址上链 call, / On-chain writing (PasskeyColdSign file): this input output to be cold signed address on the chain call,
+    // 不经冷签会话表,拿不到 PasskeyProof 的类型约束,故在此显式断言。 / Without the cold signature session table, the type constraint of PasskeyProof cannot be get, so assertions are explicitly asserted here.
     if let Err(resp) = onchina::authentication::passkey::require_passkey_assertion(
         &state,
         &headers,

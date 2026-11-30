@@ -1,4 +1,4 @@
-//! 初始化本机链数据库，验证并导入创世状态包。
+//! 初始化本机链数据库，验证并导入创世状态包。 / Initialize the native chain database, verify and import the Genesis status package.
 
 use std::fs;
 use std::path::PathBuf;
@@ -10,10 +10,10 @@ const GENESIS_STATE_ENV: &str = "CITIZENCHAIN_GENESIS_STATE_DIR";
 
 const GENESIS_STATE_RESOURCE_DIR: &str = "genesis-state";
 
-const DEFAULT_CHAIN_ID: &str = "citizenchain";
+use primitives::core_const::CHAIN_ID;
 
 fn local_chain_db_dir(base_path: &std::path::Path) -> PathBuf {
-    base_path.join("chains").join(DEFAULT_CHAIN_ID).join("db")
+    base_path.join(CHAIN_ID).join("full")
 }
 
 fn dir_has_entries(path: &std::path::Path) -> Result<bool, String> {
@@ -40,16 +40,11 @@ fn genesis_state_source(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn is_genesis_state_package(path: &std::path::Path) -> bool {
-    path.join("manifest.json").is_file()
-        && path
-            .join("chains")
-            .join(DEFAULT_CHAIN_ID)
-            .join("db")
-            .is_dir()
+    path.join("manifest.json").is_file() && path.join(CHAIN_ID).join("full").is_dir()
 }
 
 fn has_genesis_state_marker(path: &std::path::Path) -> bool {
-    path.join("manifest.json").exists() || path.join("chains").exists()
+    path.join("manifest.json").exists() || path.join(CHAIN_ID).exists()
 }
 
 fn validate_genesis_state_manifest(source_root: &std::path::Path) -> Result<(), String> {
@@ -67,7 +62,7 @@ fn validate_genesis_state_manifest(source_root: &std::path::Path) -> Result<(), 
     if json.get("package_format").and_then(|v| v.as_str()) != Some("citizenchain-genesis-state") {
         return Err("创世状态包 manifest.package_format 无效".to_string());
     }
-    if json.get("chain_id").and_then(|v| v.as_str()) != Some(DEFAULT_CHAIN_ID) {
+    if json.get("chain_id").and_then(|v| v.as_str()) != Some(CHAIN_ID) {
         return Err("创世状态包 manifest.chain_id 无效".to_string());
     }
     Ok(())
@@ -81,9 +76,18 @@ fn copy_dir_recursive(source: &std::path::Path, target: &std::path::Path) -> Res
         let entry = entry.map_err(|e| format!("读取目录项失败({}): {e}", source.display()))?;
         let source_path = entry.path();
         let target_path = target.join(entry.file_name());
-        let metadata = entry
-            .metadata()
+        let metadata = fs::symlink_metadata(&source_path)
             .map_err(|e| format!("读取文件元数据失败({}): {e}", source_path.display()))?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if metadata.file_attributes() & 0x400 != 0 {
+                return Err("linked genesis package entry forbidden".into());
+            }
+        }
+        if metadata.file_type().is_symlink() {
+            return Err("linked genesis package entry forbidden".into());
+        }
         if metadata.is_dir() {
             copy_dir_recursive(&source_path, &target_path)?;
         } else if metadata.is_file() {
@@ -103,8 +107,11 @@ pub(crate) fn install_genesis_state_if_available(
     app: &AppHandle,
     base_path: &std::path::Path,
 ) -> Result<(), String> {
+    let country = base_path.join(CHAIN_ID);
+    let _lease = crate::cli::private_ledger_lease(&country)?;
     let target_db = local_chain_db_dir(base_path);
     if target_db.exists() {
+        private::Directory::open(&target_db, false)?;
         if dir_has_entries(&target_db)? {
             return Ok(());
         }
@@ -114,20 +121,21 @@ pub(crate) fn install_genesis_state_if_available(
     let Some(source_root) = genesis_state_source(app) else {
         return Ok(());
     };
-    let source_db = source_root.join("chains").join(DEFAULT_CHAIN_ID).join("db");
+    let source_db = source_root.join(CHAIN_ID).join("full");
     if !source_db.is_dir() {
         return Err(format!(
             "创世链状态包缺少数据库目录: {}",
             source_db.display()
         ));
     }
+    private::Directory::open(&source_db, false)?;
     validate_genesis_state_manifest(&source_root)?;
-    let target_chain_dir = base_path.join("chains").join(DEFAULT_CHAIN_ID);
+    let target_chain_dir = base_path.join(CHAIN_ID);
     fs::create_dir_all(&target_chain_dir)
         .map_err(|e| format!("创建本地链目录失败({}): {e}", target_chain_dir.display()))?;
 
-    // 只复制链数据库,不复制 keystore / network key。节点身份仍由本机生成和管理。
-    let tmp_db = target_chain_dir.join("db.genesis-copying");
+    // 只复制链数据库,不复制 keystore / network key。节点身份仍由本机生成和管理。 / Only copy the chain database, not keystore / network key. The node identity is still generated and managed by the local machine.
+    let tmp_db = target_chain_dir.join("full.genesis-copying");
     if tmp_db.exists() {
         fs::remove_dir_all(&tmp_db)
             .map_err(|e| format!("清理临时创世数据库目录失败({}): {e}", tmp_db.display()))?;
@@ -168,4 +176,37 @@ pub(crate) fn needs_local_chain_initialization(
         return Ok(true);
     }
     dir_has_entries(&target_db).map(|has_entries| !has_entries)
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+    #[test]
+    fn genesis_copy_never_follows_another_country_directory() {
+        let root = PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap())
+            .join(format!("genesis-link-test-{}", std::process::id()));
+        let source = root.join("source");
+        let other = root.join("other");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("key"), b"other-country secret fixture").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&other, source.join("linked")).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(source.join("linked"))
+            .arg(&other)
+            .status()
+            .unwrap()
+            .success());
+        let target = root.join("target");
+        assert!(copy_dir_recursive(&source, &target).is_err());
+        assert!(!target.join("linked/key").exists());
+        assert_eq!(
+            fs::read(other.join("key")).unwrap(),
+            b"other-country secret fixture"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -1,4 +1,4 @@
-//! 维护私权机构岗位、人员 CID 任职及业务权限。
+//! 维护私权机构岗位、人员 CID 任职及业务权限。 / Maintain the positions of private institutions, personnel CID positions and business authority.
 
 extern crate alloc;
 
@@ -46,7 +46,7 @@ pub type RolePermissionsOf<T> =
 const MAX_ROLE_CODE_GENERATION_ATTEMPTS: u32 = 16;
 
 impl<T: Config> Pallet<T> {
-    /// 治理岗位保留真实提案ID及原哈希格式。
+    /// 治理岗位保留真实提案ID及原哈希格式。 / The governance position retains the real proposal ID and the original hash format.
     pub(crate) fn allocate_dynamic_role_code(
         cid_number: &CidNumberOf<T>,
         current_nonce: u64,
@@ -62,7 +62,7 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 登记来源使用真实载荷引用；和治理共用单调nonce与永久占用检查。
+    /// 登记来源使用真实载荷引用；和治理共用单调nonce与永久占用检查。 / The registration source uses real payload reference; and governance share monotonous nonce and permanent occupancy check.
     pub(crate) fn allocate_registration_role_code(
         cid_number: &CidNumberOf<T>,
         current_nonce: u64,
@@ -116,7 +116,7 @@ impl<T: Config> Pallet<T> {
             && current_day <= assignment.term_end
     }
 
-    /// 校验岗位码、席位和人员 CID，原子写入岗位及任职。
+    /// 校验岗位码、席位和人员 CID，原子写入岗位及任职。 / Validate role codes, seats, and person CIDs, then atomically write roles and appointments.
     #[frame_support::transactional]
     pub fn store_roles_and_assignments(
         cid_number: &CidNumberOf<T>,
@@ -219,7 +219,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// 为新机构写入唯一默认法定代表人岗位；首次登记允许岗位空缺。
+    /// 为新机构写入唯一默认法定代表人岗位；首次登记允许岗位空缺。 / Write the position of the only default legal representative for the new institution; the first registration allows vacancies.
     pub fn store_default_legal_representative_role(cid_number: &CidNumberOf<T>) -> DispatchResult {
         let role_code: RoleCodeOf =
             primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE
@@ -270,7 +270,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// 创世专用入口：来源必须为 `Genesis`，失败由创世构建直接中止。
+    /// 创世专用入口：来源必须为 `Genesis`，失败由创世构建直接中止。 / Genesis dedicated entrance: The source must be `Genesis`, and failure is directly stopped by Genesis construction.
     pub fn store_genesis_roles_and_assignments(
         cid_number: &CidNumberOf<T>,
         roles: &InstitutionRolesOf<T>,
@@ -284,9 +284,9 @@ impl<T: Config> Pallet<T> {
         )
     }
 
-    /// 创世专用入口：按共享固定目录写入公民链基金会三个受保护岗位的权限。
+    /// 创世专用入口：按共享固定目录写入公民链基金会三个受保护岗位的权限。 / Genesis dedicated entrance: write the permissions of three protected positions of the CitizenChain Foundation according to the shared fixed directory.
     ///
-    /// 仅准确基金会 CID 能命中，禁止把相同机构码下的普通机构提升为创世基金会。
+    /// 仅准确基金会 CID 能命中，禁止把相同机构码下的普通机构提升为创世基金会。 / Only the exact foundation CID may match; an ordinary institution sharing its institution code must not be elevated to the genesis foundation.
     pub fn store_genesis_fixed_role_permissions(
         cid_number: &CidNumberOf<T>,
         role_code: &RoleCodeOf,
@@ -294,10 +294,10 @@ impl<T: Config> Pallet<T> {
         let institution =
             Institutions::<T>::get(cid_number).ok_or(Error::<T>::InstitutionNotFound)?;
         ensure!(
-            primitives::cid::china::citizenchain::is_citizenchain_foundation_identity(
+            primitives::cid::country::citizenchain::is_citizenchain_foundation_identity(
                 institution.institution_code,
                 cid_number.as_slice(),
-            ) && primitives::cid::china::citizenchain::fixed_role(role_code.as_slice()).is_some(),
+            ) && primitives::cid::country::citizenchain::fixed_role(role_code.as_slice()).is_some(),
             Error::<T>::FixedRoleSeatsMismatch
         );
         ensure!(
@@ -350,7 +350,7 @@ impl<T: Config> Pallet<T> {
 }
 
 impl<T: Config> Pallet<T> {
-    /// 任职仅接受本机构类型允许的有效人员 CID。
+    /// 任职仅接受本机构类型允许的有效人员 CID。 / Only valid personnel allowed by the type of this institution are accepted for CID.
     pub(crate) fn has_person_binding(raw: &[u8]) -> bool {
         let Ok(person_cid) = CidNumber::try_from(raw.to_vec()) else {
             return false;
@@ -469,7 +469,7 @@ impl<T: Config> InstitutionRoleAuthorizationQuery<T::AccountId> for Pallet<T> {
         let Ok(cid_number) = CidNumberOf::<T>::try_from(role_subject.cid_number.clone()) else {
             return false;
         };
-        // 先验证签名钱包当前绑定的人员及任职，再匹配岗位业务权限。
+        // 先验证签名钱包当前绑定的人员及任职，再匹配岗位业务权限。 / First verify the person currently bound to the signing wallet and their appointment, then match the role's business permissions.
         <Self as InstitutionRoleQuery<T::AccountId>>::is_active_assignment(
             cid_number.as_slice(),
             admin,
@@ -523,7 +523,7 @@ impl<T: Config> InstitutionRoleAuthorizationQuery<T::AccountId> for Pallet<T> {
 }
 
 impl<T: Config> Pallet<T> {
-    /// 建案专用：读取完整有效任职人员，缺绑定由投票引擎整笔拒绝。
+    /// 建案专用：读取完整有效任职人员，缺绑定由投票引擎整笔拒绝。 / For proposal creation only: read all people with active appointments; the voting engine rejects the entire proposal if any binding is missing.
     pub fn snapshot_role_persons(raw_cid: &[u8], raw_role: &[u8]) -> Vec<Vec<u8>> {
         let Ok(cid) = CidNumberOf::<T>::try_from(raw_cid.to_vec()) else {
             return Vec::new();

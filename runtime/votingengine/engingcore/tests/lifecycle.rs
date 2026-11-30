@@ -1,4 +1,4 @@
-//! 核心数据登记、状态迁移、活跃上限与互斥约束。
+//! 核心数据登记、状态迁移、活跃上限与互斥约束。 / Core data registration, state migration, active upper limit and mutual exclusion constraints.
 use super::*;
 
 #[test]
@@ -135,11 +135,11 @@ fn exclusive_admin_mutex_conflicts_and_releases_exact_owner() {
     });
 }
 
-// 原cfg(test)专属辅助随测试移出src，保持唯一实现和原行为。
+// 原cfg(test)专属辅助随测试移出src，保持唯一实现和原行为。 / The original cfg (test) exclusive auxiliary is moved out of src with the test to maintain the unique implementation and original behavior.
 use frame_support::{ensure, BoundedVec};
 use frame_system::pallet_prelude::BlockNumberFor;
 impl<T: Config> crate::Pallet<T> {
-    /// 存储提案业务数据（供 engingcore crate 内部测试与统一登记流程使用）。
+    /// 存储提案业务数据（供 engingcore crate 内部测试与统一登记流程使用）。 / Store proposal business data (for engingcore crate internal testing and unified registration process).
     #[cfg(test)]
     pub fn store_proposal_data(proposal_id: u128, data: sp_std::vec::Vec<u8>) -> DispatchResult {
         let bounded: BoundedVec<u8, T::MaxProposalDataLen> = data
@@ -149,14 +149,14 @@ impl<T: Config> crate::Pallet<T> {
         Ok(())
     }
 
-    /// 删除提案对象层数据与元数据。
+    /// 删除提案对象层数据与元数据。 / Delete the data and metadata of the object layer of the proposal.
     #[cfg(test)]
     pub fn remove_proposal_object(proposal_id: u128) {
         ProposalObject::<T>::remove(proposal_id);
         ProposalObjectMeta::<T>::remove(proposal_id);
     }
 
-    /// 存储提案辅助元数据(创建时间)。
+    /// 存储提案辅助元数据(创建时间)。 / Store proposal auxiliary metadata (creation time).
     #[cfg(test)]
     pub fn store_proposal_meta(proposal_id: u128, created_at: BlockNumberFor<T>) {
         ProposalMeta::<T>::insert(
@@ -168,16 +168,16 @@ impl<T: Config> crate::Pallet<T> {
         );
     }
 
-    /// 标记提案通过时间。
+    /// 标记提案通过时间。 / Mark the approval time of the proposal.
     #[cfg(test)]
     pub fn set_proposal_passed(proposal_id: u128, block: BlockNumberFor<T>) {
         Self::mark_proposal_passed_at(proposal_id, block);
     }
 
-    /// 回调专用执行结果写入。
+    /// 回调专用执行结果写入。 / Write the dedicated execution result of the callback.
     ///
-    /// 仅供单测验证回调作用域保护；生产业务回调应直接返回
-    /// `ProposalExecutionOutcome`，由异步执行队列统一收口状态、事件和清理。
+    /// 仅供单测验证回调作用域保护；生产业务回调应直接返回 / Only for single test verification callback scope protection; production business callback should be returned directly
+    /// `ProposalExecutionOutcome`，由异步执行队列统一收口状态、事件和清理。 / `ProposalExecutionOutcome`, the asynchronous execution queue unifies the closing status, events and cleaning.
     #[cfg(test)]
     pub fn set_callback_execution_result(proposal_id: u128, final_status: u8) -> DispatchResult {
         ensure!(

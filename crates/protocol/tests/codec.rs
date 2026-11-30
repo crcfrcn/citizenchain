@@ -1,4 +1,4 @@
-//! 原协议编解码回归，通过唯一公开接口执行。
+//! 原协议编解码回归，通过唯一公开接口执行。 / The original protocol is coded and decoded for regression testing, which is executed through a unique public interface.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use qr_protocol::codec::*;
 use serde_json::Value;
@@ -34,7 +34,7 @@ fn rejects_wrong_length_without_truncating() {
 
 #[test]
 fn rejects_non_base64url_input() {
-    // 标准 base64 的 `+` `/` 与 padding `=` 都不属于 base64url(no padding)。
+    // 标准 base64 的 `+` `/` 与 padding `=` 都不属于 base64url(no padding)。 / The `+` `/` and padding `=` of the standard base64 do not belong to base64url(no padding).
     assert_eq!(
         b64_to_prefixed_hex("++//", 32, "b.u"),
         Err(CodecError::NotBase64Url {

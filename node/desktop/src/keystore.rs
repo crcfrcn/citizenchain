@@ -1,12 +1,9 @@
-// 通用 keystore 操作：扫描链目录、写入/删除/检测密钥文件。
+// 通用 keystore 操作：扫描链目录、写入/删除/检测密钥文件。 / General keystore operation: scan the chain directory, write/delete/detection key files.
 #![allow(unsafe_code)]
-#[cfg(unix)]
-use std::ffi::CStr;
 #[cfg(unix)]
 use std::ffi::CString;
 #[cfg(unix)]
 use std::ffi::OsStr;
-use std::ffi::OsString;
 use std::fs;
 use std::io::ErrorKind;
 #[cfg(unix)]
@@ -22,7 +19,6 @@ use std::os::fd::RawFd;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 #[cfg(unix)]
-use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(unix)]
@@ -31,53 +27,27 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 use tauri::AppHandle;
 
-const DEFAULT_CHAIN_ID: &str = "citizenchain";
-
-/// 返回节点数据根目录 `<app_data>`，不存在时自动创建。
+/// 返回本Fork国家目录 `<app_data>/<chain-id>`，不存在时安全创建。 / Return this fork's national directory and create it safely when missing.
 pub fn node_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let path = crate::security::app_data_dir(app)?;
+    let path = crate::security::national_data_dir(app)?;
     ensure_directory_secure(&path)
         .map_err(|e| format!("create node data dir failed ({}): {e}", path.display()))?;
     Ok(path)
 }
 
-/// 扫描 `<app_data>/chains/*/keystore` 目录列表，始终包含默认链 ID 对应的目录。
-/// 跳过符号链接，确保 keystore 目录已创建。
+/// 返回本Fork国家的唯一keystore目录。 / Return only this fork's national keystore directory.
+/// 跳过符号链接，确保 keystore 目录已创建。 / Skip the symbolic link to make sure that the keystore directory has been created.
 pub fn keystore_dirs(app: &AppHandle) -> Result<Vec<PathBuf>, String> {
-    let chains_root = node_data_dir(app)?.join("chains");
-    ensure_directory_secure(&chains_root)
-        .map_err(|e| format!("create chains dir failed ({}): {e}", chains_root.display()))?;
-
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    for chain_name in child_directory_names(&chains_root)? {
-        let chain_dir = chains_root.join(&chain_name);
-        ensure_directory_secure(&chain_dir)
-            .map_err(|e| format!("create chain dir failed ({}): {e}", chain_dir.display()))?;
-        let candidate = chain_dir.join("keystore");
-        ensure_directory_secure(&candidate)
-            .map_err(|e| format!("create keystore dir failed ({}): {e}", candidate.display()))?;
-        dirs.push(candidate);
-    }
-
-    let default_chain = chains_root.join(DEFAULT_CHAIN_ID);
-    ensure_directory_secure(&default_chain)
-        .map_err(|e| format!("create chain dir failed ({}): {e}", default_chain.display()))?;
-    let default_ks = default_chain.join("keystore");
-    ensure_directory_secure(&default_ks)
-        .map_err(|e| format!("create keystore dir failed ({}): {e}", default_ks.display()))?;
-    dirs.push(default_ks);
-    dirs.sort();
-    dirs.dedup();
-
-    Ok(dirs)
+    // 只操作当前国家，禁止把一国密钥广播写入其他国家目录。 / Operate only on this country; never broadcast keys to other national directories.
+    Ok(vec![default_chain_keystore_dir(app)?])
 }
 
-/// 根据密钥类型前缀和公钥生成 keystore 文件名。
+/// 根据密钥类型前缀和公钥生成 keystore 文件名。 / Generate the keystore file name according to the key type prefix and public key.
 pub(crate) fn keystore_filename(key_type_prefix: &str, public_key: &str) -> String {
     format!("{key_type_prefix}{public_key}")
 }
 
-/// 扫描所有 keystore 目录，返回匹配指定前缀的文件路径列表。
+/// 扫描传入的 keystore 目录，返回匹配指定前缀的文件路径列表。 / Scan the supplied keystore directories and return a list of file paths that match the specified prefix.
 #[allow(dead_code)]
 pub fn scan_keystore_files(
     dirs: &[PathBuf],
@@ -85,6 +55,7 @@ pub fn scan_keystore_files(
 ) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     for dir in dirs {
+        private::Directory::open(dir, false)?.validate_files()?;
         for name in regular_file_names_with_prefix(dir, key_type_prefix)? {
             let path = dir.join(name);
             files.push(path);
@@ -94,7 +65,7 @@ pub fn scan_keystore_files(
     Ok(files)
 }
 
-/// 将密钥写入所有 keystore 目录，并移除同类型的其他旧密钥文件。
+/// 将密钥写入传入的 keystore 目录，并移除同类型的其他旧密钥文件。 / Write the key to the supplied keystore directories and remove other old key files of the same type.
 pub fn write_key_to_keystore(
     dirs: &[PathBuf],
     key_type_prefix: &str,
@@ -115,10 +86,10 @@ pub fn write_key_to_keystore(
     Ok(())
 }
 
-/// 将密钥写入所有 keystore 目录，同时保留同类型其它密钥。
+/// 将密钥写入传入的 keystore 目录，同时保留同类型其它密钥。 / Write the key to the supplied keystore directories while keeping other keys of the same type.
 ///
-/// GRANDPA 正常更换必须在 authority set 生效前同时保留旧、新私钥，因此不能调用
-/// 会清理同类型旧文件的 [`write_key_to_keystore`]。
+/// GRANDPA 正常更换必须在 authority set 生效前同时保留旧、新私钥，因此不能调用 / The normal replacement of GRANDPA must keep the old and new private keys at the same time before the authority set takes effect, so it cannot be called.
+/// 会清理同类型旧文件的 [`write_key_to_keystore`]。 / It will clean up the old files of the same type [`write_key_to_keystore`].
 pub fn write_key_to_keystore_preserving_others(
     dirs: &[PathBuf],
     key_type_prefix: &str,
@@ -138,7 +109,7 @@ pub fn write_key_to_keystore_preserving_others(
     Ok(())
 }
 
-/// 从所有 keystore 目录删除一把准确的公钥文件，不影响其它同类型密钥。
+/// 从传入的 keystore 目录删除一把准确的公钥文件，不影响其它同类型密钥。 / Deleting an accurate public key file from the supplied keystore directories will not affect other keys of the same type.
 pub fn remove_key_from_keystore(
     dirs: &[PathBuf],
     key_type_prefix: &str,
@@ -157,7 +128,7 @@ pub fn remove_key_from_keystore(
     Ok(())
 }
 
-/// 读取准确公钥对应的 keystore 文本；多目录内容必须完全一致。
+/// 读取准确公钥对应的 keystore 文本；多目录内容必须完全一致。 / Read the keystore text corresponding to the accurate public key; the multi-directory content must be exactly the same.
 pub fn read_key_from_keystore(
     dirs: &[PathBuf],
     key_type_prefix: &str,
@@ -166,10 +137,11 @@ pub fn read_key_from_keystore(
     let filename = keystore_filename(key_type_prefix, public_key);
     let mut found: Option<String> = None;
     for dir in dirs {
-        if !regular_file_exists_secure(dir, &filename)? {
-            continue;
-        }
-        let value = fs::read_to_string(dir.join(&filename))
+        use std::io::Read;
+        let directory = private::Directory::open(dir, false)?;
+        let Some(mut file) = directory.open_file(&filename)? else { continue };
+        let mut value = String::new();
+        file.read_to_string(&mut value)
             .map_err(|e| format!("read keystore file failed ({filename}): {e}"))?;
         if found.as_ref().is_some_and(|current| current != &value) {
             return Err(format!(
@@ -181,7 +153,7 @@ pub fn read_key_from_keystore(
     Ok(found)
 }
 
-/// 移除 keystore 中同类型但不匹配 keep_filename 的旧密钥文件。
+/// 移除 keystore 中同类型但不匹配 keep_filename 的旧密钥文件。 / Remove the old key file in the keystore that is of the same type but does not match keep_filename.
 pub(crate) fn remove_other_keys(
     dirs: &[PathBuf],
     key_type_prefix: &str,
@@ -204,13 +176,10 @@ pub(crate) fn remove_other_keys(
     Ok(())
 }
 
-/// 返回默认链（citizenchain）的 keystore 目录路径。
-/// 仅扫描默认链目录，避免旧链残留 keystore 干扰矿工身份判定。
+/// 返回常量指定的本国链 keystore 目录路径。 / Returns the keystore directory path of the domestic chain specified by the constant.
+/// 仅扫描默认链目录，避免旧链残留 keystore 干扰矿工身份判定。 / Only scan the default chain directory to avoid the old chain residual keystore to interfere with the miner's identity determination.
 pub fn default_chain_keystore_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let ks = node_data_dir(app)?
-        .join("chains")
-        .join(DEFAULT_CHAIN_ID)
-        .join("keystore");
+    let ks = node_data_dir(app)?.join("keystore");
     ensure_directory_secure(&ks).map_err(|e| {
         format!(
             "create default chain keystore dir failed ({}): {e}",
@@ -220,7 +189,7 @@ pub fn default_chain_keystore_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(ks)
 }
 
-/// 检查指定公钥的 keystore 文件是否存在于任意 keystore 目录中。
+/// 检查指定公钥的 keystore 文件是否存在于任意 keystore 目录中。 / Check whether the keystore file that specifies the public key exists in any keystore directory.
 pub fn has_key_in_keystore(dirs: &[PathBuf], key_type_prefix: &str, public_key: &str) -> bool {
     let filename = keystore_filename(key_type_prefix, public_key);
     dirs.iter()
@@ -278,45 +247,14 @@ fn ensure_directory_secure(path: &Path) -> Result<(), String> {
 
 #[cfg(not(unix))]
 fn ensure_directory_secure(path: &Path) -> Result<(), String> {
-    fs::create_dir_all(path).map_err(|e| e.to_string())
-}
-
-#[cfg(unix)]
-fn child_directory_names(dir: &Path) -> Result<Vec<OsString>, String> {
-    let dir_fd = open_dir_nofollow(dir)?;
-    let mut names = Vec::new();
-    for entry in read_dir_names(dir_fd.as_raw_fd())? {
-        if matches!(
-            entry_kind(dir_fd.as_raw_fd(), &entry)?,
-            Some(crate::keystore::EntryKind::Directory)
-        ) {
-            names.push(entry);
-        }
-    }
-    Ok(names)
-}
-
-#[cfg(not(unix))]
-fn child_directory_names(dir: &Path) -> Result<Vec<OsString>, String> {
-    let mut names = Vec::new();
-    let entries = fs::read_dir(dir).map_err(|e| format!("read dir failed: {e}"))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("read dir entry failed: {e}"))?;
-        let file_type = entry
-            .file_type()
-            .map_err(|e| format!("read dir entry type failed: {e}"))?;
-        if !file_type.is_symlink() && file_type.is_dir() {
-            names.push(entry.file_name());
-        }
-    }
-    Ok(names)
+    private::Directory::open(path, true).map(|_| ())
 }
 
 #[cfg(unix)]
 fn regular_file_names_with_prefix(dir: &Path, prefix: &str) -> Result<Vec<String>, String> {
     let dir_fd = open_dir_nofollow(dir)?;
     let mut names = Vec::new();
-    for entry in read_dir_names(dir_fd.as_raw_fd())? {
+    for entry in private::read_dir_names(dir_fd.as_raw_fd())? {
         let Some(name) = entry.to_str() else {
             continue;
         };
@@ -335,6 +273,8 @@ fn regular_file_names_with_prefix(dir: &Path, prefix: &str) -> Result<Vec<String
 
 #[cfg(not(unix))]
 fn regular_file_names_with_prefix(dir: &Path, prefix: &str) -> Result<Vec<String>, String> {
+    let directory = private::Directory::open(dir, false)?;
+    directory.validate_files()?;
     let mut names = Vec::new();
     let entries = fs::read_dir(dir).map_err(|e| format!("read keystore dir failed: {e}"))?;
     for entry in entries {
@@ -450,6 +390,8 @@ fn remove_file_secure(dir: &Path, filename: &str) -> Result<(), String> {
 
 #[cfg(not(unix))]
 fn remove_file_secure(dir: &Path, filename: &str) -> Result<(), String> {
+    let directory = private::Directory::open(dir, false)?;
+    directory.open_file(filename)?;
     match fs::remove_file(dir.join(filename)) {
         Ok(_) => Ok(()),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
@@ -468,7 +410,7 @@ fn regular_file_exists_secure(dir: &Path, filename: &str) -> Result<bool, String
 
 #[cfg(not(unix))]
 fn regular_file_exists_secure(dir: &Path, filename: &str) -> Result<bool, String> {
-    Ok(dir.join(filename).is_file())
+    Ok(private::Directory::open(dir, false)?.open_file(filename)?.is_some())
 }
 
 #[cfg(unix)]
@@ -505,49 +447,6 @@ fn entry_kind(dir_fd: RawFd, name: &OsStr) -> Result<Option<EntryKind>, String> 
         _ => crate::keystore::EntryKind::Other,
     };
     Ok(Some(kind))
-}
-
-#[cfg(unix)]
-fn read_dir_names(dir_fd: RawFd) -> Result<Vec<OsString>, String> {
-    let dup_fd = unsafe { libc::fcntl(dir_fd, libc::F_DUPFD_CLOEXEC, 0) };
-    if dup_fd < 0 {
-        return Err(format!(
-            "duplicate dir fd failed: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-
-    let dir_ptr = unsafe { libc::fdopendir(dup_fd) };
-    if dir_ptr.is_null() {
-        let err = std::io::Error::last_os_error();
-        unsafe {
-            libc::close(dup_fd);
-        }
-        return Err(format!("fdopendir failed: {err}"));
-    }
-
-    let mut entries = Vec::new();
-    loop {
-        let entry = unsafe { libc::readdir(dir_ptr) };
-        if entry.is_null() {
-            break;
-        }
-        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
-        let bytes = name.to_bytes();
-        if bytes == b"." || bytes == b".." {
-            continue;
-        }
-        entries.push(OsString::from_vec(bytes.to_vec()));
-    }
-
-    if unsafe { libc::closedir(dir_ptr) } < 0 {
-        return Err(format!(
-            "closedir failed: {}",
-            std::io::Error::last_os_error()
-        ));
-    }
-
-    Ok(entries)
 }
 
 #[cfg(unix)]

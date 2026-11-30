@@ -1,8 +1,8 @@
-//! 立法机关代表表决门槛的唯一实现。
+//! 立法机关代表表决门槛的唯一实现。 / The only realization of the voting threshold of the representatives of the legislature.
 
 use crate::types::RepresentativeVoteRule;
 
-/// 表决期满时按全部有资格成员和已投赞成/反对票判断是否通过。
+/// 表决期满时按全部有资格成员和已投赞成/反对票判断是否通过。 / At the expiration of the voting period, whether to pass shall be judged by all qualified members and those who have voted for/as.
 pub fn representative_final_passed(
     rule: RepresentativeVoteRule,
     total: u32,
@@ -21,7 +21,7 @@ pub fn representative_final_passed(
     }
 }
 
-/// 只做数学上绝对安全的提前判定，避免尚有翻盘可能时错误终结提案。
+/// 只做数学上绝对安全的提前判定，避免尚有翻盘可能时错误终结提案。 / Only make advance judgments that are absolutely safe in mathematics to avoid the wrong termination of the proposal when there is still a possibility of turning over.
 pub fn representative_decided(
     rule: RepresentativeVoteRule,
     total: u32,

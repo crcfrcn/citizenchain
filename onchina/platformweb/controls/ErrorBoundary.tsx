@@ -1,4 +1,4 @@
-// 捕获组件渲染异常并呈现可恢复的错误界面。
+// 捕获组件渲染异常并呈现可恢复的错误界面。 / Capture component rendering anomalies and present a recoverable error interface.
 
 import React from 'react';
 
@@ -23,7 +23,7 @@ export default class ErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: unknown) {
-    // Keep output minimal to avoid leaking sensitive runtime details.
+    // 尽量减少输出，避免泄露敏感的运行时细节。 / Keep output minimal to avoid leaking sensitive runtime details.
     console.error('UI render failure', error);
   }
 

@@ -1,4 +1,4 @@
-//! 导出节点身份、模式、密钥、奖励和运行控制接口。
+//! 导出节点身份、模式、密钥、奖励和运行控制接口。 / Export node identity, mode, key, reward and operation control interface.
 
 pub mod bootnodes;
 pub mod documents;

@@ -1,4 +1,4 @@
-// 协调转账审阅、冷热签名、提交和执行结果展示。
+// 协调转账审阅、冷热签名、提交和执行结果展示。 / Coordinate transfer review, hot and cold signature, submission and implementation result display.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
 import { accountIdToCc58 } from "../client/cc58";
@@ -14,7 +14,7 @@ type Props = {
     mode: TransferDraft['mode'];
     transfers: TransferDraft['transfers'];
   onClose: () => void;
-  // 提交成功返回交易哈希时通知一次，与用户如何关闭弹窗无关。
+  // 提交成功返回交易哈希时通知一次，与用户如何关闭弹窗无关。 / It is notified once when the submission successfully returns to the transaction hash, which has nothing to do with how the user closes the pop-up window.
     onSuccess: (result: TransferSubmitResult) => void;
 };
 type FlowStep = 'confirm' | 'qr' | 'submit' | 'done' | 'error';
@@ -47,7 +47,7 @@ export function TransferSigningFlow({ wallet, executionFee = true, mode, transfe
   const [txHash, setTxHash] = useState<string | null>(null);
   const [unlockPassword, setUnlockPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  // 状态更新前也可能重复点击或扫码；提交成功后保持锁定至关闭，失败才允许重试。
+  // 状态更新前也可能重复点击或扫码；提交成功后保持锁定至关闭，失败才允许重试。 / You may also click or scan the code repeatedly before the status update; after successful submission, keep pinned until closed, and fail to allow retry.
   const inFlight = useRef(false);
   const signRequestRef = useRef(signRequest);
   signRequestRef.current = signRequest;
@@ -138,7 +138,7 @@ export function TransferSigningFlow({ wallet, executionFee = true, mode, transfe
   }, [wallet.accountId, wallet.signMode, onSuccess]);
     return (<div className="transfer-signing-overlay">
       <div className={`transfer-signing-modal ${step === 'qr' ? 'signature-flow-modal' : ''}`}>
-        {/* 统一右上角关闭叉 */}
+        {/* 统一右上角关闭叉 / Unify the closed fork in the upper right corner */}
         <div className="transfer-signing-header">
           <h3>转账</h3>
           <span className="transfer-signing-close" onClick={onClose}>&times;</span>

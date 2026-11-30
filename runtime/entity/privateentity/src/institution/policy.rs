@@ -1,4 +1,4 @@
-//! 普通私权机构原生政策：原选民批准、目标状态重验及事务内更新。
+//! 普通私权机构原生政策：原选民批准、目标状态重验及事务内更新。 / The original policy of ordinary private rights institutions: original voter approval, target status re-check and internal update.
 
 extern crate alloc;
 
@@ -22,7 +22,7 @@ use entitybase::{
 use frame_support::{dispatch::DispatchResult, ensure, traits::Get};
 
 impl<T: Config> Pallet<T> {
-    /// 入池阶段只读compact长度，预算包括原状态、暂存目标及完整载荷。
+    /// 入池阶段只读compact长度，预算包括原状态、暂存目标及完整载荷。 / During pool admission, read only compact lengths; the budget includes the original state, temporarily stored target, and complete payload.
     pub fn policy_state_weight(cid: &CidNumberOf<T>, bytes: u32) -> frame_support::weights::Weight {
         let (mut roles, mut permissions, mut assignments) = (0u32, 0u32, 0u32);
         for (code, _) in InstitutionRoles::<T>::iter_prefix(cid).take(MAX_POLICY_ROLES as usize + 1)
@@ -43,7 +43,7 @@ impl<T: Config> Pallet<T> {
         )
     }
 
-    /// 三次扫描的耗时相加；相同存储键的证明共享，不重复累计同一证明。
+    /// 三次扫描的耗时相加；相同存储键的证明共享，不重复累计同一证明。 / The time consumption of three scans is added together; the certificate of the same storage key is shared, and the same certificate is not repeated.
     pub fn policy_weight(
         cid: &CidNumberOf<T>,
         action: &InstitutionPolicyAction,
@@ -57,7 +57,7 @@ impl<T: Config> Pallet<T> {
         )
     }
 
-    /// 只允许普通机构修改由本机构真实分配、永久占用的动态岗位。
+    /// 只允许普通机构修改由本机构真实分配、永久占用的动态岗位。 / Only ordinary institutions are allowed to modify the dynamic positions that are really assigned and permanently occupied by the institution.
     pub(crate) fn ensure_policy_role(cid: &CidNumberOf<T>, role: &RoleCodeOf) -> DispatchResult {
         let info = Institutions::<T>::get(cid).ok_or(Error::<T>::InstitutionNotFound)?;
         ensure!(
@@ -77,7 +77,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// 当前原生内部业务共同使用一个阈值；链下岗位不进入本表或选民分母。
+    /// 当前原生内部业务共同使用一个阈值；链下岗位不进入本表或选民分母。 / At present, the native internal business uses a threshold together; off-chain positions do not enter this table or the voter denominator.
     pub(crate) fn ensure_configuration(cid: &CidNumberOf<T>) -> DispatchResult {
         let threshold = InstitutionGovernanceThresholds::<T>::get(cid)
             .ok_or(Error::<T>::MissingInitialConfiguration)?;
@@ -141,7 +141,7 @@ impl<T: Config> Pallet<T> {
                 if role.role_status == InstitutionRoleStatus::Active
                     && Self::is_assignment_effective(&role, assignment)
                 {
-                    // 与真正建案相同：缺绑定不得被过滤后降低分母。
+                    // 与真正建案相同：缺绑定不得被过滤后降低分母。 / As with actual proposal creation, missing bindings must not be filtered out to reduce the denominator.
                     ensure!(
                         Self::has_person_binding(&assignment.person_cid),
                         Error::<T>::InvalidAssignmentPerson
@@ -186,7 +186,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// 暂存目标后复用同一最终校验；调用者必须持有存储事务，失败全部回滚。
+    /// 暂存目标后复用同一最终校验；调用者必须持有存储事务，失败全部回滚。 / Temporarily store the target and reuse the same final validation; the caller must hold a storage transaction, and any failure rolls back all changes.
     fn apply_policy(cid: &CidNumberOf<T>, action: &InstitutionPolicyAction) -> DispatchResult {
         ensure!(
             action.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
@@ -276,7 +276,7 @@ impl<T: Config> Pallet<T> {
         Self::ensure_configuration(cid)
     }
 
-    /// 建案校验目标时始终回滚暂存，真正投票仍冻结原任职、原权限和原阈值。
+    /// 建案校验目标时始终回滚暂存，真正投票仍冻结原任职、原权限和原阈值。 / Always roll back temporary state after validating proposal targets; actual voting still freezes the original appointments, permissions, and threshold.
     #[frame_support::transactional]
     pub(crate) fn do_propose_institution_policy(
         who: T::AccountId,
@@ -330,7 +330,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// PASSED仅为排队；本入口成功提交后引擎才推进EXECUTED。
+    /// PASSED仅为排队；本入口成功提交后引擎才推进EXECUTED。 / PASSED is only for queuing; after this entrance is successfully submitted, the engine will advance to EXECUTED.
     pub(crate) fn execute_policy_proposal(
         proposal_id: u128,
         proposal: InstitutionPolicyProposal,

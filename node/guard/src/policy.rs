@@ -1,4 +1,4 @@
-//! 依据实际事件和metadata核对受保护账户及固定费用政策。
+//! 依据实际事件和metadata核对受保护账户及固定费用政策。 / Check the protected account and fixed fee policy according to actual events and metadata.
 
 use crate::guard::decode_exact;
 #[cfg(test)]
@@ -33,7 +33,7 @@ const OFFCHAIN_MAX_RATE: &[u8] = b"MaxL2FeeRateBp";
 
 const SYSTEM_EVENTS: &[u8] = b"Events";
 
-/// 链下费率字段内部仍按百分之一百分点计数；10 对应制度上限 0.1%。
+/// 链下费率字段内部仍按百分之一百分点计数；10 对应制度上限 0.1%。 / The off-chain rate field is still counted as a percentage point; 10 corresponds to the upper limit of the system of 0.1%.
 const OFFCHAIN_MAX_RATE_UNITS: u32 = 10;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -93,7 +93,7 @@ fn protected_fee(
                 .ok_or("链上转账 amount 类型非法")?,
             has_remark: {
                 let mut remark = composite_field(fields, "remark").ok_or("链上转账缺少 remark")?;
-                // BoundedVec 的类型包装也会解成 Composite；借用解包，避免把空备注误判为非空。
+                // BoundedVec 的类型包装也会解成 Composite；借用解包，避免把空备注误判为非空。 / The type packaging of BoundedVec will also be decomprehed into Composite; borrow the unpacking to avoid misjudgement of empty notes as non-empty.
                 loop {
                     match &remark.value {
                         ValueDef::Composite(Composite::Named(values)) if values.len() == 1 => {
@@ -139,8 +139,8 @@ fn expected_fee(rule: ProtectedFee) -> ([u8; 32], u128) {
     }
 }
 
-/// System::Events 由执行本块的父块 Runtime 编码；不能用节点内置的 RuntimeEvent 解码。
-/// Runtime 升级块尤其会包含旧版无字段的 System::CodeUpdated，而新版定义附带 hash。
+/// System::Events 由执行本块的父块 Runtime 编码；不能用节点内置的 RuntimeEvent 解码。 / System::Events is encoded by Runtime, the parent block that executes this block; it cannot be decoded by the built-in RuntimeEvent of the node.
+/// Runtime 升级块尤其会包含旧版无字段的 System::CodeUpdated，而新版定义附带 hash。 / In particular, the Runtime upgrade block will contain the old version of System::CodeUpdated without fields, while the new version of the definition comes with hash.
 #[derive(Debug)]
 pub(crate) enum FeeEvent {
     Paid {
@@ -320,7 +320,7 @@ where
     Ok(fees)
 }
 
-// 旧名称仅由父块或历史metadata解释；当前存储入口固定使用现行注册名。
+// 旧名称仅由父块或历史metadata解释；当前存储入口固定使用现行注册名。 / The old name is only interpreted by the parent block or historical metadata; the current storage entrance uses the current registration name.
 fn remark_fee_enabled(
     metadata: &RuntimeMetadata,
     parent_enabled: Option<bool>,
@@ -385,7 +385,7 @@ fn remark_fee_enabled(
     Ok(enabled)
 }
 
-/// 交易与事件共用父 Runtime 的真实类型；历史 V4 不能交给现行 V5 包装类型解码。
+/// 交易与事件共用父 Runtime 的真实类型；历史 V4 不能交给现行 V5 包装类型解码。 / Transactions and events share the real type of parent Runtime; historical V4 cannot be decoded by the current V5 packaging type.
 struct ExtrinsicSchema {
     types: scale_info::PortableRegistry,
     address: u32,
@@ -508,7 +508,7 @@ impl ExtrinsicSchema {
     }
 
     fn proof_account(value: &Value<()>) -> Result<[u8; 32], String> {
-        // Authenticate 的透明组合包装只允许逐层唯一字段，不按字节偏移猜测账户。
+        // Authenticate 的透明组合包装只允许逐层唯一字段，不按字节偏移猜测账户。 / Authenticate's transparent combination packaging only allows layer-by-layer unique fields and does not guess accounts by byte offset.
         let mut value = value;
         while let ValueDef::Composite(fields) = &value.value {
             value = only_field(fields).ok_or("AccountAuth 包装字段非法")?;
@@ -525,7 +525,7 @@ impl ExtrinsicSchema {
         if !matches!(tag, 0x04 | 0x05 | 0x84 | 0x45) {
             return Err("交易信封版本或类型非法".into());
         }
-        // V14/V15 只记录单个格式号；V16 的完整版本表按原样约束。
+        // V14/V15 只记录单个格式号；V16 的完整版本表按原样约束。 / V14/V15 only records a single format number; the complete version table of V16 is constrained as it is.
         if !self.versions.is_empty() && !self.versions.contains(&(tag & 0x3f)) {
             return Err("父 Runtime 未声明该交易格式".into());
         }
@@ -583,7 +583,7 @@ fn decode_body(
 }
 
 fn offchain_fee(amount: u128, rate_units: u32) -> u128 {
-    // rate_units 每单位为 0.01%；加 5_000 后按万分比四舍五入，最低 1 分。
+    // rate_units 每单位为 0.01%；加 5_000 后按万分比四舍五入，最低 1 分。 / rate_units is 0.01% per unit; after adding 5_000, round up by 10,000 points, with a minimum of 1 point.
     amount
         .saturating_mul(u128::from(rate_units))
         .saturating_add(5_000)
@@ -593,7 +593,7 @@ fn offchain_fee(amount: u128, rate_units: u32) -> u128 {
 }
 
 fn check_rate_value(rate: u32) -> Result<(), String> {
-    // 制度只冻结最高费率，不冻结费率下限；0% 仍按每笔最低 1 分收费。
+    // 制度只冻结最高费率，不冻结费率下限；0% 仍按每笔最低 1 分收费。 / The system only freezes the highest rate, not the lower limit of the rate; 0% is still charged at a minimum of 1 point per transaction.
     if rate > OFFCHAIN_MAX_RATE_UNITS {
         return Err(format!("清算行费率 {rate} 超过固定上限 0.1%"));
     }
@@ -602,7 +602,7 @@ fn check_rate_value(rate: u32) -> Result<(), String> {
 
 fn check_max_rate(raw: Option<Vec<u8>>) -> Result<(), String> {
     let Some(raw) = raw else {
-        // ValueQuery 的缺省 0 表示采用节点固定上限 0.1%。
+        // ValueQuery 的缺省 0 表示采用节点固定上限 0.1%。 / The default 0 of ValueQuery means that the node fixed upper limit is 0.1%.
         return Ok(());
     };
     let rate: u32 = decode_exact(&raw, "Offchain::MaxL2FeeRateBp")?;
@@ -641,7 +641,7 @@ fn settlement_rate_key(metadata: &[u8], cid: &[u8]) -> Result<Vec<u8>, String> {
     Ok(storage_key::rate_in(prefix.as_bytes(), cid))
 }
 
-/// 校验普通区块实际产生的固定链上费用和链下清算费用。
+/// 校验普通区块实际产生的固定链上费用和链下清算费用。 / Check the fixed on-chain expenses and off-chain settlement costs actually generated by ordinary blocks.
 pub(crate) fn check_block<F>(
     body: &[sp_runtime::OpaqueExtrinsic],
     read_post: F,
@@ -672,7 +672,7 @@ where
                 if *account_id == expected_payer && *fee == expected_amount)
         };
         let found = if ordinary_transfer {
-            // 普通转账只能有一次完整扣费；投票仍允许合法业务回调的执行费用。
+            // 普通转账只能有一次完整扣费；投票仍允许合法业务回调的执行费用。 / Ordinary transfers can only be fully deducted once; voting still allows the execution fee of legal business callback.
             paid.next().is_some_and(matches_expected) && paid.next().is_none()
         } else {
             paid.any(matches_expected)
@@ -711,7 +711,7 @@ where
     Ok(())
 }
 
-/// 校验本块触及的清算行费率状态；全局上限永久不得超过 0.1%。
+/// 校验本块触及的清算行费率状态；全局上限永久不得超过 0.1%。 / Check the rate status of the clearing bank touched by this block; the global upper limit shall not exceed 0.1% permanently.
 pub(crate) fn check_transition<F>(
     delta: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     read_post: F,
@@ -719,7 +719,7 @@ pub(crate) fn check_transition<F>(
 where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
 {
-    // 历史前缀仅用于校验既存原始状态；不承接当前业务读写或提供旧名回退。
+    // 历史前缀仅用于校验既存原始状态；不承接当前业务读写或提供旧名回退。 / The historical prefix is only used to check the existing original state; it does not undertake the current business reading and writing or provide the old name return.
     for pallet in [OFFCHAIN_PALLET, b"OffchainTransaction".as_slice()] {
         check_max_rate(read_post(&storage_key::prefix_in(
             pallet,
@@ -743,13 +743,13 @@ where
     Ok(())
 }
 
-/// 校验 runtime 升级时的清算行费率存量。
+/// 校验 runtime 升级时的清算行费率存量。 / Check the clearing line rate inventory when the runtime is upgraded.
 pub(crate) fn check_imported_state<'a, I>(entries: I) -> Result<(), String>
 where
     I: IntoIterator<Item = (&'a Vec<u8>, &'a Vec<u8>)>,
 {
     let state = entries.into_iter().collect::<BTreeMap<_, _>>();
-    // 包括旧区块保留的原始键；每个实际值均校验，不以一个前缀替代另一个。
+    // 包括旧区块保留的原始键；每个实际值均校验，不以一个前缀替代另一个。 / Including the original keys retained by the old block; each actual value is checked, and one prefix is not replaced by another.
     for pallet in [OFFCHAIN_PALLET, b"OffchainTransaction".as_slice()] {
         check_max_rate(
             state
@@ -799,7 +799,7 @@ where
     result
 }
 
-/// 只检查候选 runtime 的接口策略，不执行合成业务交易。
+/// 只检查候选 runtime 的接口策略，不执行合成业务交易。 / Only check the interface strategy of candidate runtime and do not execute synthetic business transactions.
 pub(crate) fn check_candidate_runtime<B>(
     backend: &B,
     parent_hash: sp_core::H256,
@@ -866,9 +866,9 @@ where
         parent_enabled,
     )?;
 
-    // 节点二进制级死规则:个人多签禁强制公民 CID。候选 runtime 必须暴露 `AdminPolicyApi`
-    // 且 `personal_multisig_cid_mandated() == false`;返回 true(强制)或缺失该 API(下方
-    // `?` 传播 Err)一律判 KnownBad,防 runtime 升级把个人多签 CID 改成强制或移除守卫。
+    // 节点二进制级死规则:个人多签禁强制公民 CID。候选 runtime 必须暴露 `AdminPolicyApi` / Node binary death rule: Individual multi-signation prohibits forced citizen CID. Candidate runtime must expose `AdminPolicyApi`
+    // 且 `personal_multisig_cid_mandated() == false`;返回 true(强制)或缺失该 API(下方 / And `personal_multisig_cid_mandated() == false`; return true (force) or miss the API (below
+    // `?` 传播 Err)一律判 KnownBad,防 runtime 升级把个人多签 CID 改成强制或移除守卫。 / `? ` Spread Err) All are known Bad, and the anti-runtime upgrade changes the individual's multi-sign CID to force or remove the guard.
     let cid_mandated_raw = call_candidate(
         backend,
         &mut overlay,
@@ -928,7 +928,7 @@ pub mod storage_key {
     }
 
     pub(super) fn rate_in(pallet: &[u8], bank_cid: &[u8]) -> Vec<u8> {
-        // CID键使用所属块storage前缀及原BoundedVec SCALE。
+        // CID键使用所属块storage前缀及原BoundedVec SCALE。 / The CID key uses the block storage prefix and the original BoundedVec SCALE.
         let encoded = bank_cid.to_vec().encode();
         [
             prefix_in(pallet, OFFCHAIN_RATE),
@@ -954,7 +954,7 @@ pub mod storage_key {
 mod tests;
 
 
-/// 由父metadata解释收费时点；缺失仅对应部署前的历史规则。
+/// 由父metadata解释收费时点；缺失仅对应部署前的历史规则。 / The charging point is explained by the parent metadata; the missing only corresponds to the historical rules before deployment.
 fn execution_fee_enabled(metadata: &RuntimeMetadata) -> Result<bool, String> {
     macro_rules! find { ($m:expr) => { $m.pallets.iter().filter(|p| matches!(p.name.as_str(), "Onchain" | "OnchainTransaction")).flat_map(|p| p.constants.iter()).filter(|c| c.name == "TransferFeeTiming").map(|c| c.value.as_slice()).collect::<Vec<_>>() }; }
     let values = match metadata { RuntimeMetadata::V14(m) => find!(m), RuntimeMetadata::V15(m) => find!(m), RuntimeMetadata::V16(m) => find!(m), _ => return Err("费用metadata版本非法".into()) };
@@ -1014,7 +1014,7 @@ fn records(raw: &[u8], metadata: &[u8]) -> Result<Vec<Record>, String> {
     }).collect()
 }
 
-/// 维护备注和转账查询共用按执行父metadata解码的成功判定。
+/// 维护备注和转账查询共用按执行父metadata解码的成功判定。 / Maintenance notes and transfer query sharing according to the successful decoding of the parent metadata.
 pub fn extrinsic_succeeded(raw: &[u8], metadata: &[u8], index: u32) -> Result<(), String> {
     if result_flag(&records(raw,metadata)?,index)? {Ok(())} else {Err("交易执行失败".into())}
 }
@@ -1023,7 +1023,7 @@ fn result_flag(values:&[Record],index:u32)->Result<bool,String>{
     match result.as_slice(){["ExtrinsicSuccess"]=>Ok(true),["ExtrinsicFailed"]=>Ok(false),_=>Err("交易没有唯一执行结果".into())}
 }
 
-/// 只读结果，不持有Credit，不做事后退款。
+/// 只读结果，不持有Credit，不做事后退款。 / Read-only outcome data: it owns no Credit and performs no post-execution refunds.
 pub struct TransferOutcome { pub state: &'static str, pub fees: Vec<u128>, pub items: Vec<&'static str>, pub error: Option<String> }
 
 fn inspect_transfers(payer: [u8; 32], mode: &str, items: &[TransferSpec], values: &[Record], index: u32) -> Result<TransferOutcome, String> {
@@ -1083,7 +1083,7 @@ fn inspect_transfers(payer: [u8; 32], mode: &str, items: &[TransferSpec], values
     Ok(TransferOutcome { state: if status.iter().all(|s| *s == "success") {"success"} else if status.contains(&"success") {"partial"} else {"failed"}, fees: all_fees, items: status, error: None })
 }
 
-/// 本地只读RPC复用与永久守卫相同的解析和金额校验。
+/// 本地只读RPC复用与永久守卫相同的解析和金额校验。 / Local read-only RPC reuses the same analysis and amount verification as permanent guard.
 pub fn transfer_outcome(opaque: &sp_runtime::OpaqueExtrinsic, raw: &[u8], metadata: &[u8], index: u32) -> Result<TransferOutcome, String> {
     let schema = ExtrinsicSchema::new(metadata)?;
     let values = records(raw,metadata)?;
@@ -1101,7 +1101,7 @@ pub fn transfer_outcome(opaque: &sp_runtime::OpaqueExtrinsic, raw: &[u8], metada
     }
 }
 
-/// UI按真实父Runtime能力启用批量入口，部署前普通单笔继续遵守旧费用规则。
+/// UI按真实父Runtime能力启用批量入口，部署前普通单笔继续遵守旧费用规则。 / UI enables batch entrance according to the real parent Runtime ability, and ordinary single orders continue to abide by the old fee rules before deployment.
 pub fn transfer_policy(raw: &[u8]) -> Result<(bool,bool),String> {
     let metadata=nodeclient::codec::decode_runtime_metadata(raw)?;
     let execution=execution_fee_enabled(&metadata)?;

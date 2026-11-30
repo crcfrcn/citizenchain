@@ -1,4 +1,4 @@
-//! 装配联合投票测试Runtime、时间及公民人口快照。
+//! 装配联合投票测试Runtime、时间及公民人口快照。 / Assemble joint voting test Runtime, time and citizen population snapshots.
 
 use super::*;
 use engingcore::PopulationScope;
@@ -12,7 +12,7 @@ use engingcore::{
 
 use frame_support::{assert_noop, assert_ok, derive_impl, traits::ConstU32, traits::Hooks};
 use frame_system as system;
-use primitives::cid::china::{china_cb::CHINA_CB, china_ch::CHINA_CH};
+use primitives::cid::country::{country_cb::COUNTRY_CB, country_ch::COUNTRY_CH};
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
 
 type Block = frame_system::mocking::MockBlock<Test>;
@@ -107,11 +107,11 @@ impl TestAdminProvider {
         cid_number: &[u8],
     ) -> Option<Vec<AccountId32>> {
         match institution_code {
-            engingcore::NRC | engingcore::PRC => CHINA_CB
+            engingcore::NRC | engingcore::PRC => COUNTRY_CB
                 .iter()
                 .find(|entry| entry.cid_number.as_bytes() == cid_number)
                 .map(|entry| seat_wallets(entry.cid_number)),
-            engingcore::PRB => CHINA_CH
+            engingcore::PRB => COUNTRY_CH
                 .iter()
                 .find(|entry| entry.cid_number.as_bytes() == cid_number)
                 .map(|entry| seat_wallets(entry.cid_number)),
@@ -169,7 +169,7 @@ impl JointVoteResultCallback for TestJointCallback {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -232,7 +232,7 @@ fn replacement_account_id() -> AccountId32 {
     AccountId32::new([205; 32])
 }
 
-/// 更换绑定账户只更改签名账户；永久公民 CID 不变。
+/// 更换绑定账户只更改签名账户；永久公民 CID 不变。 / Changing the binding account only changes the signature account; the permanent citizen CID remains unchanged.
 fn referendum_subject(who: &AccountId32) -> Option<engingcore::CitizenSubject<AccountId32>> {
     let voters = referendum_voters();
     let cid_source = if who == &replacement_account_id() {
@@ -250,15 +250,15 @@ fn referendum_subject(who: &AccountId32) -> Option<engingcore::CitizenSubject<Ac
 }
 
 fn nrc_admin() -> AccountId32 {
-    seat_wallet(CHINA_CB[0].cid_number, 0)
+    seat_wallet(COUNTRY_CB[0].cid_number, 0)
 }
 
 fn nrc_cid_number() -> Vec<u8> {
-    CHINA_CB[0].cid_number.as_bytes().to_vec()
+    COUNTRY_CB[0].cid_number.as_bytes().to_vec()
 }
 
 fn all_joint_institutions() -> Vec<(engingcore::InstitutionCode, Vec<u8>)> {
-    CHINA_CB
+    COUNTRY_CB
         .iter()
         .enumerate()
         .map(|(index, entry)| {
@@ -270,7 +270,7 @@ fn all_joint_institutions() -> Vec<(engingcore::InstitutionCode, Vec<u8>)> {
             (code, entry.cid_number.as_bytes().to_vec())
         })
         .chain(
-            CHINA_CH
+            COUNTRY_CH
                 .iter()
                 .map(|entry| (engingcore::PRB, entry.cid_number.as_bytes().to_vec())),
         )
@@ -373,7 +373,7 @@ fn finalize_institution(
 
 mod unit;
 
-// 合成账户由机构与席位得出，普通测试和可选的 FRAME 基准用同一输入。
+// 合成账户由机构与席位得出，普通测试和可选的 FRAME 基准用同一输入。 / The composite account is derived by the institution and the seat, and the general test and the optional FRAME benchmark use the same input.
 fn seat_wallet(cid: &'static str, index: usize) -> AccountId32 {
     AccountId32::new(sp_io::hashing::blake2_256(&codec::Encode::encode(&(cid, index as u32, 0u32))))
 }

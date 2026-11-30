@@ -1,4 +1,4 @@
-//! 验证照片单记录、属主检查及数据库引用地址。
+//! 验证照片单记录、属主检查及数据库引用地址。 / Verify the photo list record, the master check and the database reference address.
 
 use super::*;
 

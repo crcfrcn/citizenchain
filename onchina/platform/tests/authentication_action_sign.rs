@@ -1,4 +1,4 @@
-//! 验证操作签名原文包含执行者CID且字段顺序固定。
+//! 验证操作签名原文包含执行者CID且字段顺序固定。 / The original text of the verification operation signature contains the executor CID and the field order is fixed.
 
 use super::*;
 

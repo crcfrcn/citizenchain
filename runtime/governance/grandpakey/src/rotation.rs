@@ -1,4 +1,4 @@
-//! GRANDPA authority set 更换与生效确认。
+//! GRANDPA authority set 更换与生效确认。 / GRANDPA authority set replacement and effective confirmation.
 
 use codec::Encode;
 use curve25519_dalek::edwards::CompressedEdwardsY;
@@ -82,7 +82,7 @@ impl<T: Config> Pallet<T> {
         Ok((old_public_key, next_authorities))
     }
 
-    /// 参数逐项绑定已经验证的机构、旧新公钥和治理来源，避免调度阶段重新推断。
+    /// 参数逐项绑定已经验证的机构、旧新公钥和治理来源，避免调度阶段重新推断。 / The parameters bind the verified institutions, old and new public keys and governance sources one by one to avoid re-inference in the scheduling stage.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn schedule_replacement(
         actor_cid_number: CidNumber,
@@ -127,7 +127,7 @@ impl<T: Config> Pallet<T> {
         Ok(pending)
     }
 
-    /// 只在 `pallet-grandpa` 已实际切换 authority set 后更新治理映射。
+    /// 只在 `pallet-grandpa` 已实际切换 authority set 后更新治理映射。 / Update the governance mapping only after `pallet-grandpa` has actually switched authority set.
     pub(crate) fn reconcile_pending_change() -> bool {
         let Some(pending) = PendingGrandpaKeyChange::<T>::get() else {
             return false;

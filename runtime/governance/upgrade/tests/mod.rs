@@ -1,4 +1,4 @@
-//! 装配Runtime升级测试环境及联合投票授权夹具。
+//! 装配Runtime升级测试环境及联合投票授权夹具。 / Assemble Runtime upgrade test environment and joint voting authorization fixtures.
 
 #![cfg(test)]
 
@@ -149,8 +149,8 @@ impl TestJointVoteEngine {
 }
 
 impl engingcore::JointVoteEngine<AccountId32> for TestJointVoteEngine {
-    // 测试 mock 模拟投票引擎“已准备好投票上下文”的创建入口，
-    // upgrade 测试不再传入人口快照或联合签名材料。
+    // 测试 mock 模拟投票引擎“已准备好投票上下文”的创建入口， / Test the creation entrance of mock voting engine "ready voting context",
+    // upgrade 测试不再传入人口快照或联合签名材料。 / The upgrade test no longer transmits population snapshots or joint signature materials.
     fn create_joint_proposal_with_data(
         _who: AccountId32,
         _actor_cid_number: Vec<u8>,
@@ -210,7 +210,7 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -341,7 +341,7 @@ impl internalvote::Config for Test {
     type WeightInfo = ();
 }
 
-// 测试用开发者直升开关：默认开启，可通过 thread_local 控制。
+// 测试用开发者直升开关：默认开启，可通过 thread_local 控制。 / Test developer helicopter switch: turned on by default, which can be controlled by thread_local.
 thread_local! {
     static DEV_UPGRADE_ENABLED: RefCell<bool> = const { RefCell::new(true) };
 }
@@ -417,7 +417,7 @@ fn prc_admin() -> AccountId32 {
 }
 
 fn nrc_cid() -> engingcore::types::CidNumber {
-    primitives::cid::china::china_cb::CHINA_CB[0]
+    primitives::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -426,7 +426,7 @@ fn nrc_cid() -> engingcore::types::CidNumber {
 }
 
 fn prc_cid() -> engingcore::types::CidNumber {
-    primitives::cid::china::china_cb::CHINA_CB[1]
+    primitives::cid::country::country_cb::COUNTRY_CB[1]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -454,7 +454,7 @@ fn code_ok() -> pallet::CodeOf<Test> {
         .expect("runtime code should fit")
 }
 
-/// 从 ProposalData 读取并跳过 MODULE_TAG 后 decode 提案摘要。
+/// 从 ProposalData 读取并跳过 MODULE_TAG 后 decode 提案摘要。 / Decode the proposal summary after reading and skipping MODULE_TAG from ProposalData.
 fn decode_proposal(proposal_id: u128) -> pallet::Proposal<Test> {
     let raw = engingcore::Pallet::<Test>::get_proposal_data(proposal_id)
         .expect("proposal data should exist");
@@ -477,9 +477,9 @@ fn propose_ok() {
     ));
 }
 
-/// 在投票引擎中插入一个 PASSED 状态的 Proposal，使回调执行结果写入可用。
-/// 测试 mock 的 TestJointVoteEngine 不创建真实 Proposals 条目，
-/// 需手工补一个以模拟真实回调上下文。
+/// 在投票引擎中插入一个 PASSED 状态的 Proposal，使回调执行结果写入可用。 / Insert a Proposal with PASSED status into the voting engine to make the callback execution result available.
+/// 测试 mock 的 TestJointVoteEngine 不创建真实 Proposals 条目， / TestJointVoteEngine of test mock does not create real Proposals entries,
+/// 需手工补一个以模拟真实回调上下文。 / You need to make up one manually to simulate the real callback context.
 fn insert_engine_proposal(proposal_id: u128) {
     insert_engine_proposal_with_status(proposal_id, engingcore::STATUS_PASSED);
 }
@@ -497,7 +497,7 @@ fn insert_engine_proposal_with_stage_and_status(proposal_id: u128, stage: u8, st
             status,
             internal_code: None,
             actor_cid_number: Some(
-                primitives::cid::china::china_cb::CHINA_CB[0]
+                primitives::cid::country::country_cb::COUNTRY_CB[0]
                     .cid_number
                     .as_bytes()
                     .to_vec()
@@ -508,7 +508,7 @@ fn insert_engine_proposal_with_stage_and_status(proposal_id: u128, stage: u8, st
             subject_cid_numbers: Default::default(),
             start: 0u64,
             end: 100u64,
-            // 这是 engingcore::Proposal 的固定字段，非 upgrade 入参。
+            // 这是 engingcore::Proposal 的固定字段，非 upgrade 入参。 / This is a fixed field of engingcore::Proposal, not upgrade input.
         },
     );
 }

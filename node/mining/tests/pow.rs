@@ -1,4 +1,4 @@
-//! 验证PoW哈希确定性、输入变化及独立BLAKE2计算一致性。
+//! 验证PoW哈希确定性、输入变化及独立BLAKE2计算一致性。 / Verify the consistency of PoW hash certainty, input change and independent BLAKE2 calculation.
 
 use super::*;
 
@@ -54,13 +54,13 @@ fn hash_meets_difficulty_zero_always_false() {
 
 #[test]
 fn hash_meets_difficulty_one_always_true() {
-    // difficulty=1 → target=U256::MAX, any hash passes
+    // difficulty=1 时 target=U256::MAX，任意哈希均通过。 / difficulty=1 → target=U256::MAX, any hash passes
     assert!(hash_meets_difficulty(&[0xFF; 32], U256::one()));
 }
 
 #[test]
 fn hash_meets_difficulty_max_only_zero_hash() {
-    // difficulty=U256::MAX → target=1, only hash ≤ 1 passes
+    // difficulty=U256::MAX 时 target=1，只有 hash≤1 才能通过。 / difficulty=U256::MAX → target=1, only hash ≤ 1 passes
     assert!(hash_meets_difficulty(&[0u8; 32], U256::MAX));
     let mut h = [0u8; 32];
     h[31] = 2;
@@ -71,10 +71,10 @@ fn hash_meets_difficulty_max_only_zero_hash() {
 fn hash_meets_difficulty_boundary() {
     let difficulty = U256::from(2);
     let target = U256::MAX / difficulty;
-    // At target: pass
+    // 等于目标值：通过。 / At target: pass
     let at_target: [u8; 32] = target.to_big_endian();
     assert!(hash_meets_difficulty(&at_target, difficulty));
-    // Above target: fail
+    // 超过目标值：失败。 / Above target: fail
     let above = target + U256::one();
     let above_bytes: [u8; 32] = above.to_big_endian();
     assert!(!hash_meets_difficulty(&above_bytes, difficulty));

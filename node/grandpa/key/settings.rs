@@ -1,4 +1,4 @@
-//! 为节点启动配置所属GRANDPA权威密钥。
+//! 为节点启动配置所属GRANDPA权威密钥。 / Configure the GRANDPA authority key for the node startup.
 
 use crate::key::local::cid_short_name_by_grandpa_public_key;
 use crate::key::local::grandpa_public_key_from_private_hex;
@@ -14,7 +14,7 @@ use tauri::AppHandle;
 use zeroize::Zeroizing;
 
 #[tauri::command]
-/// 保存本机密钥并沿用原重启、校验和失败回滚流程。
+/// 保存本机密钥并沿用原重启、校验和失败回滚流程。 / Save the local key and follow the original restart, checksum failure rollback process.
 pub fn set_grandpa_key(
     app: AppHandle,
     key: String,
@@ -70,14 +70,14 @@ pub fn set_grandpa_key(
     })
 }
 
-/// 保留原设置流程的回滚结果，供命令按原审计口径报告。
+/// 保留原设置流程的回滚结果，供命令按原审计口径报告。 / Keep the rollback results of the original setting process for the order to report according to the original audit caliber.
 #[derive(Debug)]
 pub(crate) struct ApplyError {
     pub(crate) detail: String,
     pub(crate) rollback_failed: bool,
 }
 
-/// 只组织原有保存、启停、校验和恢复调用；不拥有节点生命周期或密钥存储实现。
+/// 只组织原有保存、启停、校验和恢复调用；不拥有节点生命周期或密钥存储实现。 / Only organize the original save, start-stop, checksum recovery call; do not have node lifecycle or key storage implementation.
 pub(crate) fn apply_change(
     was_running: bool,
     save: impl FnOnce() -> Result<(), String>,

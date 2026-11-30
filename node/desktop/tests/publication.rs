@@ -1,4 +1,4 @@
-//! 验证公开证书的身份、原子替换及私有材料隔离。
+//! 验证公开证书的身份、原子替换及私有材料隔离。 / Verify the identity of the public certificate, atomic replacement and private material isolation.
 
 use crate::publication::check_rpc_certificate_acl;
 use crate::publication::check_rpc_certificate_file;
@@ -15,7 +15,7 @@ struct Directory(PathBuf);
 
 impl Directory {
     fn new() -> Self {
-        // 夹具归调用方交付的临时目录；本轮TMPDIR为独占target/test现场。
+        // 夹具归调用方交付的临时目录；本轮TMPDIR为独占target/test现场。 / Fixtures belongs to the temporary directory delivered by the caller; this round of TMPDIR is exclusive to target/test workspace.
         let path = std::env::temp_dir().join(format!(
             "rpc-public-{}-{}",
             std::process::id(),
@@ -150,7 +150,7 @@ fn public_certificate_real_node_https_accepts_only_current_valid_loopback_identi
         sync::Arc,
         time::{Duration, Instant},
     };
-    // 只使用产品已交付的Node；测试证书私钥在本Rust测试进程内生成、使用、销毁。
+    // 只使用产品已交付的Node；测试证书私钥在本Rust测试进程内生成、使用、销毁。 / Only use the Node that has been delivered by the product; the test certificate private key is generated, used and destroyed in this Rust test process.
     let node = std::env::var_os("NODE").expect("公开证书TLS回归缺少产品已交付的NODE");
     let entry = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -220,7 +220,7 @@ try {
             while Instant::now() < deadline {
                 match listener.accept() {
                     Ok((socket, _)) => {
-                        // macOS接受的socket可能继承监听器非阻塞状态；本夹具使用带超时的阻塞rustls流。
+                        // macOS接受的socket可能继承监听器非阻塞状态；本夹具使用带超时的阻塞rustls流。 / The socket accepted by macOS may inherit the listener's non-blocking state; this fixtures uses a blocking rustls stream with timeout.
                         socket.set_nonblocking(false).unwrap();
                         socket
                             .set_read_timeout(Some(Duration::from_secs(3)))
@@ -241,7 +241,7 @@ try {
                             if request.len() > 8192 {
                                 return Some("请求超过夹具边界".into());
                             }
-                            // 正式HTTPS客户端可能分记录发送头和正文；消费完整POST，避免未读数据导致TCP RST。
+                            // 正式HTTPS客户端可能分记录发送头和正文；消费完整POST，避免未读数据导致TCP RST。 / The official HTTPS client may record the header and body; consume the complete POST to avoid TCP RST caused by unread data.
                             if let Some(end) =
                                 request.windows(4).position(|part| part == b"\r\n\r\n")
                             {
@@ -312,7 +312,7 @@ try {
             .output()
             .unwrap();
         let server_error = server.join().unwrap();
-        // 子进程只接收公开证书与临时端点；保留其错误帮助区分TLS失败和夹具衔接失败。
+        // 子进程只接收公开证书与临时端点；保留其错误帮助区分TLS失败和夹具衔接失败。 / The subprocess only receives public certificates and temporary endpoints; keep its error to help distinguish between TLS failure and fixtures connection failure.
         assert!(
             output.status.success(),
             "公开证书真实TLS场景失败: {scenario}: {}; server: {server_error:?}",

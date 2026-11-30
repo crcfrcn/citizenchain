@@ -1,4 +1,4 @@
-//! 分配全局单调提案主键及按UTC年份分组的展示编号。
+//! 分配全局单调提案主键及按UTC年份分组的展示编号。 / Assign the primary key of the global monotonous proposal and the display number grouped by UTC year.
 
 use frame_support::traits::UnixTime;
 use sp_runtime::DispatchError;
@@ -9,25 +9,25 @@ use crate::pallet::{
 use crate::ProposalDisplayMeta;
 
 impl<T: pallet::Config> pallet::Pallet<T> {
-    /// 分配提案 ID(双层设计):
-    /// 1. 从 `NextProposalId` 取下一个 u128(全局单调,跨业务跨年都唯一)
-    /// 2. 从 `YearProposalCounter` 取年内序号(跨年自动重置)
-    /// 3. 同事务写 `ProposalDisplayId[id] = (year, seq_in_year)` 供渲染查
+    /// 分配提案 ID(双层设计): / Assign proposal ID (double-layer design):
+    /// 1. 从 `NextProposalId` 取下一个 u128(全局单调,跨业务跨年都唯一) / 1. Take a u128 from `NextProposalId` (global monotonous, unique across business years)
+    /// 2. 从 `YearProposalCounter` 取年内序号(跨年自动重置) / 2. Take the serial number within the year from `YearProposalCounter` (automatically reset across the year)
+    /// 3. 同事务写 `ProposalDisplayId[id] = (year, seq_in_year)` 供渲染查 / 3. Write `ProposalDisplayId[id] = (year, seq_in_year)` with the transaction for rendering check
     #[frame_support::transactional]
     pub fn allocate_proposal_id() -> Result<u128, DispatchError> {
         let now_ms = T::TimeProvider::now().as_millis();
-        // 毫秒 → 秒 → 年份(UTC)
+        // 毫秒 → 秒 → 年份(UTC) / Millisecond → Second → Year (UTC)
         let secs = u64::try_from(now_ms / 1000).map_err(|_| Error::<T>::ProposalIdOverflow)?;
         let year = Self::unix_seconds_to_year(secs)?;
 
-        // 主键：全局单调累加，永不重置
+        // 主键：全局单调累加，永不重置 / Primary key: global monotonous accumulation, never reset
         let id = NextProposalId::<T>::mutate(|n| -> Result<u128, DispatchError> {
             let cur = *n;
             *n = n.checked_add(1).ok_or(Error::<T>::ProposalIdOverflow)?;
             Ok(cur)
         })?;
 
-        // 年内序号：跨年从 0 重置，u64 溢出时拒绝分配
+        // 年内序号：跨年从 0 重置，u64 溢出时拒绝分配 / In-year serial number: reset from 0 across the year, and refuse to allocate when u64 overflows
         let stored_year = CurrentProposalYear::<T>::get();
         let seq_in_year = if stored_year != year {
             CurrentProposalYear::<T>::put(year);
@@ -39,13 +39,13 @@ impl<T: pallet::Config> pallet::Pallet<T> {
             c
         };
 
-        // 同事务写展示号反查表
+        // 同事务写展示号反查表 / Write the display number counter-check form with the same transaction
         ProposalDisplayId::<T>::insert(id, ProposalDisplayMeta { year, seq_in_year });
 
         Ok(id)
     }
 
-    /// Unix 秒数转 UTC 公历年份。
+    /// Unix 秒数转 UTC 公历年份。 / Unix seconds to UTC Gregorian year.
     pub fn unix_seconds_to_year(secs: u64) -> Result<u32, DispatchError> {
         const SECS_PER_DAY: u64 = 86_400;
         const DAYS_PER_400_YEARS: u64 = 146_097;
@@ -62,8 +62,8 @@ impl<T: pallet::Config> pallet::Pallet<T> {
             .ok_or(Error::<T>::ProposalIdOverflow)?;
         days %= DAYS_PER_400_YEARS;
 
-        // 展示号年份必须按真实 UTC 公历年边界切换,
-        // 不能使用平均年秒数,否则元旦附近会漂移到错误年份段。
+        // 展示号年份必须按真实 UTC 公历年边界切换, / The display number year must be switched according to the real UTC Gregorian year boundary,
+        // 不能使用平均年秒数,否则元旦附近会漂移到错误年份段。 / You can't use the average annual seconds, otherwise it will drift to the wrong year around New Year's Day.
         while days >= Self::days_in_year(year) as u64 {
             days -= Self::days_in_year(year) as u64;
             year = year.checked_add(1).ok_or(Error::<T>::ProposalIdOverflow)?;

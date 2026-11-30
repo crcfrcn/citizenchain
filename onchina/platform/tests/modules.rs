@@ -1,4 +1,4 @@
-//! 通过真实HTTPS验证模块超时、独立重启及证书信任边界。
+//! 通过真实HTTPS验证模块超时、独立重启及证书信任边界。 / Verify module timeout, independent restart and certificate trust boundary through real HTTPS.
 
 use super::*;
 #[tokio::test]
@@ -55,7 +55,7 @@ async fn https_child() {
         crate::shutdown_signal(parent).await;
         close.graceful_shutdown(Some(Duration::from_millis(100)));
     });
-    // 明确TCP地址类型，避免axum-server同时支持Unix地址时无法推断。
+    // 明确TCP地址类型，避免axum-server同时支持Unix地址时无法推断。 / Clarify the TCP address type to avoid inference when axum-server supports Unix address at the same time.
     axum_server::bind_rustls(
         std::env::var("ONCHINA_TEST_BIND")
             .unwrap()
@@ -131,7 +131,7 @@ async fn slow_workspace_modules_do_not_serialize_or_hide_healthy_modules() {
             .await,
         vec!["ready"]
     );
-    // 两个5秒超时若串行会超过10秒；允许调度余量，仍须保留健康模块。
+    // 两个5秒超时若串行会超过10秒；允许调度余量，仍须保留健康模块。 / If two 5-second timeouts are serialized, it will exceed 10 seconds; if the scheduling margin is allowed, the health module must still be retained.
     assert!(start.elapsed() < Duration::from_secs(9));
     catalog.stop_all().unwrap();
 }
@@ -260,12 +260,12 @@ fn identifiers_reject_paths() {
     }
 }
 
-/// 首次随包初始化必须完整校验并原子提交；已有活动目录不能被新版本覆盖。
+/// 首次随包初始化必须完整校验并原子提交；已有活动目录不能被新版本覆盖。 / The first package initialization must be fully checked and submitted atomically; the existing active directory cannot be overwritten by the new version.
 #[cfg(unix)]
 #[test]
 fn bundled_modules_initialize_once_and_failed_copy_leaves_no_active_root() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("onchina-bundle-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().canonicalize().unwrap().join(format!("onchina-bundle-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&root).unwrap();
     let bundle = root.join("bundle");
     let package = bundle.join("fixture");
@@ -303,7 +303,7 @@ fn bundled_modules_initialize_once_and_failed_copy_leaves_no_active_root() {
         std::fs::read_to_string(active.join("fixture/frontend/module.js")).unwrap(),
         "independent update"
     );
-    // 来源校验失败必须清理本次临时根，不能发布可装载的半包。
+    // 来源校验失败必须清理本次临时根，不能发布可装载的半包。 / If the source verification fails, the temporary root must be cleaned up, and the loadable half package cannot be released.
     std::fs::remove_file(package.join("frontend/module.css")).unwrap();
     let failed = root.join("failed");
     assert!(initialize_modules(&failed, Some(&bundle)).is_err());
@@ -319,5 +319,51 @@ fn bundled_modules_initialize_once_and_failed_copy_leaves_no_active_root() {
     assert!(initialize_modules(&root.join("other"), Some(&root.join("linked"))).is_err());
     assert!(initialize_modules(&root.join("linked/nested"), Some(&bundle)).is_err());
     assert!(!bundle.join("nested").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "isolated child for national default-path verification"]
+fn national_defaults_child() {
+    let expected = private::country_dir(&private::data_root().unwrap(),primitives::core_const::CHAIN_ID).unwrap();
+    assert_eq!(module_directory().unwrap(),expected.join("modules"));
+    assert_eq!(crate::tls::tls_dir().unwrap(),expected.join("onchina-tls"));
+    assert_eq!(crate::database_embedded::pg_data_dir().unwrap(),expected.join("pgdata"));
+    std::env::set_var("ONCHINA_MODULE_DIR",expected.join("custom-modules"));
+    std::env::set_var("ONCHINA_TLS_DIR",expected.join("custom-tls"));
+    std::env::set_var("ONCHINA_PG_DATA_DIR",expected.join("custom-pg"));
+    assert_eq!(module_directory().unwrap(),expected.join("custom-modules"));
+    assert_eq!(crate::tls::tls_dir().unwrap(),expected.join("custom-tls"));
+    assert_eq!(crate::database_embedded::pg_data_dir().unwrap(),expected.join("custom-pg"));
+}
+
+#[test]
+fn standalone_defaults_and_explicit_overrides_are_national_in_both_profiles() {
+    let root = std::env::current_dir().unwrap().join("target/national-default-path-test");
+    std::fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    for profile in ["production","development"] {
+        assert!(std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["national_defaults_child","--ignored"])
+            .env("HOME",&root).env("APPDATA",&root).env("XDG_DATA_HOME",&root)
+            .env("CITIZENCHAIN_DATA_PROFILE",profile)
+            .env_remove("ONCHINA_MODULE_DIR").env_remove("ONCHINA_TLS_DIR").env_remove("ONCHINA_PG_DATA_DIR")
+            .status().unwrap().success());
+    }
+    assert!(!root.join("gmb").exists());
+    assert!(!root.join("gmb.dev").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn installed_module_root_never_follows_another_country_junction() {
+    let root=std::env::current_dir().unwrap().join("target").join(format!("module-leaf-link-{}",std::process::id()));
+    let other=root.join("other-modules");std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("marker"),b"foreign module fixture").unwrap();
+    let alias=root.join("national-modules");
+    #[cfg(unix)] std::os::unix::fs::symlink(&other,&alias).unwrap();
+    #[cfg(windows)] assert!(std::process::Command::new("cmd").args(["/C","mklink","/J"]).arg(&alias).arg(&other).status().unwrap().success());
+    assert!(initialize_modules(&alias,None).is_err());
+    assert_eq!(std::fs::read(other.join("marker")).unwrap(),b"foreign module fixture");
     std::fs::remove_dir_all(root).unwrap();
 }

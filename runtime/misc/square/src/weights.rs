@@ -1,4 +1,4 @@
-//! 定义广场发布与会员订阅的执行及数据库读写权重。
+//! 定义广场发布与会员订阅的执行及数据库读写权重。 / Define the execution of square release and member subscription and the weight of database reading and writing.
 
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
@@ -8,7 +8,7 @@
 use frame_support::{traits::Get, weights::{constants::RocksDbWeight, Weight}};
 use core::marker::PhantomData;
 
-/// FRAME实测权重接口。
+/// FRAME实测权重接口。 / FRAME actual measurement weight interface.
 pub trait WeightInfo {
     fn publish_post() -> Weight;
     fn cancel() -> Weight;
@@ -279,7 +279,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		//  Estimated: `1625871`
 		// Minimum execution time: 197_000_000 picoseconds.
 		Weight::from_parts(204_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16646))
 			.saturating_add(Weight::from_parts(0, 1625871))
 			.saturating_add(T::DbWeight::get().reads(31))
@@ -613,7 +613,7 @@ impl WeightInfo for () {
 		//  Estimated: `1625871`
 		// Minimum execution time: 197_000_000 picoseconds.
 		Weight::from_parts(204_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。
+            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 16646))
 			.saturating_add(Weight::from_parts(0, 1625871))
 			.saturating_add(RocksDbWeight::get().reads(31))

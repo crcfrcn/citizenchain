@@ -1,11 +1,11 @@
-// 组合省储委会机构列表、委员及详情页面。
+// 组合省储委会机构列表、委员及详情页面。 / List of institutions, members and details pages of the combined provincial reserve committee.
 
 import { AssignmentsPage } from "./index";
 import { InstitutionListView } from "./InstitutionListView";
 import { InstitutionDetailPage } from "./InstitutionDetailPage";
 import { ProposalDetailPage } from "../proposal/ProposalDetailPage";
 import type { RoleSigner } from "./council";
-// 省储委会顶级 Section：列表（orgType=1）→ 机构详情 两级导航。
+// 省储委会顶级 Section：列表（orgType=1）→ 机构详情 两级导航。 / Provincial Reserve Committee Top Section: List (orgType=1) → Institutional Details Two-level Navigation.
 import { useState } from 'react';
 
 type PrcView =
@@ -56,7 +56,7 @@ export function PrcSection() {
     );
   }
 
-  // 默认：省储委会机构列表（orgTypeFilter=1）。
+  // 默认：省储委会机构列表（orgTypeFilter=1）。 / Default: List of institutions of the Provincial Reserve Committee (orgTypeFilter=1).
   return (
     <InstitutionListView
       orgTypeFilter={1}

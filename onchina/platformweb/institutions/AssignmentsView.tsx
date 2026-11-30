@@ -1,4 +1,4 @@
-// 展示和编辑机构任职，生成对应治理请求。
+// 展示和编辑机构任职，生成对应治理请求。 / Display and edit the position of the agency, and generate the corresponding governance request.
 
 import { IdentityCidInput } from '../controls/IdentityCidInput';
 import { useState } from 'react';
@@ -17,7 +17,7 @@ export function assignmentRows(state: GovernanceState, role: Pick<GovernanceRole
     validateAssignments(state, role, result);
     return result;
 }
-/** 新建岗位的可选初始任职也使用同一人员/日期编辑器，不维护第二套文本解析。 */
+/** 新建岗位的可选初始任职也使用同一人员/日期编辑器，不维护第二套文本解析。 / The optional initial position of the new position also uses the same person/date editor, and does not maintain the second set of text parsing. */
 export function AssignmentEditor({ state, termRequired, rows, onChange }: {
     state: GovernanceState;
     termRequired: boolean;
@@ -36,7 +36,7 @@ export function AssignmentEditor({ state, termRequired, rows, onChange }: {
   </Space>;
 }
 export function AssignmentsView(props: GovernanceViewProps) {
-    // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。
+    // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
     return <AssignmentsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.bindingRevision}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
 }
 function AssignmentsPanel(props: GovernanceViewProps) {

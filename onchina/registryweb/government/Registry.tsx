@@ -1,4 +1,4 @@
-// 注册局机构浏览只读机构资料；岗位、任职和法代均进入统一详情页。
+// 注册局机构浏览只读机构资料；岗位、任职和法代均进入统一详情页。 / The registrar's institution browser displays institution records read-only; roles, appointments, and legal representatives use the unified detail page.
 
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Space, Spin, Table } from 'antd';
@@ -45,7 +45,7 @@ function RegistryPanel({ auth, mode }: Props) {
   useEffect(() => {
     if (mode !== 'city-registry' || ownCity || selected) return;
     let cancelled = false; setLoading(true); setError(null); setRows([]); setNext(null);
-    // 范围与分页仍由机构目录后端核验，不以人员钱包或本地名单定位机构。
+    // 范围与分页仍由机构目录后端核验，不以人员钱包或本地名单定位机构。 / The scope and paging are still verified by the back-end of the institutional directory, and the institution is not located by personnel wallet or local list.
     listOfficialInstitutions(auth, { institutionCode: TIER2_REGISTRY_CODE, provinceName: normalizeScopeProvinceName(auth.scopeProvinceName) ?? undefined,
       cityName: scope.lockedCityName ?? undefined, cursor, pageSize: 20 }).then(page => {
       if (cancelled) return;

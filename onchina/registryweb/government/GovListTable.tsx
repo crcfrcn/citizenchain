@@ -1,7 +1,7 @@
-// 展示公权机构目录、行政范围及状态标签。
+// 展示公权机构目录、行政范围及状态标签。 / Display the catalog, administrative scope and status labels of public authorities.
 
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
-// 公权机构列表。确定性目录,进入页面直接显示。
+// 公权机构列表。确定性目录,进入页面直接显示。 / List of public authorities. Determinitive directory, directly displayed on the page.
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Space, Table, Tag, Typography } from 'antd';
@@ -115,8 +115,8 @@ export const GovListTable: React.FC<Props> = ({
     searchQuery,
   ]);
 
-  // 市注册局(CREG)已搬进「市注册局」tab,公权机构列表不再展示;
-  // 联邦注册局(FRG)是中枢省的国家级机构,按 user 决定保留在公权列表里。
+  // 市注册局(CREG)已搬进「市注册局」tab,公权机构列表不再展示; / The Municipal Registry (CREG) has moved into the "Municipal Registry" tab, and the list of public authorities is no longer displayed;
+  // 联邦注册局(FRG)是中枢省的国家级机构,按 user 决定保留在公权列表里。 / The Federal Register (FRG) is a national institution in the central province, which is retained in the public authority list at the discretion of the user.
   const visibleRows = rows.filter((r) => !isSubordinateRegistry(r.institutionCode));
   const totalPages = Math.max(1, Math.ceil(visibleRows.length / DETERMINISTIC_PAGE_SIZE));
   const displayRows = visibleRows.slice(

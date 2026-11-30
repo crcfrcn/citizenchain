@@ -1,4 +1,4 @@
-//! 验证法律请求字段、地区编码及章节内容转换。
+//! 验证法律请求字段、地区编码及章节内容转换。 / Verify the legal request field, regional code and chapter content conversion.
 
 use super::*;
 
@@ -71,7 +71,7 @@ fn chapters_convert_to_encoder_args_preserving_text() {
 
 #[test]
 fn chapter_args_round_trip_back_to_display_chapters() {
-    // to_chapter_args → to_law_chapters 往返:展示文本与层级结构无损还原。
+    // to_chapter_args → to_law_chapters 往返:展示文本与层级结构无损还原。 / to_chapter_args → to_law_chapters round trip: display text and hierarchical structure lossless restoration.
     let original = vec![LawChapter {
         number: 1,
         title: "总则".to_string(),

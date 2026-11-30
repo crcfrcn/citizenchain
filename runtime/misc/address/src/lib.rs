@@ -1,11 +1,11 @@
-//! 保存地址目录版本和变更摘要，授权执行地址更新并发出事件。
+//! 保存地址目录版本和变更摘要，授权执行地址更新并发出事件。 / Save the address directory version and change summary, authorize the address update and issue the event.
 
 #![cfg_attr(not(feature = "std"), no_std)]
-//! 地址变更上链模块。
+//! 地址变更上链模块。 / Address change on-chain module.
 //!
-//! 本 pallet 不保存完整行政区地址库,只保存当前地址目录版本、当前地址哈希
-//! 和地址变更事件。完整地址库仍由 OnChina 本地 `china.sqlite` 保存,节点通过链上事件
-//! 对单条地址做增删改同步。
+//! 本 pallet 不保存完整行政区地址库,只保存当前地址目录版本、当前地址哈希 / This pallet does not save the complete address library of the administrative region, only the current address directory version and the current address hash.
+//! 和地址变更事件。完整地址库仍由 OnChina 本地 `china.sqlite` 保存,节点通过链上事件 / And the address change event. The complete address database is still saved by OnChina's local `china.sqlite`, and the node passes through on-chain events.
+//! 对单条地址做增删改同步。 / Add, delete, modify and synchronize a single address.
 
 pub use pallet::*;
 
@@ -14,15 +14,15 @@ pub use pallet::*;
 pub mod benchmarks;
 pub mod weights;
 
-/// 地址变更发起注册局的机构唯一 CID。
+/// 地址变更发起注册局的机构唯一 CID。 / The address change is the only CID of the institution that initiated the registry.
 pub type ActorCidNumber =
     frame_support::BoundedVec<u8, frame_support::pallet_prelude::ConstU32<32>>;
 pub type ActorRoleCode = frame_support::BoundedVec<u8, frame_support::pallet_prelude::ConstU32<64>>;
 
-/// 地址更新权限抽象。
+/// 地址更新权限抽象。 / Abstract of address update permissions.
 ///
-/// FRG/CREG 的省市授权规则由 runtime 统一实现,本 pallet 不直接依赖
-/// 由 Runtime 统一核验机构岗位和身份绑定，地址模块复用该权限入口。
+/// FRG/CREG 的省市授权规则由 runtime 统一实现,本 pallet 不直接依赖 / The provincial and municipal authorization rules of FRG/CREG are unified by runtime, and this pallet does not directly depend on
+/// 由 Runtime 统一核验机构岗位和身份绑定，地址模块复用该权限入口。 / The position and identity of the verification agency are bound by Runtime, and the address module reuses the permission entrance.
 pub trait AddressUpdateAuthority<AccountId> {
     fn can_update_catalog(
         who: &AccountId,
@@ -31,7 +31,7 @@ pub trait AddressUpdateAuthority<AccountId> {
         action_code: u32,
     ) -> bool;
 
-    // 链上授权接口必须逐字段接收行为主体和行政区范围，不能为通过 lint 改变协议形状。
+    // 链上授权接口必须逐字段接收行为主体和行政区范围，不能为通过 lint 改变协议形状。 / The on-chain authorization interface must receive the subject of the behavior and the scope of the administrative region by field, and cannot change the shape of the protocol through lint.
     fn can_update_address(
         who: &AccountId,
         actor_cid_number: &[u8],
@@ -41,7 +41,7 @@ pub trait AddressUpdateAuthority<AccountId> {
         action_code: u32,
     ) -> bool;
 
-    /// 仅为基准临时环境准备真实授权主体；原调用仍执行上述权限检查。
+    /// 仅为基准临时环境准备真实授权主体；原调用仍执行上述权限检查。 / Only prepare the real authorized subject for the benchmark temporary environment; the original call still performs the above permission check.
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_authority(action_code: u32) -> Option<benchmarks::Authority<AccountId>>;
 }
@@ -69,16 +69,16 @@ impl<AccountId> AddressUpdateAuthority<AccountId> for () {
 
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_authority(_action_code: u32) -> Option<benchmarks::Authority<AccountId>> {
-        // 无授权实现始终拒绝，不能提供可成功执行调用的基准主体。
+        // 无授权实现始终拒绝，不能提供可成功执行调用的基准主体。 / Unauthorized implementation is always rejected, and the reference subject that can successfully execute the call cannot be provided.
         None
     }
 }
 
 #[frame_support::pallet]
 pub mod pallet {
-    // FRAME 宏在本模块层生成 Call 分发代码,其参数数由 extrinsic 载荷决定;
-    // per-fn 与 call 块级 allow 都够不到那段生成代码,故放宽范围收敛到本 pallet 模块,
-    // 不扩到整个 crate —— 模块外的辅助函数参数过多仍会被 lint 抓出。
+    // FRAME 宏在本模块层生成 Call 分发代码,其参数数由 extrinsic 载荷决定; / The FRAME macro generates a Call distribution code at this module layer, and the number of parameters is determined by the extrinsic load;
+    // per-fn 与 call 块级 allow 都够不到那段生成代码,故放宽范围收敛到本 pallet 模块, / Both per-fn and call block-level allow can't reach the generated code, so the range of relaxation converges to this pallet module.
+    // 不扩到整个 crate —— 模块外的辅助函数参数过多仍会被 lint 抓出。 / Do not expand to the whole crate - too many auxiliary function parameters outside the module will still be caught by lint.
     #![allow(clippy::too_many_arguments)]
     use super::{ActorCidNumber, ActorRoleCode, AddressUpdateAuthority};
     use crate::weights::WeightInfo;
@@ -110,27 +110,27 @@ pub mod pallet {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
 
-        /// 注册局地址更新权限判断入口。
+        /// 注册局地址更新权限判断入口。 / Registry address update permission judgment entrance.
         type AddressAuthority: AddressUpdateAuthority<Self::AccountId>;
-        /// 权重只归本pallet，授权读取包括在真实调用中测量。
+        /// 权重只归本pallet，授权读取包括在真实调用中测量。 / The weight is only attributed to the pallet, and the authorized reading includes measurement in the real call.
         type WeightInfo: crate::weights::WeightInfo;
 
-        /// 省/市/镇编码最大字节长度。
+        /// 省/市/镇编码最大字节长度。 / The maximum byte length of the province/city/town code.
         #[pallet::constant]
         type MaxCodeLen: Get<u32>;
-        /// 行政区数据库版本号最大字节长度,例如 `v1.0.1`。
+        /// 行政区数据库版本号最大字节长度,例如 `v1.0.1`。 / The maximum byte length of the administrative database version number, such as `v1.0.1`.
         #[pallet::constant]
         type MaxVersionLen: Get<u32>;
-        /// 地址名称编号固定 3 位。
+        /// 地址名称编号固定 3 位。 / The address name number is fixed to 3 digits.
         #[pallet::constant]
         type MaxAddressNameCodeLen: Get<u32>;
-        /// 地址局部编号固定 4 位,也允许为空。
+        /// 地址局部编号固定 4 位,也允许为空。 / The partial number of the address is fixed to 4 digits, and it is also allowed to be empty.
         #[pallet::constant]
         type MaxAddressLocalNoLen: Get<u32>;
-        /// 镇下地址名称最大字节长度。
+        /// 镇下地址名称最大字节长度。 / The maximum byte length of the address name under the town.
         #[pallet::constant]
         type MaxAddressNameLen: Get<u32>;
-        /// 详细地址最大字节长度。
+        /// 详细地址最大字节长度。 / The maximum byte length of the detailed address.
         #[pallet::constant]
         type MaxAddressDetailLen: Get<u32>;
     }
@@ -139,30 +139,30 @@ pub mod pallet {
     #[pallet::storage_version(STORAGE_VERSION)]
     pub struct Pallet<T>(_);
 
-    /// 当前行政区地址库版本号。
+    /// 当前行政区地址库版本号。 / The version number of the address library of the current administrative region.
     #[pallet::storage]
     pub type CatalogVersion<T: Config> = StorageValue<_, VersionOf<T>, OptionQuery>;
 
-    /// 当前行政区地址库整体哈希。
+    /// 当前行政区地址库整体哈希。 / The overall hash of the current administrative district address library.
     #[pallet::storage]
     pub type CatalogHash<T: Config> = StorageValue<_, T::Hash, OptionQuery>;
 
-    /// 地址名称当前版本。
+    /// 地址名称当前版本。 / The current version of the address name.
     #[pallet::storage]
     pub type AddressNameVersions<T: Config> =
         StorageMap<_, Blake2_128Concat, AddressNameKeyOf<T>, u32, ValueQuery>;
 
-    /// 地址名称当前内容哈希。
+    /// 地址名称当前内容哈希。 / Address name current content hash.
     #[pallet::storage]
     pub type AddressNameHashes<T: Config> =
         StorageMap<_, Blake2_128Concat, AddressNameKeyOf<T>, T::Hash, OptionQuery>;
 
-    /// 完整地址当前版本。
+    /// 完整地址当前版本。 / The current version of the full address.
     #[pallet::storage]
     pub type AddressVersions<T: Config> =
         StorageMap<_, Blake2_128Concat, AddressKeyOf<T>, u32, ValueQuery>;
 
-    /// 完整地址当前内容哈希。
+    /// 完整地址当前内容哈希。 / The current content hash of the full address.
     #[pallet::storage]
     pub type AddressHashes<T: Config> =
         StorageMap<_, Blake2_128Concat, AddressKeyOf<T>, T::Hash, OptionQuery>;
@@ -233,7 +233,7 @@ pub mod pallet {
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
-        /// 设置行政区地址库版本号和整体哈希。
+        /// 设置行政区地址库版本号和整体哈希。 / Set the version number and overall hash of the administrative district address library.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as Config>::WeightInfo::set_catalog_version())]
         pub fn set_catalog_version(
@@ -265,7 +265,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 新增或修改镇下地址名称。
+        /// 新增或修改镇下地址名称。 / Add or modify the address name under the town.
         #[pallet::call_index(1)]
         #[pallet::weight(<T as Config>::WeightInfo::set_address_name())]
         pub fn set_address_name(
@@ -320,7 +320,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 删除镇下地址名称。
+        /// 删除镇下地址名称。 / Delete the address name under the town.
         #[pallet::call_index(2)]
         #[pallet::weight(<T as Config>::WeightInfo::remove_address_name())]
         pub fn remove_address_name(
@@ -365,10 +365,10 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 新增或修改完整地址。
+        /// 新增或修改完整地址。 / Add or modify the full address.
         #[pallet::call_index(3)]
         #[pallet::weight(<T as Config>::WeightInfo::set_address())]
-        // extrinsic 参数顺序属于链上编码契约，不能为通过 lint 合并成另一种载荷。
+        // extrinsic 参数顺序属于链上编码契约，不能为通过 lint 合并成另一种载荷。 / The extrinsic parameter order belongs to the on-chain coding contract and cannot be combined into another load through lint.
         pub fn set_address(
             origin: OriginFor<T>,
             actor_cid_number: ActorCidNumber,
@@ -417,7 +417,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 删除完整地址。
+        /// 删除完整地址。 / Delete the full address.
         #[pallet::call_index(4)]
         #[pallet::weight(<T as Config>::WeightInfo::remove_address())]
         pub fn remove_address(

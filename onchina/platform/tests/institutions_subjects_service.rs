@@ -1,4 +1,4 @@
-//! 验证机构账户名称的业务校验边界。
+//! 验证机构账户名称的业务校验边界。 / Verify the business verification boundary of the account name of the institution.
 
 use super::*;
 

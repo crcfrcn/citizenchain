@@ -1,4 +1,4 @@
-//! 声明立法能力、工作台和真实HTTP路由及提交回调。
+//! 声明立法能力、工作台和真实HTTP路由及提交回调。 / Declare legislative capacity, workbench and real HTTP routing and submission callback.
 
 use crate::*;
 use onchina::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};

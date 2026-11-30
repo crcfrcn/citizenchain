@@ -1,4 +1,4 @@
-//! 省储行固定年度利息 benchmark。
+//! 省储行固定年度利息 benchmark。 / Provincial Reserve Bank fixed annual interest benchmark.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -10,7 +10,7 @@ use frame_support::traits::{Get, Hooks};
 mod benchmarks {
     use super::*;
 
-    /// 年度边界 finalize：向固定 43 家省储行主账户发行，并原子更新三项审计状态。
+    /// 年度边界 finalize：向固定 43 家省储行主账户发行，并原子更新三项审计状态。 / Annual boundary finalize: issue to fixed 43 Provincial Reserve Bank main accounts, and atomically update the status of three audits.
     #[benchmark]
     fn on_finalize_settlement() {
         let blocks_per_year = T::BlocksPerYear::get();

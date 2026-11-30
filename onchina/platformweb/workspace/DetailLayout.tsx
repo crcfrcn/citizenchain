@@ -1,4 +1,4 @@
-// 提供机构详情页共享侧边导航和内容布局。
+// 提供机构详情页共享侧边导航和内容布局。 / Provide the agency details page to share side navigation and content layout.
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -29,7 +29,7 @@ interface Props {
   subtitle?: React.ReactNode;
   status?: React.ReactNode;
   headerExtra?: React.ReactNode;
-  /** 首屏默认选中的 section（须在 items 内,否则回退首项）。 */
+  /** 首屏默认选中的 section（须在 items 内,否则回退首项）。 / The section selected by default on the first screen (must be in items, otherwise the first item will be returned). */
   initialActiveKey?: string;
 }
 

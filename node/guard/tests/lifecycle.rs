@@ -1,4 +1,4 @@
-//! 验证机构和CID生命周期的合法状态、固定身份及异常记录。
+//! 验证机构和CID生命周期的合法状态、固定身份及异常记录。 / Verify the legal status, fixed identity and abnormal records of the institution and CID lifecycle.
 
 use super::*;
 
@@ -95,8 +95,8 @@ fn candidate_identity(updated_at: u32) -> CitizenCandidateIdentity {
 
 #[test]
 fn cid_guard_checks_only_province_city_code_profit_and_checksum() {
-    // 随机段和年份段故意使用非数字、非标准长度；只要四项受保护规则及由原始
-    // 载荷计算出的校验位正确，NodeGuard 就不额外背书 N9/年份派生规则。
+    // 随机段和年份段故意使用非数字、非标准长度；只要四项受保护规则及由原始 / Random segments and year segments deliberately use non-numeric and non-standard lengths; as long as the four protected rules and the original
+    // 载荷计算出的校验位正确，NodeGuard 就不额外背书 N9/年份派生规则。 / If the check bit calculated by the load is correct, NodeGuard will not additionally endorse the N9/year derived rule.
     let cid = cid_with_unchecked_tail(b"GD001", b"NRC", b'0', b"X", b"");
     assert_eq!(parse_cid(&cid), Ok(*b"NRC\0"));
 
@@ -200,7 +200,7 @@ fn candidate_identity_requires_active_normal_voter_and_locks_identity_fields() {
         Ok(())
     );
 
-    // 没有投票身份时不能生成竞选身份。
+    // 没有投票身份时不能生成竞选身份。 / If you don't have a voting status, you can't generate a campaign identity.
     let mut without_voting = citizen_state(&cid);
     without_voting.remove(&storage_key::voting_identity(&cid));
     without_voting.insert(candidate_key.clone(), candidate_identity(2).encode());
@@ -209,7 +209,7 @@ fn candidate_identity_requires_active_normal_voter_and_locks_identity_fields() {
         Err(crate::guard::cid_lifecycle::GuardError::CitizenCandidateIdentityWithoutVotingIdentity)
     );
 
-    // 候选人的出生区划、性别和出生日期一经写入不得改变。
+    // 候选人的出生区划、性别和出生日期一经写入不得改变。 / The candidate's birth zoning, gender and date of birth shall not be changed once it is written.
     let mut changed_locked = created.clone();
     let mut changed = candidate_identity(3);
     changed.birth_date = 20010101;
@@ -229,7 +229,7 @@ fn candidate_identity_requires_active_normal_voter_and_locks_identity_fields() {
         Err(crate::guard::cid_lifecycle::GuardError::CitizenCandidateIdentityLockedFieldChanged)
     );
 
-    // 姓名可更新，但 updated_at 必须等于发生变化的当前区块。
+    // 姓名可更新，但 updated_at 必须等于发生变化的当前区块。 / The name can be updated, but the updated_at must be equal to the current block that has changed.
     let mut renamed = created.clone();
     let mut renamed_identity = candidate_identity(3);
     renamed_identity.family_name = b"Updated".to_vec();
@@ -257,7 +257,7 @@ fn candidate_identity_requires_active_normal_voter_and_locks_identity_fields() {
         Err(crate::guard::cid_lifecycle::GuardError::CitizenCandidateIdentityUpdateHeightInvalid)
     );
 
-    // SCALE 值必须精确消费，尾随字节同样拒绝。
+    // SCALE 值必须精确消费，尾随字节同样拒绝。 / THE SCALE VALUE MUST BE ACCURATELY CONSUMED, AND THE TAILING BYTE IS ALSO REJECTED.
     let mut malformed = created.clone();
     malformed
         .get_mut(&candidate_key)
@@ -373,7 +373,7 @@ fn cid_guard_keeps_its_existing_rules_for_u32_year_cids() {
 fn frozen_institution_identity_is_read_from_original_records_and_cannot_be_deleted() {
     use sc_service::ChainSpec;
     let spec =
-        node::chain::ChainSpec::from_json_bytes(include_bytes!("../../citizenchain.json").to_vec())
+        node::chain::ChainSpec::from_json_bytes(include_bytes!("../../../chains/citizenchain-cn.json").to_vec())
             .unwrap();
     let storage = spec.as_storage_builder().build_storage().unwrap();
     let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
@@ -439,7 +439,7 @@ fn institution_layout_conversion_keeps_genesis_identity_rules() {
         person_cid: citizen_cid_number("layout-identity"),
     });
     let representative = record.legal_representative.as_ref().unwrap();
-    // 夹具准确保留旧账户字段，但节点生产代码只调用Runtime所属解码器。
+    // 夹具准确保留旧账户字段，但节点生产代码只调用Runtime所属解码器。 / Fixtures accurately retains the old account field, but the node production code only calls the decoder belonging to Runtime.
     let legacy = (
         &record.cid_full_name,
         &record.cid_short_name,

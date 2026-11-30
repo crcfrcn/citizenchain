@@ -1,4 +1,4 @@
-//! 验证受保护机构组成、法定岗位及规范人员CID及法定席位约束。
+//! 验证受保护机构组成、法定岗位及规范人员CID及法定席位约束。 / Verify the composition of protected institutions, statutory posts and standardized personnel CID and legal seat constraints.
 
 use super::*;
 

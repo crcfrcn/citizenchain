@@ -1,4 +1,4 @@
-//! 生成运行时升级原因及代码信息摘要。
+//! 生成运行时升级原因及代码信息摘要。 / Generate a summary of the reason for the runtime upgrade and code information.
 
 use crate::types::RuntimeUpgradeDetail;
 

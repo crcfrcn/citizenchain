@@ -1,4 +1,4 @@
-// 汇总机构治理草稿、当前链状态和提交审阅。
+// 汇总机构治理草稿、当前链状态和提交审阅。 / Summarize the draft of institutional governance, the current chain status and submit for review.
 
 import { IdentityCidText } from '../codes/identityCid';
 import { useCallback, useEffect, useRef, useState } from 'react';

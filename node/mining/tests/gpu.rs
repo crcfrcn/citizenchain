@@ -1,4 +1,4 @@
-//! 验证难度到大端目标值的零值、边界和往返转换。
+//! 验证难度到大端目标值的零值、边界和往返转换。 / Verification is difficult to zero value, boundary and round-trip conversion of the target value of the large end.
 
 use super::*;
 
@@ -12,7 +12,7 @@ fn difficulty_to_target_be_zero_returns_zeros() {
 #[test]
 fn difficulty_to_target_be_one_returns_max() {
     let result = difficulty_to_target_be(U256::one());
-    // U256::MAX / 1 = U256::MAX → 全 0xFF
+    // U256::MAX / 1 = U256::MAX → 全 0xFF / U256::MAX / 1 = U256::MAX → Full 0xFF
     assert_eq!(result, [u64::MAX; 4]);
 }
 

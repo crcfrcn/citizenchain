@@ -1,18 +1,20 @@
-// 验证导航顺序、下载状态跨页保留及离线安装失败重试。
+// 验证导航顺序、下载状态跨页保留及离线安装失败重试。 / Verify the navigation order, download status cross-page retention and offline installation failure retry.
 
 import {beforeEach,expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import type {DesktopUpdateInfo,DesktopUpdateProgress} from '../control/types';
 import App from '../desktop/App';
-const updates=vi.hoisted(()=>({check:vi.fn(),status:vi.fn(),download:vi.fn(),install:vi.fn()}));
-vi.mock('../control/api',()=>({settingsApi:{checkDesktopUpdate:updates.check,desktopUpdateStatus:updates.status,
+const updates=vi.hoisted(()=>({nodeStatus:vi.fn(),identity:vi.fn(),check:vi.fn(),status:vi.fn(),download:vi.fn(),install:vi.fn()}));
+vi.mock('../control/api',()=>({homeNodeApi:{getNodeStatus:updates.nodeStatus,getNodeIdentity:updates.identity},settingsApi:{checkDesktopUpdate:updates.check,desktopUpdateStatus:updates.status,
   downloadDesktopUpdate:updates.download,installDesktopUpdate:updates.install}}));
-vi.mock('../control/index',()=>({HomeNodeSection:()=> <p>首页面板</p>,
+vi.mock('../control/index',()=>({HomeNodeSection:({session}:{session:import('../control/HomeNodeSection').NodeSession})=> <><p>首页面板</p><button onClick={()=>session.applyStatus({running:true,state:'stopping',pid:null,lastError:null})}>模拟停止中</button></>,
   SettingsSection:({desktopUpdateInfo,onUpdateDesktop}:{desktopUpdateInfo:DesktopUpdateInfo;onUpdateDesktop:()=>Promise<void>})=> <>
     <p>设置面板</p><output data-testid="update-state">{JSON.stringify(desktopUpdateInfo)}</output>
     <button disabled={['downloading','installing'].includes(desktopUpdateInfo.status)} onClick={()=>void onUpdateDesktop()}>操作更新</button>
   </>,OtherTabsSection:({activeKey}:{activeKey:string})=> <p>{activeKey}</p>}));
 beforeEach(()=>{
+  updates.nodeStatus.mockReset().mockResolvedValue({running:false,state:'stopped',pid:null,lastError:null});
+  updates.identity.mockReset().mockResolvedValue({peerId:null,role:null,genesisHash:null,countryCode:null});
   updates.check.mockReset().mockResolvedValue(null);
   updates.status.mockReset().mockResolvedValue({status:'idle',version:null,downloaded:0,total:0,error:null});
   updates.download.mockReset();updates.install.mockReset().mockResolvedValue(undefined);
@@ -75,4 +77,64 @@ it('缓存包缺失后允许重新下载，不反复尝试安装坏包',async()=
   fireEvent.click(screen.getByRole('button',{name:'操作更新'}));
   await waitFor(()=>expect(state().status).toBe('ready'));
   expect(updates.install).toHaveBeenCalledOnce();expect(updates.download).toHaveBeenCalledOnce();view.unmount();
+});
+
+it('离开首页后仍刷新国家胶囊，停止或身份失败立即清除',async()=>{
+  vi.useFakeTimers();
+  let view:ReturnType<typeof render>|undefined;
+  try {
+    updates.nodeStatus.mockResolvedValue({running:true,state:'running',pid:null,lastError:null});
+    updates.identity.mockResolvedValue({countryCode:'CN'});
+    view=render(<App/>);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
+    expect(screen.getByLabelText('国家代码 CN')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'模拟停止中'}));
+    expect(screen.queryByLabelText(/国家代码/)).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'挖矿'}));
+    updates.nodeStatus.mockResolvedValue({running:false,state:'exited',pid:null,lastError:'exit'});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+    expect(screen.queryByLabelText(/国家代码/)).toBeNull();
+    updates.nodeStatus.mockResolvedValue({running:true,state:'running',pid:null,lastError:null});
+    updates.identity.mockResolvedValue({countryCode:'US'});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+    expect(screen.getByLabelText('国家代码 US')).toBeTruthy();
+    expect(screen.getByText('citizenchain')).toBeTruthy();
+    updates.identity.mockRejectedValue(new Error('RPC unavailable'));
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+    expect(screen.queryByLabelText(/国家代码/)).toBeNull();
+    expect(updates.nodeStatus).toHaveBeenCalledTimes(4);
+  } finally {view?.unmount();vi.useRealTimers();}
+});
+
+it('慢于心跳的身份响应仍生效，状态停止不等待身份请求，超时及迟到结果不恢复胶囊',async()=>{
+  vi.useFakeTimers(); let view:ReturnType<typeof render>|undefined;
+  try {
+    updates.nodeStatus.mockResolvedValue({running:true,state:'running',pid:null,lastError:null});
+    let finish!:(value:{countryCode:string})=>void;
+    updates.identity.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+    view=render(<App/>);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(6000);});
+    expect(updates.identity).toHaveBeenCalledTimes(1);
+    await act(async()=>finish({countryCode:'US'}));
+    expect(screen.getByLabelText('国家代码 US')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'挖矿'}));
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+    const late=finish;
+    updates.nodeStatus.mockResolvedValue({running:false,state:'exited',pid:null,lastError:'exit'});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+    expect(screen.queryByLabelText(/国家代码/)).toBeNull();
+    await act(async()=>late({countryCode:'CN'}));
+    expect(screen.queryByLabelText(/国家代码/)).toBeNull();
+    updates.nodeStatus.mockResolvedValue({running:true,state:'running',pid:null,lastError:null});
+    updates.identity.mockResolvedValueOnce({countryCode:'CN'});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+    expect(screen.getByLabelText('国家代码 CN')).toBeTruthy();
+    updates.identity.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+    await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+    const timedOut=finish;
+    await act(async()=>{await vi.advanceTimersByTimeAsync(15000);});
+    expect(screen.queryByLabelText(/国家代码/)).toBeNull();
+    await act(async()=>timedOut({countryCode:'US'}));
+    expect(screen.queryByLabelText(/国家代码/)).toBeNull();
+  } finally {view?.unmount();vi.useRealTimers();}
 });

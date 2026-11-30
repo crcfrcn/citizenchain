@@ -1,4 +1,4 @@
-//! 公民链 Ethereum 接入；交易/事件始终绑定执行状态，状态查询使用请求指定块。
+//! 公民链 Ethereum 接入；交易/事件始终绑定执行状态，状态查询使用请求指定块。 / CitizenChain Ethereum access; transactions/events always bind the execution status, and the status query uses the request to specify the block.
 use ::runtime;
 use codec::{DecodeAll, Encode};
 use futures::future::BoxFuture;
@@ -29,10 +29,10 @@ use subxt::backend::rpc::RpcClient;
 use subxt::{Metadata, OnlineClient};
 use tokio::sync::{broadcast, Mutex, RwLock};
 
-/// 近期索引上限与官方分叉缓存一致，重启时从现有链状态重建。
+/// 近期索引上限与官方分叉缓存一致，重启时从现有链状态重建。 / The recent index upper limit is consistent with the official fork cache, and it is rebuilt from the existing chain state when restarted.
 const RETAINED_BLOCKS: usize = 256;
 
-/// 内部请求只调用节点已有原生模块；错误及缺失结果不得被当作空存储或零 nonce。
+/// 内部请求只调用节点已有原生模块；错误及缺失结果不得被当作空存储或零 nonce。 / Internal requests only call the native module that the node already has; errors and missing results shall not be treated as empty storage or zero nonce.
 async fn native_request(
     native: &RpcModule<()>,
     method: &str,
@@ -59,7 +59,7 @@ async fn native_request(
         .ok_or_else(|| ErrorObjectOwned::owned(-32603, "原生 RPC 响应缺少结果", None::<()>))
 }
 
-/// OriginalAccount 使用官方 Identity 存储键；通过真实链后端读取，禁止在宿主线程调用 Runtime 存储。
+/// OriginalAccount 使用官方 Identity 存储键；通过真实链后端读取，禁止在宿主线程调用 Runtime 存储。 / OriginalAccount uses the official Identity storage key; through the real chain back-end reading, it is forbidden to call Runtime storage in the host thread.
 async fn account_at(
     native: &RpcModule<()>,
     address: H160,
@@ -85,7 +85,7 @@ async fn account_at(
     }
 }
 
-/// 标准 Ethereum 订阅参数直接绑定官方类型，未知类型及多余参数必须拒绝。
+/// 标准 Ethereum 订阅参数直接绑定官方类型，未知类型及多余参数必须拒绝。 / The standard Ethereum subscription parameters are directly bound to the official type, and unknown types and redundant parameters must be rejected.
 fn subscription_request(
     params: &jsonrpsee::types::Params<'_>,
 ) -> Result<(SubscriptionKind, Option<SubscriptionOptions>), ErrorObjectOwned> {
@@ -121,7 +121,7 @@ fn failure(message: impl Into<String>) -> ClientError {
     )))
 }
 
-/// 只使用宿主既有进程内模块；不增加端口、公开Unsafe方法或另建网络连接。
+/// 只使用宿主既有进程内模块；不增加端口、公开Unsafe方法或另建网络连接。 / Only use the host's existing in-process modules; do not add ports, disclose Unsafe methods or build separate network connections.
 #[derive(Clone)]
 struct Native(Arc<RpcModule<()>>);
 
@@ -150,7 +150,7 @@ impl Native {
     }
 }
 
-/// JSON原始值沿用公开RPC合同，保留大整数、null和错误data。
+/// JSON原始值沿用公开RPC合同，保留大整数、null和错误data。 / The original value of JSON follows the public RPC contract, retaining large integers, nulls and error data.
 fn raw_result(response: &str) -> std::result::Result<Raw, RpcError> {
     let response: jsonrpsee::types::Response<'_, Raw> =
         serde_json::from_str(response).map_err(RpcError::Deserialization)?;
@@ -261,7 +261,7 @@ impl subxt::ext::subxt_rpcs::client::RpcClientT for Native {
     }
 }
 
-/// 区块正文和事件使用父状态的唯一合同；0块没有父执行状态。
+/// 区块正文和事件使用父状态的唯一合同；0块没有父执行状态。 / The block body and event use the unique contract of the parent state; block 0 does not have the parent execution state.
 fn execution_hash(number: u32, hash: H256, parent: H256) -> H256 {
     if number == 0 {
         hash
@@ -303,9 +303,9 @@ impl Blocks {
                     header.number
                 ))
             })?;
-        // 每块新建独立Inner，不修改其他请求或全局客户端的metadata。
-        // 长驻客户端的旧metadata不含V5扩展版本1，会使回执解码失败并冻结latest。
-        // 正文使用执行父状态；余额、模拟等状态查询仍使用请求自身的区块。
+        // 每块新建独立Inner，不修改其他请求或全局客户端的metadata。 / Each block creates a new independent Inner, and does not modify the metadata of other requests or global clients.
+        // 长驻客户端的旧metadata不含V5扩展版本1，会使回执解码失败并冻结latest。 / The old metadata of the long-term client does not contain V5 extension version 1, which will cause the receipt decoding to fail and freeze the latest.
+        // 正文使用执行父状态；余额、模拟等状态查询仍使用请求自身的区块。 / The text uses the execution parent state; balance, simulation and other status queries still use the request its own block.
         let client = OnlineClient::<SrcChainConfig>::from_rpc_client_with(
             genesis,
             subxt::client::RuntimeVersion {
@@ -382,19 +382,19 @@ impl BlockInfoProvider for Blocks {
 
 #[derive(Clone)]
 struct Ethereum {
-    /// 索引状态只影响Ethereum方法，不控制节点或原生RPC生命周期。
+    /// 索引状态只影响Ethereum方法，不控制节点或原生RPC生命周期。 / The index status only affects the Ethereum method and does not control the node or native RPC lifecycle.
     status: tokio::sync::watch::Sender<Option<String>>,
     native: Native,
     blocks: Blocks,
     receipts: ReceiptProvider<Blocks>,
     fees: FeeHistoryProvider,
     prefix: Arc<Mutex<Option<(u32, H256)>>>,
-    // 最佳块发布块头，最终块发布日志；SDK公开组件负责回执、分叉裁剪及费用统计。
+    // 最佳块发布块头，最终块发布日志；SDK公开组件负责回执、分叉裁剪及费用统计。 / The best block release header, the final block release log; SDK public components are responsible for receipt, fork cropping and cost statistics.
     heads: broadcast::Sender<Block>,
     logs: broadcast::Sender<Log>,
 }
 
-/// 任意退出都撤销就绪状态；已报告的原始错误不能被清理覆盖。
+/// 任意退出都撤销就绪状态；已报告的原始错误不能被清理覆盖。 / Any exit will revoke the readiness status; the original errors that have been reported cannot be cleaned up and overwritten.
 struct IndexGuard {
     status: tokio::sync::watch::Sender<Option<String>>,
     reported: bool,
@@ -435,7 +435,7 @@ impl Ethereum {
             None => Ok(()),
         }
     }
-    /// Ethereum列表来自已执行区块；被原生过滤的外层调用不构成Ethereum交易或回执。
+    /// Ethereum列表来自已执行区块；被原生过滤的外层调用不构成Ethereum交易或回执。 / The Ethereum list comes from the executed block; the natively filtered outer call does not constitute an Ethereum transaction or receipt.
     async fn block_receipts(
         &self,
         block: &SubstrateBlock,
@@ -670,7 +670,7 @@ impl Ethereum {
     }
 }
 
-/// 查询按指定状态执行；链上API负责执行、收费和资源检查。
+/// 查询按指定状态执行；链上API负责执行、收费和资源检查。 / The query is executed according to the specified state; the on-chain API is responsible for execution, charging and resource inspection.
 fn dry_run_config(
     pending: bool,
     overrides: Option<StateOverrideSet>,
@@ -761,7 +761,7 @@ impl EthRpcServer for Ethereum {
     }
     async fn get_balance(&self, address: H160, at: BlockNumberOrTagOrHash) -> RpcResult<U256> {
         self.ensure_ready()?;
-        // 映射及账户必须读取同一请求块；仅展示总余额，不改变 Runtime 的可支配余额 API。
+        // 映射及账户必须读取同一请求块；仅展示总余额，不改变 Runtime 的可支配余额 API。 / The mapping and account must read the same request block; only the total balance is displayed, and the disposable balance API of Runtime is not changed.
         let at = self.resolve_hash(at).await?;
         let account = account_at(&self.native.0, address, Some(at)).await?;
         let key = nodeclient::query::system_account_key(&format!("0x{}", hex::encode(account)))
@@ -828,7 +828,7 @@ impl EthRpcServer for Ethereum {
                 (address, slot.to_big_endian()).encode(),
             )
             .await?;
-        // Ethereum读取非合约或未设置槽位时保持32字节零值；传输及解码错误仍拒绝。
+        // Ethereum读取非合约或未设置槽位时保持32字节零值；传输及解码错误仍拒绝。 / Ethereum maintains a 32-byte zero value when reading non-contract or unset slots; transmission and decoding errors are still rejected.
         Ok(value.ok().flatten().unwrap_or_else(|| vec![0; 32]).into())
     }
     async fn estimate_gas(
@@ -879,7 +879,7 @@ impl EthRpcServer for Ethereum {
         let signed =
             TransactionSigned::decode(&payload.0).map_err(|_| EthRpcError::InvalidTransaction)?;
         let transaction = GenericTransaction::from_signed(signed, U256::zero(), None);
-        // 维持禁止未保护交易的既有规则；不同Ethereum交易类型按公开EIP编码识别。
+        // 维持禁止未保护交易的既有规则；不同Ethereum交易类型按公开EIP编码识别。 / Maintain the existing rules prohibiting unprotected transactions; different Ethereum transaction types are identified by public EIP coding.
         if transaction.chain_id.is_none()
             || (payload.0.first().is_some_and(|b| *b < 0x80)
                 && transaction.chain_id == Some(U256::zero()))
@@ -1017,7 +1017,7 @@ impl EthRpcServer for Ethereum {
     }
     async fn get_logs(&self, filter: Option<Filter>) -> RpcResult<FilterResults> {
         self.ensure_ready()?;
-        // 把标签一次解析到当前快照，SQL查询与SDK公开索引使用同一高度口径。
+        // 把标签一次解析到当前快照，SQL查询与SDK公开索引使用同一高度口径。 / The label is parsed to the current snapshot at once, and the SQL query uses the same height caliber as the SDK public index.
         let best = self.blocks.latest_block().await.number();
         let finalized = self.blocks.latest_finalized_block().await.number();
         let first = self.receipts.first_evm_block().unwrap_or(0);
@@ -1034,8 +1034,8 @@ impl EthRpcServer for Ethereum {
             })
             .await
             .map_err(ClientError::from)?;
-        // 通知处理可能落后于真实最佳链；与回执查询一样，逐高度核对规范链，
-        // 不把尚未裁剪的旧分支日志暴露给调用方。读取失败必须传播。
+        // 通知处理可能落后于真实最佳链；与回执查询一样，逐高度核对规范链， / Notification processing may lag behind the real best chain; like the receipt query, check the standard chain by height,
+        // 不把尚未裁剪的旧分支日志暴露给调用方。读取失败必须传播。 / Do not expose the old branch logs that have not been cropped to the caller. Reading failure must be spread.
         let mut canonical = std::collections::BTreeMap::new();
         let mut result = Vec::with_capacity(logs.len());
         for log in logs {
@@ -1117,7 +1117,7 @@ impl EthRpcServer for Ethereum {
                 .boxed(),
         };
         let mut status = self.status.subscribe();
-        // 订阅建立前再次核对，覆盖首次检查与订阅状态监听之间的失败竞态。
+        // 订阅建立前再次核对，覆盖首次检查与订阅状态监听之间的失败竞态。 / Check again before the subscription is established to cover the failed competition between the first check and the subscription status monitoring.
         if let Err(error) = self.ensure_ready() {
             pending.reject(ErrorObjectOwned::from(error)).await;
             return;
@@ -1167,7 +1167,7 @@ fn notices<T: Clone + Send + 'static>(
     })
 }
 
-/// 旧前缀只认可公开合同中的准确缺API错误；其他错误继续向必要任务传播。
+/// 旧前缀只认可公开合同中的准确缺API错误；其他错误继续向必要任务传播。 / The old prefix only recognizes the exact missing API error in the public contract; other errors continue to spread to the necessary tasks.
 fn before_revive(error: &ClientError) -> bool {
     match error {
         ClientError::Jsonrpsee(jsonrpsee::core::ClientError::Call(error)) =>
@@ -1222,7 +1222,7 @@ impl Ethereum {
                 .await;
         }
         let mut parent = previous.hash();
-        // 最终性跳高逐块核实并发布，循环不收集整段数据；近期存储仍由SDK限定256块。
+        // 最终性跳高逐块核实并发布，循环不收集整段数据；近期存储仍由SDK限定256块。 / When finalized height jumps, verify and publish every intervening block individually without collecting the full range; the SDK still limits recent storage to 256 blocks.
         for number in previous.number() + 1..=block.number() {
             let next = self
                 .blocks
@@ -1261,7 +1261,7 @@ impl Ethereum {
     }
 }
 
-/// 公民链只接管读取上下文与RPC编排；框架公开的回执、分叉裁剪及费用组件保持原样。
+/// 公民链只接管读取上下文与RPC编排；框架公开的回执、分叉裁剪及费用组件保持原样。 / CitizenChain only takes over the reading context and RPC arrangement; the receipt, fork cropping and cost components of the framework public remain the same.
 pub(crate) async fn initialize(
     native: RpcModule<()>,
 ) -> std::result::Result<
@@ -1272,8 +1272,8 @@ pub(crate) async fn initialize(
     let native = Native(Arc::new(native));
     let blocks = Blocks::new(&native).await?;
     let api = OnlineClient::<SrcChainConfig>::from_rpc_client(blocks.rpc.clone()).await?;
-    // Native会话内保持同一链身份；正式冻结身份已由原NodeGuard核验。
-    // Ethereum公开适配同样用于隔离验收链，不另加固定创世限制。
+    // Native会话内保持同一链身份；正式冻结身份已由原NodeGuard核验。 / Maintain the same chain identity in the Native session; the official frozen identity has been verified by the original NodeGuard.
+    // Ethereum公开适配同样用于隔离验收链，不另加固定创世限制。 / Ethereum public adaptation is also used for the isolated acceptance chain, without fixed creation restrictions.
     if api.genesis_hash() != blocks.genesis {
         return Err(ClientError::ChainMismatch.into());
     }
@@ -1309,7 +1309,7 @@ pub(crate) async fn initialize(
         heads: broadcast::channel(16).0,
         logs: broadcast::channel(16).0,
     };
-    // 先接收通知，再重建快照；重建期间的新块由同一有界订阅保留。
+    // 先接收通知，再重建快照；重建期间的新块由同一有界订阅保留。 / Receive the notification first, and then rebuild the snapshot; the new block during the reconstruction period is kept by the same bounded subscription.
     let mut best = ethereum
         .blocks
         .rpc

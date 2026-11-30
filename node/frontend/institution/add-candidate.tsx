@@ -1,18 +1,18 @@
-// 搜索和添加清算行候选机构。
+// 搜索和添加清算行候选机构。 / Search and add the liquidation line candidate institutions.
 
 import { IdentityCidText } from '../client/identityCid';
 import { sanitizeError } from "../client/tauri";
 import { institutionReadApi } from "./api";
 import type { EligibleClearingBankCandidate } from "./types";
-// "添加清算行"页:输入 cid_number / 关键字 → debounce 自动搜 CID 候选 → 选中即进入下一步。
-// 回车直接选第一个候选,cidNumber 字符串透传,链上判定由 check-multisig 视图统一处理。
+// "添加清算行"页:输入 cid_number / 关键字 → debounce 自动搜 CID 候选 → 选中即进入下一步。 / "Add Clearing Line" page: Enter cid_number / keyword → debounce automatically search CID candidates → select to enter the next step.
+// 回车直接选第一个候选,cidNumber 字符串透传,链上判定由 check-multisig 视图统一处理。 / The return car directly selects the first candidate, the cidNumber string is transmitted, and the on-chain judgment is processed by the check-multisig view.
 
 import { useEffect, useState } from 'react';
 
 type Props = {
   onBack: () => void;
   onSelectCandidate: (c: EligibleClearingBankCandidate) => void;
-  /** 已知 cid_number 直接进入下一步(empty 视图列表 → 直接 check-multisig)。 */
+  /** 已知 cid_number 直接进入下一步(empty 视图列表 → 直接 check-multisig)。 / Known cid_number goes directly to the next step (empty view list → directly check-multisig). */
   onSelectKnownCid: (cidNumber: string) => void;
 };
 
@@ -22,7 +22,7 @@ export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCi
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 输入防抖 300ms 后调 CID
+  // 输入防抖 300ms 后调 CID / Input anti-shake 300ms rear adjustment CID
   useEffect(() => {
     if (query.trim().length === 0) {
       setResults([]);
@@ -58,7 +58,7 @@ export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCi
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            // 回车选中第一个候选(无候选时静默)
+            // 回车选中第一个候选(无候选时静默) / Return to select the first candidate (silence when there is no candidate)
             if (e.key === 'Enter' && results.length > 0) onSelectCandidate(results[0]);
           }}
         />

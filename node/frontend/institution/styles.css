@@ -1,4 +1,4 @@
-/* 定义机构列表、资料和治理页面的专用样式。 */
+/* 定义机构列表、资料和治理页面的专用样式。 / Define the dedicated style of the institutional list, information and governance page. */
 
 .institution-assignment-card {
   display: grid;
@@ -15,7 +15,7 @@
 }
 
 
-/* 三个入口共用卡片布局；保留原方形序号及操作控件。 */
+/* 三个入口共用卡片布局；保留原方形序号及操作控件。 / The three entrances share the card layout; keep the original square serial number and operation control. */
 .institution-assignment-top {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border-color, #334155);
@@ -630,7 +630,7 @@ body:has(.institution-transfer-dialog[open]) {
   }
 }
 
-/* 四类机构入口的返回按钮与提案顶栏保持相同的顶部位置和行高。 */
+/* 四类机构入口的返回按钮与提案顶栏保持相同的顶部位置和行高。 / The return button at the entrance of the four-type institution maintains the same top position and row height as the top bar of the proposal. */
 .institution-pages .back-button {
   display: flex;
   align-items: center;
@@ -810,7 +810,7 @@ body:has(.institution-transfer-dialog[open]) {
   }
 }
 
-/* 三个储委会／储行任职页：按2da4e79恢复原卡片布局，仅作用本页。 */
+/* 三个储委会／储行任职页：按2da4e79恢复原卡片布局，仅作用本页。 / Three Reserve Committee/Storage Bank's service pages: restore the original card layout according to 2da4e79, and only work on this page. */
 .institution-roster .institution-assignment-card {
   display: grid;
   gap: 12px;
@@ -1009,7 +1009,7 @@ body:has(.institution-transfer-dialog[open]) {
   background: rgba(59, 130, 246, 0.2);
 }
 
-/* 投票详情恢复原任职卡片；票据与投票操作仍由原提案决定。 */
+/* 投票详情恢复原任职卡片；票据与投票操作仍由原提案决定。 / The voting details are restored to the original service card; the bill and voting operation are still decided by the original proposal. */
 .proposal-detail-page .institution-assignment-top {
   display: flex;
   min-height: 28px;

@@ -1,4 +1,4 @@
-//! 按真实Runtime元数据定位存储，解码SCALE账户并安全截断UTF-8展示文本。
+//! 按真实Runtime元数据定位存储，解码SCALE账户并安全截断UTF-8展示文本。 / Locate and store according to the real Runtime metadata, decode the SCALE account and safely truncate the UTF-8 display text.
 
 #![allow(clippy::result_large_err)]
 use runtime;
@@ -10,8 +10,8 @@ use frame_metadata::RuntimeMetadata;
 use frame_metadata::RuntimeMetadataPrefixed;
 use frame_metadata::META_RESERVED;
 
-/// 原生规则使用编译期类型的键，物理存储名由执行区块的真实元数据决定。
-/// 按稳定 pallet 编号定位前缀；不修改键后缀、SCALE 值或链状态，也不按版本猜测名称。
+/// 原生规则使用编译期类型的键，物理存储名由执行区块的真实元数据决定。 / The native rule uses the keys of the compilation period type, and the physical storage name is determined by the real metadata of the execution block.
+/// 按稳定 pallet 编号定位前缀；不修改键后缀、SCALE 值或链状态，也不按版本猜测名称。 / Position the prefix according to the stable pallet number; do not modify the key suffix, SCALE value or chain status, and do not guess the name by version.
 #[derive(Clone)]
 pub struct RuntimeStorage {
     prefixes: Vec<([u8; 16], [u8; 16])>,
@@ -19,11 +19,11 @@ pub struct RuntimeStorage {
     migration: runtime::MigrationState,
 }
 
-/// 原始记录及其已确定的物理布局；旧账户字段不代表人员资格。
+/// 原始记录及其已确定的物理布局；旧账户字段不代表人员资格。 / The original record and its determined physical layout; the old account field does not represent personnel qualifications.
 pub struct StorageRecord {
-    /// 节点从所查询物理键取得的原始SCALE值。
+    /// 节点从所查询物理键取得的原始SCALE值。 / The original SCALE value obtained by the node from the queryed physical key.
     pub bytes: Vec<u8>,
-    /// 布局由实际元数据或已验证迁移来源确定，不能试解码猜测。
+    /// 布局由实际元数据或已验证迁移来源确定，不能试解码猜测。 / Determine the layout from actual metadata or verified migration provenance; do not guess by attempting decodes.
     pub legacy: bool,
 }
 
@@ -65,7 +65,7 @@ impl RuntimeStorage {
         Ok(indexed)
     }
 
-    /// 根据执行 Runtime 的完整元数据建立存储定位，重复身份和受保护模块缺失均失败。
+    /// 根据执行 Runtime 的完整元数据建立存储定位，重复身份和受保护模块缺失均失败。 / Based on the complete metadata of running Runtime, storage positioning is established, and duplicate identities and missing protected modules fail.
     pub fn from_metadata(bytes: &[u8]) -> Result<Self, String> {
         let compiled =
             runtime::Runtime::metadata_at_version(16).ok_or("节点编译期缺少 V16 元数据")?;
@@ -111,12 +111,12 @@ impl RuntimeStorage {
         })
     }
 
-    /// 机构原始值布局来自同一执行元数据；缺失声明不能视为新布局。
+    /// 机构原始值布局来自同一执行元数据；缺失声明不能视为新布局。 / The raw institution-value layout comes from the same execution metadata; a missing declaration does not imply the new layout.
     pub fn entity_legacy(&self, public: bool) -> Result<bool, String> {
         self.entity_layouts[usize::from(!public)].ok_or("实体元数据缺失".into())
     }
 
-    /// 迁移进度只经Runtime所属接口解析，错误记录不能退化成未迁移状态。
+    /// 迁移进度只经Runtime所属接口解析，错误记录不能退化成未迁移状态。 / Parse migration progress only through the Runtime-owned interface; an erroneous record must not degrade into a not-migrated state.
     pub fn with_state(
         mut self,
         read: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, String>,
@@ -141,7 +141,7 @@ impl RuntimeStorage {
         Ok(self)
     }
 
-    /// 当前存储所属迁移阶段，仅供节点检查中间状态，不授予任何业务权限。
+    /// 当前存储所属迁移阶段，仅供节点检查中间状态，不授予任何业务权限。 / The migration stage of the current storage is only for the node to check the intermediate status, and no business permissions are granted.
     pub fn migration(&self) -> runtime::MigrationState {
         self.migration
     }
@@ -156,7 +156,7 @@ impl RuntimeStorage {
         None
     }
 
-    /// 固定阶段内准确定位记录；迁移中才读取该迁移公开声明的未搬来源。
+    /// 固定阶段内准确定位记录；迁移中才读取该迁移公开声明的未搬来源。 / Accurately locate the record in a fixed stage; only read the unmoved source of the migration public declaration during the migration.
     pub fn read_raw(
         &self,
         key: &[u8],
@@ -215,7 +215,7 @@ impl RuntimeStorage {
         }
     }
 
-    /// 永久事实统一由所属Runtime解释机构布局；其它值原样交给各自规则。
+    /// 永久事实统一由所属Runtime解释机构布局；其它值原样交给各自规则。 / The permanent fact is unified by the layout of the Runtime interpretation agency; other values are handed over to the respective rules as they are.
     pub fn read(
         &self,
         key: &[u8],
@@ -234,7 +234,7 @@ impl RuntimeStorage {
         Ok(Some(record.bytes))
     }
 
-    /// 迁移中的来源键仍由Runtime声明解释，未知来源不能当作普通无关键。
+    /// 迁移中的来源键仍由Runtime声明解释，未知来源不能当作普通无关键。 / The source key in migration is still explained by the Runtime declaration, and the unknown source cannot be regarded as ordinary keyless.
     pub fn logical_key(&self, key: &[u8]) -> Result<Vec<u8>, String> {
         if self.migration == runtime::MigrationState::Complete && runtime::guard_retired_key(key) {
             return Err("迁移完成后仍存在已退役来源键".into());
@@ -249,7 +249,7 @@ impl RuntimeStorage {
         Ok(self.key(key, false))
     }
 
-    /// 枚举必须覆盖当前阶段的全部真实来源，不能漏掉尚未搬迁的机构记录。
+    /// 枚举必须覆盖当前阶段的全部真实来源，不能漏掉尚未搬迁的机构记录。 / The enumeration must cover all the real sources at the current stage, and the records of the institutions that have not been relocated cannot be omitted.
     pub fn physical_prefixes(&self, logical: &[u8]) -> Vec<Vec<u8>> {
         let mut prefixes = vec![self.key(logical, true)];
         if self.migration == runtime::MigrationState::Running {
@@ -268,8 +268,8 @@ impl RuntimeStorage {
         prefixes
     }
 
-    /// 解释同一已执行区块的物理搬迁，只有已声明且真实存在的来源删除才能合并。
-    /// 搬迁后立即消费仍保留逻辑删除，普通同值写入仍保留；不修改原始delta或提交状态。
+    /// 解释同一已执行区块的物理搬迁，只有已声明且真实存在的来源删除才能合并。 / Explain the physical relocation of the same executed block, and only the declared and real source deletion can be merged.
+    /// 搬迁后立即消费仍保留逻辑删除，普通同值写入仍保留；不修改原始delta或提交状态。 / Immediately after relocation, consumption is still retained for logical deletion, and ordinary equivalent writing is still retained; the original delta or submission status is not modified.
     pub fn transition_changes(
         &self,
         post: &Self,
@@ -283,7 +283,7 @@ impl RuntimeStorage {
         let mut grouped = BTreeMap::<Vec<u8>, Vec<(&Vec<u8>, &Option<Vec<u8>>)>>::new();
         for (key, value) in raw {
             let parent_key = self.logical_key(key)?;
-            // 完成块必须删除最后的来源键；完成态禁止的是残留/重写，不能拒绝本次真实删除。
+            // 完成块必须删除最后的来源键；完成态禁止的是残留/重写，不能拒绝本次真实删除。 / The completion block must delete the last source key; the completion state prohibits residual/rewriting, and cannot refuse this real deletion.
             let post_key = if value.is_none()
                 && self.migration == runtime::MigrationState::Running
                 && post.migration == runtime::MigrationState::Complete
@@ -305,7 +305,7 @@ impl RuntimeStorage {
             let target = post.key(&logical, true);
             let mut source = None;
             for (key, value) in &records {
-                // 删除记录的排序不代表来源身份；目标也可能在同一初始化中被消费。
+                // 删除记录的排序不代表来源身份；目标也可能在同一初始化中被消费。 / The sorting of deleted records does not represent the identity of the source; the target may also be consumed in the same initialization.
                 if value.is_none()
                     && **key != target
                     && runtime::guard_migration_target(key)
@@ -329,7 +329,7 @@ impl RuntimeStorage {
                 && (!moved
                     || records.len() != 2
                     || !records.iter().all(|(key, _)| Some(*key) == source || **key == target)
-                    // 双删除只允许消费刚搬入的目标，不能掩盖父状态已有的双来源冲突。
+                    // 双删除只允许消费刚搬入的目标，不能掩盖父状态已有的双来源冲突。 / Double deletion only allows consumption of newly moved targets, and cannot cover up the dual-source conflicts that are already in the parent state.
                     || raw.get(&target).is_some_and(Option::is_none)
                         && read_parent(&target)?.is_some())
             {
@@ -361,7 +361,7 @@ impl RuntimeStorage {
         Ok(delta)
     }
 
-    /// 父状态归写入它的 Runtime 所有；set_code更新代码后的首块尚未执行名称迁移。
+    /// 父状态归写入它的 Runtime 所有；set_code更新代码后的首块尚未执行名称迁移。 / The parent state belongs to the Runtime written to it; the name migration has not been performed on the first block after the set_code update code.
     pub fn at_state(
         client: &crate::types::FullClient,
         at: <runtime::opaque::Block as sp_runtime::traits::Block>::Hash,
@@ -385,7 +385,7 @@ impl RuntimeStorage {
         Self::from_metadata(metadata.as_slice())
     }
 
-    /// actual为true时定位真实读取键，为false时转为原生规则的键；后缀原样保留。
+    /// actual为true时定位真实读取键，为false时转为原生规则的键；后缀原样保留。 / When actual is true, it locates the real reading key, and when it is false, it turns into the key of the native rule; the suffix is kept as it is.
     pub fn key(&self, key: &[u8], actual: bool) -> Vec<u8> {
         for (compiled, runtime) in &self.prefixes {
             let (from, to) = if actual {
@@ -400,7 +400,7 @@ impl RuntimeStorage {
         key.to_vec()
     }
 
-    /// 为原生规则组织只读变更视图，保留删除事实并拒绝归属冲突。
+    /// 为原生规则组织只读变更视图，保留删除事实并拒绝归属冲突。 / Organize a read-only change view for the native rule, retain the deletion of facts and refuse to attribute conflicts.
     pub fn changes(
         &self,
         raw: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
@@ -415,7 +415,7 @@ impl RuntimeStorage {
     }
 }
 
-/// 父块事件解码和RPC能力探测只信任该块Runtime自身的完整元数据。
+/// 父块事件解码和RPC能力探测只信任该块Runtime自身的完整元数据。 / Parent block event decoding and RPC capability detection only trust the complete metadata of the block Runtime itself.
 pub fn decode_runtime_metadata(raw: &[u8]) -> Result<RuntimeMetadata, String> {
     let mut input = raw;
     let RuntimeMetadataPrefixed(prefix, metadata) = RuntimeMetadataPrefixed::decode(&mut input)
@@ -432,9 +432,9 @@ pub fn decode_runtime_metadata(raw: &[u8]) -> Result<RuntimeMetadata, String> {
     Ok(metadata)
 }
 
-// ──── SCALE 解码 ────
+// ──── SCALE 解码 ──── / ──── SCALE decoding ────
 
-/// 使用本链真实 AccountInfo 类型，拒绝截断及尾随数据，不以固定偏移猜测余额。
+/// 使用本链真实 AccountInfo 类型，拒绝截断及尾随数据，不以固定偏移猜测余额。 / Use the real AccountInfo type of this chain, refuse truncation and tailing data, and do not guess the balance by fixed offset.
 pub type AccountInfo = frame_system::AccountInfo<
     runtime::Nonce,
     <runtime::Runtime as frame_system::Config>::AccountData,
@@ -445,7 +445,7 @@ pub fn decode_account(data: &[u8]) -> Result<AccountInfo, String> {
     AccountInfo::decode_all(&mut &data[..]).map_err(|e| format!("System::Account 解码失败: {e}"))
 }
 
-/// 总余额包含保留资金及账户保留金；冻结额限制支出，不重复计入资产。
+/// 总余额包含保留资金及账户保留金；冻结额限制支出，不重复计入资产。 / The total balance includes reserved funds and account reserved funds; the frozen amount limits expenditure and is not duplicated into assets.
 pub fn account_total(account: &AccountInfo) -> Result<u128, String> {
     account
         .data
@@ -459,7 +459,7 @@ pub fn decode_hex_storage(hex_str: &str) -> Result<Vec<u8>, String> {
     hex::decode(clean).map_err(|e| format!("hex 解码失败: {e}"))
 }
 
-/// 严格解码提案 ID 列表；拒绝旧宽度、截断或尾随字节。
+/// 严格解码提案 ID 列表；拒绝旧宽度、截断或尾随字节。 / Strictly decode the list of proposal IDs; reject the old width, truncated or tailing bytes.
 pub fn decode_u128_vec(data: &[u8]) -> Result<Vec<u128>, String> {
     use codec::DecodeAll;
     Vec::<u128>::decode_all(&mut &data[..]).map_err(|e| format!("提案 ID 列表解码失败: {e}"))
@@ -494,7 +494,7 @@ pub fn read_compact_u32(data: &[u8], offset: usize) -> Result<(u32, usize), Stri
     }
 }
 
-/// 从当前位置解码 SCALE `CidNumber`，并推进 offset。
+/// 从当前位置解码 SCALE `CidNumber`，并推进 offset。 / Decode SCALE `CidNumber` from the current position and promote offset.
 pub fn decode_cid_number(data: &[u8], offset: &mut usize) -> Option<String> {
     let (len, len_len) = read_compact_u32(data, *offset).ok()?;
     *offset = offset.checked_add(len_len)?;
@@ -507,7 +507,7 @@ pub fn decode_cid_number(data: &[u8], offset: &mut usize) -> Option<String> {
     Some(cid)
 }
 
-/// 从当前位置解码 SCALE `RoleCode`，并推进 offset。
+/// 从当前位置解码 SCALE `RoleCode`，并推进 offset。 / Decode SCALE `RoleCode` from the current location and advance offset.
 pub fn decode_role_code(data: &[u8], offset: &mut usize) -> Option<String> {
     let (len, len_len) = read_compact_u32(data, *offset).ok()?;
     *offset = offset.checked_add(len_len)?;
@@ -537,9 +537,9 @@ pub fn decode_subject_cid_numbers(data: &[u8], offset: usize) -> Option<(Vec<Str
     Some((cids, pos))
 }
 
-// ──── summary 格式化(纯函数,便于单测) ────
+// ──── summary 格式化(纯函数,便于单测) ──── / ──── summary formatting (pure function, convenient for single test) ────
 
-/// 安全截断 UTF-8 字符串(按 Unicode 字符数计,避免切中 multi-byte 字符)。
+/// 安全截断 UTF-8 字符串(按 Unicode 字符数计,避免切中 multi-byte 字符)。 / Securely truncate UTF-8 strings (count by the number of Unicode characters, avoid cutting multi-byte characters).
 pub fn truncate_chars(s: &str, max_chars: usize) -> String {
     let mut chars = s.chars();
     let truncated: String = chars.by_ref().take(max_chars).collect();
@@ -554,7 +554,7 @@ pub fn truncate_chars(s: &str, max_chars: usize) -> String {
 #[path = "../tests/codec.rs"]
 mod tests;
 
-/// 提案 ID 和年内序号在 JSON 边界使用十进制字符串，避免 JavaScript 丢失精度。
+/// 提案 ID 和年内序号在 JSON 边界使用十进制字符串，避免 JavaScript 丢失精度。 / Proposal ID and annual serial number use decimal strings at the JSON boundary to avoid JavaScript loss of accuracy.
 pub fn serialize_decimal<S: serde::Serializer, T: core::fmt::Display>(
     value: &T,
     serializer: S,
@@ -562,7 +562,7 @@ pub fn serialize_decimal<S: serde::Serializer, T: core::fmt::Display>(
     serializer.collect_str(value)
 }
 
-/// 最终链中单个钱包的一笔实际资金变化；不合并钱包，不按调用意图编造金额。
+/// 最终链中单个钱包的一笔实际资金变化；不合并钱包，不按调用意图编造金额。 / The actual fund change of a single wallet in the final chain; do not merge the wallet and do not fabricate the amount according to the intention of the call.
 #[derive(Debug)]
 pub struct TransactionActivity {
     pub event_index: u32,
@@ -576,14 +576,14 @@ pub struct TransactionActivity {
     pub state: &'static str,
 }
 
-/// 事件总数用于稳定分页；非交易阶段的发行、奖励等收支也保留原事件位置。
+/// 事件总数用于稳定分页；非交易阶段的发行、奖励等收支也保留原事件位置。 / The total number of events is used to stabilize the paging; the issuance, reward and other income and expenditure in the non-transaction stage also retain the original event position.
 #[derive(Debug)]
 pub struct TransactionActivities {
     pub event_count: usize,
     pub records: Vec<TransactionActivity>,
 }
 
-/// 只按执行父元数据和实际余额事件生成逐钱包流水，不读取密钥、不写入链或索引。
+/// 只按执行父元数据和实际余额事件生成逐钱包流水，不读取密钥、不写入链或索引。 / Only generate wallet-by-wallet flow according to the execution parent metadata and actual balance events, without reading the key, not writing to the chain or index.
 pub fn transaction_activity(body:&[sp_runtime::OpaqueExtrinsic],raw:&[u8],metadata:&[u8],accounts:&[[u8;32]])->Result<TransactionActivities,String>{
     use scale_value::{Value,ValueDef,Composite};
     use std::collections::{BTreeSet,BTreeMap};
@@ -629,12 +629,12 @@ pub fn transaction_activity(body:&[sp_runtime::OpaqueExtrinsic],raw:&[u8],metada
             if name=="FeePaid"{paid.push((event_index,index,field(event,"account_id").and_then(account).ok_or("查询费用账户缺失")?,field(event,"fee").and_then(Value::as_u128).ok_or("查询费用缺失")?));}
         }
     }
-    // 同一实际转账的专用事件与Balances事件只记一次；重复同额转账按出现次数分别保留。
+    // 同一实际转账的专用事件与Balances事件只记一次；重复同额转账按出现次数分别保留。 / The special event and Balances event of the same actual transfer are only recorded once; repeated same-amount transfers are kept separately according to the number of occurrences.
     for (event_index,index,from,to,amount) in special{
         let key=(index,from,to,amount);if let Some(count)=generic.get_mut(&key){if *count>0{*count-=1;continue;}}
         for (id,direction) in [(from,"sent"),(to,"received")]{if amount>0&&accounts.contains(&id){output.push(TransactionActivity{event_index,extrinsic_index:index,account_id:id,direction,mode:"transfer".into(),transfer_count:1,amount_fen:amount,fee_fen:0,state:"success"});}}
     }
-    // 手续费扣款本身也是一笔支出；FeePaid只补充其费用分类，不重复制造扣款。
+    // 手续费扣款本身也是一笔支出；FeePaid只补充其费用分类，不重复制造扣款。 / The handling fee deduction itself is also an expense; FeePaid only supplements its expense classification and does not duplicate deductions.
     for (event_index,index,id,fee) in paid{if fee==0||!accounts.contains(&id){continue;}
         if let Some(row)=output.iter_mut().find(|row|row.extrinsic_index==index&&row.account_id==id&&row.mode=="withdraw"&&row.amount_fen==fee&&row.fee_fen==0){row.fee_fen=fee;row.mode="fee".into();}
         else{output.push(TransactionActivity{event_index,extrinsic_index:index,account_id:id,direction:"sent",mode:"fee".into(),transfer_count:0,amount_fen:fee,fee_fen:fee,state:"success"});}

@@ -1,8 +1,8 @@
-//! 验证维护数据库仅接受本地目标及HTTPS监听配置。
+//! 验证维护数据库仅接受本地目标及HTTPS监听配置。 / The verification and maintenance database only accepts local targets and HTTPS monitoring configurations.
 
 use super::database_url_targets_local_host_only;
 
-// 只解析配置，不连接数据库；各原生宿主共用相同TCP判断边界。
+// 只解析配置，不连接数据库；各原生宿主共用相同TCP判断边界。 / Only parse the configuration and do not connect to the database; each native host shares the same TCP judgment boundary.
 #[test]
 fn tcp_database_hosts_require_every_host_to_be_local() {
     for value in [

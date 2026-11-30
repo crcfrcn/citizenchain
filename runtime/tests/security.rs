@@ -1,4 +1,4 @@
-//! 未开放资产业务必须失败且保持完整Runtime状态不变，防止回调产生假成功。
+//! 未开放资产业务必须失败且保持完整Runtime状态不变，防止回调产生假成功。 / Unopened asset business must fail and keep the complete Runtime status unchanged to prevent the callback from producing fake success.
 use super::*;
 use onchainissue::{execution, monitor, proposal::*, types::AssetClass};
 

@@ -1,4 +1,4 @@
-//! 声明私权模块的能力、工作台及会员价格业务路由和回调。
+//! 声明私权模块的能力、工作台及会员价格业务路由和回调。 / Declare the ability of the private rights module, the workbench and the member price business routing and callback.
 
 use crate::*;
 use onchina::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};
@@ -65,7 +65,7 @@ impl ModuleBusiness for Module {
     async fn workspace_modules(&self, cid: &str) -> Vec<String> {
         workspace_modules_for(cid).await
     }
-    // 回调只交付复查结果；保留原权限检查及错误响应，不向通用提交层传递会员快照。
+    // 回调只交付复查结果；保留原权限检查及错误响应，不向通用提交层传递会员快照。 / The callback only delivers the review results; retains the original permission check and error response, and does not pass member snapshots to the general submission layer.
     async fn recheck_submit(
         &self,
         state: &AppState,
@@ -82,9 +82,9 @@ impl ModuleBusiness for Module {
 #[path = "../tests/module.rs"]
 mod tests;
 
-// 私权机构实例业务清单；基金会会员治理保留准确 CID 检查。
+// 私权机构实例业务清单；基金会会员治理保留准确 CID 检查。 / Example business list of private rights institutions; foundation member governance reserves accurate CID check.
 use onchina::workspace::WorkspaceModule;
-/// 按准确机构 CID 解析实例级工作台模块。链不可达或链上未绑定时返回空集合。
+/// 按准确机构 CID 解析实例级工作台模块。链不可达或链上未绑定时返回空集合。 / Analyze the instance-level workbench module according to the accurate institution CID. Return an empty collection when the chain is unreachable or not bound on the chain.
 pub(crate) async fn workspace_modules_for(institution_cid_number: &str) -> Vec<WorkspaceModule> {
     match onchina::chain_runtime::fetch_platform_membership_snapshot().await {
         Ok(snapshot) if snapshot.platform_cid_number.as_deref() == Some(institution_cid_number) => {

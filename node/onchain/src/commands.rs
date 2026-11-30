@@ -1,4 +1,4 @@
-//! 提供桌面钱包增删、选择及链上转账准备和提交命令。
+//! 提供桌面钱包增删、选择及链上转账准备和提交命令。 / Provide desktop wallet addition and deletion, selection and on-chain transfer preparation and submission commands.
 
 use crate::wallet::Wallet;
 
@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use codec::Encode;
 use crate::types::{TransferMode, TransferItem};
 
-// ──── 钱包管理命令 ────
+// ──── 钱包管理命令 ──── / ──── Wallet management order ────
 
 static WALLET_UPDATE: Mutex<()> = Mutex::new(());
 
@@ -52,7 +52,7 @@ pub async fn add_wallet(
         }
     }
 
-    // 查重：同一账户 ID 不能重复添加。
+    // 查重：同一账户 ID 不能重复添加。 / Weight check: The same account ID cannot be added repeatedly.
     if store
         .wallets
         .iter()
@@ -128,20 +128,20 @@ pub fn set_active_wallet(app: tauri::AppHandle, account_id: String) -> Result<Wa
 
 #[tauri::command]
 pub fn get_wallet_balance(account_id: String) -> Result<Option<String>, String> {
-    // 所有钱包展示链上总余额；转账可支配金额由独立预检查及链上执行校验。
+    // 所有钱包展示链上总余额；转账可支配金额由独立预检查及链上执行校验。 / All wallets display the total balance on the chain; the disposable amount of the transfer is independently pre-checked and verified on the chain.
     let account_id = normalize_account_id(&account_id)?;
     match nodeinstitution::balance::fetch_balance(&account_id)? {
         Some(fen) => Ok(Some(fen.to_string())),
-        // 成功读取但链上尚无账户记录时，余额为零；RPC/解码错误由 ? 保留。
+        // 成功读取但链上尚无账户记录时，余额为零；RPC/解码错误由 ? 保留。 / When it is read successfully but there is no account record on the chain, the balance is zero; RPC/decoding error by? Keep.
         None => Ok(Some("0".to_string())),
     }
 }
 
-// ──── 转账命令 ────
+// ──── 转账命令 ──── / ──── Transfer order ────
 
-/// 为 Cold 钱包构建 Onchain::transfer_with_remark 签名请求。
+/// 为 Cold 钱包构建 Onchain::transfer_with_remark 签名请求。 / Build an Onchain::transfer_with_remark signature request for the Cold wallet.
 ///
-/// 返回 QR 签名请求 JSON，前端显示 QR 码供离线设备扫码签名。
+/// 返回 QR 签名请求 JSON，前端显示 QR 码供离线设备扫码签名。 / Return the QR signature request JSON, and the front-end displays the QR code for offline devices to scan and sign.
 #[tauri::command]
 pub fn build_cold_transfer_request(
     app: tauri::AppHandle,
@@ -150,7 +150,7 @@ pub fn build_cold_transfer_request(
     transfers: Vec<TransferItem>,
 ) -> Result<TransferSignRequestResult, String> {
     let wallet = require_wallet_sign_mode(&app, &account_id, crate::wallet::SignMode::Cold)?;
-    // sr25519 AccountId32 与签名公钥字节相同；签名者只取自后端钱包事实。
+    // sr25519 AccountId32 与签名公钥字节相同；签名者只取自后端钱包事实。 / Sr25519 AccountId32 is the same as the signature public key byte; the signer is only taken from the fact of the back-end wallet.
     let signer_public_key = wallet.account_id;
     let signer_public_key_bytes = hex::decode(signer_public_key.trim_start_matches("0x"))
         .map_err(|e| format!("发送方公钥解码失败: {e}"))?;
@@ -159,7 +159,7 @@ pub fn build_cold_transfer_request(
     let call_data = crate::transfer::build_transfer_call(mode, &transfers)?.encode();
     let scan_from = crate::transfer::scan_from()?;
 
-    // 获取链上参数并构建签名载荷
+    // 获取链上参数并构建签名载荷 / Get on-chain parameters and build signature loads
     let result = nodeclient::signing::build_sign_request_from_call_data(
         &signer_public_key,
         &signer_public_key_bytes,
@@ -178,8 +178,8 @@ pub fn build_cold_transfer_request(
     })
 }
 
-/// 提交 CitizenWallet 返回的 Cold 签名交易。
-// Tauri IPC 必须逐字段对应前端已签名会话，聚合参数会改变公开命令载荷。
+/// 提交 CitizenWallet 返回的 Cold 签名交易。 / Submit the Cold signature transaction returned by CitizenWallet.
+// Tauri IPC 必须逐字段对应前端已签名会话，聚合参数会改变公开命令载荷。 / Tauri IPC must correspond to the front-end signed session field by field, and the aggregate parameters will change the public command load.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn submit_cold_transfer(
@@ -213,7 +213,7 @@ pub fn submit_cold_transfer(
     })
 }
 
-/// 使用本机 Hot 钱包直接签名并提交转账。
+/// 使用本机 Hot 钱包直接签名并提交转账。 / Use the local Hot wallet to sign directly and submit the transfer.
 #[tauri::command]
 pub async fn submit_hot_transfer(
     app: tauri::AppHandle,
@@ -265,13 +265,13 @@ pub async fn submit_hot_transfer(
     result
 }
 
-/// 有界读取最终结果，不签名、不自动重发。
+/// 有界读取最终结果，不签名、不自动重发。 / Read the final result with a boundary, do not sign, do not resend automatically.
 #[tauri::command]
 pub fn get_transfer_result(tx_hash: String, cursor: u32) -> Result<serde_json::Value, String> {
     nodedesktop::rpc::rpc_post("transaction_getTransferResult", serde_json::json!([tx_hash, cursor, 16]), std::time::Duration::from_secs(45), nodedesktop::constants::RPC_RESPONSE_LIMIT_SMALL)
 }
 
-/// 仅为当前钱包目录查询本机最终链历史，不签名、不写入本地交易数据。
+/// 仅为当前钱包目录查询本机最终链历史，不签名、不写入本地交易数据。 / Only query the local final chain history for the current wallet directory, do not sign or write local transaction data.
 #[tauri::command]
 pub async fn get_transaction_history(
     app: tauri::AppHandle,
@@ -291,13 +291,13 @@ pub async fn get_transaction_history(
     }).await.map_err(|error| error.to_string())?
 }
 
-/// 只读当前Runtime能力，不以节点编译期版本代替链上部署状态。
+/// 只读当前Runtime能力，不以节点编译期版本代替链上部署状态。 / Read current Runtime capabilities only; the node's compile-time version must not stand in for the Runtime actually deployed on chain.
 #[tauri::command]
 pub fn get_transfer_policy() -> Result<serde_json::Value,String> {
     nodedesktop::rpc::rpc_post("transaction_transferPolicy",serde_json::json!([]),std::time::Duration::from_secs(15),nodedesktop::constants::RPC_RESPONSE_LIMIT_SMALL)
 }
 
-/// 签名前只读解析实际收款账户与整分报价，冷热钱包共用，不签名或扣款。
+/// 签名前只读解析实际收款账户与整分报价，冷热钱包共用，不签名或扣款。 / Before signing, resolve the actual recipient account and whole-cent quote without writes; hot and cold wallets share this path, which neither signs nor deducts funds.
 #[tauri::command]
 pub fn prepare_transfer(app:tauri::AppHandle,account_id:String,mode:TransferMode,transfers:Vec<TransferItem>)->Result<serde_json::Value,String>{
     let account=normalize_account_id(&account_id)?;

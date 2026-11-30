@@ -1,8 +1,8 @@
-//! 验证投票类型编码、投票计划主体及其结构约束。
+//! 验证投票类型编码、投票计划主体及其结构约束。 / Verify the voting type code, the main body of the voting plan and its structural constraints.
 
 use codec::Encode;
 use frame_support::{traits::ConstU32, BoundedVec};
-// 投票计划有效性及固定编码测试。
+// 投票计划有效性及固定编码测试。 / Voting plan validity and fixed code test.
 
 use crate::types::*;
 use entitybase::RoleSubject;
@@ -20,7 +20,7 @@ fn personal_snapshot_capacity_and_encoding_do_not_follow_institution_limit() {
         let subject = ProposalSubject::PersonalAccount(42u64);
         let key = crate::AdminSnapshot::<Test>::hashed_key_for(9u128, subject.clone());
         let members: Vec<u64> = (1..=64).collect();
-        // 真实存储解码接受独立个人上限，值仍是原Vec的SCALE字节。
+        // 真实存储解码接受独立个人上限，值仍是原Vec的SCALE字节。 / Real storage decoding accepts the upper limit of independent individuals, and the value is still the SCALE byte of the original Vec.
         sp_io::storage::set(&key, &members.encode());
         let frozen = crate::AdminSnapshot::<Test>::get(9u128, subject.clone()).unwrap();
         assert_eq!(frozen.as_slice(), members.as_slice());

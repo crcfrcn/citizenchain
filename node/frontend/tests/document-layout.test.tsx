@@ -1,4 +1,4 @@
-// 验证真实白皮书封面、配图、目录及章节跳转。
+// 验证真实白皮书封面、配图、目录及章节跳转。 / Verify the real white paper cover, pictures, table of contents and chapter jumps.
 
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
@@ -40,7 +40,7 @@ it('迁移后的真实白皮书保留配图、目录展开和5.2协议基础库�
   for (const name of ['whitepaper-node-diagram.svg', 'whitepaper-reserve-architecture.svg']) {
     const svg = readFileSync(resolve(root, 'icons', name), 'utf8');
     originals.push(svg);
-    // 与后端返回的百分号编码 data URL 一致，确认既有净化器保留两张原图。
+    // 与后端返回的百分号编码 data URL 一致，确认既有净化器保留两张原图。 / Consistent with the percent code data URL returned by the back-end, it is confirmed that the existing purifier retains two original drawings.
     const encoded = [...Buffer.from(svg)].map(byte => '%' + byte.toString(16).padStart(2, '0').toUpperCase()).join('');
     source = source.replace('./icons/' + name, 'data:image/svg+xml,' + encoded);
   }

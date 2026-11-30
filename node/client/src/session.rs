@@ -1,4 +1,4 @@
-//! 登记和管理链签名请求及其恢复会话。
+//! 登记和管理链签名请求及其恢复会话。 / Register and manage chain signature requests and their recovery sessions.
 
 use crate::signing::normalize_hash_hex;
 use crate::signing::now_secs;
@@ -13,9 +13,9 @@ use std::sync::OnceLock;
 pub struct ChainSignSession {
     pub expected_public_key: String,
     pub call_data_hex: String,
-    /// QR `b.d` 携带的完整审阅载荷 SHA-256。
+    /// QR `b.d` 携带的完整审阅载荷 SHA-256。 / The complete review load SHA-256 carried by QR `b.d`.
     pub payload_hash_hex: String,
-    /// sr25519 实际签名输入 SHA-256，用于提交前重建校验。
+    /// sr25519 实际签名输入 SHA-256，用于提交前重建校验。 / Sr25519 The actual signature input SHA-256 is used for reconstruction verification before submission.
     pub payload_hash: String,
     pub nonce: u32,
     pub expires_at: u64,

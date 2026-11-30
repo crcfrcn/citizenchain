@@ -1,4 +1,4 @@
-//! 验证批次SCALE往返和签名及批次容量边界。
+//! 验证批次SCALE往返和签名及批次容量边界。 / Verify the batch SCALE round-trip and signature and batch capacity boundary.
 
 use super::*;
 
@@ -65,9 +65,9 @@ fn decode_batch_items_rejects_invalid_bytes() {
 
 #[test]
 fn sign_key_slot_none_returns_err() {
-    // 不构造 FullClient,只测 signing_key 路径的 None 分支 —
-    // 通过 submitter.submit(...) 调用触发。为避免依赖 client,此测试
-    // 仅验证 signing_key 锁正常访问:取出 read guard 并确认 None。
+    // 不构造 FullClient,只测 signing_key 路径的 None 分支 — / Do not construct FullClient, only measure the None branch of the signing_key path -
+    // 通过 submitter.submit(...) 调用触发。为避免依赖 client,此测试 / Through submitter.submit(...) Call trigger. In order to avoid relying on client, this test
+    // 仅验证 signing_key 锁正常访问:取出 read guard 并确认 None。 / Only verify the normal access of the signing_key lock: take out the read guard and confirm None.
     let slot: Arc<RwLock<Option<SigningKey>>> = Arc::new(RwLock::new(None));
     let guard = slot.read().unwrap();
     assert!(guard.is_none());

@@ -1,4 +1,4 @@
-// 装配管理员认证、页面布局和当前机构工作台。
+// 装配管理员认证、页面布局和当前机构工作台。 / Assembly administrator certification, page layout and current institutional workbench.
 
 import { initializeModules } from "./modules";
 import { useEffect, useRef, useState } from 'react';
@@ -17,7 +17,7 @@ import { notice } from "../controls/notice";
 
 const { Header, Content } = Layout;
 
-/** Header 右上角管理员身份；姓名仍保留姓、名两个精确字段，渲染时才拼接。 */
+/** Header 右上角管理员身份；姓名仍保留姓、名两个精确字段，渲染时才拼接。 / The administrator identity in the upper right corner of the header; the name still retains the two precise fields of surname and first name, and it is only spliced when rendering. */
 function resolveHeaderAdminIdentity(auth: AdminAuth | null): { cidShortName: string; familyName: string; givenName: string } {
   if (!auth) return { cidShortName: '', familyName: '', givenName: '' };
   const cidShortName = typeof auth.cidShortName === 'string' ? auth.cidShortName.trim() : '';
@@ -40,7 +40,7 @@ function AppInner() {
   useEffect(() => {
     let cancelled = false;
     const bootstrap = async () => {
-      // 复用原启动等待状态；资源失败由原错误边界处理，不改变登录凭证。
+      // 复用原启动等待状态；资源失败由原错误边界处理，不改变登录凭证。 / Reuse the original startup waiting state; resource failure is handled by the original error boundary, and the login credentials are not changed.
       await initializeModules().catch(() => undefined);
       if (!auth) {
         setBootstrapping(false);
@@ -48,7 +48,7 @@ function AppInner() {
       }
       try {
         const checked = await checkAdminAuth(auth);
-        // 启动核验期间退出或换会话，迟到结果不得恢复旧登录态。
+        // 启动核验期间退出或换会话，迟到结果不得恢复旧登录态。 / If you exit or change the session during the activation verification, you will not be allowed to return to the old login state if you are late.
         if (cancelled || authRef.current !== auth) return;
         const refreshedAuth: AdminAuth = {
           ...auth,
@@ -89,7 +89,7 @@ function AppInner() {
   const headerAdminIdentity = resolveHeaderAdminIdentity(auth);
 
   const onLogout = () => {
-    // best-effort 通知后端销毁 session,不阻塞前端退出。
+    // best-effort 通知后端销毁 session,不阻塞前端退出。 / Best-effort notifies the back-end to destroy the session without blocking the front-end exit.
     if (auth) adminLogout(auth);
     setAuth(null);
     clearStoredAuth();
@@ -244,7 +244,7 @@ function AppInner() {
 }
 
 /**
- * AppOuter:只负责挂 <AuthProvider>。
+ * AppOuter:只负责挂 <AuthProvider>。 / AppOuter: Only responsible for hanging <AuthProvider>.
  */
 export default function App() {
   return (

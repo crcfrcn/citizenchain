@@ -1,9 +1,9 @@
-//! 验证法律提案调用索引、枚举和地区字段编码。
+//! 验证法律提案调用索引、枚举和地区字段编码。 / Verify the legal proposal call index, enumeration and regional field coding.
 
 use super::*;
 use legislation::{Tier, VoteType};
 
-/// 本编码器的 `tier`/`vote_type` 单字节序号必须与链端真实枚举 `.encode()` 逐字节一致。
+/// 本编码器的 `tier`/`vote_type` 单字节序号必须与链端真实枚举 `.encode()` 逐字节一致。 / The `tier`/`vote_type` single-byte serial number of this encoder must be consistent with the real enumeration `.encode()` byte by byte in the chain.
 #[test]
 fn tier_and_vote_type_bytes_match_runtime_enums() {
     for (byte, real) in [
@@ -96,7 +96,7 @@ fn regional_call_keeps_literal_province_and_existing_house_offset() {
     }
 }
 
-/// 完整 `propose_enact_law` 编码:用链端真实 `Tier`/`VoteType` + codec 逐参数拼 golden,逐字节比对。
+/// 完整 `propose_enact_law` 编码:用链端真实 `Tier`/`VoteType` + codec 逐参数拼 golden,逐字节比对。 / Complete `propose_enact_law` coding: use the real `Tier`/`VoteType` + codec to spell golden by parameter, and compare by byte.
 #[test]
 fn enact_law_call_matches_codec_golden_and_prefix() {
     let houses = vec![cid("NRP"), cid("NSN")];
@@ -110,7 +110,7 @@ fn enact_law_call_matches_codec_golden_and_prefix() {
 
     let chain = encode_propose_enact_law(
         1,                   // tier=National
-        LawRegion::NATIONAL, // 全国仍为四零字节
+        LawRegion::NATIONAL, // 全国仍为四零字节 / The national region remains four zero bytes.
         &houses,
         &actor_cid_number,
         proposer_role_code,
@@ -123,7 +123,7 @@ fn enact_law_call_matches_codec_golden_and_prefix() {
         1000,
     );
 
-    // 前缀 [25,0] + QR 动作码 0x1900 = (25<<8)|0。
+    // 前缀 [25,0] + QR 动作码 0x1900 = (25<<8)|0。 / Prefix [25,0] + QR action code 0x1900 = (25<<8)|0.
     assert_eq!(&chain.call_data[..2], &[25, 0]);
     assert_eq!(chain.action, 0x1900);
 
@@ -148,7 +148,7 @@ fn enact_law_call_matches_codec_golden_and_prefix() {
     );
 }
 
-/// 修法/废法前缀、`law_id`(u64 小端)与废法尾部(无 chapters,末字节=vote_type)。
+/// 修法/废法前缀、`law_id`(u64 小端)与废法尾部(无 chapters,末字节=vote_type)。 / Law revision/law abolition prefix, `law_id` (u64 small end) and the end of the law abolition (no chapters, the last byte = vote_type).
 #[test]
 fn amend_and_repeal_prefix_law_id_and_repeal_tail() {
     let actor_cid_number = cid("PRP");
@@ -182,7 +182,7 @@ fn amend_and_repeal_prefix_law_id_and_repeal_tail() {
     );
     assert_eq!(&repeal.call_data[..2], &[25, 2]);
     assert_eq!(&repeal.call_data[2..10], &7u64.to_le_bytes());
-    // 废法尾 = actor CID + 发起岗位码 + executive CID + legislature(None) + vote_type。
+    // 废法尾 = actor CID + 发起岗位码 + executive CID + legislature(None) + vote_type。 / The end of the abolition = actor CID + initiating position code + executive CID + legislature(None) + vote_type.
     let mut golden_tail = Vec::new();
     golden_tail.extend(actor_cid_number.encode());
     golden_tail.extend(proposer_role_code.to_vec().encode());

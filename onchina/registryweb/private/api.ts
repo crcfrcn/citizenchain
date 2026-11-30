@@ -1,8 +1,8 @@
-// 调用私权机构查名、登记、列表及法定代表人照片接口。
+// 调用私权机构查名、登记、列表及法定代表人照片接口。 / Call the interface of private authority to check the name, register, list and photo of the legal representative.
 
 import { passkeySubmitHeaders } from '@gmb/onchina-platform/authentication/security';
-// 私权机构前端共用 API。六类私权机构必须在各自的 private_*_api.ts 中传入 routeSegment,
-// 本文件只负责封装共用 HTTP、查重、证件照、详情和参与主体共享接口。
+// 私权机构前端共用 API。六类私权机构必须在各自的 private_*_api.ts 中传入 routeSegment, / The front-end shared API of private rights institutions. Six types of private rights institutions must enter routeSegment in their respective private_*_api.ts,
+// 本文件只负责封装共用 HTTP、查重、证件照、详情和参与主体共享接口。 / This document is only responsible for encapsulation and sharing HTTP, weighting, ID photos, details and participating subject sharing interfaces.
 
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { adminRequest } from '@gmb/onchina-platform/http';
@@ -50,7 +50,7 @@ export async function checkCidFullName(
   );
 }
 
-// 创建私权机构只返回最终链交易签名请求；管理员使用签名钱包签名由表单统一处理一次。
+// 创建私权机构只返回最终链交易签名请求；管理员使用签名钱包签名由表单统一处理一次。 / The creation of a private authority only returns the final chain transaction signature request; the administrator uses the signature wallet to sign and be processed by the form once.
 export async function createInstitution(
   auth: AdminAuth,
   routeSegment: string,
@@ -108,8 +108,8 @@ export async function getInstitution(
   );
 }
 
-// 所属法人搜索。后端按 onchina/platform/institutions/subjects_unincorporated_org.rs 规则预过滤
-// (分校→本市学校本部;其它 F→私法人全国 ∪ 公法人按层级地域),前端不再兜底过滤。
+// 所属法人搜索。后端按 onchina/platform/institutions/subjects_unincorporated_org.rs 规则预过滤 / Search for affiliated legal persons. Back-end pre-filter according to the onchina/platform/institutions/subjects_unincorporated_org.rs rules
+// (分校→本市学校本部;其它 F→私法人全国 ∪ 公法人按层级地域),前端不再兜底过滤。 / (branch campuses use school headquarters in the same city; other F subjects use private legal entities nationwide or public legal entities within the scope of their administrative level). The frontend no longer applies fallback filtering.
 export async function searchParentInstitutions(
   auth: AdminAuth,
   q: string,
@@ -126,7 +126,7 @@ export async function searchParentInstitutions(
   );
 }
 
-// 本地机构资料保存只消费一次Passkey，不创建冷签grant。
+// 本地机构资料保存只消费一次Passkey，不创建冷签grant。 / Local institution data storage only consumes Passkey once, and does not create a cold signature grant.
 export async function updateInstitution(
   auth: AdminAuth,
   cidNumber: string,

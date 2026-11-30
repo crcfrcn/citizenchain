@@ -1,17 +1,17 @@
-//! 验证节点各入口产品版本一致及最终CID绑定事实。
+//! 验证节点各入口产品版本一致及最终CID绑定事实。 / Verify the consistency of the product version of each entry node and the final CID binding fact.
 
 #[test]
 fn node_product_version_is_identical_in_cli_ui_and_tauri() {
     use sc_cli::SubstrateCli;
     let version = nodecontrol::rpc::NODE_VERSION;
     assert_eq!(<crate::cli::Cli as SubstrateCli>::impl_version(), version);
-    // 官方测试上下文避免重复嵌入macOS系统plist，版本仍读取同一真实配置。
+    // 官方测试上下文避免重复嵌入macOS系统plist，版本仍读取同一真实配置。 / The official test context avoids repeated embedding of macOS system plist, and the version still reads the same real configuration.
     let context: tauri::Context<tauri::Wry> =
         tauri::generate_context!("tauri.conf.json", test = true);
     assert_eq!(context.package_info().version.to_string(), version);
 }
 
-// 最小绑定仅从同一次快照回调读取四项真实存储；缺失/吊销/坏编码/单向映射均不通过。
+// 最小绑定仅从同一次快照回调读取四项真实存储；缺失/吊销/坏编码/单向映射均不通过。 / The minimum binding only reads four real storage from the same snapshot callback; missing/revoked/bad coding/one-way mapping will not pass.
 #[test]
 fn identity_binding_uses_finalized_snapshot_and_rejects_invalid_facts() {
     use codec::Encode;

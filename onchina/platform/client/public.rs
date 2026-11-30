@@ -1,4 +1,4 @@
-//! 从本地链投影查询公权机构目录并返回公开字段。
+//! 从本地链投影查询公权机构目录并返回公开字段。 / Query the directory of public authority institutions from the local chain projection and return to the public field.
 
 use std::collections::HashMap;
 
@@ -14,11 +14,11 @@ use crate::indexer::db::government::{
 use crate::response::{ApiResponse, PageResult};
 use crate::*;
 
-/// 公民端完整公权目录过滤。
-/// CitizenApp 公民端“公权机构”必须显示:
-/// ① 链上 PublicEntity 投影出的公权机构;
-/// ② 上级为链上公法人的非法人。
-/// 参数 $1=province_code、$2=city_code。
+/// 公民端完整公权目录过滤。 / Citizen terminal complete public power catalog filtering.
+/// CitizenApp 公民端“公权机构”必须显示: / CitizenApp citizen-side "public authority" must display:
+/// ① 链上 PublicEntity 投影出的公权机构; / 1 The public authority projected by PublicEntity on the chain;
+/// ② 上级为链上公法人的非法人。 / 2 The superior is a non-legal person who is a public legal person on the chain.
+/// 参数 $1=province_code、$2=city_code。 / Parameters $1=province_code, $2=city_code.
 const GOV_FROM_WHERE: &str = "
     FROM subject s
     LEFT JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
@@ -45,11 +45,11 @@ fn parse_category(value: &str) -> InstitutionCategory {
     }
 }
 
-/// 公权机构目录公开行(白名单 DTO)。
+/// 公权机构目录公开行(白名单 DTO)。 / Public Directory of Public Power Institutions (White List DTO).
 ///
-/// 安全红线：显式不含创建管理员姓、名、角色，也不含 private_type / partnership_kind。
-/// 新增字段前必须确认其可公开。
-/// 已确认可公开:法定代表人的姓、名、CID 和账户 ID属于机构公开信息；无任免时不下发。
+/// 安全红线：显式不含创建管理员姓、名、角色，也不含 private_type / partnership_kind。 / Security red line: explicitly does not include the surname, first name and role of the created administrator, nor does it include private_type / partnership_kind.
+/// 新增字段前必须确认其可公开。 / Before adding a field, it must be confirmed that it can be made public.
+/// 已确认可公开:法定代表人的姓、名、CID 和账户 ID属于机构公开信息；无任免时不下发。 / It has been confirmed that it can be made public: the surname, first name, CID and account ID of the legal representative belong to the public information of the institution; it will not be issued when there is no appointment or dismissal.
 #[derive(Debug, Serialize)]
 pub(crate) struct PublicInstitutionRow {
     pub cid_number: String,
@@ -59,9 +59,9 @@ pub(crate) struct PublicInstitutionRow {
     pub cid_short_name: Option<String>,
     pub category: InstitutionCategory,
     pub p1: String,
-    /// 行政区**唯一真源键**:省/市/镇 code(= subjects province_code/city_code/town_code)。
-    /// 名字一律由客户端按 (province_code,city_code,town_code) 查行政区字典(china.sqlite 派生)得到,
-    /// **本接口不下发任何行政区名字**(单一真源:名字别处零独立副本)。
+    /// 行政区**唯一真源键**:省/市/镇 code(= subjects province_code/city_code/town_code)。 / Administrative region ** unique source key **: province/city/town code (= subjects province_code/city_code/town_code).
+    /// 名字一律由客户端按 (province_code,city_code,town_code) 查行政区字典(china.sqlite 派生)得到, / The names are all obtained by the client (province_code, city_code, town_code) to look up the administrative dictionary (derived by china.sqlite),
+    /// **本接口不下发任何行政区名字**(单一真源:名字别处零独立副本)。 / **This interface does not issue any administrative district name** (single true source: zero independent copies of the name anywhere else).
     pub province_code: String,
     pub city_code: String,
     #[serde(default)]
@@ -69,20 +69,20 @@ pub(crate) struct PublicInstitutionRow {
     pub institution_code: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub has_legal_personality: Option<bool>,
-    /// 法定代表人公开身份；人的姓名只下发分离的姓、名。
+    /// 法定代表人公开身份；人的姓名只下发分离的姓、名。 / The legal representative discloses the identity; the name of the person is only issued with separate surnames and first names.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legal_representative: Option<crate::institutions::LegalRepresentative>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_cid_number: Option<String>,
     pub account_count: usize,
-    /// 自定义账户名(op_tag=0x07)。主/费可本地派生不带;绝大多数机构为空。
+    /// 自定义账户名(op_tag=0x07)。主/费可本地派生不带;绝大多数机构为空。 / Custom account name (op_tag=0x07). The master/fee can be derived locally without it; the vast majority of institutions are empty.
     pub custom_account_names: Vec<String>,
     pub created_at: DateTime<Utc>,
 }
 
 impl PublicInstitutionRow {
-    /// 从目录查询行映射公开行(只取白名单列;custom_account_names 后续批量补)。
-    /// **按列名取**(非裸位置索引):SELECT 增删列不会错位/panic。
+    /// 从目录查询行映射公开行(只取白名单列;custom_account_names 后续批量补)。 / Map public rows from the directory query row (only take the white list column; custom_account_names follow-up batch supplement).
+    /// **按列名取**(非裸位置索引):SELECT 增删列不会错位/panic。 / **Take by column name** (non-naked location index): SELECT adding or deleting columns will not be misaligned/panic.
     fn from_pg_row(row: &postgres::Row) -> Result<Self, String> {
         let account_count = row.get::<_, i64>("account_count").max(0) as usize;
         let legal_representative = match (
@@ -127,14 +127,14 @@ impl PublicInstitutionRow {
 pub(crate) struct PublicInstitutionListQuery {
     pub province_name: Option<String>,
     pub city_name: Option<String>,
-    /// 增量游标:客户端保存的链投影版本。当前实现收到旧版本时仍走 keyset 返回全量窗口。
+    /// 增量游标:客户端保存的链投影版本。当前实现收到旧版本时仍走 keyset 返回全量窗口。 / Incremental cursor: the chain projection version saved by the client. At present, when you receive the old version, you still go to the keyset to return to the full window.
     pub since_version: Option<String>,
-    /// keyset 翻页游标:仅回 cid_number 严格大于此值的行。
+    /// keyset 翻页游标:仅回 cid_number 严格大于此值的行。 / Keyset page-turning cursor: only return cid_number to the line strictly greater than this value.
     pub after_cid: Option<String>,
     pub page_size: Option<usize>,
 }
 
-/// GET /api/app/public-institutions —— 匿名公权机构目录(keyset 翻页 + 可选增量)。
+/// GET /api/app/public-institutions —— 匿名公权机构目录(keyset 翻页 + 可选增量)。 / GET /api/app/public-institutions - Directory of anonymous public institutions (keyset page turning + optional increment).
 pub(crate) async fn list_public_institutions(
     State(state): State<AppState>,
     axum::extract::Query(query): axum::extract::Query<PublicInstitutionListQuery>,
@@ -195,7 +195,7 @@ pub(crate) async fn list_public_institutions(
         }
     };
 
-    // custom_account_names 批量补(不动主查询)。
+    // custom_account_names 批量补(不动主查询)。 / custom_account_names batch replenishment (immovable master query).
     let cid_numbers: Vec<String> = items.iter().map(|r| r.cid_number.clone()).collect();
     let custom_map =
         custom_account_names_for(&state, province_code, &cid_numbers).unwrap_or_else(|e| {
@@ -238,7 +238,7 @@ struct PublicInstitutionVersion {
     province_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     city_name: Option<String>,
-    /// 目录版本 = `chain_projection_state(public-gov)` 投影版本;无投影时 null。
+    /// 目录版本 = `chain_projection_state(public-gov)` 投影版本;无投影时 null。 / Catalog version = `chain_projection_state(public-gov)` projection version; null when there is no projection.
     #[serde(skip_serializing_if = "Option::is_none")]
     manifest_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -249,11 +249,11 @@ struct PublicInstitutionVersion {
     chain_block_number: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     synced_at: Option<String>,
-    /// 机构总数(供客户端粗判增删,删除兜底)。
+    /// 机构总数(供客户端粗判增删,删除兜底)。 / Total institution count, used by clients to roughly detect additions and removals, including deletions otherwise missed.
     count: i64,
 }
 
-/// GET /api/app/public-institutions/version —— 某省/市目录版本(增量比对用)。
+/// GET /api/app/public-institutions/version —— 某省/市目录版本(增量比对用)。 / GET /api/app/public-institutions/version - a province/city catalog version (incremental comparison).
 pub(crate) async fn public_institutions_version(
     State(state): State<AppState>,
     axum::extract::Query(query): axum::extract::Query<PublicInstitutionVersionQuery>,
@@ -311,7 +311,7 @@ pub(crate) async fn public_institutions_version(
     .into_response()
 }
 
-/// keyset 翻页 + 可选 since 增量查询。返回 (rows, has_more, next_cursor)。
+/// keyset 翻页 + 可选 since 增量查询。返回 (rows, has_more, next_cursor)。 / Keyset page turning + optional since incremental query. Return (rows, has_more, next_cursor).
 fn query_public_institutions(
     state: &AppState,
     province_code: &str,
@@ -329,7 +329,7 @@ fn query_public_institutions(
     if since_version.as_deref() == Some(current_version.as_str()) {
         return Ok((Vec::new(), false, None));
     }
-    // 全列显式 AS 别名,from_pg_row 按列名取;行政区只下发 code(province_code/city_code/town_code),不吐名字。
+    // 全列显式 AS 别名,from_pg_row 按列名取;行政区只下发 code(province_code/city_code/town_code),不吐名字。 / Full column explicit AS alias, taken from_pg_row according to column name; administrative regions only issue code (province_code/city_code/town_code), do not spit out the name.
     let sql = format!(
         "SELECT s.cid_number,
                 s.full_name, s.short_name, s.subject_kind,
@@ -370,14 +370,14 @@ fn query_public_institutions(
     })
 }
 
-/// 目录版本 = 链上公权投影版本(单查,list 用)。
+/// 目录版本 = 链上公权投影版本(单查,list 用)。 / Catalog version = on-chain public power projection version (single check, list use).
 fn scope_version(state: &AppState, province_code: &str, city_code: Option<&str>) -> Option<String> {
     scope_version_and_count(state, province_code, city_code)
         .ok()
         .and_then(|(v, _)| v)
 }
 
-/// 目录版本 + 机构总数:链投影版本 + 当前 scope COUNT。
+/// 目录版本 + 机构总数:链投影版本 + 当前 scope COUNT。 / Catalog version + total number of institutions: chain projection version + current scope COUNT.
 fn scope_version_and_count(
     state: &AppState,
     province_code: &str,
@@ -396,7 +396,7 @@ fn scope_version_and_count(
     })
 }
 
-/// 批量查机构自定义账户名(op_tag=0x07,即非 6 保留名)。空列表短路。
+/// 批量查机构自定义账户名(op_tag=0x07,即非 6 保留名)。空列表短路。 / Batch check the institution's custom account name (op_tag=0x07, that is, non-6 reserved name). Empty list short circuit.
 fn custom_account_names_for(
     state: &AppState,
     province_code: &str,

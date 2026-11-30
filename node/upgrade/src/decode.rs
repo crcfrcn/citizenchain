@@ -1,4 +1,4 @@
-//! 解码运行时升级提案的链上业务载荷。
+//! 解码运行时升级提案的链上业务载荷。 / Decode the on-chain business load of the runtime upgrade proposal.
 
 use crate::types::RuntimeUpgradeDetail;
 use codec::Decode;
@@ -12,7 +12,7 @@ pub fn decode_runtime_upgrade_action(
     proposal_id: u128,
     data: &[u8],
 ) -> Option<RuntimeUpgradeDetail> {
-    // 跳过 MODULE_TAG("rt-upg":6)
+    // 跳过 MODULE_TAG("rt-upg":6) / Skip MODULE_TAG("rt-upg":6)
     let tag = TAG_RUNTIME_UPGRADE;
     if data.len() < tag.len() || &data[..tag.len()] != tag {
         return None;
@@ -52,13 +52,13 @@ pub fn decode_runtime_upgrade_action(
     let expected_pow_hash = hex::encode(&data[offset..offset + 32]);
     offset += 32;
 
-    // new_pow_params: 固定字段 SCALE 编码。
+    // new_pow_params: 固定字段 SCALE 编码。 / new_pow_params: Fixed field SCALE coding.
     let mut params_input = &data[offset..];
     let pow_params = difficulty::PowDifficultyParams::decode(&mut params_input).ok()?;
     let consumed = data[offset..].len().saturating_sub(params_input.len());
     offset += consumed;
 
-    // 协议升级摘要不保存业务状态，真实状态只读 VotingEngine::Proposals.status。
+    // 协议升级摘要不保存业务状态，真实状态只读 VotingEngine::Proposals.status。 / The protocol-upgrade summary stores no business status; read the authoritative status only from VotingEngine::Proposals.status.
     if offset != data.len() {
         return None;
     }

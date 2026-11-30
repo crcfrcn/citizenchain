@@ -1,4 +1,4 @@
-//! 构造并验证私权机构初始协议账户及制度账户约束。
+//! 构造并验证私权机构初始协议账户及制度账户约束。 / Construct and verify the initial agreement account and institutional account constraints of private rights institutions.
 
 extern crate alloc;
 use alloc::collections::BTreeSet;
@@ -18,10 +18,10 @@ use crate::pallet::{
 use crate::traits::{AccountValidator, ProtectedSourceChecker, ReservedAccountGuard};
 use crate::BalanceOf;
 
-/// 根据 CID 制度约束自动生成全部强制协议账户，初始余额统一为零。
-/// 首次登记不得从交易载荷接收账户清单或初始入金。
-/// `parent_cid_number` 只对 `UNIN` 非法人组织有意义（父级为 `SFGF` 时才配清算账户），
-/// 其余机构码一律传 `None`；父级是否已登记由注册入口另行校验。
+/// 根据 CID 制度约束自动生成全部强制协议账户，初始余额统一为零。 / All mandatory agreement accounts are automatically generated according to the constraints of the CID system, and the initial balance is uniformly zero.
+/// 首次登记不得从交易载荷接收账户清单或初始入金。 / Initial registration must not accept account lists or initial funding from transaction payloads.
+/// `parent_cid_number` 只对 `UNIN` 非法人组织有意义（父级为 `SFGF` 时才配清算账户）， / `parent_cid_number` is only meaningful to `UNIN` unincorporated organizations (only when the parent level is `SFGF` is matched with a liquidation account),
+/// 其余机构码一律传 `None`；父级是否已登记由注册入口另行校验。 / The rest of the institution codes are all `None`; whether the parent level has been registered is checked separately by the registration entrance.
 pub(crate) fn build_required_protocol_accounts<T: Config>(
     cid_number: &CidNumberOf<T>,
     parent_cid_number: Option<&[u8]>,
@@ -54,13 +54,13 @@ pub(crate) fn build_required_protocol_accounts<T: Config>(
         .map_err(|_| Error::<T>::TooManyInstitutionAccounts.into())
 }
 
-/// 校验机构初始账户列表合法性,派生地址,返回:
-/// - 固化的 `CreateInstitutionAccountsOf<T>`(已派生完地址)
-/// - 主账户 AccountId
-/// - 费用账户 AccountId
-/// - 初始余额合计
+/// 校验机构初始账户列表合法性,派生地址,返回: / Verify the legality of the initial account list of the institution, derived address, return:
+/// - 固化的 `CreateInstitutionAccountsOf<T>`(已派生完地址) / - Solidified `CreateInstitutionAccountsOf<T>` (Derived Address)
+/// - 主账户 AccountId / - main account AccountId
+/// - 费用账户 AccountId / - fee account AccountId
+/// - 初始余额合计 / - Total initial balance
 ///
-/// `parent_cid_number` 语义同 `build_required_protocol_accounts`。
+/// `parent_cid_number` 语义同 `build_required_protocol_accounts`。 / `parent_cid_number` is semantical and `build_required_protocol_accounts`.
 type ValidatedInitialAccounts<T> = (
     CreateInstitutionAccountsOf<T>,
     <T as frame_system::Config>::AccountId,
@@ -154,8 +154,8 @@ pub(crate) fn validate_initial_accounts<T: Config>(
         });
     }
 
-    // 私权机构当前统一要求主账户与费用账户；分别报错，禁止把缺费用账户退化成
-    // “缺主账户”或静默补齐。其他机构类型的额外协议账户由同一约束表控制。
+    // 私权机构当前统一要求主账户与费用账户；分别报错，禁止把缺费用账户退化成 / At present, private rights institutions require the main account and fee account; report errors separately, and it is forbidden to degrade the missing fee account into
+    // “缺主账户”或静默补齐。其他机构类型的额外协议账户由同一约束表控制。 / "Minging main account" or silently fill in. Additional agreement accounts of other institutional types are controlled by the same constraint table.
     ensure!(main_account.is_some(), Error::<T>::MissingMainAccount);
     ensure!(fee_account.is_some(), Error::<T>::MissingFeeAccount);
     ensure!(

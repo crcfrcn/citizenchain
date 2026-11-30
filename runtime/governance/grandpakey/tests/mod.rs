@@ -1,4 +1,4 @@
-//! 装配GRANDPA密钥治理测试Runtime、机构岗位及身份夹具。
+//! 装配GRANDPA密钥治理测试Runtime、机构岗位及身份夹具。 / Assemble GRANDPA key governance test Runtime, institutional position and identity fixtures.
 
 #![cfg(test)]
 
@@ -10,7 +10,7 @@ use frame_support::{
     traits::{ConstU32, Hooks},
 };
 use frame_system as system;
-use primitives::cid::china::china_cb::CHINA_CB;
+use primitives::cid::country::country_cb::COUNTRY_CB;
 use sp_consensus_grandpa::AuthorityId as GrandpaAuthorityId;
 use sp_core::{ed25519, Pair, Void};
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
@@ -108,7 +108,7 @@ impl TestInternalVoteProvider {
         cid_number: &[u8],
     ) -> Option<sp_std::vec::Vec<AccountId32>> {
         match institution_code {
-            NRC | PRC => CHINA_CB
+            NRC | PRC => COUNTRY_CB
                 .iter()
                 .find(|node| node.cid_number.as_bytes() == cid_number)
                 .map(|node| {
@@ -221,7 +221,7 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。
+// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
 impl engingcore::Config for Test {
@@ -274,7 +274,7 @@ impl Config for Test {
 fn grandpa_pair(node_index: usize) -> ed25519::Pair {
     let mut seed = [0u8; 32];
     seed[0] = (node_index + 1) as u8;
-    seed[1] = 1; // 与待轮换的合成密钥使用不同种子域。
+    seed[1] = 1; // 与待轮换的合成密钥使用不同种子域。 / The synthetic key to be rotated uses a different seed domain.
     ed25519::Pair::from_seed(&seed)
 }
 
@@ -299,7 +299,7 @@ fn new_test_ext() -> sp_io::TestExternalities {
     .assimilate_storage(&mut storage)
     .expect("grandpa genesis should assimilate");
     GenesisConfig::<Test> {
-        registered_keys: (0..CHINA_CB.len())
+        registered_keys: (0..COUNTRY_CB.len())
             .map(|index| (cb_cid(index), grandpa_public_key(index)))
             .collect(),
         ..Default::default()
@@ -311,16 +311,16 @@ fn new_test_ext() -> sp_io::TestExternalities {
 }
 
 fn cb_admin(node_index: usize, admin_index: usize) -> AccountId32 {
-    seat_wallet(CHINA_CB[node_index].cid_number, admin_index)
+    seat_wallet(COUNTRY_CB[node_index].cid_number, admin_index)
 }
 
 fn cb_cid(node_index: usize) -> CidNumber {
-    CHINA_CB[node_index]
+    COUNTRY_CB[node_index]
         .cid_number
         .as_bytes()
         .to_vec()
         .try_into()
-        .expect("CHINA_CB CID fits")
+        .expect("COUNTRY_CB CID fits")
 }
 
 fn prc_admin(index: usize) -> AccountId32 {
@@ -348,7 +348,7 @@ fn authority_id_from_key(key: [u8; 32]) -> GrandpaAuthorityId {
 }
 
 fn pass_prc_proposal(node_index: usize, proposal_id: u128) {
-    // 提案发起人已经由投票引擎自动记一票，这里只补足剩余固定阈值票。
+    // 提案发起人已经由投票引擎自动记一票，这里只补足剩余固定阈值票。 / The sponsor of the proposal has been automatically recorded by the voting engine, and only the remaining fixed threshold votes are replenished here.
     for admin_index in 1..6 {
         assert_ok!(cast_vote(
             cb_admin(node_index, admin_index),
@@ -356,7 +356,7 @@ fn pass_prc_proposal(node_index: usize, proposal_id: u128) {
             true
         ));
     }
-    // 通过判定只负责入执行队列；业务回调统一由维护管线按权重预算异步执行。
+    // 通过判定只负责入执行队列；业务回调统一由维护管线按权重预算异步执行。 / Through judgment, it is only responsible for entering the execution queue; the business callback is uniformly executed asynchronously by the maintenance pipeline according to the weighted budget.
     <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
 }
 
@@ -367,12 +367,12 @@ fn finalize_grandpa_at(block: u64) {
     <GrandpaKey as Hooks<u64>>::on_initialize(block + 1);
 }
 
-/// 获取最近一次 create_internal_proposal 分配的 proposal_id。
+/// 获取最近一次 create_internal_proposal 分配的 proposal_id。 / Get the proposal_id assigned by the latest create_internal_proposal.
 fn last_proposal_id() -> u128 {
     engingcore::Pallet::<Test>::next_proposal_id().saturating_sub(1)
 }
 
-/// 测试辅助:走投票引擎公开 `internal_vote` extrinsic 投票(统一入口)。
+/// 测试辅助:走投票引擎公开 `internal_vote` extrinsic 投票(统一入口)。 / Test assistance: go to the voting engine to open `internal_vote` extrinsic voting (unified entrance).
 fn cast_vote(who: AccountId32, proposal_id: u128, approve: bool) -> DispatchResult {
     frame_support::storage::with_transaction(
         || -> frame_support::storage::TransactionOutcome<DispatchResult> {
@@ -391,7 +391,7 @@ fn cast_vote(who: AccountId32, proposal_id: u128, approve: bool) -> DispatchResu
 
 mod unit;
 
-// 合成账户由机构与席位得出，普通测试和可选的 FRAME 基准用同一输入。
+// 合成账户由机构与席位得出，普通测试和可选的 FRAME 基准用同一输入。 / The composite account is derived by the institution and the seat, and the general test and the optional FRAME benchmark use the same input.
 fn seat_wallet(cid: &'static str, index: usize) -> AccountId32 {
     AccountId32::new(sp_io::hashing::blake2_256(&codec::Encode::encode(&(cid, index as u32, 0u32))))
 }

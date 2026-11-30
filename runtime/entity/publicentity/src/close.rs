@@ -1,4 +1,4 @@
-//! 发起并执行公权机构自定义账户关闭，保护永久协议账户。
+//! 发起并执行公权机构自定义账户关闭，保护永久协议账户。 / Initiate and execute the closure of the custom account of the public authority to protect the permanent agreement account.
 
 extern crate alloc;
 

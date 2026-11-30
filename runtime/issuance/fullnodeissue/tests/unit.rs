@@ -1,4 +1,4 @@
-//! 验证矿工奖励绑定、换绑和发行区间及单次奖励行为。
+//! 验证矿工奖励绑定、换绑和发行区间及单次奖励行为。 / Verify the miner's reward binding, re-binding and distribution interval and single reward behavior.
 
 use super::*;
 
@@ -39,11 +39,11 @@ fn bind_rejects_miner_reward_account() {
     });
 }
 
-/// 预绑定:未出过块的矿工账户也能绑定奖励接收账户。
+/// 预绑定:未出过块的矿工账户也能绑定奖励接收账户。 / Pre-binding: Miner accounts that have not been issued can also bind reward receiving accounts.
 ///
-/// 绑定表只在出块时被 `get(&author)` 读取,未出块账户的登记读不到、不产生任何效果,
-/// 故不以出块记录作为门槛;否则新装节点在抢到首个 PoW 区块之前无法配置收款账户,
-/// 且首块的全节点手续费分成会按 `RewardAccountUnbound` 销毁。
+/// 绑定表只在出块时被 `get(&author)` 读取,未出块账户的登记读不到、不产生任何效果, / The binding table is only read by `get(&author)` when the block is out. The registration of the account that has not been blocked cannot be read and does not produce any effect.
+/// 故不以出块记录作为门槛;否则新装节点在抢到首个 PoW 区块之前无法配置收款账户, / Therefore, the block record is not taken as a threshold; otherwise, the new node cannot configure the collection account before grabbing the first PoW block.
+/// 且首块的全节点手续费分成会按 `RewardAccountUnbound` 销毁。 / And the full node handling fee share of the first block will be destroyed according to `RewardAccountUnbound`.
 #[test]
 fn bind_succeeds_for_miner_that_never_authored() {
     new_test_ext().execute_with(|| {
@@ -73,7 +73,7 @@ fn reward_issued_within_range_when_bound() {
         ));
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = Some(miner.clone()));
 
-        // 起始边界块 1 应发放奖励
+        // 起始边界块 1 应发放奖励 / Starting boundary block 1 should be rewarded
         <FullnodeIssue as Hooks<u32>>::on_finalize(1);
         assert_eq!(
             Balances::free_balance(reward_account_id.clone()),
@@ -111,7 +111,7 @@ fn reward_to_miner_when_not_bound() {
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = Some(miner.clone()));
 
         <FullnodeIssue as Hooks<u32>>::on_finalize(1);
-        // 未绑定账户时，奖励默认发到矿工自身账户
+        // 未绑定账户时，奖励默认发到矿工自身账户 / When the account is not bound, the reward will be sent to the miner's own account by default.
         assert_eq!(
             Balances::free_balance(miner),
             primitives::pow_const::FULLNODE_BLOCK_REWARD
@@ -130,7 +130,7 @@ fn no_reward_outside_reward_range() {
         ));
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = Some(miner));
 
-        // 区块 0 不发放
+        // 区块 0 不发放 / Block 0 will not be issued
         <FullnodeIssue as Hooks<u32>>::on_finalize(0);
         assert_eq!(Balances::free_balance(reward_account_id.clone()), 0);
         assert_eq!(RewardedBlockCount::<Test>::get(), 0);
@@ -144,7 +144,7 @@ fn no_reward_outside_reward_range() {
         });
         assert!(!has_event_block_0);
 
-        // 超出结束高度不发放
+        // 超出结束高度不发放 / If it exceeds the end height, it will not be issued.
         <FullnodeIssue as Hooks<u32>>::on_finalize(
             primitives::pow_const::FULLNODE_REWARD_END_BLOCK + 1,
         );
@@ -240,7 +240,7 @@ fn reward_issued_to_miner_when_reward_account_not_bound() {
 
         <FullnodeIssue as Hooks<u32>>::on_finalize(1);
 
-        // 未绑定时奖励发到矿工，并 emit FullnodeIssuanceIssued（reward_account_id = miner）
+        // 未绑定时奖励发到矿工，并 emit FullnodeIssuanceIssued（reward_account_id = miner） / When not bound, the reward is sent to the miner, and emit FullnodeIssuanceIssued (reward_account_id = miner)
         assert_eq!(
             Balances::free_balance(miner.clone()),
             primitives::pow_const::FULLNODE_BLOCK_REWARD
@@ -267,7 +267,7 @@ fn prebound_reward_account_receives_first_authored_block_reward() {
         let miner = account(104);
         let reward_account_id = account(105);
 
-        // 矿工可在首次出块前预绑定收款账户，首块奖励直接进入该账户。
+        // 矿工可在首次出块前预绑定收款账户，首块奖励直接进入该账户。 / Miners can pre-bind the collection account before the first block, and the first reward will go directly into the account.
         assert_ok!(FullnodeIssue::bind_reward_account(
             RuntimeOrigin::signed(miner.clone()),
             reward_account_id.clone()
@@ -393,20 +393,20 @@ fn reward_goes_to_new_reward_account_id_after_rebind() {
         ));
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = Some(miner.clone()));
 
-        // 第 1 块奖励 -> reward_account_id_1
+        // 第 1 块奖励 -> reward_account_id_1 / Block 1 reward -> reward_account_id_1.
         <FullnodeIssue as Hooks<u32>>::on_finalize(1);
         assert_eq!(
             Balances::free_balance(reward_account_id_1.clone()),
             primitives::pow_const::FULLNODE_BLOCK_REWARD
         );
 
-        // 重绑到 reward_account_id_2
+        // 重绑到 reward_account_id_2 / Rebind to reward_account_id_2
         assert_ok!(FullnodeIssue::rebind_reward_account(
             RuntimeOrigin::signed(miner),
             reward_account_id_2.clone()
         ));
 
-        // 第 2 块奖励 -> reward_account_id_2，reward_account_id_1 不再增长
+        // 第 2 块奖励 -> reward_account_id_2，reward_account_id_1 不再增长 / The 2nd reward -> reward_account_id_2, reward_account_id_1 no longer increases
         <FullnodeIssue as Hooks<u32>>::on_finalize(2);
         assert_eq!(
             Balances::free_balance(reward_account_id_1),

@@ -1,4 +1,4 @@
-//! 公民证件资料库，保持原有接口、鉴权和文件访问行为。
+//! 公民证件资料库，保持原有接口、鉴权和文件访问行为。 / The citizen certificate database maintains the original interface, authentication and document access behavior.
 #![allow(clippy::result_large_err)]
 use crate::citizens::chain_identity::IdentityOperations;
 use axum::{
@@ -18,7 +18,7 @@ pub(crate) struct StoredCitizenDocument {
     file_path: String,
 }
 
-/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。
+/// 注册局本地数据库扩展；复用平台连接，原SQL与事务顺序保持。 / The local database of the registry is expanded; the platform connection is reused, and the original SQL and transaction order are maintained.
 pub(crate) trait CitizenDocuments {
     fn list_citizen_documents(
         &self,
@@ -341,7 +341,7 @@ pub(crate) async fn upload_citizen_document(
         return api_error(StatusCode::BAD_REQUEST, 1001, "文件大小不能超过 10MB");
     }
 
-    // 公民资料属于本地写，必须先消费一次性 Passkey 再创建文件或元数据。
+    // 公民资料属于本地写，必须先消费一次性 Passkey 再创建文件或元数据。 / Citizen data is written locally, and you must first consume a one-time Passkey before creating files or metadata.
     if let Err(resp) = onchina::authentication::passkey::require_passkey_assertion(
         &state,
         &headers,

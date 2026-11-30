@@ -1,4 +1,4 @@
-// 统一封装“设备开机密码校验”能力，供 settings/home 多处敏感操作复用。
+// 统一封装“设备开机密码校验”能力，供 settings/home 多处敏感操作复用。 / The ability of "device power-on password verification" is unifiedly encapsulated for multiple sensitive operations of settings/home.
 #![allow(unsafe_code)]
 use serde::Deserialize;
 use serde::Serialize;
@@ -38,7 +38,7 @@ pub(crate) struct AuthRateLimitStore {
     accounts: HashMap<String, AuthRateLimitState>,
 }
 
-// 账户名只接受可展示的普通文本，避免控制字符进入命令参数、日志或限速键名。
+// 账户名只接受可展示的普通文本，避免控制字符进入命令参数、日志或限速键名。 / The account name only accepts ordinary text that can be displayed, and avoids controlling characters entering command parameters, logs or speed limit key names.
 fn validate_system_username(user: &str) -> Result<&str, String> {
     let trimmed = user.trim();
     if trimmed.is_empty() {
@@ -61,7 +61,7 @@ fn auth_rate_limit_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(nodedesktop::security::app_data_dir(app)?.join(AUTH_RATE_LIMIT_FILE_NAME))
 }
 
-// 设备密码尝试次数与业务配置分开落盘，便于单独清理和审计。
+// 设备密码尝试次数与业务配置分开落盘，便于单独清理和审计。 / The number of device password attempts is separated from the business configuration, which is convenient for separate cleaning and auditing.
 fn load_auth_rate_limit_store(path: &Path) -> Result<AuthRateLimitStore, String> {
     let raw = match fs::read_to_string(path) {
         Ok(v) => v,
@@ -133,7 +133,7 @@ fn enforce_auth_rate_limit(app: &AppHandle, account: &str) -> Result<(), String>
     Ok(())
 }
 
-// 认证失败的退避在锁外执行，避免单次慢请求把后续所有认证线程一起阻塞住。
+// 认证失败的退避在锁外执行，避免单次慢请求把后续所有认证线程一起阻塞住。 / The avoidance of authentication failure is executed outside the lock to avoid a single slow request blocking all subsequent authentication threads together.
 fn record_auth_attempt(app: &AppHandle, account: &str, success: bool) -> Result<(), String> {
     let lock = AUTH_RATE_LIMIT_LOCK.get_or_init(|| Mutex::new(()));
     let guard = lock
@@ -176,7 +176,7 @@ fn record_auth_attempt(app: &AppHandle, account: &str, success: bool) -> Result<
 fn current_unix_username() -> Result<String, String> {
     use std::{ffi::CStr, mem, ptr};
 
-    // 直接根据当前有效 uid 反查系统账户，避免依赖 USER 环境变量。
+    // 直接根据当前有效 uid 反查系统账户，避免依赖 USER 环境变量。 / Directly reverse check the system account according to the current valid uid to avoid relying on USER environment variables.
     let uid = unsafe { libc::geteuid() };
     let mut pwd: libc::passwd = unsafe { mem::zeroed() };
     let mut result: *mut libc::passwd = ptr::null_mut();
@@ -208,7 +208,7 @@ fn current_unix_username() -> Result<String, String> {
     Ok(validate_system_username(&username)?.to_string())
 }
 
-// macOS 和 Linux 统一使用 PAM 校验设备登录密码，避免 macOS dscl 命令将明文密码暴露在进程参数中。
+// macOS 和 Linux 统一使用 PAM 校验设备登录密码，避免 macOS dscl 命令将明文密码暴露在进程参数中。 / macOS and Linux uniformly use PAM to check the device login password to avoid macOS dscl commands exposing plaintext passwords to process parameters.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub fn verify_device_login_password(app: &AppHandle, password: &str) -> Result<(), String> {
     crate::password::unix_pam_auth::verify_with_pam(app, password)
@@ -235,7 +235,7 @@ fn current_windows_account() -> Result<(String, String), String> {
         String::from_utf16(&buf[..len]).map_err(|_| "系统用户名编码无效".to_string())
     }
 
-    // 优先取 DOMAIN\USER 形式，方便后续直接传给 LogonUserW。
+    // 优先取 DOMAIN\USER 形式，方便后续直接传给 LogonUserW。 / Give priority to the DOMAIN\USER form, which is convenient to pass directly to LogonUserW in the future.
     let mut len: Dword = 0;
     unsafe {
         let _ = GetUserNameExW(NAME_SAM_COMPATIBLE, std::ptr::null_mut(), &mut len);
@@ -312,7 +312,7 @@ pub fn verify_device_login_password(app: &AppHandle, password: &str) -> Result<(
             .collect()
     }
 
-    // 优先通过系统 token API 解析当前账户，再做 LogonUserW 校验，避免依赖 USERNAME/USERDOMAIN 环境变量。
+    // 优先通过系统 token API 解析当前账户，再做 LogonUserW 校验，避免依赖 USERNAME/USERDOMAIN 环境变量。 / Give priority to parsing the current account through the system token API, and then do LogonUserW verification to avoid relying on USERNAME/USERDOMAIN environment variables.
     let (username, domain) = current_windows_account()?;
     enforce_auth_rate_limit(app, &username)?;
     let username_w = wide_null(&username);
@@ -440,9 +440,9 @@ mod unix_pam_auth {
             if !(*response).resp.is_null() {
                 let len = libc::strlen((*response).resp);
                 if len > 0 {
-                    // `c_char` 在 Rust target `aarch64-unknown-linux-gnu` 上为 `u8`，在
-                    // `x86_64-unknown-linux-gnu` 上为 `i8`；直接按原指针元素清零可避免
-                    // 同类型裸指针转换触发特定 target 的 Clippy。
+                    // `c_char` 在 Rust target `aarch64-unknown-linux-gnu` 上为 `u8`，在 / `c_char` is `u8` on Rust target `aarch64-unknown-linux-gnu`, in
+                    // `x86_64-unknown-linux-gnu` 上为 `i8`；直接按原指针元素清零可避免 / `i8` on `x86_64-unknown-linux-gnu`; it can be avoided by directly zeroing the original pointer element.
+                    // 同类型裸指针转换触发特定 target 的 Clippy。 / Clippy of the same type of naked pointer conversion triggers a specific target.
                     ptr::write_bytes((*response).resp, 0, len);
                 }
                 libc::free((*response).resp as *mut c_void);
@@ -507,14 +507,14 @@ mod unix_pam_auth {
                 .map_err(|_| "密码包含非法字符".to_string())?
                 .into_bytes_with_nul(),
         );
-        // PAM 回调从这块缓冲区读取密码，Zeroizing 在 drop 时自动清零。
+        // PAM 回调从这块缓冲区读取密码，Zeroizing 在 drop 时自动清零。 / PAM callback reads the password from this buffer, and Zeroizing is automatically reset when dropped.
         let conv = PamConv {
             conv: Some(conversation),
             appdata_ptr: pass_raw.as_ptr() as *mut c_void,
         };
         let mut success = false;
 
-        // macOS PAM 服务配置位于 /etc/pam.d/authorization 和 /etc/pam.d/login
+        // macOS PAM 服务配置位于 /etc/pam.d/authorization 和 /etc/pam.d/login / macOS PAM service configuration is located in /etc/pam.d/authorization and /etc/pam.d/login
         #[cfg(target_os = "macos")]
         let services: &[&str] = &["authorization", "login"];
         #[cfg(target_os = "linux")]

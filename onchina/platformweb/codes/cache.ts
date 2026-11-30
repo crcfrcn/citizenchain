@@ -1,4 +1,4 @@
-// 缓存省市元数据、确定性机构目录和详情快照。
+// 缓存省市元数据、确定性机构目录和详情快照。 / Cache provincial and city metadata, determinative institutional catalogs and detailed snapshots.
 
 import type { AdminAuth } from '../authentication/types';
 import type { InstitutionDetail, InstitutionListRow } from '../institutions/api';
@@ -6,7 +6,7 @@ import { getCidMeta, listCidCities, type CidCityItem, type CidMetaResult } from 
 
 const CID_META_CACHE_ID = 'cid-meta';
 const CID_CITY_CACHE_ID = 'cid-cities';
-// 缓存 ID 与载荷形状同时校验；不匹配时直接清理并回源。
+// 缓存 ID 与载荷形状同时校验；不匹配时直接清理并回源。 / The cache ID is checked with the load shape at the same time; if it does not match, it will be cleaned up directly and returned to the source.
 const OFFICIAL_INSTITUTION_CACHE_ID = 'official-institutions';
 const EDUCATION_COMMITTEE_CACHE_ID = 'education-committees';
 const INSTITUTION_DETAIL_CACHE_ID = 'institution-detail';
@@ -47,7 +47,7 @@ function writeCache<T>(key: string, cacheId: string, data: T) {
   try {
     localStorage.setItem(key, JSON.stringify({ cacheId: cacheId, data } satisfies CachedPayload<T>));
   } catch {
-    // 确定性元数据缓存写入失败不能阻断页面展示。
+    // 确定性元数据缓存写入失败不能阻断页面展示。 / Determinitive metadata cache writing failure cannot block the page display.
   }
 }
 
@@ -69,9 +69,9 @@ export async function loadCachedCidMeta(auth: AdminAuth): Promise<CidMetaResult>
   return next;
 }
 
-// 防御字段漂移——缓存里只要存在 city_name/city_code 缺失的项就判脏,弃缓存回源。
-// 背景:后端 cities 字段曾从 name/code 改为 city_name/city_code 而缓存版本未 bump,
-// 旧结构缓存静默残留会导致市卡片与注册局列表 join 失败。形状校验让缓存对结构漂移自愈。
+// 防御字段漂移——缓存里只要存在 city_name/city_code 缺失的项就判脏,弃缓存回源。 / Defense field drift - as long as there is a missing item of city_name/city_code in the cache, it will be judged dirty and the cache will be returned to the source.
+// 背景:后端 cities 字段曾从 name/code 改为 city_name/city_code 而缓存版本未 bump, / Background: The back-end cities field has been changed from name/code to city_name/city_code, and the cache version has not been bumped,
+// 旧结构缓存静默残留会导致市卡片与注册局列表 join 失败。形状校验让缓存对结构漂移自愈。 / The old structure cache silent residue will cause the city card to fail to join the registry list. The shape check allows the cache to drift to the structure by itself.
 function citiesCacheUsable(rows: CidCityItem[] | null): rows is CidCityItem[] {
   return (
     Array.isArray(rows)
@@ -168,7 +168,7 @@ export function writeCachedOfficialInstitutionRows(
       } satisfies InstitutionRowsCachePayload),
     );
   } catch {
-    // 公权机构确定性列表缓存只是展示加速,写失败不影响后端权威结果。
+    // 公权机构确定性列表缓存只是展示加速,写失败不影响后端权威结果。 / The cache of the certainty list of public authorities only shows the acceleration, and the failure of writing does not affect the results of back-end authority.
   }
 }
 
@@ -230,7 +230,7 @@ export function writeCachedEducationCommitteeRows(
       } satisfies InstitutionRowsCachePayload),
     );
   } catch {
-    // 教育机构确定性市教委会缓存只是首屏展示加速,写失败不影响后端权威结果。
+    // 教育机构确定性市教委会缓存只是首屏展示加速,写失败不影响后端权威结果。 / The cache of the certainty of the Municipal Education Committee of educational institutions is only the first-screen display acceleration, and the failure of writing does not affect the back-end authoritative results.
   }
 }
 

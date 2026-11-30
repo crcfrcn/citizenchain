@@ -1,7 +1,7 @@
-// 展示本机构资料、行政范围及主要账户。
+// 展示本机构资料、行政范围及主要账户。 / Display the information, administrative scope and main accounts of the institution.
 
 import { IdentityCidText } from '../codes/identityCid';
-// 平台通用本机构信息面板。保留原有链读取、字段、样式、hooks 与交互。
+// 平台通用本机构信息面板。保留原有链读取、字段、样式、hooks 与交互。 / The platform is the general information panel of this institution. Retain the original chain reading, field, style, hooks and interaction.
 
 import { useEffect, useState } from 'react';
 import { Card, Descriptions, Spin, Tag } from 'antd';
@@ -105,7 +105,7 @@ export function OwnInstitutionInfoPanel({ auth }: OwnInstitutionInfoProps) {
     .filter(Boolean)
     .join(' / ') || '全国';
 
-  // 机构详情来自当前 active binding,不接受前端传入 cid_number,因此这里仅负责展示。
+  // 机构详情来自当前 active binding,不接受前端传入 cid_number,因此这里仅负责展示。 / The details of the institution come from the current active binding, and the front-end input cid_number is not accepted, so it is only responsible for display here.
   return (
     <Card title="本机构信息" bordered={false} style={{ background: '#ffffff', borderRadius: 8 }}>
       <Spin spinning={loading}>

@@ -1,4 +1,4 @@
-// 展示摄像头预览并连接扫码控制器的识别及错误状态。
+// 展示摄像头预览并连接扫码控制器的识别及错误状态。 / Display the recognition and error status of the camera preview and connect the scanning controller.
 
 import {
   useEffect,
@@ -25,9 +25,9 @@ export interface ScannerViewProps {
 }
 
 /**
- * 统一 React 摄像头预览组件。
+ * 统一 React 摄像头预览组件。 / Unify the React camera preview component.
  *
- * 组件不附带产品样式、不解析 QR_V1；每个业务页面自行决定允许的码型和错误反馈。
+ * 组件不附带产品样式、不解析 QR_V1；每个业务页面自行决定允许的码型和错误反馈。 / Components do not come with product styles and do not parse QR_V1; each business page decides the allowed code type and error feedback.
  */
 export function ScannerView({
   active = true,

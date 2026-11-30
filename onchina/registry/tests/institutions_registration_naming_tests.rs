@@ -1,4 +1,4 @@
-//! 验证机构登记范围预检使用机构辖区且拒绝退役名单字段。
+//! 验证机构登记范围预检使用机构辖区且拒绝退役名单字段。 / Verify the registration scope of the institution, pre-check the jurisdiction of the institution and refuse to retire the list field.
 
 use super::*;
 

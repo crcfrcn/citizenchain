@@ -1,4 +1,4 @@
-//! 机构岗位票据资格校验；个人多签投票归personal.rs。
+//! 机构岗位票据资格校验；个人多签投票归personal.rs。 / Qualification verification of institutional position bills; personal multiple votes belong to personal.rs.
 use super::*;
 
 impl<T: Config> Pallet<T> {

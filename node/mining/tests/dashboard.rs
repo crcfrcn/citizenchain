@@ -1,4 +1,4 @@
-//! 验证挖矿缓存拒绝未知字段。
+//! 验证挖矿缓存拒绝未知字段。 / Verify that the mining cache rejects unknown fields.
 
 use crate::dashboard::MiningComputationCache;
 

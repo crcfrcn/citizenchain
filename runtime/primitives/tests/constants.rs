@@ -1,10 +1,10 @@
-//! 验证货币、投票及PoW发行常量的关系和边界。
+//! 验证货币、投票及PoW发行常量的关系和边界。 / Verify the relationship and boundaries of currency, voting and PoW issuance constants.
 
 mod monetary {
 
     use crate::{core_const::*, fee_policy};
 
-    /// 表达常量必须保留分账本、ED 和既有制度费用；转换只由 SDK 实现。
+    /// 表达常量必须保留分账本、ED 和既有制度费用；转换只由 SDK 实现。 / The expression constant must retain the sub-ledger, ED and existing institutional costs; the conversion is only realized by SDK.
     #[test]
     fn evm_representation_preserves_native_monetary_policy() {
         assert_eq!(TOKEN_DECIMALS, 2);
@@ -25,7 +25,7 @@ mod count_const {
 
     #[test]
     fn joint_vote_total_matches_threshold() {
-        // 联合投票总票数必须等于通过阈值（全票通过制）。
+        // 联合投票总票数必须等于通过阈值（全票通过制）。 / The total number of votes in the joint vote must be equal to the pass threshold (unanimate pass system).
         assert_eq!(JOINT_VOTE_TOTAL, JOINT_VOTE_PASS_THRESHOLD);
     }
 }
@@ -35,7 +35,7 @@ mod pow_const {
 
     #[test]
     fn fullnode_total_issuance_is_consistent() {
-        // 全节点发行总量 = 区块奖励 × 发行区块数。
+        // 全节点发行总量 = 区块奖励 × 发行区块数。 / Total number of full-node issuance = block reward × number of issued blocks.
         assert_eq!(
             FULLNODE_TOTAL_ISSUANCE,
             FULLNODE_BLOCK_REWARD * FULLNODE_REWARD_BLOCK_COUNT as u128

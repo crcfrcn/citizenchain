@@ -1,4 +1,4 @@
-// 读取机构码、省市镇和CID元数据选项。
+// 读取机构码、省市镇和CID元数据选项。 / Read the organization code, province, town and CID metadata options.
 
 import { adminHeaders, request } from "../workspace/http";
 import type { AdminAuth } from '../authentication/types';

@@ -1,8 +1,8 @@
-// 按具体私权机构类型组合列表、创建和详情界面。
+// 按具体私权机构类型组合列表、创建和详情界面。 / Combine the list, creation and detail interface according to the specific type of private rights institutions.
 
 import { IdentityCidInput } from '@gmb/onchina-platform/controls/IdentityCidInput';
-// 单一私权类型页面壳。六类业务页面只把自己的 API 和类型配置传进来,
-// 这里负责同一种页面结构:搜索、列表、新增、进入详情。
+// 单一私权类型页面壳。六类业务页面只把自己的 API 和类型配置传进来, / Single private rights type page shell. Six types of business pages only pass in their own API and type configurations,
+// 这里负责同一种页面结构:搜索、列表、新增、进入详情。 / It is responsible for the same page structure here: search, list, add, and enter details.
 
 import React, { useState } from 'react';
 import { Button, Input } from 'antd';

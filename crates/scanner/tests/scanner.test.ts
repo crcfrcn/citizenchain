@@ -1,4 +1,4 @@
-// 验证相机和图片识别、设备错误以及取消和资源回收。
+// 验证相机和图片识别、设备错误以及取消和资源回收。 / Verify camera and image recognition, device failures, cancellation, and resource reclamation.
 
 // @vitest-environment jsdom
 
@@ -189,7 +189,7 @@ function fakeVideo(): HTMLVideoElement {
   } as unknown as HTMLVideoElement;
 }
 
-// 摄像头资源与时间边界由真实控制器处理，假设备只提供可控异步点。
+// 摄像头资源与时间边界由真实控制器处理，假设备只提供可控异步点。 / Camera resources and time boundaries are handled by real controllers, and fake devices only provide controllable asynchronous points.
 describe('ScannerController 生命周期边界', () => {
   it('不安全上下文在请求设备之前拒绝，已运行时重复start不重复预览', async () => {
     const media = vi.fn();
@@ -322,7 +322,7 @@ it.each([[0,0,0],[0,122,116]])('默认ZXing-C++ 3.1.1真实解码摄像头与图
   const bitmap = { width: image.width, height: image.height, close: vi.fn() };
   const track = { stop: vi.fn() }; const frames: FrameRequestCallback[] = []; const video = fakeVideo();
   Object.defineProperty(video, 'videoWidth', { value: image.width }); Object.defineProperty(video, 'videoHeight', { value: image.height });
-  // 不注入decode，明确使用生产默认的ZXing-C++ 3.1.1。
+  // 不注入decode，明确使用生产默认的ZXing-C++ 3.1.1。 / Do not inject decode, and clearly use the production default ZXing-C++ 3.1.1.
   const controller = new ScannerController({ imageResources: {moduleUrl: new URL('file://' + process.cwd() + '/assets/zxing.mjs').href,wasmUrl: new URL('file://' + process.cwd() + '/assets/zxing.wasm').href}, isSecureContext: () => true, getUserMedia: async () => ({ getTracks: () => [track] }) as unknown as MediaStream, createCanvas: () => fakeCanvas(context), createImageBitmap: async () => bitmap as unknown as ImageBitmap, requestFrame: callback => { frames.push(callback); return frames.length; }, cancelFrame: vi.fn() });
   expect(await controller.scanImage(new File([], 'fixture.png', { type: 'image/png' }))).toBe('QR_V1');
   expect(bitmap.close).toHaveBeenCalledOnce();
@@ -347,7 +347,7 @@ it.each([[false, false], [false, true], [true, true]])('半启动重启(stop=%s�
   c.dispose(); expect(nextTrack.stop).toHaveBeenCalledOnce();
 });
 
-// 多帧只改变设备结果门控；仍使用同一摄像头与原250毫秒扫描间隔。
+// 多帧只改变设备结果门控；仍使用同一摄像头与原250毫秒扫描间隔。 / Multiple frames only change the device's result gate control; still use the same camera to scan the original 250 millisecond interval.
 describe('连续扫码与异步会话', () => {
   it('明确未收齐继续同一设备，完成只交付一次并停止', async () => {
     const h = createHarness(() => ({ data: 'frame' }));
@@ -485,7 +485,7 @@ it('相册大图同比例取样，不因图像接口尺寸限制丢失原扫码�
 });
 
 
-// 直接使用正式资源，覆盖模块失败后的重试和Frappe保留的一维码能力。
+// 直接使用正式资源，覆盖模块失败后的重试和Frappe保留的一维码能力。 / Directly use official resources to cover the retry after module failure and the one-dimensional code ability retained by Frappe.
 describe('官方WASM资源与全码型入口', () => {
   const resources = () => ({moduleUrl: new URL('file://' + process.cwd() + '/assets/zxing.mjs').href,
     wasmUrl: new URL('file://' + process.cwd() + '/assets/zxing.wasm').href});
@@ -498,7 +498,7 @@ describe('官方WASM资源与全码型入口', () => {
     await expect(readImage(image,{resources:retry})).resolves.toEqual([]);
   });
   it('Frappe全码型保留Code128，扫码签名入口仍限定QR', async () => {
-    // 真源：ZXing-C++ 3.1.1 test/unit/oned/ODCode128ReaderTest.cpp的2001样例。
+    // 真源：ZXing-C++ 3.1.1 test/unit/oned/ODCode128ReaderTest.cpp的2001样例。 / True source: 2001 sample of ZXing-C++ 3.1.1 test/unit/oned/ODCode128ReaderTest.cpp.
     const runs = [10,2,1,1,2,3,2,2,2,1,2,3,1,2,2,2,1,2,2,3,1,1,2,2,2,2,3,3,1,1,1,2,10];
     const row:number[]=[];
     runs.forEach((count,index)=>row.push(...Array(count*3).fill(index%2===0?255:0)));
@@ -515,7 +515,7 @@ describe('官方WASM资源与全码型入口', () => {
 });
 
 
-// 直接执行两份Frappe正式入口，只有物理相机和DOM容器由测试控制。
+// 直接执行两份Frappe正式入口，只有物理相机和DOM容器由测试控制。 / Directly execute two official entrances of Frappe, and only the physical camera and DOM container are controlled by the test.
 for (const path of [
   '../../../../tuyubooking/upstream/frappe/frappe/public/js/frappe/scanner/index.js',
   '../../../../tuyufactory/imported/frappe/frappe/public/js/frappe/scanner/index.js',

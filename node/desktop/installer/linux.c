@@ -1,4 +1,4 @@
-// 为Linux独立安装及桌面更新提供GTK进度窗口。
+// 为Linux独立安装及桌面更新提供GTK进度窗口。 / Provide GTK progress window for Linux independent installation and desktop update.
 
 #include <gtk/gtk.h>
 #include <gio/gio.h>
@@ -201,7 +201,7 @@ static gpointer install(gpointer data) {
     }
     if (g_atomic_int_get(&installer->phase) == CANCELLED) goto failed;
     show(installer, 45, "正在安装公民链");
-    // Do not interrupt apt once it has started changing installed files.
+    // apt 开始修改已安装文件后，不得中断。 / Do not interrupt apt once it has started changing installed files.
     if (!install_package(installer)) goto failed;
     if (!g_atomic_int_compare_and_exchange(&installer->phase, INSTALLING, FINISHED)) goto failed;
     show(installer, 90, "正在打开公民链");
@@ -297,7 +297,7 @@ int main(int argc, char **argv) {
     GtkWidget *heading = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(heading), 8);
     gtk_widget_set_halign(heading, GTK_ALIGN_CENTER);
-    // Balance the version on the right so the title stays centered under the icon.
+    // 调整右侧版本文字的布局，使标题仍保持在图标下方居中。 / Balance the version on the right so the title stays centered under the icon.
     GtkWidget *spacer = gtk_label_new(NULL);
     GtkSizeGroup *sides = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
     gtk_size_group_add_widget(sides, spacer);

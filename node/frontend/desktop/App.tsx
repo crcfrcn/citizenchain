@@ -1,4 +1,4 @@
-// 装配节点桌面导航、首页双面板及各业务页面。
+// 装配节点桌面导航、首页双面板及各业务页面。 / Assemble node desktop navigation, home page double panel and various business pages.
 
 import { NrcSection } from "../institution/NrcSection";
 import { PrcSection } from "../institution/PrcSection";
@@ -8,11 +8,11 @@ import { HomeNodeSection, OtherTabsSection, SettingsSection } from "../control/i
 import { TransactionPanel, TransactionHistorySection } from "../onchain/TransactionPanel";
 import { MiningDashboardSection } from "../mining/index";
 import { OnChinaPlatformSection } from "../control/OnChinaPlatformSection";
-import { settingsApi } from "../control/api";
-import { shouldShowDesktopUpdateDot } from "../control/updateIndicator";
-import type { DesktopInstaller, DesktopUpdateInfo, DesktopUpdateProgress } from "../control/types";
-// 节点 UI 顶级 tab 栏：首页 / 挖矿 / 交易记录 / 国家储委会 / 省储委会 / 省储行 / 清算行 / 白皮书 / 公民宪法 / 链上中国 / 设置。
-import { useCallback, useEffect, useState } from 'react';
+import { homeNodeApi, settingsApi } from "../control/api";
+import type { DesktopInstaller, DesktopUpdateInfo, DesktopUpdateProgress, NodeStatus, NodeIdentity } from "../control/types";
+// 节点 UI 顶级 tab 栏：首页 / 挖矿 / 交易记录 / 国家储委会 / 省储委会 / 省储行 / 清算行 / 白皮书 / 公民宪法 / 链上中国 / 设置。 / Node UI Top Tab: Home / Mining / Transaction Record / National Reserve Board / Provincial Reserve Bank / Provincial Reserve Bank / Clearing Bank / White Paper / Civil Constitution / China on the Chain / Settings.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 
 type TabKey =
   | 'home'
@@ -27,14 +27,14 @@ type TabKey =
   | 'onchina'
   | 'settings';
 
-function HomePanels() {
+function HomePanels({session}: {session: import("../control/HomeNodeSection").NodeSession}) {
   const [nodeReady, setNodeReady] = useState(false);
 
   return (
     <div className="home-dual-panel">
       <main className="app">
         <section className="content">
-          <HomeNodeSection onNodeReadyChange={setNodeReady} />
+          <HomeNodeSection onNodeReadyChange={setNodeReady} session={session} />
         </section>
       </main>
       <aside className="app">
@@ -48,6 +48,58 @@ function HomePanels() {
 
 export default function App() {
   const [tab, setTab] = useState<TabKey>('home');
+  const [nodeSession, setNodeSession] = useState<{status: NodeStatus | null; identity: NodeIdentity | null}>({status:null,identity:null});
+  const sessionRef = useRef(nodeSession);
+  const sessionRevision = useRef(0);
+  const applyStatus = useCallback((status: NodeStatus) => {
+    if (sessionRef.current.status === status) return;
+    sessionRevision.current += 1;
+    const next = {status, identity: status.running && status.state === 'running' ? sessionRef.current.identity : null};
+    sessionRef.current = next; setNodeSession(next);
+  }, []);
+  useEffect(() => {
+    let alive = true, statusBusy = false, identityBusy = false;
+    const deadlines = new Set<ReturnType<typeof setTimeout>>();
+    const bounded = <T,>(request: Promise<T>): Promise<T> => new Promise((resolve,reject) => {
+      const timer = globalThis.setTimeout(() => {deadlines.delete(timer);reject(new Error('node identity deadline'));},15000);
+      deadlines.add(timer);
+      request.then(resolve,reject).finally(() => {globalThis.clearTimeout(timer);deadlines.delete(timer);});
+    });
+    const commit = (next: typeof nodeSession) => {sessionRef.current=next;setNodeSession(next);};
+    const refreshStatus = async () => {
+      if (statusBusy) return;
+      statusBusy=true;
+      const revision=sessionRevision.current;
+      try {
+        const status=await bounded(homeNodeApi.getNodeStatus());
+        if (!alive || revision!==sessionRevision.current) return;
+        const ready=status.running && status.state==='running';
+        if (!ready) sessionRevision.current+=1;
+        commit({status,identity:ready?sessionRef.current.identity:null});
+      } catch {
+        if (alive && revision===sessionRevision.current) {sessionRevision.current+=1;commit({status:null,identity:null});}
+      } finally {statusBusy=false;}
+    };
+    const refreshIdentity = async () => {
+      if (identityBusy) return;
+      identityBusy=true;
+      const revision=sessionRevision.current;
+      try {
+        const identity=await bounded(homeNodeApi.getNodeIdentity());
+        if (!alive || revision!==sessionRevision.current) return;
+        const status=sessionRef.current.status;
+        commit({status,identity:status?.running && status.state==='running'?identity:null});
+      } catch {
+        if (alive && revision===sessionRevision.current) commit({...sessionRef.current,identity:null});
+      } finally {identityBusy=false;}
+    };
+    void refreshStatus().then(refreshIdentity);
+    const timer=globalThis.setInterval(() => {void refreshStatus();void refreshIdentity();},3000);
+    return () => {alive=false;sessionRevision.current+=1;globalThis.clearInterval(timer);for(const deadline of deadlines)globalThis.clearTimeout(deadline);};
+  }, []);
+  const countryCode = nodeSession.identity?.countryCode ?? null;
+  const isMac = /mac/i.test(navigator.platform);
+  const code = countryCode && /^[A-Z]{2}$/.test(countryCode) ? countryCode : null;
   const [desktopUpdate, setDesktopUpdate] = useState<DesktopInstaller | null>(null);
   const [desktopUpdateInfo, setDesktopUpdateInfo] = useState<DesktopUpdateInfo>({
     status: 'checking',
@@ -66,7 +118,7 @@ export default function App() {
   const checkDesktopUpdate = useCallback(async () => {
     setDesktopUpdateInfo((prev) => ({ ...prev, status: 'checking', error: null }));
     try {
-      // App 打开后只检查 GitHub Release 元数据，不下载、不安装，等待用户在设置页主动点击。
+      // App 打开后只检查 GitHub Release 元数据，不下载、不安装，等待用户在设置页主动点击。 / After the app is opened, it only checks the GitHub Release metadata, does not download or install, and waits for the user to actively click on the setting page.
       const cached = await settingsApi.desktopUpdateStatus();
       if (['ready', 'downloading', 'installing'].includes(cached.status)) {
         applyUpdateProgress(cached);
@@ -109,17 +161,26 @@ export default function App() {
         try {
           const status = await settingsApi.desktopUpdateStatus();
           if (status.status === 'error') { applyUpdateProgress(status); return; }
-        } catch { /* 读取状态失败仍保留安装错误，允许重试。 */ }
+        } catch { /* 读取状态失败仍保留安装错误，允许重试。 / If the reading status fails, the installation error will still be retained. Retry is allowed. */ }
       }
       setDesktopUpdateInfo(prev => ({ ...prev, status: installing ? 'ready' : 'error',
         error: error instanceof Error ? error.message : String(error) }));
     }
   }, [desktopUpdate, desktopUpdateInfo.status, desktopUpdateInfo.latestVersion, applyUpdateProgress]);
 
-  const showSettingsUpdateDot = shouldShowDesktopUpdateDot(desktopUpdateInfo);
-
   return (
-    <div className="page">
+    <div className={`page${isMac ? ' platform-macos' : ''}`}>
+      <header className="app-titlebar" data-tauri-drag-region>
+        <span className="app-brand" data-tauri-drag-region>
+          {code && code !== 'CN' ? 'citizenchain' : '公民链'}
+          {code && <span className="country-code-capsule" aria-label={`国家代码 ${code}`}><span>{code}</span></span>}
+        </span>
+        {!isMac && <div className="window-controls">
+          <button aria-label="最小化" onClick={() => void getCurrentWindow().minimize()}>−</button>
+          <button aria-label="最大化或还原" onClick={() => void getCurrentWindow().toggleMaximize()}>□</button>
+          <button aria-label="关闭窗口" onClick={() => void getCurrentWindow().close()}>×</button>
+        </div>}
+      </header>
       <nav className="top-nav">
         <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>首页</button>
         <button className={tab === 'mining' ? 'active' : ''} onClick={() => setTab('mining')}>挖矿</button>
@@ -132,18 +193,15 @@ export default function App() {
         <button className={tab === 'constitution' ? 'active' : ''} onClick={() => setTab('constitution')}>公民宪法</button>
         <button className={tab === 'onchina' ? 'active' : ''} onClick={() => setTab('onchina')}>链上中国</button>
         <button
-          className={`top-nav-settings-button ${tab === 'settings' ? 'active' : ''}`}
+          className={tab === 'settings' ? 'active' : ''}
           onClick={() => setTab('settings')}
         >
           设置
-          {showSettingsUpdateDot ? (
-            <span className="top-nav-update-dot" aria-label="有更新" />
-          ) : null}
         </button>
       </nav>
 
       {tab === 'home' ? (
-        <HomePanels />
+        <HomePanels session={{...nodeSession,applyStatus}} />
       ) : (
         <main className="app">
           <section className={`content${['nrc', 'prc', 'prb', 'clearing-bank'].includes(tab) ? ' institution-pages' : ''}`}>

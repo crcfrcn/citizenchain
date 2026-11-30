@@ -1,10 +1,10 @@
-//! 多签转账 Tauri 命令。
+//! 多签转账 Tauri 命令。 / Sign more transfer Tauri orders.
 
-// Tauri IPC 参数对应扫码多签协议字段，必须保持既有逐字段调用契约。
+// Tauri IPC 参数对应扫码多签协议字段，必须保持既有逐字段调用契约。 / The Tauri IPC parameter corresponds to the multi-sign agreement field, and the existing field-by-field call contract must be maintained.
 #![allow(clippy::too_many_arguments)]
 use tauri::AppHandle;
 
-/// 构建多签转账提案签名请求 QR JSON（需要节点运行）。
+/// 构建多签转账提案签名请求 QR JSON（需要节点运行）。 / Build a multi-sign transfer proposal signature request QR JSON (requering node operation).
 #[tauri::command]
 pub async fn build_multisig_transfer_request(
     app: AppHandle,
@@ -35,7 +35,7 @@ pub async fn build_multisig_transfer_request(
     .map_err(|e| format!("build multisig transfer request task failed: {e}"))?
 }
 
-/// 验证签名响应并提交多签转账提案。
+/// 验证签名响应并提交多签转账提案。 / Verify the signature response and submit the multi-signature transfer proposal.
 #[tauri::command]
 pub async fn submit_multisig_transfer(
     app: AppHandle,
@@ -86,7 +86,7 @@ pub async fn submit_multisig_transfer(
     .map_err(|e| format!("submit multisig transfer task failed: {e}"))?
 }
 
-/// 构建安全基金转账提案签名请求 QR JSON（需要节点运行）。
+/// 构建安全基金转账提案签名请求 QR JSON（需要节点运行）。 / Build safety fund transfer proposal signature request QR JSON (requering node execution).
 #[tauri::command]
 pub async fn build_multisig_safety_fund_request(
     app: AppHandle,
@@ -117,7 +117,7 @@ pub async fn build_multisig_safety_fund_request(
     .map_err(|e| format!("build multisig safety fund request task failed: {e}"))?
 }
 
-/// 验证签名响应并提交安全基金转账提案。
+/// 验证签名响应并提交安全基金转账提案。 / Verify the signature response and submit the safety fund transfer proposal.
 #[tauri::command]
 pub async fn submit_multisig_safety_fund(
     app: AppHandle,
@@ -161,7 +161,7 @@ pub async fn submit_multisig_safety_fund(
     .map_err(|e| format!("submit multisig safety fund task failed: {e}"))?
 }
 
-/// 构建手续费划转提案签名请求。
+/// 构建手续费划转提案签名请求。 / Construction fee transfer proposal signature request.
 #[tauri::command]
 pub async fn build_multisig_sweep_request(
     app: AppHandle,
@@ -188,7 +188,7 @@ pub async fn build_multisig_sweep_request(
     .map_err(|e| format!("build multisig sweep failed: {e}"))?
 }
 
-/// 验证签名并提交手续费划转提案。
+/// 验证签名并提交手续费划转提案。 / Verify the signature and submit the transfer proposal for handling fees.
 #[tauri::command]
 pub async fn submit_multisig_sweep(
     app: AppHandle,

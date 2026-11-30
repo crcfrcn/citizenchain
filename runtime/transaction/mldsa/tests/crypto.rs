@@ -1,4 +1,4 @@
-//! 验证真实ML-DSA身份、跨消息验签、公共二维码传输和原生接口。
+//! 验证真实ML-DSA身份、跨消息验签、公共二维码传输和原生接口。 / Verify real ML-DSA identity, cross-messay signature verification, public QR code transmission and native interface.
 
 use codec::{Decode, Encode};
 use mldsa::{account_id, public_key, sign, transaction_message, verify, Proof};

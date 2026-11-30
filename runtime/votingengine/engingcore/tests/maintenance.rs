@@ -1,4 +1,4 @@
-//! 到期队列、执行回滚重试和分块清理预算的行为回归。
+//! 到期队列、执行回滚重试和分块清理预算的行为回归。 / Expiration queue, execution rollback retry and block clearing budget behavior regression testing.
 use super::*;
 use frame_support::traits::Hooks;
 
@@ -136,7 +136,7 @@ fn queue_sequence_exhaustion_rejects_without_overwriting_existing_work() {
     });
 }
 
-// 小任务必须在小于满256互斥模型的预算中完成，不能被全局最大模型永久挡住。
+// 小任务必须在小于满256互斥模型的预算中完成，不能被全局最大模型永久挡住。 / Small tasks must be completed within a budget of less than 256 mutually exclusive models, and cannot be permanently blocked by the global maximum model.
 #[test]
 fn small_terminal_cleanup_finishes_with_a_small_proof_budget() {
     ext().execute_with(|| {

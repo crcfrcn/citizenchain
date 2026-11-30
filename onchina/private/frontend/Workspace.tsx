@@ -1,4 +1,4 @@
-// 展示私权机构工作台和会员价格，提供统一调价提案入口。
+// 展示私权机构工作台和会员价格，提供统一调价提案入口。 / Display the workbench and member prices of private rights institutions, and provide a unified price adjustment proposal entrance.
 
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
 import { RolesView } from '@gmb/onchina-platform/institutions/RolesView';
@@ -17,10 +17,10 @@ import { notice } from "@gmb/onchina-platform/controls/notice";
 import { adminRequest } from "@gmb/onchina-platform/http";
 import { passkeySubmitHeaders } from "@gmb/onchina-platform/authentication/security";
 
-// 私权机构本机构工作台。
+// 私权机构本机构工作台。 / The workbench of the private power institution.
 //
-// 本页面只展示当前登录机构自身信息与已授权模块，不提供注册局使用的省市筛选、
-// 私权机构目录或其它机构详情入口。所有写权限仍由后端按准确身份CID号 独立校验。
+// 本页面只展示当前登录机构自身信息与已授权模块，不提供注册局使用的省市筛选、 / This page only shows the current login institution's own information and authorized modules, and does not provide provincial and municipal screening used by the registration bureau,
+// 私权机构目录或其它机构详情入口。所有写权限仍由后端按准确身份CID号 独立校验。 / Directory of private rights institutions or the entrance to the details of other institutions. All write permissions are still independently verified by the back-end according to the exact identity CID number.
 
 
 
@@ -35,7 +35,7 @@ export type PrivateInstitutionWorkspaceProps = {
 };
 
 function PrivateOperations({ auth }: PrivateInstitutionWorkspaceProps) {
-  // 账户管理归本机构在册管理员;平台会员定价仅在后端开放该模块时叠加显示。
+  // 账户管理归本机构在册管理员;平台会员定价仅在后端开放该模块时叠加显示。 / Account management belongs to the registered administrator of the institution; platform member pricing is only superimposed when the module is opened at the back-end.
   const showPlatformPrice = auth.workspace?.workspace_modules.includes('platform_membership_price');
   return <InstitutionDetailNavLayout items={[
     {key:'accounts',label:'账户管理',content:<AccountManageSection auth={auth}/>},
@@ -70,10 +70,10 @@ export function PrivateInstitutionWorkspace({ auth }: PrivateInstitutionWorkspac
   );
 }
 
-// 公民链基金会平台会员价格面板。
+// 公民链基金会平台会员价格面板。 / CitizenChain Foundation Platform Membership Price Panel.
 //
-// 页面只展示 finalized 链上真源并进入统一冷签链路：钱包签名一次并显示响应二维码，
-// OnChina 回扫后统一验签、预检和提交，不把表单值当作调价成功结果。
+// 页面只展示 finalized 链上真源并进入统一冷签链路：钱包签名一次并显示响应二维码， / The page only shows the true source on the finalized chain and enters the unified cold link: the wallet signs once and displays the response QR code,
+// OnChina 回扫后统一验签、预检和提交，不把表单值当作调价成功结果。 / After Scanning, OnChina Unifies Signature Verification, Pre-Checking And Submission, And Does Not Regard The Form Value As The Result Of Successful Price Adjustment.
 
 
 
@@ -217,7 +217,7 @@ export function PlatformPricePanel({ auth }: { auth: AdminAuth }) {
   );
 }
 
-// 公民链基金会平台价格 API；通用 Bearer 请求仍复用 platformweb/workspace/http.ts。
+// 公民链基金会平台价格 API；通用 Bearer 请求仍复用 platformweb/workspace/http.ts。 / CitizenChain Foundation Platform Price API; General Bearer requests still reuse platformweb/workspace/http.ts.
 
 
 
@@ -228,7 +228,7 @@ export function getPlatformPrices(auth: AdminAuth): Promise<PlatformPrices> {
   return adminRequest<PlatformPrices>('/api/membership/platform-prices', auth);
 }
 
-/** 调价提案先完成一次现有Passkey认证，原金额字段与钱包签名流程保持。 */
+/** 调价提案先完成一次现有Passkey认证，原金额字段与钱包签名流程保持。 / The price adjustment proposal first completes the existing Password authentication, and the original amount field and the wallet signature process are maintained. */
 export async function proposePlatformPrice(
   auth: AdminAuth,
   proposerRoleCode: string,
@@ -250,7 +250,7 @@ export async function proposePlatformPrice(
   );
 }
 
-// 平台会员价格模块 DTO。金额一律使用十进制字符串，避免 JavaScript 数字精度损失。
+// 平台会员价格模块 DTO。金额一律使用十进制字符串，避免 JavaScript 数字精度损失。 / Platform member price module DTO. All amounts use decimal strings to avoid the loss of JavaScript numerical accuracy.
 
 export type PlatformMembershipLevel = 'freedom' | 'democracy' | 'spark';
 

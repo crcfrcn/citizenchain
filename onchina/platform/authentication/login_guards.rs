@@ -1,4 +1,4 @@
-//! 校验已签发管理员会话，并向业务处理提供认证上下文。
+//! 校验已签发管理员会话，并向业务处理提供认证上下文。 / Validate an issued administrator session and provide authentication context to business handlers.
 
 #![allow(clippy::result_large_err)]
 
@@ -11,7 +11,7 @@ use crate::*;
 
 use super::model::AdminAuthContext;
 
-/// 本地会话不授予当前资格；HTTP中间件及广播前复核最终块人员绑定、岗位与辖区。
+/// 本地会话不授予当前资格；HTTP中间件及广播前复核最终块人员绑定、岗位与辖区。 / The local session does not grant the current qualification; HTTP middleware and pre-broadcast review of the final block personnel binding, position and jurisdiction.
 pub(crate) fn admin_session(
     state: &AppState,
     headers: &HeaderMap,
@@ -48,7 +48,7 @@ pub(crate) fn admin_session(
             .map_err(|error| error.to_string())?;
             return Err("http:unauthorized:access token expired".to_string());
         }
-        // 节点归属只控制宿主初始化状态，不把其缓存操作者作为人员授权真源。
+        // 节点归属只控制宿主初始化状态，不把其缓存操作者作为人员授权真源。 / Node attribution only controls the initialization state of the host, and does not use its cache operator as a personnel authorized true source.
         if repo::get_active_node_binding_conn(conn)?.is_none() {
             conn.execute(
                 "DELETE FROM session WHERE token_hash=$1",
@@ -76,7 +76,7 @@ pub(crate) fn admin_session(
     })
 }
 
-/// 设置初始化、会话检查等入口使用有效会话，不要求已有凭证。
+/// 设置初始化、会话检查等入口使用有效会话，不要求已有凭证。 / Set initialization, session check and other entrances to use valid sessions, and existing credentials are not required.
 pub fn require_admin_session(
     state: &AppState,
     headers: &HeaderMap,
@@ -84,7 +84,7 @@ pub fn require_admin_session(
     admin_session(state, headers).map(|session| session.context())
 }
 
-/// 本地就绪门不消费Passkey；完整HTTP入口先经中间件复核链上任职，处理函数保留原业务范围。
+/// 本地就绪门不消费Passkey；完整HTTP入口先经中间件复核链上任职，处理函数保留原业务范围。 / The local readiness door does not consume Passkey; the complete HTTP entrance is served on the middleware review chain first, and the processing function retains the original business scope.
 pub fn require_admin_any(
     state: &AppState,
     headers: &HeaderMap,
@@ -109,7 +109,7 @@ pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<String> {
     Some(token.trim().to_string())
 }
 
-/// 每次受保护请求固定最终块，复核当前人员绑定、所选岗位及链上有效任职。
+/// 每次受保护请求固定最终块，复核当前人员绑定、所选岗位及链上有效任职。 / Each protected request fixes the final block, and reviews the current personnel binding, the selected position and the effective position on the chain.
 pub(crate) async fn validate_current_assignment(
     _state: &AppState,
     ctx: &AdminAuthContext,
@@ -197,7 +197,7 @@ pub(crate) async fn validate_current_assignment(
     }
 }
 
-/// 本地资料写入也要有当前岗位的对应业务发起权限；不因“已登录”授予写权。
+/// 本地资料写入也要有当前岗位的对应业务发起权限；不因“已登录”授予写权。 / Local data writing also requires the corresponding business initiation authority of the current position; the writing authority is not granted because it has been "logged in".
 pub(crate) async fn validate_selected_permission(
     _state: &AppState,
     ctx: &AdminAuthContext,

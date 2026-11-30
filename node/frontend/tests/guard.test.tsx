@@ -1,4 +1,4 @@
-// 验证宪法读取失败不被当正文，重试保留组件隔离。
+// 验证宪法读取失败不被当正文，重试保留组件隔离。 / Verify that the failure of the constitutional reading is not used as the body, and try to keep the component isolation again.
 
 import {expect,it,vi} from 'vitest';
 import {fireEvent,render,screen,waitFor} from '@testing-library/react';

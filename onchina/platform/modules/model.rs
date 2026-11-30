@@ -1,8 +1,8 @@
-//! 定义业务模块装载、工作台清单和公开回调数据模型。
+//! 定义业务模块装载、工作台清单和公开回调数据模型。 / Define business module loading, workbench inventory and public callback data model.
 
 use serde::{Deserialize, Serialize};
 
-/// 当前机构使用的工作台类型。
+/// 当前机构使用的工作台类型。 / The type of workbench currently used by the institution.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceKind {
@@ -14,12 +14,12 @@ pub enum WorkspaceKind {
     Unincorporated,
 }
 
-/// 当前准确机构实例可挂载的专属业务模块。
+/// 当前准确机构实例可挂载的专属业务模块。 / The exclusive business module that can be mounted in the current accurate institutional instance.
 ///
-/// 类型能力只能决定工作台大类；公民链基金会等唯一机构必须按 CID 实例授权。
+/// 类型能力只能决定工作台大类；公民链基金会等唯一机构必须按 CID 实例授权。 / Type capability can only determine the category of the workbench; the only institution such as the CitizenChain Foundation must be authorized according to the CID instance.
 pub type WorkspaceModule = String;
 
-/// 工作台顶层分区。
+/// 工作台顶层分区。 / The top floor of the workbench is partitioned.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceSectionKind {
@@ -28,10 +28,10 @@ pub enum WorkspaceSectionKind {
     Records,
 }
 
-/// 工作台可见动作或页面入口。
+/// 工作台可见动作或页面入口。 / The workbench can see the action or the page entrance.
 pub(crate) type WorkspaceAction = String;
 
-/// 单个工作台入口。`enabled=false` 表示链上/后端能力尚未开放。
+/// 单个工作台入口。`enabled=false` 表示链上/后端能力尚未开放。 / The entrance of a single workbench. `enabled=false` means that the on-chain/back-end capability has not been opened yet.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WorkspaceActionItem {
     pub action: WorkspaceAction,
@@ -39,7 +39,7 @@ pub struct WorkspaceActionItem {
     pub enabled: bool,
 }
 
-/// 工作台分区及其入口清单。
+/// 工作台分区及其入口清单。 / Workbench subdivision and its entrance list.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct WorkspaceSection {
     pub workspace_section: WorkspaceSectionKind,
@@ -47,7 +47,7 @@ pub struct WorkspaceSection {
     pub workspace_actions: Vec<WorkspaceActionItem>,
 }
 
-/// 当前登录机构的工作台清单。
+/// 当前登录机构的工作台清单。 / The list of workbenchs currently registered institutions.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct InstitutionWorkspace {
     pub workspace_kind: WorkspaceKind,
@@ -56,8 +56,8 @@ pub struct InstitutionWorkspace {
     pub workspace_modules: Vec<WorkspaceModule>,
 }
 
-/// 软件装载接口版本，只约束宿主与模块，不涉及链上Runtime版本。
-// 公信证书共享替代旧私有CA；拒绝旧模块启动后覆盖当前证书。
+/// 软件装载接口版本，只约束宿主与模块，不涉及链上Runtime版本。 / The software loads the interface version, which only constrains the host and module, and does not involve the on-chain Runtime version.
+// 公信证书共享替代旧私有CA；拒绝旧模块启动后覆盖当前证书。 / Public trust certificate sharing replaces the old private CA; rejects the old module to overwrite the current certificate after starting.
 pub(crate) const MODULE_INTERFACE_VERSION: u32 = 2;
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct RouteDescription {
@@ -113,7 +113,7 @@ pub struct ModuleDescription {
     pub workspaces: std::collections::BTreeMap<String, WorkspaceDeclaration>,
 }
 
-/// 每个二进制只提供自己的业务实现；共用流程在公开回调处交接。
+/// 每个二进制只提供自己的业务实现；共用流程在公开回调处交接。 / Each binary only provides its own business implementation; the shared process is handed over at the public callback.
 #[async_trait::async_trait]
 pub trait ModuleBusiness: Send + Sync {
     fn describe(&self) -> ModuleDescription;

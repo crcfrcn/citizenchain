@@ -1,4 +1,4 @@
-//! 定义非营利公益组织资料、成员角色及登记和列表入口。
+//! 定义非营利公益组织资料、成员角色及登记和列表入口。 / Define the information, member roles and registration and list entrances of non-profit public welfare organizations.
 
 use axum::{
     extract::{Query, State},

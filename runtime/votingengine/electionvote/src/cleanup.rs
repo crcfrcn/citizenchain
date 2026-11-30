@@ -1,4 +1,4 @@
-//! 按提案分块清理选举选票、选民、计票及终态数据。
+//! 按提案分块清理选举选票、选民、计票及终态数据。 / Clean up the election ballots, voters, vote counting and final data according to the proposal.
 
 use crate::pallet::{
     ElectionCandidateTallies, ElectionCandidates, ElectionMetaStore, ElectionResults,
@@ -23,7 +23,7 @@ impl<T: crate::pallet::Config> engingcore::ElectionCleanupHandler for crate::pal
 
     fn cleanup_election_voters_chunk(proposal_id: u128, limit: u32) -> engingcore::CleanupChunkResult {
         let _ = (proposal_id, limit);
-        // 互选岗位快照统一由 engingcore 核心 VoterSnapshot 清理阶段处理。
+        // 互选岗位快照统一由 engingcore 核心 VoterSnapshot 清理阶段处理。 / The snapshot of the mutual selection position is processed by the engingcore core VoterSnapshot cleanup stage.
         (0, false)
     }
 
