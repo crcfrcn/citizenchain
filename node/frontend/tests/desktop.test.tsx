@@ -174,6 +174,7 @@ it('语言菜单使用线条箭头，macOS名称紧随原生按钮右侧并保�
  const brand=getComputedStyle(page.querySelector('.app-brand')!);
  expect(brand.height).toBe('32px');expect(brand.alignSelf).toBe('flex-start');expect(brand.alignItems).toBe('center');
  expect(getComputedStyle(button).height).toBe('28px');
+ expect(getComputedStyle(page.querySelector('.language-picker')!).transform).toBe('translateY(8px)');
  expect(getComputedStyle(capsule).top).toBe('50%');expect(getComputedStyle(capsule).transform).toBe('translateY(-50%)');expect(getComputedStyle(capsule).height).toBe('14px');expect(getComputedStyle(capsule).alignItems).toBe('center');expect(getComputedStyle(capsule).paddingTop).toBe(getComputedStyle(capsule).paddingBottom);
  }finally{style.remove();}
 });

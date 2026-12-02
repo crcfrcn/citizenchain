@@ -40,7 +40,7 @@ body {
 .language-picker { position:relative; margin-left:auto; margin-right:114px; z-index:1101; -webkit-app-region:no-drag; }
 /* macOS标题与原生按钮同排，名称紧随按钮右侧，避免覆盖按钮。 / Align the title beside native macOS controls, reserving their left-hand area. */
 .platform-macos .app-titlebar { margin-top:-16px; padding-left:80px; }
-.platform-macos .language-picker { margin-right:0; }
+.platform-macos .language-picker { margin-right:0; transform:translateY(8px); }
 .language-button { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg-app); color:var(--text-primary); font-size:12px; cursor:pointer; white-space:nowrap; }
 .language-button:hover, .language-button[aria-expanded="true"] { background:var(--bg-card); }
 .language-button svg { flex:none; }
