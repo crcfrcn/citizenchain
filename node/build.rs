@@ -165,10 +165,18 @@ fn build_tauri() -> Result<(), Box<dyn std::error::Error>> {
     };
     let settings = source.join("../scripts/config.mjs");
     println!("cargo:rerun-if-changed={}", settings.display());
+    // 文件路径转为URL后导入，兼容Windows盘符和路径特殊字符。 / Import a file URL to support Windows drive letters and special path characters.
     let identity = std::process::Command::new(env::var("NODE")?)
-        .args(["--input-type=module", "-e", "const {applicationIdentifier}=await import(process.argv[1]);process.stdout.write(applicationIdentifier(process.argv[2]));"])
-        .arg(settings.canonicalize()?).arg(platform).output()?;
-    if !identity.status.success() { return Err("application identity unavailable".into()); }
+        .args(["--input-type=module", "-e", "import {pathToFileURL} from 'node:url';const {applicationIdentifier}=await import(pathToFileURL(process.argv[1]).href);process.stdout.write(applicationIdentifier(process.argv[2]));"])
+        .arg(settings.canonicalize()?)
+        .arg(platform)
+        .output()?;
+    if !identity.status.success() {
+        // 失败诊断最多保留4096字节，不吞掉子进程原因。 / Preserve at most 4096 stderr bytes without hiding the subprocess failure.
+        let stderr = String::from_utf8_lossy(&identity.stderr[..identity.stderr.len().min(4096)]);
+        let truncated = if identity.stderr.len() > 4096 { " [stderr truncated]" } else { "" };
+        return Err(format!("application identity unavailable ({}): {stderr}{truncated}", identity.status).into());
+    }
     config["identifier"] = String::from_utf8(identity.stdout)?.into();
     if platform == "macos" {
         config["app"]["windows"][0]["decorations"] = true.into();

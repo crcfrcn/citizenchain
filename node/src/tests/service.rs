@@ -890,7 +890,9 @@ fn national_files_have_exact_country_set_and_fail_closed() {
             .unwrap();
         assert!(actual.insert(country.to_owned()));
         let bytes = std::fs::read(entry.path()).unwrap();
-        let document: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        // 各国原件按自身登记校验，节点加载限制另行验证。 / Validate each original against its own registration, then check node loading restrictions.
+        let document = chains::parse(&country.to_ascii_uppercase(), &bytes)
+            .unwrap_or_else(|error| panic!("{country}: {error}"));
         assert_eq!(document["id"], format!("citizenchain-{country}"));
         assert_eq!(
             document["properties"]["countryCode"],
@@ -925,10 +927,10 @@ fn national_files_have_exact_country_set_and_fail_closed() {
             for key in ["ethereumChainId", "evmDecimals", "rpcUrl", "institutionCatalog"] {
                 assert!(properties[key].is_null(), "{country}.{key}");
             }
-            assert!(crate::chain::chain_config_from_bytes(&bytes)
+            let error = crate::chain::chain_config_from_bytes(&bytes)
                 .err()
-                .unwrap()
-                .contains("未启用"));
+                .unwrap_or_else(|| panic!("{country}: 全节点接受了外链链规"));
+            assert!(error.contains("与登记不一致"), "{country}: {error}");
         }
     }
     assert_eq!(actual, expected);
@@ -939,30 +941,35 @@ fn national_files_have_exact_country_set_and_fail_closed() {
 fn crosschain_index_and_runtime_fee_routes_charge_only_sending_calls() {
     use onchain::CallFeeRoute;
     use primitives::fee_policy::{FeeRoute, FeeTiming};
-    let who = runtime::AccountId::new([1; 32]);
-    let call = runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::send {
-        destination: sp_core::H256::repeat_byte(2),
-        asset_origin: sp_core::H256::repeat_byte(3),
-        recipient: who.clone(),
-        amount: 100,
-        expires_at: 100_000,
+    sp_io::TestExternalities::default().execute_with(|| {
+        // 本币报价从测试存储读取同一块0身份。 / Native fee quotes read the same block-zero identity from test storage.
+        let local = sp_core::H256::from(primitives::genesis::GENESIS_HASH);
+        frame_system::BlockHash::<runtime::Runtime>::insert(0u32, local);
+        let who = runtime::AccountId::new([1; 32]);
+        let call = runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::send {
+            destination: sp_core::H256::repeat_byte(2),
+            asset_origin: local,
+            recipient: who.clone(),
+            amount: 100,
+            expires_at: 100_000,
+        });
+        assert_eq!(call.encode()[0], 28);
+        assert!(matches!(
+            runtime::configs::RuntimeFeeRouter::fee_route(&who, &call),
+            FeeRoute::Onchain {
+                timing: FeeTiming::Execution,
+                ..
+            }
+        ));
+        let call = runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::acknowledge {
+            nonce: 1,
+            proof: vec![].try_into().unwrap(),
+        });
+        assert!(matches!(
+            runtime::configs::RuntimeFeeRouter::fee_route(&who, &call),
+            FeeRoute::Free
+        ));
     });
-    assert_eq!(call.encode()[0], 28);
-    assert!(matches!(
-        runtime::configs::RuntimeFeeRouter::fee_route(&who, &call),
-        FeeRoute::Onchain {
-            timing: FeeTiming::Execution,
-            ..
-        }
-    ));
-    let call = runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::acknowledge {
-        nonce: 1,
-        proof: vec![].try_into().unwrap(),
-    });
-    assert!(matches!(
-        runtime::configs::RuntimeFeeRouter::fee_route(&who, &call),
-        FeeRoute::Free
-    ));
 }
 
 #[test]
