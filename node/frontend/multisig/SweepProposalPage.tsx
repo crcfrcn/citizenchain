@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 填写并准备机构费用账户归集提案。 / Fill in and prepare the institutional fee account collection proposal.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
@@ -24,6 +26,7 @@ type Props = {
 export function SweepProposalPage({
   actorCidNumber, institutionAccountId, mainAccountId, fullName, roleSigners, onBack, onSuccess,
 }: Props) {
+  useTranslation();
   const [step, setStep] = useState<TransferProposalStep>('form');
   const [selectedSigner, setSelectedSigner] = useState<RoleSigner | null>(
     roleSigners.length === 1 ? roleSigners[0] : null
@@ -100,7 +103,7 @@ export function SweepProposalPage({
 
   return (
     <TransferProposalDialog
-      title="手续费划转提案"
+      title={t("手续费划转提案")}
       institutionName={fullName}
       step={step}
       generating={submitting}
@@ -112,20 +115,20 @@ export function SweepProposalPage({
     >
       {step === 'form' && (
         <div className="create-proposal-form">
-          {formError && <div className="error" role="alert">{formError}</div>}
+          {formError && <div className="error" role="alert">{t(formError ?? '')}</div>}
           <div className="wallet-form-field">
-            <label htmlFor="transfer-signer">发起岗位人员</label>
+            <label htmlFor="transfer-signer">{t("发起岗位人员")}</label>
             <select id="transfer-signer"
               value={selectedSigner?selectedSigner.personCid+':'+selectedSigner.roleCode:''}
               onChange={(e) => setSelectedSigner(roleSigners.find((w) => w.personCid+':'+w.roleCode === e.target.value) || null)}
               disabled={roleSigners.length <= 1 || submitting}
             >
-              {roleSigners.length === 0 && <option value="">无已授权岗位</option>}
+              {roleSigners.length === 0 && <option value="">{t("无已授权岗位")}</option>}
               {roleSigners.length === 1 ? (
                 <option value={roleSigners[0].personCid+':'+roleSigners[0].roleCode}>{roleSigners[0].roleName} · {accountIdToCc58(roleSigners[0].accountId)}</option>
               ) : (
                 <>
-                  <option value="">请选择…</option>
+                  <option value="">{t("请选择…")}</option>
                   {roleSigners.map((w) => (
                     <option key={w.personCid+':'+w.roleCode} value={w.personCid+':'+w.roleCode}>{w.roleName} · {accountIdToCc58(w.accountId)}</option>
                   ))}
@@ -134,15 +137,15 @@ export function SweepProposalPage({
             </select>
           </div>
           <div className="wallet-form-field">
-            <label htmlFor="sweep-source">转出地址（费用账户）</label>
+            <label htmlFor="sweep-source">{t("转出地址（费用账户）")}</label>
             <input id="sweep-source" type="text" value={accountIdToCc58(institutionAccountId)} readOnly />
           </div>
           <div className="wallet-form-field">
-            <label htmlFor="sweep-destination">收款地址（本机构主账户）</label>
+            <label htmlFor="sweep-destination">{t("收款地址（本机构主账户）")}</label>
             <input id="sweep-destination" type="text" value={accountIdToCc58(mainAccountId)} readOnly />
           </div>
           <div className="wallet-form-field">
-            <label htmlFor="transfer-amount">划转金额（元）</label>
+            <label htmlFor="transfer-amount">{t("划转金额（元）")}</label>
             <input id="transfer-amount"
               type="text" inputMode="decimal" value={amountYuan}
               onChange={(e) => {
@@ -158,8 +161,7 @@ export function SweepProposalPage({
             />
           </div>
           <p style={{ fontSize: 12, color: '#888', marginTop: 4 }}>
-            扣除划转本金和手续费后，费用账户至少保留 1.11 元。单次划转本金不超过扣除 1.11 元后可用余额的 80%。
-          </p>
+            {t("扣除划转本金和手续费后，费用账户至少保留 1.11 元。单次划转本金不超过扣除 1.11 元后可用余额的 80%。")}</p>
         </div>
       )}
 
@@ -180,21 +182,21 @@ export function SweepProposalPage({
       )}
 
       {step === 'submit' && (
-        <div className="vote-signing-body"><p className="qr-instruction">正在提交…</p></div>
+        <div className="vote-signing-body"><p className="qr-instruction">{t("正在提交…")}</p></div>
       )}
 
       {step === 'done' && (
         <div className="vote-signing-body">
           <div className="vote-success">
-            <p>手续费划转提案已提交</p>
-            {txHash && <code className="tx-hash">交易哈希: {txHash}</code>}
+            <p>{t("手续费划转提案已提交")}</p>
+            {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
           </div>
         </div>
       )}
 
       {step === 'error' && (
         <div className="vote-signing-body">
-          <div className="error">{error}</div>
+          <div className="error">{t(error ?? '')}</div>
         </div>
       )}
     </TransferProposalDialog>

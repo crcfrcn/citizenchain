@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 统一呈现待签二维码、响应扫描及签名状态反馈。 / Uniformly present the QR code to be signed, response scan and signature status feedback.
 
 import type { ReactNode } from "react";
@@ -37,13 +39,14 @@ export function CitizenSignatureModal({
   onScanError,
   onCancel,
 }: ModalProps) {
+  useTranslation();
   if (!open) return null;
 
   return (
     <div className="citizen-signature-modal-overlay" onClick={onCancel}>
       <div className="citizen-signature-modal" onClick={(event) => event.stopPropagation()}>
         <div className="citizen-signature-modal-head">
-          <h3>{title}</h3>
+          <h3>{t(title)}</h3>
           <button type="button" className="citizen-signature-modal-close" onClick={onCancel}>
             ×
           </button>
@@ -54,7 +57,7 @@ export function CitizenSignatureModal({
           status={status}
           statusTitle={statusTitle}
           statusMessage={statusMessage}
-          error={error}
+          error={t(error ?? '')}
           onScan={onScan}
           onScanError={onScanError}
         />
@@ -100,37 +103,38 @@ export function CitizenSignaturePanel({
   onScan,
   onScanError,
 }: PanelProps) {
+  useTranslation();
   const title = statusTitle ?? defaultStatusTitle(status);
 
   return (
     <div className="citizen-signature-panel">
       <section className="citizen-signature-pane citizen-signature-qr-pane">
         <div className="citizen-signature-pane-head">
-          <h4>扫码签名</h4>
-          <p>使用 公民钱包 扫描二维码，完成离线签名。</p>
+          <h4>{t("扫码签名")}</h4>
+          <p>{t("使用 公民钱包 扫描二维码，完成离线签名。")}</p>
         </div>
         <div className="citizen-signature-qr-box">
           <SigningQr value={qrValue} />
         </div>
         <div className="citizen-signature-meta">
           {countdownSeconds != null && (
-            <span>有效时间: {countdownSeconds} 秒</span>
+            <span>{t("有效时间: ")}{countdownSeconds} {t("秒")}</span>
           )}
         </div>
       </section>
 
       <section className="citizen-signature-pane citizen-signature-scan-pane">
         <div className="citizen-signature-pane-head">
-          <h4>识别签名</h4>
-          <p>识别 公民钱包 生成的签名二维码。</p>
+          <h4>{t("识别签名")}</h4>
+          <p>{t("识别 公民钱包 生成的签名二维码。")}</p>
         </div>
 
         {status === 'ready' ? (
           <QrScanner key={qrValue} onScan={onScan} onError={onScanError} />
         ) : (
           <div className={`citizen-signature-status citizen-signature-status-${status}`}>
-            <strong>{title}</strong>
-            {status === 'error' && error ? <p>{error}</p> : statusMessage ? <p>{statusMessage}</p> : null}
+            <strong>{typeof title === 'string' ? t(title) : title}</strong>
+            {status === 'error' && error ? <p>{t(error ?? '')}</p> : statusMessage ? <p>{typeof statusMessage === 'string' ? t(statusMessage) : statusMessage}</p> : null}
           </div>
         )}
       </section>

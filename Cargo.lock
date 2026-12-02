@@ -15011,6 +15011,7 @@ dependencies = [
 name = "primitives"
 version = "1.0.0"
 dependencies = [
+ "cc58",
  "frame-support",
  "hex-literal",
  "parity-scale-codec",

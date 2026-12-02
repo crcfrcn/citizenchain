@@ -61,18 +61,38 @@ pub enum ProfitPolicy {
     InheritParent,
 }
 
-/// 国家代码:中华民族联邦共和国。 / Country code: Chinese Federal Republic of China.
-pub const COUNTRY_CN: CountryCode = *b"CN";
+/// 本Fork唯一国家选择；国家身份资料读取CC58既有登记。 / The fork's only country selector; identity data comes from the existing CC58 registry.
+pub const COUNTRY_CODE: CountryCode = *b"CN";
 
-/// 国家代码信息。 / Country code information.
-pub const COUNTRY_CN_INFO: CountryCodeInfo = CountryCodeInfo {
-    country_code: COUNTRY_CN,
-    full_name: "中华民族联邦共和国",
-    short_name: "中华联邦",
-    full_name_zh: "中华民族联邦共和国",
-    short_name_zh: "中华联邦",
-    full_name_en: "Federal Republic of the Chinese Nation",
-    short_name_en: "Chinese Federation",
+/// 编译期读取已登记国家，不另拼接链名、ID或维护国家名单。 / Read registered identity at compile time without another naming implementation or country list.
+pub const fn country_entry(country: CountryCode) -> Option<&'static cc58::RegistryEntry> {
+    let mut index = 0;
+    while index < cc58::REGISTRY.len() {
+        let entry = &cc58::REGISTRY[index];
+        let code = entry.properties.country_code.as_bytes();
+        if code.len() == 2 && code[0] == country[0] && code[1] == country[1] {
+            return Some(entry);
+        }
+        index += 1;
+    }
+    None
+}
+
+/// 所选国家的编译期读取结果，不是第二份配置。 / The selected entry is a compile-time result, not another configuration.
+pub const COUNTRY_ENTRY: &cc58::RegistryEntry = match country_entry(COUNTRY_CODE) {
+    Some(entry) => entry,
+    None => panic!("COUNTRY_CODE must select an existing CC58 registration"),
+};
+
+/// 保留原元数据类型，字段只引用所选登记，不维护第二份国家名称。 / Retain the metadata type while referencing registered fields instead of another set of names.
+pub const COUNTRY_INFO: CountryCodeInfo = CountryCodeInfo {
+    country_code: COUNTRY_CODE,
+    full_name: COUNTRY_ENTRY.properties.country_name.full_name,
+    short_name: COUNTRY_ENTRY.properties.country_name.short_name,
+    full_name_zh: COUNTRY_ENTRY.properties.country_name.full_name_zh,
+    short_name_zh: COUNTRY_ENTRY.properties.country_name.short_name_zh,
+    full_name_en: COUNTRY_ENTRY.properties.country_name.full_name_en,
+    short_name_en: COUNTRY_ENTRY.properties.country_name.short_name_en,
 };
 
 /// 从文本机构码构造链上字节表示。 / Byte representation on the text mechanism code construction chain.

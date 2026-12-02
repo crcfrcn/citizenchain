@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 组织清算行列表、已知CID存储及详情和管理页面。 / Organize the list of clearing rows, known CID storage and details and management pages.
 
 import { IdentityCidText } from '../client/identityCid';
@@ -64,6 +66,7 @@ function removeKnownCid(cidNumber: string) {
 }
 
 export function ClearingBankSection() {
+
   const [view, setView] = useState<ClearingBankView>({ kind: 'empty' });
   const [knownCids, setKnownCids] = useState<KnownCidEntry[]>(() => loadKnownCids());
 
@@ -184,6 +187,7 @@ function EmptyView({
   onAdd: () => void;
   onOpen: (entry: KnownCidEntry) => void;
 }) {
+  useTranslation();
   const [knownCids, setKnownCids] = useState<KnownCidEntry[]>(initialKnown);
 
   useEffect(() => {
@@ -213,8 +217,8 @@ function EmptyView({
   return (
     <>
       <div className="institution-list-header">
-        <h2>清算行</h2>
-        <button className="primary-button" onClick={onAdd}>+ 添加清算行</button>
+        <h2>{t("清算行")}</h2>
+        <button className="primary-button" onClick={onAdd}>{t("+ 添加清算行")}</button>
       </div>
       {knownCids.length > 0 && (
         <div className="institution-row-grid">
@@ -254,6 +258,7 @@ function CheckMultisigView({
   onBack: () => void;
   onExists: () => void;
 }) {
+  useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
 
@@ -278,16 +283,14 @@ function CheckMultisigView({
 
   return (
     <>
-      <button className="back-button" onClick={onBack}>← 返回</button>
+      <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
       {error ? (
-        <div className="error">{error}</div>
+        <div className="error">{t(error ?? '')}</div>
       ) : missing ? (
         <div className="no-data">
-          <IdentityCidText value={fullName || cidNumber} /> 链上尚未创建机构多签。机构创建已迁至 onchina
-          控制台,请由对应机构岗位人员在 onchina 完成创建并经投票生效后,再回本页声明清算行节点。
-        </div>
+          <IdentityCidText value={fullName || cidNumber} /> {t("链上尚未创建机构多签。机构创建已迁至 onchina 控制台,请由对应机构岗位人员在 onchina 完成创建并经投票生效后,再回本页声明清算行节点。")}</div>
       ) : (
-        <p>正在判定 <IdentityCidText value={fullName || cidNumber} /> 链上多签状态…</p>
+        <p>{t("正在判定 ")}<IdentityCidText value={fullName || cidNumber} /> {t("链上多签状态…")}</p>
       )}
     </>
   );

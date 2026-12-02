@@ -62,9 +62,7 @@ fn valid_ascii_code(value: &str, len: usize) -> bool {
 }
 
 pub fn generate_cid_number(input: GenerateCidNumberInput<'_>) -> Result<String, &'static str> {
-    if input.public_key.trim().is_empty()
-        || input.institution.trim().is_empty()
-    {
+    if input.public_key.trim().is_empty() || input.institution.trim().is_empty() {
         return Err("public_key, institution are required");
     }
     // 哈希、校验和及显示共用同一文本，保留包括 0000～0999 在内的旧四位年份字节。 / Hash, checksum and display share the same text, retaining the old four-digit year bytes including 0000 to 0999.
@@ -87,16 +85,19 @@ pub fn generate_cid_number(input: GenerateCidNumberInput<'_>) -> Result<String, 
     let code_str =
         code::institution_code_text(&institution_code).ok_or("institution code text missing")?;
 
-    // 人主体(公民 CTZN / 居民 NATP / 智能人 SMTP)去地域化:R5 = CN 国家码 + 号码高 3 位, / Human subject (citizen CTZN / resident NATP / intelligent person SMTP) de-regionalization: R5 = CN country code + number 3 digits higher,
-    // N9 = 号码低 9 位。号段容量 = 12 位十进制 = 1e12/年(不占省/市码,`CN` 前缀与机构天然分流)。 / N9 = The number is 9 digits lower. Segment capacity = 12-bit decimal system = 1e12/year (not occupying provincial/city code, `CN` prefix and institutional natural diversion).
+    // 人主体(公民 CTZN / 居民 NATP / 智能人 SMTP)去地域化:R5 = 本国国家码 + 号码高 3 位, / Human subject (citizen CTZN / resident NATP / intelligent person SMTP) de-regionalization: R5 = the selected national code plus three high number digits,
+    // N9 = 号码低 9 位。号段容量 = 12 位十进制 = 1e12/年(不占省/市码,国家前缀与机构天然分流)。 / N9 = The number is 9 digits lower. Segment capacity = 12-bit decimal system = 1e12/year (not occupying provincial/city code, the national prefix separates people from institutions).
     // 人与机构的 CID 生成方式彻底分开:人只吃公钥/码/年,不吃省市;撞号仅由桶数 1e12 决定, / The CID generation method of people and institutions is completely separated: people only eat public key/code/year, not provinces and cities; the collision number is only determined by the number of barrels 1e12,
     // 由 registry nonce 探测吸收。 / Detect and absorb by registry nonce.
     let (r5, n9) = if code::is_person_code(&institution_code) {
-        let number = hash_u64(&format!("{}|{}|{}", input.public_key, code_str, year))
-            % 1_000_000_000_000;
+        let number =
+            hash_u64(&format!("{}|{}|{}", input.public_key, code_str, year)) % 1_000_000_000_000;
         let high3 = number / 1_000_000_000; // 0..=999
         let low9 = number % 1_000_000_000;
-        (format!("CN{high3:03}"), format!("{low9:09}"))
+        (
+            format!("{}{high3:03}", code::COUNTRY_ENTRY.properties.country_code),
+            format!("{low9:09}"),
+        )
     } else {
         // 机构:R5 = 省码 + 市码。 / Organization: R5 = provincial code + city code.
         if input.province_code.trim().is_empty()

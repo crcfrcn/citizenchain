@@ -349,6 +349,22 @@ fn candidate_identity_can_only_be_deleted_with_cid_and_voting_revocation() {
 }
 
 #[test]
+fn person_cid_country_guard_uses_the_single_national_selector() {
+    let own=citizen_cid_number("country-guard");
+    let parsed=primitives::cid::number::parse_cid_number_parts_bytes(&own).unwrap();
+    assert_eq!(parse_cid(&own).unwrap(),parsed.institution);
+    let country=primitives::cid::code::COUNTRY_CODE;
+    let other=if country==*b"CN"{*b"US"}else{*b"CN"};
+    let r5=format!("{}{}",std::str::from_utf8(&other).unwrap(),&parsed.r5[2..]);
+    let year=std::str::from_utf8(&own).unwrap().split('-').last().unwrap();
+    let payload=format!("{}{}{}{}",r5,parsed.institution_code_text,parsed.n9,year);
+    let check=primitives::cid::number::checksum_char_m1(&payload,parsed.profit);
+    let foreign=format!("{}-{}{}-{}-{}",r5,parsed.institution_code_text,check,parsed.n9,year).into_bytes();
+    assert!(primitives::cid::number::parse_cid_number_parts_bytes(&foreign).is_ok(),"外来CID夹具必须结构及校验和有效");
+    assert!(parse_cid(&foreign).is_err(),"有效的其它国家人主体CID也不能写入本国身份命名空间");
+}
+
+#[test]
 fn cid_guard_keeps_its_existing_rules_for_u32_year_cids() {
     for institution in ["CTZN", "NATP", "CGOV", "NRC"] {
         for year in [2026u32, 10000, u32::MAX] {
@@ -376,9 +392,10 @@ fn cid_guard_keeps_its_existing_rules_for_u32_year_cids() {
 #[test]
 fn frozen_institution_identity_is_read_from_original_records_and_cannot_be_deleted() {
     use sc_service::ChainSpec;
-    let spec =
-        node::chain::ChainSpec::from_json_bytes(include_bytes!("../../../chains/citizenchain-cn.json").to_vec())
-            .unwrap();
+    let spec = node::chain::ChainSpec::from_json_bytes(
+        include_bytes!("../../../chains/citizenchain-cn.json").to_vec(),
+    )
+    .unwrap();
     let storage = spec.as_storage_builder().build_storage().unwrap();
     let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
     let version =

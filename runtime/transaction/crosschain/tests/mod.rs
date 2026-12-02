@@ -78,7 +78,8 @@ impl primitives::fee_policy::OnchainFeeCharger<AccountId32, u128> for Charge {
             &account(99),
             amount,
             ExistenceRequirement::KeepAlive,
-        ).map(|_| amount)
+        )
+        .map(|_| amount)
     }
 }
 impl Config for Test {
@@ -851,6 +852,12 @@ fn cc58_admission_requires_every_business_field_and_ignores_website() {
         .unwrap();
     let expected = RegisteredNetwork::from_entry(&cn).unwrap();
     let mut changed = cn;
+    changed.description = "";
+    assert_eq!(
+        RegisteredNetwork::from_entry(&changed),
+        Some(expected.clone()),
+        "介绍不参与准入"
+    );
     changed.properties.website = "";
     assert_eq!(
         RegisteredNetwork::from_entry(&changed),
@@ -895,13 +902,15 @@ fn cc58_admission_requires_every_business_field_and_ignores_website() {
     us.properties.genesis_hash = None;
     us.properties.token_decimals = None;
     assert!(RegisteredNetwork::from_entry(&us).is_none());
-    us.properties.genesis_hash = Some("0x1111111111111111111111111111111111111111111111111111111111111111");
+    us.properties.genesis_hash =
+        Some("0x1111111111111111111111111111111111111111111111111111111111111111");
     us.properties.token_decimals = Some(0);
     assert!(RegisteredNetwork::from_entry(&us).is_some());
     us.properties.token_decimals = Some(19);
     assert!(RegisteredNetwork::from_entry(&us).is_none());
     let mut row = cn;
-    row.properties.genesis_hash = Some("0x0000000000000000000000000000000000000000000000000000000000000000");
+    row.properties.genesis_hash =
+        Some("0x0000000000000000000000000000000000000000000000000000000000000000");
     assert!(RegisteredNetwork::from_entry(&row).is_none());
     row = cn;
     row.properties.signature_algorithms.transaction = &["sr25519", "sr25519"];
@@ -983,26 +992,69 @@ fn old_descriptor_without_proven_registration_hash_does_not_admit_funds() {
 /// 大额本币与不同精度外来币按发送链本币计费，不要求存在兑换池。 / Large native and differently denominated foreign sends pay local native fees without a pool.
 #[test]
 fn nominal_fees_use_issuer_precision_and_only_charge_sending_native_currency() {
-    let mut a=Chain::new(*b"AA",31);let mut b=Chain::new(*b"BB",32);
-    a.sync(&mut b,vec![]);b.sync(&mut a,vec![]);
-    let (a_id,b_id)=(a.id,b.id);
-    a.run(||{
-        assert_eq!(CrossChain::quote_fee(a_id,100_000).unwrap(),100);
-        assert_ok!(CrossChain::send(signer(),b_id,a_id,account(1),100_000,100_000));
+    let mut a = Chain::new(*b"AA", 31);
+    let mut b = Chain::new(*b"BB", 32);
+    a.sync(&mut b, vec![]);
+    b.sync(&mut a, vec![]);
+    let (a_id, b_id) = (a.id, b.id);
+    a.run(|| {
+        assert_eq!(CrossChain::quote_fee(a_id, 100_000).unwrap(), 100);
+        assert_ok!(CrossChain::send(
+            signer(),
+            b_id,
+            a_id,
+            account(1),
+            100_000,
+            100_000
+        ));
     });
-    assert_eq!(a.fees(),100);assert_eq!(b.fees(),0);
-    let packet=a.packet(1);let proof=b.sync(&mut a,vec![CrossChain::outbound_key(1)]);
-    b.run(|| { assert_ok!(CrossChain::receive(signer(),packet,proof)); });
-    assert_eq!(b.foreign(a_id,1),100_000);
-    b.run(||{
+    assert_eq!(a.fees(), 100);
+    assert_eq!(b.fees(), 0);
+    let packet = a.packet(1);
+    let proof = b.sync(&mut a, vec![CrossChain::outbound_key(1)]);
+    b.run(|| {
+        assert_ok!(CrossChain::receive(signer(), packet, proof));
+    });
+    assert_eq!(b.foreign(a_id, 1), 100_000);
+    b.run(|| {
         // 接入证明已验证精度；测试仅改变隔离状态以覆盖18位精度。 / The fixture changes isolated state only to exercise verified 18-decimal precision.
-        Peers::<Test>::mutate(a_id,|p|p.as_mut().unwrap().decimals=18);
-        let metadata=VerifiedRegistrations::<Test>::get(a_id).unwrap();
-        install_registration_fixture(RegisteredNetwork{genesis:a_id,country:*b"AA",decimals:18,metadata});
-        assert_eq!(CrossChain::quote_fee(a_id,1_000_000_000_000_000_000_000).unwrap(),100);
-        let before=(Balances::free_balance(account(1)),Balances::free_balance(account(99)),Assets::balance(ForeignAssets::<Test>::get(a_id).unwrap(),account(1)));
-        assert!(CrossChain::send(signer(),a_id,a_id,account(1),1_000_000_000_000_000_000_000,100_000).is_err());
-        assert_eq!(before,(Balances::free_balance(account(1)),Balances::free_balance(account(99)),Assets::balance(ForeignAssets::<Test>::get(a_id).unwrap(),account(1))));
-        assert_eq!(CrossChain::quote_fee(a_id,u128::MAX).unwrap(),primitives::fee_policy::calculate_transfer_fee(u128::MAX/10u128.pow(16),false));
+        Peers::<Test>::mutate(a_id, |p| p.as_mut().unwrap().decimals = 18);
+        let metadata = VerifiedRegistrations::<Test>::get(a_id).unwrap();
+        install_registration_fixture(RegisteredNetwork {
+            genesis: a_id,
+            country: *b"AA",
+            decimals: 18,
+            metadata,
+        });
+        assert_eq!(
+            CrossChain::quote_fee(a_id, 1_000_000_000_000_000_000_000).unwrap(),
+            100
+        );
+        let before = (
+            Balances::free_balance(account(1)),
+            Balances::free_balance(account(99)),
+            Assets::balance(ForeignAssets::<Test>::get(a_id).unwrap(), account(1)),
+        );
+        assert!(CrossChain::send(
+            signer(),
+            a_id,
+            a_id,
+            account(1),
+            1_000_000_000_000_000_000_000,
+            100_000
+        )
+        .is_err());
+        assert_eq!(
+            before,
+            (
+                Balances::free_balance(account(1)),
+                Balances::free_balance(account(99)),
+                Assets::balance(ForeignAssets::<Test>::get(a_id).unwrap(), account(1))
+            )
+        );
+        assert_eq!(
+            CrossChain::quote_fee(a_id, u128::MAX).unwrap(),
+            primitives::fee_policy::calculate_transfer_fee(u128::MAX / 10u128.pow(16), false)
+        );
     });
 }

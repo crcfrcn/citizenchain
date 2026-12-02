@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示机构目录并打开机构详情。 / Display the institutional directory and open the institutional details.
 
 import { councilApi } from './council';
@@ -13,6 +15,7 @@ type Props = {
 };
 
 export function InstitutionListView({ onSelect, orgTypeFilter }: Props) {
+  useTranslation();
   const [data, setData] = useState<GovernanceOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -29,13 +32,13 @@ export function InstitutionListView({ onSelect, orgTypeFilter }: Props) {
   }, []);
 
   if (loading) {
-    return <div className="governance-section"><p>加载中…</p></div>;
+    return <div className="governance-section"><p>{t("加载中…")}</p></div>;
   }
 
   if (error) {
     return (
       <div className="governance-section">
-        <div className="error">{error}</div>
+        <div className="error">{t(error ?? '')}</div>
       </div>
     );
   }
@@ -58,7 +61,7 @@ export function InstitutionListView({ onSelect, orgTypeFilter }: Props) {
 
   return (
     <div className="governance-section institution-list-view">
-      {data.warning && <div className="warning">{data.warning}</div>}
+      {data.warning && <div className="warning">{t(data.warning ?? '')}</div>}
       <div className="institution-grid">
         {items.map((item) => (
           <div
@@ -68,7 +71,7 @@ export function InstitutionListView({ onSelect, orgTypeFilter }: Props) {
           >
             <div className="institution-card-name">{item.shortName}</div>
             <div className="institution-card-meta">
-              <span className="institution-card-type">{item.orgTypeLabel}</span>
+              <span className="institution-card-type">{t(item.orgTypeLabel)}</span>
             </div>
           </div>
         ))}

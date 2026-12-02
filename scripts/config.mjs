@@ -59,6 +59,13 @@ export function applicationIdentifier(platform) {
   return `${name}.${product.id}`;
 }
 
+// Debian技术包名须为ASCII；Linux的软件显示名由现有desktop模板提供，仍为“公民链”。 / Debian requires an ASCII package identifier; the existing desktop template retains the Chinese display name.
+export function bundleName(platform) {
+  const value=product.platforms[platform];
+  if(!value || platform==='wasm')throw Error('无效桌面平台');
+  return value.host==='linux'?product.id:product.title;
+}
+
 // 节点及 Runtime 发布的公开合同；连接地址和所有机密只由本轮授权输入交付。 / Public contracts issued by nodes and Runtime; the connection address and all secrets are only delivered by this round of authorization input.
 export const runtimeUpgrade=Object.freeze({platform:'wasm',files:product.platforms.wasm.files,compressed:'runtime.compact.compressed.wasm',
   secretRefs:[{name:'NRC_PUBLICKEY'},{name:'NODE_WSS'}]});

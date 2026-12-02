@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示实际网络连接、同步及节点角色概览。 / Display an overview of the actual network connection, synchronization and node roles.
 
 import { sanitizeError } from "../client/tauri";
@@ -7,6 +9,7 @@ import type { NetworkOverview } from "./types";
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function NetworkInlineSection() {
+  useTranslation();
   const [network, setNetwork] = useState<NetworkOverview>({
     onlineNodes: 0,
     nrcNodes: 0,
@@ -65,17 +68,17 @@ export function NetworkInlineSection() {
   ];
 
   return (
-    <section aria-label="网络节点统计">
+    <section aria-label={t("网络节点统计")}>
       <dl className="network-node-grid">
         {nodes.map(({ name, value }) => (
           <div key={name} className="network-node-item">
-            <dt className="network-node-name">{name}</dt>
+            <dt className="network-node-name">{t(name)}</dt>
             <dd className="network-node-value">{loading ? '—' : value}</dd>
           </div>
         ))}
       </dl>
-      {network.warning ? <pre className="warning">{network.warning}</pre> : null}
-      {error ? <pre className="error">{error}</pre> : null}
+      {network.warning ? <pre className="warning">{t(network.warning ?? '')}</pre> : null}
+      {error ? <pre className="error">{t(error ?? '')}</pre> : null}
     </section>
   );
 }

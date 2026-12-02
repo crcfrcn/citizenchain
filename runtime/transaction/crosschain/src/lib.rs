@@ -89,23 +89,17 @@ impl RegisteredNetwork {
         if !country.iter().all(u8::is_ascii_uppercase) {
             return None;
         }
-        let expected_name = alloc::format!("CitizenChain{}", entry.properties.country_code);
-        let expected_id =
-            alloc::format!("citizenchain-{}", entry.properties.country_code.to_ascii_lowercase());
-        if entry.name != expected_name
-            || entry.id != expected_id
-            || entry.protocol_id != expected_id
+        // 复用登记条目比较，不另拼接国别名称，也不以本国选择判断中国2027保留身份。 / Compare with registered fields without another naming rule or using the local selector for China's reserved identity.
+        let registered = primitives::cid::code::country_entry(country)?;
+        if entry.name != registered.name
+            || entry.id != registered.id
+            || entry.protocol_id != registered.protocol_id
+            || entry.properties.cc58_format != registered.properties.cc58_format
             || entry.chain_type != "Live"
         {
             return None;
         }
         let p = &entry.properties;
-        if !(1..=cc58::CHINA_PREFIX).contains(&p.cc58_format)
-            || (country == primitives::cid::code::COUNTRY_CN)
-                != (p.cc58_format == cc58::CHINA_PREFIX)
-        {
-            return None;
-        }
         let symbol = p.token_symbol?;
         if symbol.is_empty() || symbol.chars().any(char::is_whitespace) {
             return None;
@@ -279,12 +273,11 @@ pub struct Outgoing {
     pub parent: Option<(PacketId, H256)>,
 }
 
-
 #[frame_support::pallet]
 pub mod pallet {
     use super::*;
-    use primitives::fee_policy::OnchainFeeCharger;
     use frame_system::pallet_prelude::*;
+    use primitives::fee_policy::OnchainFeeCharger;
     use sp_runtime::transaction_validity::{
         InvalidTransaction, TransactionValidityWithRefund, ValidTransaction,
     };
@@ -760,7 +753,9 @@ pub mod pallet {
                 T::NativeDecimals::get()
             } else {
                 Self::ensure_registered_peer(asset_origin)?;
-                Peers::<T>::get(asset_origin).ok_or(Error::<T>::UnknownChain)?.decimals
+                Peers::<T>::get(asset_origin)
+                    .ok_or(Error::<T>::UnknownChain)?
+                    .decimals
             };
             primitives::fee_policy::transfer_fee_base(amount, decimals, T::NativeDecimals::get())
                 .ok_or_else(|| Error::<T>::Overflow.into())
@@ -768,7 +763,10 @@ pub mod pallet {
 
         /// 与实际执行期收费器使用同一公式；币种始终为本链本币。 / Share the execution charger's formula; the fee currency is always local native currency.
         pub fn quote_fee(asset_origin: H256, amount: u128) -> Result<u128, DispatchError> {
-            Ok(primitives::fee_policy::calculate_transfer_fee(Self::fee_base(asset_origin, amount)?, false))
+            Ok(primitives::fee_policy::calculate_transfer_fee(
+                Self::fee_base(asset_origin, amount)?,
+                false,
+            ))
         }
 
         pub fn reserve(peer: H256) -> AccountId32 {

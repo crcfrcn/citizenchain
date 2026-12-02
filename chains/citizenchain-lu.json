@@ -28,11 +28,11 @@
       ]
     },
     "website": "https://www.bcl.lu/",
+    "rpcUrl": null,
     "enabled": false,
     "status": "待完善",
     "ethereumChainId": null,
     "evmDecimals": null,
-    "rpcUrl": null,
     "institutionCatalog": null,
     "sdkMinVersion": null,
     "bootstrapUrl": null,

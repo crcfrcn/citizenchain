@@ -819,6 +819,8 @@ fn national_chain_rejects_invalid_metadata_instead_of_rewriting_it() {
         ("/properties/cc58Format", serde_json::json!(42)),
         ("/properties/tokenSymbol", serde_json::json!("OTHER")),
         ("/properties/tokenDecimals", serde_json::json!(6)),
+        ("/properties/signatureAlgorithms/transaction", serde_json::json!(["unsupported"])),
+        ("/properties/signatureAlgorithms/finality", serde_json::json!([])),
         ("/properties/ethereumChainId", serde_json::json!(1)),
         ("/properties/evmDecimals", serde_json::json!(6)),
         (
@@ -848,6 +850,26 @@ fn national_chain_rejects_invalid_metadata_instead_of_rewriting_it() {
     }
     assert!(crate::chain::chain_config_from_bytes(b"{broken").is_err());
     assert!(crate::chain::chain_config_from_bytes(b"{}").is_err());
+}
+
+#[test]
+fn national_chain_runtime_registration_uses_cc58_metadata() {
+    use frame_support::traits::Get;
+    use sc_chain_spec::ChainSpec as _;
+    let entry = primitives::cid::code::COUNTRY_ENTRY;
+    let registered = crosschain::RegisteredNetwork::from_entry(entry).unwrap();
+    assert_eq!(
+        <runtime::configs::CrossChainRegistrationMetadata as Get<sp_core::H256>>::get(),
+        registered.metadata
+    );
+    let frozen = crate::chain::chain_config().unwrap();
+    assert_eq!(frozen.name(), entry.name);
+    assert_eq!(frozen.id(), entry.id);
+    assert_eq!(frozen.protocol_id(), Some(entry.protocol_id));
+    assert_eq!(
+        serde_json::to_value(frozen.chain_type()).unwrap(),
+        serde_json::json!(entry.chain_type)
+    );
 }
 
 #[test]

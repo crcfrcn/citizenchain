@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 读取并展示实际Runtime宪法，隔离失败与正文并提供重试。 / Read and display the actual Runtime Constitution, isolate the failure from the text and provide a retry.
 
 import { guardApi } from './api';
@@ -6,6 +8,7 @@ import type { RuntimeConstitutionDocument } from "./types";
 import { useCallback, useEffect, useState } from 'react';
 
 export function RuntimeConstitutionViewer() {
+  useTranslation();
   const [doc, setDoc] = useState<RuntimeConstitutionDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,8 +29,8 @@ export function RuntimeConstitutionViewer() {
   if (error) {
     return (
       <section className="runtime-constitution-shell runtime-constitution-message">
-        <pre className="error">{error}</pre>
-        <button type="button" onClick={load}>重试</button>
+        <pre className="error">{t(error ?? '')}</pre>
+        <button type="button" onClick={load}>{t("重试")}</button>
       </section>
     );
   }
@@ -35,7 +38,7 @@ export function RuntimeConstitutionViewer() {
   if (!doc) {
     return (
       <section className="runtime-constitution-shell runtime-constitution-message">
-        <p>加载中...</p>
+        <p>{t("加载中...")}</p>
       </section>
     );
   }
@@ -45,7 +48,7 @@ export function RuntimeConstitutionViewer() {
       {/* runtime 宪法 HTML 只在隔离 iframe 内运行目录脚本，不开放 allow-same-origin。 / Runtime constitution HTML only runs directory scripts in isolated iframe and does not open allow-same-origin. */}
       <iframe
         className="runtime-constitution-frame"
-        title="公民宪法"
+        title={t("公民宪法")}
         sandbox="allow-scripts"
         srcDoc={doc.html}
       />

@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 填写清算行节点资料，检测连通性并冷签登记。 / Fill in the clearing line node information, test the connection and sign for cold registration.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
@@ -35,6 +37,7 @@ type Props = {
 type Step = 'form' | 'testing' | 'tested' | 'qr' | 'submit' | 'done' | 'error';
 
 export function ClearingBankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess }: Props) {
+  useTranslation();
   const [step, setStep] = useState<Step>('form');
   const [error, setError] = useState<string | null>(null);
 
@@ -173,29 +176,29 @@ export function ClearingBankDeclareNodePage({ cidNumber, fullName, onBack, onSuc
 
   return (
     <>
-      <button className="back-button" onClick={onBack}>← 返回</button>
+      <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
       <div className="institution-list-header">
-        <h2>声明清算行节点</h2>
+        <h2>{t("声明清算行节点")}</h2>
         <span className="institution-list-summary">{fullName} (<IdentityCidText value={cidNumber} />)</span>
       </div>
 
       {step === 'form' || step === 'testing' || step === 'tested' || step === 'error' ? (
         <>
           <div className="form-group">
-            <label>本机 PeerId(自动获取,不可改)</label>
-            <code className="institution-card-address">{peerId || '加载中…'}</code>
+            <label>{t("本机 PeerId(自动获取,不可改)")}</label>
+            <code className="institution-card-address">{peerId || t("加载中…")}</code>
           </div>
           <div className="form-group">
-            <label>对外 RPC 域名</label>
+            <label>{t("对外 RPC 域名")}</label>
             <input
               type="text"
-              placeholder="例如 l2.example.com"
+              placeholder={t("例如 l2.example.com")}
               value={rpcDomain}
               onChange={(e) => setRpcDomain(e.target.value)}
             />
           </div>
           <div className="form-group">
-            <label>RPC 端口</label>
+            <label>{t("RPC 端口")}</label>
             <input
               type="number"
               min={1024}
@@ -205,9 +208,9 @@ export function ClearingBankDeclareNodePage({ cidNumber, fullName, onBack, onSuc
             />
           </div>
           <div className="form-group">
-            <label>已授权岗位</label>
+            <label>{t("已授权岗位")}</label>
             {signers.length === 0 ? (
-              <p className="muted">本机构尚无可声明节点的有效激活记录，请先在岗位任职页完成激活。</p>
+              <p className="muted">{t("本机构尚无可声明节点的有效激活记录，请先在岗位任职页完成激活。")}</p>
             ) : signers.length === 1 ? (
               <code className="institution-card-address">{accountIdToCc58(signers[0].accountId)}</code>
             ) : (
@@ -218,7 +221,7 @@ export function ClearingBankDeclareNodePage({ cidNumber, fullName, onBack, onSuc
                   setSelectedSigner(found ?? null);
                 }}
               >
-                <option value="">— 选择岗位 —</option>
+                <option value="">{t("— 选择岗位 —")}</option>
                 {signers.map((a) => (
                   <option key={`${a.personCid}:${a.roleCode}`} value={`${a.personCid}:${a.roleCode}`}>
                     {a.roleName} · {accountIdToCc58(a.accountId)}
@@ -230,37 +233,36 @@ export function ClearingBankDeclareNodePage({ cidNumber, fullName, onBack, onSuc
 
           <div className="form-actions">
             <button className="secondary-button" onClick={runConnectivityTest} disabled={step === 'testing'}>
-              {step === 'testing' ? '自测中…' : '运行连通性自测'}
+              {step === 'testing' ? t("自测中…") : t("运行连通性自测")}
             </button>
             <button
               className="primary-button"
               onClick={startSign}
               disabled={!report || !report.allOk || !selectedSigner}
             >
-              扫码签名并提交
-            </button>
+              {t("扫码签名并提交")}</button>
           </div>
 
           {report && (
             <div className="connectivity-report">
-              <h3>自测结果 {report.allOk ? '✅' : '❌'}</h3>
+              <h3>{t("自测结果 ")}{report.allOk ? '✅' : '❌'}</h3>
               <ul>
                 {report.checks.map((c, i) => (
                   <li key={i} className={c.ok ? 'ok' : 'fail'}>
-                    <strong>{c.label}</strong>:{c.ok ? '通过' : (c.detail ?? '失败')}
+                    <strong>{t(c.label)}</strong>:{c.ok ? t("通过") : (c.detail ?? t("失败"))}
                   </li>
                 ))}
               </ul>
             </div>
           )}
 
-          {error && <div className="error">{error}</div>}
+          {error && <div className="error">{t(error ?? '')}</div>}
         </>
       ) : null}
 
       <CitizenSignatureModal
         open={step === 'qr' && signRequest != null}
-        title="声明清算行节点"
+        title={t("声明清算行节点")}
         qrValue={signRequest?.requestJson ?? ''}
         countdownSeconds={countdown}
         onScan={handleScan}
@@ -271,7 +273,7 @@ export function ClearingBankDeclareNodePage({ cidNumber, fullName, onBack, onSuc
       {step === 'submit' && (
         <div className="modal-overlay">
           <div className="modal-content">
-            <p>正在提交链上交易…</p>
+            <p>{t("正在提交链上交易…")}</p>
           </div>
         </div>
       )}
@@ -279,7 +281,7 @@ export function ClearingBankDeclareNodePage({ cidNumber, fullName, onBack, onSuc
       {step === 'done' && txHash && (
         <div className="modal-overlay">
           <div className="modal-content">
-            <p>声明成功!</p>
+            <p>{t("声明成功!")}</p>
             <code className="institution-card-address">{txHash}</code>
           </div>
         </div>

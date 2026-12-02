@@ -1,3 +1,5 @@
+import i18n, {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 组织钱包选择、余额及链上转账界面。 / Organize the wallet selection, balance and on-chain transfer interface.
 import { sanitizeError } from "../client/tauri";
 import { transactionApi as api } from "./api";
@@ -12,6 +14,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 export function TransactionPanel({ nodeReady }: {
     nodeReady: boolean;
 }) {
+  useTranslation();
     const preparingRef = useRef(false);
     const [preparing, setPreparing] = useState(false);
     const [policy, setPolicy] = useState({ executionFee: false, batchEnabled: false });
@@ -27,7 +30,7 @@ export function TransactionPanel({ nodeReady }: {
         wallet: Wallet;
         executionFee: boolean;
     }) | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{key:string; values?:Record<string,number>} | null>(null);
   const [resetVersion, setResetVersion] = useState(0);
     const [pending, setPending] = useState<{
         hash: string;
@@ -36,9 +39,9 @@ export function TransactionPanel({ nodeReady }: {
     }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showNotice = useCallback((message:string) => {
+  const showNotice = useCallback((key:string, values?:Record<string,number>) => {
     if(noticeTimer.current)clearTimeout(noticeTimer.current);
-    setNotice(message);noticeTimer.current=setTimeout(()=>setNotice(null),3000);
+    setNotice({key,values});noticeTimer.current=setTimeout(()=>setNotice(null),3000);
   },[]);
   useEffect(()=>()=>{if(noticeTimer.current)clearTimeout(noticeTimer.current);},[]);
   const activeWallet = wallets.find((wallet) => wallet.accountId === activeAccountId) ?? null;
@@ -159,7 +162,7 @@ export function TransactionPanel({ nodeReady }: {
                         }else{
                             if(!result.items||result.items.length!==tx.draft.transfers.length||result.items.some(item=>!['success','failed','rolled_back','not_executed'].includes(item.state)))throw Error('结果子项不完整');
                             const success=result.items.filter(item=>item.state==='success').length;
-                            showNotice(tx.draft.mode==='transfer'?(success===1?'转账成功':'转账失败'):`批量转账${result.items.length}笔，成功${success}笔，失败${result.items.length-success}笔。`);
+                            showNotice(tx.draft.mode==='transfer'?(success===1?'转账成功':'转账失败'):"批量转账{{v0}}笔，成功{{v1}}笔，失败{{v2}}笔。", {v0: result.items.length, v1: success, v2: result.items.length-success});
                             setPending(previous=>previous.filter(item=>item.hash!==tx.hash));
                         }
                         setError(previous=>previous?.startsWith('结果待确认：')?null:previous);
@@ -180,31 +183,30 @@ export function TransactionPanel({ nodeReady }: {
     return (<div className="transaction-panel">
       <div className="transaction-panel-header">
         <div className="transaction-panel-heading">
-          <h2>转账</h2>
-          <MetricHelp title="链上转账说明" items={[
-            '链上转账交易是指将交易发送到完全去中心化的公民区块链网络进行的转账交易。',
-            '链上转账交易支持公民链和以太坊，可在收款地址栏输入公民链账户或以太坊账户。',
-            '转账支持矿工热钱包或冷钱包，可在钱包管理中添加更多冷钱包，冷钱包使用扫码签名。',
-            '签名交易完成后，等待权威节点完成最终性确认，最终性确认后，转账交易将永久固化。',
-            '权威节点由1个国家储委会节点+43个省储委会节点组成，达30个节点验证即可形成最终性。',
+          <h2>{t("转账")}</h2>
+          <MetricHelp title={t("链上转账说明")} items={[
+            t("链上转账交易是指将交易发送到完全去中心化的公民区块链网络进行的转账交易。"),
+            t("链上转账交易支持公民链和以太坊，可在收款地址栏输入公民链账户或以太坊账户。"),
+            t("转账支持矿工热钱包或冷钱包，可在钱包管理中添加更多冷钱包，冷钱包使用扫码签名。"),
+            t("签名交易完成后，等待权威节点完成最终性确认，最终性确认后，转账交易将永久固化。"),
+            t("权威节点由1个国家储委会节点+43个省储委会节点组成，达30个节点验证即可形成最终性。"),
           ]} />
         </div>
         <div className="transaction-panel-actions">
-          <button className="wallet-manage-btn" onClick={() => setShowWalletModal(true)}>钱包管理</button>
+          <button className="wallet-manage-btn" onClick={() => setShowWalletModal(true)}>{t("钱包管理")}</button>
         </div>
       </div>
 
-      {notice && <div className="transfer-notice" role="status">{notice}</div>}
+      {notice && <div className="transfer-notice" role="status">{t(notice.key,notice.values ?? {})}</div>}
 
-      <TransferForm activeWallet={activeWallet} batchEnabled={policy.batchEnabled} nodeReady={nodeReady} balance={balanceState?.status === 'ready' ? balanceState.balance : null} balanceError={balanceState?.status === 'error' ? balanceState.message : null} onRetryBalance={() => setBalanceRetry((value) => value + 1)} onSubmit={handleTransferSubmit} disabled={signingFlow != null || preparing} submitError={error} resetVersion={resetVersion}/>
+      <TransferForm activeWallet={activeWallet} batchEnabled={policy.batchEnabled} nodeReady={nodeReady} balance={balanceState?.status === 'ready' ? balanceState.balance : null} balanceError={balanceState?.status === 'error' ? balanceState.message : null} onRetryBalance={() => setBalanceRetry((value) => value + 1)} onSubmit={handleTransferSubmit} disabled={signingFlow != null || preparing} submitError={error?.startsWith('结果待确认：') ? t('结果待确认：{{v0}}',{v0:error.slice('结果待确认：'.length)}) : t(error ?? '')} resetVersion={resetVersion}/>
 
       <div className="transfer-principle-note">
         {/* 按指定断句固定分三行，保留原有居中样式。 / Divide it into three lines according to the specified broken sentence, and keep the original center style. */}
         <p>
-          先有人类后有国家，是公民建立国家，国家是公民的国家，是公民治理国家，而不<br />
-          是国家统治公民，公民没有爱国的义务。遵守公民宪法，加入公民链网络、使用<br />
-          公民币，做自由公民。我们共同努力共建一个公开、公平、公正的公民社会。
-        </p>
+          {t("先有人类后有国家，是公民建立国家，国家是公民的国家，是公民治理国家，而不")}<br />
+          {t("是国家统治公民，公民没有爱国的义务。遵守公民宪法，加入公民链网络、使用")}<br />
+          {t("公民币，做自由公民。我们共同努力共建一个公开、公平、公正的公民社会。")}</p>
       </div>
 
       {signingFlow && (<TransferSigningFlow wallet={signingFlow.wallet} executionFee={signingFlow.executionFee} mode={signingFlow.mode} transfers={signingFlow.transfers} onClose={() => setSigningFlow(null)} onSuccess={handleTransferSuccess}/>)}
@@ -216,6 +218,7 @@ export function TransactionPanel({ nodeReady }: {
 
 // 按钱包逐笔列出真实收支；已读取记录在本地分页，读取更多才继续请求较早最终块。 / List the real income and expenditure by wallet; the read record is in the local paging, and read more before continuing to request the earlier final block.
 export function TransactionHistorySection(){
+  useTranslation();
   const [wallets,setWallets]=useState<Wallet[]>([]);
   const [records,setRecords]=useState<TransactionRecord[]>([]);
   const [cursor,setCursor]=useState<TransactionCursor|null>(null);
@@ -257,28 +260,28 @@ export function TransactionHistorySection(){
   const pageCount=Math.ceil(records.length/pageSize),currentPage=Math.min(pageIndex,Math.max(0,pageCount-1));
   const visible=records.slice(currentPage*pageSize,(currentPage+1)*pageSize);
   return <section className="transaction-history-section" aria-labelledby="transaction-history-title">
-    <header className="transaction-history-header"><h2 id="transaction-history-title">交易记录</h2><div className="transaction-history-actions">
-      <button className="wallet-manage-btn transaction-history-more" disabled={loading||cursor===null} onClick={()=>void load(cursor,true)}>加载更多</button>
-      <button className="wallet-manage-btn" disabled={loading} onClick={()=>void load(null,false)}>刷新</button>
+    <header className="transaction-history-header"><h2 id="transaction-history-title">{t("交易记录")}</h2><div className="transaction-history-actions">
+      <button className="wallet-manage-btn transaction-history-more" disabled={loading||cursor===null} onClick={()=>void load(cursor,true)}>{t("加载更多")}</button>
+      <button className="wallet-manage-btn" disabled={loading} onClick={()=>void load(null,false)}>{t("刷新")}</button>
     </div></header>
-    {error&&<div className="error" role="alert">{error}</div>}
+    {error&&<div className="error" role="alert">{t(error ?? '')}</div>}
     <div className="transaction-history-body" ref={body}>
-      {visible.length>0&&<table className="transaction-history-table"><thead><tr><th>时间</th><th>钱包</th><th>类型</th><th>金额</th><th>手续费</th><th>状态</th></tr></thead><tbody>{visible.map(record=>{
+      {visible.length>0&&<table className="transaction-history-table"><thead><tr><th>{t("时间")}</th><th>{t("钱包")}</th><th>{t("类型")}</th><th>{t("金额")}</th><th>{t("手续费")}</th><th>{t("状态")}</th></tr></thead><tbody>{visible.map(record=>{
         const date=new Date(record.timestamp),income=record.direction==='received';
         return <tr key={`${record.blockNumber}:${record.eventIndex}:${record.accountId}:${record.direction}`}>
-          <td>{Number.isNaN(date.getTime())?'—':date.toLocaleString()}</td><td>{names.get(record.accountId)??accountIdToCc58(record.accountId)}</td>
-          <td>{income?'收入':'支出'}</td><td>{income?'+':'-'}{formatFen(record.amountFen)} 元</td>
-          <td>{formatFen(record.feeFen)} 元</td><td>{stateLabel[record.state]??'未知'}</td>
+          <td>{Number.isNaN(date.getTime())?'—':date.toLocaleString(i18n.language)}</td><td>{names.get(record.accountId)??accountIdToCc58(record.accountId)}</td>
+          <td>{income?t("收入"):t("支出")}</td><td>{income?'+':'-'}{formatFen(record.amountFen)} {t("元")}</td>
+          <td>{formatFen(record.feeFen)} {t("元")}</td><td>{t(stateLabel[record.state]??"未知")}</td>
         </tr>;
       })}</tbody></table>}
-      {loading&&<p role="status">读取中…</p>}
-      {!loading&&!error&&records.length===0&&cursor===null&&<p className="no-data">暂无交易记录</p>}
+      {loading&&<p role="status">{t("读取中…")}</p>}
+      {!loading&&!error&&records.length===0&&cursor===null&&<p className="no-data">{t("暂无交易记录")}</p>}
     </div>
-    <nav className="transaction-history-pagination" aria-label="交易记录分页">
-      <button className="wallet-manage-btn" disabled={loading||currentPage===0} onClick={()=>setPageIndex(0)}>首页</button>
-      <button className="wallet-manage-btn" disabled={loading||currentPage===0} onClick={()=>setPageIndex(currentPage-1)}>上一页</button>
-      <button className="wallet-manage-btn" disabled={loading||currentPage+1>=pageCount} onClick={()=>setPageIndex(currentPage+1)}>下一页</button>
-      <span>第{pageCount?currentPage+1:0}页 / 全部{pageCount}页</span>
+    <nav className="transaction-history-pagination" aria-label={t("交易记录分页")}>
+      <button className="wallet-manage-btn" disabled={loading||currentPage===0} onClick={()=>setPageIndex(0)}>{t("首页")}</button>
+      <button className="wallet-manage-btn" disabled={loading||currentPage===0} onClick={()=>setPageIndex(currentPage-1)}>{t("上一页")}</button>
+      <button className="wallet-manage-btn" disabled={loading||currentPage+1>=pageCount} onClick={()=>setPageIndex(currentPage+1)}>{t("下一页")}</button>
+      <span>{t("第")}{pageCount?currentPage+1:0}{t("页 / 全部")}{pageCount}{t("页")}</span>
     </nav>
   </section>;
 }

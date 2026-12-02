@@ -38,6 +38,8 @@ ed25519-dalek = "=2.2.0"
 frame-benchmarking-cli = { workspace = true, default-features = true }
 frame-metadata = "=23.0.1"
 frame-support = { workspace = true, default-features = true }
+# 加载链规复用互通模块的登记能力检查；测试夹具功能仍仅由dev-dependencies开启。 / Reuse interoperability admission checks without enabling fixture helpers in production.
+crosschain = { path = "../runtime/transaction/crosschain" }
 frame-system = { workspace = true, default-features = true }
 fullnodeissue = { path = "../runtime/issuance/fullnodeissue", default-features = true }
 futures = { workspace = true }

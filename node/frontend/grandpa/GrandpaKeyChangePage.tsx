@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示GRANDPA轮换或紧急恢复，协调冷签及生效状态读取。 / Show GRANDPA rotation or emergency recovery, and coordinate cold signature and effective status reading.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
@@ -30,6 +32,7 @@ export function GrandpaKeyChangePage({
   onBack,
   onSuccess,
 }: Props) {
+  useTranslation();
   // 正常轮换与紧急恢复共用一次管理员二维码签名流程，差异只由链端操作类型决定。 / Normal rotation and emergency recovery share the administrator QR code signature process, and the difference is only determined by the chain operation type.
   const [changeKind, setChangeKind] = useState<GrandpaChangeKind>('routine_rotation');
   const [selectedSignerAccountId, setSelectedSignerAccountId] = useState(
@@ -118,7 +121,7 @@ export function GrandpaKeyChangePage({
 
   return (
     <TransferProposalDialog
-      title="验证密钥"
+      title={t("验证密钥")}
       institutionName={institutionName}
       step={showingPending ? 'done' : step}
       generating={building}
@@ -126,67 +129,61 @@ export function GrandpaKeyChangePage({
       onCancel={onBack}
       onSign={buildRequest}
       onComplete={showingPending ? onBack : onSuccess}
-      completeLabel={showingPending ? '关闭' : undefined}
+      completeLabel={showingPending ? t("关闭") : undefined}
     >
       {showingPending && status ? (
         <>
           <div className="warning">
-            本机已有{kindLabel(status.changeKind)}流程，旧、新私钥正在同时保留。
-            finalized 确认新 authority 生效后，节点会自动删除旧私钥并重启。
-          </div>
+            {t("本机已有")}{t(kindLabel(status.changeKind) ?? '')}{t("流程，旧、新私钥正在同时保留。 finalized 确认新 authority 生效后，节点会自动删除旧私钥并重启。")}</div>
           <div className="institution-detail-grid">
             <div className="metric-card">
-              <div className="metric-label">旧 GRANDPA 公钥</div>
+              <div className="metric-label">{t("旧 GRANDPA 公钥")}</div>
               <code>{status.oldPublicKey ?? '—'}</code>
             </div>
             <div className="metric-card">
-              <div className="metric-label">新 GRANDPA 公钥</div>
+              <div className="metric-label">{t("新 GRANDPA 公钥")}</div>
               <code>{status.newPublicKey ?? '—'}</code>
             </div>
           </div>
-          {status.txHash ? <code className="tx-hash">交易哈希: {status.txHash}</code> : (
-            <p className="no-data">管理员交易尚未提交；请在当前签名会话中继续完成。</p>
+          {status.txHash ? <code className="tx-hash">{t("交易哈希: ")}{status.txHash}</code> : (
+            <p className="no-data">{t("管理员交易尚未提交；请在当前签名会话中继续完成。")}</p>
           )}
         </>
       ) : (
         <>
           <p className="upgrade-proposal-hint">
-            正常更换由单个委员发起并要求旧、新 GRANDPA 私钥共同签名；旧私钥不可用时，
-            才选择紧急恢复并进入本机构委员内部投票。这里不使用联合投票。
-          </p>
+            {t("正常更换由单个委员发起并要求旧、新 GRANDPA 私钥共同签名；旧私钥不可用时， 才选择紧急恢复并进入本机构委员内部投票。这里不使用联合投票。")}</p>
 
           {step === 'form' && (
             <div className="create-proposal-form">
-              {error && <div className="error">{error}</div>}
+              {error && <div className="error">{t(error ?? '')}</div>}
               <div className="wallet-form-field">
-                <label htmlFor="grandpa-change-kind">更换路径</label>
+                <label htmlFor="grandpa-change-kind">{t("更换路径")}</label>
                 <select
                   id="grandpa-change-kind"
                   value={changeKind}
                   onChange={(event) => setChangeKind(event.target.value as GrandpaChangeKind)}
                   disabled={building}
                 >
-                  <option value="routine_rotation">正常更换：单个委员 + 旧/新私钥签名</option>
-                  <option value="emergency_recovery">紧急恢复：旧私钥不可用 + 本机构内部投票</option>
+                  <option value="routine_rotation">{t("正常更换：单个委员 + 旧/新私钥签名")}</option>
+                  <option value="emergency_recovery">{t("紧急恢复：旧私钥不可用 + 本机构内部投票")}</option>
                 </select>
               </div>
 
               {changeKind === 'emergency_recovery' && (
                 <div className="warning">
-                  仅在旧私钥已经丢失或无法签名时使用。NRC 只由 NRC 委员内部投票；
-                  各 PRC 只由本 PRC 委员内部投票。
-                </div>
+                  {t("仅在旧私钥已经丢失或无法签名时使用。NRC 只由 NRC 委员内部投票； 各 PRC 只由本 PRC 委员内部投票。")}</div>
               )}
 
               <div className="wallet-form-field">
-                <label htmlFor="grandpa-change-signer">发起委员</label>
+                <label htmlFor="grandpa-change-signer">{t("发起委员")}</label>
                 <select
                   id="grandpa-change-signer"
                   value={selectedSignerAccountId}
                   onChange={(event) => setSelectedSignerAccountId(event.target.value)}
                   disabled={roleSigners.length <= 1 || building}
                 >
-                  {roleSigners.length !== 1 && <option value="">请选择…</option>}
+                  {roleSigners.length !== 1 && <option value="">{t("请选择…")}</option>}
                   {roleSigners.map((admin) => (
                     <option key={admin.accountId} value={admin.accountId}>
                       {accountIdToCc58(admin.accountId)}
@@ -196,7 +193,7 @@ export function GrandpaKeyChangePage({
               </div>
 
               <div className="wallet-form-field">
-                <label htmlFor="grandpa-change-password">本机解锁密码</label>
+                <label htmlFor="grandpa-change-password">{t("本机解锁密码")}</label>
                 <input
                   id="grandpa-change-password"
                   type="password"
@@ -212,7 +209,7 @@ export function GrandpaKeyChangePage({
           {step === 'qr' && request && (
             <div className="vote-signing-body">
               <div className="warning">
-                新私钥已写入本机 keystore，旧私钥仍保留。新公钥：{request.newPublicKey}
+                {t("新私钥已写入本机 keystore，旧私钥仍保留。新公钥：")}{request.newPublicKey}
               </div>
               <CitizenSignaturePanel
                 qrValue={request.requestJson}
@@ -226,19 +223,19 @@ export function GrandpaKeyChangePage({
             </div>
           )}
 
-          {step === 'submit' && <p className="qr-instruction">正在验签并提交换钥交易…</p>}
+          {step === 'submit' && <p className="qr-instruction">{t("正在验签并提交换钥交易…")}</p>}
 
           {step === 'done' && (
             <div className="vote-success">
-              <p>{changeKind === 'emergency_recovery' ? '紧急恢复提案已进入本机构内部投票。' : '正常更换已调度延迟生效。'}</p>
-              {txHash && <code className="tx-hash">交易哈希: {txHash}</code>}
-              <p>finalized 确认新 authority 后，本机将自动删除旧私钥并重启节点。</p>
+              <p>{changeKind === 'emergency_recovery' ? t("紧急恢复提案已进入本机构内部投票。") : t("正常更换已调度延迟生效。")}</p>
+              {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
+              <p>{t("finalized 确认新 authority 后，本机将自动删除旧私钥并重启节点。")}</p>
             </div>
           )}
 
           {step === 'error' && (
             <div className="vote-signing-body">
-              <div className="error">{error}</div>
+              <div className="error">{t(error ?? '')}</div>
             </div>
           )}
         </>

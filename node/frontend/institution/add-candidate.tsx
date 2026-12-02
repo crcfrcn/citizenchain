@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 搜索和添加清算行候选机构。 / Search and add the liquidation line candidate institutions.
 
 import { IdentityCidText } from '../client/identityCid';
@@ -17,6 +19,7 @@ type Props = {
 };
 
 export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCid: _onSelectKnownCid }: Props) {
+  useTranslation();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<EligibleClearingBankCandidate[]>([]);
   const [loading, setLoading] = useState(false);
@@ -46,15 +49,15 @@ export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCi
 
   return (
     <>
-      <button className="back-button" onClick={onBack}>← 返回</button>
+      <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
       <div className="institution-list-header">
-        <h2>添加清算行</h2>
+        <h2>{t("添加清算行")}</h2>
       </div>
       <div className="form-group">
         <input
           autoFocus
           type="text"
-          placeholder="身份CID号或机构名称关键字(自动搜索)"
+          placeholder={t("身份CID号或机构名称关键字(自动搜索)")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -64,8 +67,8 @@ export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCi
         />
       </div>
 
-      {loading && <p>搜索中…</p>}
-      {error && <div className="error">{error}</div>}
+      {loading && <p>{t("搜索中…")}</p>}
+      {error && <div className="error">{t(error ?? '')}</div>}
 
       {!loading && results.length > 0 && (
         <div className="institution-row-grid">
@@ -88,7 +91,7 @@ export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCi
       )}
 
       {!loading && query.trim() && results.length === 0 && !error && (
-        <p className="no-data">没有匹配的清算行候选。可能机构未在 CID 注册,或不属于资格白名单。</p>
+        <p className="no-data">{t("没有匹配的清算行候选。可能机构未在 CID 注册,或不属于资格白名单。")}</p>
       )}
     </>
   );

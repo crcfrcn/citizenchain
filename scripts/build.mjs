@@ -1,7 +1,7 @@
 import {ok} from 'node:assert/strict'; import {execFileSync} from 'node:child_process';
 import {chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
-import {product,applicationIdentifier} from './config.mjs';
+import {product,applicationIdentifier,bundleName} from './config.mjs';
 const root = resolve(import.meta.dirname, '..'), local = process.argv[2] === 'compile', platform = process.argv[local ? 3 : 2], plan = product.platforms[platform];
 ok(plan?.bundle && process.platform === plan.host && process.arch === plan.arch && (!local || platform === 'macos'), '构建必须在对应原生平台运行');
 const work = join(root, 'target/build', local ? 'local-darwin' : platform), output = join(work, 'artifact'), resources = join(work, 'resources'); const shared = join(homedir(), 'tataku'), target = join(work, 'cargo-target'), frontend = join(root, 'node/frontend'); const node = realpathSync(local ? join(shared, 'bin/node') : process.execPath), npm = join(dirname(node), platform === 'windows' ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js');
@@ -47,7 +47,7 @@ if (os === 'linux') {
   const desktop=join(installer,'citizenchain.desktop');
   writeFileSync(desktop,readFileSync(join(root,'node/desktop/installer/linux.desktop'),'utf8').replace('{{identifier}}',applicationIdentifier(platform)));
 }
-run(node, [npm, 'run', 'build'], frontend); const config = {identifier:applicationIdentifier(platform),version, build: {beforeBuildCommand: null, frontendDist: env.CITIZENCHAIN_FRONTEND_DIST}, bundle: {...(os==='linux'?{linux:{deb:{desktopTemplate:join(installer,'citizenchain.desktop')}}}:{}),resources: {[resources + sep]: '.'}, ...(env.CITIZENCHAIN_MAC_PROFILE ? {macOS: {files: {'embedded.provisionprofile': env.CITIZENCHAIN_MAC_PROFILE}}} : {})}};
+run(node, [npm, 'run', 'build'], frontend); const config = {productName:bundleName(platform),identifier:applicationIdentifier(platform),version, build: {beforeBuildCommand: null, frontendDist: env.CITIZENCHAIN_FRONTEND_DIST}, bundle: {...(os==='linux'?{linux:{deb:{desktopTemplate:join(installer,'citizenchain.desktop')}}}:{}),resources: {[resources + sep]: '.'}, ...(env.CITIZENCHAIN_MAC_PROFILE ? {macOS: {files: {'embedded.provisionprofile': env.CITIZENCHAIN_MAC_PROFILE}}} : {})}};
 run(node, [join(frontend, 'node_modules/@tauri-apps/cli/tauri.js'), 'build', ...(local ? ['--runner', env.CARGO] : []), '--config', JSON.stringify(config), '--bundles', plan.bundle, '--ci', '--', '--locked', '--config', join(root, 'config.toml')], join(root, 'node'));
 const bundles = join(target, 'release/bundle', os === 'macos' ? 'macos' : plan.bundle), files = readdirSync(bundles).filter(file => file.endsWith(plan.extension));
 ok(files.length === 1); mkdirSync(output); const artifact = join(output, local ? 'citizenchain.app' : plan.output);

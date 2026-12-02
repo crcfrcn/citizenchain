@@ -5,16 +5,26 @@ use std::path::{Path, PathBuf};
 
 #[test]
 fn native_workflows_keep_the_checkout_and_package_contract() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("repository root");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("repository root");
     for (workflow, platform) in [
-        ("macos", "macos"), ("windows", "windows"), ("linuxamd", "linux-amd"),
-        ("linuxarm", "linux-arm"), ("wasm", "wasm"),
+        ("macos", "macos"),
+        ("windows", "windows"),
+        ("linuxamd", "linux-amd"),
+        ("linuxarm", "linux-arm"),
+        ("wasm", "wasm"),
     ] {
-        let contents = std::fs::read_to_string(root.join(format!(".github/workflows/{workflow}.yml"))).unwrap();
+        let contents =
+            std::fs::read_to_string(root.join(format!(".github/workflows/{workflow}.yml")))
+                .unwrap();
         assert!(!contents.contains("release.mjs"));
         assert!(contents.contains("refs/heads/main") && contents.contains("github.sha"));
         assert!(contents.contains("upload-artifact@") && contents.contains("download-artifact@"));
-        assert!(contents.contains("createHash('sha256')") && contents.contains("ref.object.sha!==context.sha"));
+        assert!(
+            contents.contains("createHash('sha256')")
+                && contents.contains("ref.object.sha!==context.sha")
+        );
         if platform == "wasm" {
             assert!(contents.contains("node scripts/runtime.mjs build"));
             assert!(!contents.contains("inputs.source_sha"));
@@ -31,16 +41,61 @@ fn native_workflows_keep_the_checkout_and_package_contract() {
     assert!(!node.contains("TATA_COMPILE"));
     let node = std::env::var_os("NODE").unwrap_or_else(|| "node".into());
     for file in ["build", "runtime", "onchina"] {
-        assert!(std::process::Command::new(&node).arg("--check")
-            .arg(root.join(format!("scripts/{file}.mjs"))).status().unwrap().success());
+        assert!(std::process::Command::new(&node)
+            .arg("--check")
+            .arg(root.join(format!("scripts/{file}.mjs")))
+            .status()
+            .unwrap()
+            .success());
     }
     // 验收实际标识规则，不用源文件行数代替行为验证。 / Verify actual identifiers rather than source line counts.
     let output = std::process::Command::new(&node).args(["--input-type=module", "-e",
         "const {applicationIdentifier}=await import(process.argv[1]);console.log(JSON.stringify(['macos','windows','linux-arm','linux-amd'].map(applicationIdentifier)));"])
         .arg(root.join("scripts/config.mjs")).output().unwrap();
     assert!(output.status.success());
-    assert_eq!(serde_json::from_slice::<Vec<String>>(&output.stdout).unwrap(),
-        ["macOS.citizenchain", "Windows.citizenchain", "LinuxARM.citizenchain", "LinuxAMD.citizenchain"]);
+    assert_eq!(
+        serde_json::from_slice::<Vec<String>>(&output.stdout).unwrap(),
+        [
+            "macOS.citizenchain",
+            "Windows.citizenchain",
+            "LinuxARM.citizenchain",
+            "LinuxAMD.citizenchain"
+        ]
+    );
+}
+
+#[test]
+fn software_display_names_are_independent_of_the_national_network() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let config: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("node/tauri.conf.json")).unwrap()).unwrap();
+    assert_eq!(config["productName"], "公民链");
+    assert_eq!(config["app"]["windows"][0]["title"], "公民链");
+    let node = std::env::var("NODE").expect("须使用声明的Node");
+    let output=std::process::Command::new(node).args(["--input-type=module","-e","const {product,bundleName}=await import(process.argv[1]);console.log(JSON.stringify({title:product.title,bundles:['macos','windows','linux-arm','linux-amd'].map(bundleName),outputs:Object.entries(product.platforms).filter(([k])=>k!=='wasm').map(([,v])=>v.output)}));"]).arg(root.join("scripts/config.mjs")).output().unwrap();
+    assert!(output.status.success());
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["title"], "公民链");
+    assert_eq!(
+        value["outputs"],
+        serde_json::json!(["公民链.app", "公民链.exe", "公民链.deb", "公民链.deb"])
+    );
+    assert_eq!(
+        value["bundles"],
+        serde_json::json!(["公民链", "公民链", "citizenchain", "citizenchain"])
+    );
+    assert!(std::fs::read_to_string(root.join("scripts/build.mjs"))
+        .unwrap()
+        .contains("productName:bundleName(platform)"));
+    let desktop =
+        std::fs::read_to_string(root.join("node/desktop/installer/linux.desktop")).unwrap();
+    assert!(desktop.lines().any(|line| line == "Name=公民链"));
+    let windows = std::fs::read_to_string(root.join("node/desktop/installer/windows.nsi")).unwrap();
+    assert!(windows.contains("\"DisplayName\" \"${PRODUCTNAME}\""));
+    assert!(windows.contains("!define MULTIUSER_INSTALLMODE_INSTDIR \"${INTERNALNAME}\""));
 }
 
 #[test]

@@ -1,15 +1,20 @@
 // 验证签名弹窗的挂载、内部点击和外部取消交互。 / Verify the mounting, internal click and external cancellation interaction of the signature pop-up window.
 
-import {expect,it,vi} from 'vitest';
+import {beforeEach,expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,within} from '@testing-library/react';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {CitizenSignatureModal} from "../desktop/signing";
 import {TransferForm} from '../onchain/TransferForm';
 import {QrSession} from '@gmb/scanner-react';
+import {changeLanguage, english, i18n, savedLanguage, languages, resources} from '../client/format';
+import {homeNodeApi} from '../control/api';
+import ts from 'typescript';
+import {readdirSync} from 'node:fs';
+beforeEach(async()=>{localStorage.removeItem('citizenchain.language');await changeLanguage('zh-CN');});
 const camera = vi.hoisted(() => ({raw: undefined as undefined | ((text:string)=>Promise<void|false>)}));
 // 仅替换摄像头组件，其余公开导出使用真实实现。 / Only replace the camera components, and use the real implementation for the rest of the public export.
-vi.mock('../exchange/Section',()=>({ExchangeSection:()=> <p>跨链面板</p>}));
+vi.mock('../exchange/Section',()=>({ExchangeSection:()=> <p>跨链交易面板</p>}));
 vi.mock('@gmb/scanner-react', async (importOriginal) => ({
   ...await importOriginal<typeof import('@gmb/scanner-react')>(),
   ScannerView: ({onRawValue}:{onRawValue:(text:string)=>Promise<void|false>}) => {camera.raw=onRawValue;return <p>签名内容</p>;},
@@ -45,7 +50,10 @@ it('批量默认组及新增组的真实扫码弹层均高于批量弹窗，关�
    expect(getComputedStyle(preview).aspectRatio).toBe('1 / 1');expect(getComputedStyle(preview).width).toBe('320px');expect(getComputedStyle(preview).height).toBe('auto');
    expect(getComputedStyle(title).marginTop).toBe('0px');expect(getComputedStyle(title).marginBottom).toBe(getComputedStyle(modal).paddingTop);
    const rule=Array.from(style.sheet!.cssRules).find(rule=>rule instanceof CSSStyleRule && rule.selectorText==='.qr-scanner-frame') as CSSStyleRule;expect(rule.style.width).toBe('calc(100% - 32px)');expect(rule.style.height).toBe(rule.style.width);
-   fireEvent.click(within(camera as HTMLElement).getByRole('button',{name:'取消'}));
+   expect(within(camera as HTMLElement).queryByRole('button',{name:'取消'})).toBeNull();
+   const emptyProgress=camera.querySelector('.citizen-signature-meta')!;expect(getComputedStyle(emptyProgress).display).toBe('none');
+   expect(getComputedStyle(modal).paddingBottom).toBe(getComputedStyle(modal).paddingLeft);
+   fireEvent.click(camera);
    expect(view.container.querySelector('.address-scan-modal-mask')).toBeNull();expect(screen.getByRole('dialog')).toBeTruthy();
    expect(screen.getByLabelText(`第${index}组金额`)).toBeTruthy();
   }
@@ -54,16 +62,118 @@ it('批量默认组及新增组的真实扫码弹层均高于批量弹窗，关�
 
 // 仅隔离业务页及更新查询；使用真实App验证导航顺序和页面挂载切换。 / Only isolate business pages and update queries; use real apps to verify the navigation order and page mount switching.
 import App from '../desktop/App';
-vi.mock('../control/index',()=>({HomeNodeSection:()=> <p>节点首页</p>,SettingsSection:()=> <p>设置页面</p>,OtherTabsSection:()=>null}));
+vi.mock('../control/index',()=>({HomeNodeSection:()=> <><p>节点首页</p><input aria-label="合成输入"/></>,SettingsSection:()=> <p>设置页面</p>,OtherTabsSection:()=>null}));
 vi.mock('../onchain/TransactionPanel',()=>({TransactionPanel:()=> <p>转账页面</p>,TransactionHistorySection:()=> <section aria-label="交易记录">独立记录页面</section>}));
 vi.mock('../control/api',()=>({homeNodeApi:{getNodeStatus:async()=>({running:false,state:'stopped'}),getNodeIdentity:async()=>({countryCode:null})},settingsApi:{desktopUpdateStatus:async()=>({status:'idle'}),checkDesktopUpdate:async()=>null}}));
-it('交易记录tab位于跨链右侧挖矿左侧，切换时独立挂载并移除首页面板',async()=>{
+it('首页、挖矿、跨链交易、交易记录顺序固定，交易记录独立挂载',async()=>{
  const view=render(<App/>);
  const nav=view.container.querySelector('nav')!;
- expect(Array.from(nav.querySelectorAll('button')).slice(0,5).map(x=>x.textContent)).toEqual(['首页','跨链','交易记录','挖矿','国家储委会']);
+ expect(Array.from(nav.querySelectorAll('button')).slice(0,5).map(x=>x.textContent)).toEqual(['首页','挖矿','跨链交易','交易记录','国家储委会']);
  expect(screen.queryByRole('region',{name:'交易记录'})).toBeNull();
  fireEvent.click(within(nav).getByRole('button',{name:'交易记录'}));
  expect(screen.getByRole('region',{name:'交易记录'})).toBeTruthy();expect(screen.queryByText('转账页面')).toBeNull();
  expect(within(nav).getByRole('button',{name:'交易记录'}).className).toBe('active');
  fireEvent.click(within(nav).getByRole('button',{name:'首页'}));expect(screen.queryByRole('region',{name:'交易记录'})).toBeNull();view.unmount();
+});
+
+it.each(['CN','US'])('切换语言保留实际%s胶囊、表单和节点会话',async country=>{
+ vi.spyOn(homeNodeApi,'getNodeStatus').mockResolvedValue({running:true,state:'running',pid:null,lastError:null});
+ vi.spyOn(homeNodeApi,'getNodeIdentity').mockResolvedValue({countryCode:country,peerId:null,role:null,genesisHash:null});
+ const view=render(<App/>);
+ const capsule=await screen.findByLabelText(`国家代码 ${country}`);
+ const input=screen.getByLabelText('合成输入');fireEvent.change(input,{target:{value:'100.25'}});
+ const reads=vi.mocked(homeNodeApi.getNodeStatus).mock.calls.length;
+ expect(screen.getByRole('button',{name:'选择语言'}).textContent).toContain('简体中文');
+ const languageIcon=screen.getByRole('button',{name:'选择语言'}).querySelector('svg')!;
+ expect(languageIcon).not.toBeNull();expect(languageIcon.getAttribute('stroke')).toBe('currentColor');
+ expect(languageIcon.getAttribute('aria-hidden')).toBe('true');expect(languageIcon.getAttribute('width')).toBe('16');
+ fireEvent.click(screen.getByRole('button',{name:'选择语言'}));
+ fireEvent.click(screen.getByRole('menuitemradio',{name:'English'}));
+ expect(await screen.findByRole('button',{name:'Select language'})).toBeTruthy();
+ expect(view.container.querySelector('.app-brand')!.textContent).toBe(`CitizenChain${country}`);
+ expect(screen.getByLabelText(`Country code ${country}`)).toBe(capsule);
+ expect(view.container.querySelector('.country-code-capsule')).toBe(capsule);
+ expect(screen.getByRole('button',{name:'Select language'}).querySelector('svg')).toBe(languageIcon);
+ expect((screen.getByLabelText('合成输入') as HTMLInputElement).value).toBe('100.25');
+ expect(screen.getByLabelText('合成输入')).toBe(input);
+ expect(vi.mocked(homeNodeApi.getNodeStatus).mock.calls.length).toBe(reads);
+ expect(document.documentElement.lang).toBe('en');expect(document.title).toBe('CitizenChain');
+ expect(localStorage.getItem('citizenchain.language')).toBe('en');expect(savedLanguage()).toBe('en');
+ fireEvent.click(screen.getByRole('button',{name:'Select language'}));
+ fireEvent.click(screen.getByRole('menuitemradio',{name:'简体中文'}));
+ expect(await screen.findByRole('button',{name:'选择语言'})).toBeTruthy();
+ expect(view.container.querySelector('.app-brand')!.textContent).toBe(`公民链${country}`);
+ expect(screen.getByLabelText(`国家代码 ${country}`)).toBe(capsule);
+});
+
+it('切换语言保留当前Tab，并支持键盘和外部关闭',async()=>{
+ const view=render(<App/>);fireEvent.click(screen.getByRole('button',{name:'交易记录'}));
+ const picker=screen.getByRole('button',{name:'选择语言'});fireEvent.click(picker);
+ const menu=screen.getByRole('menu');
+ expect(document.activeElement).toBe(screen.getByRole('menuitemradio',{name:'简体中文'}));
+ fireEvent.keyDown(menu,{key:'ArrowDown'});
+ expect(document.activeElement).toBe(screen.getByRole('menuitemradio',{name:languages[1].label}));
+ fireEvent.keyDown(menu,{key:'End'});expect(document.activeElement).toBe(screen.getByRole('menuitemradio',{name:languages[languages.length-1].label}));
+ fireEvent.keyDown(menu,{key:'Home'});expect(document.activeElement).toBe(screen.getByRole('menuitemradio',{name:'简体中文'}));
+ fireEvent.keyDown(menu,{key:'Escape'});expect(screen.queryByRole('menu')).toBeNull();expect(document.activeElement).toBe(picker);
+ fireEvent.click(picker);fireEvent.pointerDown(document.body);expect(screen.queryByRole('menu')).toBeNull();
+ fireEvent.click(picker);fireEvent.click(screen.getByRole('menuitemradio',{name:'English'}));
+ expect((await screen.findByRole('button',{name:'Transactions'})).className).toBe('active');
+ expect(view.container.querySelector('.home-dual-panel')).toBeNull();
+ expect(view.container.querySelector('.language-picker')!.hasAttribute('data-tauri-drag-region')).toBe(false);
+});
+
+it('首次及无效语言默认简体中文，存储受限仍能切换',async()=>{
+ localStorage.removeItem('citizenchain.language');expect(savedLanguage()).toBe('zh-CN');
+ localStorage.setItem('citizenchain.language','unknown');expect(savedLanguage()).toBe('zh-CN');
+ const get=vi.spyOn(Storage.prototype,'getItem').mockImplementation(()=>{throw Error('disabled');});
+ expect(savedLanguage()).toBe('zh-CN');get.mockRestore();
+ const set=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw Error('disabled');});
+ await changeLanguage('en');expect(i18n.t('公民链')).toBe('CitizenChain');set.mockRestore();
+});
+
+it('所有已接入的静态界面文案均交付英文，保持协议标识并使用14px居中胶囊',()=>{
+ const root=resolve(process.cwd());let checked=0;
+ for(const file of readdirSync(root,{recursive:true}).map(String).filter(file=>file.endsWith('.tsx')&&!/^(tests|node_modules|dist)\//.test(file))){
+  const source=ts.createSourceFile(file,readFileSync(resolve(root,file),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+  function visit(node:ts.Node){
+   if(ts.isCallExpression(node)&&node.expression.getText(source)==='t'&&node.arguments[0]&&ts.isStringLiteral(node.arguments[0])&&/[\u3400-\u9fff]/.test(node.arguments[0].text)){
+    const key=node.arguments[0].text;expect(english,key).toHaveProperty([key]);checked++;
+   }
+   ts.forEachChild(node,visit);
+  }visit(source);
+ }
+ expect(checked).toBeGreaterThan(500);
+ const styles=readFileSync(resolve(root,'desktop/global.css'),'utf8');
+ expect(styles).toMatch(/\.country-code-capsule \{[^}]*height:14px/);
+ expect(styles).toMatch(/\.country-code-capsule > span \{[^}]*scale\(\.8\)/);
+});
+
+
+it('主要语言从完整资源派生，逐项切换和恢复，不回退成中文',async()=>{
+ expect(languages).toHaveLength(17);expect(languages.map(x=>x.code)).toEqual(Object.keys(resources));
+ const view=render(<App/>);
+ for(const item of languages){
+  const pack=resources[item.code].translation;expect(Object.keys(pack).sort()).toEqual(Object.keys(english).sort());
+  for(const [key,value]of Object.entries(pack)){expect(typeof value,key).toBe('string');expect(value.trim(),key).not.toBe('');expect((value.match(/\{\{[^}]+\}\}/g)??[]).sort(),key).toEqual((key.match(/\{\{[^}]+\}\}/g)??[]).sort());}
+  await act(()=>changeLanguage(item.code));expect(savedLanguage()).toBe(item.code);expect(document.documentElement.lang).toBe(item.code);
+  expect(view.container.querySelector('.app-brand')!.textContent).toContain(pack['公民链']);
+  expect(view.container.querySelector('.language-button')!.textContent).toBe(item.label);
+  expect(document.documentElement.dir).toBe(item.code==='ar'?'rtl':'ltr');
+ }
+ localStorage.setItem('citizenchain.language','__proto__');expect(savedLanguage()).toBe('zh-CN');
+});
+
+it('语言菜单使用线条箭头，macOS名称紧随原生按钮右侧并保持同排',()=>{
+ const view=render(<App/>),button=screen.getByRole('button',{name:'选择语言'});
+ expect(button.querySelectorAll('svg')).toHaveLength(2);expect(button.textContent).not.toMatch(/[▾▼▸]/);
+ for(const icon of button.querySelectorAll('svg'))expect(icon.getAttribute('fill')).toBe('none');
+ const style=document.createElement('style');style.textContent=readFileSync(resolve(process.cwd(),'desktop/global.css'),'utf8');document.head.append(style);
+ try{const page=view.container.querySelector('.page')!;page.classList.add('platform-macos');expect(getComputedStyle(page).paddingTop).toBe('16px');const bar=page.querySelector('.app-titlebar')!;expect(getComputedStyle(bar).paddingLeft).toBe('80px');expect(getComputedStyle(bar).marginTop).toBe('-16px');expect(getComputedStyle(bar).height).toBe('44px');expect(getComputedStyle(page.querySelector('.app-brand')!).paddingRight).toBe('36px');
+ const capsule=document.createElement('span');capsule.className='country-code-capsule';capsule.innerHTML='<span>CN</span>';page.querySelector('.app-brand')!.append(capsule);
+ const brand=getComputedStyle(page.querySelector('.app-brand')!);
+ expect(brand.height).toBe('32px');expect(brand.alignSelf).toBe('flex-start');expect(brand.alignItems).toBe('center');
+ expect(getComputedStyle(button).height).toBe('28px');
+ expect(getComputedStyle(capsule).top).toBe('50%');expect(getComputedStyle(capsule).transform).toBe('translateY(-50%)');expect(getComputedStyle(capsule).height).toBe('14px');expect(getComputedStyle(capsule).alignItems).toBe('center');expect(getComputedStyle(capsule).paddingTop).toBe(getComputedStyle(capsule).paddingBottom);
+ }finally{style.remove();}
 });

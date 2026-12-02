@@ -271,9 +271,11 @@ fn checksum_acc(parts: &[&[u8]]) -> usize {
 }
 
 fn valid_province_city(code: InstitutionCode, r5: &[u8]) -> bool {
-    // 人主体(公民/居民/智能人)去地域化:R5 = CN 国家码 + 号码高 3 位(数字),不承载省/市码。 / Human subject (citizen/resident/smart person) de-regionalization: R5 = CN country code + 3 digits higher (number), does not carry the provincial/city code.
+    // 人主体(公民/居民/智能人)去地域化:R5 = 本国国家码 + 号码高 3 位(数字),不承载省/市码。 / Human subject (citizen/resident/smart person) de-regionalization: R5 = the selected national code plus three high digits (number), does not carry the provincial/city code.
     if is_person_code(&code) {
-        return r5.len() == 5 && &r5[..2] == b"CN" && r5[2..].iter().all(u8::is_ascii_digit);
+        return r5.len() == 5
+            && &r5[..2] == &primitives::cid::code::COUNTRY_CODE
+            && r5[2..].iter().all(u8::is_ascii_digit);
     }
     // 机构:省码 + 市码必须都命中区划真源。 / Organization: Provincial code + city code must be the real source of the zoning.
     let Ok(province): Result<[u8; 2], _> = r5[..2].try_into() else {

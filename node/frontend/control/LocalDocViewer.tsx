@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 净化和渲染本机文档，生成目录、章节锚点及图片布局。 / Purify and render native documents, generate table of contents, chapter anchors and picture layouts.
 
 import type { LocalDoc } from "./types";
@@ -278,6 +280,7 @@ function TocNode({
   onJump: (id: string) => void;
   onToggle: (id: string) => void;
 }) {
+
   const hasChildren = item.children.length > 0;
   const isExpanded = expanded.has(item.id);
   const isActive = tocItemIsActive(item, activeId, expanded);
@@ -339,6 +342,7 @@ type Props = {
 };
 
 export function LocalDocViewer({ doc }: Props) {
+  useTranslation();
   const scrollRef = useRef<HTMLElement | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
   const [tocItems, setTocItems] = useState<TocItem[]>([]);
@@ -418,8 +422,8 @@ export function LocalDocViewer({ doc }: Props) {
     <button
       className={`to-top${doc.key === 'whitepaper' ? ' whitepaper-to-top' : ''}${showToTop ? ' visible' : ''}`}
       type="button"
-      aria-label="回到顶部"
-      title="回到顶部"
+      aria-label={t("回到顶部")}
+      title={t("回到顶部")}
       onClick={() => {
         scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       }}
@@ -431,9 +435,9 @@ export function LocalDocViewer({ doc }: Props) {
   return (
     <section className={`local-doc-shell doc-${doc.key}`}>
       <div className="layout">
-        <aside className="toc" aria-label={`${displayTitle}目录`}>
+        <aside className="toc" aria-label={t("{{v0}}目录", {v0: displayTitle})}>
           <h2>
-            <span className="toc-title-main">目录</span>
+            <span className="toc-title-main">{t("目录")}</span>
             <span className="toc-title-en">Table of Contents</span>
           </h2>
           <nav id="toc-nav">
@@ -449,15 +453,15 @@ export function LocalDocViewer({ doc }: Props) {
                 />
               ))
             ) : (
-              <p className="toc-empty">暂无可用目录</p>
+              <p className="toc-empty">{t("暂无可用目录")}</p>
             )}
           </nav>
         </aside>
 
         <div className="doc-main">
           <header className="hero">
-            <h1>{displayTitle}</h1>
-            <p className="eyebrow">{eyebrow}</p>
+            <h1>{t(displayTitle ?? '')}</h1>
+            <p className="eyebrow">{t(eyebrow ?? '')}</p>
           </header>
           <main ref={scrollRef} className="paper">
             <article

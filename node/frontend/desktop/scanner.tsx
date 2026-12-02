@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 管理桌面二维码扫描及地址码识别弹窗。 / Manage desktop QR code scanning and address code recognition pop-up windows.
 
 import { ScannerView, createQrAssembler } from "@gmb/scanner-react";
@@ -15,6 +17,7 @@ type ScannerProps = {
 };
 
 export function QrScanner({ onScan, onError }: ScannerProps) {
+  useTranslation();
   const [ready, setReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
 
@@ -62,11 +65,10 @@ export function QrScanner({ onScan, onError }: ScannerProps) {
       <div className="qr-scanner-overlay">
         {ready ? <div className="qr-scanner-frame" /> : (
           <div className="qr-scanner-notice">
-            <p role="status">{cameraError ?? '正在准备摄像头'}</p>
+            <p role="status">{cameraError ?? t("正在准备摄像头")}</p>
             {cameraError && (
               <button type="button" className="cancel-button" onClick={() => { session.current += 1; setCameraError(null); }}>
-                重新打开相机
-              </button>
+                {t("重新打开相机")}</button>
             )}
           </div>
         )}
@@ -74,7 +76,7 @@ export function QrScanner({ onScan, onError }: ScannerProps) {
     </div>
     {/* 进度与左侧有效时间共用画面外的元数据样式，不覆盖摄像头。 / The progress and the effective time on the left share the metadata style outside the screen and do not cover the camera. */}
     <div className="citizen-signature-meta" role="status">
-      {progress > 0 && progress < 100 ? `正在接收签名 ${progress}%` : null}
+      {progress > 0 && progress < 100 ? t("正在接收签名 {{v0}}%", {v0: progress}) : null}
     </div>
     </div>
   );
@@ -89,8 +91,14 @@ type AddressProps = {
 };
 
 export function AddressScanModal({ onResult, onClose }: AddressProps) {
+  useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [scanKey, setScanKey] = useState(0);
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {if (event.key === 'Escape') {event.stopPropagation();onClose();}};
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [onClose]);
 
   const handleScan = useCallback((data: string) => {
     try {
@@ -109,11 +117,10 @@ export function AddressScanModal({ onResult, onClose }: AddressProps) {
 
   return (
     <div className="address-scan-modal-mask" onClick={onClose}>
-      <div className="address-scan-modal" onClick={(e) => e.stopPropagation()}>
-        <p className="qr-instruction">扫描收款地址二维码</p>
+      <div className="address-scan-modal" role="dialog" aria-modal="true" aria-label={t('扫描收款地址二维码')} onClick={(e) => e.stopPropagation()}>
+        <p className="qr-instruction">{t("扫描收款地址二维码")}</p>
         <QrScanner key={scanKey} onScan={handleScan} onError={handleError} />
-        {error && <p className="address-scan-error">{error}</p>}
-        <button className="cancel-button" onClick={onClose}>取消</button>
+        {error && <p className="address-scan-error">{t(error ?? '')}</p>}
       </div>
     </div>
   );

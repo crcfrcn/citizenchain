@@ -4,6 +4,19 @@ mod monetary {
 
     use crate::{core_const::*, fee_policy};
 
+    #[test]
+    fn national_metadata_has_one_registered_source() {
+        let entry = crate::cid::code::COUNTRY_ENTRY;
+        assert_eq!(CHAIN_NAME, entry.name);
+        assert_eq!(CHAIN_ID, entry.id);
+        assert_eq!(CC58_FORMAT, entry.properties.cc58_format);
+        assert_eq!(TOKEN_SYMBOL, entry.properties.token_symbol.unwrap());
+        assert_eq!(TOKEN_DECIMALS, u32::from(entry.properties.token_decimals.unwrap()));
+        assert_eq!(WEBSITE, entry.properties.website);
+        // 签名域不是币种符号，既有地址与签名金标必须保持不变。 / The signing domain is not a currency label; existing vectors remain unchanged.
+        assert_eq!(GMB, b"GMB");
+    }
+
     /// 表达常量必须保留分账本、ED 和既有制度费用；转换只由 SDK 实现。 / The expression constant must retain the sub-ledger, ED and existing institutional costs; the conversion is only realized by SDK.
     #[test]
     fn evm_representation_preserves_native_monetary_policy() {

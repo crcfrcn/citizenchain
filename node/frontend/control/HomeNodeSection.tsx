@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示首页节点状态并执行节点启动和停止。 / Display the status of the home page node and perform the node start and stop.
 
 import { sanitizeError } from "../client/tauri";
@@ -34,6 +36,7 @@ export function HomeNodeSection({ onNodeReadyChange, session }: {
   onNodeReadyChange: (ready: boolean) => void;
   session?: NodeSession;
 }) {
+  useTranslation();
   const shared = useRef(session);
   shared.current = session;
   const [status, setStatus] = useState<NodeStatus | null>(() => lastNodeStatus);
@@ -290,22 +293,22 @@ export function HomeNodeSection({ onNodeReadyChange, session }: {
       <div className="home-node-toolbar">
         <div className="status-line" style={{ visibility: statusLabel === null ? 'hidden' : undefined }}>
           <span className={`status-dot ${nodeRunning ? 'running' : 'stopped'}`} aria-hidden="true" />
-          <span>状态：{statusLabel}</span>
+          <span>{t("状态：")}{t(statusLabel ?? '')}</span>
         </div>
         <button
           type="button"
           className={`node-lifecycle-button ${nodeRunning ? 'stop' : 'start'}`}
           onClick={requestNodeToggle}
           disabled={status === null || lifecycleBusy}
-          title={nodeActionLabel}
-          aria-label={nodeActionLabel}
+          title={t(nodeActionLabel ?? '')}
+          aria-label={t(nodeActionLabel ?? '')}
         />
       </div>
       <ChainSection chain={chain} nodeRunning={nodeRunning} />
       <IdentitySection identity={identity} minerAddress={minerAddress} />
       <IssuanceSection issuance={issuance} stake={stake} frozen={frozen} />
-      {status?.lastError ? <pre className="error">{status.lastError}</pre> : null}
-      {error ? <pre className="error">{error}</pre> : null}
+      {status?.lastError ? <pre className="error">{t(status.lastError ?? '')}</pre> : null}
+      {error ? <pre className="error">{t(error ?? '')}</pre> : null}
       {pendingNodeAction ? (
         <div className="node-lifecycle-confirm-mask" onClick={closeNodeConfirm}>
           <div
@@ -315,14 +318,13 @@ export function HomeNodeSection({ onNodeReadyChange, session }: {
             aria-labelledby="node-lifecycle-confirm-title"
             onClick={(event) => event.stopPropagation()}
           >
-            <h3 id="node-lifecycle-confirm-title">{confirmTitle}</h3>
-            <p>{confirmBody}</p>
+            <h3 id="node-lifecycle-confirm-title">{t(confirmTitle ?? '')}</h3>
+            <p>{t(confirmBody ?? '')}</p>
             <div className="node-lifecycle-confirm-actions">
               <button type="button" onClick={closeNodeConfirm} disabled={lifecycleBusy}>
-                取消
-              </button>
+                {t("取消")}</button>
               <button type="button" onClick={handleConfirmedNodeAction} disabled={lifecycleBusy}>
-                {confirmButtonLabel}
+                {t(confirmButtonLabel ?? '')}
               </button>
             </div>
           </div>

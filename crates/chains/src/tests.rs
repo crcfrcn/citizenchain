@@ -5,6 +5,16 @@ fn every_country_uses_one_complete_canonical_document() {
     assert_eq!(FILES.len(), 195);
     for (country, bytes) in FILES {
         let value = parse(country, bytes).unwrap();
+        let fields = value["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            fields.iter().position(|key| *key == "rpcUrl"),
+            fields.iter().position(|key| *key == "website").map(|index| index + 1)
+        );
         if value["properties"]["enabled"] == true {
             assert!(
                 value["genesis"]["runtimeGenesis"]["code"]
@@ -27,7 +37,7 @@ fn every_country_uses_one_complete_canonical_document() {
 #[test]
 fn missing_code_old_format_reordered_fields_and_changed_registration_fail() {
     let source: Value = serde_json::from_slice(country_bytes("CN").unwrap()).unwrap();
-    for mutation in 0..4 {
+    for mutation in 0..5 {
         let mut value = source.clone();
         match mutation {
             0 => {
@@ -42,7 +52,12 @@ fn missing_code_old_format_reordered_fields_and_changed_registration_fail() {
                 let id = map.remove("id").unwrap();
                 map.insert("id".into(), id);
             }
-            _ => value["properties"]["countryName"]["short_name_en"] = "wrong".into(),
+            3 => value["properties"]["countryName"]["short_name_en"] = "wrong".into(),
+            _ => {
+                let map = value["properties"].as_object_mut().unwrap();
+                let rpc = map.shift_remove("rpcUrl").unwrap();
+                map.insert("rpcUrl".into(), rpc);
+            }
         }
         assert!(parse("CN", &serde_json::to_vec(&value).unwrap()).is_err());
     }

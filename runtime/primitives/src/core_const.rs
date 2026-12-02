@@ -1,7 +1,14 @@
 //! 定义货币精度、存续余额、CC58前缀和基础链参数。 / Define currency accuracy, deposit balance, CC58 prefix and basic chain parameters.
 
-pub const TOKEN_SYMBOL: &str = "GMB"; // 公民币符号 / Citizen currency symbol
-pub const TOKEN_DECIMALS: u32 = 2; // 精度：2 位（元 / 分制），1 GMB = 100 FEN / Accuracy: 2 bits (edimentary / division system), 1 GMB = 100 FEN
+// 国家资料仅引用CC58登记；缺失币种信息必须编译失败，不能回退为中国币种。 / National metadata comes only from CC58; incomplete currency registration fails compilation.
+pub const TOKEN_SYMBOL: &str = match crate::cid::code::COUNTRY_ENTRY.properties.token_symbol {
+    Some(symbol) if !symbol.is_empty() => symbol,
+    _ => panic!("CC58 registration must provide a token symbol"),
+};
+pub const TOKEN_DECIMALS: u32 = match crate::cid::code::COUNTRY_ENTRY.properties.token_decimals {
+    Some(decimals) => decimals as u32,
+    None => panic!("CC58 registration must provide token decimals"),
+};
 pub const TOKEN_MIN_UNIT: u128 = 1; // 最小计价单位（1 分） / Minimum pricing unit (1 point)
 
 /// EVM 原生公民币的兼容表达精度；真实账本仍永久按分计价。 / The compatibility expression accuracy of EVM native citizen coins; the real ledger is still permanently calculated by the point.
@@ -9,7 +16,7 @@ pub const EVM_DECIMALS: u32 = 18;
 /// 一个原生分单位对应的 EVM 金额单位数，供 Revive NativeToEthRatio 使用。 / The number of EVM amount units corresponding to a native sub-unit is used by Revive NativeToEthRatio.
 pub const NATIVE_TO_ETH_RATIO: u64 = 10u64.pow(EVM_DECIMALS - TOKEN_DECIMALS);
 
-// 金额精度是协议不变量；修改任何一项必须在编译时失败。 / The accuracy of the amount is a protocol invariant; any modification must fail at the time of compilation.
+// 本Fork金额政策仍按两位精度；其他Fork必须同步调整其金额政策，不能仅改登记精度。 / This fork's monetary policy requires two decimals; other forks must align their policies with their registration.
 const _: () = {
     assert!(TOKEN_DECIMALS == 2);
     assert!(TOKEN_MIN_UNIT == 1);
@@ -17,12 +24,12 @@ const _: () = {
     assert!(NATIVE_TO_ETH_RATIO == 10_000_000_000_000_000);
 };
 
-pub const CC58_FORMAT: u16 = 2027; // 地址格式前缀（CC58） / Address format prefix (CC58)
+pub const CC58_FORMAT: u16 = crate::cid::code::COUNTRY_ENTRY.properties.cc58_format; // 地址格式前缀（CC58） / Address format prefix (CC58)
 /// Ethereum交易签名使用的ChainId，与CC58地址格式及chain spec标识分别管理。 / The ChainId used by the Ethereum transaction signature is managed separately from the CC58 address format and chain spec identification.
 pub const ETHEREUM_CHAIN_ID: u64 = 2027;
-pub const CHAIN_NAME: &str = "CitizenChainCN"; // 链显示名称 / Chain display name
-pub const CHAIN_ID: &str = "citizenchain-cn"; // 链唯一 ID（chain spec id） / Chain unique ID (chain spec id)
-pub const WEBSITE: &str = "https://www.crcfrcn.com"; // 链官网 / Chain website
+pub const CHAIN_NAME: &str = crate::cid::code::COUNTRY_ENTRY.name; // 链显示名称 / Chain display name
+pub const CHAIN_ID: &str = crate::cid::code::COUNTRY_ENTRY.id; // 链唯一 ID（chain spec id） / Chain unique ID (chain spec id)
+pub const WEBSITE: &str = crate::cid::code::COUNTRY_ENTRY.properties.website; // 链官网 / Chain website
 pub const BLOCK_HASH_COUNT: u32 = 2400; // 最近区块哈希保留数量 / The number of recent block hash retention
 pub const NORMAL_DISPATCH_PERCENT: u32 = 75; // 普通交易可用区块权重比例 / The weight ratio of available blocks for ordinary transactions
 pub const MAX_BLOCK_BYTES: u32 = 100 * 1024 * 1024; // 单区块最大字节数：100MB / The maximum number of bytes in a single block: 100MB

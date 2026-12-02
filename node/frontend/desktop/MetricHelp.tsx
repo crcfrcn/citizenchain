@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示指标含义和计算口径的帮助提示。 / Help tips for showing the meaning of indicators and calculation caliber.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -10,6 +12,7 @@ type Props = {
 };
 
 export function MetricHelp({ title, items, dialogClassName }: Props) {
+  useTranslation();
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -26,12 +29,11 @@ export function MetricHelp({ title, items, dialogClassName }: Props) {
       <button
         type="button"
         className="metric-help-button"
-        aria-label={title}
+        aria-label={t(title)}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        说明
-      </button>
+        {t("说明")}</button>
       {open && createPortal(
         <dialog
           ref={dialogRef}
@@ -46,9 +48,9 @@ export function MetricHelp({ title, items, dialogClassName }: Props) {
           }}
         >
           <div className="metric-help-content">
-            <h2 id={titleId}>{title}</h2>
+            <h2 id={titleId}>{t(title)}</h2>
             <ol>
-              {items.map((item, index) => <li key={index}>{item}</li>)}
+              {items.map((item, index) => <li key={index}>{typeof item === 'string' ? t(item) : item}</li>)}
             </ol>
           </div>
         </dialog>,

@@ -1,3 +1,5 @@
+import i18n, {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示挖矿收入、区块记录及精确金额。 / Display mining income, block records and accurate amount.
 
 import { sanitizeError } from "../client/tauri";
@@ -34,6 +36,7 @@ function formatIncomeDisplay(raw: string): string {
 }
 
 export function MiningDashboardSection() {
+  useTranslation();
   const [mining, setMining] = useState<MiningDashboard>({
     income: {
       totalIncome: '0.00',
@@ -95,16 +98,16 @@ export function MiningDashboardSection() {
       <NetworkInlineSection />
 
       <section className="section mining-section">
-        <h2>挖矿收益</h2>
+        <h2>{t("挖矿收益")}</h2>
         <div className="mining-income-grid">
           {incomeCards.map(({ label, amount, help }) => (
-            <div key={label} className="metric-card">
+            <div key={t(label)} className="metric-card">
               <div className="metric-label metric-label-with-help">
-                <span>{label}</span>
-                {help && <MetricHelp title={`${label}说明`} items={help} dialogClassName={help === FEE_HELP ? 'fee-help-dialog' : undefined} />}
+                <span>{t(label)}</span>
+                {help && <MetricHelp title={t("{{v0}}说明", {v0: t(label)})} items={help} dialogClassName={help === FEE_HELP ? 'fee-help-dialog' : undefined} />}
               </div>
               <div className="metric-value">
-                {loading ? '加载中...' : `${formatIncomeDisplay(amount)}元`}
+                {loading ? t("加载中...") : t("{{v0}}元", {v0: formatIncomeDisplay(amount)})}
               </div>
             </div>
           ))}
@@ -112,28 +115,28 @@ export function MiningDashboardSection() {
       </section>
 
       <section className="section mining-records-section">
-        <h2>出块记录</h2>
+        <h2>{t("出块记录")}</h2>
         <div className="table-wrap">
           <table className="mining-table">
             <thead>
               <tr>
-                <th>区块高度</th>
-                <th>时间</th>
-                <th>手续费收益</th>
-                <th>铸块奖励</th>
-                <th>区块作者</th>
+                <th>{t("区块高度")}</th>
+                <th>{t("时间")}</th>
+                <th>{t("手续费收益")}</th>
+                <th>{t("铸块奖励")}</th>
+                <th>{t("区块作者")}</th>
               </tr>
             </thead>
             <tbody>
               {mining.records.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="empty-cell">{loading ? '加载中...' : '暂无数据'}</td>
+                  <td colSpan={5} className="empty-cell">{loading ? t("加载中...") : t("暂无数据")}</td>
                 </tr>
               ) : (
                 mining.records.map((row) => (
                   <tr key={row.blockHeight}>
                     <td>{row.blockHeight}</td>
-                    <td>{row.timestampMs ? new Date(row.timestampMs).toLocaleString() : '未知'}</td>
+                    <td>{row.timestampMs ? new Date(row.timestampMs).toLocaleString(i18n.language) : t("未知")}</td>
                     <td>{row.fee}</td>
                     <td>{row.blockReward}</td>
                     <td>{row.author}</td>
@@ -144,8 +147,8 @@ export function MiningDashboardSection() {
           </table>
         </div>
       </section>
-      {mining.warning ? <pre className="error">{mining.warning}</pre> : null}
-      {error ? <pre className="error">{error}</pre> : null}
+      {mining.warning ? <pre className="error">{t(mining.warning ?? '')}</pre> : null}
+      {error ? <pre className="error">{t(error ?? '')}</pre> : null}
     </>
   );
 }

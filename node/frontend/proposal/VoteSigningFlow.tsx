@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 协调提案投票审阅、冷签响应及交易提交。 / Coordinate the voting review of proposals, cold signature response and transaction submission.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
@@ -36,6 +38,7 @@ type Props = {
 type FlowStep = 'select' | 'qr' | 'submit' | 'done' | 'error';
 
 export function VoteSigningFlow({ proposalId, proposalKind, roleSigners, cidNumber, frozenTicket, onClose, onSuccess }: Props) {
+  useTranslation();
   const [step, setStep] = useState<FlowStep>('select');
   const [selectedSigner, setSelectedSigner] = useState<RoleSigner | null>(roleSigners.length === 1 ? roleSigners[0] : null);
   const [approve, setApprove] = useState<boolean | null>(null);
@@ -124,22 +127,22 @@ export function VoteSigningFlow({ proposalId, proposalKind, roleSigners, cidNumb
     <div className="vote-signing-overlay">
       <div className={`vote-signing-modal ${step === 'qr' ? 'signature-flow-modal' : ''}`}>
         <div className="vote-signing-header">
-          <h3>{proposalKind === 1 ? '联合投票' : '投票'}</h3>
+          <h3>{proposalKind === 1 ? t("联合投票") : t("投票")}</h3>
           <button className="vote-signing-close" onClick={close}>✕</button>
         </div>
 
         {step === 'select' && (
           <div className="vote-signing-body">
-            {frozenTicket && <p>本次签名钱包：{accountIdToCc58(frozenTicket.accountId)} / 原岗位：{frozenTicket.roleCode} / 当前绑定版本：{frozenTicket.bindingRevision}。须使用此钱包签名。</p>}
+            {frozenTicket && <p>{t("本次签名钱包：")}{accountIdToCc58(frozenTicket.accountId)} {t("/ 原岗位：")}{frozenTicket.roleCode} {t("/ 当前绑定版本：")}{frozenTicket.bindingRevision}{t("。须使用此钱包签名。")}</p>}
             {roleSigners.length > 1 && !frozenTicket && (
               <div className="vote-signing-field">
-                <label>选择人员岗位</label>
+                <label>{t("选择人员岗位")}</label>
                 <select value={selectedSigner?selectedSigner.personCid+':'+selectedSigner.roleCode:''} onChange={(e) => {
                   const signer = roleSigners.find((item) => item.personCid+':'+item.roleCode === e.target.value) || null;
                   setSelectedSigner(signer);
                   setSelectedRoleCode(signer?.roleCode??'');
                 }}>
-                  <option value="">请选择…</option>
+                  <option value="">{t("请选择…")}</option>
                   {roleSigners.map((signer) => (
                     <option key={signer.personCid+':'+signer.roleCode} value={signer.personCid+':'+signer.roleCode}>
                       {signer.roleName || accountIdToCc58(signer.accountId)}
@@ -150,9 +153,9 @@ export function VoteSigningFlow({ proposalId, proposalKind, roleSigners, cidNumb
             )}
             {cidNumber && selectedSigner && !frozenTicket && (
               <div className="vote-signing-field">
-                <label>使用岗位</label>
+                <label>{t("使用岗位")}</label>
                 <select value={selectedRoleCode} onChange={(e) => setSelectedRoleCode(e.target.value)}>
-                  <option value="">请选择…</option>
+                  <option value="">{t("请选择…")}</option>
                   {[selectedSigner].map((assignment) => (
                     <option key={assignment.roleCode} value={assignment.roleCode}>
                       {assignment.roleName || assignment.roleCode}（{assignment.roleCode}）
@@ -162,13 +165,13 @@ export function VoteSigningFlow({ proposalId, proposalKind, roleSigners, cidNumb
               </div>
             )}
             <div className="vote-signing-field">
-              <label>投票方向</label>
+              <label>{t("投票方向")}</label>
               <div className="vote-direction-buttons">
-                <button className={`vote-dir-btn ${approve === true ? 'selected-yes' : ''}`} onClick={() => setApprove(true)}>赞成</button>
-                <button className={`vote-dir-btn ${approve === false ? 'selected-no' : ''}`} onClick={() => setApprove(false)}>反对</button>
+                <button className={`vote-dir-btn ${approve === true ? 'selected-yes' : ''}`} onClick={() => setApprove(true)}>{t("赞成")}</button>
+                <button className={`vote-dir-btn ${approve === false ? 'selected-no' : ''}`} onClick={() => setApprove(false)}>{t("反对")}</button>
               </div>
             </div>
-            <button className="vote-signing-confirm" disabled={!selectedSigner || approve === null || (!!cidNumber && !selectedRoleCode)} onClick={generateRequest}>生成签名请求</button>
+            <button className="vote-signing-confirm" disabled={!selectedSigner || approve === null || (!!cidNumber && !selectedRoleCode)} onClick={generateRequest}>{t("生成签名请求")}</button>
           </div>
         )}
 
@@ -183,20 +186,20 @@ export function VoteSigningFlow({ proposalId, proposalKind, roleSigners, cidNumb
           </div>
         )}
 
-        {step === 'submit' && <div className="vote-signing-body"><p className="qr-instruction">正在验证签名并提交到链…</p></div>}
+        {step === 'submit' && <div className="vote-signing-body"><p className="qr-instruction">{t("正在验证签名并提交到链…")}</p></div>}
 
         {step === 'done' && (
           <div className="vote-signing-body">
-            <div className="vote-success"><p>{observed ? '链上已记录该票' : '已广播，等待链上票据确认'}</p>{txHash && <code className="tx-hash">交易哈希: {txHash}</code>}</div>
-            <button className="vote-signing-confirm" onClick={close}>完成</button>
+            <div className="vote-success"><p>{observed ? t("链上已记录该票") : t("已广播，等待链上票据确认")}</p>{txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}</div>
+            <button className="vote-signing-confirm" onClick={close}>{t("完成")}</button>
           </div>
         )}
 
         {step === 'error' && (
           <div className="vote-signing-body">
-            <div className="error">{error}</div>
-            {recordError ? <p>保留原记录核查，不能重新准备签名。</p> : pending ? <button className="vote-signing-confirm" onClick={() => void submit(pending, pending.request, pending.response, pending.binding.accountId)}>恢复原会话</button> :
-              <button className="vote-signing-confirm" onClick={() => { setError(null); setStep('select'); }}>返回选择</button>}
+            <div className="error">{t(error ?? '')}</div>
+            {recordError ? <p>{t("保留原记录核查，不能重新准备签名。")}</p> : pending ? <button className="vote-signing-confirm" onClick={() => void submit(pending, pending.request, pending.response, pending.binding.accountId)}>{t("恢复原会话")}</button> :
+              <button className="vote-signing-confirm" onClick={() => { setError(null); setStep('select'); }}>{t("返回选择")}</button>}
           </div>
         )}
       </div>

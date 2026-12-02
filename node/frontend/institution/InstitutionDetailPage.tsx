@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示机构账户和治理详情，提供多签资金操作入口。 / Display the details of institutional accounts and governance, and provide the entrance to multi-sign fund operation.
 
 import { IdentityCidText } from '../client/identityCid';
@@ -51,6 +53,7 @@ const NRC_ACCOUNT_HELP = [
 const PRB_ACCOUNT_HELP = '省储行拥有永久质押账户，永久质押账户用于永久质押省储行创立发行的公民币，永久质押账户只能收款，不能支出。';
 
 function VotingHelpDialog({ onClose }: { onClose: () => void }) {
+  useTranslation();
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     panelRef.current?.focus();
@@ -80,37 +83,37 @@ function VotingHelpDialog({ onClose }: { onClose: () => void }) {
           }
         }}
       >
-        <h2 id="institution-vote-help-title">投票说明</h2>
+        <h2 id="institution-vote-help-title">{t("投票说明")}</h2>
         <ol className="institution-vote-help-intro" start={0}>
-          <li>公民链「投票引擎」由内部投票、联合投票、立法投票、选举投票和引擎核心共5个模块组成，「投票引擎」是公民链所有投票、多签的链上统一执行单元。</li>
+          <li>{t("公民链「投票引擎」由内部投票、联合投票、立法投票、选举投票和引擎核心共5个模块组成，「投票引擎」是公民链所有投票、多签的链上统一执行单元。")}</li>
         </ol>
         <section>
-          <h3>一、内部投票</h3>
+          <h3>{t("一、内部投票")}</h3>
           <ol>
-            <li>投票引擎的内部投票模块组织本机构岗位人员投票，投票资格以提案快照为准。</li>
-            <li>省储委会和省储行每机构规则岗位共 9 席，赞成票达到 6 票即通过。</li>
-            <li>国家储委会规则岗位共 19 席，赞成票达到 13 票即通过。</li>
-            <li>即使剩余选民全部赞成也达不到阈值，或满 30 天仍未通过，提案即否决。</li>
+            <li>{t("投票引擎的内部投票模块组织本机构岗位人员投票，投票资格以提案快照为准。")}</li>
+            <li>{t("省储委会和省储行每机构规则岗位共 9 席，赞成票达到 6 票即通过。")}</li>
+            <li>{t("国家储委会规则岗位共 19 席，赞成票达到 13 票即通过。")}</li>
+            <li>{t("即使剩余选民全部赞成也达不到阈值，或满 30 天仍未通过，提案即否决。")}</li>
           </ol>
         </section>
         <section>
-          <h3>二、联合投票</h3>
+          <h3>{t("二、联合投票")}</h3>
           <ol>
-            <li>投票引擎的联合投票模块由内部投票阶段和联合公投阶段组成。</li>
-            <li>联合投票模块仅适用于全体治理机构，各治理机构在同一联合投票提案内形成结果。</li>
-            <li>治理机构包括 1 个国家储委会、43 个省储委会和 43 个省储行。</li>
-            <li>国家储委会的票权为 19 票，每个省储委会和省储行各 1 票，共 105 票。</li>
-            <li>所有机构内部投票均通过，累计 105 票赞成，联合投票立即通过。</li>
-            <li>任一机构否决，或 30 天期满仍未全票通过，则转入联合公投。</li>
+            <li>{t("投票引擎的联合投票模块由内部投票阶段和联合公投阶段组成。")}</li>
+            <li>{t("联合投票模块仅适用于全体治理机构，各治理机构在同一联合投票提案内形成结果。")}</li>
+            <li>{t("治理机构包括 1 个国家储委会、43 个省储委会和 43 个省储行。")}</li>
+            <li>{t("国家储委会的票权为 19 票，每个省储委会和省储行各 1 票，共 105 票。")}</li>
+            <li>{t("所有机构内部投票均通过，累计 105 票赞成，联合投票立即通过。")}</li>
+            <li>{t("任一机构否决，或 30 天期满仍未全票通过，则转入联合公投。")}</li>
           </ol>
         </section>
         <section>
-          <h3>三、联合公投</h3>
+          <h3>{t("三、联合公投")}</h3>
           <ol>
-            <li>投票引擎的联合公投流程由提案人口快照中的合资格链上公民投票。</li>
-            <li>赞成票<strong>严格超过提案人口快照中全体合资格选民的 50%</strong>，提案即通过。</li>
-            <li>反对票<strong>达到提案人口快照中全体合资格选民的 50%</strong>，提案即否决。</li>
-            <li>从进入联合公投阶段起重新计 30 天，期满仍未达到赞成票门槛，提案即否决。</li>
+            <li>{t("投票引擎的联合公投流程由提案人口快照中的合资格链上公民投票。")}</li>
+            <li>{t("赞成票")}<strong>{t("严格超过提案人口快照中全体合资格选民的 50%")}</strong>{t("，提案即通过。")}</li>
+            <li>{t("反对票")}<strong>{t("达到提案人口快照中全体合资格选民的 50%")}</strong>{t("，提案即否决。")}</li>
+            <li>{t("从进入联合公投阶段起重新计 30 天，期满仍未达到赞成票门槛，提案即否决。")}</li>
           </ol>
         </section>
       </div>
@@ -120,6 +123,7 @@ function VotingHelpDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, onSelectProposal, hideBackButton }: Props) {
+  useTranslation();
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
   const [proposals, setProposals] = useState<ProposalListItem[]>([]);
   const [proposalHasMore, setProposalHasMore] = useState(false);
@@ -233,14 +237,14 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   }, [cidNumber, loadingMoreProposals, proposalNextStartId, proposalHasMore]);
 
   if (loading) {
-    return <div className="governance-section"><p>加载中…</p></div>;
+    return <div className="governance-section"><p>{t("加载中…")}</p></div>;
   }
 
   if (error) {
     return (
       <div className="governance-section">
-        <button className="back-button" onClick={onBack}>{hideBackButton ? '← 返回' : '← 返回机构列表'}</button>
-        <div className="error">{error}</div>
+        <button className="back-button" onClick={onBack}>{hideBackButton ? t("← 返回") : t("← 返回机构列表")}</button>
+        <div className="error">{t(error ?? '')}</div>
       </div>
     );
   }
@@ -286,16 +290,16 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
         disabled={!hasRoleAccess}
         aria-haspopup="dialog"
         onClick={(event) => openTransfer(event, 'transfer', detail.mainAccountId)}
-      >转账</button>
-      <button className="proposal-type-button" disabled title="即将上线">决议销毁</button>
+      >{t("转账")}</button>
+      <button className="proposal-type-button" disabled title={t("即将上线")}>{t("决议销毁")}</button>
       <button
         type="button"
         className="proposal-type-button"
         disabled={!feeAccountId || sweepSigners.length === 0}
         aria-haspopup="dialog"
-        title={detail.orgType === 1 && sweepSigners.length === 0 ? '需已激活且拥有链上划转发起权限的省储委会委员' : undefined}
+        title={detail.orgType === 1 && sweepSigners.length === 0 ? t("需已激活且拥有链上划转发起权限的省储委会委员") : undefined}
         onClick={(event) => openTransfer(event, 'sweep', feeAccountId, sweepSigners)}
-      >手续费划转</button>
+      >{t("手续费划转")}</button>
       {detail.orgType === 0 && (
         <>
           <button
@@ -304,42 +308,42 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
             disabled={!hasRoleAccess || !detail.fundAccountId}
             aria-haspopup="dialog"
             onClick={(event) => openTransfer(event, 'safety', detail.fundAccountId)}
-          >安全基金转账</button>
+          >{t("安全基金转账")}</button>
           <button
             type="button"
             className="proposal-type-button"
             disabled={!hasRoleAccess || !detail.heAccountId}
             aria-haspopup="dialog"
             onClick={(event) => openTransfer(event, 'he', detail.heAccountId)}
-          >两和基金转账</button>
+          >{t("两和基金转账")}</button>
         </>
       )}
       {(detail.orgType === 0 || detail.orgType === 1) && (
         <>
-          <button className="proposal-type-button" disabled title="即将上线">决议发行</button>
+          <button className="proposal-type-button" disabled title={t("即将上线")}>{t("决议发行")}</button>
           <button
             type="button"
             className="proposal-type-button"
             disabled={grandpaRoleSigners.length === 0}
             aria-haspopup="dialog"
             onClick={(event) => openProposal(event, { kind: 'grandpa-key', signers: grandpaRoleSigners })}
-          >验证密钥</button>
+          >{t("验证密钥")}</button>
           <button
             type="button"
             className="proposal-type-button"
             disabled={!hasRoleAccess}
             aria-haspopup="dialog"
             onClick={(event) => openProposal(event, { kind: 'protocol-upgrade', signers: roleSigners })}
-          >协议升级</button>
+          >{t("协议升级")}</button>
         </>
       )}
     </div>
   );
-  const proposalTitle = <h3>提案列表{proposals.length > 0 ? `（${proposals.length}${proposalHasMore ? '+' : ''}）` : ''}</h3>;
+  const proposalTitle = <h3>{t("提案列表")}{proposals.length > 0 ? `（${proposals.length}${proposalHasMore ? '+' : ''}）` : ''}</h3>;
   const proposalList = (
     <>
       {proposals.length === 0 ? (
-        <p className="no-data">暂无提案</p>
+        <p className="no-data">{t("暂无提案")}</p>
       ) : (
         <div className="proposal-list">
           {proposals.map((item) => (
@@ -352,16 +356,16 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
             >
               <div className="proposal-card-header">
                 <div className="proposal-card-identity">
-                  <span className="proposal-card-vote-kind">{item.kindLabel}</span>
+                  <span className="proposal-card-vote-kind">{t(item.kindLabel)}</span>
                   <span className="proposal-id">{item.displayId}</span>
                 </div>
                 <span className={`proposal-status status-${item.status}`}>
-                  {item.statusLabel}
+                  {t(item.statusLabel)}
                 </span>
               </div>
               <div className="proposal-card-body">
                 <div className="proposal-card-action">
-                  <span>{item.card?.actionLabel ?? '未知提案'}</span>
+                  <span>{item.card?.actionLabel ?? t("未知提案")}</span>
                   {item.card?.amountFen != null && (
                     <span className="proposal-card-amount">{formatBalance(item.card.amountFen)}</span>
                   )}
@@ -380,7 +384,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
           onClick={loadMoreProposals}
           disabled={loadingMoreProposals}
         >
-          {loadingMoreProposals ? '加载中…' : '加载更多'}
+          {loadingMoreProposals ? t("加载中…") : t("加载更多")}
         </button>
       )}
     </>
@@ -407,15 +411,15 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   return (
     <div className="governance-section institution-overview">
       {!hideBackButton && (
-        <button type="button" className="back-button" onClick={onBack}>← 返回机构列表</button>
+        <button type="button" className="back-button" onClick={onBack}>{t("← 返回机构列表")}</button>
       )}
       <header className="institution-overview-header">
         <div className="institution-overview-heading">
           <h2>
             {detail.fullName}
             <span className="institution-overview-voting-rules">
-              （ 内部投票阈值 <strong>{detail.internalThreshold}票</strong>
-              {' ｜ 联合投票权重 '}<strong>{detail.jointVoteWeight}票</strong> ）
+              {t("（ 内部投票阈值 ")}<strong>{detail.internalThreshold}{t("票")}</strong>
+              {t(" ｜ 联合投票权重 ")}<strong>{detail.jointVoteWeight}{t("票")}</strong> ）
             </span>
           </h2>
           <button
@@ -424,24 +428,23 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
             disabled={seats === null}
             onClick={() => onOpenAssignments?.(cidNumber, detail.orgType)}
           >
-            {officeName}（{seats ?? '—'}席）
-            <span aria-hidden="true">›</span>
+            {officeName}（{seats ?? '—'}{t("席）")}<span aria-hidden="true">›</span>
           </button>
         </div>
         <p className="institution-overview-cid">
-          身份CID号 <code><IdentityCidText value={detail.cidNumber} /></code>
-          {activatedCount > 0 && <span className="role-access-badge">已激活 {activatedCount} 席</span>}
+          {t("身份CID号 ")}<code><IdentityCidText value={detail.cidNumber} /></code>
+          {activatedCount > 0 && <span className="role-access-badge">{t("已激活 ")}{activatedCount} {t("席")}</span>}
         </p>
       </header>
 
-      {seats === null && <div className="error" role="alert">{officeName}席位数据不可用，请重新读取机构资料</div>}
+      {seats === null && <div className="error" role="alert">{officeName}{t("席位数据不可用，请重新读取机构资料")}</div>}
 
-      {detail.warning && <div className="warning">{detail.warning}</div>}
+      {detail.warning && <div className="warning">{t(detail.warning ?? '')}</div>}
 
       <section className="institution-overview-accounts" aria-labelledby="institution-overview-accounts-title">
         <div className="institution-overview-account-heading">
-          <h3 id="institution-overview-accounts-title">账户列表</h3>
-          <MetricHelp title="机构账户说明" dialogClassName="institution-account-help-dialog" items={[
+          <h3 id="institution-overview-accounts-title">{t("账户列表")}</h3>
+          <MetricHelp title={t("机构账户说明")} dialogClassName="institution-account-help-dialog" items={[
             ...INSTITUTION_ACCOUNT_HELP,
             ...(detail.orgType === 0 ? NRC_ACCOUNT_HELP : detail.orgType === 2 ? [PRB_ACCOUNT_HELP] : []),
           ]} />
@@ -449,9 +452,9 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
         <table className="institution-overview-account-table">
           <thead>
             <tr>
-              <th scope="col">账户名称</th>
-              <th scope="col">账户地址</th>
-              <th scope="col">链上余额（元）</th>
+              <th scope="col">{t("账户名称")}</th>
+              <th scope="col">{t("账户地址")}</th>
+              <th scope="col">{t("链上余额（元）")}</th>
             </tr>
           </thead>
           <tbody>
@@ -477,12 +480,11 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
               aria-haspopup="dialog"
               onClick={() => setShowVotingHelp(true)}
             >
-              投票说明
-            </button>
+              {t("投票说明")}</button>
           </div>
           {proposalActions}
         </div>
-        {proposalRefreshError && <p className="error" role="alert">提案列表刷新失败：{proposalRefreshError}</p>}
+        {proposalRefreshError && <p className="error" role="alert">{t("提案列表刷新失败：")}{t(proposalRefreshError ?? '')}</p>}
         {proposalList}
       </section>
       {activeProposal?.kind === 'sweep' && (
@@ -500,8 +502,8 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
       {(activeProposal?.kind === 'transfer' || activeProposal?.kind === 'he') && (
         <CreateMultisigTransferPage cidNumber={cidNumber} fullName={detail.fullName}
 
-          title={activeProposal.kind === 'he' ? '两和基金转账提案' : '发起转账提案'}
-          sourceAccountLabel={activeProposal.kind === 'he' ? '两和基金账户' : '主账户'}
+          title={activeProposal.kind === 'he' ? t("两和基金转账提案") : t("发起转账提案")}
+          sourceAccountLabel={activeProposal.kind === 'he' ? t("两和基金账户") : t("主账户")}
           institutionAccountId={activeProposal.accountId} roleSigners={activeProposal.signers}
           onBack={closeProposal} onSuccess={completeProposal} />
       )}

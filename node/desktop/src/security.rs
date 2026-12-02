@@ -81,7 +81,7 @@ pub fn default_data_root() -> Result<PathBuf, String> {
 pub fn chain_data_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
     private::country_dir(root, id)
 }
-/// 本Fork国别由现有链ID常量决定，加载器保持同国校验。 / Existing chain ID selects this fork's country; loading enforces that identity.
+/// 本国目录使用国码所选登记的链ID，加载器保持同国校验。 / National directories use the chain ID selected by the country code; loading enforces that identity.
 pub fn national_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let path = chain_data_dir(&app_data_dir(app)?, primitives::core_const::CHAIN_ID)?;
     private::Directory::open(&path, true)?;

@@ -3799,7 +3799,7 @@ impl mldsa::Config for Runtime {
 
 
 frame_support::parameter_types! {
-    pub const CrossChainCountry: [u8; 2] = primitives::cid::code::COUNTRY_CN;
+    pub const CrossChainCountry: [u8; 2] = primitives::cid::code::COUNTRY_CODE;
     pub const CrossChainDecimals: u8 = primitives::core_const::TOKEN_DECIMALS as u8;
 }
 
@@ -3807,17 +3807,18 @@ pub struct CrossChainRegistrationMetadata;
 impl frame_support::traits::Get<sp_core::H256> for CrossChainRegistrationMetadata {
     fn get() -> sp_core::H256 {
         use primitives::core_const::*;
+        let entry = primitives::cid::code::COUNTRY_ENTRY;
         crosschain::registration_metadata(
             CHAIN_NAME,
             CHAIN_ID,
-            "Live",
-            CHAIN_ID,
+            entry.chain_type,
+            entry.protocol_id,
             CrossChainCountry::get(),
             CC58_FORMAT,
             TOKEN_SYMBOL,
             CrossChainDecimals::get(),
-            crosschain::TRANSACTION_ALGORITHMS,
-            crosschain::FINALITY_ALGORITHMS,
+            entry.properties.signature_algorithms.transaction,
+            entry.properties.signature_algorithms.finality,
         )
     }
 }

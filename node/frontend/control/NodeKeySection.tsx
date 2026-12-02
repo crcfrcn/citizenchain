@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 始终展示本机节点配置状态，按有效岗位授权和设备密码管理密钥导入。 / Always display the configuration status of the local node and import it according to the valid job authorization and device password management key.
 
 import { sanitizeError } from "../client/tauri";
@@ -19,6 +21,7 @@ let lastHostKeyConfigured: boolean | null = null;
 const HOST_KEY_PLACEHOLDER = '请输入链上中国主机HTTPS密钥';
 
 export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Props) {
+  useTranslation();
   const [input, setInput] = useState('');
   const [grandpaInput, setGrandpaInput] = useState('');
   const [hostKeyInput, setHostKeyInput] = useState('');
@@ -122,13 +125,13 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
     <section className="section settings-nodekey-section">
       <div className="settings-credential-row">
         <div className="settings-credential-label">
-          <h2>引导节点</h2>
-          <span className="settings-credential-state">{nodeKey.peerId ? '已设置' : '未设置'}</span>
+          <h2>{t("引导节点")}</h2>
+          <span className="settings-credential-state">{nodeKey.peerId ? t("已设置") : t("未设置")}</span>
         </div>
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="请输入引导节点私钥（Ed25519 十六进制）"
+          placeholder={t("请输入引导节点私钥（Ed25519 十六进制）")}
           type="password"
           disabled={saving || !canManage}
         />
@@ -137,18 +140,18 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
           disabled={saving || !canManage}
           onClick={() => requestUpload('bootnode', input, '请输入引导节点私钥')}
         >
-          {saving && pendingAction === 'bootnode' ? '绑定中...' : '绑定身份'}
+          {saving && pendingAction === 'bootnode' ? t("绑定中...") : t("绑定身份")}
         </button>
       </div>
       <div className="settings-credential-row">
         <div className="settings-credential-label">
-          <h2>最终性节点</h2>
-          <span className="settings-credential-state">{grandpaConfigured === null ? '未核验' : grandpaConfigured ? '已设置' : '未设置'}</span>
+          <h2>{t("最终性节点")}</h2>
+          <span className="settings-credential-state">{grandpaConfigured === null ? t("未核验") : grandpaConfigured ? t("已设置") : t("未设置")}</span>
         </div>
         <input
           value={grandpaInput}
           onChange={(e) => setGrandpaInput(e.target.value)}
-          placeholder="请输入最终性节点私钥"
+          placeholder={t("请输入最终性节点私钥")}
           type="password"
           disabled={saving || !canManage}
         />
@@ -157,14 +160,14 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
           disabled={saving || !canManage}
           onClick={() => requestUpload('grandpa', grandpaInput, '请输入最终性节点私钥')}
         >
-          {saving && pendingAction === 'grandpa' ? '上传中...' : '上传私钥'}
+          {saving && pendingAction === 'grandpa' ? t("上传中...") : t("上传私钥")}
         </button>
       </div>
       <div className="settings-credential-row">
         <div className="settings-credential-label">
-          <h2>链上中国主机</h2>
+          <h2>{t("链上中国主机")}</h2>
           <span className="settings-credential-state">
-            {hostKeyStatus.configured === null ? '未核验' : hostKeyStatus.configured ? '已设置' : '未设置'}
+            {hostKeyStatus.configured === null ? t("未核验") : hostKeyStatus.configured ? t("已设置") : t("未设置")}
           </span>
         </div>
         <input
@@ -178,7 +181,7 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
               setHostKeyInput(pasted);
             }
           }}
-          placeholder={HOST_KEY_PLACEHOLDER}
+          placeholder={t(HOST_KEY_PLACEHOLDER ?? '')}
           type="password"
           autoComplete="off"
           spellCheck={false}
@@ -186,33 +189,33 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
         />
         <button
           className="settings-credential-action"
-          aria-label="上传链上中国主机私钥"
+          aria-label={t("上传链上中国主机私钥")}
           disabled={saving || !canManage}
           onClick={() => requestUpload('onchina', hostKeyInput, HOST_KEY_PLACEHOLDER)}
         >
-          {saving && pendingAction === 'onchina' ? '上传中...' : '上传私钥'}
+          {saving && pendingAction === 'onchina' ? t("上传中...") : t("上传私钥")}
         </button>
       </div>
-      {hostKeyStatus.error && <p className="section-inline-error">{hostKeyStatus.error}</p>}
-      {!pendingAction && error && <p className="section-inline-error">{error}</p>}
+      {hostKeyStatus.error && <p className="section-inline-error">{t(hostKeyStatus.error)}</p>}
+      {!pendingAction && error && <p className="section-inline-error">{t(error ?? '')}</p>}
 
       {pendingAction && (
         <div className="unlock-modal-mask" onClick={closePasswordModal}>
           <div className="unlock-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>设备密码验证</h3>
+            <h3>{t("设备密码验证")}</h3>
             <input
               className="unlock-password-input"
               type="password"
               value={unlockPassword}
               onChange={(e) => setUnlockPassword(e.target.value)}
-              placeholder="请输入设备开机密码"
+              placeholder={t("请输入设备开机密码")}
               disabled={saving || !canManage}
             />
-            {error && <p className="section-inline-error">{error}</p>}
+            {error && <p className="section-inline-error">{t(error ?? '')}</p>}
             <div className="unlock-modal-actions">
-              <button onClick={closePasswordModal} disabled={saving || !canManage}>取消</button>
+              <button onClick={closePasswordModal} disabled={saving || !canManage}>{t("取消")}</button>
               <button onClick={uploadKey} disabled={saving || !canManage}>
-                {saving ? '验证中...' : '确认'}
+                {saving ? t("验证中...") : t("确认")}
               </button>
             </div>
           </div>

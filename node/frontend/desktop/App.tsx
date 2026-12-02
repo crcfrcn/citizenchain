@@ -1,3 +1,6 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
+import {changeLanguage, i18n, languages, type Language} from '../client/format';
 // 装配节点桌面导航、首页双面板及各业务页面。 / Assemble node desktop navigation, home page double panel and various business pages.
 
 import {ExchangeSection} from "../exchange/Section";
@@ -11,7 +14,7 @@ import { MiningDashboardSection } from "../mining/index";
 import { OnChinaPlatformSection } from "../control/OnChinaPlatformSection";
 import { homeNodeApi, settingsApi } from "../control/api";
 import type { DesktopInstaller, DesktopUpdateInfo, DesktopUpdateProgress, NodeStatus, NodeIdentity } from "../control/types";
-// 顶级入口顺序：首页、跨链、交易记录、挖矿及机构与文档。 / Top navigation follows home, exchange, history, mining, institutions, and documents.
+// 顶级入口顺序：首页、挖矿、跨链交易、交易记录及机构与文档。 / Navigation follows home, mining, cross-chain transactions, history, institutions and documents.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -30,6 +33,7 @@ type TabKey =
   | 'settings';
 
 function HomePanels({session}: {session: import("../control/HomeNodeSection").NodeSession}) {
+
   const [nodeReady, setNodeReady] = useState(false);
 
   return (
@@ -49,6 +53,33 @@ function HomePanels({session}: {session: import("../control/HomeNodeSection").No
 }
 
 export default function App() {
+  useTranslation();
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const languageRef = useRef<HTMLDivElement>(null);
+  const language = languages.find(item => item.code === i18n.resolvedLanguage)?.code ?? 'zh-CN';
+  const languageLabel = languages.find(item => item.code === language)!.label;
+  useEffect(() => {
+    if (languageOpen) languageRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
+  }, [languageOpen]);
+  useEffect(() => {
+    const dismiss = (event: PointerEvent) => {
+      if (!languageRef.current?.contains(event.target as Node)) setLanguageOpen(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, []);
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = i18n.dir(language);
+    document.title = t('公民链');
+    // 浏览器预览无原生窗口；桌面沿用Tauri标题接口。 / Browser previews have no native window; desktop uses Tauri's title API.
+    if ('__TAURI_INTERNALS__' in window) void getCurrentWindow().setTitle(t('公民链')).catch(() => undefined);
+  }, [language]);
+  const selectLanguage = (value: Language) => {
+    setLanguageOpen(false);
+    void changeLanguage(value);
+    languageRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  };
   const [tab, setTab] = useState<TabKey>('home');
   const [exchangeOpened,setExchangeOpened]=useState(false);
   const [nodeSession, setNodeSession] = useState<{status: NodeStatus | null; identity: NodeIdentity | null}>({status:null,identity:null});
@@ -174,34 +205,63 @@ export default function App() {
   return (
     <div className={`page${isMac ? ' platform-macos' : ''}`}>
       <header className="app-titlebar" data-tauri-drag-region>
-        <span className="app-brand" data-tauri-drag-region>
-          {code && code !== 'CN' ? 'citizenchain' : '公民链'}
-          {code && <span className="country-code-capsule" aria-label={`国家代码 ${code}`}><span>{code}</span></span>}
+        <span className="app-brand" dir="ltr" data-tauri-drag-region>
+          {t("公民链")}{code && <span className="country-code-capsule" aria-label={t("国家代码 {{v0}}", {v0: code})}><span>{code}</span></span>}
         </span>
+        <div ref={languageRef} className="language-picker" onKeyDown={event => {
+          if (event.key === 'Escape') {setLanguageOpen(false);languageRef.current?.querySelector<HTMLButtonElement>('button')?.focus();}
+        }}>
+          <button type="button" className="language-button" aria-label={t('选择语言')}
+            aria-haspopup="menu" aria-expanded={languageOpen} aria-controls="language-menu"
+            onKeyDown={event => {
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {event.preventDefault();setLanguageOpen(true);}
+            }}
+            onClick={() => setLanguageOpen(open => !open)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+              <path d="M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6" />
+            </svg><span>{t(languageLabel ?? '')}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+          {languageOpen && <div id="language-menu" className="language-menu" role="menu" aria-label={t('语言')}
+            onKeyDown={event => {
+              if (event.key === 'Tab') {setLanguageOpen(false);return;}
+              if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+              const index = items.indexOf(document.activeElement as HTMLButtonElement);
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+                : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+              items[next]?.focus();
+            }}>
+            {languages.map(item => <button key={item.code} type="button" role="menuitemradio"
+              aria-checked={language === item.code} lang={item.code} onClick={() => selectLanguage(item.code)}>
+              <span>{item.label}</span><span aria-hidden="true">{language === item.code ? '✓' : ''}</span>
+            </button>)}
+          </div>}
+        </div>
         {!isMac && <div className="window-controls">
-          <button aria-label="最小化" onClick={() => void getCurrentWindow().minimize()}>−</button>
-          <button aria-label="最大化或还原" onClick={() => void getCurrentWindow().toggleMaximize()}>□</button>
-          <button aria-label="关闭窗口" onClick={() => void getCurrentWindow().close()}>×</button>
+          <button aria-label={t("最小化")} onClick={() => void getCurrentWindow().minimize()}>−</button>
+          <button aria-label={t("最大化或还原")} onClick={() => void getCurrentWindow().toggleMaximize()}>□</button>
+          <button aria-label={t("关闭窗口")} onClick={() => void getCurrentWindow().close()}>×</button>
         </div>}
       </header>
       <nav className="top-nav">
-        <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>首页</button>
-        <button className={tab === 'exchange' ? 'active' : ''} onClick={() => {setExchangeOpened(true);setTab('exchange');}}>跨链</button>
-        <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>交易记录</button>
-        <button className={tab === 'mining' ? 'active' : ''} onClick={() => setTab('mining')}>挖矿</button>
-        <button className={tab === 'nrc' ? 'active' : ''} onClick={() => setTab('nrc')}>国家储委会</button>
-        <button className={tab === 'prc' ? 'active' : ''} onClick={() => setTab('prc')}>省储委会</button>
-        <button className={tab === 'prb' ? 'active' : ''} onClick={() => setTab('prb')}>省储行</button>
-        <button className={tab === 'clearing-bank' ? 'active' : ''} onClick={() => setTab('clearing-bank')}>清算行</button>
-        <button className={tab === 'whitepaper' ? 'active' : ''} onClick={() => setTab('whitepaper')}>白皮书</button>
-        <button className={tab === 'constitution' ? 'active' : ''} onClick={() => setTab('constitution')}>公民宪法</button>
-        <button className={tab === 'onchina' ? 'active' : ''} onClick={() => setTab('onchina')}>链上中国</button>
+        <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>{t("首页")}</button>
+        <button className={tab === 'mining' ? 'active' : ''} onClick={() => setTab('mining')}>{t("挖矿")}</button>
+        <button className={tab === 'exchange' ? 'active' : ''} onClick={() => {setExchangeOpened(true);setTab('exchange');}}>{t("跨链交易")}</button>
+        <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>{t("交易记录")}</button>
+        <button className={tab === 'nrc' ? 'active' : ''} onClick={() => setTab('nrc')}>{t("国家储委会")}</button>
+        <button className={tab === 'prc' ? 'active' : ''} onClick={() => setTab('prc')}>{t("省储委会")}</button>
+        <button className={tab === 'prb' ? 'active' : ''} onClick={() => setTab('prb')}>{t("省储行")}</button>
+        <button className={tab === 'clearing-bank' ? 'active' : ''} onClick={() => setTab('clearing-bank')}>{t("清算行")}</button>
+        <button className={tab === 'whitepaper' ? 'active' : ''} onClick={() => setTab('whitepaper')}>{t("白皮书")}</button>
+        <button className={tab === 'constitution' ? 'active' : ''} onClick={() => setTab('constitution')}>{t("公民宪法")}</button>
+        <button className={tab === 'onchina' ? 'active' : ''} onClick={() => setTab('onchina')}>{t("链上中国")}</button>
         <button
           className={tab === 'settings' ? 'active' : ''}
           onClick={() => setTab('settings')}
         >
-          设置
-        </button>
+          {t("设置")}</button>
       </nav>
 
       {exchangeOpened&&<main className="app" style={{display:tab==='exchange'?undefined:'none'}}><section className="content"><ExchangeSection ready={!!nodeSession.status?.running&&nodeSession.status.state==='running'} countryCode={code}/></section></main>}

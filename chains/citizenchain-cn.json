@@ -28,11 +28,11 @@
       ]
     },
     "website": "https://www.crcfrcn.com",
+    "rpcUrl": "https://nrcrpc.crcfrcn.com/",
     "enabled": true,
     "status": "已配置",
     "ethereumChainId": 2027,
     "evmDecimals": 18,
-    "rpcUrl": "https://nrcrpc.crcfrcn.com/",
     "institutionCatalog": [
       {
         "role": "nrc",

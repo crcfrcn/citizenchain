@@ -7,7 +7,6 @@ export type Operation = {kind:'transfer';destination:string;issuer:string;recipi
 export type Prepared = {genesis:string;account:string;nonce:number;specVersion:number;transactionVersion:number;callHex:string;review:Record<string,unknown>;payloadHex:string;signingMessage:string;fee:string;pqRegistered:boolean};
 export type ColdSession = {requestJson:string;requestId:string;expectedPayloadHash:string;callDataHex:string;signNonce:number;signBlockNumber:number};
 export type Submission = {txHash:string};
-export type Result = {state:string;error?:string|null;packet?:{source:string;nonce:string}|null;finalizedBlock?:string};
 export type Quote = {amountIn:string;amountOut:string;lpFeeParts:number};
 
 // 十进制文本只按资产精度变成整数；禁止Number货币计算。 / Convert decimal text to integer units without floating-point money calculations.

@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 协调多签转账表单、冷签二维码及提案提交步骤。 / Coordinate the multi-signing transfer form, cold-signing QR code and proposal submission steps.
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
@@ -107,6 +109,7 @@ export function TransferProposalDialog({
   title, institutionName, step, generating, signDisabled,
   onCancel, onSign, onComplete, onRetry, completeLabel = '完成', scanner, children,
 }: Props) {
+  useTranslation();
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -146,7 +149,7 @@ export function TransferProposalDialog({
       <div className="institution-transfer-panel" inert={scannerOpen}>
         <header>
           <div className="institution-proposal-title">
-            <h2 id={titleId} ref={titleRef} tabIndex={-1}>{title}</h2>
+            <h2 id={titleId} ref={titleRef} tabIndex={-1}>{t(title)}</h2>
             {help && <MetricHelp title={help.title} items={help.items} />}
           </div>
           <p className="proposal-institution-name">{institutionName}</p>
@@ -157,18 +160,18 @@ export function TransferProposalDialog({
         {step !== 'submit' && (
           <footer className="institution-transfer-actions">
             {step !== 'done' && (
-              <button type="button" className="institution-transfer-cancel" onClick={onCancel} disabled={generating}>取消</button>
+              <button type="button" className="institution-transfer-cancel" onClick={onCancel} disabled={generating}>{t("取消")}</button>
             )}
             {step === 'form' && (
               <button type="button" className="institution-transfer-primary" onClick={onSign} disabled={signDisabled || generating}>
-                {generating ? '生成中…' : '签名'}
+                {generating ? t("生成中…") : t("签名")}
               </button>
             )}
             {step === 'error' && onRetry && (
-              <button type="button" className="institution-transfer-primary" onClick={onRetry}>重试</button>
+              <button type="button" className="institution-transfer-primary" onClick={onRetry}>{t("重试")}</button>
             )}
             {step === 'done' && (
-              <button type="button" className="institution-transfer-primary" onClick={onComplete}>{completeLabel}</button>
+              <button type="button" className="institution-transfer-primary" onClick={onComplete}>{t(completeLabel ?? '')}</button>
             )}
           </footer>
         )}

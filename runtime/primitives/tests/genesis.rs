@@ -41,7 +41,10 @@ mod genesis {
         })
         .matches_tier(3));
         assert!(LawRegion::from_cid(2, b"invalid").is_err());
-        assert_eq!(crate::cid::code::COUNTRY_CN, *b"CN");
+        assert_eq!(
+            crate::cid::code::COUNTRY_INFO.country_code,
+            crate::cid::code::COUNTRY_CODE
+        );
     }
 
     #[test]

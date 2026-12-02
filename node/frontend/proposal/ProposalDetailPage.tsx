@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示提案详情、阶段和计票，提供当前用户可用的投票入口。 / Display the details, stages and vote count of the proposal, and provide the voting entrance available to current users.
 
 import { proposalApi } from './api';
@@ -25,6 +27,7 @@ type Props = {
 
 // 不从当前任职目录重算历史投票人。 / Do not recount historical voters from the current service directory.
 export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, cidNumber: externalCidNumber, onBack }: Props) {
+  useTranslation();
   const [info, setInfo] = useState<ProposalFullInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,13 +90,13 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
   }, [proposalId, externalCidNumber, signersKey, refreshData]);
   const handleVoteSuccess = useCallback(() => { setVotingTicket(null); void refreshData(); }, [refreshData]);
   if (loading) {
-    return <div className="governance-section"><p>加载提案详情…</p></div>;
+    return <div className="governance-section"><p>{t("加载提案详情…")}</p></div>;
   }
   if (error && !info) {
     return (
       <div className="governance-section">
-        <button className="back-button" onClick={onBack}>← 返回</button>
-        <div className="error">{error}</div>
+        <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
+        <div className="error">{t(error ?? '')}</div>
       </div>
     );
   }
@@ -106,7 +109,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
   const heading = (
     <div className="proposal-detail-heading">
       <h3>
-        <span>{kindLabel(meta.kind)}</span>
+        <span>{t(kindLabel(meta.kind) ?? '')}</span>
         <span className="proposal-detail-number">{displayId}</span>
       </h3>
       {info.fullName && (
@@ -118,13 +121,13 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
   return (
     <div className="governance-section proposal-detail-page">
       <header className="proposal-detail-toolbar">
-        <button className="back-button" onClick={onBack}>← 返回</button>
+        <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
         <span className="proposal-detail-status" data-status={meta.status}>
-          {statusLabel(meta.status)}
+          {t(statusLabel(meta.status))}
         </span>
       </header>
 
-      {error && <div role="alert" className="error">读取失败：{error}</div>}
+      {error && <div role="alert" className="error">{t("读取失败：")}{t(error ?? '')}</div>}
       {votingTicket && (
         <VoteSigningFlow key={JSON.stringify(votingTicket)}
           proposalId={meta.proposalId} proposalKind={meta.kind}
@@ -145,15 +148,15 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
           {heading}
           <div className="proposal-detail-table">
             <div className="detail-row">
-              <span className="detail-label">原因</span>
+              <span className="detail-label">{t("原因")}</span>
               <span className="detail-value">{info.runtimeUpgradeDetail.reason}</span>
             </div>
             <div className="detail-row">
-              <span className="detail-label">代码哈希</span>
+              <span className="detail-label">{t("代码哈希")}</span>
               <code className="detail-value">0x{info.runtimeUpgradeDetail.codeHashHex}</code>
             </div>
             <div className="detail-row">
-              <span className="detail-label">提案人</span>
+              <span className="detail-label">{t("提案人")}</span>
               <code className="detail-value">{accountIdToCc58(info.runtimeUpgradeDetail.proposerAccountId)}</code>
             </div>
           </div>
@@ -163,20 +166,20 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
       {/* 投票进度 / Voting progress */}
       <div className="institution-info-section">
         <div className="proposal-detail-tally-heading">
-          <h3>投票进度</h3>
-          {meta.kind === 1 && <span>当前阶段：{stageLabel(meta.stage)}</span>}
+          <h3>{t("投票进度")}</h3>
+          {meta.kind === 1 && <span>{t("当前阶段：")}{t(stageLabel(meta.stage))}</span>}
         </div>
         {info.internalTally && (
-          <VoteTallyBar title="内部投票" yes={info.internalTally.yes} no={info.internalTally.no} />
+          <VoteTallyBar title={t("内部投票")} yes={info.internalTally.yes} no={info.internalTally.no} />
         )}
         {info.jointTally && (
-          <VoteTallyBar title="联合投票" yes={info.jointTally.yes} no={info.jointTally.no} threshold={105} />
+          <VoteTallyBar title={t("联合投票")} yes={info.jointTally.yes} no={info.jointTally.no} threshold={105} />
         )}
         {info.referendumTally && (
-          <VoteTallyBar title="公民投票" yes={info.referendumTally.yes} no={info.referendumTally.no} />
+          <VoteTallyBar title={t("公民投票")} yes={info.referendumTally.yes} no={info.referendumTally.no} />
         )}
         {!info.internalTally && !info.jointTally && !info.referendumTally && (
-          <p className="no-data">暂无投票数据</p>
+          <p className="no-data">{t("暂无投票数据")}</p>
         )}
       </div>
 
@@ -187,11 +190,11 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
         const roles = view.roles.filter(role => role.cidNumber === cid);
         const memberCount = new Set(roles.flatMap(role => role.voters.map(voter => voter.personCid ?? voter.accountId).filter(Boolean))).size;
         return <div className="institution-info-section">
-          <h3>管理员投票状态（{memberCount} 人）</h3>
-          {view.scopeError && <p className="error">{view.scopeError}</p>}
-          {cardData.key === displayKey && cardData.error && <p className="error">{cardData.error}</p>}
-          {roles.filter(role => role.error && !role.voters.length).map(role => <p key={role.roleCode} className="error">{role.error}</p>)}
-          {!roles.length && <p className="error">原提案中没有该机构的冻结票据</p>}
+          <h3>{t("管理员投票状态（")}{memberCount} {t("人）")}</h3>
+          {view.scopeError && <p className="error">{t(view.scopeError ?? '')}</p>}
+          {cardData.key === displayKey && cardData.error && <p className="error">{t(cardData.error)}</p>}
+          {roles.filter(role => role.error && !role.voters.length).map(role => <p key={role.roleCode} className="error">{t(role.error ?? '')}</p>)}
+          {!roles.length && <p className="error">{t("原提案中没有该机构的冻结票据")}</p>}
           <div className="institution-row-grid proposal-detail-vote-grid">
             {roles.flatMap((role,roleIndex) => role.voters.map((voter,voterIndex) => {
                 const binding: FrozenVoteBinding | null = !voter.personCid||!voter.accountId||voter.bindingRevision == null ? null : {
@@ -221,25 +224,25 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
                     <span className="admin-card-index">{index}</span>
                     <div className="institution-assignment-person"><span className="institution-assignment-role">{roleName}</span><span className="institution-assignment-dot" aria-hidden="true"/><span className="institution-assignment-name">{name}</span></div>
                     <div className="institution-assignment-top-action">
-                  {voter.voteError ? <p className="error">投票状态未知：{voter.voteError}</p> :
-                    voter.vote === true ? <span className="vote-result-tag vote-yes-tag">赞成</span> :
-                    voter.vote === false ? <span className="vote-result-tag vote-no-tag">反对</span> :
-                    <span className="vote-result-tag">{pending ? '已签名，等待链上确认' : '未投票'}</span>}
-                  {binding && pending ? <button className="vote-button-inline" onClick={() => setVotingTicket(binding)}>恢复原签名</button> :
-                    canVote ? <button className="vote-button-inline" onClick={() => setVotingTicket(binding)}>投票</button> : null}
+                  {voter.voteError ? <p className="error">{t("投票状态未知：")}{t(voter.voteError ?? '')}</p> :
+                    voter.vote === true ? <span className="vote-result-tag vote-yes-tag">{t("赞成")}</span> :
+                    voter.vote === false ? <span className="vote-result-tag vote-no-tag">{t("反对")}</span> :
+                    <span className="vote-result-tag">{pending ? t("已签名，等待链上确认") : t("未投票")}</span>}
+                  {binding && pending ? <button className="vote-button-inline" onClick={() => setVotingTicket(binding)}>{t("恢复原签名")}</button> :
+                    canVote ? <button className="vote-button-inline" onClick={() => setVotingTicket(binding)}>{t("投票")}</button> : null}
                     </div>
                   </div>
                   <div className="institution-assignment-account">
                     <div className="institution-assignment-list-row">
-                      <div className="institution-assignment-field"><span className="institution-assignment-label">来源:</span><span className="institution-assignment-value">{person?.assignmentSourceLabel||'—'}</span></div>
-                      <div className="institution-assignment-field"><span className="institution-assignment-label">任期:</span><span className="institution-assignment-value">{term}</span></div>
+                      <div className="institution-assignment-field"><span className="institution-assignment-label">{t("来源:")}</span><span className="institution-assignment-value">{person?.assignmentSourceLabel||'—'}</span></div>
+                      <div className="institution-assignment-field"><span className="institution-assignment-label">{t("任期:")}</span><span className="institution-assignment-value">{term}</span></div>
                     </div>
-                    <div className="institution-assignment-field"><span className="institution-assignment-label">账户余额:</span><span className="institution-assignment-value">{balance!=null?formatBalance(balance):'—'}</span></div>
-                    <div className="institution-assignment-field"><span className="institution-assignment-label">身份CID号:</span><span className="institution-assignment-value"><IdentityCidText value={voter.personCid??'—'}/></span></div>
-                    <div className="institution-assignment-field"><span className="institution-assignment-label">绑定账户:</span><span className="institution-assignment-value">{voter.accountId?accountIdToCc58(voter.accountId):'无有效当前绑定'}</span></div>
+                    <div className="institution-assignment-field"><span className="institution-assignment-label">{t("账户余额:")}</span><span className="institution-assignment-value">{balance!=null?formatBalance(balance):'—'}</span></div>
+                    <div className="institution-assignment-field"><span className="institution-assignment-label">{t("身份CID号:")}</span><span className="institution-assignment-value"><IdentityCidText value={voter.personCid??'—'}/></span></div>
+                    <div className="institution-assignment-field"><span className="institution-assignment-label">{t("绑定账户:")}</span><span className="institution-assignment-value">{voter.accountId?accountIdToCc58(voter.accountId):t("无有效当前绑定")}</span></div>
                   </div>
-                  {role.error && <p className="error">{role.error}</p>}
-                  {pendingError && <p className="error">{pendingError}</p>}
+                  {role.error && <p className="error">{t(role.error ?? '')}</p>}
+                  {pendingError && <p className="error">{t(pendingError)}</p>}
                 </div>;
               }))}
           </div>
@@ -253,15 +256,15 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
 function VoteTallyBar({ title, yes, no, threshold }: {
   title: string; yes: number; no: number; threshold?: number;
 }) {
+  useTranslation();
   const total = yes + no;
   const yesPercent = total > 0 ? Math.round((yes / total) * 100) : 0;
   return (
     <div className="vote-tally">
       <div className="vote-tally-header">
-        <span className="vote-tally-title">{title}</span>
+        <span className="vote-tally-title">{t(title)}</span>
         <span className="vote-tally-counts">
-          赞成 {yes} 票 / 反对 {no} 票
-          {threshold != null && <span className="vote-threshold">（通过线 {threshold}）</span>}
+          {t("赞成 ")}{yes} {t("票 / 反对 ")}{no} {t("票")}{threshold != null && <span className="vote-threshold">{t("（通过线 ")}{threshold}）</span>}
         </span>
       </div>
       <div className="vote-tally-bar">

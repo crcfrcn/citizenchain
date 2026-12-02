@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 加载并呈现白皮书和其他随包说明文档。 / Load and present the white paper and other package description documents.
 
 import { otherTabsApi } from './api';
@@ -28,6 +30,7 @@ type Props = {
 };
 
 export function OtherTabsSection({ activeKey }: Props) {
+  useTranslation();
   const [payload, setPayload] = useState<OtherTabsPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [whitepaperDoc, setWhitepaperDoc] = useState<LocalDoc | null>(whitepaper);
@@ -76,26 +79,26 @@ export function OtherTabsSection({ activeKey }: Props) {
       <section className="section other-tab-section" key="whitepaper">
         {whitepaperError ? (
           <div className="runtime-constitution-message">
-            <pre className="error">{whitepaperError}</pre>
-            <button type="button" onClick={() => setWhitepaperAttempt((value) => value + 1)}>重试</button>
+            <pre className="error">{t(whitepaperError ?? '')}</pre>
+            <button type="button" onClick={() => setWhitepaperAttempt((value) => value + 1)}>{t("重试")}</button>
           </div>
         ) : whitepaperDoc ? (
           <LocalDocViewer doc={whitepaperDoc} />
         ) : (
-          <p>白皮书加载中...</p>
+          <p>{t("白皮书加载中...")}</p>
         )}
       </section>
     );
   }
 
   if (error) {
-    return <pre className="error">{error}</pre>;
+    return <pre className="error">{t(error ?? '')}</pre>;
   }
 
   if (!payload) {
     return (
       <section className="section">
-        <p>加载中...</p>
+        <p>{t("加载中...")}</p>
       </section>
     );
   }
@@ -104,7 +107,7 @@ export function OtherTabsSection({ activeKey }: Props) {
   if (!tab) {
     return (
       <section className="section">
-        <p>暂无内容</p>
+        <p>{t("暂无内容")}</p>
       </section>
     );
   }

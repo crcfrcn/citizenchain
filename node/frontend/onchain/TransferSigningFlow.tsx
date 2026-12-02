@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 协调转账审阅、冷热签名、提交和执行结果展示。 / Coordinate transfer review, hot and cold signature, submission and implementation result display.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
@@ -25,7 +27,7 @@ function signModeLabel(signMode: SignMode): string {
     case 'cold':
       return '冷签（公民钱包离线签名）';
     default:
-      throw new Error(`不支持的 signMode: ${String(signMode)}`);
+      throw new Error(t("不支持的 signMode: {{v0}}", {v0: String(signMode)}));
   }
 }
 function confirmButtonLabel(signMode: SignMode): string {
@@ -35,10 +37,11 @@ function confirmButtonLabel(signMode: SignMode): string {
     case 'cold':
       return '确认转账';
     default:
-      throw new Error(`不支持的 signMode: ${String(signMode)}`);
+      throw new Error(t("不支持的 signMode: {{v0}}", {v0: String(signMode)}));
   }
 }
 export function TransferSigningFlow({ wallet, executionFee = true, mode, transfers, onClose, onSuccess }: Props) {
+  useTranslation();
   const [step, setStep] = useState<FlowStep>('confirm');
   const [signRequest, setSignRequest] = useState<TransferSignRequestResult | null>(null);
   const [requestJson, setRequestJson] = useState('');
@@ -96,7 +99,7 @@ export function TransferSigningFlow({ wallet, executionFee = true, mode, transfe
           return;
         }
         default:
-          throw new Error(`不支持的 signMode: ${String(wallet.signMode)}`);
+          throw new Error(t("不支持的 signMode: {{v0}}", {v0: String(wallet.signMode)}));
       }
         }
         catch (e) {
@@ -140,42 +143,42 @@ export function TransferSigningFlow({ wallet, executionFee = true, mode, transfe
       <div className={`transfer-signing-modal ${step === 'qr' ? 'signature-flow-modal' : ''}`}>
         {/* 统一右上角关闭叉 / Unify the closed fork in the upper right corner */}
         <div className="transfer-signing-header">
-          <h3>转账</h3>
+          <h3>{t("转账")}</h3>
           <span className="transfer-signing-close" onClick={onClose}>&times;</span>
         </div>
 
         {step === 'confirm' && (<div className="transfer-signing-body">
             <div className="transfer-signing-summary">
               <div className="transfer-signing-row">
-                <span className="transfer-signing-label">付款地址</span>
+                <span className="transfer-signing-label">{t("付款地址")}</span>
                 <span className="transfer-signing-value">{accountIdToCc58(wallet.accountId)}</span>
               </div>
-              <div className="transfer-signing-row"><span className="transfer-signing-label">交易模式</span><span className="transfer-signing-value">{mode === 'batch_all' ? '整批成功' : mode === 'force_batch' ? '逐笔成功' : mode === 'batch' ? '遇错停止' : '单笔转账'}</span></div>
+              <div className="transfer-signing-row"><span className="transfer-signing-label">{t("交易模式")}</span><span className="transfer-signing-value">{mode === 'batch_all' ? t("整批成功") : mode === 'force_batch' ? t("逐笔成功") : mode === 'batch' ? t("遇错停止") : t("单笔转账")}</span></div>
               {transfers.map((item, index) => <div className="transfer-signing-item" key={index}>
-                {mode !== 'transfer' && <strong>第{index + 1}笔</strong>}
-                <div className="transfer-signing-row"><span className="transfer-signing-label">收款地址</span><span className="transfer-signing-value">{item.toAddress}</span></div>
-                {mode !== 'transfer' && <div>金额：{formatFen(item.amountFen)} 元</div>}
-                {item.remark && <div className="transfer-signing-row"><span className="transfer-signing-label">备注</span><span className="transfer-signing-value">{item.remark}</span></div>}
+                {mode !== 'transfer' && <strong>{t("第")}{index + 1}{t("笔")}</strong>}
+                <div className="transfer-signing-row"><span className="transfer-signing-label">{t("收款地址")}</span><span className="transfer-signing-value">{item.toAddress}</span></div>
+                {mode !== 'transfer' && <div>{t("金额：")}{formatFen(item.amountFen)} {t("元")}</div>}
+                {item.remark && <div className="transfer-signing-row"><span className="transfer-signing-label">{t("备注")}</span><span className="transfer-signing-value">{item.remark}</span></div>}
               </div>)}
-              <div className="transfer-signing-row"><span className="transfer-signing-label">转账金额</span><span className="transfer-signing-value">{formatFen(quote.amount)} 元</span></div>
-              <div className="transfer-signing-row"><span className="transfer-signing-label">预估手续费</span><span className="transfer-signing-value">{formatFen(quote.fee)} 元（全部成功）</span></div>
-              <div className="transfer-signing-row"><span className="transfer-signing-label">合计</span><span className="transfer-signing-value">{formatFen(quote.total)} 元</span></div>
-              {(!executionFee || mode === 'batch_all') && <p>{!executionFee ? '当前Runtime按历史规则外层预扣，执行失败仍收费。' : '任一笔失败，整批本金、手续费和分账一起回滚。'}</p>}
+              <div className="transfer-signing-row"><span className="transfer-signing-label">{t("转账金额")}</span><span className="transfer-signing-value">{formatFen(quote.amount)} {t("元")}</span></div>
+              <div className="transfer-signing-row"><span className="transfer-signing-label">{t("预估手续费")}</span><span className="transfer-signing-value">{formatFen(quote.fee)} {t("元（全部成功）")}</span></div>
+              <div className="transfer-signing-row"><span className="transfer-signing-label">{t("合计")}</span><span className="transfer-signing-value">{formatFen(quote.total)} {t("元")}</span></div>
+              {(!executionFee || mode === 'batch_all') && <p>{!executionFee ? t("当前Runtime按历史规则外层预扣，执行失败仍收费。") : t("任一笔失败，整批本金、手续费和分账一起回滚。")}</p>}
               <div className="transfer-signing-row">
-                <span className="transfer-signing-label">签名方式</span>
-                <span className="transfer-signing-value">{signModeLabel(wallet.signMode)}</span>
+                <span className="transfer-signing-label">{t("签名方式")}</span>
+                <span className="transfer-signing-value">{t(signModeLabel(wallet.signMode) ?? '')}</span>
               </div>
             </div>
             {isHot && (<div className="transfer-signing-password">
-                <label>设备开机密码</label>
-                <input type="password" value={unlockPassword} onChange={(e) => setUnlockPassword(e.target.value)} placeholder="请输入设备开机密码" autoFocus/>
+                <label>{t("设备开机密码")}</label>
+                <input type="password" value={unlockPassword} onChange={(e) => setUnlockPassword(e.target.value)} placeholder={t("请输入设备开机密码")} autoFocus/>
               </div>)}
-            {error && <div className="error">{error}</div>}
+            {error && <div className="error">{t(error ?? '')}</div>}
             <div className="transfer-signing-actions">
               <button className="transfer-signing-confirm" onClick={handleConfirm} disabled={busy || (isHot && !unlockPassword.trim())}>
-                {confirmButtonLabel(wallet.signMode)}
+                {t(confirmButtonLabel(wallet.signMode) ?? '')}
               </button>
-              <button className="cancel-button" onClick={onClose}>取消</button>
+              <button className="cancel-button" onClick={onClose}>{t("取消")}</button>
             </div>
           </div>)}
 
@@ -184,24 +187,22 @@ export function TransferSigningFlow({ wallet, executionFee = true, mode, transfe
           </div>)}
 
         {step === 'submit' && (<div className="transfer-signing-body">
-            <p className="qr-instruction">提交中...</p>
+            <p className="qr-instruction">{t("提交中...")}</p>
           </div>)}
 
         {step === 'done' && (<div className="transfer-signing-body">
             <div className="transfer-success">
-              <p>转账已提交</p>
-              {txHash && <code className="tx-hash">交易哈希: {txHash}</code>}
+              <p>{t("转账已提交")}</p>
+              {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
             </div>
             <button className="transfer-signing-confirm" onClick={onClose}>
-              完成
-            </button>
+              {t("完成")}</button>
           </div>)}
 
         {step === 'error' && (<div className="transfer-signing-body">
-            <div className="error">{error}</div>
+            <div className="error">{t(error ?? '')}</div>
             <button className="transfer-signing-confirm" onClick={() => { setError(null); setStep('confirm'); }}>
-              重试
-            </button>
+              {t("重试")}</button>
           </div>)}
           </div>
     </div>);

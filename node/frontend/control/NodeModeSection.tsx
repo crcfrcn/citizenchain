@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示节点模式选项并保存允许的运行模式。 / Display the node mode options and save the allowed running mode.
 
 import { sanitizeError } from "../client/tauri";
@@ -11,6 +13,7 @@ type Props = {
 };
 
 export function NodeModeSection({ nodeMode, onUpdated }: Props) {
+  useTranslation();
   const [savingMode, setSavingMode] = useState<NodeMode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,11 +45,11 @@ export function NodeModeSection({ nodeMode, onUpdated }: Props) {
     <section className="section settings-node-mode-section">
       <div className="node-mode-panel">
         <div className="node-mode-header">
-          <h2>全节点模式</h2>
-          <span className="node-mode-effective">当前运行：{effectiveModeLabel}</span>
+          <h2>{t("全节点模式")}</h2>
+          <span className="node-mode-effective">{t("当前运行：")}{t(effectiveModeLabel ?? '')}</span>
         </div>
         {nodeMode ? (
-          <div className="node-mode-options" role="group" aria-label="全节点模式">
+          <div className="node-mode-options" role="group" aria-label={t("全节点模式")}>
             {nodeMode.options.map((option) => {
               const selected = option.mode === selectedMode;
               const classes = [
@@ -70,17 +73,17 @@ export function NodeModeSection({ nodeMode, onUpdated }: Props) {
                   }}
                 >
                   <span className="node-mode-option-title">
-                    <span className="node-mode-option-label">{option.label}</span>
+                    <span className="node-mode-option-label">{t(option.label)}</span>
                   </span>
-                  <span className="node-mode-option-description">{option.description}</span>
+                  <span className="node-mode-option-description">{t(option.description)}</span>
                 </button>
               );
             })}
           </div>
         ) : (
-          <p className="section-inline-hint">正在读取全节点模式...</p>
+          <p className="section-inline-hint">{t("正在读取全节点模式...")}</p>
         )}
-        {error ? <p className="section-inline-error">{error}</p> : null}
+        {error ? <p className="section-inline-error">{t(error ?? '')}</p> : null}
       </div>
     </section>
   );

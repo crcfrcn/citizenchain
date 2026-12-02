@@ -140,8 +140,8 @@ pub fn run() -> sc_cli::Result<()> {
             if !cmd.raw && cmd.chain != "citizenchain-fresh" {
                 // 正式导出原样交付唯一JSON，包含创世code及同步锚。 / Export the complete original canonical document.
                 let bytes = match cmd.chain.as_str() {
-                    "" | "dev" | "local" | "staging" => chains::country_bytes(&CHAIN_ID.trim_start_matches("citizenchain-").to_ascii_uppercase()).map_err(sc_cli::Error::Input)?.to_vec(),
-                    id if id == CHAIN_ID => chains::country_bytes(&id.trim_start_matches("citizenchain-").to_ascii_uppercase()).map_err(sc_cli::Error::Input)?.to_vec(),
+                    "" | "dev" | "local" | "staging" => chains::country_bytes(primitives::cid::code::country_code_text(&primitives::cid::code::COUNTRY_CODE).ok_or_else(||sc_cli::Error::Input("编译国家代码无效".into()))?).map_err(sc_cli::Error::Input)?.to_vec(),
+                    id if id == CHAIN_ID => chains::country_bytes(primitives::cid::code::country_code_text(&primitives::cid::code::COUNTRY_CODE).ok_or_else(||sc_cli::Error::Input("编译国家代码无效".into()))?).map_err(sc_cli::Error::Input)?.to_vec(),
                     path => std::fs::read(path)?,
                 };
                 if let Some(path) = &cmd.output { std::fs::write(path, bytes)?; }

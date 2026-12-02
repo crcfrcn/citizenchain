@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 储委会仅展示委员、储行仅展示董事；恢复原任职卡片，保留当前绑定钱包的激活流程。 / The Reserve Committee only shows the members, and the Reserve Bank only shows the directors; restore the original card and keep the activation process of the current binding wallet.
 import {useState,useEffect,useRef} from 'react';
 import {rolesApi} from './roles';
@@ -20,6 +22,7 @@ function formatDay(day: number): string {
 
 
 export function AssignmentsPage({cidNumber,orgType,accountRef,onBack}:{cidNumber:string;orgType:number;accountRef:InstitutionRef;onBack:()=>void}){
+  useTranslation();
  const [state,setState]=useState<InstitutionRolesState|null>(null),[access,setAccess]=useState<RoleAccess[]>([]),[error,setError]=useState<string|null>(null),[loading,setLoading]=useState(true);
  const [selected,setSelected]=useState<AssignmentRow|null>(null),[request,setRequest]=useState<RoleAccessRequest|null>(null),[busy,setBusy]=useState(false);
  const [step,setStep]=useState<'idle'|'qr'|'verifying'|'done'|'error'>('idle');
@@ -36,7 +39,7 @@ export function AssignmentsPage({cidNumber,orgType,accountRef,onBack}:{cidNumber
  const isActivated=(a:AssignmentRow)=>!!role?.active&&a.effective&&access.some(x=>x.cidNumber===cidNumber&&x.personCid===a.personCid&&x.roleCode===a.roleCode&&x.accountId===a.accountId&&x.bindingRevision===a.bindingRevision);
  useEffect(()=>{let active=true;++epoch.current;pending.current=false;setState(null);setAccess([]);setError(null);setLoading(true);setRequest(null);setSelected(null);setBusy(false);setStep('idle');setActivationError(null);setBalances({});setBalanceError(null);
   if(accountRef.cidNumber!==cidNumber){setError('机构目标不一致');setLoading(false);return()=>{active=false;++epoch.current;};}
-  Promise.all([rolesApi.getInstitutionRoles(accountRef),rolesApi.getRoleAccess(cidNumber,accountRef)]).then(([s,a])=>{if(active){if(s&&s.cidNumber!==cidNumber)throw new Error('机构响应目标不一致');const office=s?.roles.find(r=>r.roleCode===roleCode);if(!office||!Number.isSafeInteger(office.seats)||office.seats<=0)throw new Error(`${officeName}席位数据不可用`);setState(s);setAccess(a);
+  Promise.all([rolesApi.getInstitutionRoles(accountRef),rolesApi.getRoleAccess(cidNumber,accountRef)]).then(([s,a])=>{if(active){if(s&&s.cidNumber!==cidNumber)throw new Error('机构响应目标不一致');const office=s?.roles.find(r=>r.roleCode===roleCode);if(!office||!Number.isSafeInteger(office.seats)||office.seats<=0)throw new Error(t("{{v0}}席位数据不可用", {v0: officeName}));setState(s);setAccess(a);
    const accounts=[...new Set(office.assignments.flatMap(person=>person.accountId?[person.accountId]:[]))];
    if(accounts.length)void rolesApi.getAccountBalances(accounts).then(value=>{if(active)setBalances(value);}).catch(e=>{if(active)setBalanceError(sanitizeError(e));});
   }}).catch(e=>{if(active)setError(sanitizeError(e));}).finally(()=>{if(active)setLoading(false);});
@@ -56,16 +59,16 @@ export function AssignmentsPage({cidNumber,orgType,accountRef,onBack}:{cidNumber
   try{const a=await rolesApi.verifyRoleAccess(request.requestId,selected.accountId,request.expectedPayloadHash,request.payloadHex,response);if(id!==epoch.current)return;setAccess(old=>[...old.filter(x=>!(x.personCid===a.personCid&&x.roleCode===a.roleCode)),a]);setStep('done');}catch(e){if(id===epoch.current){setActivationError(sanitizeError(e));setStep('error');}}finally{if(id===epoch.current){pending.current=false;setBusy(false);}}};
  const cancel=()=>{if(pending.current)return;++epoch.current;setRequest(null);setSelected(null);setBusy(false);setStep('idle');setActivationError(null);};
  return <div className="governance-section institution-roster">
-  <button className="back-button" onClick={onBack}>← 返回机构详情</button>
-  <div className="admin-list-header"><h2>{officeName}列表</h2>{role&&<span className="admin-list-summary">共 {role.seats} 席</span>}</div>
-  {loading&&<p>读取中…</p>}{error&&<div role="alert" className="error">{error}<button onClick={()=>setRevision(r=>r+1)}>重读</button></div>}
-  {balanceError&&<div role="alert" className="error">余额读取失败：{balanceError}<button onClick={()=>setRevision(r=>r+1)}>重读余额</button></div>}
+  <button className="back-button" onClick={onBack}>{t("← 返回机构详情")}</button>
+  <div className="admin-list-header"><h2>{officeName}{t("列表")}</h2>{role&&<span className="admin-list-summary">{t("共 ")}{role.seats} {t("席")}</span>}</div>
+  {loading&&<p>{t("读取中…")}</p>}{error&&<div role="alert" className="error">{t(error ?? '')}<button onClick={()=>setRevision(r=>r+1)}>{t("重读")}</button></div>}
+  {balanceError&&<div role="alert" className="error">{t("余额读取失败：")}{t(balanceError ?? '')}<button onClick={()=>setRevision(r=>r+1)}>{t("重读余额")}</button></div>}
   <div className="institution-admin-list-grid">{Array.from({length:role?.seats??0},(_,index)=>rows[index]??null).map((a,index)=>{
    if(!a)return <div key={`seat-${index}`} className="metric-card institution-assignment-card">
-    <div className="institution-assignment-top"><span className="admin-card-index">{index+1}</span><div className="institution-assignment-person"><span className="institution-assignment-role">{officeName}</span><span className="institution-assignment-dot" aria-hidden="true"/><span className="institution-assignment-name">暂无任职</span></div></div>
+    <div className="institution-assignment-top"><span className="admin-card-index">{index+1}</span><div className="institution-assignment-person"><span className="institution-assignment-role">{officeName}</span><span className="institution-assignment-dot" aria-hidden="true"/><span className="institution-assignment-name">{t("暂无任职")}</span></div></div>
     <div className="institution-assignment-account">
-     <div className="institution-assignment-list-row"><div className="institution-assignment-field"><span className="institution-assignment-label">来源:</span><span className="institution-assignment-value">暂无</span></div><div className="institution-assignment-field"><span className="institution-assignment-label">任期:</span><span className="institution-assignment-value">暂无</span></div></div>
-     {['账户余额:','身份CID号:','绑定账户:'].map(label=><div className="institution-assignment-field" key={label}><span className="institution-assignment-label">{label}</span><span className="institution-assignment-value">暂无</span></div>)}
+     <div className="institution-assignment-list-row"><div className="institution-assignment-field"><span className="institution-assignment-label">{t("来源:")}</span><span className="institution-assignment-value">{t("暂无")}</span></div><div className="institution-assignment-field"><span className="institution-assignment-label">{t("任期:")}</span><span className="institution-assignment-value">{t("暂无")}</span></div></div>
+     {[t("账户余额:"),t("身份CID号:"),t("绑定账户:")].map(label=><div className="institution-assignment-field" key={t(label)}><span className="institution-assignment-label">{t(label)}</span><span className="institution-assignment-value">{t("暂无")}</span></div>)}
     </div>
    </div>;
    const activated=isActivated(a);
@@ -75,20 +78,20 @@ export function AssignmentsPage({cidNumber,orgType,accountRef,onBack}:{cidNumber
    return <div key={a.personCid} className={`metric-card institution-assignment-card ${activated?'admin-card-activated':''}`}>
     <div className="institution-assignment-top">
      <span className="admin-card-index">{index+1}</span>
-     <div className="institution-assignment-person"><span className="institution-assignment-role">{officeName}</span><span className="institution-assignment-dot" aria-hidden="true"/><span className="institution-assignment-name">{`${a.familyName}${a.givenName}`.trim()||'未填写'}</span></div>
-     <div className="institution-assignment-top-action">{activated?<span className="activated-tag">已激活</span>:<button className="activate-button" disabled={busy||step!=='idle'||!role?.active||!a.effective||!a.accountId} onClick={()=>void start(a)}>激活</button>}</div>
+     <div className="institution-assignment-person"><span className="institution-assignment-role">{officeName}</span><span className="institution-assignment-dot" aria-hidden="true"/><span className="institution-assignment-name">{`${a.familyName}${a.givenName}`.trim()||t("未填写")}</span></div>
+     <div className="institution-assignment-top-action">{activated?<span className="activated-tag">{t("已激活")}</span>:<button className="activate-button" disabled={busy||step!=='idle'||!role?.active||!a.effective||!a.accountId} onClick={()=>void start(a)}>{t("激活")}</button>}</div>
     </div>
     <div className="institution-assignment-account">
      <div className="institution-assignment-list-row">
-      <div className="institution-assignment-field"><span className="institution-assignment-label">来源:</span><span className="institution-assignment-value">{a.assignmentSourceLabel}</span></div>
-      <div className="institution-assignment-field"><span className="institution-assignment-label">任期:</span><span className="institution-assignment-value">{term}</span></div>
+      <div className="institution-assignment-field"><span className="institution-assignment-label">{t("来源:")}</span><span className="institution-assignment-value">{t(a.assignmentSourceLabel ?? '')}</span></div>
+      <div className="institution-assignment-field"><span className="institution-assignment-label">{t("任期:")}</span><span className="institution-assignment-value">{term}</span></div>
      </div>
-     <div className="institution-assignment-field"><span className="institution-assignment-label">账户余额:</span><span className="institution-assignment-value">{balance!=null?formatBalance(balance):'—'}</span></div>
-     <div className="institution-assignment-field"><span className="institution-assignment-label">身份CID号:</span><span className="institution-assignment-value"><IdentityCidText value={a.personCid}/></span></div>
-     <div className="institution-assignment-field"><span className="institution-assignment-label">绑定账户:</span><span className="institution-assignment-value">{a.accountId?accountIdToCc58(a.accountId):'无有效绑定'}</span></div>
+     <div className="institution-assignment-field"><span className="institution-assignment-label">{t("账户余额:")}</span><span className="institution-assignment-value">{balance!=null?formatBalance(balance):'—'}</span></div>
+     <div className="institution-assignment-field"><span className="institution-assignment-label">{t("身份CID号:")}</span><span className="institution-assignment-value"><IdentityCidText value={a.personCid}/></span></div>
+     <div className="institution-assignment-field"><span className="institution-assignment-label">{t("绑定账户:")}</span><span className="institution-assignment-value">{a.accountId?accountIdToCc58(a.accountId):t("无有效绑定")}</span></div>
     </div>
    </div>;
   })}</div>
-  {request&&selected&&<CitizenSignatureModal open title={`激活 · ${selected.roleName}`} qrValue={request.requestJson} countdownSeconds={countdown} status={step==='verifying'?'submitting':step==='done'?'success':step==='error'?'error':'ready'} statusTitle={step==='verifying'?'正在验证激活签名':step==='done'?'激活成功':step==='error'?'激活失败':undefined} error={activationError} onScan={response=>void verify(response)} onScanError={e=>{if(generation===epoch.current&&!pending.current&&step==='qr'){++epoch.current;setActivationError(e);setStep('error');}}} onCancel={cancel}/>}
+  {request&&selected&&<CitizenSignatureModal open title={t("激活 · {{v0}}", {v0: selected.roleName})} qrValue={request.requestJson} countdownSeconds={countdown} status={step==='verifying'?'submitting':step==='done'?'success':step==='error'?'error':'ready'} statusTitle={step==='verifying'?t("正在验证激活签名"):step==='done'?t("激活成功"):step==='error'?t("激活失败"):undefined} error={activationError} onScan={response=>void verify(response)} onScanError={e=>{if(generation===epoch.current&&!pending.current&&step==='qr'){++epoch.current;setActivationError(e);setStep('error');}}} onCancel={cancel}/>}
  </div>;
 }

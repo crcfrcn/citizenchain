@@ -6,27 +6,54 @@ mod code {
 
     #[test]
     fn country_code_uses_constitution_name() {
-        assert_eq!(country_code_text(&COUNTRY_CN), Some("CN"));
-        assert_eq!(COUNTRY_CN_INFO.full_name, "中华民族联邦共和国");
+        let registered = country_entry(COUNTRY_CODE).unwrap();
         assert_eq!(
-            COUNTRY_CN_INFO.full_name_en,
-            "Federal Republic of the Chinese Nation"
+            country_code_text(&COUNTRY_CODE),
+            Some(registered.properties.country_code)
         );
-        assert_eq!(COUNTRY_CN_INFO.short_name, "中华联邦");
-        assert_eq!(COUNTRY_CN_INFO.full_name_zh, COUNTRY_CN_INFO.full_name);
-        assert_eq!(COUNTRY_CN_INFO.short_name_zh, COUNTRY_CN_INFO.short_name);
-        assert_eq!(COUNTRY_CN_INFO.short_name_en, "Chinese Federation");
+        let names = registered.properties.country_name;
+        assert_eq!(COUNTRY_INFO.full_name, names.full_name);
+        assert_eq!(COUNTRY_INFO.short_name, names.short_name);
+        assert_eq!(COUNTRY_INFO.full_name_zh, names.full_name_zh);
+        assert_eq!(COUNTRY_INFO.short_name_zh, names.short_name_zh);
+        assert_eq!(COUNTRY_INFO.full_name_en, names.full_name_en);
+        assert_eq!(COUNTRY_INFO.short_name_en, names.short_name_en);
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../chains/citizenchain-cn.json");
-        let spec: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        assert_eq!(spec["properties"]["countryName"], serde_json::json!({
-            "full_name": COUNTRY_CN_INFO.full_name,
-            "short_name": COUNTRY_CN_INFO.short_name,
-            "full_name_zh": COUNTRY_CN_INFO.full_name_zh,
-            "short_name_zh": COUNTRY_CN_INFO.short_name_zh,
-            "full_name_en": COUNTRY_CN_INFO.full_name_en,
-            "short_name_en": COUNTRY_CN_INFO.short_name_en,
-        }));
+            .join(format!("../../chains/{}.json", crate::core_const::CHAIN_ID));
+        let spec: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(
+            spec["properties"]["countryName"],
+            serde_json::json!({
+                "full_name": COUNTRY_INFO.full_name,
+                "short_name": COUNTRY_INFO.short_name,
+                "full_name_zh": COUNTRY_INFO.full_name_zh,
+                "short_name_zh": COUNTRY_INFO.short_name_zh,
+                "full_name_en": COUNTRY_INFO.full_name_en,
+                "short_name_en": COUNTRY_INFO.short_name_en,
+            })
+        );
+    }
+
+    #[test]
+    fn national_identity_is_selected_from_the_existing_cc58_registry() {
+        use crate::core_const::{CC58_FORMAT, CHAIN_ID, CHAIN_NAME};
+        let selected = country_entry(COUNTRY_CODE).unwrap();
+        assert_eq!(
+            (CHAIN_NAME, CHAIN_ID, CC58_FORMAT),
+            (selected.name, selected.id, selected.properties.cc58_format)
+        );
+        assert_eq!(selected.protocol_id, CHAIN_ID);
+        const US: &cc58::RegistryEntry = match country_entry(*b"US") {
+            Some(entry) => entry,
+            None => panic!("US registration required"),
+        };
+        let us = US;
+        assert_eq!(us.name, "CitizenChainUS");
+        assert_eq!(us.id, "citizenchain-us");
+        assert_eq!(us.protocol_id, us.id);
+        assert!(country_entry(*b"ZZ").is_none());
+        assert!(country_entry(*b"us").is_none());
     }
 
     #[test]
@@ -336,17 +363,38 @@ mod official_derive {
     #[test]
     fn every_derived_institution_exposes_six_complete_names() {
         crate::cid::official_derive::for_each_public_institution(|item| {
-            let lookup = crate::cid::official_derive::builtin_institution_name(item.cid_number.as_bytes()).expect("derived lookup");
-            for (expected, found) in [item.full_name, item.short_name, item.full_name_zh,
-                item.short_name_zh, item.full_name_en, item.short_name_en].into_iter().zip([
-                    lookup.full_name.as_str(), lookup.short_name.as_str(), lookup.full_name_zh.as_str(),
-                    lookup.short_name_zh.as_str(), lookup.full_name_en.as_str(), lookup.short_name_en.as_str()]) {
+            let lookup =
+                crate::cid::official_derive::builtin_institution_name(item.cid_number.as_bytes())
+                    .expect("derived lookup");
+            for (expected, found) in [
+                item.full_name,
+                item.short_name,
+                item.full_name_zh,
+                item.short_name_zh,
+                item.full_name_en,
+                item.short_name_en,
+            ]
+            .into_iter()
+            .zip([
+                lookup.full_name.as_str(),
+                lookup.short_name.as_str(),
+                lookup.full_name_zh.as_str(),
+                lookup.short_name_zh.as_str(),
+                lookup.full_name_en.as_str(),
+                lookup.short_name_en.as_str(),
+            ]) {
                 assert_eq!(expected.as_bytes(), found.as_bytes(), "{}", item.cid_number);
             }
             assert_eq!(item.full_name, item.full_name_zh);
             assert_eq!(item.short_name, item.short_name_zh);
-            for name in [item.full_name, item.short_name, item.full_name_zh,
-                item.short_name_zh, item.full_name_en, item.short_name_en] {
+            for name in [
+                item.full_name,
+                item.short_name,
+                item.full_name_zh,
+                item.short_name_zh,
+                item.full_name_en,
+                item.short_name_en,
+            ] {
                 assert!(!name.trim().is_empty(), "{} 缺少完整名称", item.cid_number);
             }
             assert!(item.full_name_en.is_ascii());
@@ -399,6 +447,7 @@ mod official_derive {
         // 全量创世机构号必须全局唯一:常量直铸(296 公权)+ 私权基金会 + 模板派生(49,297) / The full number of Genesis institutions must be unique in the whole situation: constant direct casting (296 public rights) + private rights foundation + template derivative (49,297)
         // 三者跨集合、集合内都不得重号。派生号一旦与某常量机构撞号,会在 publicentity / The three should not be doubled across the collection and in the collection. Once the derivative number collides with a constant institution, it will be in publicentity.
         // 存储里静默覆盖;故在此显式断言,不依赖「机构码族不相交」的隐式推理。 / Silent overlay in storage; therefore, explicit assertions here do not rely on the implicit reasoning of "institutional code families do not intersect".
+        use crate::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
         use crate::cid::country::country_cb::COUNTRY_CB;
         use crate::cid::country::country_ch::COUNTRY_CH;
         use crate::cid::country::country_jc::COUNTRY_JC;
@@ -406,7 +455,6 @@ mod official_derive {
         use crate::cid::country::country_lf::COUNTRY_LF;
         use crate::cid::country::country_sf::COUNTRY_SF;
         use crate::cid::country::country_zf::COUNTRY_ZF;
-        use crate::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
 
         let mut seen = BTreeSet::<String>::new();
 
@@ -455,13 +503,28 @@ mod generator {
 
     #[test]
     fn all_person_codes_are_country_prefixed_not_province() {
-        // 人主体(公民 CTZN / 居民 NATP / 智能人 SMTP)统一去地域化:R5 = CN + 号码高 3 位。 / Human subject (citizen CTZN / resident NATP / intelligent person SMTP) unified de-regionalization: R5 = CN + number is 3 digits higher.
+        // 人主体(公民 CTZN / 居民 NATP / 智能人 SMTP)统一去地域化:R5 = 本国码 + 号码高 3 位。 / Human subjects use the selected country code plus three high number digits.
         for institution in ["CTZN", "NATP", "SMTP"] {
             let code = gen(institution, "1");
             let r5 = code.split('-').next().expect("r5 segment");
-            assert_eq!(&r5[0..2], "CN", "{institution} r5 must be CN-prefixed");
+            assert_eq!(
+                &r5[0..2],
+                crate::cid::code::country_code_text(&crate::cid::code::COUNTRY_CODE).unwrap(),
+                "{institution} uses the selected country"
+            );
             assert!(r5[2..5].chars().all(|c| c.is_ascii_digit()));
-            assert_ne!(&r5[0..2], "GD");
+            let other = generate_cid_number(GenerateCidNumberInput {
+                public_key: "0xabcd",
+                p1: "1",
+                province_code: "XX",
+                province_name: "unused",
+                city_code: "999",
+                city_name: "unused",
+                year: 2026,
+                institution,
+            })
+            .unwrap();
+            assert_eq!(code, other, "人主体CID不应依赖省市输入");
         }
     }
 
@@ -535,8 +598,8 @@ mod generator {
 
 #[test]
 fn cid_u32_year_preserves_legacy_numbers_and_derived_accounts() {
-    use crate::cid::generator::{generate_cid_number, GenerateCidNumberInput};
     use crate::account_derive::AccountKind;
+    use crate::cid::generator::{generate_cid_number, GenerateCidNumberInput};
     // 独立按修改前协议固定的旧号金标，覆盖四位补零、三字符码及四字符码。 / Independently according to the old number golden fixtures fixed in the protocol before modification, it covers four-digit zero, three-character code and four-character code.
     let legacy = [
         ("CTZN", 0u32, "CN601-CTZN9-143904391-0000"),
@@ -558,46 +621,90 @@ fn cid_u32_year_preserves_legacy_numbers_and_derived_accounts() {
     for (institution, year, expected) in legacy {
         let cid = generate_cid_number(GenerateCidNumberInput {
             public_key: "0x2afba9278e30ccf6a6ceb3a8b6e336b70068f045c666f2e7f4f9cc5f47db8972",
-            p1: "1", province_code: "GD", province_name: "广东省",
-            city_code: "001", city_name: "荔湾市", year, institution,
-        }).unwrap();
+            p1: "1",
+            province_code: "GD",
+            province_name: "广东省",
+            city_code: "001",
+            city_name: "荔湾市",
+            year,
+            institution,
+        })
+        .unwrap();
         assert_eq!(cid, expected);
-        assert_eq!(crate::cid::number::parse_cid_number_parts(expected).unwrap().year, year);
         assert_eq!(
-            AccountKind::InstitutionMain { cid_number: cid.as_bytes() }.derive(crate::core_const::CC58_FORMAT),
-            AccountKind::InstitutionMain { cid_number: expected.as_bytes() }.derive(crate::core_const::CC58_FORMAT),
+            crate::cid::number::parse_cid_number_parts(expected)
+                .unwrap()
+                .year,
+            year
+        );
+        assert_eq!(
+            AccountKind::InstitutionMain {
+                cid_number: cid.as_bytes()
+            }
+            .derive(crate::core_const::CC58_FORMAT),
+            AccountKind::InstitutionMain {
+                cid_number: expected.as_bytes()
+            }
+            .derive(crate::core_const::CC58_FORMAT),
         );
     }
 }
 
 #[test]
 fn cid_u32_year_boundaries_roundtrip_without_expanding_storage() {
-    use crate::cid::{generator::{generate_cid_number, GenerateCidNumberInput}, number::parse_cid_number_parts};
+    use crate::cid::{
+        generator::{generate_cid_number, GenerateCidNumberInput},
+        number::parse_cid_number_parts,
+    };
     for institution in ["CTZN", "NATP", "SMTP", "CGOV", "NRC"] {
         for year in [0u32, 1, 9999, 10000, 100000, u32::MAX] {
             let cid = generate_cid_number(GenerateCidNumberInput {
-                public_key: "cid-year-boundary", p1: "1",
-                province_code: "GD", province_name: "广东省", city_code: "001",
-                city_name: "荔湾市", year, institution,
-            }).unwrap();
+                public_key: "cid-year-boundary",
+                p1: "1",
+                province_code: "GD",
+                province_name: "广东省",
+                city_code: "001",
+                city_name: "荔湾市",
+                year,
+                institution,
+            })
+            .unwrap();
             assert_eq!(parse_cid_number_parts(&cid).unwrap().year, year);
             assert_eq!(cid.rsplit('-').next().unwrap(), format!("{year:04}"));
             assert_eq!(cid.len(), 22 + format!("{year:04}").len());
             assert!(cid.len() <= crate::core_const::CID_NUMBER_MAX_BYTES as usize);
-            if year == u32::MAX { assert_eq!(cid.len(), 32); }
+            if year == u32::MAX {
+                assert_eq!(cid.len(), 32);
+            }
         }
     }
 }
 
 #[test]
 fn cid_year_rejects_overflow_noncanonical_and_nondigit_text_with_valid_checksums() {
-    use crate::cid::number::{checksum_char_m1, parse_cid_number_parts, validate_cid_number_format};
+    use crate::cid::number::{
+        checksum_char_m1, parse_cid_number_parts, validate_cid_number_format,
+    };
     let make = |year: &str| {
         let payload = format!("GD001CGOV000000001{year}");
         let check = checksum_char_m1(&payload, false);
         format!("GD001-CGOV{check}-000000001-{year}")
     };
-    for year in ["0", "1", "999", "02026", "00002026", "010000", "4294967296", "9999999999", "10000000000", "-1", "+2026", "20A6", "２０２６"] {
+    for year in [
+        "0",
+        "1",
+        "999",
+        "02026",
+        "00002026",
+        "010000",
+        "4294967296",
+        "9999999999",
+        "10000000000",
+        "-1",
+        "+2026",
+        "20A6",
+        "２０２６",
+    ] {
         assert!(parse_cid_number_parts(&make(year)).is_err(), "{year}");
     }
     for year in ["0000", "0001", "2026", "9999", "10000", "4294967295"] {

@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 组合节点模式、密钥、奖励账户和设备认证等设置区块。 / Combination node mode, key, reward account and device authentication and other setting blocks.
 
 import { rolesApi } from "../institution/roles";
@@ -27,6 +29,7 @@ export function SettingsSection({
   desktopUpdateInfo,
   onUpdateDesktop,
 }: SettingsSectionProps) {
+  useTranslation();
   const [nodeMode, setNodeMode] = useState<NodeModeState | null>(null);
   const [rewardAccount, setRewardAccount] = useState<RewardAccount>({
     accountId: null,
@@ -76,11 +79,11 @@ export function SettingsSection({
       {chainStatus && (
         <div className="settings-version-section">
           <div className="settings-version-row">
-            <span className="settings-version-label">节点程序版本</span>
+            <span className="settings-version-label">{t("节点程序版本")}</span>
             <span className="settings-version-value-wrap">
               {['downloading', 'ready', 'installing'].includes(desktopUpdateInfo.status) && (
                 <span className="settings-download-progress">
-                  <progress aria-label="新版下载进度" max={desktopUpdateInfo.total || 1}
+                  <progress aria-label={t("新版下载进度")} max={desktopUpdateInfo.total || 1}
                     value={desktopUpdateInfo.downloaded || 0} />
                   <span>{desktopUpdateInfo.total
                     ? `${Math.floor((desktopUpdateInfo.downloaded || 0) * 100 / desktopUpdateInfo.total)}%` : '0%'}</span>
@@ -89,32 +92,32 @@ export function SettingsSection({
               {hasDesktopUpdate(desktopUpdateInfo) ? (
                 <button type="button" className="settings-update-button"
                   disabled={desktopUpdateInfo.status === 'downloading' || desktopUpdateInfo.status === 'installing'}
-                  title={desktopUpdateInfo.latestVersion ? `更新到 ${desktopUpdateInfo.latestVersion}` : undefined}
+                  title={desktopUpdateInfo.latestVersion ? t("更新到 {{v0}}", {v0: desktopUpdateInfo.latestVersion}) : undefined}
                   onClick={() => { void onUpdateDesktop(); }}>
-                  {desktopUpdateInfo.status === 'downloading' ? '下载中'
-                    : desktopUpdateInfo.status === 'installing' ? '安装中'
-                    : desktopUpdateInfo.status === 'error' ? '重试下载' : '安装更新'}
+                  {desktopUpdateInfo.status === 'downloading' ? t("下载中")
+                    : desktopUpdateInfo.status === 'installing' ? t("安装中")
+                    : desktopUpdateInfo.status === 'error' ? t("重试下载") : t("安装更新")}
                 </button>
               ) : null}
               <span className="settings-version-value">v{chainStatus.nodeVersion}</span>
             </span>
           </div>
-          {desktopUpdateInfo.status === 'ready' && <p>下载完成，点击安装更新后将退出当前程序，安装并启动新版。</p>}
+          {desktopUpdateInfo.status === 'ready' && <p>{t("下载完成，点击安装更新后将退出当前程序，安装并启动新版。")}</p>}
           {/* 自动检查更新失败时静默，已取得新版后的下载、安装错误仍保留反馈。 / The automatic check is silent when the update fails, and the feedback is still retained for download and installation errors after obtaining the new version. */}
-          {desktopUpdateInfo.error && desktopUpdateInfo.latestVersion ? <p role="alert">{desktopUpdateInfo.error}</p> : null}
+          {desktopUpdateInfo.error && desktopUpdateInfo.latestVersion ? <p role="alert">{t(desktopUpdateInfo.error)}</p> : null}
           <div className="settings-version-row">
             <div className="settings-version-label metric-label-with-help">
-              <span>公民协议版本</span>
-              <MetricHelp title="公民协议说明" items={PROTOCOL_HELP} />
+              <span>{t("公民协议版本")}</span>
+              <MetricHelp title={t("公民协议说明")} items={PROTOCOL_HELP} />
             </div>
             <span className="settings-version-value">
-              {chainStatus.specVersion != null ? `Runtime ${chainStatus.specVersion}` : '节点未运行'}
+              {chainStatus.specVersion != null ? `Runtime ${chainStatus.specVersion}` : t("节点未运行")}
             </span>
           </div>
           <div className="settings-version-row">
-            <span className="settings-version-label">交易签名版本</span>
+            <span className="settings-version-label">{t("交易签名版本")}</span>
             <span className="settings-version-value">
-              {chainStatus.transactionVersion ?? '未取得链上版本'}
+              {chainStatus.transactionVersion ?? t("未取得链上版本")}
             </span>
           </div>
         </div>

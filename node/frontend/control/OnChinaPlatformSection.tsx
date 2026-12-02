@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 展示本机链上中国服务状态及公开访问入口。 / Display the service status and public access entrance in China on the machine chain.
 
 import { sanitizeError } from "../client/tauri";
@@ -23,6 +25,7 @@ const REGISTRY_HELP = [
 ];
 
 export function OnChinaPlatformSection() {
+  useTranslation();
   const [platform, setPlatform] = useState<OnChinaPlatformState | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
@@ -99,34 +102,34 @@ export function OnChinaPlatformSection() {
             className={`status-dot ${status === 'enabled' ? 'running' : 'stopped'}`}
             data-status={status}
             role="status"
-            title={statusLabel}
-            aria-label={statusLabel}
+            title={t(statusLabel ?? '')}
+            aria-label={t(statusLabel ?? '')}
           />
-          <span className="onchina-platform-label">链上中国平台</span>
+          <span className="onchina-platform-label">{t("链上中国平台")}</span>
         </span>
         <span className="onchina-platform-url">{url}</span>
         <button
           type="button"
           className={`node-lifecycle-button ${running ? 'stop' : 'start'}`}
-          title={actionLabel}
-          aria-label={actionLabel}
+          title={t(actionLabel ?? '')}
+          aria-label={t(actionLabel ?? '')}
           disabled={!platform || saving}
           onClick={() => setPendingAction(running ? 'stop' : 'start')}
         />
       </div>
       {platform?.detail ? (
-        <p className="section-inline-error">{platform.detail}</p>
+        <p className="section-inline-error">{t(platform.detail ?? '')}</p>
       ) : status === 'starting' ? (
-        <p className="section-inline-hint">启动中</p>
+        <p className="section-inline-hint">{t("启动中")}</p>
       ) : null}
-      {statusError ? <p role="alert" className="section-inline-error">{statusError}</p> : null}
-      {error ? <p role="alert" className="section-inline-error">{error}</p> : null}
+      {statusError ? <p role="alert" className="section-inline-error">{t(statusError ?? '')}</p> : null}
+      {error ? <p role="alert" className="section-inline-error">{t(error ?? '')}</p> : null}
       <section className="onchina-modules" aria-labelledby="onchina-modules-title">
         <div className="onchina-modules-heading">
-          <h2 id="onchina-modules-title">平台模块</h2>
+          <h2 id="onchina-modules-title">{t("平台模块")}</h2>
           <p>{status === 'enabled'
-            ? '点击模块，在系统默认浏览器扫码登录。'
-            : '平台启动后，点击模块在系统默认浏览器扫码登录。'}</p>
+            ? t("点击模块，在系统默认浏览器扫码登录。")
+            : t("平台启动后，点击模块在系统默认浏览器扫码登录。")}</p>
         </div>
         <div className="onchina-module-grid">
           {modules.map(({ id, title, description, icon }) => (
@@ -143,10 +146,10 @@ export function OnChinaPlatformSection() {
               </span>
               <span className="onchina-module-copy">
                 <span className="onchina-module-title">
-                  <strong>{title}</strong>
-                  {id === 'registry' && <MetricHelp title="身份注册局说明" items={REGISTRY_HELP} />}
+                  <strong>{t(title ?? '')}</strong>
+                  {id === 'registry' && <MetricHelp title={t("身份注册局说明")} items={REGISTRY_HELP} />}
                 </span>
-                <span>{description}</span>
+                <span>{t(description ?? '')}</span>
               </span>
               <span aria-hidden="true" className="onchina-module-arrow">↗</span>
             </div>
@@ -156,15 +159,13 @@ export function OnChinaPlatformSection() {
       {pendingAction ? (
         <div className="settings-confirm-mask" onClick={() => !saving && setPendingAction(null)}>
           <div className="settings-confirm" onClick={(event) => event.stopPropagation()}>
-            <h3>确定</h3>
-            <p>{pendingAction === 'start' ? '确认启动链上中国平台？' : '确认关闭链上中国平台？'}</p>
+            <h3>{t("确定")}</h3>
+            <p>{pendingAction === 'start' ? t("确认启动链上中国平台？") : t("确认关闭链上中国平台？")}</p>
             <div className="settings-confirm-actions">
               <button type="button" disabled={saving} onClick={() => setPendingAction(null)}>
-                取消
-              </button>
+                {t("取消")}</button>
               <button type="button" disabled={saving} onClick={confirmAction}>
-                确认
-              </button>
+                {t("确认")}</button>
             </div>
           </div>
         </div>

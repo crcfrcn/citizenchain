@@ -138,19 +138,23 @@ mod derive {
         macro_rules! check_arr {
             ($arr:expr, $label:expr) => {
                 for n in $arr {
-                    assert!(
-                        !n.full_name.trim().is_empty(),
-                        "{} 缺少 full_name",
-                        $label
-                    );
+                    assert!(!n.full_name.trim().is_empty(), "{} 缺少 full_name", $label);
                     assert!(
                         !n.short_name.trim().is_empty(),
                         "{} {} 缺少 short_name",
                         $label,
                         n.full_name
                     );
-                    assert_eq!(n.full_name_zh, n.full_name, "{} 本国语言与中文全称不一致", $label);
-                    assert_eq!(n.short_name_zh, n.short_name, "{} 本国语言与中文简称不一致", $label);
+                    assert_eq!(
+                        n.full_name_zh, n.full_name,
+                        "{} 本国语言与中文全称不一致",
+                        $label
+                    );
+                    assert_eq!(
+                        n.short_name_zh, n.short_name,
+                        "{} 本国语言与中文简称不一致",
+                        $label
+                    );
                     assert!(
                         !n.full_name_en.trim().is_empty(),
                         "{} {} 缺少 full_name_en",
@@ -215,7 +219,8 @@ mod country_ch {
 
     #[test]
     fn all_stake_accounts_are_unique_and_separate_from_main_accounts() {
-        let mut stake_accounts: Vec<[u8; 32]> = COUNTRY_CH.iter().map(|n| n.stake_account).collect();
+        let mut stake_accounts: Vec<[u8; 32]> =
+            COUNTRY_CH.iter().map(|n| n.stake_account).collect();
         let total = stake_accounts.len();
         stake_accounts.sort();
         stake_accounts.dedup();
@@ -259,7 +264,9 @@ mod area {
 /// 通过所属公开枚举导出完整名称，只写调用方明确交付的本轮输出。 / Export six-field names through the owner iterator to an explicit task output.
 #[test]
 fn export_institution_names() {
-    let Some(path) = std::env::var_os("CITIZEN_NAMES_OUTPUT") else { return; };
+    let Some(path) = std::env::var_os("CITIZEN_NAMES_OUTPUT") else {
+        return;
+    };
     let mut names = std::collections::BTreeMap::new();
     macro_rules! add {
         ($items:expr) => { for item in $items {
@@ -270,14 +277,24 @@ fn export_institution_names() {
         }};
     }
     use crate::cid::country::*;
-    add!(country_zf::COUNTRY_ZF); add!(country_lf::COUNTRY_LF); add!(country_sf::COUNTRY_SF);
-    add!(country_jc::COUNTRY_JC); add!(country_jy::COUNTRY_JY); add!(country_cb::COUNTRY_CB); add!(country_ch::COUNTRY_CH);
-    add!(core::slice::from_ref(&citizenchain::CITIZENCHAIN_FOUNDATION));
+    add!(country_zf::COUNTRY_ZF);
+    add!(country_lf::COUNTRY_LF);
+    add!(country_sf::COUNTRY_SF);
+    add!(country_jc::COUNTRY_JC);
+    add!(country_jy::COUNTRY_JY);
+    add!(country_cb::COUNTRY_CB);
+    add!(country_ch::COUNTRY_CH);
+    add!(core::slice::from_ref(
+        &citizenchain::CITIZENCHAIN_FOUNDATION
+    ));
     crate::cid::official_derive::for_each_public_institution(|item| {
-        names.insert(item.cid_number.to_string(), serde_json::json!({
+        names.insert(
+            item.cid_number.to_string(),
+            serde_json::json!({
             "full_name":item.full_name,"short_name":item.short_name,
             "full_name_zh":item.full_name_zh,"short_name_zh":item.short_name_zh,
-            "full_name_en":item.full_name_en,"short_name_en":item.short_name_en}));
+            "full_name_en":item.full_name_en,"short_name_en":item.short_name_en}),
+        );
     });
     assert_eq!(names.len(), 49_594);
     std::fs::write(path, serde_json::to_vec(&names).unwrap()).unwrap();
@@ -285,14 +302,24 @@ fn export_institution_names() {
 
 #[test]
 fn country_definition_matches_owned_chain_spec_name_bytes() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../chains/citizenchain-cn.json");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../chains/{}.json", crate::core_const::CHAIN_ID));
     let spec: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     let names = spec["properties"]["countryName"].as_object().unwrap();
-    let country = crate::cid::code::COUNTRY_CN_INFO;
+    let country = crate::cid::code::COUNTRY_INFO;
     assert_eq!(names.len(), 6);
     for (field, value) in [
-        ("full_name", country.full_name), ("short_name", country.short_name),
-        ("full_name_zh", country.full_name_zh), ("short_name_zh", country.short_name_zh),
-        ("full_name_en", country.full_name_en), ("short_name_en", country.short_name_en),
-    ] { assert_eq!(names[field].as_str().unwrap().as_bytes(), value.as_bytes(), "{field}"); }
+        ("full_name", country.full_name),
+        ("short_name", country.short_name),
+        ("full_name_zh", country.full_name_zh),
+        ("short_name_zh", country.short_name_zh),
+        ("full_name_en", country.full_name_en),
+        ("short_name_en", country.short_name_en),
+    ] {
+        assert_eq!(
+            names[field].as_str().unwrap().as_bytes(),
+            value.as_bytes(),
+            "{field}"
+        );
+    }
 }

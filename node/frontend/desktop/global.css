@@ -34,12 +34,23 @@ body {
   height: 100vh;
 }
 
-/* 标题区域复用Tauri拖动与窗控，国家码位于名称右上方。 / Tauri title area with a country capsule at the name's upper right. */
-.app-titlebar { position:relative; flex:none; display:flex; align-items:center; justify-content:flex-start; height:32px; margin:-8px -8px 12px; padding:0 8px; user-select:none; }
-.app-brand { position:relative; display:inline-flex; align-items:center; font-weight:600; font-size:14px; padding-right:32px; pointer-events:none; }
-.country-code-capsule { position:absolute; right:0; top:-5px; display:inline-flex; align-items:center; justify-content:center; height:12px; border:1px solid var(--border); border-radius:999px; background:var(--bg-card); color:var(--text-secondary); padding:0 6px; font-size:10px; line-height:1; letter-spacing:.04em; }
-/* 保留原文字占位以保持胶囊宽度，字样缩至原来的80%。 / Keep original text metrics for capsule width and scale the label to 80%. */
-.country-code-capsule > span { display:inline-block; transform:scale(.8); }
+/* 名称沿用32px窗控行居中；国家胶囊位于右侧。 / Center the name in the 32px control row; place the country capsule beside it. */
+.app-titlebar { position:relative; flex:none; display:flex; align-items:center; justify-content:flex-start; direction:ltr; height:44px; margin:-8px -8px 12px; padding:0 8px; user-select:none; }
+.app-brand { position:relative; display:inline-flex; align-self:flex-start; align-items:center; height:32px; font-weight:600; font-size:14px; padding-right:36px; pointer-events:none; }
+.language-picker { position:relative; margin-left:auto; margin-right:114px; z-index:1101; -webkit-app-region:no-drag; }
+/* macOS标题与原生按钮同排，名称紧随按钮右侧，避免覆盖按钮。 / Align the title beside native macOS controls, reserving their left-hand area. */
+.platform-macos .app-titlebar { margin-top:-16px; padding-left:80px; }
+.platform-macos .language-picker { margin-right:0; }
+.language-button { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg-app); color:var(--text-primary); font-size:12px; cursor:pointer; white-space:nowrap; }
+.language-button:hover, .language-button[aria-expanded="true"] { background:var(--bg-card); }
+.language-button svg { flex:none; }
+.language-menu { position:absolute; max-height:min(70vh,480px); overflow-y:auto; top:calc(100% + 4px); right:0; min-width:150px; padding:4px; border:1px solid var(--border); border-radius:8px; background:var(--bg-card); box-shadow:0 8px 24px #0006; }
+.language-menu button { display:flex; justify-content:space-between; gap:16px; width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:4px; background:transparent; color:var(--text-primary); text-align:left; cursor:pointer; }
+.language-menu button:hover, .language-menu button[aria-checked="true"] { background:var(--bg-app); }
+.language-picker button:focus-visible,.exchange-wallet-picker button:focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
+.country-code-capsule { position:absolute; right:0; top:50%; transform:translateY(-50%); display:inline-flex; align-items:center; justify-content:center; height:14px; border:1px solid var(--border); border-radius:999px; background:var(--bg-card); color:var(--text-secondary); padding:0 6px; font-size:10px; line-height:1; letter-spacing:.04em; }
+/* 保留原宽度及80%字样，向上校正1px使大写代码的视觉留白一致。 / Preserve width and 80% lettering; offset the uppercase glyphs upward by 1px for optical centering. */
+.country-code-capsule > span { display:inline-flex; align-items:center; justify-content:center; line-height:10px; transform:translateY(-1px) scale(.8); transform-origin:center; }
 .window-controls { position:absolute; right:0; top:0; height:32px; display:flex; }
 .window-controls button { width:38px; height:32px; border:0; border-radius:4px; background:transparent; color:var(--text-secondary); cursor:pointer; font-size:18px; }
 .window-controls button:hover { background:var(--bg-card); color:var(--text-primary); }
@@ -3345,7 +3356,9 @@ select option:checked {
   gap: 4px;
 }
 
-.transfer-form input {
+.transfer-form input,
+.exchange-forms > .exchange-card > label > input,
+.exchange-recipient input {
   padding: 8px 10px;
   background: var(--bg-app);
   border: 1px solid var(--border);
@@ -3354,7 +3367,9 @@ select option:checked {
   font-size: 14px;
 }
 
-.transfer-form input:focus {
+.transfer-form input:focus,
+.exchange-forms input:focus,
+.exchange-forms select:focus {
   outline: 2px solid var(--primary);
   outline-offset: -1px;
 }
@@ -3529,6 +3544,8 @@ select option:checked {
 }
 
 .wallet-manage-btn {
+  height: 32px;
+  min-height: 32px;
   background: var(--bg-card);
   border: 1px solid var(--border);
   color: var(--text-primary);
@@ -3536,6 +3553,7 @@ select option:checked {
   border-radius: 6px;
   cursor: pointer;
   font-size: 13px;
+  line-height: 18px;
 }
 
 .wallet-manage-btn:hover {
@@ -4082,21 +4100,34 @@ select option:checked {
 
 /* 标题上下等距；上方沿用弹窗20px内边距。 / The top and bottom of the title are equidistant; the upper part follows the 20px inner margin of the pop-up window. */
 .address-scan-modal > .qr-instruction {margin: 0 0 20px;}
+.address-scan-modal .citizen-signature-meta:empty {display:none;}
 
 /* 跨链页复用既有主题；金额和身份可完整换行。 / Exchange uses the existing theme with wrapping amounts and identities. */
 .exchange-page {display:grid;gap:16px;min-width:0;}
-.exchange-page h1 {margin:0;font-size:20px;}
+.exchange-heading {display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:-8px;}
+.exchange-page .exchange-wallet {display:flex;align-items:center;gap:8px;min-width:0;color:var(--text-secondary);}
+.exchange-wallet-picker {position:relative;width:180px;max-width:100%;min-width:0;}
+.exchange-wallet-button {display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:start;}
+.exchange-wallet-button > span,.exchange-wallet-menu button > span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.exchange-wallet-button svg {flex:none;}
+.exchange-wallet-menu {z-index:1101;width:100%;min-width:0;}
+.exchange-recipient {display:grid;gap:6px;}
 .exchange-forms {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;}
 .exchange-card,.exchange-review {display:grid;align-content:start;gap:12px;padding:18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);min-width:0;overflow-wrap:anywhere;}
+.exchange-forms > .exchange-card {display:flex;flex-direction:column;}
+.exchange-forms > .exchange-card > button:last-of-type {margin-top:auto;}
 .exchange-page h2 {margin:0;font-size:17px;}
 .exchange-page label {display:grid;gap:6px;color:var(--text-secondary);}
-.exchange-page input,.exchange-page select,.exchange-page textarea {min-height:38px;width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-app);color:var(--text-primary);font:inherit;}
-.exchange-page button {min-height:38px;padding:8px 14px;background:var(--action-blue);color:white;border:0;border-radius:6px;cursor:pointer;}
+.exchange-forms > .exchange-card > label > input,.exchange-forms > .exchange-card > label > select,.exchange-recipient input {width:100%;font-family:inherit;}
+.exchange-page button:not(.scan-icon-btn):not(.wallet-manage-btn):not([role="menuitemradio"]) {min-height:38px;padding:8px 14px;background:var(--action-blue);color:white;border:0;border-radius:6px;cursor:pointer;}
 .exchange-page button:disabled {opacity:.5;cursor:not-allowed;}
 .exchange-page p {margin:0;line-height:1.5;}
+/* 按文字可见边缘对齐24px内边距；按钮上下分别保留16px。 / Align visible text to the 24px inset; retain 16px above and below the button. */
+.exchange-page .exchange-heading > p {align-self:flex-start;line-height:1;padding-top:7px;}
 .exchange-page [role=alert] {color:#fca5a5;}
 .exchange-review dl {display:grid;gap:8px;margin:0;}
 .exchange-review dt {color:var(--text-secondary);}
 .exchange-review dd {margin:4px 0 0;overflow-wrap:anywhere;}
-.exchange-page pre {max-width:100%;overflow:auto;white-space:pre-wrap;}
+.exchange-fee-row {display:flex;justify-content:space-between;gap:12px;}
+.exchange-notice {padding:10px 12px;border:1px solid var(--border);border-radius:8px;color:var(--text-secondary);background:var(--bg-card);}
 @media(max-width:900px) {.exchange-forms{grid-template-columns:1fr;}}

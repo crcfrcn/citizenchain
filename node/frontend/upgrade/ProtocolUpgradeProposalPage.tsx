@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 采集升级原因、WASM及PoW参数，审阅并冷签运行时升级提案。 / Collect the reasons for upgrading, WASM and PoW parameters, review and sign the upgrade proposal at runtime.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
@@ -22,6 +24,7 @@ type Props = {
 };
 
 export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, roleSigners, onBack, onSuccess }: Props) {
+  useTranslation();
   const [wasmPath, setWasmPath] = useState('');
   const [wasmFileName, setWasmFileName] = useState('');
   const [reason, setReason] = useState('');
@@ -94,7 +97,7 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
     if (!wasmPath.trim() || !selectedSignerAccountId || !reason.trim() || !powParams) return;
     const reasonBytes = new TextEncoder().encode(reason.trim()).length;
     if (reasonBytes > 1024) {
-      setError(`升级理由不能超过 1024 字节，当前 ${reasonBytes} 字节`);
+      setError(t("升级理由不能超过 1024 字节，当前 {{v0}} 字节", {v0: reasonBytes}));
       return;
     }
     if (Object.values(powParams).some((value) => !Number.isSafeInteger(value) || value < 1)) {
@@ -155,7 +158,7 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
 
   return (
     <TransferProposalDialog
-      title="协议升级"
+      title={t("协议升级")}
       institutionName={institutionName}
       step={step}
       generating={building}
@@ -166,29 +169,27 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
       onRetry={() => { setError(null); setStep('form'); }}
     >
       <p className="upgrade-proposal-hint">
-        提交运行期协议升级提案，进入联合投票流程。
-      </p>
+        {t("提交运行期协议升级提案，进入联合投票流程。")}</p>
 
       {step === 'form' && (
         <div className="create-proposal-form">
-          {error && <div className="error" role="alert">{error}</div>}
+          {error && <div className="error" role="alert">{t(error ?? '')}</div>}
           {powLoadError && (
             <div className="error" role="alert">
-              {powLoadError}{' '}
+              {t(powLoadError ?? '')}{' '}
               <button type="button" className="metric-help-button"
                 onClick={() => { void loadPowParams(); }} disabled={loadingPowParams}>
-                重试读取
-              </button>
+                {t("重试读取")}</button>
             </div>
           )}
 
           <div className="wallet-form-field">
-            <label htmlFor="upgrade-reason">升级理由</label>
+            <label htmlFor="upgrade-reason">{t("升级理由")}</label>
             <textarea
               id="upgrade-reason"
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="请输入本次升级的理由说明"
+              placeholder={t("请输入本次升级的理由说明")}
               rows={6}
               maxLength={1024}
               disabled={building}
@@ -196,13 +197,12 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
           </div>
 
           <div className="wallet-form-field">
-            <label>Runtime WASM 文件</label>
+            <label>{t("Runtime WASM 文件")}</label>
             <div className="upgrade-file-picker">
               <button className="upgrade-file-button" onClick={handlePickFile} disabled={building}>
-                选择文件
-              </button>
+                {t("选择文件")}</button>
               <span className="upgrade-file-name">
-                {wasmFileName || '未选择文件'}
+                {wasmFileName || t("未选择文件")}
               </span>
             </div>
           </div>
@@ -210,7 +210,7 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
           {powParams && (
             <div className="wallet-form-field">
               <div className="metric-label metric-label-with-help" style={{ justifyContent: 'space-between' }}>
-                <span>设置 PoW 参数</span>
+                <span>{t("设置 PoW 参数")}</span>
                 <button
                   type="button"
                   className="metric-help-button"
@@ -219,19 +219,18 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
                   onClick={() => setShowPowAdvanced((shown) => !shown)}
                   disabled={building}
                 >
-                  高级设置
-                </button>
+                  {t("高级设置")}</button>
               </div>
               <div id="upgrade-pow-params" hidden={!showPowAdvanced}>
                 {([
-                  ['paramsVersion', '参数版本'],
-                  ['algorithmVersion', '算法版本'],
-                  ['targetBlockTimeMs', '平均目标时间（毫秒）'],
-                  ['adjustmentInterval', '调整窗口（块）'],
-                  ['maxAdjustUpFactor', '最大上调倍率'],
-                  ['maxAdjustDownDivisor', '最大下调分母'],
+                  ['paramsVersion', t("参数版本")],
+                  ['algorithmVersion', t("算法版本")],
+                  ['targetBlockTimeMs', t("平均目标时间（毫秒）")],
+                  ['adjustmentInterval', t("调整窗口（块）")],
+                  ['maxAdjustUpFactor', t("最大上调倍率")],
+                  ['maxAdjustDownDivisor', t("最大下调分母")],
                 ] as const).map(([field, label]) => (
-                  <label key={field}>{label}
+                  <label key={field}>{t(label)}
                     <input
                       type="number"
                       min={1}
@@ -249,9 +248,9 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
           )}
 
           <div className="wallet-form-field">
-            <label htmlFor="upgrade-signer">发起岗位人员</label>
+            <label htmlFor="upgrade-signer">{t("发起岗位人员")}</label>
             {roleSigners.length === 0 ? (
-              <p className="upgrade-no-wallet">无已授权岗位</p>
+              <p className="upgrade-no-wallet">{t("无已授权岗位")}</p>
             ) : (
               <select
                 id="upgrade-signer"
@@ -263,7 +262,7 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
                   <option value={roleSigners[0].accountId}>{accountIdToCc58(roleSigners[0].accountId)}</option>
                 ) : (
                   <>
-                    <option value="">请选择…</option>
+                    <option value="">{t("请选择…")}</option>
                     {roleSigners.map((w) => (
                       <option key={w.accountId} value={w.accountId}>{accountIdToCc58(w.accountId)}</option>
                     ))}
@@ -288,23 +287,23 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
 
       {step === 'submit' && (
         <div className="vote-signing-body">
-          <p className="qr-instruction">正在验证签名并提交升级提案…</p>
+          <p className="qr-instruction">{t("正在验证签名并提交升级提案…")}</p>
         </div>
       )}
 
       {step === 'done' && (
         <div className="vote-signing-body">
           <div className="vote-success">
-            <p>升级提案交易已提交</p>
-            {txHash && <code className="tx-hash">交易哈希: {txHash}</code>}
+            <p>{t("升级提案交易已提交")}</p>
+            {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
           </div>
-          <p className="upgrade-done-note">等待链上确认，最终确认后可在提案列表查看。</p>
+          <p className="upgrade-done-note">{t("等待链上确认，最终确认后可在提案列表查看。")}</p>
         </div>
       )}
 
       {step === 'error' && (
         <div className="vote-signing-body">
-          <div className="error">{error}</div>
+          <div className="error">{t(error ?? '')}</div>
         </div>
       )}
     </TransferProposalDialog>

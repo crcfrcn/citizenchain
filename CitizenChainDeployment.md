@@ -37,16 +37,20 @@
 
 ### 第3条　国家代码与链标识<br>Article 3. Country Code and Chain Identity
 
-- [ ] 在 `runtime/primitives/src/cid/code.rs` 的现有国家代码定义处设置本国两位大写代码及名称元数据，使 `CrossChainCountry` 引用这一唯一来源。<br>Set the national two-letter uppercase code and name metadata at the existing country-code definition in runtime/primitives/src/cid/code.rs, and make CrossChainCountry reference that single source.
+- [ ] 在 `runtime/primitives/src/cid/code.rs` 的现有 `COUNTRY_CODE` 选择本国两位大写代码，例如 `*b"US"`。这是本Fork唯一的国家选择值；`COUNTRY_INFO` 自动引用该国CC58登记的六字段国家名称，不再手工维护另一套名称。<br>Select the national two-letter uppercase `COUNTRY_CODE`, for example `*b"US"`, in `runtime/primitives/src/cid/code.rs`. This is the fork’s only country selector. `COUNTRY_INFO` references the six registered CC58 name fields instead of maintaining another set of names.
 
-- [ ] 在 `runtime/primitives/src/core_const.rs` 设置 `CHAIN_NAME = "CitizenChainXX"`、`CHAIN_ID = "citizenchain-xx"`。`protocolId` 引用 `CHAIN_ID`；`XX`、`xx` 分别为本国代码的大写和小写。<br>Set `CHAIN_NAME = "CitizenChainXX"` and `CHAIN_ID = "citizenchain-xx"` in `runtime/primitives/src/core_const.rs`. `protocolId` references `CHAIN_ID`; `XX` and `xx` are the uppercase and lowercase national code.
+- [ ] 在CC58登记本国链名、链ID、协议ID、链类型、国家名称、地址前缀、币种符号、精度、官网、签名算法及创世哈希。现有 `COUNTRY_ENTRY` 及 `core_const.rs` 直接读取所选条目，不在消费者重复填写。链规是登记资料的交付副本，生成时整体复用登记字段、加载时核对；实际算法能力与实际块0哈希仍须验收。介绍及网站不参与跨链准入。<br>Register the national name, chain ID, protocol ID, chain type, country names, address prefix, currency symbol, precision, website, signature algorithms and genesis hash in CC58. Existing `COUNTRY_ENTRY` and `core_const.rs` read that entry directly without duplicate consumer settings. The specification delivers registered metadata: generation reuses the registered fields and loading validates them. Actual algorithm support and the actual block-0 hash still require verification. Description and website remain outside cross-chain admission.
+
+- [ ] 在本国Fork设置EVM数字ChainId、行政区、机构、席位、阈值、发行、销毁、费用及创世资料。币种精度读取CC58；本国金额政策、最小余额、手续费和精度断言须与登记精度一致，不可只改登记精度。签名域分隔符不是币种符号，不随币种或语言改变。<br>Set the numeric EVM chain ID, divisions, institutions, seats, thresholds, issuance, burns, fees and genesis in the national fork. Precision comes from CC58; align monetary policy, minimum balances, fees and precision assertions with it rather than changing the registration alone. The signing domain is not a currency symbol and does not change with currency or UI language.
+
+桌面首次默认简体中文；顶部右侧SVG语言按钮默认列出17种主要语言，选择后立即切换界面、左侧名称和窗口标题，再次启动沿用选择。名称按所选语言显示（简体中文为“公民链”、英文为“CitizenChain”），国家胶囊仍显示实际运行链代码，使用14px高度并保持原宽度，名称与胶囊与macOS原生按钮同排，位于按钮右侧。切换不重启节点、不清空表单、不更换链。安装包、系统安装／卸载显示名仍为“公民链”；前端选择不会重命名已下载或已安装文件。Runtime兼容标识、应用标识、可执行文件和数据库路径不随语言改变。<br>The desktop initially uses Simplified Chinese. The top-right SVG language selector offers 17 major languages and immediately switches the UI, left-hand product name and window title and remembers the choice. The name follows the selected language (公民链 in Simplified Chinese and CitizenChain in English); the capsule retains the actual running country and width, uses a 14px height, and sits with the name to the right of macOS native controls on the same row. Switching does not restart the node, reset forms or select another chain. Installer and OS installation/uninstall names remain 公民链; the frontend does not rename downloaded or installed files. Runtime compatibility, application identifiers, executables and database paths are language-independent.
 
 操作顺序 1：在本国 Fork 完成第3—11条，逐项保存“文件、改动、验证结果”。国家代码继续引用现有真源，不新增第二份国家配置或 genesis.countryCode 字段。以下表格补充容易遗漏的具体文件。<br>Step 1: complete Articles 3–11 in the national fork and record the file, change, and verification result for each item. Keep the existing single source for country codes; add neither a second national configuration nor a genesis.countryCode field. The table below adds specific files that are easy to miss.
 
 | 类型 / Type | 必查文件 / Required file | 本国处理 / National action |
 |---|---|---|
-| 必改 / Required | `chains/citizenchain-xx.json`；核对 `node/src/chain.rs` / Verify `node/src/chain.rs` | 在本国冻结链规设置本国 `bootNodes`；同步本国properties及公开机构目录；加载器严格核对链规与本国手写协议常量。 / Set national bootNodes in the national frozen specification. The generator’s three properties already reference existing constants, and the loader strictly checks the national properties against handwritten protocol constants. |
-| 必改 / Required | `node/guard/src/lifecycle.rs` | `valid_province_city` 的人员国家码校验引用本国国家代码真源。 / Use the national country-code source in the person-code check in `valid_province_city`. |
+| 必改 / Required | `chains/citizenchain-xx.json`；核对 `node/src/chain.rs` / Verify `node/src/chain.rs` | 在本国冻结链规设置本国 `bootNodes`；同步本国properties及公开机构目录；加载器严格核对链规与本国登记派生身份及协议参数。 / Set national bootNodes in the national frozen specification. The generator copies all registered properties from CC58, and the loader checks national properties against that registration and actual protocol support. |
+| 核对 / Verify | `runtime/primitives/src/cid/generator.rs`、`node/guard/src/lifecycle.rs` | 人主体CID生成和校验均复用COUNTRY_CODE所选国码，无需再次替换CN字符串；本国身份数据仍按制度准备。 / Person-CID generation and validation use the selected COUNTRY_CODE without another CN-string edit; prepare national identity data under national rules. |
 | 必改 / Required | `runtime/genesis/src/config.rs` | 按第14条提供并读取本国初始化资料。 / Supply and load national initialization data under Article 14. |
 | 必改 / Required | `CitizenChainWhitepaper.md`、`runtime/public/legislation/src/constitution.scale` | 按第9条根据本国现状修订白皮书和公民宪法，采用本国语言为主、中文为辅的双语内容，并同步实际实现与展示。 / Under Article 9, adapt the whitepaper and Citizen Constitution to national conditions, using the national language as primary and Chinese as supplementary, and align the implementation and presentation. |
 | 必改 / Required | `runtime/src/apis.rs`、`runtime/primitives/src/genesis.rs` | 处理新链创世哈希自引用并冻结本国哈希、状态根。 / Resolve the new-chain genesis-hash self-reference and freeze the national hash and state root. |
@@ -57,7 +61,7 @@
 
 ### 第4条　本币与地址<br>Article 4. Native Currency and Addresses
 
-- [ ] 核对 `runtime/primitives/src/core_const.rs`、`node/desktop/src/constants.rs`、`node/frontend/client/cc58.ts` 中的本币元数据、CC58 前缀、独立 EVM Chain ID 及客户端编码和校验。当前模板原生账本精度固定为 2 位；改变精度须同时调整协议断言、金额单位、费用和 EVM 换算。<br>Check native-currency metadata, the CC58 prefix, an independent EVM Chain ID, and client encoding and validation in `runtime/primitives/src/core_const.rs`, `node/desktop/src/constants.rs`, and `node/frontend/client/cc58.ts`. The template fixes native-ledger precision at 2 decimal places. Changing it requires coordinated updates to protocol assertions, amount units, fees, and EVM conversion.
+- [ ] 本币符号、精度、地址前缀及官网只在CC58登记；核对 `core_const.rs` 的读取结果与交付链规一致。另在本国Fork设置独立EVM数字ChainId、金额政策与余额参数，按登记前缀重新生成本国账户，并保留通用签名域。<br>Register the symbol, precision, address prefix and website only in CC58. Verify that `core_const.rs` and the delivered specification read the same values. Separately configure the national numeric EVM chain ID, monetary policy and balance parameters, derive national accounts with the registered prefix, and preserve the common signing domain.
 
 ### 第5条　行政区与身份目录<br>Article 5. Administrative Regions and Identity Directories
 
@@ -324,16 +328,16 @@ PYCODE
 
 ### 第16条　单份链规字段<br>Article 16. Fields in the Single Specification
 
-- [ ] 按下表核对最终链规。加载入口用本国两个常量统一 `name`、`id`、`protocolId`，发布文件静态头部同步为相同值。<br>Check the final specification against the table below. The loader normalizes `name`, `id`, and `protocolId` using the two national constants. Set the release file’s static header to the same values.
+- [ ] 按下表核对最终链规。生成入口从CC58读取登记字段；加载入口严格核对，不自动修正错误值。发布文件与本国登记保持一致。<br>Check the final specification against the table below. Generation reads registered fields from CC58; loading strictly validates them without repairing incorrect values. Keep the release file consistent with the national registration.
 
 | 字段 / Field | 本国交付值 / National release value |
 |---|---|
-| `name` | `CHAIN_NAME` |
-| `id`、`protocolId` | `CHAIN_ID` |
-| `chainType` | 正式部署使用 `Live` / Use `Live` for production |
+| `name` | `COUNTRY_ENTRY.name`（现有 `CHAIN_NAME` 读取同一字段 / existing `CHAIN_NAME` reads this field） |
+| `id`、`protocolId` | `COUNTRY_ENTRY.id`、`COUNTRY_ENTRY.protocol_id`（CC58要求二者相等 / CC58 requires equality） |
+| `chainType` | `COUNTRY_ENTRY.chain_type`；正式互通要求 `Live` / production interoperability requires `Live` |
 | `bootNodes` | 本国 DNS、端口、PeerId / National DNS names, ports, and PeerIds |
-| `properties.cc58Format` | 本国 CC58 前缀 / National CC58 prefix |
-| `properties.tokenSymbol`、`properties.tokenDecimals` | 与本国 Runtime 一致 / Match the national Runtime |
+| `properties.cc58Format` | 读取本国CC58登记 / Read the national CC58 entry |
+| `properties.tokenSymbol`、`properties.tokenDecimals`、`properties.website` | 读取本国CC58登记，Runtime引用同一来源 / Read the national CC58 entry; Runtime references the same source |
 | `genesis.runtimeGenesis.code` | 本国创世 WASM / National genesis WASM |
 | `genesis.runtimeGenesis.patch` | 本国完整初始化结果 / Complete national initialization |
 
@@ -692,7 +696,7 @@ citizenchain exchange prepare --rpc "$RPC_A" --account "$SWAP_ACCOUNT" \
   --output "$CITIZENCHAIN_WORK_DIR/swap.request.json"
 ```
 
-按本清单现有crosschain sign、assemble、submit步骤对swap.request.json离线签名和提交，不创建第二套签名流程。核对最终执行成功、输入/输出与资金池余额变化、LP费包含在报价中且无额外本币FeePaid；不存在有效资金池时必须报告错误。桌面“跨链”页须显示实际链身份、币种精度和费用，Tab顺序为首页、跨链、交易记录、挖矿及其余入口。<br>Use this checklist's existing crosschain sign, assemble, and submit steps for swap.request.json, with no second signing flow. Verify finalized success, input/output and pool balance changes, LP-inclusive quotes, and no additional native FeePaid. Missing valid pools must produce an error. The desktop Cross-chain page must show actual chain identity, asset precision, and fees. Navigation is Home, Cross-chain, History, Mining, then the remaining entries.
+按本清单现有crosschain sign、assemble、submit步骤对swap.request.json离线签名和提交，不创建第二套签名流程。核对最终执行成功、输入/输出与资金池余额变化、LP费包含在报价中且无额外本币FeePaid；不存在有效资金池时必须报告错误。桌面“跨链交易”页须显示实际链身份、币种精度和费用，Tab顺序为首页、挖矿、跨链交易、交易记录及其余入口。<br>Use this checklist's existing crosschain sign, assemble, and submit steps for swap.request.json, with no second signing flow. Verify finalized success, input/output and pool balance changes, LP-inclusive quotes, and no additional native FeePaid. Missing valid pools must produce an error. The desktop Cross-chain Transactions page must show actual chain identity, asset precision, and fees. Navigation is Home, Mining, Cross-chain Transactions, History, then the remaining entries.
 
 ### 第24条　仅由发起链收费<br>Article 24. Only the Initiating Chain Charges
 
@@ -761,6 +765,8 @@ citizenchain exchange prepare --rpc "$RPC_A" --account "$SWAP_ACCOUNT" \
 - [ ] 全部部署项通过后记录本国上线结论和维护负责人；未完成项列明负责人及处理结果，完成后再上线。<br>After all deployment items pass, record the national launch decision and maintenance owner. Assign owners and resolutions to incomplete items and launch after they are completed.
 
 
-### 当前共通未解决项：本机RPC冷签连接<br>Current Shared Unresolved Item: Local RPC Cold-Signing Connection
+### 冷签部署验收边界<br>Cold-Signing Deployment Acceptance
 
-本项适用于各国Fork：当前exchange冷签预检查通过node/desktop/src/rpc.rs的rpc_post_url访问本机RPC，却选择公网证书客户端；与桌面会话证书不匹配，隔离验收在生成二维码前失败。该业务修复尚未执行。修复后必须实际验收exchange_cold_request、钱包原二维码签名响应和exchange_submit_cold，并检查最终链上事件／跨链回执。修复及完整验收通过前，部署完成清单中的冷签端到端项不得勾选；无需改变国家链规或重新创世。<br>This applies to every national fork: the exchange cold precheck accesses local RPC through node/desktop/src/rpc.rs rpc_post_url but selects the public-root client instead of the desktop session-certificate client. Isolated acceptance fails before QR creation; that business repair has not been applied. Afterwards, exercise exchange_cold_request, the wallet's existing QR response and exchange_submit_cold, then verify final on-chain events/cross-chain receipts. Do not check off end-to-end cold signing before the repair and complete acceptance pass. No national specification change or new genesis is required.
+必须验收节点生成请求、钱包完整审阅及签名、节点接收响应、最终链上事件／跨链回执，并核对该国实际部署的Runtime交易版本与钱包支持范围。组件单测或钱包绿色状态不代替端到端验收。源码中的占位版本不能直接当作已部署版本；当前完整冷签任务仍待继续验收。本机RPC客户端选择修复已实现并通过专用TLS回归，不再作为未解决项。<br>Verify node request creation, complete wallet review/signing, node response handling and final events/cross-chain receipts, including compatibility between the nationally deployed Runtime transaction version and wallet support. Component tests and a green wallet state do not establish end-to-end readiness. Placeholder source versions are not deployed versions. Full cold-signing acceptance remains pending. Local RPC client selection is implemented and passed dedicated TLS regression, so it is no longer an unresolved item.
+
+CC58登记及所有完整链规中的 `properties.rpcUrl` 均紧接 `website`，用于本国公共HTTPS RPC；尚未部署时为 `null`。正式部署时填写本国实际端点并沿用链规中现有 `rpcUrl` 字段，不另建地址清单。登记资料不能替代连接后对实际块0哈希的核对。部署时使用包含该字段的CC58正式版本，依赖仍按正式版本锁定。<br>In the CC58 registry and every complete chain specification, `properties.rpcUrl` immediately follows `website` and holds the country’s public HTTPS RPC, or `null` until deployed. Fill in the actual endpoint for deployment and reuse the existing chain-spec `rpcUrl` field, without a separate address list. Registry information does not replace verification of the connected chain’s actual block 0 hash. Use a CC58 release containing the field for deployment and retain a pinned release dependency.

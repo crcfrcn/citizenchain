@@ -804,7 +804,7 @@ fn test_chain_spec() -> node::chain::ChainSpec {
     properties.insert("tokenDecimals".into(), serde_json::json!(2));
     properties.insert("tokenSymbol".into(), serde_json::json!("GMB"));
 
-    node::chain::ChainSpec::builder(wasm, None)
+    node::chain::ChainSpec::builder(wasm, Default::default())
         .with_name("CitizenChain NodeGuard Test")
         .with_id("citizenchain-node-guard-test")
         .with_chain_type(ChainType::Development)

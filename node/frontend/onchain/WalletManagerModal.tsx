@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 管理桌面钱包目录、名称、当前选择及确认删除交互。 / Manage the desktop wallet directory, name, current selection and confirmation deletion interaction.
 
 import { accountIdToCc58, ADDRESS_INPUT_PLACEHOLDER } from "../client/cc58";
@@ -25,7 +27,7 @@ function signModeLabel(signMode: SignMode): string {
     case 'cold':
       return '冷钱包';
     default:
-      throw new Error(`不支持的 signMode: ${String(signMode)}`);
+      throw new Error(t("不支持的 signMode: {{v0}}", {v0: String(signMode)}));
   }
 }
 
@@ -47,6 +49,7 @@ function fenToYuan(fenStr: string): string {
 }
 
 export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate, onSelect }: Props) {
+  useTranslation();
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
   const [adding, setAdding] = useState(false);
@@ -132,13 +135,13 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
             disabled={adding || !name.trim() || !address.trim()}
             onClick={handleAdd}
           >
-            {adding ? '添加中...' : '添加'}
+            {adding ? t("添加中...") : t("添加")}
           </button>
-          <h3>钱包管理</h3>
-          <button type="button" className="wallet-manager-close" onClick={onClose} aria-label="关闭钱包管理">&times;</button>
+          <h3>{t("钱包管理")}</h3>
+          <button type="button" className="wallet-manager-close" onClick={onClose} aria-label={t("关闭钱包管理")}>&times;</button>
         </header>
 
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error">{t(error ?? '')}</div>}
 
         <div className="wallet-manager-body">
           <div className="wallet-manager-content">
@@ -146,7 +149,7 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
             <div className="wallet-add-section-top">
               <input
                 type="text"
-                placeholder="请输入钱包名称"
+                placeholder={t("请输入钱包名称")}
                 value={name}
                 onChange={(e) => setName((e.nativeEvent as InputEvent).isComposing
                   ? e.target.value : limitWalletName(e.target.value))}
@@ -155,12 +158,12 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
               />
               <input
                 type="text"
-                placeholder={ADDRESS_INPUT_PLACEHOLDER}
+                placeholder={t(ADDRESS_INPUT_PLACEHOLDER ?? '')}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 className="wallet-add-input"
               />
-              <button type="button" className="scan-icon-btn" onClick={() => setShowScan(true)} title="扫码填入">
+              <button type="button" className="scan-icon-btn" onClick={() => setShowScan(true)} title={t("扫码填入")}>
                 <span aria-hidden="true" style={{display:"inline-block",width:18,height:18,backgroundColor:"currentColor",maskImage:`url("${scanIcon}")`,WebkitMaskImage:`url("${scanIcon}")`,maskSize:"contain",WebkitMaskSize:"contain",maskRepeat:"no-repeat",WebkitMaskRepeat:"no-repeat"}} />
               </button>
             </div>
@@ -177,7 +180,7 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
             {/* 钱包列表（下方，可滚动） / List of wallets (below, scrollable) */}
             <div className="wallet-list-scroll">
               {wallets.length === 0 && (
-                <p style={{ color: 'var(--text-muted)', textAlign: 'center' }}>暂无钱包</p>
+                <p style={{ color: 'var(--text-muted)', textAlign: 'center' }}>{t("暂无钱包")}</p>
               )}
               {wallets.map((w) => {
                 const bal = balances[w.accountId];
@@ -190,7 +193,7 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
                       <button
                         type="button"
                         className={`wallet-radio cold ${confirmDeleteAccountId === w.accountId ? 'confirm' : ''}`}
-                        aria-label={`${confirmDeleteAccountId === w.accountId ? '确认删除' : '删除'}${w.name}`}
+                        aria-label={t("{{v0}}{{v1}}", {v0: confirmDeleteAccountId === w.accountId ? t('确认删除') : t('删除'), v1: w.name})}
                         disabled={deletePending}
                         onClick={(e) => { e.stopPropagation(); void handleDeleteClick(w.accountId); }}
                       />
@@ -199,8 +202,8 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
                       checked={w.accountId === activeAccountId}
                       readOnly
                       className={`wallet-radio ${w.signMode}`}
-                      title={signModeLabel(w.signMode)}
-                      aria-label={`${w.name}（${signModeLabel(w.signMode)}）`}
+                      title={t(signModeLabel(w.signMode) ?? '')}
+                      aria-label={`${w.name}（${t(signModeLabel(w.signMode))}）`}
                       tabIndex={-1}
                       onClick={(e) => e.preventDefault()}
                     />}
@@ -208,8 +211,8 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
                       <span className="wallet-row-name">{w.name}</span>
                       <span className="wallet-row-address">{accountIdToCc58(w.accountId)}</span>
                       <span className="wallet-row-balance" title={bal?.status === 'error' ? bal.message : undefined}>
-                        {bal?.status === 'ready' ? `${fenToYuan(bal.balance)} 元`
-                          : bal?.status === 'error' ? '查询失败' : '查询中...'}
+                        {bal?.status === 'ready' ? t("{{v0}} 元", {v0: fenToYuan(bal.balance)})
+                          : bal?.status === 'error' ? t("查询失败") : t("查询中...")}
                       </span>
                     </button>
                   </div>

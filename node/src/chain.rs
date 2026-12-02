@@ -1,17 +1,20 @@
 //! 构造链配置和新鲜创世状态，并校验节点守卫创世资料。 / Construct chain configuration and fresh creation state, and verify the node to guard the creation data.
 
 use primitives::core_const::{
-    CC58_FORMAT, CHAIN_ID, CHAIN_NAME, ETHEREUM_CHAIN_ID, EVM_DECIMALS, WEBSITE,
-    TOKEN_DECIMALS, TOKEN_SYMBOL,
+    CC58_FORMAT, CHAIN_ID, CHAIN_NAME, ETHEREUM_CHAIN_ID, EVM_DECIMALS, TOKEN_DECIMALS,
+    TOKEN_SYMBOL, WEBSITE,
 };
 use sc_chain_spec::ChainSpec as _;
 use sc_chain_spec::ChainType;
+use primitives::cid::code::COUNTRY_ENTRY;
 
 use sc_chain_spec::Properties;
 use sc_network::config::MultiaddrWithPeerId;
 use std::str::FromStr;
 
-#[derive(Default, Clone, serde::Serialize, serde::Deserialize, sc_chain_spec::ChainSpecExtension)]
+#[derive(
+    Default, Clone, serde::Serialize, serde::Deserialize, sc_chain_spec::ChainSpecExtension,
+)]
 #[serde(rename_all = "camelCase")]
 pub struct Extensions {
     #[serde(default)]
@@ -29,10 +32,14 @@ pub(crate) fn chain_config() -> Result<ChainSpec, String> {
     chain_config_from_bytes(CHAIN_SPEC_PLAIN)
 }
 
-/// 严格核对本国链规与手写协议常量，原始创世资料保持不变。 / Verify the national specification against handwritten protocol constants without changing genesis.
+/// 核对国家链规、登记派生身份及本国协议参数，原始创世资料保持不变。 / Check the national specification against registered identity and national protocol parameters without changing genesis.
 pub(crate) fn chain_config_from_bytes(bytes: &[u8]) -> Result<ChainSpec, String> {
-    let country = CHAIN_ID.strip_prefix("citizenchain-").ok_or("编译链ID无效")?.to_ascii_uppercase();
-    chains::parse(&country, bytes)?;
+    let country = primitives::cid::code::country_code_text(&primitives::cid::code::COUNTRY_CODE)
+        .ok_or("编译国家代码无效")?;
+    chains::parse(country, bytes)?;
+    // 登记声明仍须由当前互通实现支持，不能只凭登记宣称算法可用。 / Registration must be supported by the actual interoperability implementation.
+    crosschain::RegisteredNetwork::from_entry(COUNTRY_ENTRY)
+        .ok_or("本国CC58登记不完整或超出当前互通能力")?;
     let document: std::collections::BTreeMap<String, Box<serde_json::value::RawValue>> =
         serde_json::from_slice(bytes).map_err(|e| format!("解析 chainspec 失败: {e}"))?;
     let properties: serde_json::Value = serde_json::from_str(
@@ -45,26 +52,48 @@ pub(crate) fn chain_config_from_bytes(bytes: &[u8]) -> Result<ChainSpec, String>
     if properties["enabled"] != serde_json::json!(true) {
         return Err("国家链规未启用或待完善".into());
     }
-    let country = CHAIN_ID.strip_prefix("citizenchain-").ok_or("编译链ID无效")?.to_ascii_uppercase();
     if properties["countryCode"] != serde_json::json!(country) {
         return Err("国家链规与本国编译身份不一致".into());
     }
-    let names = properties["countryName"].as_object().ok_or("国家名称六字段缺失")?;
-    let country_name = primitives::cid::code::COUNTRY_CN_INFO;
-    if names.len() != 6 { return Err("国家名称必须恰好包含六字段".into()); }
+    let names = properties["countryName"]
+        .as_object()
+        .ok_or("国家名称六字段缺失")?;
+    let country_name = primitives::cid::code::COUNTRY_INFO;
+    if names.len() != 6 {
+        return Err("国家名称必须恰好包含六字段".into());
+    }
     for (field, expected) in [
-        ("full_name", country_name.full_name), ("short_name", country_name.short_name),
-        ("full_name_zh", country_name.full_name_zh), ("short_name_zh", country_name.short_name_zh),
-        ("full_name_en", country_name.full_name_en), ("short_name_en", country_name.short_name_en),
+        ("full_name", country_name.full_name),
+        ("short_name", country_name.short_name),
+        ("full_name_zh", country_name.full_name_zh),
+        ("short_name_zh", country_name.short_name_zh),
+        ("full_name_en", country_name.full_name_en),
+        ("short_name_en", country_name.short_name_en),
     ] {
-        if names.get(field).and_then(serde_json::Value::as_str).map(str::as_bytes) != Some(expected.as_bytes()) {
-            return Err(format!("国家名称{field}与本国code.rs定义不一致"));
+        if names
+            .get(field)
+            .and_then(serde_json::Value::as_str)
+            .map(str::as_bytes)
+            != Some(expected.as_bytes())
+        {
+            return Err(format!("国家名称{field}与本国CC58登记不一致"));
         }
     }
-    for (key, expected) in [("name", CHAIN_NAME), ("id", CHAIN_ID), ("protocolId", CHAIN_ID)] {
-        let actual: String = serde_json::from_str(document.get(key).ok_or_else(|| format!("链规缺少{key}"))?.get())
-            .map_err(|error| format!("链规{key}无效: {error}"))?;
-        if actual != expected { return Err(format!("链规{key}与本国编译身份不一致")); }
+    for (key, expected) in [
+        ("name", CHAIN_NAME),
+        ("id", CHAIN_ID),
+        ("protocolId", COUNTRY_ENTRY.protocol_id),
+    ] {
+        let actual: String = serde_json::from_str(
+            document
+                .get(key)
+                .ok_or_else(|| format!("链规缺少{key}"))?
+                .get(),
+        )
+        .map_err(|error| format!("链规{key}无效: {error}"))?;
+        if actual != expected {
+            return Err(format!("链规{key}与本国编译身份不一致"));
+        }
     }
     if properties["cc58Format"] != serde_json::json!(CC58_FORMAT)
         || properties["tokenDecimals"] != serde_json::json!(TOKEN_DECIMALS)
@@ -76,10 +105,17 @@ pub(crate) fn chain_config_from_bytes(bytes: &[u8]) -> Result<ChainSpec, String>
         return Err("链规地址或币种参数与本国Runtime常量不一致".into());
     }
     for key in ["rpcUrl", "website"] {
-        let value = properties[key].as_str().ok_or_else(|| format!("链规缺少{key}"))?;
+        let value = properties[key]
+            .as_str()
+            .ok_or_else(|| format!("链规缺少{key}"))?;
         let url = reqwest::Url::parse(value).map_err(|_| format!("链规{key}无效"))?;
-        if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
-            || url.query().is_some() || url.fragment().is_some() || url.path() != "/" {
+        if url.scheme() != "https"
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.path() != "/"
+        {
             return Err(format!("链规{key}必须为HTTPS根地址"));
         }
     }
@@ -104,9 +140,12 @@ pub fn fresh_genesis_config() -> Result<ChainSpec, String> {
         .map_err(|error| format!("解析冻结链规失败: {error}"))?;
     let mut properties: Properties = serde_json::from_value(frozen["properties"].clone())
         .map_err(|error| format!("国家元数据无效: {error}"))?;
-    properties.insert("cc58Format".into(), serde_json::json!(CC58_FORMAT));
-    properties.insert("tokenDecimals".into(), serde_json::json!(TOKEN_DECIMALS));
-    properties.insert("tokenSymbol".into(), serde_json::json!(TOKEN_SYMBOL));
+    // 登记字段整体取自CC58；链规只保留启动、机构等非登记配置。 / Copy registered metadata from CC58, retaining deployment-specific settings in the specification.
+    let registered = serde_json::to_value(COUNTRY_ENTRY.properties)
+        .map_err(|error| format!("CC58登记序列化失败: {error}"))?;
+    properties.extend(registered.as_object().ok_or("CC58登记属性无效")?.clone());
+    let chain_type: ChainType = serde_json::from_value(serde_json::json!(COUNTRY_ENTRY.chain_type))
+        .map_err(|error| format!("CC58链类型无效: {error}"))?;
 
     // 从冻结主网 chainspec 原样复用已部署的 bootnode 地址(数量以该文件为准,不在此写死: / From the frozen main network chainspec, reuse the deployed bootnode address as it is (the number is subject to the file, not written here:
     // 节点逐台上线时 bootNodes 会增删,注释里记数字必然漂), / When the nodes are online one by one, bootNodes will be added or deleted, and the numbers in the comments will inevitably drift),
@@ -129,15 +168,20 @@ pub fn fresh_genesis_config() -> Result<ChainSpec, String> {
     // 汇总配置类型，在 host 构出完整 JSON，再 `with_genesis_config_patch` 注入。 / Summarize the configuration type, construct the complete JSON in host, and then inject `with_genesis_config_patch`.
     let genesis_patch = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
 
-    Ok(crate::chain::ChainSpec::builder(wasm, Extensions::default())
-        .with_name(CHAIN_NAME)
-        .with_id(CHAIN_ID)
-        .with_chain_type(ChainType::Live)
-        .with_protocol_id(CHAIN_ID)
-        .with_properties(properties)
-        .with_boot_nodes(boot_nodes)
-        .with_genesis_config_patch(genesis_patch)
-        .build())
+    Ok(
+        crate::chain::ChainSpec::builder(wasm, Extensions {
+            description: COUNTRY_ENTRY.description.into(),
+            ..Extensions::default()
+        })
+            .with_name(CHAIN_NAME)
+            .with_id(CHAIN_ID)
+            .with_chain_type(chain_type)
+            .with_protocol_id(COUNTRY_ENTRY.protocol_id)
+            .with_properties(properties)
+            .with_boot_nodes(boot_nodes)
+            .with_genesis_config_patch(genesis_patch)
+            .build(),
+    )
 }
 
 /// 正式守卫唯一基准：冻结chainspec在内存构建并验证，不读取链库块0或生成新创世。 / The only benchmark for official guard: freeze chainspec in memory construction and verification, do not read chain library block 0 or generate new creation.

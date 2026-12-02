@@ -1,3 +1,5 @@
+import {t} from 'i18next';
+import {useTranslation} from 'react-i18next';
 // 填写并准备安全基金转账提案。 / Fill in and prepare the safety fund transfer proposal.
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
@@ -23,6 +25,7 @@ type Props = {
 };
 
 export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAccountId, roleSigners, onBack, onSuccess }: Props) {
+  useTranslation();
   const [step, setStep] = useState<TransferProposalStep>('form');
 
   const [selectedSigner, setSelectedSigner] = useState<RoleSigner | null>(
@@ -63,7 +66,7 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
     const amount = parseFloat(amountYuan.replace(/,/g, ''));
     if (isNaN(amount) || amount < 1.11) return '转账金额不能低于 1.11 元';
     const remarkBytes = new TextEncoder().encode(remark);
-    if (remarkBytes.length > 256) return `备注超过 256 字节（当前 ${remarkBytes.length}）`;
+    if (remarkBytes.length > 256) return t("备注超过 256 字节（当前 {{v0}}）", {v0: remarkBytes.length});
     return null;
   };
 
@@ -122,7 +125,7 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
 
   return (
     <TransferProposalDialog
-      title="安全基金转账提案"
+      title={t("安全基金转账提案")}
       institutionName={fullName}
       step={step}
       generating={submitting}
@@ -144,10 +147,10 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
     >
       {step === 'form' && (
         <div className="create-proposal-form">
-          {formError && <div className="error" role="alert">{formError}</div>}
+          {formError && <div className="error" role="alert">{t(formError ?? '')}</div>}
 
           <div className="wallet-form-field">
-            <label htmlFor="transfer-signer">发起岗位人员</label>
+            <label htmlFor="transfer-signer">{t("发起岗位人员")}</label>
             <select id="transfer-signer"
               value={selectedSigner?selectedSigner.personCid+':'+selectedSigner.roleCode:''}
               onChange={(e) => {
@@ -156,12 +159,12 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
               }}
               disabled={roleSigners.length <= 1 || submitting}
             >
-              {roleSigners.length === 0 && <option value="">无已授权岗位</option>}
+              {roleSigners.length === 0 && <option value="">{t("无已授权岗位")}</option>}
               {roleSigners.length === 1 ? (
                 <option value={roleSigners[0].personCid+':'+roleSigners[0].roleCode}>{roleSigners[0].roleName} · {accountIdToCc58(roleSigners[0].accountId)}</option>
               ) : (
                 <>
-                  <option value="">请选择…</option>
+                  <option value="">{t("请选择…")}</option>
                   {roleSigners.map((w) => (
                     <option key={w.personCid+':'+w.roleCode} value={w.personCid+':'+w.roleCode}>{w.roleName} · {accountIdToCc58(w.accountId)}</option>
                   ))}
@@ -172,27 +175,27 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
 
 
           <div className="wallet-form-field">
-            <label htmlFor="transfer-source">转出地址（安全基金账户）</label>
+            <label htmlFor="transfer-source">{t("转出地址（安全基金账户）")}</label>
             <input id="transfer-source" type="text" value={accountIdToCc58(institutionAccountId)} readOnly />
           </div>
 
           <div className="wallet-form-field">
-            <label htmlFor="transfer-recipient">收款地址</label>
+            <label htmlFor="transfer-recipient">{t("收款地址")}</label>
             <div className="address-input-row">
               <input id="transfer-recipient"
                 type="text" value={beneficiary}
                 onChange={(e) => setBeneficiary(e.target.value)}
-                placeholder={ADDRESS_INPUT_PLACEHOLDER}
+                placeholder={t(ADDRESS_INPUT_PLACEHOLDER ?? '')}
                 disabled={submitting}
               />
-              <button type="button" className="scan-icon-btn" onClick={() => setShowAddressScan(true)} disabled={submitting} title="扫码填入">
+              <button type="button" className="scan-icon-btn" onClick={() => setShowAddressScan(true)} disabled={submitting} title={t("扫码填入")}>
                 <span aria-hidden="true" style={{display:"inline-block",width:18,height:18,backgroundColor:"currentColor",maskImage:`url("${scanIcon}")`,WebkitMaskImage:`url("${scanIcon}")`,maskSize:"contain",WebkitMaskSize:"contain",maskRepeat:"no-repeat",WebkitMaskRepeat:"no-repeat"}} />
               </button>
             </div>
           </div>
 
           <div className="wallet-form-field">
-            <label htmlFor="transfer-amount">转账金额（元，最少 1.11）</label>
+            <label htmlFor="transfer-amount">{t("转账金额（元，最少 1.11）")}</label>
             <input id="transfer-amount"
               type="text" inputMode="decimal" value={amountYuan}
               onChange={(e) => {
@@ -209,11 +212,11 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
           </div>
 
           <div className="wallet-form-field">
-            <label htmlFor="transfer-remark">转账备注（选填）</label>
+            <label htmlFor="transfer-remark">{t("转账备注（选填）")}</label>
             <textarea id="transfer-remark" className="institution-transfer-remark"
               value={remark}
               onChange={(e) => setRemark(e.target.value)}
-              placeholder="输入备注收1.00元备注手续费。" disabled={submitting}
+              placeholder={t("输入备注收1.00元备注手续费。")} disabled={submitting}
             />
           </div>
         </div>
@@ -236,21 +239,21 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
       )}
 
       {step === 'submit' && (
-        <div className="vote-signing-body"><p className="qr-instruction">正在提交提案到链…</p></div>
+        <div className="vote-signing-body"><p className="qr-instruction">{t("正在提交提案到链…")}</p></div>
       )}
 
       {step === 'done' && (
         <div className="vote-signing-body">
           <div className="vote-success">
-            <p>安全基金转账提案已提交</p>
-            {txHash && <code className="tx-hash">交易哈希: {txHash}</code>}
+            <p>{t("安全基金转账提案已提交")}</p>
+            {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
           </div>
         </div>
       )}
 
       {step === 'error' && (
         <div className="vote-signing-body">
-          <div className="error">{error}</div>
+          <div className="error">{t(error ?? '')}</div>
         </div>
       )}
     </TransferProposalDialog>

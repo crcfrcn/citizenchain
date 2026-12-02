@@ -5,9 +5,17 @@ use sp_core::crypto::{Cc58AddressFormat, Cc58Codec};
 #[test]
 fn actual_sdk_uses_cc58_registry_and_china_default() {
     assert!(Cc58AddressFormat::all_names().contains(&"citizenchain-cn"));
-    assert!(Cc58AddressFormat::all().iter().any(|format| Cc58AddressFormat::from(*format).prefix() == 2027));
+    assert!(Cc58AddressFormat::all()
+        .iter()
+        .any(|format| Cc58AddressFormat::from(*format).prefix() == 2027));
     assert_eq!(sp_core::crypto::default_cc58_version().prefix(), 2027);
-    assert_eq!(primitives::core_const::CC58_FORMAT, 2027);
+    assert_eq!(
+        primitives::core_const::CC58_FORMAT,
+        primitives::cid::code::country_entry(primitives::cid::code::COUNTRY_CODE)
+            .unwrap()
+            .properties
+            .cc58_format
+    );
 }
 
 #[test]

@@ -78,7 +78,7 @@ pub fn parse_cid_number_parts_bytes(raw: &[u8]) -> Result<CidNumberParts, &'stat
 ///
 /// 机构 CID 的 R5 固定为“省码 2 字节 + 市码 3 字节”。所有需要按机构 CID / The R5 of the institution CID is fixed as "2 bytes of provincial code + 3 bytes of city code". All need to be according to the institution CID
 /// 推导治理或登记作用域的模块必须复用本函数，不得自行切割字符串形成第二真源。 / Modules that deduce governance or register scope must reuse this function and must not cut strings to form a second true source by themselves.
-/// 人主体(公民/居民/智能人)CID 去地域化,R5 = CN 国家码 + 号段,不承载省/市作用域; / Human subject (citizen/resident/intelligent person) CID de-regionalization, R5 = CN country code + segment, does not carry the provincial/municial scope;
+/// 人主体(公民/居民/智能人)CID 去地域化,R5 = 本国国家码 + 号段,不承载省/市作用域; / Human subject (citizen/resident/intelligent person) CID de-regionalization, R5 = national country code + segment, does not carry the provincial/municial scope;
 /// 传入人主体 CID 即 fail-closed 返回错误,杜绝把号段误读成区划码。 / The input body CID, that is, fail-closed, returns an error, eliminating the misreading of the number segment as a zoning code.
 pub fn cid_scope_codes(raw: &[u8]) -> Result<([u8; 2], [u8; 3]), &'static str> {
     let parts = parse_cid_number_parts_bytes(raw)?;
@@ -142,7 +142,9 @@ pub fn parse_cid_number_parts(raw: &str) -> Result<CidNumberParts, &'static str>
     {
         return Err("cid_number year segment invalid");
     }
-    let year = segments[3].parse::<u32>().map_err(|_| "cid_number year exceeds u32")?;
+    let year = segments[3]
+        .parse::<u32>()
+        .map_err(|_| "cid_number year exceeds u32")?;
     // 四位旧年份（含前导零）原样兼容；新年份只接受唯一规范写法。 / The four old years (including leading zeros) are compatible as they are; the new year only accepts the unique standardized writing method.
     if format!("{year:04}") != segments[3] {
         return Err("cid_number year is not canonical");
