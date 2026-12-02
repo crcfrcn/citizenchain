@@ -69,6 +69,36 @@ void main() {
     }
     expect(qrSigningBytes(input, accountId: account), input.payloadBytes);
   });
+  test('译文只用于审阅，金额精度、付款与收款账户、备注和签名字节不变', () {
+    final input = request(payload: transfer(remark: 'Keep {arg0} 原文'));
+    const translations = {
+      '转账': 'Transfer',
+      '{arg0}（最小单位）': '{arg0} (base units)',
+      '原生资产': 'native asset',
+      '，备注：{arg0}': ', memo: {arg0}',
+      '转账 {arg0} {arg1} 给 {arg2}{arg3}': 'Transfer {arg0} {arg1} to {arg2}{arg3}',
+      '签名请求指定的账户与所选账户不一致，已拒绝签名': 'Signing refused: wrong signing account.',
+    };
+    final localized = QrReviewService(context: ReviewContext(
+      networkByGenesis: (_) => null,
+      encodeAddress: (_, _) => throw StateError('No registered prefix'),
+      translate: (message, values) => (translations[message] ?? message)
+          .replaceAllMapped(RegExp(r'\{arg(\d+)\}'), (match) => values[int.parse(match[1]!)]),
+    ));
+    final reference = service.verifyPayload(input, accountId: account);
+    final review = localized.verifyPayload(input, accountId: account);
+    expect(review.canSign, reference.canSign);
+    expect(review.actionLabel, 'Transfer');
+    expect(review.decoded!.summary, contains('Transfer 1234 (base units) native asset'));
+    expect(review.decoded!.summary, contains('memo: Keep {arg0} 原文'));
+    for (final key in ['account_id', 'recipient_account_id', 'remark', 'genesis_hash']) {
+      expect(review.decoded!.fields[key], reference.decoded!.fields[key]);
+    }
+    expect(qrSigningBytes(input, accountId: account), input.payloadBytes);
+    final refused = localized.verifyPayload(input, accountId: '0x${'03' * 32}');
+    expect(refused.canSign, isFalse);
+    expect(refused.rejectReason, 'Signing refused: wrong signing account.');
+  });
   test('错误动作、账户、裸哈希、截断和尾随字节均拒绝', () {
     expect(service.verifyPayload(request(action: 0x0500)).canSign, isFalse);
     expect(
