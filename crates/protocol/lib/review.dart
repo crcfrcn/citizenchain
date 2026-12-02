@@ -58,7 +58,9 @@ class SignReviewRequest {
   }) : payloadBytes = Uint8List.fromList(payloadBytes).asUnmodifiableView();
   final int action;
   final int algorithmHint;
-  bool acceptsAlgorithm(int algorithm) => (algorithm == 1 || algorithm == 2) && (algorithmHint == 0 || algorithmHint == algorithm);
+  bool acceptsAlgorithm(int algorithm) =>
+      (algorithm == 1 || algorithm == 2) &&
+      (algorithmHint == 0 || algorithmHint == algorithm);
   final Uint8List payloadBytes;
   final String signerAccountId;
   final int? expiresAt;
@@ -258,7 +260,9 @@ class QrActions {
 
   static int fromDecodedAction(String action) {
     // 公民参选身份确认复用 a=2 的公民身份签名域，具体身份等级由 payload 字段展示。 / The citizenship signature domain of a=2 is used to confirm the identity of citizens, and the specific identity level is displayed by the payload field.
-    if (action == 'citizen_candidate_identity') return citizenIdentity;
+    if (action == 'citizen_candidate_identity') {
+      return citizenIdentity;
+    }
     return GeneratedQrActionRegistry.actionCodeForKey(action) ?? 0;
   }
 }
@@ -534,7 +538,9 @@ class InstitutionCode {
     while (end > 0 && bytes[end - 1] == 0) {
       end--;
     }
-    if (end == 0) return '';
+    if (end == 0) {
+      return '';
+    }
     return utf8
         .decode(bytes.sublist(0, end), allowMalformed: true)
         .toUpperCase();
@@ -622,7 +628,9 @@ class InstitutionCode {
   /// 个人/个人多签不算机构账户; / Individual/personal multi-signature does not count as an institutional account;
   /// 固定治理档(NRC/PRC/PRB/FRG/NJD)是 china 内建创世账户,走固定治理路径,也不算机构账户。 / Fixed governance file (NRC/PRC/PRB/FRG/NJD) is a china built-in Genesis account. If you take a fixed governance path, it is not an institutional account.
   static bool isInstitution(String code) {
-    if (isFixedGovernance(code)) return false;
+    if (isFixedGovernance(code)) {
+      return false;
+    }
     return isPublicLegal(code) ||
         isPrivateLegal(code) ||
         _unincorporatedCodes.contains(code);
@@ -726,7 +734,9 @@ class DecodedCidAccountAuthorizationTemplate {
   ///
   /// 换绑时新账户不得等于当前绑定账户；失败返回 null，调用端必须红色拒绝。 / When changing the binding, the new account shall not be equal to the current binding account; if it fails, null will be returned, and the caller must be rejected in red.
   Uint8List? materialize(Uint8List accountId) {
-    if (accountId.length != 32) return null;
+    if (accountId.length != 32) {
+      return null;
+    }
     final chainCurrentAccountId = currentAccountId;
     if (chainCurrentAccountId != null &&
         chainCurrentAccountId == PayloadDecoder._bytesToLowerHex(accountId)) {
@@ -859,7 +869,9 @@ class PayloadDecoder {
         return null;
       }
       final contacts = data['contacts'] as List;
-      if (contacts.isEmpty || contacts.length > 128) return null;
+      if (contacts.isEmpty || contacts.length > 128) {
+        return null;
+      }
       var previous = '';
       final review = <String>[];
       for (final item in contacts) {
@@ -920,7 +932,9 @@ class PayloadDecoder {
       if (expectedAction == 'contacts_delete') {
         return _decodeContactsDelete(raw);
       }
-      if (expectedAction == 'topup') return _decodeTopup(raw);
+      if (expectedAction == 'topup') {
+        return _decodeTopup(raw);
+      }
       if (expectedAction == 'cid_rebind') {
         return _decodeCidRebind(raw);
       }
@@ -932,26 +946,36 @@ class PayloadDecoder {
       }
       if (expectedAction == 'mls_device_bind') {
         final deviceBinding = _decodeMlsDeviceBind(raw);
-        if (deviceBinding != null) return deviceBinding;
+        if (deviceBinding != null) {
+          return deviceBinding;
+        }
       }
       if (expectedAction == 'square_account_action') {
         final squareAction = _decodeSquareAccountAction(raw);
-        if (squareAction != null) return squareAction;
+        if (squareAction != null) {
+          return squareAction;
+        }
       }
       if (expectedAction == 'publish') {
         final publish = _decodePublishAuthorization(raw);
-        if (publish != null) return publish;
+        if (publish != null) {
+          return publish;
+        }
       }
       if (expectedAction == 'citizenserve_cloudflare_publish') {
         final publish = _decodePublishAuthorization(
           raw,
           citizenserveCloudflare: true,
         );
-        if (publish != null) return publish;
+        if (publish != null) {
+          return publish;
+        }
       }
       if (expectedAction == 'node_deploy') {
         final deployment = _decodeNodeDeployAuthorization(raw);
-        if (deployment != null) return deployment;
+        if (deployment != null) {
+          return deployment;
+        }
       }
       if (raw.length == _roleAccessPayloadLen &&
           _hasPrefix(raw, _roleAccessPrefix)) {
@@ -977,7 +1001,9 @@ class PayloadDecoder {
     // 不按 spec_version 锁布局,合法新 spec 可直接解码,布局变了 strict 模式自动拦截。 / Without locking the layout according to spec_version, the legal new spec can be directly decoded, and the layout changes to strict mode and automatically intercepts.
     try {
       final bytes = _hexToBytes(payloadHex);
-      if (bytes.length < 2) return null;
+      if (bytes.length < 2) {
+        return null;
+      }
 
       final palletIndex = bytes[0];
       final callIndex = bytes[1];
@@ -1161,7 +1187,9 @@ class PayloadDecoder {
           final action = isPublic
               ? 'propose_public_institution_policy'
               : 'propose_private_institution_policy';
-          if (expectedAction != null && expectedAction != action) return null;
+          if (expectedAction != null && expectedAction != action) {
+            return null;
+          }
           return _decodeInstitutionPolicy(
             bytes,
             action: action,
@@ -1407,7 +1435,9 @@ class PayloadDecoder {
       'config_hash',
       'recovery_hash',
     ];
-    if (raw.length > 4096) return null;
+    if (raw.length > 4096) {
+      return null;
+    }
     final lines = utf8.decode(raw).split('\n');
     if (lines.length != 14 ||
         lines.first != 'CitizenServe Topup' ||
@@ -1417,9 +1447,13 @@ class PayloadDecoder {
     final values = <String, String>{};
     for (var i = 0; i < keys.length; i++) {
       final prefix = '${keys[i]}=', line = lines[i + 1];
-      if (!line.startsWith(prefix)) return null;
+      if (!line.startsWith(prefix)) {
+        return null;
+      }
       final value = line.substring(prefix.length);
-      if (value.isEmpty || value.contains('\r')) return null;
+      if (value.isEmpty || value.contains('\r')) {
+        return null;
+      }
       values[keys[i]] = value;
     }
     if (values['service_origin'] != 'https://www.crcfrcn.com' ||
@@ -1496,7 +1530,9 @@ class PayloadDecoder {
       return null;
     }
     final id = values['package_id']!;
-    if (!RegExp(r'^pkg_[1-9][0-9]{0,14}$').hasMatch(id)) return null;
+    if (!RegExp(r'^pkg_[1-9][0-9]{0,14}$').hasMatch(id)) {
+      return null;
+    }
     final amount = BigInt.parse(id.substring(4));
     final coin = amount * BigInt.from(100000);
     if (coin > BigInt.parse('18446744073709551615') ||
@@ -1537,7 +1573,9 @@ class PayloadDecoder {
     }
     var offset = fixedPrefixLength + compactLength;
     final accountsEnd = offset + accountCount * 32;
-    if (accountsEnd + trailerLength != bytes.length) return null;
+    if (accountsEnd + trailerLength != bytes.length) {
+      return null;
+    }
 
     final currentDefaultAccountId = _bytesToLowerHex(bytes.sublist(32, 64));
     final orderedAccountIds = <String>[];
@@ -1545,13 +1583,19 @@ class PayloadDecoder {
     for (var index = 0; index < accountCount; index++) {
       final accountId = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
       offset += 32;
-      if (!seen.add(accountId)) return null;
+      if (!seen.add(accountId)) {
+        return null;
+      }
       orderedAccountIds.add(accountId);
     }
-    if (orderedAccountIds.first == currentDefaultAccountId) return null;
+    if (orderedAccountIds.first == currentDefaultAccountId) {
+      return null;
+    }
 
     final expiresAt = _readU64Le(bytes, accountsEnd);
-    if (expiresAt <= 0) return null;
+    if (expiresAt <= 0) {
+      return null;
+    }
     // 末尾 nonce 必须恰好 16 字节且已经由上面的总长度校验覆盖；它只防重放， / The last nonce must be exactly 16 bytes and has been covered by the total length check above; it only prevents playback,
     // 不在确认页展示原始值。 / The original value is not displayed on the confirmation page.
     final fields = <String, String>{
@@ -1574,12 +1618,18 @@ class PayloadDecoder {
   static DecodedPayload? _decodeMlsDeviceBind(Uint8List bytes) {
     var offset = 0;
     final cid = _readCidNumber(bytes, offset);
-    if (cid == null) return null;
+    if (cid == null) {
+      return null;
+    }
     offset = cid.$2;
-    if (offset + 8 > bytes.length) return null;
+    if (offset + 8 > bytes.length) {
+      return null;
+    }
     final bindingRevision = _readU64Le(bytes, offset);
     offset += 8;
-    if (bindingRevision <= 0) return null;
+    if (bindingRevision <= 0) {
+      return null;
+    }
 
     final account = _readStrictBoundedUtf8(bytes, offset, maxLength: 66);
     if (account == null || !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(account.$1)) {
@@ -1592,9 +1642,13 @@ class PayloadDecoder {
       return null;
     }
     offset = publicKey.$2;
-    if (offset + 8 != bytes.length) return null;
+    if (offset + 8 != bytes.length) {
+      return null;
+    }
     final issuedAt = _readU64Le(bytes, offset);
-    if (issuedAt <= 0) return null;
+    if (issuedAt <= 0) {
+      return null;
+    }
 
     final fields = <String, String>{
       'cid_number': cid.$1,
@@ -1616,7 +1670,9 @@ class PayloadDecoder {
   static DecodedPayload? _decodeSquareAccountAction(Uint8List bytes) {
     var offset = 0;
     final action = _readStrictBoundedUtf8(bytes, offset, maxLength: 64);
-    if (action == null) return null;
+    if (action == null) {
+      return null;
+    }
     offset = action.$2;
     final actionLabel = switch (action.$1) {
       'subscribe_membership' => '订阅会员',
@@ -1624,7 +1680,9 @@ class PayloadDecoder {
       'delete_account' => '注销用户',
       _ => null,
     };
-    if (actionLabel == null) return null;
+    if (actionLabel == null) {
+      return null;
+    }
 
     final account = _readStrictBoundedUtf8(bytes, offset, maxLength: 66);
     if (account == null || !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(account.$1)) {
@@ -1632,19 +1690,27 @@ class PayloadDecoder {
     }
     offset = account.$2;
     final challenge = _readStrictBoundedUtf8(bytes, offset, maxLength: 128);
-    if (challenge == null || challenge.$1.isEmpty) return null;
+    if (challenge == null || challenge.$1.isEmpty) {
+      return null;
+    }
     offset = challenge.$2;
 
     String? membershipLevel;
     if (action.$1 == 'subscribe_membership') {
       final level = _readStrictBoundedUtf8(bytes, offset, maxLength: 64);
-      if (level == null || level.$1.isEmpty) return null;
+      if (level == null || level.$1.isEmpty) {
+        return null;
+      }
       membershipLevel = level.$1;
       offset = level.$2;
     }
-    if (offset + 8 != bytes.length) return null;
+    if (offset + 8 != bytes.length) {
+      return null;
+    }
     final expiresAt = _readU64Le(bytes, offset);
-    if (expiresAt <= 0) return null;
+    if (expiresAt <= 0) {
+      return null;
+    }
 
     final fields = <String, String>{
       'action_type': action.$1,
@@ -1799,14 +1865,20 @@ class PayloadDecoder {
     var offset = 2;
     String? destination;
     if (action == 'crosschain_send') {
-      if (offset + 32 > bytes.length) return null;
+      if (offset + 32 > bytes.length) {
+        return null;
+      }
       destination = _bytesToLowerHex(
         Uint8List.sublistView(bytes, offset, offset + 32),
       );
       offset += 32;
-      if (!ReviewContext.isGenesisHash(destination)) return null;
+      if (!ReviewContext.isGenesisHash(destination)) {
+        return null;
+      }
     }
-    if (offset + 32 + 32 + 16 > bytes.length) return null;
+    if (offset + 32 + 32 + 16 > bytes.length) {
+      return null;
+    }
     final issuer = _bytesToLowerHex(
       Uint8List.sublistView(bytes, offset, offset + 32),
     );
@@ -1815,24 +1887,32 @@ class PayloadDecoder {
     offset += 32;
     final amount = _readU128Le(bytes, offset);
     offset += 16;
-    if (!ReviewContext.isGenesisHash(issuer) || amount <= BigInt.zero)
+    if (!ReviewContext.isGenesisHash(issuer) || amount <= BigInt.zero) {
       return null;
+    }
     BigInt? expiry;
     if (action == 'crosschain_send') {
-      if (offset + 8 > bytes.length) return null;
+      if (offset + 8 > bytes.length) {
+        return null;
+      }
       var milliseconds = BigInt.zero;
       for (var i = 0; i < 8; i++) {
         milliseconds |= BigInt.from(bytes[offset + i]) << (8 * i);
       }
       expiry = milliseconds;
       offset += 8;
-      if (milliseconds <= BigInt.zero) return null;
+      if (milliseconds <= BigInt.zero) {
+        return null;
+      }
     }
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final context = readSigningPayloadContext(bytes)!;
     if (destination == context.genesisHash ||
-        (action == 'transfer_foreign' && issuer == context.genesisHash))
+        (action == 'transfer_foreign' && issuer == context.genesisHash)) {
       return null;
+    }
     final fields = <String, String>{
       'execution_chain': _registeredChain(context.genesisHash),
       if (destination != null)
@@ -1861,16 +1941,22 @@ class PayloadDecoder {
 
   static DecodedPayload? _decodeNationalSwap(Uint8List bytes, String action) {
     // Vec两项必须使用标准Compact编码；Box不增加SCALE标签。 / A two-item Vec must use canonical Compact encoding; Box adds no SCALE tag.
-    if (bytes.length < 3 || bytes[2] != 8) return null;
+    if (bytes.length < 3 || bytes[2] != 8) {
+      return null;
+    }
     var offset = 3;
     final assets = <int?>[];
     for (var index = 0; index < 2; index++) {
-      if (offset >= bytes.length) return null;
+      if (offset >= bytes.length) {
+        return null;
+      }
       final tag = bytes[offset++];
       if (tag == 0) {
         assets.add(null);
       } else if (tag == 1) {
-        if (offset + 4 > bytes.length) return null;
+        if (offset + 4 > bytes.length) {
+          return null;
+        }
         assets.add(_readU32Le(bytes, offset));
         offset += 4;
       } else {
@@ -1878,8 +1964,9 @@ class PayloadDecoder {
       }
     }
     if ((assets[0] == null) == (assets[1] == null) ||
-        offset + 16 + 16 + 32 + 1 > bytes.length)
+        offset + 16 + 16 + 32 + 1 > bytes.length) {
       return null;
+    }
     final amount = _readU128Le(bytes, offset);
     offset += 16;
     final limit = _readU128Le(bytes, offset);
@@ -1889,8 +1976,9 @@ class PayloadDecoder {
     if (amount <= BigInt.zero ||
         limit <= BigInt.zero ||
         bytes[offset++] != 1 ||
-        !_hasValidSigningTail(bytes, offset))
+        !_hasValidSigningTail(bytes, offset)) {
       return null;
+    }
     final context = readSigningPayloadContext(bytes)!;
     String asset(int? id) => id == null
         ? _nativeAsset(context.genesisHash)
@@ -1947,7 +2035,9 @@ class PayloadDecoder {
       return null;
     }
     offset += size;
-    if (count > (bytes.length - offset) ~/ 51) return null;
+    if (count > (bytes.length - offset) ~/ 51) {
+      return null;
+    }
     var total = BigInt.zero, fees = BigInt.zero;
     final max = (BigInt.one << 128) - BigInt.one;
     final lines = <String>[], accounts = <String>[];
@@ -1962,7 +2052,9 @@ class PayloadDecoder {
       offset += 32;
       final amount = _readU128Le(bytes, offset);
       offset += 16;
-      if (amount <= BigInt.zero) return null;
+      if (amount <= BigInt.zero) {
+        return null;
+      }
       final (length, lengthSize) = _decodeCompactU32(bytes, offset);
       if (lengthSize == 0 ||
           length > 99 ||
@@ -1970,7 +2062,9 @@ class PayloadDecoder {
         return null;
       }
       offset += lengthSize;
-      if (offset + length > bytes.length) return null;
+      if (offset + length > bytes.length) {
+        return null;
+      }
       final remark = utf8.decode(
         bytes.sublist(offset, offset + length),
         allowMalformed: false,
@@ -1979,14 +2073,18 @@ class PayloadDecoder {
       final fee = _transferFee(amount, length > 0);
       total += amount;
       fees += fee;
-      if (total > max || fees > max || total + fees > max) return null;
+      if (total > max || fees > max || total + fees > max) {
+        return null;
+      }
       accounts.add(_bytesToLowerHex(account));
       final cc58 = _address(account.toList());
       lines.add(
         '第${i + 1}笔\n收款地址：$cc58\n金额：${_fenToYuan(amount)} $_unit\n备注：${remark.isEmpty ? "无" : remark}\n成功时手续费：${_fenToYuan(fee)} $_unit',
       );
     }
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final review = <String, String>{
       'transfers': lines.join('\n\n'),
       'transfer_count': count.toString(),
@@ -2011,7 +2109,9 @@ class PayloadDecoder {
   //      [remark:BoundedVec<u8>]
   static DecodedPayload? _decodeTransferWithRemark(Uint8List bytes) {
     // 2 (pallet+call) + 32 (AccountId) + 16 (u128) + 至少 1 (Vec len) / 2 (pallet+call) + 32 (AccountId) + 16 (u128) + at least 1 (Vec len)
-    if (bytes.length < 51) return null;
+    if (bytes.length < 51) {
+      return null;
+    }
 
     var offset = 2;
 
@@ -2030,8 +2130,12 @@ class PayloadDecoder {
       return null;
     }
     offset += remarkLenSize;
-    if (offset + remarkLen > bytes.length) return null;
-    if (!_hasValidSigningTail(bytes, offset + remarkLen)) return null;
+    if (offset + remarkLen > bytes.length) {
+      return null;
+    }
+    if (!_hasValidSigningTail(bytes, offset + remarkLen)) {
+      return null;
+    }
     final remark = remarkLen == 0
         ? ''
         : utf8.decode(
@@ -2063,18 +2167,28 @@ class PayloadDecoder {
   //      [beneficiary_account_id:AccountId32][amount:u128][remark:Vec]。
   // Some(CID) 是机构账户交易；None 是个人多签交易，禁止用账户反推机构身份。 / Some (CID) is an institutional account transaction; None is an individual multi-signing transaction, and it is forbidden to use the account to push back the institutional identity.
   static DecodedPayload? _decodeProposeTransfer(Uint8List bytes) {
-    if (bytes.length < 2 + 1 + 32 + 32 + 16 + 1) return null;
+    if (bytes.length < 2 + 1 + 32 + 32 + 16 + 1) {
+      return null;
+    }
     var offset = 2;
     final actorRead = _readOptionalCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     final actorCidNumber = actorRead.$1;
     offset = actorRead.$2;
     final roleRead = _readOptionalRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     final proposerRoleCode = roleRead.$1;
     offset = roleRead.$2;
-    if ((actorCidNumber == null) != (proposerRoleCode == null)) return null;
-    if (offset + 32 + 32 + 16 > bytes.length) return null;
+    if ((actorCidNumber == null) != (proposerRoleCode == null)) {
+      return null;
+    }
+    if (offset + 32 + 32 + 16 > bytes.length) {
+      return null;
+    }
     final fundingAccountBytes = bytes.sublist(offset, offset + 32);
     offset += 32;
     final fundingAccount = _bytesToLowerHex(
@@ -2093,10 +2207,16 @@ class PayloadDecoder {
 
     // 备注字段remark：字节向量Vec<u8>。 / remark: Vec<u8>
     final (remarkLen, remarkLenSize) = _decodeCompactU32(bytes, offset);
-    if (remarkLenSize == 0) return null;
+    if (remarkLenSize == 0) {
+      return null;
+    }
     offset += remarkLenSize;
-    if (offset + remarkLen > bytes.length) return null;
-    if (!_hasValidSigningTail(bytes, offset + remarkLen)) return null;
+    if (offset + remarkLen > bytes.length) {
+      return null;
+    }
+    if (!_hasValidSigningTail(bytes, offset + remarkLen)) {
+      return null;
+    }
     var remark = '';
     if (remarkLen > 0) {
       remark = utf8.decode(
@@ -2140,24 +2260,34 @@ class PayloadDecoder {
   // 机构岗位选民/个人成员投票都走 InternalVote::cast(20.0)， / Institutional post voters/individual members vote on InternalVote::cast(20.0),
   // 冷钱包不按业务 pallet 分路解码投票 payload。 / Cold wallets do not decode and vote payload according to business pallet.
   static DecodedPayload? _decodeInternalVote(Uint8List bytes) {
-    if (bytes.length < 20) return null;
+    if (bytes.length < 20) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     var offset = 18;
     final claim = bytes[offset++];
     String? voterRoleCode;
     if (claim == 1) {
       final roleRead = _readRoleCode(bytes, offset);
-      if (roleRead == null) return null;
+      if (roleRead == null) {
+        return null;
+      }
       voterRoleCode = roleRead.$1;
       offset = roleRead.$2;
     } else if (claim != 0) {
       return null;
     }
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final approveByte = bytes[offset++];
-    if (approveByte > 1) return null;
+    if (approveByte > 1) {
+      return null;
+    }
     final approve = approveByte == 1;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final voteText = approve ? '赞成' : '反对';
     return DecodedPayload(
       action: 'internal_vote',
@@ -2177,7 +2307,9 @@ class PayloadDecoder {
   // 任意账户触发终态执行,无需签投票语义。引擎核心 lifecycle extrinsic。 / Any account triggers the final execution without signing the voting semantics. Engine core lifecycle extrinsic.
   static DecodedPayload? _decodeFinalizeProposal(Uint8List bytes) {
     // call_data: 2 + 16 = 18
-    if (bytes.length < 18 || !_hasValidSigningTail(bytes, 18)) return null;
+    if (bytes.length < 18 || !_hasValidSigningTail(bytes, 18)) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     return DecodedPayload(
       action: 'finalize_proposal',
@@ -2197,15 +2329,21 @@ class PayloadDecoder {
   //
   // SCALE布局：模块0x09、调用0x05、128位小端提案编号，以及Compact<u32>编码的原因长度和原因字节。 / SCALE: [0x09][0x05][proposal_id:u128_le][Compact<u32> reason_len + reason_bytes]
   static DecodedPayload? _decodeCancelPassedProposal(Uint8List bytes) {
-    if (bytes.length < 19) return null;
+    if (bytes.length < 19) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     var offset = 18;
 
     // _reason: BoundedVec<u8> — 空 reason 也带 1 字节 Compact(0) 前缀。 / _Reason: BoundedVec<u8> — Empty reason also has a 1-byte Compact(0) prefix.
     final (reasonLen, reasonLenSize) = _decodeCompactU32(bytes, offset);
-    if (reasonLenSize == 0) return null;
+    if (reasonLenSize == 0) {
+      return null;
+    }
     offset += reasonLenSize;
-    if (offset + reasonLen > bytes.length) return null;
+    if (offset + reasonLen > bytes.length) {
+      return null;
+    }
     var reason = '';
     if (reasonLen > 0) {
       reason = utf8.decode(
@@ -2214,7 +2352,9 @@ class PayloadDecoder {
       );
     }
     offset += reasonLen;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: 'cancel_passed_proposal',
@@ -2226,19 +2366,29 @@ class PayloadDecoder {
   // JointVote(21) / cast_role_vote(0)
   // 格式：[0x15][0x00][proposal_id:u128_le][cid_number][voter_role_code][approve] / Format: [0x15][0x00][proposal_id:u128_le][cid_number][voter_role_code][approve]
   static DecodedPayload? _decodeJointVote(Uint8List bytes) {
-    if (bytes.length < 20) return null;
+    if (bytes.length < 20) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     final cidRead = _readCidNumber(bytes, 18);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
     final cidNumber = cidRead.$1;
     final roleRead = _readRoleCode(bytes, cidRead.$2);
-    if (roleRead == null || roleRead.$2 >= bytes.length) return null;
+    if (roleRead == null || roleRead.$2 >= bytes.length) {
+      return null;
+    }
     final voterRoleCode = roleRead.$1;
     final approveByte = bytes[roleRead.$2];
-    if (approveByte > 1) return null;
+    if (approveByte > 1) {
+      return null;
+    }
     final approve = approveByte == 1;
     final callEnd = roleRead.$2 + 1;
-    if (!_hasValidSigningTail(bytes, callEnd)) return null;
+    if (!_hasValidSigningTail(bytes, callEnd)) {
+      return null;
+    }
     final voteText = approve ? '赞成' : '反对';
 
     return DecodedPayload(
@@ -2256,10 +2406,14 @@ class PayloadDecoder {
   // JointVote(21) / cast_referendum(1)
   // 格式：[0x15][0x01][proposal_id:u128_le][approve:bool] / Format: [0x15][0x01][proposal_id:u128_le][approve:bool]
   static DecodedPayload? _decodeCastReferendum(Uint8List bytes) {
-    if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) return null;
+    if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     final approveByte = bytes[18];
-    if (approveByte > 1) return null;
+    if (approveByte > 1) {
+      return null;
+    }
     final approve = approveByte == 1;
     final voteText = approve ? '赞成' : '反对';
 
@@ -2277,7 +2431,9 @@ class PayloadDecoder {
   // ElectionVote(22) / cast_popular_vote(2)
   // SCALE:[22][2][proposal_id:u128][candidate_subject(cid_number+account_id)]。
   static DecodedPayload? _decodeCastPopularVote(Uint8List bytes) {
-    if (bytes.length < 51) return null;
+    if (bytes.length < 51) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     final candidate = _readCitizenSubject(bytes, 18);
     if (candidate == null || !_hasValidSigningTail(bytes, candidate.$3)) {
@@ -2298,10 +2454,14 @@ class PayloadDecoder {
   // ElectionVote(22) / cast_mutual_vote(3)
   // SCALE:[22][3][proposal_id:u128][voter_role_code][candidate_subject]。
   static DecodedPayload? _decodeCastMutualVote(Uint8List bytes) {
-    if (bytes.length < 52) return null;
+    if (bytes.length < 52) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     final role = _readRoleCode(bytes, 18);
-    if (role == null) return null;
+    if (role == null) {
+      return null;
+    }
     final candidate = _readCitizenSubject(bytes, role.$2);
     if (candidate == null || !_hasValidSigningTail(bytes, candidate.$3)) {
       return null;
@@ -2324,7 +2484,9 @@ class PayloadDecoder {
     int offset,
   ) {
     final cid = _readCidNumber(bytes, offset);
-    if (cid == null || cid.$2 + 32 > bytes.length) return null;
+    if (cid == null || cid.$2 + 32 > bytes.length) {
+      return null;
+    }
     final walletBytes = Uint8List.fromList(bytes.sublist(cid.$2, cid.$2 + 32));
     return (cid.$1, _bytesToLowerHex(walletBytes), cid.$2 + 32);
   }
@@ -2347,11 +2509,15 @@ class PayloadDecoder {
   //      + timestamp(8B, u64 LE) + nonce(16B) = 97B。
   // CID是机构唯一主键，签名账户仍按固定原字段读取。 / CID is the only primary key of the institution, and the signature account is still read according to the fixed original field.
   static DecodedPayload? _decodeRoleAccess(Uint8List bytes) {
-    if (bytes.length != _roleAccessPayloadLen) return null;
+    if (bytes.length != _roleAccessPayloadLen) {
+      return null;
+    }
 
     var offset = _roleAccessPrefix.length;
     final cidRead = _readFixedInstitutionCidSlot(bytes, offset);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
     final cidNumber = cidRead.$1;
     offset = cidRead.$2;
 
@@ -2418,9 +2584,13 @@ class PayloadDecoder {
   //      + signer_public_key(32B)
   //      + timestamp(8B, u64 LE) + nonce(16B)。旧 48B 槽位不兼容并直接拒绝。 / + timestamp(8B, u64 LE) + nonce(16B). The old 48B slot is incompatible and directly rejected.
   static DecodedPayload? _decodeClearingDecrypt(Uint8List bytes) {
-    if (bytes.length != _clearingDecryptPayloadLen) return null;
+    if (bytes.length != _clearingDecryptPayloadLen) {
+      return null;
+    }
     final cidRead = _readFixedInstitutionCidSlot(bytes, _binaryPrefixLen);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
 
     return DecodedPayload(
       action: 'clearing_decrypt',
@@ -2449,7 +2619,9 @@ class PayloadDecoder {
       return null;
     }
     final cidNumber = utf8.decode(slot.sublist(0, textLength));
-    if (!_isStructuredInstitutionCid(cidNumber)) return null;
+    if (!_isStructuredInstitutionCid(cidNumber)) {
+      return null;
+    }
     return (cidNumber, offset + _institutionCidSlotLen);
   }
 
@@ -2463,36 +2635,56 @@ class PayloadDecoder {
   }) {
     var offset = 2;
     final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
     final cidNumber = cidRead.$1;
     offset = cidRead.$2;
     final fullNameRead = _readInstitutionName(bytes, offset);
-    if (fullNameRead == null || fullNameRead.$1.isEmpty) return null;
+    if (fullNameRead == null || fullNameRead.$1.isEmpty) {
+      return null;
+    }
     final fullName = fullNameRead.$1;
     offset = fullNameRead.$2;
     final shortNameRead = _readInstitutionName(bytes, offset);
-    if (shortNameRead == null || shortNameRead.$1.isEmpty) return null;
+    if (shortNameRead == null || shortNameRead.$1.isEmpty) {
+      return null;
+    }
     final shortName = shortNameRead.$1;
     offset = shortNameRead.$2;
     final fullNameZhRead = _readInstitutionName(bytes, offset);
-    if (fullNameZhRead == null || fullNameZhRead.$1.isEmpty) return null;
+    if (fullNameZhRead == null || fullNameZhRead.$1.isEmpty) {
+      return null;
+    }
     offset = fullNameZhRead.$2;
     final shortNameZhRead = _readInstitutionName(bytes, offset);
-    if (shortNameZhRead == null || shortNameZhRead.$1.isEmpty) return null;
+    if (shortNameZhRead == null || shortNameZhRead.$1.isEmpty) {
+      return null;
+    }
     offset = shortNameZhRead.$2;
     final fullNameEnRead = _readInstitutionName(bytes, offset);
-    if (fullNameEnRead == null || fullNameEnRead.$1.isEmpty) return null;
+    if (fullNameEnRead == null || fullNameEnRead.$1.isEmpty) {
+      return null;
+    }
     offset = fullNameEnRead.$2;
     final shortNameEnRead = _readInstitutionName(bytes, offset);
-    if (shortNameEnRead == null || shortNameEnRead.$1.isEmpty) return null;
+    if (shortNameEnRead == null || shortNameEnRead.$1.isEmpty) {
+      return null;
+    }
     offset = shortNameEnRead.$2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: action,
       summary: '更新$entityLabel「$fullName」($cidNumber)',
@@ -2520,11 +2712,15 @@ class PayloadDecoder {
   }) {
     var offset = 2;
     final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
     final cidNumber = cidRead.$1;
     offset = cidRead.$2;
     final (accountCount, countSize) = _decodeCompactU32(bytes, offset);
-    if (countSize == 0 || accountCount == 0) return null;
+    if (countSize == 0 || accountCount == 0) {
+      return null;
+    }
     offset += countSize;
     final accountNames = <String>[];
     for (var index = 0; index < accountCount; index++) {
@@ -2538,9 +2734,13 @@ class PayloadDecoder {
       offset = accountNameRead.$2;
     }
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: action,
       summary: '为$entityLabel $cidNumber 新增 $accountCount 个机构账户',
@@ -2562,13 +2762,21 @@ class PayloadDecoder {
     required bool isPublic,
   }) {
     final cid = _readCidNumber(bytes, 2);
-    if (cid == null) return null;
+    if (cid == null) {
+      return null;
+    }
     final governance = _readRoleGovernance(bytes, cid.$2, isPublic: isPublic);
-    if (governance == null) return null;
+    if (governance == null) {
+      return null;
+    }
     final actor = _readCidNumber(bytes, governance.$2);
-    if (actor == null) return null;
+    if (actor == null) {
+      return null;
+    }
     final role = _readRoleCode(bytes, actor.$2);
-    if (role == null || !_hasValidSigningTail(bytes, role.$2)) return null;
+    if (role == null || !_hasValidSigningTail(bytes, role.$2)) {
+      return null;
+    }
     final fields = <String, String>{
       'cid_number': cid.$1,
       'governance_action': '岗位/任职治理',
@@ -2593,10 +2801,14 @@ class PayloadDecoder {
     required String entityLabel,
   }) {
     final cid = _readCidNumber(bytes, 2);
-    if (cid == null) return null;
+    if (cid == null) {
+      return null;
+    }
     var offset = cid.$2;
     final (count, size) = _decodeCompactU32(bytes, offset);
-    if (size == 0 || count > 64) return null;
+    if (size == 0 || count > 64) {
+      return null;
+    }
     offset += size;
     final details = <String>[];
     final seen = <String>{};
@@ -2611,26 +2823,38 @@ class PayloadDecoder {
         role.$2,
         details: details,
       );
-      if (permissions == null || permissions.$1 == 0) return null;
+      if (permissions == null || permissions.$1 == 0) {
+        return null;
+      }
       offset = permissions.$2;
     }
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final tag = bytes[offset++];
     if (tag == 1) {
-      if (offset + 4 > bytes.length) return null;
+      if (offset + 4 > bytes.length) {
+        return null;
+      }
       final threshold = _readU32Le(bytes, offset);
       offset += 4;
-      if (threshold < 2) return null;
+      if (threshold < 2) {
+        return null;
+      }
       details.add('共同阈值改为$threshold（按原阈值批准，执行后影响后续提案）');
     } else if (tag != 0 || count == 0) {
       return null;
     }
     final proposer = _readRoleCode(bytes, offset);
-    if (proposer == null || proposer.$2 + 32 > bytes.length) return null;
+    if (proposer == null || proposer.$2 + 32 > bytes.length) {
+      return null;
+    }
     offset = proposer.$2;
     final stateHash = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
     offset += 32;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: action,
       summary: '$entityLabel ${cid.$1} 发起原生政策',
@@ -2654,36 +2878,52 @@ class PayloadDecoder {
     required bool isPublic,
   }) {
     final cid = _readCidNumber(bytes, 2);
-    if (cid == null) return null;
+    if (cid == null) {
+      return null;
+    }
     final registration = _readRoleGovernance(
       bytes,
       cid.$2,
       registration: true,
       isPublic: isPublic,
     );
-    if (registration == null) return null;
+    if (registration == null) {
+      return null;
+    }
     final actor = _readCidNumber(bytes, registration.$2);
-    if (actor == null) return null;
+    if (actor == null) {
+      return null;
+    }
     final role = _readRoleCode(bytes, actor.$2);
-    if (role == null) return null;
+    if (role == null) {
+      return null;
+    }
     var offset = role.$2;
-    if (offset + 33 > bytes.length) return null;
+    if (offset + 33 > bytes.length) {
+      return null;
+    }
     final stateHash = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
     offset += 32;
     final thresholdTag = bytes[offset++];
     String threshold;
     if (thresholdTag == 0) {
-      if (registration.$3 != 0) return null;
+      if (registration.$3 != 0) {
+        return null;
+      }
       threshold = 'none';
     } else if (thresholdTag == 1 && offset + 4 <= bytes.length) {
       final value = _readU32Le(bytes, offset);
-      if (value < 2 || registration.$3 == 0) return null;
+      if (value < 2 || registration.$3 == 0) {
+        return null;
+      }
       threshold = value.toString();
       offset += 4;
     } else {
       return null;
     }
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final fields = <String, String>{
       'cid_number': cid.$1,
       'governance_action': registration.$3 > 0 ? '首次岗位配置' : '岗位任职配置',
@@ -2722,24 +2962,34 @@ class PayloadDecoder {
   //
   // 全国人口快照随联合提案创建由投票引擎内联生成，本交易只携带发行内容。 / The national population snapshot is generated by the voting engine inline with the creation of the joint proposal, and this transaction only carries the published content.
   static DecodedPayload? _decodeProposeResolutionIssuance(Uint8List bytes) {
-    if (bytes.length < 3) return null;
+    if (bytes.length < 3) {
+      return null;
+    }
     var offset =
         2; // 跳过 pallet_index + call_index / Skip pallet_index + call_index
 
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     final actorCidNumber = actorRead.$1;
     offset = actorRead.$2;
 
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
 
     // reason: Vec<u8>
     final (reasonLen, reasonLenSize) = _decodeCompactU32(bytes, offset);
-    if (reasonLenSize == 0) return null;
+    if (reasonLenSize == 0) {
+      return null;
+    }
     offset += reasonLenSize;
-    if (offset + reasonLen > bytes.length) return null;
+    if (offset + reasonLen > bytes.length) {
+      return null;
+    }
     var reason = '';
     if (reasonLen > 0) {
       reason = utf8.decode(
@@ -2750,17 +3000,23 @@ class PayloadDecoder {
     offset += reasonLen;
 
     // total_amount: u128 LE(16B 非 Compact) / total_amount: u128 LE(16B non-Compact)
-    if (offset + 16 > bytes.length) return null;
+    if (offset + 16 > bytes.length) {
+      return null;
+    }
     final totalAmountFen = _readU128Le(bytes, offset);
     offset += 16;
 
     // 分配列表是有界向量；每项包含32字节收款账户和16字节金额。 / allocations: BoundedVec<{ recipient(32) + amount(16) }>
     final (allocLen, allocLenSize) = _decodeCompactU32(bytes, offset);
     offset += allocLenSize;
-    if (offset + allocLen * 48 > bytes.length) return null;
+    if (offset + allocLen * 48 > bytes.length) {
+      return null;
+    }
     offset += allocLen * 48;
 
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
 
     final amountYuan = _fenToYuan(totalAmountFen);
 
@@ -2785,12 +3041,18 @@ class PayloadDecoder {
   static DecodedPayload? _decodeProposeAssetIssue(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (offset + 32 + 1 > bytes.length) return null;
+    if (offset + 32 + 1 > bytes.length) {
+      return null;
+    }
     final executionAccount = _bytesToLowerHex(
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
@@ -2800,27 +3062,41 @@ class PayloadDecoder {
       1 => 'Pegged',
       _ => null,
     };
-    if (assetClass == null) return null;
+    if (assetClass == null) {
+      return null;
+    }
 
     final nameRead = _readStrictBoundedUtf8(bytes, offset, maxLength: 64);
-    if (nameRead == null) return null;
+    if (nameRead == null) {
+      return null;
+    }
     offset = nameRead.$2;
     final symbolRead = _readStrictBoundedUtf8(bytes, offset, maxLength: 16);
-    if (symbolRead == null) return null;
+    if (symbolRead == null) {
+      return null;
+    }
     offset = symbolRead.$2;
     final descriptionRead = _readStrictBoundedUtf8(
       bytes,
       offset,
       maxLength: 256,
     );
-    if (descriptionRead == null) return null;
+    if (descriptionRead == null) {
+      return null;
+    }
     offset = descriptionRead.$2;
-    if (offset + 1 + 16 > bytes.length) return null;
+    if (offset + 1 + 16 > bytes.length) {
+      return null;
+    }
     final decimals = bytes[offset++];
-    if (decimals > 18) return null;
+    if (decimals > 18) {
+      return null;
+    }
     final initialSupply = _readU128Le(bytes, offset);
     offset += 16;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: 'propose_asset_issue',
@@ -2845,16 +3121,22 @@ class PayloadDecoder {
   // SCALE:actor_cid_number + asset_id:u32 + to:AccountId32 + amount:u128。
   static DecodedPayload? _decodeProposeAssetMint(Uint8List bytes) {
     final header = _readOnchainAssetHeader(bytes, withActorRole: true);
-    if (header == null) return null;
+    if (header == null) {
+      return null;
+    }
     var offset = header.next;
-    if (offset + 32 + 16 > bytes.length) return null;
+    if (offset + 32 + 16 > bytes.length) {
+      return null;
+    }
     final to = _bytesToLowerHex(
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
     offset += 32;
     final amount = _readU128Le(bytes, offset);
     offset += 16;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'propose_asset_mint',
       summary:
@@ -2874,16 +3156,22 @@ class PayloadDecoder {
   // SCALE:actor_cid_number + asset_id:u32 + from:AccountId32 + amount:u128。
   static DecodedPayload? _decodeProposeAssetBurn(Uint8List bytes) {
     final header = _readOnchainAssetHeader(bytes, withActorRole: true);
-    if (header == null) return null;
+    if (header == null) {
+      return null;
+    }
     var offset = header.next;
-    if (offset + 32 + 16 > bytes.length) return null;
+    if (offset + 32 + 16 > bytes.length) {
+      return null;
+    }
     final from = _bytesToLowerHex(
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
     offset += 32;
     final amount = _readU128Le(bytes, offset);
     offset += 16;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'propose_asset_burn',
       summary:
@@ -2922,9 +3210,13 @@ class PayloadDecoder {
   // SCALE:actor_cid_number + asset_id:u32 + from + to + amount:u128。
   static DecodedPayload? _decodeProposeAssetTransfer(Uint8List bytes) {
     final header = _readOnchainAssetHeader(bytes, withActorRole: true);
-    if (header == null) return null;
+    if (header == null) {
+      return null;
+    }
     var offset = header.next;
-    if (offset + 32 + 32 + 16 > bytes.length) return null;
+    if (offset + 32 + 32 + 16 > bytes.length) {
+      return null;
+    }
     final from = _bytesToLowerHex(
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
@@ -2935,7 +3227,9 @@ class PayloadDecoder {
     offset += 32;
     final amount = _readU128Le(bytes, offset);
     offset += 16;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'propose_asset_transfer',
       summary:
@@ -2959,9 +3253,13 @@ class PayloadDecoder {
     required bool unfreeze,
   }) {
     final header = _readOnchainAssetHeader(bytes, withActorRole: true);
-    if (header == null) return null;
+    if (header == null) {
+      return null;
+    }
     var offset = header.next;
-    if (offset + 32 + 32 > bytes.length) return null;
+    if (offset + 32 + 32 > bytes.length) {
+      return null;
+    }
     final who = _bytesToLowerHex(
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
@@ -2970,7 +3268,9 @@ class PayloadDecoder {
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
     offset += 32;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: unfreeze ? 'propose_monitor_unfreeze' : 'propose_monitor_freeze',
       summary:
@@ -2990,9 +3290,13 @@ class PayloadDecoder {
   // SCALE:actor_cid_number + actor_role_code + asset_id:u32 + who + amount:u128 + reason_hash。
   static DecodedPayload? _decodeProposeMonitorConfiscate(Uint8List bytes) {
     final header = _readOnchainAssetHeader(bytes, withActorRole: true);
-    if (header == null) return null;
+    if (header == null) {
+      return null;
+    }
     var offset = header.next;
-    if (offset + 32 + 16 + 32 > bytes.length) return null;
+    if (offset + 32 + 16 + 32 > bytes.length) {
+      return null;
+    }
     final who = _bytesToLowerHex(
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
@@ -3003,7 +3307,9 @@ class PayloadDecoder {
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
     offset += 32;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'propose_monitor_confiscate',
       summary:
@@ -3024,9 +3330,13 @@ class PayloadDecoder {
   // SCALE:actor_cid_number + actor_role_code + asset_id:u32 + from + to + amount:u128 + reason_hash。
   static DecodedPayload? _decodeProposeMonitorForceTransfer(Uint8List bytes) {
     final header = _readOnchainAssetHeader(bytes, withActorRole: true);
-    if (header == null) return null;
+    if (header == null) {
+      return null;
+    }
     var offset = header.next;
-    if (offset + 32 + 32 + 16 + 32 > bytes.length) return null;
+    if (offset + 32 + 32 + 16 + 32 > bytes.length) {
+      return null;
+    }
     final from = _bytesToLowerHex(
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
@@ -3041,7 +3351,9 @@ class PayloadDecoder {
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
     offset += 32;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'propose_monitor_force_transfer',
       summary:
@@ -3063,14 +3375,20 @@ class PayloadDecoder {
   // SCALE:actor_cid_number + actor_role_code + asset_id:u32 + reason_hash:[u8;32]。
   static DecodedPayload? _decodeProposeMonitorForceClose(Uint8List bytes) {
     final header = _readOnchainAssetHeader(bytes, withActorRole: true);
-    if (header == null) return null;
+    if (header == null) {
+      return null;
+    }
     var offset = header.next;
-    if (offset + 32 > bytes.length) return null;
+    if (offset + 32 > bytes.length) {
+      return null;
+    }
     final reasonHash = _bytesToLowerHex(
       Uint8List.fromList(bytes.sublist(offset, offset + 32)),
     );
     offset += 32;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'propose_monitor_force_close',
       summary: '监管封禁资产 #${header.assetId}',
@@ -3091,16 +3409,22 @@ class PayloadDecoder {
   })?
   _readOnchainAssetHeader(Uint8List bytes, {bool withActorRole = false}) {
     final actorRead = _readCidNumber(bytes, 2);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     var offset = actorRead.$2;
     String? actorRoleCode;
     if (withActorRole) {
       final roleRead = _readRoleCode(bytes, offset);
-      if (roleRead == null) return null;
+      if (roleRead == null) {
+        return null;
+      }
       actorRoleCode = roleRead.$1;
       offset = roleRead.$2;
     }
-    if (offset + 4 > bytes.length) return null;
+    if (offset + 4 > bytes.length) {
+      return null;
+    }
     final assetId = _readU32Le(bytes, offset);
     return (
       actorCidNumber: actorRead.$1,
@@ -3111,7 +3435,9 @@ class PayloadDecoder {
   }
 
   static String _formatRawAssetAmount(BigInt amount, int decimals) {
-    if (decimals == 0) return amount.toString();
+    if (decimals == 0) {
+      return amount.toString();
+    }
     final padded = amount.toString().padLeft(decimals + 1, '0');
     final split = padded.length - decimals;
     return '${padded.substring(0, split)}.${padded.substring(split)}';
@@ -3122,7 +3448,9 @@ class PayloadDecoder {
   // 个人多签独立 pallet,MODULE_TAG = b"per-mgmt"。 / Individual multi-sign independent pallet, MODULE_TAG = b"per-mgmt".
   // 机构生命周期模块 call=3 留洞不复用。 / Mechanism lifecycle module call=3 leave holes and do not reuse.
   static DecodedPayload? _decodeProposeCreatePersonal(Uint8List bytes) {
-    if (bytes.length < 2 + 1 + 1 + 32 * 2 + 16) return null;
+    if (bytes.length < 2 + 1 + 1 + 32 * 2 + 16) {
+      return null;
+    }
     var offset = 2;
 
     // 账户名字段account_name：有界字节向量。 / account_name: BoundedVec<u8>
@@ -3131,7 +3459,9 @@ class PayloadDecoder {
       offset,
     );
     offset += accountNameLenSize;
-    if (offset + accountNameLen > bytes.length) return null;
+    if (offset + accountNameLen > bytes.length) {
+      return null;
+    }
     final accountName = utf8.decode(
       bytes.sublist(offset, offset + accountNameLen),
       allowMalformed: true,
@@ -3144,13 +3474,19 @@ class PayloadDecoder {
       minCount: 2,
       maxCount: 64,
     );
-    if (adminsRead == null) return null;
+    if (adminsRead == null) {
+      return null;
+    }
     final admins = adminsRead.$1;
     final adminsLen = admins.length;
     offset = adminsRead.$2;
 
-    if (offset + 4 + 16 > bytes.length) return null;
-    if (!_hasValidSigningTail(bytes, offset + 4 + 16)) return null;
+    if (offset + 4 + 16 > bytes.length) {
+      return null;
+    }
+    if (!_hasValidSigningTail(bytes, offset + 4 + 16)) {
+      return null;
+    }
     final regularThreshold =
         bytes[offset] |
         (bytes[offset + 1] << 8) |
@@ -3200,18 +3536,26 @@ class PayloadDecoder {
   }) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     final actorCidNumber = actorRead.$1;
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (bytes.length < offset + 64) return null;
+    if (bytes.length < offset + 64) {
+      return null;
+    }
     final accountId = bytes.sublist(offset, offset + 32);
     offset += 32;
     final beneficiaryId = bytes.sublist(offset, offset + 32);
     offset += 32;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final account = _bytesToLowerHex(Uint8List.fromList(accountId));
     final beneficiary = _bytesToLowerHex(Uint8List.fromList(beneficiaryId));
     return DecodedPayload(
@@ -3233,7 +3577,9 @@ class PayloadDecoder {
     required String summaryLabel,
   }) {
     // call_data: 2 + 32 + 32 = 66
-    if (bytes.length < 66 || !_hasValidSigningTail(bytes, 66)) return null;
+    if (bytes.length < 66 || !_hasValidSigningTail(bytes, 66)) {
+      return null;
+    }
     final multisigId = bytes.sublist(2, 34);
     final beneficiaryId = bytes.sublist(34, 66);
     final multisig = _bytesToLowerHex(Uint8List.fromList(multisigId));
@@ -3252,12 +3598,18 @@ class PayloadDecoder {
   static DecodedPayload? _decodeProposeSafetyFund(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (offset + 32 + 32 + 16 > bytes.length) return null;
+    if (offset + 32 + 32 + 16 > bytes.length) {
+      return null;
+    }
     final institutionAccount = bytes.sublist(offset, offset + 32);
     offset += 32;
     final beneficiaryId = bytes.sublist(offset, offset + 32);
@@ -3267,10 +3619,16 @@ class PayloadDecoder {
     offset += 16;
     final amountYuan = _fenToYuan(amountFen);
     final (remarkLen, remarkLenSize) = _decodeCompactU32(bytes, offset);
-    if (remarkLenSize == 0) return null;
+    if (remarkLenSize == 0) {
+      return null;
+    }
     offset += remarkLenSize;
-    if (offset + remarkLen > bytes.length) return null;
-    if (!_hasValidSigningTail(bytes, offset + remarkLen)) return null;
+    if (offset + remarkLen > bytes.length) {
+      return null;
+    }
+    if (!_hasValidSigningTail(bytes, offset + remarkLen)) {
+      return null;
+    }
     var remark = '';
     if (remarkLen > 0) {
       remark = utf8.decode(
@@ -3308,12 +3666,18 @@ class PayloadDecoder {
   static DecodedPayload? _decodeProposeSweep(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (offset + 32 + 16 > bytes.length) return null;
+    if (offset + 32 + 16 > bytes.length) {
+      return null;
+    }
     final institutionBytes = bytes.sublist(offset, offset + 32);
     offset += 32;
     final institutionAccount = _bytesToLowerHex(
@@ -3321,7 +3685,9 @@ class PayloadDecoder {
     );
     final amountFen = _readU128Le(bytes, offset);
     offset += 16;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final amountYuan = _fenToYuan(amountFen);
     return DecodedPayload(
       action: 'propose_sweep_to_main',
@@ -3349,12 +3715,18 @@ class PayloadDecoder {
   static DecodedPayload? _decodeProposeDestroy(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (offset + 32 + 16 > bytes.length) return null;
+    if (offset + 32 + 16 > bytes.length) {
+      return null;
+    }
     final institutionBytes = bytes.sublist(offset, offset + 32);
     offset += 32;
     final institutionAccount = _bytesToLowerHex(
@@ -3362,7 +3734,9 @@ class PayloadDecoder {
     );
     final amountFen = _readU128Le(bytes, offset);
     offset += 16;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final amountYuan = _fenToYuan(amountFen);
     return DecodedPayload(
       action: 'propose_destroy',
@@ -3390,7 +3764,9 @@ class PayloadDecoder {
   //       [Compact<N>][admins:N*(account_id+family_name+given_name)]
   //       [new_threshold:u32_le]
   static DecodedPayload? _decodeProposeAdminSetChange(Uint8List bytes) {
-    if (bytes.length < 75) return null;
+    if (bytes.length < 75) {
+      return null;
+    }
     final palletIndex = bytes[0];
     final callIndex = bytes[1];
     var offset = 2;
@@ -3411,12 +3787,18 @@ class PayloadDecoder {
       minCount: 2,
       maxCount: 64,
     );
-    if (adminsRead == null) return null;
+    if (adminsRead == null) {
+      return null;
+    }
     final admins = adminsRead.$1;
     final adminsLen = admins.length;
     offset = adminsRead.$2;
-    if (offset + 4 > bytes.length) return null;
-    if (!_hasValidSigningTail(bytes, offset + 4)) return null;
+    if (offset + 4 > bytes.length) {
+      return null;
+    }
+    if (!_hasValidSigningTail(bytes, offset + 4)) {
+      return null;
+    }
     final newThreshold = _readU32Le(bytes, offset);
     if (!_validAdminChangeThreshold(code, adminsLen, newThreshold)) {
       return null;
@@ -3453,23 +3835,35 @@ class PayloadDecoder {
   }) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (offset + 32 > bytes.length) return null;
+    if (offset + 32 > bytes.length) {
+      return null;
+    }
     final keyBytes = bytes.sublist(offset, offset + 32);
     offset += 32;
-    if (offset + 12 > bytes.length) return null;
+    if (offset + 12 > bytes.length) {
+      return null;
+    }
     final proofNonce = _readU64Le(bytes, offset);
     offset += 8;
     final proofExpiresAt = _readU32Le(bytes, offset);
     offset += 4;
     final proofSignatureBytes = emergencyRecovery ? 64 : 128;
-    if (offset + proofSignatureBytes > bytes.length) return null;
+    if (offset + proofSignatureBytes > bytes.length) {
+      return null;
+    }
     offset += proofSignatureBytes;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final keyHex = keyBytes
         .map((b) => b.toRadixString(16).padLeft(2, '0'))
         .join();
@@ -3505,44 +3899,64 @@ class PayloadDecoder {
   // propose 解码只需「章数 / 条数」摘要,不逐条展开正文(QR 已是节点端构造的全文)。 / The decoding of propose only needs a summary of "number of chapters / number of bars", and does not expand the text one by one (QR is already the full text of the node-end construction).
   /// 跳过一个 `BoundedVec<u8>`(Compact 前缀 + 字节),返回新 offset;失败返回 -1。 / Skip a `BoundedVec<u8>` (Compact prefix + byte) and return a new offset; fail to return -1.
   static int _skipBoundedBytes(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return -1;
+    if (offset >= bytes.length) {
+      return -1;
+    }
     final (len, lenSize) = _decodeCompactU32(bytes, offset);
-    if (lenSize == 0) return -1;
+    if (lenSize == 0) {
+      return -1;
+    }
     offset += lenSize + len;
-    if (offset > bytes.length) return -1;
+    if (offset > bytes.length) {
+      return -1;
+    }
     return offset;
   }
 
   /// 读取 UTF-8 `BoundedVec<u8>`，成功返回文本与新偏移。 / Read UTF-8 `BoundedVec<u8>` and successfully return the text and new offset.
   /// 名称必须满足Runtime的128字节、UTF-8及空白/控制字符限制。
   static (String, int)? _readInstitutionName(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final (length, prefix) = _decodeCompactU32(bytes, offset);
     final start = offset + prefix, end = start + length;
-    if (prefix == 0 || length == 0 || length > 128 || end > bytes.length)
+    if (prefix == 0 || length == 0 || length > 128 || end > bytes.length) {
       return null;
+    }
     final text = utf8.decode(bytes.sublist(start, end), allowMalformed: false);
-    if (text.trim() != text || RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(text))
+    if (text.trim() != text || RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(text)) {
       return null;
+    }
     return (text, end);
   }
 
   static (String, int)? _readBoundedUtf8(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final (len, lenSize) = _decodeCompactU32(bytes, offset);
-    if (lenSize == 0) return null;
+    if (lenSize == 0) {
+      return null;
+    }
     final start = offset + lenSize;
     final end = start + len;
-    if (end > bytes.length) return null;
+    if (end > bytes.length) {
+      return null;
+    }
     return (utf8.decode(bytes.sublist(start, end), allowMalformed: true), end);
   }
 
   /// 跳过 `Option<BoundedVec<u8>>`(1 tag 字节 + Some 时载荷),返回新 offset;失败返回 -1。 / Skip `Option<BoundedVec<u8>>`(1 tag byte + Some time load), return a new offset; fail to return -1.
   static int _skipOptionBoundedBytes(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return -1;
+    if (offset >= bytes.length) {
+      return -1;
+    }
     final tag = bytes[offset];
     offset += 1;
-    if (tag == 0) return offset; // 可选值为空：None。 / None
+    if (tag == 0) {
+      return offset;
+    } // 可选值为空：None。 / None
     if (tag != 1) {
       return -1; // 非法 Option tag → 红色拒签 / Illegal Option tag → Red visa refusal
     }
@@ -3551,65 +3965,103 @@ class PayloadDecoder {
 
   /// 立法全文章节摘要(章数/条数)。返回 (新 offset, 章数, 条数);失败 offset = -1。 / Summary of the chapters of the full text of the legislation (number of chapters/number of articles). Return (new offset, number of chapters, number of bars); failure offset = -1.
   static (int, int, int) _scanChapters(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return (-1, 0, 0);
+    if (offset >= bytes.length) {
+      return (-1, 0, 0);
+    }
     final (chapterCount, chapterCountSize) = _decodeCompactU32(bytes, offset);
-    if (chapterCountSize == 0) return (-1, 0, 0);
+    if (chapterCountSize == 0) {
+      return (-1, 0, 0);
+    }
     offset += chapterCountSize;
     var articleTotal = 0;
 
     for (var c = 0; c < chapterCount; c++) {
       // 章编号字段Chapter.number：u32。 / Chapter.number: u32
-      if (offset + 4 > bytes.length) return (-1, 0, 0);
+      if (offset + 4 > bytes.length) {
+        return (-1, 0, 0);
+      }
       offset += 4;
       // 章标题及其英文标题。 / Chapter.title + title_en
       offset = _skipBoundedBytes(bytes, offset);
-      if (offset < 0) return (-1, 0, 0);
+      if (offset < 0) {
+        return (-1, 0, 0);
+      }
       offset = _skipOptionBoundedBytes(bytes, offset);
-      if (offset < 0) return (-1, 0, 0);
+      if (offset < 0) {
+        return (-1, 0, 0);
+      }
       // 节列表 / sections
       final (sectionCount, sectionCountSize) = _decodeCompactU32(bytes, offset);
-      if (sectionCountSize == 0) return (-1, 0, 0);
+      if (sectionCountSize == 0) {
+        return (-1, 0, 0);
+      }
       offset += sectionCountSize;
 
       for (var s = 0; s < sectionCount; s++) {
-        if (offset + 4 > bytes.length) return (-1, 0, 0);
+        if (offset + 4 > bytes.length) {
+          return (-1, 0, 0);
+        }
         offset += 4; // 节编号 / Section.number
         offset = _skipBoundedBytes(bytes, offset);
-        if (offset < 0) return (-1, 0, 0);
+        if (offset < 0) {
+          return (-1, 0, 0);
+        }
         offset = _skipOptionBoundedBytes(bytes, offset);
-        if (offset < 0) return (-1, 0, 0);
+        if (offset < 0) {
+          return (-1, 0, 0);
+        }
         final (articleCount, articleCountSize) = _decodeCompactU32(
           bytes,
           offset,
         );
-        if (articleCountSize == 0) return (-1, 0, 0);
+        if (articleCountSize == 0) {
+          return (-1, 0, 0);
+        }
         offset += articleCountSize;
 
         for (var a = 0; a < articleCount; a++) {
-          if (offset + 4 > bytes.length) return (-1, 0, 0);
+          if (offset + 4 > bytes.length) {
+            return (-1, 0, 0);
+          }
           offset += 4; // 条编号 / Article.number
           offset = _skipBoundedBytes(bytes, offset); // 标题。 / title
-          if (offset < 0) return (-1, 0, 0);
+          if (offset < 0) {
+            return (-1, 0, 0);
+          }
           offset = _skipOptionBoundedBytes(bytes, offset); // title_en
-          if (offset < 0) return (-1, 0, 0);
+          if (offset < 0) {
+            return (-1, 0, 0);
+          }
           offset = _skipBoundedBytes(bytes, offset); // 正文 / body
-          if (offset < 0) return (-1, 0, 0);
+          if (offset < 0) {
+            return (-1, 0, 0);
+          }
           offset = _skipOptionBoundedBytes(bytes, offset); // body_en
-          if (offset < 0) return (-1, 0, 0);
+          if (offset < 0) {
+            return (-1, 0, 0);
+          }
           final (clauseCount, clauseCountSize) = _decodeCompactU32(
             bytes,
             offset,
           );
-          if (clauseCountSize == 0) return (-1, 0, 0);
+          if (clauseCountSize == 0) {
+            return (-1, 0, 0);
+          }
           offset += clauseCountSize;
 
           for (var k = 0; k < clauseCount; k++) {
-            if (offset + 4 > bytes.length) return (-1, 0, 0);
+            if (offset + 4 > bytes.length) {
+              return (-1, 0, 0);
+            }
             offset += 4; // 款编号 / Clause.number
             offset = _skipBoundedBytes(bytes, offset); // 内容 / text
-            if (offset < 0) return (-1, 0, 0);
+            if (offset < 0) {
+              return (-1, 0, 0);
+            }
             offset = _skipOptionBoundedBytes(bytes, offset); // text_en
-            if (offset < 0) return (-1, 0, 0);
+            if (offset < 0) {
+              return (-1, 0, 0);
+            }
           }
           articleTotal += 1;
         }
@@ -3621,11 +4073,17 @@ class PayloadDecoder {
   /// 院序列 Houses = Compact(count) + count×CidNumber。 / Houses = Compact(count) + count×CidNumber.
   /// 立法院组成只保存机构 CID，不允许机构账户充当机构身份。 / The Legislative Yuan consists of only the CID of the institution, and the institution account is not allowed to act as an institution.
   static (int, List<String>) _scanHouses(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return (-1, const []);
+    if (offset >= bytes.length) {
+      return (-1, const []);
+    }
     final (count, countSize) = _decodeCompactU32(bytes, offset);
-    if (countSize == 0) return (-1, const []);
+    if (countSize == 0) {
+      return (-1, const []);
+    }
     offset += countSize;
-    if (count == 0) return (-1, const []);
+    if (count == 0) {
+      return (-1, const []);
+    }
     final cidNumbers = <String>[];
     for (var i = 0; i < count; i++) {
       final cidRead = _readCidNumber(bytes, offset);
@@ -3679,17 +4137,25 @@ class PayloadDecoder {
   //        [legislature_cid_number:Option<CidNumber>]
   //        [vote_type:u8][title][title_en][chapters][effective_at:u64_le]
   static DecodedPayload? _decodeProposeEnactLaw(Uint8List bytes) {
-    if (bytes.length < 3) return null;
+    if (bytes.length < 3) {
+      return null;
+    }
     var offset = 2;
 
     // tier: u8 枚举(立法入口禁止新立宪法,tier=0 视为非法 payload)。 / Tier: u8 enumeration (the legislative entrance prohibits the establishment of a new constitution, and tier=0 is regarded as illegal payload).
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final tierIndex = bytes[offset++];
     final tierLabel = _tierLabel(tierIndex);
-    if (tierLabel == null || tierIndex == 0) return null;
+    if (tierLabel == null || tierIndex == 0) {
+      return null;
+    }
 
     // 固定四字节地域；不把字母省码变成整数，不对非法值使用默认值。 / Fixed four-byte region; do not turn the alphabetic code into an integer, and do not use default values for illegal values.
-    if (offset + 4 > bytes.length) return null;
+    if (offset + 4 > bytes.length) {
+      return null;
+    }
     final province = bytes.sublist(offset, offset + 2);
     final cityNumber = bytes[offset + 2] | (bytes[offset + 3] << 8);
     final nationwide = tierIndex == 1;
@@ -3708,33 +4174,51 @@ class PayloadDecoder {
 
     // 议院列表。 / houses
     final (afterHouses, houseCidNumbers) = _scanHouses(bytes, offset);
-    if (afterHouses < 0) return null;
+    if (afterHouses < 0) {
+      return null;
+    }
     offset = afterHouses;
 
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     final executiveRead = _readCidNumber(bytes, offset);
-    if (executiveRead == null) return null;
+    if (executiveRead == null) {
+      return null;
+    }
     offset = executiveRead.$2;
     final legislatureRead = _readOptionalCidNumber(bytes, offset);
-    if (legislatureRead == null) return null;
+    if (legislatureRead == null) {
+      return null;
+    }
     offset = legislatureRead.$2;
 
     // vote_type: u8 枚举 / vote_type: u8 enumeration
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final voteTypeIndex = bytes[offset++];
     final voteTypeLabel = _voteTypeLabel(voteTypeIndex);
-    if (voteTypeLabel == null) return null;
+    if (voteTypeLabel == null) {
+      return null;
+    }
 
     // 标题字段title：有界字节向量。 / title: BoundedVec<u8>
     final (titleLen, titleLenSize) = _decodeCompactU32(bytes, offset);
-    if (titleLenSize == 0) return null;
+    if (titleLenSize == 0) {
+      return null;
+    }
     offset += titleLenSize;
-    if (offset + titleLen > bytes.length) return null;
+    if (offset + titleLen > bytes.length) {
+      return null;
+    }
     final title = utf8.decode(
       bytes.sublist(offset, offset + titleLen),
       allowMalformed: true,
@@ -3743,22 +4227,30 @@ class PayloadDecoder {
 
     // 英文标题字段title_en：可选有界字节向量。 / title_en: Option<BoundedVec<u8>>
     offset = _skipOptionBoundedBytes(bytes, offset);
-    if (offset < 0) return null;
+    if (offset < 0) {
+      return null;
+    }
 
     // chapters 摘要 / Chapters Summary
     final (afterChapters, chapterCount, articleTotal) = _scanChapters(
       bytes,
       offset,
     );
-    if (afterChapters < 0) return null;
+    if (afterChapters < 0) {
+      return null;
+    }
     offset = afterChapters;
 
     // effective_at: u64 LE unix 毫秒。 / effective_at: u64 LE unix milliseconds.
-    if (offset + 8 > bytes.length) return null;
+    if (offset + 8 > bytes.length) {
+      return null;
+    }
     final effectiveAt = _readU64Le(bytes, offset);
     offset += 8;
 
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: 'propose_enact_law',
@@ -3789,34 +4281,52 @@ class PayloadDecoder {
   //        [legislature_cid_number:Option<CidNumber>][vote_type:u8][title]
   //        [title_en][chapters][effective_at:u64_le]
   static DecodedPayload? _decodeProposeAmendLaw(Uint8List bytes) {
-    if (bytes.length < 10) return null;
+    if (bytes.length < 10) {
+      return null;
+    }
     var offset = 2;
 
     final lawId = _readU64Le(bytes, offset);
     offset += 8;
 
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     final executiveRead = _readCidNumber(bytes, offset);
-    if (executiveRead == null) return null;
+    if (executiveRead == null) {
+      return null;
+    }
     offset = executiveRead.$2;
     final legislatureRead = _readOptionalCidNumber(bytes, offset);
-    if (legislatureRead == null) return null;
+    if (legislatureRead == null) {
+      return null;
+    }
     offset = legislatureRead.$2;
 
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final voteTypeIndex = bytes[offset++];
     final voteTypeLabel = _voteTypeLabel(voteTypeIndex);
-    if (voteTypeLabel == null) return null;
+    if (voteTypeLabel == null) {
+      return null;
+    }
 
     final (titleLen, titleLenSize) = _decodeCompactU32(bytes, offset);
-    if (titleLenSize == 0) return null;
+    if (titleLenSize == 0) {
+      return null;
+    }
     offset += titleLenSize;
-    if (offset + titleLen > bytes.length) return null;
+    if (offset + titleLen > bytes.length) {
+      return null;
+    }
     final title = utf8.decode(
       bytes.sublist(offset, offset + titleLen),
       allowMalformed: true,
@@ -3824,20 +4334,28 @@ class PayloadDecoder {
     offset += titleLen;
 
     offset = _skipOptionBoundedBytes(bytes, offset);
-    if (offset < 0) return null;
+    if (offset < 0) {
+      return null;
+    }
 
     final (afterChapters, chapterCount, articleTotal) = _scanChapters(
       bytes,
       offset,
     );
-    if (afterChapters < 0) return null;
+    if (afterChapters < 0) {
+      return null;
+    }
     offset = afterChapters;
 
-    if (offset + 8 > bytes.length) return null;
+    if (offset + 8 > bytes.length) {
+      return null;
+    }
     final effectiveAt = _readU64Le(bytes, offset);
     offset += 8;
 
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: 'propose_amend_law',
@@ -3864,31 +4382,47 @@ class PayloadDecoder {
   // SCALE: [25][2][law_id:u64_le][actor_cid_number][proposer_role_code][executive_cid_number]
   //        [legislature_cid_number:Option<CidNumber>][vote_type:u8]
   static DecodedPayload? _decodeProposeRepealLaw(Uint8List bytes) {
-    if (bytes.length < 10) return null;
+    if (bytes.length < 10) {
+      return null;
+    }
     var offset = 2;
 
     final lawId = _readU64Le(bytes, offset);
     offset += 8;
 
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     final executiveRead = _readCidNumber(bytes, offset);
-    if (executiveRead == null) return null;
+    if (executiveRead == null) {
+      return null;
+    }
     offset = executiveRead.$2;
     final legislatureRead = _readOptionalCidNumber(bytes, offset);
-    if (legislatureRead == null) return null;
+    if (legislatureRead == null) {
+      return null;
+    }
     offset = legislatureRead.$2;
 
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final voteTypeIndex = bytes[offset++];
     final voteTypeLabel = _voteTypeLabel(voteTypeIndex);
-    if (voteTypeLabel == null) return null;
+    if (voteTypeLabel == null) {
+      return null;
+    }
 
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: 'propose_repeal_law',
@@ -3914,10 +4448,14 @@ class PayloadDecoder {
     required String summaryTemplate,
   }) {
     // call_data: 2 + 16 + 1 = 19
-    if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) return null;
+    if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     final approveByte = bytes[18];
-    if (approveByte > 1) return null;
+    if (approveByte > 1) {
+      return null;
+    }
     final approve = approveByte == 1;
     final voteText = approve ? '赞成' : '反对';
     return DecodedPayload(
@@ -3936,15 +4474,23 @@ class PayloadDecoder {
   // LegislationVote(26) / cast_representative_vote(1)
   // SCALE: [26][1][proposal_id:u128_le][voter_role_code:RoleCode][approve]
   static DecodedPayload? _decodeCastRepresentativeVote(Uint8List bytes) {
-    if (bytes.length < 21) return null;
+    if (bytes.length < 21) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     final roleRead = _readRoleCode(bytes, 18);
-    if (roleRead == null || roleRead.$2 >= bytes.length) return null;
+    if (roleRead == null || roleRead.$2 >= bytes.length) {
+      return null;
+    }
     final approveByte = bytes[roleRead.$2];
-    if (approveByte > 1) return null;
+    if (approveByte > 1) {
+      return null;
+    }
     final approve = approveByte == 1;
     final callEnd = roleRead.$2 + 1;
-    if (!_hasValidSigningTail(bytes, callEnd)) return null;
+    if (!_hasValidSigningTail(bytes, callEnd)) {
+      return null;
+    }
     final voteText = approve ? '赞成' : '反对';
     return DecodedPayload(
       action: 'cast_representative_vote',
@@ -3961,10 +4507,14 @@ class PayloadDecoder {
   // LegislationVote(26) / cast_referendum_vote(2)
   // SCALE: [26][2][proposal_id:u128_le][approve:bool]
   static DecodedPayload? _decodeCastLegislationReferendum(Uint8List bytes) {
-    if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) return null;
+    if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     final approveByte = bytes[18];
-    if (approveByte > 1) return null;
+    if (approveByte > 1) {
+      return null;
+    }
     final approve = approveByte == 1;
     final voteText = approve ? '赞成' : '反对';
 
@@ -3988,7 +4538,9 @@ class PayloadDecoder {
   static DecodedPayload? _decodeCitizenIdentityPayload(Uint8List bytes) {
     const genesisHashLen = 32;
     const trailerLen = 16; // expected_identity_version(8) + expires_at(8)
-    if (bytes.length <= genesisHashLen + trailerLen) return null;
+    if (bytes.length <= genesisHashLen + trailerLen) {
+      return null;
+    }
 
     final innerEnd = bytes.length - trailerLen;
     final genesisHash = _bytesToLowerHex(
@@ -4015,7 +4567,9 @@ class PayloadDecoder {
       );
     }
     final payload = _readVotingIdentityPayload(bytes, genesisHashLen);
-    if (payload == null || payload.next != innerEnd) return null;
+    if (payload == null || payload.next != innerEnd) {
+      return null;
+    }
     return DecodedPayload(
       action: 'citizen_identity',
       summary: '确认公民身份上链：${payload.cidNumber}',
@@ -4054,27 +4608,41 @@ class PayloadDecoder {
   }) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     final payload = _readVotingIdentityPayload(bytes, offset);
-    if (payload == null) return null;
+    if (payload == null) {
+      return null;
+    }
     offset = payload.next;
 
     // 防重放两标量紧跟 payload：expected_identity_version(8) + expires_at(8)。 / Anti-replay two scalars closely follow payload: expected_identity_version(8) + expires_at(8).
-    if (offset + 16 > bytes.length) return null;
+    if (offset + 16 > bytes.length) {
+      return null;
+    }
     final identityVersion = _readU64Le(bytes, offset);
     final expiresAt = _readU64Le(bytes, offset + 8);
     offset += 16;
 
     final (signatureLen, signatureLenSize) = _decodeCompactU32(bytes, offset);
-    if (signatureLenSize == 0 || signatureLen != 64) return null;
+    if (signatureLenSize == 0 || signatureLen != 64) {
+      return null;
+    }
     offset += signatureLenSize;
-    if (offset + signatureLen > bytes.length) return null;
+    if (offset + signatureLen > bytes.length) {
+      return null;
+    }
     offset += signatureLen;
-    if (!_hasCallDataEnd(bytes, offset)) return null;
+    if (!_hasCallDataEnd(bytes, offset)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: action,
@@ -4123,27 +4691,41 @@ class PayloadDecoder {
   }) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     final payload = _readCandidateIdentityPayload(bytes, offset);
-    if (payload == null) return null;
+    if (payload == null) {
+      return null;
+    }
     offset = payload.next;
 
     // 防重放两标量紧跟 payload：expected_identity_version(8) + expires_at(8)。 / Anti-replay two scalars closely follow payload: expected_identity_version(8) + expires_at(8).
-    if (offset + 16 > bytes.length) return null;
+    if (offset + 16 > bytes.length) {
+      return null;
+    }
     final identityVersion = _readU64Le(bytes, offset);
     final expiresAt = _readU64Le(bytes, offset + 8);
     offset += 16;
 
     final (signatureLen, signatureLenSize) = _decodeCompactU32(bytes, offset);
-    if (signatureLenSize == 0 || signatureLen != 64) return null;
+    if (signatureLenSize == 0 || signatureLen != 64) {
+      return null;
+    }
     offset += signatureLenSize;
-    if (offset + signatureLen > bytes.length) return null;
+    if (offset + signatureLen > bytes.length) {
+      return null;
+    }
     offset += signatureLen;
-    if (!_hasCallDataEnd(bytes, offset)) return null;
+    if (!_hasCallDataEnd(bytes, offset)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: action,
@@ -4169,11 +4751,17 @@ class PayloadDecoder {
   // SCALE:actor_cid_number + actor_role_code + 被吊销的公民 cid_number。 / SCALE: actor_cid_number + actor_role_code + revoked citizen cid_number.
   static DecodedPayload? _decodeRevokeIdentity(Uint8List bytes) {
     final actorRead = _readCidNumber(bytes, 2);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     final roleRead = _readRoleCode(bytes, actorRead.$2);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     final cidRead = _readCidNumber(bytes, roleRead.$2);
-    if (cidRead == null || !_hasCallDataEnd(bytes, cidRead.$2)) return null;
+    if (cidRead == null || !_hasCallDataEnd(bytes, cidRead.$2)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'revoke_identity',
       summary: '吊销公民链上身份：${cidRead.$1}',
@@ -4207,7 +4795,9 @@ class PayloadDecoder {
     for (var i = 0; i < checksumInput.length; i++) {
       checksum += (i + 1) * alphabet.indexOf(checksumInput[i]);
     }
-    if (parts[1][4] != (checksum % 10).toString()) return null;
+    if (parts[1][4] != (checksum % 10).toString()) {
+      return null;
+    }
     return DecodedPayload(
       action: 'self_occupy_cid',
       summary: '自助注册匿名身份：${cid.$1}',
@@ -4221,9 +4811,13 @@ class PayloadDecoder {
       return null;
     }
     final cid = _readCidNumber(bytes, 32);
-    if (cid == null || !_isAnonymousCid(cid.$1)) return null;
+    if (cid == null || !_isAnonymousCid(cid.$1)) {
+      return null;
+    }
     var offset = cid.$2;
-    if (offset + 72 != bytes.length) return null;
+    if (offset + 72 != bytes.length) {
+      return null;
+    }
     final current = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
     offset += 32;
     final target = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
@@ -4247,20 +4841,30 @@ class PayloadDecoder {
 
   /// call9 = CID + revision:u64 + `Vec<原账户签名>`，后接完整交易签名尾。 / Call9 = CID + revision:u64 + `Vec<original account signature>`, followed by the complete transaction signature end.
   static DecodedPayload? _decodeSelfRebindCidAccountId(Uint8List bytes) {
-    if (bytes.length < 3 || (bytes[2] & 3) != 0) return null;
+    if (bytes.length < 3 || (bytes[2] & 3) != 0) {
+      return null;
+    }
     final cid = _readCidNumber(bytes, 2);
-    if (cid == null || !_isAnonymousCid(cid.$1)) return null;
+    if (cid == null || !_isAnonymousCid(cid.$1)) {
+      return null;
+    }
     var offset = cid.$2;
-    if (offset + 8 >= bytes.length) return null;
+    if (offset + 8 >= bytes.length) {
+      return null;
+    }
     final revision = _readUnsignedU64(bytes, offset);
     if (!_validRebindRevision(revision)) {
       return null;
     }
     offset += 8;
     final (signatureLength, lengthSize) = _decodeCompactU32(bytes, offset);
-    if (signatureLength != 64 || lengthSize != 2) return null;
+    if (signatureLength != 64 || lengthSize != 2) {
+      return null;
+    }
     offset += lengthSize + signatureLength;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'self_rebind_cid_account_id',
       summary: '提交公民号自助换绑：${cid.$1}',
@@ -4322,39 +4926,61 @@ class PayloadDecoder {
   }) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
     final cidNumber = cidRead.$1;
     offset = cidRead.$2;
 
-    if (offset + 32 > bytes.length) return null;
+    if (offset + 32 > bytes.length) {
+      return null;
+    }
     final accountId = bytes.sublist(offset, offset + 32);
     offset += 32;
 
     var expectedBindingRevision = 0;
     if (isRebind) {
-      if (offset + 8 > bytes.length) return null;
+      if (offset + 8 > bytes.length) {
+        return null;
+      }
       expectedBindingRevision = _readU64Le(bytes, offset);
-      if (expectedBindingRevision <= 0) return null;
+      if (expectedBindingRevision <= 0) {
+        return null;
+      }
       offset += 8;
     }
-    if (offset + 8 > bytes.length) return null;
+    if (offset + 8 > bytes.length) {
+      return null;
+    }
     final expiresAt = _readU64Le(bytes, offset);
-    if (expiresAt <= 0) return null;
+    if (expiresAt <= 0) {
+      return null;
+    }
     offset += 8;
 
     // occupy_signature / new_account_signature:BoundedVec = Compact(len=64) ++ 64 字节。 / occupy_signature / new_account_signature:BoundedVec = Compact(len=64) ++ 64 bytes.
     final (signatureLen, signatureLenSize) = _decodeCompactU32(bytes, offset);
-    if (signatureLenSize == 0 || signatureLen != 64) return null;
+    if (signatureLenSize == 0 || signatureLen != 64) {
+      return null;
+    }
     offset += signatureLenSize;
-    if (offset + signatureLen > bytes.length) return null;
+    if (offset + signatureLen > bytes.length) {
+      return null;
+    }
     offset += signatureLen;
-    if (!_hasCallDataEnd(bytes, offset)) return null;
+    if (!_hasCallDataEnd(bytes, offset)) {
+      return null;
+    }
 
     final accountHex = _bytesToLowerHex(
       accountId,
@@ -4388,16 +5014,24 @@ class PayloadDecoder {
   static DecodedPayload? _decodeRevokeCid(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
     final cidNumber = cidRead.$1;
     offset = cidRead.$2;
-    if (!_hasCallDataEnd(bytes, offset)) return null;
+    if (!_hasCallDataEnd(bytes, offset)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: 'revoke_cid',
@@ -4429,7 +5063,9 @@ class PayloadDecoder {
     }
     offset = afterCid;
     // 投票载荷不含年龄:account_id(32) + valid_from(4) + valid_until(4) + status(1)。 / The voting load does not include age: account_id(32) + valid_from(4) + valid_until(4) + status(1).
-    if (offset + 32 + 4 + 4 + 1 > bytes.length) return null;
+    if (offset + 32 + 4 + 4 + 1 > bytes.length) {
+      return null;
+    }
 
     final accountIdBytes = bytes.sublist(offset, offset + 32);
     offset += 32;
@@ -4442,7 +5078,9 @@ class PayloadDecoder {
     if (!_isValidDateInt(validFrom) || !_isValidDateInt(validUntil)) {
       return null;
     }
-    if (validUntil < validFrom) return null;
+    if (validUntil < validFrom) {
+      return null;
+    }
 
     final status = bytes[offset];
     offset += 1;
@@ -4451,7 +5089,9 @@ class PayloadDecoder {
       1 => 'REVOKED',
       _ => null,
     };
-    if (statusLabel == null) return null;
+    if (statusLabel == null) {
+      return null;
+    }
 
     final (provinceCode, afterProvince) = _readUtf8Vec(bytes, offset);
     if (provinceCode == null ||
@@ -4507,7 +5147,9 @@ class PayloadDecoder {
   })?
   _readCandidateIdentityPayload(Uint8List bytes, int offset) {
     final voting = _readVotingIdentityPayload(bytes, offset);
-    if (voting == null) return null;
+    if (voting == null) {
+      return null;
+    }
     offset = voting.next;
 
     final (birthProvinceCode, afterBirthProvince) = _readUtf8Vec(bytes, offset);
@@ -4541,7 +5183,9 @@ class PayloadDecoder {
       return null;
     }
     offset = afterGivenName;
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final sex = bytes[offset];
     offset += 1;
     final sexLabel = switch (sex) {
@@ -4549,13 +5193,19 @@ class PayloadDecoder {
       1 => '女',
       _ => null,
     };
-    if (sexLabel == null) return null;
+    if (sexLabel == null) {
+      return null;
+    }
 
     // birth_date: u32 YYYYMMDD(LE),CandidateIdentityPayload 末字段。 / birth_date: u32 YYYYMMDD(LE), CandidateIdentityPayload last field.
-    if (offset + 4 > bytes.length) return null;
+    if (offset + 4 > bytes.length) {
+      return null;
+    }
     final birthDate = _readU32Le(bytes, offset);
     offset += 4;
-    if (!_isValidDateInt(birthDate)) return null;
+    if (!_isValidDateInt(birthDate)) {
+      return null;
+    }
 
     final birthPlace = '$birthProvinceCode / $birthCityCode / $birthTownCode';
     return (
@@ -4597,7 +5247,9 @@ class PayloadDecoder {
     required String summaryTemplate,
   }) {
     // call_data: 2 + 16 = 18
-    if (bytes.length < 18 || !_hasValidSigningTail(bytes, 18)) return null;
+    if (bytes.length < 18 || !_hasValidSigningTail(bytes, 18)) {
+      return null;
+    }
     final proposalId = _readU128Le(bytes, 2);
     return DecodedPayload(
       action: action,
@@ -4632,10 +5284,16 @@ class PayloadDecoder {
     required String action,
     required String summaryPrefix,
   }) {
-    if (bytes.length < 3) return null;
+    if (bytes.length < 3) {
+      return null;
+    }
     final (amountFen, size) = _decodeCompactBigInt(bytes, 2);
-    if (amountFen == null || size == 0) return null;
-    if (!_hasValidSigningTail(bytes, 2 + size)) return null;
+    if (amountFen == null || size == 0) {
+      return null;
+    }
+    if (!_hasValidSigningTail(bytes, 2 + size)) {
+      return null;
+    }
     final amountYuan = _fenToYuan(amountFen);
     return DecodedPayload(
       action: action,
@@ -4649,20 +5307,32 @@ class PayloadDecoder {
   static DecodedPayload? _decodeRegisterClearingBank(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     final (peerId, peerNext) = _readUtf8Vec(bytes, offset);
-    if (peerId == null) return null;
+    if (peerId == null) {
+      return null;
+    }
     offset = peerNext;
     final (rpcDomain, domainNext) = _readUtf8Vec(bytes, offset);
-    if (rpcDomain == null) return null;
+    if (rpcDomain == null) {
+      return null;
+    }
     offset = domainNext;
-    if (offset + 2 > bytes.length) return null;
+    if (offset + 2 > bytes.length) {
+      return null;
+    }
     final rpcPort = bytes[offset] | (bytes[offset + 1] << 8);
-    if (!_hasValidSigningTail(bytes, offset + 2)) return null;
+    if (!_hasValidSigningTail(bytes, offset + 2)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: 'register_clearing_bank',
@@ -4682,17 +5352,27 @@ class PayloadDecoder {
   static DecodedPayload? _decodeUpdateClearingBankEndpoint(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     final (newDomain, domainNext) = _readUtf8Vec(bytes, offset);
-    if (newDomain == null) return null;
+    if (newDomain == null) {
+      return null;
+    }
     offset = domainNext;
-    if (offset + 2 > bytes.length) return null;
+    if (offset + 2 > bytes.length) {
+      return null;
+    }
     final newPort = bytes[offset] | (bytes[offset + 1] << 8);
-    if (!_hasValidSigningTail(bytes, offset + 2)) return null;
+    if (!_hasValidSigningTail(bytes, offset + 2)) {
+      return null;
+    }
 
     return DecodedPayload(
       action: 'update_clearing_bank_endpoint',
@@ -4710,7 +5390,9 @@ class PayloadDecoder {
   // 格式：[19][52][actor_cid_number][actor_role_code] / Format: [19][52][actor_cid_number][actor_role_code]
   static DecodedPayload? _decodeUnregisterClearingBank(Uint8List bytes) {
     final actorRead = _readCidNumber(bytes, 2);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     final roleRead = _readRoleCode(bytes, actorRead.$2);
     if (roleRead == null || !_hasValidSigningTail(bytes, roleRead.$2)) {
       return null;
@@ -4731,17 +5413,25 @@ class PayloadDecoder {
   // + new_rate_bp:u32。
   static DecodedPayload? _decodeProposeL2FeeRate(Uint8List bytes) {
     final actorRead = _readCidNumber(bytes, 2);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     var offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (offset + 32 + 4 > bytes.length) return null;
+    if (offset + 32 + 4 > bytes.length) {
+      return null;
+    }
     final institutionAccount = bytes.sublist(offset, offset + 32);
     offset += 32;
     final newRateBp = _readU32Le(bytes, offset);
     offset += 4;
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'propose_l2_fee_rate',
       summary: '清算行 ${actorRead.$1} 提案调整链下费率为 $newRateBp BP',
@@ -4763,19 +5453,29 @@ class PayloadDecoder {
   ) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
     if (callIndex == PalletRegistry.setAddressCatalogVersionCall) {
       final (catalogVersion, afterVersion) = _readUtf8Vec(bytes, offset);
-      if (catalogVersion == null || catalogVersion.isEmpty) return null;
+      if (catalogVersion == null || catalogVersion.isEmpty) {
+        return null;
+      }
       offset = afterVersion;
-      if (offset + 32 > bytes.length) return null;
+      if (offset + 32 > bytes.length) {
+        return null;
+      }
       final catalogHash = bytes.sublist(offset, offset + 32);
       offset += 32;
-      if (!_hasValidSigningTail(bytes, offset)) return null;
+      if (!_hasValidSigningTail(bytes, offset)) {
+        return null;
+      }
       return DecodedPayload(
         action: 'set_address_catalog_version',
         summary: '设置地址库版本 $catalogVersion',
@@ -4813,21 +5513,29 @@ class PayloadDecoder {
       ],
       _ => null,
     };
-    if (fieldNames == null) return null;
+    if (fieldNames == null) {
+      return null;
+    }
     final fields = <String, String>{
       'actor_cid_number': actorRead.$1,
       'actor_role_code': roleRead.$1,
     };
     for (final fieldName in fieldNames) {
       final (value, next) = _readUtf8Vec(bytes, offset);
-      if (value == null) return null;
+      if (value == null) {
+        return null;
+      }
       final canBeEmpty =
           fieldName == 'address_local_no' || fieldName == 'address_detail';
-      if (!canBeEmpty && value.isEmpty) return null;
+      if (!canBeEmpty && value.isEmpty) {
+        return null;
+      }
       fields[fieldName] = value;
       offset = next;
     }
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final action = switch (callIndex) {
       PalletRegistry.setAddressNameCall => 'set_address_name',
       PalletRegistry.removeAddressNameCall => 'remove_address_name',
@@ -4855,22 +5563,34 @@ class PayloadDecoder {
   // SCALE:post_id + post_type:u8 + content_hash:[u8;32] + storage_receipt_id。
   static DecodedPayload? _decodePublishPost(Uint8List bytes) {
     final postIdRead = _readStrictBoundedUtf8(bytes, 2, maxLength: 64);
-    if (postIdRead == null || postIdRead.$1.isEmpty) return null;
+    if (postIdRead == null || postIdRead.$1.isEmpty) {
+      return null;
+    }
     var offset = postIdRead.$2;
-    if (offset + 1 + 32 > bytes.length) return null;
+    if (offset + 1 + 32 > bytes.length) {
+      return null;
+    }
     final postType = switch (bytes[offset++]) {
       0 => '公文',
       1 => '文章',
       2 => '视频',
       _ => null,
     };
-    if (postType == null) return null;
+    if (postType == null) {
+      return null;
+    }
     final contentHash = Uint8List.sublistView(bytes, offset, offset + 32);
-    if (contentHash.every((byte) => byte == 0)) return null;
+    if (contentHash.every((byte) => byte == 0)) {
+      return null;
+    }
     offset += 32;
     final receiptRead = _readStrictBoundedUtf8(bytes, offset, maxLength: 96);
-    if (receiptRead == null || receiptRead.$1.isEmpty) return null;
-    if (!_hasValidSigningTail(bytes, receiptRead.$2)) return null;
+    if (receiptRead == null || receiptRead.$1.isEmpty) {
+      return null;
+    }
+    if (!_hasValidSigningTail(bytes, receiptRead.$2)) {
+      return null;
+    }
     final contentHashHex = _bytesToLowerHex(contentHash);
     return DecodedPayload(
       action: 'publish_post',
@@ -4891,7 +5611,9 @@ class PayloadDecoder {
     required String action,
     required String actionText,
   }) {
-    if (bytes.length <= 2) return null;
+    if (bytes.length <= 2) {
+      return null;
+    }
     var offset = 2;
     final issuerTag = bytes[offset++];
     String issuer;
@@ -4900,42 +5622,58 @@ class PayloadDecoder {
       issuer = '平台';
     } else if (issuerTag == 1) {
       final cidRead = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
-      if (cidRead == null || cidRead.$1.isEmpty) return null;
+      if (cidRead == null || cidRead.$1.isEmpty) {
+        return null;
+      }
       creatorCidNumber = cidRead.$1;
       issuer = '创作者 $creatorCidNumber';
       offset = cidRead.$2;
     } else {
       return null;
     }
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final planTag = bytes[offset++];
     final fields = <String, String>{'issuer': issuer};
     String planText;
     if (issuerTag == 0 && planTag == 0) {
-      if (offset >= bytes.length) return null;
+      if (offset >= bytes.length) {
+        return null;
+      }
       final membershipLevel = switch (bytes[offset++]) {
         0 => '自由会员',
         1 => '民主会员',
         2 => '薪火会员',
         _ => null,
       };
-      if (membershipLevel == null) return null;
+      if (membershipLevel == null) {
+        return null;
+      }
       fields['membership_level'] = membershipLevel;
       planText = membershipLevel;
     } else if (issuerTag == 1 && planTag == 1) {
       final tierRead = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
-      if (tierRead == null || !_isValidTierId(tierRead.$1)) return null;
+      if (tierRead == null || !_isValidTierId(tierRead.$1)) {
+        return null;
+      }
       offset = tierRead.$2;
-      if (offset >= bytes.length) return null;
+      if (offset >= bytes.length) {
+        return null;
+      }
       final billingPeriod = _billingPeriodLabel(bytes[offset++]);
-      if (billingPeriod == null) return null;
+      if (billingPeriod == null) {
+        return null;
+      }
       fields['tier_id'] = tierRead.$1;
       fields['billing_period'] = billingPeriod;
       planText = '${tierRead.$1}（$billingPeriod）';
     } else {
       return null;
     }
-    if (offset + 16 > bytes.length) return null;
+    if (offset + 16 > bytes.length) {
+      return null;
+    }
     final expectedPriceFen = _readU128Le(bytes, offset);
     offset += 16;
     if (expectedPriceFen <= BigInt.zero ||
@@ -4954,7 +5692,9 @@ class PayloadDecoder {
 
   // Square(34) / cancel(2) 只解码收款主体。 / Square(34) / cancel(2) Only decode the main body of the collection.
   static DecodedPayload? _decodeCancelSubscription(Uint8List bytes) {
-    if (bytes.length <= 2) return null;
+    if (bytes.length <= 2) {
+      return null;
+    }
     var offset = 2;
     final issuerTag = bytes[offset++];
     String issuer;
@@ -4962,13 +5702,17 @@ class PayloadDecoder {
       issuer = '平台';
     } else if (issuerTag == 1) {
       final cidRead = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
-      if (cidRead == null || cidRead.$1.isEmpty) return null;
+      if (cidRead == null || cidRead.$1.isEmpty) {
+        return null;
+      }
       issuer = '创作者 ${cidRead.$1}';
       offset = cidRead.$2;
     } else {
       return null;
     }
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     return DecodedPayload(
       action: 'cancel',
       summary: '取消$issuer订阅并停止后续自动扣款',
@@ -4980,7 +5724,9 @@ class PayloadDecoder {
   // SCALE:Vec<CreatorTierInput>，冷签端必须完整解码每个档位和所有价格。 / SCALE:Vec<CreatorTierInput>, the cold signature terminal must completely decode each gear and all prices.
   static DecodedPayload? _decodeSetCreatorPlans(Uint8List bytes) {
     final (tierCount, countSize) = _decodeCompactU32(bytes, 2);
-    if (countSize == 0 || tierCount == 0 || tierCount > 10) return null;
+    if (countSize == 0 || tierCount == 0 || tierCount > 10) {
+      return null;
+    }
     var offset = 2 + countSize;
     final seenTierIds = <String>{};
     final tierLines = <String>[];
@@ -4993,26 +5739,38 @@ class PayloadDecoder {
       }
       offset = tierRead.$2;
       final nameRead = _readStrictBoundedUtf8(bytes, offset, maxLength: 80);
-      if (nameRead == null || !_isValidTierName(nameRead.$1)) return null;
+      if (nameRead == null || !_isValidTierName(nameRead.$1)) {
+        return null;
+      }
       offset = nameRead.$2;
       final (priceCount, priceCountSize) = _decodeCompactU32(bytes, offset);
-      if (priceCountSize == 0 || priceCount == 0 || priceCount > 3) return null;
+      if (priceCountSize == 0 || priceCount == 0 || priceCount > 3) {
+        return null;
+      }
       offset += priceCountSize;
       final seenPeriods = <int>{};
       final priceTexts = <String>[];
       for (var priceIndex = 0; priceIndex < priceCount; priceIndex++) {
-        if (offset + 1 + 16 > bytes.length) return null;
+        if (offset + 1 + 16 > bytes.length) {
+          return null;
+        }
         final periodTag = bytes[offset++];
         final period = _billingPeriodLabel(periodTag);
-        if (period == null || !seenPeriods.add(periodTag)) return null;
+        if (period == null || !seenPeriods.add(periodTag)) {
+          return null;
+        }
         final priceFen = _readU128Le(bytes, offset);
         offset += 16;
-        if (priceFen <= BigInt.zero) return null;
+        if (priceFen <= BigInt.zero) {
+          return null;
+        }
         priceTexts.add('$period ${_fenToYuan(priceFen)} $_unit（$priceFen 分）');
       }
       tierLines.add('${tierRead.$1} / ${nameRead.$1}：${priceTexts.join('、')}');
     }
-    if (!_hasValidSigningTail(bytes, offset)) return null;
+    if (!_hasValidSigningTail(bytes, offset)) {
+      return null;
+    }
     final tiers = tierLines.join('\n');
     return DecodedPayload(
       action: 'set_creator_plans',
@@ -5024,7 +5782,9 @@ class PayloadDecoder {
   // 广场模块34的创作者档位名称更新调用，调用索引为6。 / Square(34) / update_creator_tier_name(6)
   static DecodedPayload? _decodeUpdateCreatorTierName(Uint8List bytes) {
     final tierRead = _readStrictBoundedUtf8(bytes, 2, maxLength: 32);
-    if (tierRead == null || !_isValidTierId(tierRead.$1)) return null;
+    if (tierRead == null || !_isValidTierId(tierRead.$1)) {
+      return null;
+    }
     final nameRead = _readStrictBoundedUtf8(bytes, tierRead.$2, maxLength: 80);
     if (nameRead == null ||
         !_isValidTierName(nameRead.$1) ||
@@ -5050,8 +5810,12 @@ class PayloadDecoder {
 
   static bool _isValidTierName(String value) {
     final characters = value.runes.toList(growable: false);
-    if (characters.isEmpty || characters.length > 20) return false;
-    if (value.trim() != value) return false;
+    if (characters.isEmpty || characters.length > 20) {
+      return false;
+    }
+    if (value.trim() != value) {
+      return false;
+    }
     return !characters.any(
       (character) =>
           character < 0x20 || (character >= 0x7f && character <= 0x9f),
@@ -5063,12 +5827,18 @@ class PayloadDecoder {
   // SCALE:actor_cid_number + proposer_role_code + membership_level:u8 + new_price_fen:u128。
   static DecodedPayload? _decodeProposeSetPlatformPrice(Uint8List bytes) {
     final actorRead = _readCidNumber(bytes, 2);
-    if (actorRead == null) return null;
+    if (actorRead == null) {
+      return null;
+    }
     var offset = actorRead.$2;
     final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) return null;
+    if (roleRead == null) {
+      return null;
+    }
     offset = roleRead.$2;
-    if (offset + 1 + 16 > bytes.length) return null;
+    if (offset + 1 + 16 > bytes.length) {
+      return null;
+    }
     final membershipLevel = bytes[offset++];
     final membershipLabel = switch (membershipLevel) {
       0 => '自由会员',
@@ -5076,7 +5846,9 @@ class PayloadDecoder {
       2 => '薪火会员',
       _ => null,
     };
-    if (membershipLabel == null) return null;
+    if (membershipLabel == null) {
+      return null;
+    }
     final newPriceFen = _readU128Le(bytes, offset);
     offset += 16;
     if (newPriceFen <= BigInt.zero || !_hasCallDataEnd(bytes, offset)) {
@@ -5105,11 +5877,17 @@ class PayloadDecoder {
   /// `spec_version` 仅供展示；调用方必须独立校验 [genesisHash] 和 / `spec_version` is for display only; the caller must independently verify [genesisHash] and
   /// [transactionVersion]。返回 null 表示不是完整合法的 immortal 签名尾。 / [transactionVersion]. Returning null means that it is not a complete and legal immortal signature tail.
   static SigningPayloadContext? readSigningPayloadContext(Uint8List bytes) {
-    if (bytes.length < 2 + 1 + 1 + 1 + _signingTailFixedLen) return null;
+    if (bytes.length < 2 + 1 + 1 + 1 + _signingTailFixedLen) {
+      return null;
+    }
     final fixedStart = bytes.length - _signingTailFixedLen;
     // fixedStart 前一字节是 CheckMetadataHash mode=Disabled。 / The previous byte of fixedStart is CheckMetadataHash mode=Disabled.
-    if (fixedStart < 1 || bytes[fixedStart - 1] != 0x00) return null;
-    if (bytes[bytes.length - 1] != 0x00) return null;
+    if (fixedStart < 1 || bytes[fixedStart - 1] != 0x00) {
+      return null;
+    }
+    if (bytes[bytes.length - 1] != 0x00) {
+      return null;
+    }
     final genesisStart = fixedStart + 8;
     for (var index = 0; index < 32; index++) {
       if (bytes[genesisStart + index] != bytes[genesisStart + 32 + index]) {
@@ -5135,10 +5913,14 @@ class PayloadDecoder {
   /// 所有链上 extrinsic 分支统一以此判定 call_data 边界:既接受真实 payload, / All extrinsic branches on the chain are unified to determine the call_data boundary: both accept the real payload,
   /// 又防止在 call_data 后夹带任意字节骗签。 / And prevent any bytes from being scammed after call_data.
   static bool _hasValidSigningTail(Uint8List bytes, int callEnd) {
-    if (callEnd < 2 || callEnd >= bytes.length) return false;
+    if (callEnd < 2 || callEnd >= bytes.length) {
+      return false;
+    }
     var offset = callEnd;
     // CheckEra: immortal 单字节 0x00。 / CheckEra: immortal single byte 0x00.
-    if (bytes[offset] != 0x00) return false;
+    if (bytes[offset] != 0x00) {
+      return false;
+    }
     offset += 1;
     // CheckNonce签名扩展：以Compact<u32>编码交易序号。 / CheckNonce: Compact<u32>
     final (nonceValue, nonceSize) = _decodeCompactBigInt(bytes, offset);
@@ -5164,9 +5946,13 @@ class PayloadDecoder {
     }
     offset += tipSize;
     // CheckMetadataHash签名扩展：模式为Disabled，即0x00。 / CheckMetadataHash: mode=Disabled(0x00)
-    if (offset >= bytes.length || bytes[offset] != 0x00) return false;
+    if (offset >= bytes.length || bytes[offset] != 0x00) {
+      return false;
+    }
     offset += 1;
-    if (bytes.length - offset != _signingTailFixedLen) return false;
+    if (bytes.length - offset != _signingTailFixedLen) {
+      return false;
+    }
     return readSigningPayloadContext(bytes) != null;
   }
 
@@ -5224,10 +6010,14 @@ class PayloadDecoder {
   }) {
     var offset = 0;
     final product = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
-    if (product == null || product.$1.isEmpty) return null;
+    if (product == null || product.$1.isEmpty) {
+      return null;
+    }
     offset = product.$2;
     final platform = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
-    if (platform == null || platform.$1.isEmpty) return null;
+    if (platform == null || platform.$1.isEmpty) {
+      return null;
+    }
     offset = platform.$2;
     final version = _readStrictBoundedUtf8(bytes, offset, maxLength: 64);
     if (version == null ||
@@ -5285,14 +6075,20 @@ class PayloadDecoder {
     String? configSha;
     if (hasCloudflareConfiguration) {
       final configuration = bytes.sublist(offset, offset + 32);
-      if (configuration.every((byte) => byte == 0)) return null;
+      if (configuration.every((byte) => byte == 0)) {
+        return null;
+      }
       configSha = _bytesToLowerHex(configuration);
       offset += 32;
     }
     final previous = _readStrictBoundedUtf8(bytes, offset, maxLength: 128);
-    if (previous == null || previous.$1.isEmpty) return null;
+    if (previous == null || previous.$1.isEmpty) {
+      return null;
+    }
     offset = previous.$2;
-    if (offset + 8 + 32 != bytes.length) return null;
+    if (offset + 8 + 32 != bytes.length) {
+      return null;
+    }
     final expiresAt = _readU64Le(bytes, offset);
     offset += 8;
     final nonce = bytes.sublist(offset, offset + 32);
@@ -5330,14 +6126,20 @@ class PayloadDecoder {
       return null;
     }
     for (var index = 0; index < productBytes.length; index++) {
-      if (bytes[index + 1] != productBytes[index]) return null;
+      if (bytes[index + 1] != productBytes[index]) {
+        return null;
+      }
     }
     var offset = 1 + productBytes.length;
     final kind = bytes[offset++];
-    if (kind != 1 && kind != 2) return null;
+    if (kind != 1 && kind != 2) {
+      return null;
+    }
 
     String? readText(int maximum) {
-      if (offset >= bytes.length) return null;
+      if (offset >= bytes.length) {
+        return null;
+      }
       final length = bytes[offset++];
       if (length < 1 || length > maximum || offset + length > bytes.length) {
         return null;
@@ -5414,7 +6216,9 @@ class PayloadDecoder {
   }
 
   static Uint8List _hexToBytes(String input) {
-    if (!input.startsWith('0x')) return Uint8List(0);
+    if (!input.startsWith('0x')) {
+      return Uint8List(0);
+    }
     final text = input.substring(2);
     if (text.isEmpty ||
         text.length.isOdd ||
@@ -5492,17 +6296,23 @@ class PayloadDecoder {
 
   /// 解码 SCALE `Compact<BigInt>`，返回 (值, 消耗字节数)。 / Decode SCALE `Compact<BigInt>` and return (value, number of bytes consumed).
   static (BigInt?, int) _decodeCompactBigInt(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return (null, 0);
+    if (offset >= bytes.length) {
+      return (null, 0);
+    }
     final mode = bytes[offset] & 0x03;
     switch (mode) {
       case 0:
         return (BigInt.from(bytes[offset] >> 2), 1);
       case 1:
-        if (offset + 2 > bytes.length) return (null, 0);
+        if (offset + 2 > bytes.length) {
+          return (null, 0);
+        }
         final val = ((bytes[offset + 1] << 8) | bytes[offset]) >> 2;
         return (BigInt.from(val), 2);
       case 2:
-        if (offset + 4 > bytes.length) return (null, 0);
+        if (offset + 4 > bytes.length) {
+          return (null, 0);
+        }
         final val =
             ((bytes[offset + 3] << 24) |
                 (bytes[offset + 2] << 16) |
@@ -5512,7 +6322,9 @@ class PayloadDecoder {
         return (BigInt.from(val), 4);
       case 3:
         final byteLen = (bytes[offset] >> 2) + 4;
-        if (offset + 1 + byteLen > bytes.length) return (null, 0);
+        if (offset + 1 + byteLen > bytes.length) {
+          return (null, 0);
+        }
         var value = BigInt.zero;
         for (var i = byteLen - 1; i >= 0; i--) {
           value = (value << 8) | BigInt.from(bytes[offset + 1 + i]);
@@ -5531,11 +6343,17 @@ class PayloadDecoder {
 
   /// 解码 SCALE `Vec<u8>` 并按 UTF-8 转字符串。 / Decode SCALE `Vec<u8>` and convert the string according to UTF-8.
   static (String?, int) _readUtf8Vec(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return (null, offset);
+    if (offset >= bytes.length) {
+      return (null, offset);
+    }
     final (len, lenSize) = _decodeCompactU32(bytes, offset);
-    if (lenSize == 0) return (null, offset);
+    if (lenSize == 0) {
+      return (null, offset);
+    }
     offset += lenSize;
-    if (offset + len > bytes.length) return (null, offset);
+    if (offset + len > bytes.length) {
+      return (null, offset);
+    }
     final text = utf8.decode(
       bytes.sublist(offset, offset + len),
       allowMalformed: true,
@@ -5545,12 +6363,18 @@ class PayloadDecoder {
 
   /// 严格读取链上 `RoleCode`：非空、最多 64 字节且必须是合法 UTF-8。 / Strictly read `RoleCode` on the chain: non-empty, up to 64 bytes and must be legal UTF-8.
   static (String, int)? _readRoleCode(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final (len, lenSize) = _decodeCompactU32(bytes, offset);
-    if (lenSize == 0 || len == 0 || len > 64) return null;
+    if (lenSize == 0 || len == 0 || len > 64) {
+      return null;
+    }
     final start = offset + lenSize;
     final end = start + len;
-    if (end > bytes.length) return null;
+    if (end > bytes.length) {
+      return null;
+    }
     try {
       return (utf8.decode(bytes.sublist(start, end)), end);
     } on FormatException {
@@ -5559,12 +6383,20 @@ class PayloadDecoder {
   }
 
   static (String?, int)? _readOptionalRoleCode(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final variant = bytes[offset++];
-    if (variant == 0) return (null, offset);
-    if (variant != 1) return null;
+    if (variant == 0) {
+      return (null, offset);
+    }
+    if (variant != 1) {
+      return null;
+    }
     final role = _readRoleCode(bytes, offset);
-    if (role == null) return null;
+    if (role == null) {
+      return null;
+    }
     return (role.$1, role.$2);
   }
 
@@ -5579,23 +6411,33 @@ class PayloadDecoder {
     required int maxCount,
   }) {
     final (count, countSize) = _decodeCompactU32(bytes, offset);
-    if (countSize == 0 || count < minCount || count > maxCount) return null;
+    if (countSize == 0 || count < minCount || count > maxCount) {
+      return null;
+    }
     offset += countSize;
     final seen = <String>{};
     final admins = <_DecodedAdminPerson>[];
     for (var index = 0; index < count; index++) {
-      if (offset + 32 > bytes.length) return null;
+      if (offset + 32 > bytes.length) {
+        return null;
+      }
       final accountBytes = Uint8List.fromList(
         bytes.sublist(offset, offset + 32),
       );
       offset += 32;
       final accountHex = _bytesToLowerHex(accountBytes);
-      if (!seen.add(accountHex)) return null;
+      if (!seen.add(accountHex)) {
+        return null;
+      }
       final familyNameRead = _readAdminName(bytes, offset, allowEmpty: true);
-      if (familyNameRead == null) return null;
+      if (familyNameRead == null) {
+        return null;
+      }
       offset = familyNameRead.$2;
       final givenNameRead = _readAdminName(bytes, offset, allowEmpty: true);
-      if (givenNameRead == null) return null;
+      if (givenNameRead == null) {
+        return null;
+      }
       offset = givenNameRead.$2;
       admins.add((
         accountBytes: accountBytes,
@@ -5613,14 +6455,18 @@ class PayloadDecoder {
     int offset, {
     bool allowEmpty = false,
   }) {
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final (length, lengthSize) = _decodeCompactU32(bytes, offset);
     if (lengthSize == 0 || (!allowEmpty && length < 1) || length > 128) {
       return null;
     }
     final start = offset + lengthSize;
     final end = start + length;
-    if (end > bytes.length) return null;
+    if (end > bytes.length) {
+      return null;
+    }
     try {
       return (utf8.decode(bytes.sublist(start, end)), end);
     } on FormatException {
@@ -5664,7 +6510,9 @@ class PayloadDecoder {
       isPublic: isPublic,
       details: details,
     );
-    if (mutations == null) return null;
+    if (mutations == null) {
+      return null;
+    }
     final changes = _readAssignmentChanges(
       bytes,
       mutations.$2,
@@ -5672,7 +6520,9 @@ class PayloadDecoder {
       isPublic: isPublic,
       details: details,
     );
-    if (changes == null) return null;
+    if (changes == null) {
+      return null;
+    }
     offset = changes.$2;
     var legal = '';
     if (!registration) {
@@ -5681,11 +6531,15 @@ class PayloadDecoder {
         offset,
         isPublic: isPublic,
       );
-      if (read == null) return null;
+      if (read == null) {
+        return null;
+      }
       legal = read.$1;
       offset = read.$2;
     }
-    if (mutations.$1 == 0 && changes.$1 == 0 && legal.isEmpty) return null;
+    if (mutations.$1 == 0 && changes.$1 == 0 && legal.isEmpty) {
+      return null;
+    }
     return (
       '${mutations.$1} 个岗位生命周期操作，${changes.$1} 个任职集合变更${legal.isEmpty ? '' : '；$legal'}${details.isEmpty ? '' : '；${details.join('；')}'}',
       offset,
@@ -5702,29 +6556,43 @@ class PayloadDecoder {
     required List<String> details,
   }) {
     final (count, countSize) = _decodeCompactU32(bytes, offset);
-    if (countSize == 0 || count > 1989) return null;
+    if (countSize == 0 || count > 1989) {
+      return null;
+    }
     offset += countSize;
     final seen = <String>{};
     for (var index = 0; index < count; index++) {
-      if (offset >= bytes.length) return null;
+      if (offset >= bytes.length) {
+        return null;
+      }
       final variant = bytes[offset++];
-      if (registration && variant != 0) return null;
+      if (registration && variant != 0) {
+        return null;
+      }
       if (variant == 0) {
         final name = _readStrictBoundedUtf8(bytes, offset, maxLength: 128);
-        if (name == null || name.$1.isEmpty) return null;
+        if (name == null || name.$1.isEmpty) {
+          return null;
+        }
         offset = name.$2;
-        if (offset + 5 > bytes.length || bytes[offset] > 1) return null;
+        if (offset + 5 > bytes.length || bytes[offset] > 1) {
+          return null;
+        }
         final termRequired = bytes[offset++] == 1;
         final seats = _readU32Le(bytes, offset);
         offset += 4;
-        if (seats == 0 || seats > 1989) return null;
+        if (seats == 0 || seats > 1989) {
+          return null;
+        }
         details.add('创建岗位：${name.$1}，席位$seats，${termRequired ? '有任期' : '无任期'}');
         final permissions = _skipRolePermissionSpecs(
           bytes,
           offset,
           details: details,
         );
-        if (permissions == null || permissions.$1 == 0) return null;
+        if (permissions == null || permissions.$1 == 0) {
+          return null;
+        }
         final assignments = _readAssignmentTargets(
           bytes,
           permissions.$2,
@@ -5734,7 +6602,9 @@ class PayloadDecoder {
           details: details,
           termRequired: termRequired,
         );
-        if (assignments == null || assignments.$1 > seats) return null;
+        if (assignments == null || assignments.$1 > seats) {
+          return null;
+        }
         offset = assignments.$2;
       } else if (variant == 3) {
         final code = _readRoleCode(bytes, offset);
@@ -5742,22 +6612,30 @@ class PayloadDecoder {
           return null;
         }
         offset = code.$2;
-        if (offset + 6 > bytes.length || bytes[offset] > 1) return null;
+        if (offset + 6 > bytes.length || bytes[offset] > 1) {
+          return null;
+        }
         final term = bytes[offset++] == 1;
         final seats = _readU32Le(bytes, offset);
         offset += 4;
         final status = bytes[offset++];
-        if (seats == 0 || seats > 1989 || status > 1) return null;
+        if (seats == 0 || seats > 1989 || status > 1) {
+          return null;
+        }
         details.add(
           '配置岗位${code.$1}：席位$seats，${term ? '有任期' : '无任期'}，${status == 0 ? '启用' : '停用'}',
         );
       } else if (variant == 1 || variant == 2) {
         final code = _readRoleCode(bytes, offset);
-        if (code == null || !seen.add(code.$1)) return null;
+        if (code == null || !seen.add(code.$1)) {
+          return null;
+        }
         offset = code.$2;
         if (variant == 1) {
           final name = _readStrictBoundedUtf8(bytes, offset, maxLength: 128);
-          if (name == null || name.$1.isEmpty) return null;
+          if (name == null || name.$1.isEmpty) {
+            return null;
+          }
           offset = name.$2;
           details.add('岗位${code.$1}改名为${name.$1}');
         } else {
@@ -5776,7 +6654,9 @@ class PayloadDecoder {
     List<String>? details,
   }) {
     final (count, countSize) = _decodeCompactU32(bytes, offset);
-    if (countSize == 0 || count > 256) return null;
+    if (countSize == 0 || count > 256) {
+      return null;
+    }
     offset += countSize;
     final seen = <String>{};
     for (var index = 0; index < count; index++) {
@@ -5787,7 +6667,9 @@ class PayloadDecoder {
         return null;
       }
       offset = moduleTag.$2;
-      if (offset + 5 > bytes.length) return null;
+      if (offset + 5 > bytes.length) {
+        return null;
+      }
       final actionCode = _readU32Le(bytes, offset);
       offset += 4;
       final operation = bytes[offset++];
@@ -5813,14 +6695,20 @@ class PayloadDecoder {
     bool? termRequired,
   }) {
     final (count, countSize) = _decodeCompactU32(bytes, offset);
-    if (countSize == 0 || count > 1989) return null;
+    if (countSize == 0 || count > 1989) {
+      return null;
+    }
     offset += countSize;
     final seen = <String>{};
     for (var index = 0; index < count; index++) {
       final person = _readPersonCid(bytes, offset, isPublic: isPublic);
-      if (person == null || !seen.add(person.$1)) return null;
+      if (person == null || !seen.add(person.$1)) {
+        return null;
+      }
       offset = person.$2;
-      if (offset + 9 > bytes.length) return null;
+      if (offset + 9 > bytes.length) {
+        return null;
+      }
       final start = _readU32Le(bytes, offset);
       final end = _readU32Le(bytes, offset + 4);
       offset += 8;
@@ -5831,11 +6719,17 @@ class PayloadDecoder {
         return null;
       }
       final source = bytes[offset++];
-      if (registration ? source > 5 : source != 5) return null;
+      if (registration ? source > 5 : source != 5) {
+        return null;
+      }
       final (refLength, refSize) = _decodeCompactU32(bytes, offset);
-      if (refSize == 0 || refLength > 128) return null;
+      if (refSize == 0 || refLength > 128) {
+        return null;
+      }
       offset += refSize;
-      if (offset + refLength >= bytes.length) return null;
+      if (offset + refLength >= bytes.length) {
+        return null;
+      }
       final reference = bytes.sublist(offset, offset + refLength);
       offset += refLength;
       // 登记仅允许新Registry空引用或保留已有来源；链状态真实性仍由Runtime核验。 / Registration is only allowed to empty references or retain existing sources; the authenticity of the chain status is still verified by Runtime.
@@ -5845,7 +6739,9 @@ class PayloadDecoder {
         return null;
       }
       final status = bytes[offset++];
-      if (status != 0) return null;
+      if (status != 0) {
+        return null;
+      }
       const sources = ['创世', '注册局', '普选', '互选', '提名任免', '机构内部治理'];
       final origin = refLength == 0
           ? '本次${sources[source]}生成引用'
@@ -5863,12 +6759,16 @@ class PayloadDecoder {
     required List<String> details,
   }) {
     final (count, countSize) = _decodeCompactU32(bytes, offset);
-    if (countSize == 0 || count > 1989) return null;
+    if (countSize == 0 || count > 1989) {
+      return null;
+    }
     offset += countSize;
     final seen = <String>{};
     for (var index = 0; index < count; index++) {
       final role = _readRoleCode(bytes, offset);
-      if (role == null || !seen.add(role.$1)) return null;
+      if (role == null || !seen.add(role.$1)) {
+        return null;
+      }
       final roleDetails = <String>[];
       final assignments = _readAssignmentTargets(
         bytes,
@@ -5877,7 +6777,9 @@ class PayloadDecoder {
         isPublic: isPublic,
         details: roleDetails,
       );
-      if (assignments == null) return null;
+      if (assignments == null) {
+        return null;
+      }
       offset = assignments.$2;
       details.add(
         '岗位${role.$1}的完整任职集合（${assignments.$1}人）：${roleDetails.join('；')}',
@@ -5891,19 +6793,35 @@ class PayloadDecoder {
     int offset, {
     required bool isPublic,
   }) {
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final option = bytes[offset++];
-    if (option == 0) return ('', offset);
-    if (option != 1 || offset >= bytes.length) return null;
+    if (option == 0) {
+      return ('', offset);
+    }
+    if (option != 1 || offset >= bytes.length) {
+      return null;
+    }
     final variant = bytes[offset++];
-    if (variant == 1) return ('解除法定代表人', offset);
-    if (variant != 0) return null;
+    if (variant == 1) {
+      return ('解除法定代表人', offset);
+    }
+    if (variant != 0) {
+      return null;
+    }
     final family = _readAdminName(bytes, offset);
-    if (family == null) return null;
+    if (family == null) {
+      return null;
+    }
     final given = _readAdminName(bytes, family.$2);
-    if (given == null) return null;
+    if (given == null) {
+      return null;
+    }
     final person = _readPersonCid(bytes, given.$2, isPublic: isPublic);
-    if (person == null) return null;
+    if (person == null) {
+      return null;
+    }
     return ('法定代表人：${family.$1}${given.$1}，${person.$1}', person.$2);
   }
 
@@ -5914,9 +6832,13 @@ class PayloadDecoder {
     required bool isPublic,
   }) {
     final cid = _readCidNumber(bytes, offset);
-    if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
+    if (cid == null || !_isStructuredInstitutionCid(cid.$1)) {
+      return null;
+    }
     final code = cid.$1.split('-')[1].substring(0, 4);
-    if (code != 'CTZN' && (isPublic || code != 'NATP')) return null;
+    if (code != 'CTZN' && (isPublic || code != 'NATP')) {
+      return null;
+    }
     return cid;
   }
 
@@ -5928,10 +6850,14 @@ class PayloadDecoder {
     required int maxLength,
   }) {
     final (length, compactSize) = _decodeCompactU32(bytes, offset);
-    if (compactSize == 0 || length > maxLength) return null;
+    if (compactSize == 0 || length > maxLength) {
+      return null;
+    }
     final start = offset + compactSize;
     final end = start + length;
-    if (end > bytes.length) return null;
+    if (end > bytes.length) {
+      return null;
+    }
     try {
       return (utf8.decode(bytes.sublist(start, end)), end);
     } on FormatException {
@@ -5943,19 +6869,29 @@ class PayloadDecoder {
   /// genesis_hash + cid_number + account_id(零槽) + revision=0 + expires_at。 / genesis_hash + cid_number + account_id (zero slot) + revision=0 + expires_at.
   static DecodedCidAccountAuthorizationTemplate?
   readCidOccupyAuthorizationTemplate(Uint8List bytes) {
-    if (bytes.length < 33 || (bytes[32] & 0x03) != 0) return null;
+    if (bytes.length < 33 || (bytes[32] & 0x03) != 0) {
+      return null;
+    }
     var offset = 32;
     final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
     offset = cidRead.$2;
     final accountOffset = offset;
-    if (!_hasZeroAccountSlot(bytes, accountOffset)) return null;
+    if (!_hasZeroAccountSlot(bytes, accountOffset)) {
+      return null;
+    }
     offset += 32;
-    if (offset + 16 != bytes.length) return null;
+    if (offset + 16 != bytes.length) {
+      return null;
+    }
     final expectedBindingRevision = _readU64Le(bytes, offset);
     offset += 8;
     final expiresAt = _readU64Le(bytes, offset);
-    if (expectedBindingRevision != 0 || expiresAt <= 0) return null;
+    if (expectedBindingRevision != 0 || expiresAt <= 0) {
+      return null;
+    }
     return DecodedCidAccountAuthorizationTemplate._(
       payload: bytes,
       genesisHash: _bytesToLowerHex(bytes.sublist(0, 32)),
@@ -5971,22 +6907,34 @@ class PayloadDecoder {
   /// genesis_hash + cid_number + current_account_id + new_account_id(零槽) + revision + expires_at。 / genesis_hash + cid_number + current_account_id + new_account_id (zero slot) + revision + expires_at.
   static DecodedCidAccountAuthorizationTemplate?
   readCidRebindAuthorizationTemplate(Uint8List bytes) {
-    if (bytes.length < 65 || (bytes[32] & 0x03) != 0) return null;
+    if (bytes.length < 65 || (bytes[32] & 0x03) != 0) {
+      return null;
+    }
     var offset = 32;
     final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
     offset = cidRead.$2;
-    if (offset + 32 > bytes.length) return null;
+    if (offset + 32 > bytes.length) {
+      return null;
+    }
     final currentAccountId = bytes.sublist(offset, offset + 32);
     offset += 32;
     final accountOffset = offset;
-    if (!_hasZeroAccountSlot(bytes, accountOffset)) return null;
+    if (!_hasZeroAccountSlot(bytes, accountOffset)) {
+      return null;
+    }
     offset += 32;
-    if (offset + 16 != bytes.length) return null;
+    if (offset + 16 != bytes.length) {
+      return null;
+    }
     final expectedBindingRevision = _readU64Le(bytes, offset);
     offset += 8;
     final expiresAt = _readU64Le(bytes, offset);
-    if (expectedBindingRevision <= 0 || expiresAt <= 0) return null;
+    if (expectedBindingRevision <= 0 || expiresAt <= 0) {
+      return null;
+    }
     return DecodedCidAccountAuthorizationTemplate._(
       payload: bytes,
       genesisHash: _bytesToLowerHex(bytes.sublist(0, 32)),
@@ -5999,9 +6947,13 @@ class PayloadDecoder {
   }
 
   static bool _hasZeroAccountSlot(Uint8List bytes, int offset) {
-    if (offset + 32 > bytes.length) return false;
+    if (offset + 32 > bytes.length) {
+      return false;
+    }
     for (var index = offset; index < offset + 32; index++) {
-      if (bytes[index] != 0) return false;
+      if (bytes[index] != 0) {
+        return false;
+      }
     }
     return true;
   }
@@ -6009,25 +6961,41 @@ class PayloadDecoder {
   /// 解码机构/公民 CID。CID 是最多 32 字节的非空 ASCII，所有机构交易都显式携带， / Decoding agency/citizen CID. CID is a non-empty ASCII with a maximum of 32 bytes, and all institutional transactions are explicitly carried.
   /// 离线端不得从机构账户反推或回落出一个 CID。 / The offline side shall not push back or drop a CID from the institutional account.
   static (String, int)? _readCidNumber(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final (len, lenSize) = _decodeCompactU32(bytes, offset);
-    if (lenSize == 0 || len == 0 || len > 32) return null;
+    if (lenSize == 0 || len == 0 || len > 32) {
+      return null;
+    }
     final start = offset + lenSize;
     final end = start + len;
-    if (end > bytes.length) return null;
+    if (end > bytes.length) {
+      return null;
+    }
     final raw = bytes.sublist(start, end);
-    if (raw.any((byte) => byte < 0x21 || byte > 0x7e)) return null;
+    if (raw.any((byte) => byte < 0x21 || byte > 0x7e)) {
+      return null;
+    }
     return (ascii.decode(raw), end);
   }
 
   /// 解码 `Option<CidNumber>`；只接受规范的 0/1 判别值。 / Decode `Option<CidNumber>`; only accept the standardized 0/1 discrimination value.
   static (String?, int)? _readOptionalCidNumber(Uint8List bytes, int offset) {
-    if (offset >= bytes.length) return null;
+    if (offset >= bytes.length) {
+      return null;
+    }
     final tag = bytes[offset++];
-    if (tag == 0) return (null, offset);
-    if (tag != 1) return null;
+    if (tag == 0) {
+      return (null, offset);
+    }
+    if (tag != 1) {
+      return null;
+    }
     final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) return null;
+    if (cidRead == null) {
+      return null;
+    }
     return (cidRead.$1, cidRead.$2);
   }
 
@@ -6043,14 +7011,20 @@ class PayloadDecoder {
       return kind == 1;
     }
     // 非法人机构由上层明确路由到公权或私权实体，两个机构 kind 都合法。 / Unincorporated institutions are clearly routed from the upper level to public or private entities, and both institutions are legal.
-    if (InstitutionCode.isUnincorporated(code)) return kind == 0 || kind == 1;
+    if (InstitutionCode.isUnincorporated(code)) {
+      return kind == 0 || kind == 1;
+    }
     return false;
   }
 
   static bool _hasPrefix(Uint8List bytes, Uint8List prefix) {
-    if (bytes.length < prefix.length) return false;
+    if (bytes.length < prefix.length) {
+      return false;
+    }
     for (var i = 0; i < prefix.length; i++) {
-      if (bytes[i] != prefix[i]) return false;
+      if (bytes[i] != prefix[i]) {
+        return false;
+      }
     }
     return true;
   }
@@ -6058,7 +7032,9 @@ class PayloadDecoder {
   /// 分 → 元字符串（带千分位）。 / Division → metastring (with thousandth places).
   static String _fenToYuan(BigInt fen) {
     final decimals = _network?.tokenDecimals;
-    if (decimals == null) return '$fen（最小单位）';
+    if (decimals == null) {
+      return '$fen（最小单位）';
+    }
     final factor = BigInt.from(10).pow(decimals);
     final negative = fen.isNegative ? '-' : '';
     final value = fen.abs();
@@ -6073,7 +7049,9 @@ class PayloadDecoder {
 
   /// 截断地址显示。 / The truncated address display.
   static String _truncateAddress(String addr) {
-    if (addr.length <= 16) return addr;
+    if (addr.length <= 16) {
+      return addr;
+    }
     return '${addr.substring(0, 8)}...${addr.substring(addr.length - 6)}';
   }
 }
@@ -6539,8 +7517,9 @@ Uint8List qrSigningBytes(
   SignReviewRequest request, {
   required String accountId,
 }) {
-  if (!RegExp(r'^0x[0-9a-f]{64}$').hasMatch(accountId))
+  if (!RegExp(r'^0x[0-9a-f]{64}$').hasMatch(accountId)) {
     throw const FormatException('签名账户格式无效');
+  }
   final action = request.action, payload = request.payloadBytes;
   if (!QrActions.isSelfAccountDomainAction(action) &&
       accountId != request.signerAccountId) {
@@ -6551,17 +7530,24 @@ Uint8List qrSigningBytes(
     if (id == null ||
         !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id) ||
         expires == null ||
-        utf8.decode(payload, allowMalformed: false) != 'onchina')
+        utf8.decode(payload, allowMalformed: false) != 'onchina') {
       throw const FormatException('登录签名请求无效');
+    }
     return Uint8List.fromList(
       utf8.encode('QR_V1|2|$id|onchina|$expires|${accountId.substring(2)}'),
     );
   }
   Uint8List message(int tag, Uint8List bytes) =>
       _qrDigest(Uint8List.fromList([0x47, 0x4d, 0x42, tag, ...bytes]));
-  if (action == QrActions.topup) return Uint8List.fromList(payload);
-  if (action == QrActions.citizenIdentity) return message(0x10, payload);
-  if (action == QrActions.cidRebind) return message(0x11, payload);
+  if (action == QrActions.topup) {
+    return Uint8List.fromList(payload);
+  }
+  if (action == QrActions.citizenIdentity) {
+    return message(0x10, payload);
+  }
+  if (action == QrActions.cidRebind) {
+    return message(0x11, payload);
+  }
   if (QrActions.isSelfAccountDomainAction(action)) {
     final account = Uint8List.fromList([
       for (var i = 2; i < 66; i += 2)
@@ -6571,23 +7557,35 @@ Uint8List qrSigningBytes(
         ? PayloadDecoder.readCidOccupyAuthorizationTemplate(payload)
         : PayloadDecoder.readCidRebindAuthorizationTemplate(payload);
     final exact = template?.materialize(account);
-    if (exact == null) throw const FormatException('占号/换绑授权模板无效');
+    if (exact == null) {
+      throw const FormatException('占号/换绑授权模板无效');
+    }
     return message(action == QrActions.citizenOccupy ? 0x12 : 0x1f, exact);
   }
-  if (action == QrActions.onchinaConfirm) return message(0x20, payload);
-  if (action == QrActions.switchDefaultAccount) return message(0x21, payload);
-  if (action == QrActions.mlsDeviceBind) return message(0x1c, payload);
-  if (action == QrActions.squareAccountAction) return message(0x1d, payload);
+  if (action == QrActions.onchinaConfirm) {
+    return message(0x20, payload);
+  }
+  if (action == QrActions.switchDefaultAccount) {
+    return message(0x21, payload);
+  }
+  if (action == QrActions.mlsDeviceBind) {
+    return message(0x1c, payload);
+  }
+  if (action == QrActions.squareAccountAction) {
+    return message(0x1d, payload);
+  }
   if (action == QrActions.publish ||
-      action == QrActions.citizenserveCloudflarePublish)
+      action == QrActions.citizenserveCloudflarePublish) {
     return message(0x24, payload);
-  if (action == QrActions.nodeDeploy)
+  }
+  if (action == QrActions.nodeDeploy) {
     return _qrDigest(
       Uint8List.fromList([
         ...utf8.encode('GMB\u0000TATA_NODE_DEPLOY_V1\u0000'),
         ...payload,
       ]),
     );
+  }
   return Uint8List.fromList(payload);
 }
 
@@ -6596,4 +7594,45 @@ Uint8List _qrDigest(Uint8List input) {
   final output = Uint8List(32);
   digest.doFinal(output, 0);
   return output;
+}
+
+String encodeCc58Address(List<int> account, int prefix) {
+  if (account.length != 32 ||
+      account.any((b) => b < 0 || b > 255) ||
+      prefix < 1 ||
+      prefix > 2027) {
+    throw const FormatException('无效 CC58 账户或编号');
+  }
+  final body = <int>[
+    if (prefix < 64)
+      prefix
+    else ...[
+      ((prefix & 252) >> 2) | 64,
+      (prefix >> 8) | ((prefix & 3) << 6),
+    ],
+    ...account,
+  ];
+  final input = Uint8List.fromList([
+    0x53,
+    0x53,
+    0x35,
+    0x38,
+    0x50,
+    0x52,
+    0x45,
+    ...body,
+  ]);
+  final hash = Blake2bDigest(digestSize: 64).process(input);
+  final bytes = [...body, ...hash.take(2)];
+  var number = BigInt.zero;
+  for (final byte in bytes) {
+    number = (number << 8) | BigInt.from(byte);
+  }
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  var result = '';
+  while (number > BigInt.zero) {
+    result = alphabet[(number % BigInt.from(58)).toInt()] + result;
+    number ~/= BigInt.from(58);
+  }
+  return '1' * bytes.takeWhile((b) => b == 0).length + result;
 }
