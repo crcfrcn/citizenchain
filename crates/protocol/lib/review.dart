@@ -25,19 +25,35 @@ abstract interface class ReviewNetwork {
   String get title;
 }
 
+/// 翻译静态审阅文案及有序公开参数；动态地址、金额和用户文本单独传入。
+/// UI translation of static review text and its ordered public arguments.
+/// Dynamic addresses, amounts and user text are supplied separately.
+typedef ReviewTranslation =
+    String Function(String message, List<String> values);
+
 class ReviewContext {
   const ReviewContext({
     this.network,
     required this.networkByGenesis,
     required this.encodeAddress,
+    this.translate,
   });
   final ReviewNetwork? network;
   final ReviewNetwork? Function(String?) networkByGenesis;
   final String Function(List<int>, int) encodeAddress;
+  final ReviewTranslation? translate;
+
+  String formatText(String message, [List<String> values = const []]) =>
+      translate?.call(message, values) ??
+      message.replaceAllMapped(RegExp(r'\{arg(\d+)\}'), (match) {
+        final index = int.parse(match[1]!);
+        return index < values.length ? values[index] : match[0]!;
+      });
   ReviewContext withNetwork(ReviewNetwork? value) => ReviewContext(
     network: value,
     networkByGenesis: networkByGenesis,
     encodeAddress: encodeAddress,
+    translate: translate,
   );
   static bool isGenesisHash(String? value) =>
       value != null &&
@@ -776,15 +792,28 @@ class PayloadDecoder {
   static ReviewContext get _context =>
       Zone.current[_contextKey] as ReviewContext;
   static ReviewNetwork? get _network => _context.network;
-  static String get _unit =>
-      _network?.tokenSymbol == 'GMB' ? '元' : (_network?.tokenSymbol ?? '原生资产');
+  static String get _unit => _network?.tokenSymbol == 'GMB'
+      ? _text('元')
+      : (_network?.tokenSymbol ?? _text('原生资产'));
+  static String _text(String message, [List<String> values = const []]) =>
+      _context.formatText(message, values);
   static String _address(List<int> account) => _network?.cc58Format == null
       ? _bytesToLowerHex(Uint8List.fromList(account))
       : _context.encodeAddress(account, _network!.cc58Format!);
 
   /// 固定审阅展示值统一来自 qr-protocol 生成表；decoder 只提供动态字段。 / The fixed review display value is unified from the qr-protocol generation table; decoder only provides dynamic fields.
   static String _reviewValue(String fieldKey, Map<String, String> values) {
-    return GeneratedQrActionRegistry.fieldValueForKey(fieldKey, values) ?? '';
+    final template = GeneratedQrActionRegistry.fieldValueZhByKey[fieldKey];
+    if (template == null) return '';
+    final fields = <String>[];
+    final message = template.replaceAllMapped(RegExp(r'\{([a-z_]+)\}'), (
+      match,
+    ) {
+      final index = fields.length;
+      fields.add(values[match[1]] ?? match[0]!);
+      return '{arg$index}';
+    });
+    return _text(message, fields);
   }
 
   /// 尝试从 payload_hex 中解码交易信息。 / Try to decode the transaction information from payload_hex.
@@ -902,7 +931,7 @@ class PayloadDecoder {
       };
       return DecodedPayload(
         action: 'contacts_delete',
-        summary: '删除 ${contacts.length} 位联系人',
+        summary: _text("删除 {arg0} 位联系人", [(contacts.length).toString()]),
         fields: fields,
       );
     } on Object {
@@ -1142,7 +1171,7 @@ class PayloadDecoder {
       if (palletIndex == PalletRegistry.publicEntityPallet ||
           palletIndex == PalletRegistry.privateEntityPallet) {
         final isPublic = palletIndex == PalletRegistry.publicEntityPallet;
-        final entityLabel = isPublic ? '公权机构' : '私权机构';
+        final entityLabel = isPublic ? _text("公权机构") : _text("私权机构");
         final closeAction = isPublic
             ? 'propose_close_public_institution'
             : 'propose_close_private_institution';
@@ -1223,7 +1252,7 @@ class PayloadDecoder {
           return _decodeProposeClose(
             bytes,
             action: 'propose_close_personal',
-            summaryLabel: '个人多签',
+            summaryLabel: _text("个人多签"),
           );
         }
       }
@@ -1544,11 +1573,16 @@ class PayloadDecoder {
     final review = {
       ...values,
       'pay_amount': '$amount ${values['token']}',
-      'coin_fen': '${coin ~/ BigInt.from(100)}.00 公民币',
+      'coin_fen': _text("{arg0}.00 公民币", [
+        (coin ~/ BigInt.from(100)).toString(),
+      ]),
     };
     return DecodedPayload(
       action: 'topup',
-      summary: '支付 $amount ${values['token']}，充值到指定公民账户',
+      summary: _text("支付 {arg0} {arg1}，充值到指定公民账户", [
+        (amount).toString(),
+        (values['token']).toString(),
+      ]),
       fields: values,
       reviewFields: review,
     );
@@ -1607,7 +1641,9 @@ class PayloadDecoder {
     };
     return DecodedPayload(
       action: 'switch_default_account',
-      summary: '把设备默认账户切换为 ${orderedAccountIds.first}',
+      summary: _text("把设备默认账户切换为 {arg0}", [
+        (orderedAccountIds.first).toString(),
+      ]),
       fields: fields,
       reviewFields: fields,
     );
@@ -1659,7 +1695,7 @@ class PayloadDecoder {
     };
     return DecodedPayload(
       action: 'mls_device_bind',
-      summary: '登记 ${cid.$1} 的本机MLS公钥',
+      summary: _text("登记 {arg0} 的本机MLS公钥", [(cid.$1).toString()]),
       fields: fields,
       reviewFields: fields,
     );
@@ -1721,7 +1757,10 @@ class PayloadDecoder {
     };
     return DecodedPayload(
       action: 'square_account_action',
-      summary: '$actionLabel（账户 ${account.$1}）',
+      summary: _text("{arg0}（账户 {arg1}）", [
+        (actionLabel).toString(),
+        (account.$1).toString(),
+      ]),
       fields: fields,
       reviewFields: <String, String>{...fields, 'action_type': actionLabel},
     );
@@ -1784,7 +1823,7 @@ class PayloadDecoder {
       };
       return DecodedPayload(
         action: 'onchina_confirm',
-        summary: '链上中国操作确认',
+        summary: _text("链上中国操作确认"),
         fields: fields,
         reviewFields: {
           'action_type': fields['action_type']!,
@@ -1826,8 +1865,11 @@ class PayloadDecoder {
   static String _registeredChain(String genesis) {
     final network = _context.networkByGenesis(genesis);
     return network == null
-        ? '未匹配本地登记：$genesis'
-        : '${network.name}（${network.countryCode}，本地登记）';
+        ? _text("未匹配本地登记：{arg0}", [(genesis).toString()])
+        : _text("{arg0}（{arg1}，本地登记）", [
+            (network.name).toString(),
+            (network.countryCode).toString(),
+          ]);
   }
 
   static String _nationalAmount(BigInt amount, String issuer) {
@@ -1839,23 +1881,37 @@ class PayloadDecoder {
         decimals > 18 ||
         symbol == null ||
         symbol.isEmpty) {
-      return '$amount 最小单位（精度未确定）';
+      return _text("{arg0} 最小单位（精度未确定）", [(amount).toString()]);
     }
-    return '${_formatRawAssetAmount(amount, decimals)} $symbol（$amount 最小单位，按本地登记精度$decimals位）';
+    return _text("{arg0} {arg1}（{arg2} 最小单位，按本地登记精度{arg3}位）", [
+      (_formatRawAssetAmount(amount, decimals)).toString(),
+      (symbol).toString(),
+      (amount).toString(),
+      (decimals).toString(),
+    ]);
   }
 
   static String _nativeAsset(String genesis) {
     final network = _context.networkByGenesis(genesis);
     return network?.tokenSymbol == null
-        ? '执行链本币（创世哈希：$genesis）'
-        : '${network!.tokenSymbol} · ${network.countryCode}（本地登记）';
+        ? _text("执行链本币（创世哈希：{arg0}）", [(genesis).toString()])
+        : _text("{arg0} · {arg1}（本地登记）", [
+            (network!.tokenSymbol).toString(),
+            (network.countryCode).toString(),
+          ]);
   }
 
   static String _millisecondExpiry(BigInt value) {
     if (value <= BigInt.from(8640000000000000)) {
-      return '${DateTime.fromMillisecondsSinceEpoch(value.toInt(), isUtc: true).toIso8601String()}（Unix毫秒：$value）';
+      return _text("{arg0}（Unix毫秒：{arg1}）", [
+        (DateTime.fromMillisecondsSinceEpoch(
+          value.toInt(),
+          isUtc: true,
+        ).toIso8601String()).toString(),
+        (value).toString(),
+      ]);
     }
-    return '$value（Unix毫秒，超出日期显示范围）';
+    return _text("{arg0}（Unix毫秒，超出日期显示范围）", [(value).toString()]);
   }
 
   static DecodedPayload? _decodeNationalTransfer(
@@ -1920,7 +1976,7 @@ class PayloadDecoder {
       'asset_origin': issuer,
       'asset_description': issuer == context.genesisHash
           ? _nativeAsset(issuer)
-          : '发行链：${_registeredChain(issuer)}',
+          : _text("发行链：{arg0}", [(_registeredChain(issuer)).toString()]),
       'transfer_amount': _nationalAmount(amount, issuer),
       'recipient_account_id': _bytesToLowerHex(recipient),
       if (expiry != null) 'expires_at': _millisecondExpiry(expiry),
@@ -1929,7 +1985,9 @@ class PayloadDecoder {
     };
     return DecodedPayload(
       action: action,
-      summary: action == 'crosschain_send' ? '跨链转出资产' : '在本链转出外来资产',
+      summary: action == 'crosschain_send'
+          ? _text("跨链转出资产")
+          : _text("在本链转出外来资产"),
       fields: {
         ...fields,
         'amount_raw': amount.toString(),
@@ -1982,10 +2040,13 @@ class PayloadDecoder {
     final context = readSigningPayloadContext(bytes)!;
     String asset(int? id) => id == null
         ? _nativeAsset(context.genesisHash)
-        : '本链外来资产编号$id（币名和精度未确定）';
+        : _text("本链外来资产编号{arg0}（币名和精度未确定）", [(id).toString()]);
     String quantity(BigInt raw, int? id) => id == null
         ? _nationalAmount(raw, context.genesisHash)
-        : '$raw 最小单位（资产编号$id，精度未确定）';
+        : _text("{arg0} 最小单位（资产编号{arg1}，精度未确定）", [
+            (raw).toString(),
+            (id).toString(),
+          ]);
     final input = action == 'swap_exact_in';
     final fields = <String, String>{
       'execution_chain': _registeredChain(context.genesisHash),
@@ -2002,7 +2063,9 @@ class PayloadDecoder {
     };
     return DecodedPayload(
       action: action,
-      summary: input ? '固定支付数量换币，低于最少到账则失败' : '固定到账数量换币，高于最大支付则失败',
+      summary: input
+          ? _text("固定支付数量换币，低于最少到账则失败")
+          : _text("固定到账数量换币，高于最大支付则失败"),
       fields: {
         ...fields,
         'amount_raw': amount.toString(),
@@ -2079,7 +2142,18 @@ class PayloadDecoder {
       accounts.add(_bytesToLowerHex(account));
       final cc58 = _address(account.toList());
       lines.add(
-        '第${i + 1}笔\n收款地址：$cc58\n金额：${_fenToYuan(amount)} $_unit\n备注：${remark.isEmpty ? "无" : remark}\n成功时手续费：${_fenToYuan(fee)} $_unit',
+        _text(
+          "第{arg0}笔\n收款地址：{arg1}\n金额：{arg2} {arg3}\n备注：{arg4}\n成功时手续费：{arg5} {arg6}",
+          [
+            (i + 1).toString(),
+            (cc58).toString(),
+            (_fenToYuan(amount)).toString(),
+            (_unit).toString(),
+            (remark.isEmpty ? _text("无") : remark).toString(),
+            (_fenToYuan(fee)).toString(),
+            (_unit).toString(),
+          ],
+        ),
       );
     }
     if (!_hasValidSigningTail(bytes, offset)) {
@@ -2089,16 +2163,23 @@ class PayloadDecoder {
       'transfers': lines.join('\n\n'),
       'transfer_count': count.toString(),
       'amount_yuan': '${_fenToYuan(total)} $_unit',
-      'fee_yuan': '${_fenToYuan(fees)} $_unit（全部成功）',
+      'fee_yuan': _text("{arg0} {arg1}（全部成功）", [
+        (_fenToYuan(fees)).toString(),
+        (_unit).toString(),
+      ]),
       'fee_policy': action == 'batch_all'
-          ? '全部成功逐笔收费；任一笔失败，整批本金、手续费及分账回滚。'
+          ? _text("全部成功逐笔收费；任一笔失败，整批本金、手续费及分账回滚。")
           : action == 'force_batch'
-          ? '各笔独立执行，失败不影响后续，仅成功项按原费率收费并逐笔分账。'
-          : '遇错停止，仅此前成功项收费，失败及未执行项不收费。',
+          ? _text("各笔独立执行，失败不影响后续，仅成功项按原费率收费并逐笔分账。")
+          : _text("遇错停止，仅此前成功项收费，失败及未执行项不收费。"),
     };
     return DecodedPayload(
       action: action,
-      summary: '$count笔转账，本金${_fenToYuan(total)}$_unit',
+      summary: _text("{arg0}笔转账，本金{arg1}{arg2}", [
+        (count).toString(),
+        (_fenToYuan(total)).toString(),
+        (_unit).toString(),
+      ]),
       fields: {...review, 'recipient_account_ids': jsonEncode(accounts)},
       reviewFields: review,
     );
@@ -2144,19 +2225,25 @@ class PayloadDecoder {
           );
 
     final amountYuan = _fenToYuan(amountFen);
-    final remarkSuffix = remark.isEmpty ? '' : '，备注：$remark';
+    final remarkSuffix = remark.isEmpty
+        ? ''
+        : _text("，备注：{arg0}", [(remark).toString()]);
 
     return DecodedPayload(
       action: 'transfer',
-      summary:
-          '转账 $amountYuan $_unit 给 ${_truncateAddress(toAddress)}$remarkSuffix',
+      summary: _text("转账 {arg0} {arg1} 给 {arg2}{arg3}", [
+        (amountYuan).toString(),
+        (_unit).toString(),
+        (_truncateAddress(toAddress)).toString(),
+        (remarkSuffix).toString(),
+      ]),
       fields: {
         'recipient_account_id': _bytesToLowerHex(toAccountId),
         'amount_yuan': '$amountYuan $_unit',
         'remark': remark,
         'fee_yuan':
             '${_fenToYuan(_transferFee(amountFen, remarkLen > 0))} $_unit',
-        'fee_policy': '仅转账成功收费，失败本金、手续费及分账一起回滚。',
+        'fee_policy': _text("仅转账成功收费，失败本金、手续费及分账一起回滚。"),
       },
     );
   }
@@ -2227,15 +2314,22 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'propose_transfer',
-      summary:
-          '${actorCidNumber == null ? '个人多签' : '机构 $actorCidNumber'}提案转账 $amountYuan $_unit 给 ${_truncateAddress(beneficiary)}',
+      summary: _text("{arg0}提案转账 {arg1} {arg2} 给 {arg3}", [
+        (actorCidNumber == null
+                ? _text("个人多签")
+                : _text("机构 {arg0}", [(actorCidNumber).toString()]))
+            .toString(),
+        (amountYuan).toString(),
+        (_unit).toString(),
+        (_truncateAddress(beneficiary)).toString(),
+      ]),
       fields: <String, String>{
         if (actorCidNumber != null) 'actor_cid_number': actorCidNumber,
         if (proposerRoleCode != null) 'proposer_role_code': proposerRoleCode,
         if (actorCidNumber != null) 'institution_account_id': fundingAccount,
         if (actorCidNumber == null) 'personal_account_id': fundingAccount,
         'operation_fee_payer_description': actorCidNumber == null
-            ? '签名管理员钱包'
+            ? _text("签名管理员钱包")
             : _reviewValue('operation_fee_payer_description', {
                 'actor_cid_number': actorCidNumber,
               }),
@@ -2288,10 +2382,13 @@ class PayloadDecoder {
     if (!_hasValidSigningTail(bytes, offset)) {
       return null;
     }
-    final voteText = approve ? '赞成' : '反对';
+    final voteText = approve ? _text("赞成") : _text("反对");
     return DecodedPayload(
       action: 'internal_vote',
-      summary: '内部投票 提案 #$proposalId：$voteText',
+      summary: _text("内部投票 提案 #{arg0}：{arg1}", [
+        (proposalId).toString(),
+        (voteText).toString(),
+      ]),
       fields: {
         'proposal_id': proposalId.toString(),
         'ticket_claim': claim == 0 ? 'personal' : 'institution_role',
@@ -2313,7 +2410,7 @@ class PayloadDecoder {
     final proposalId = _readU128Le(bytes, 2);
     return DecodedPayload(
       action: 'finalize_proposal',
-      summary: '触发提案 #$proposalId 终态执行',
+      summary: _text("触发提案 #{arg0} 终态执行", [(proposalId).toString()]),
       fields: {'proposal_id': proposalId.toString()},
     );
   }
@@ -2358,7 +2455,7 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'cancel_passed_proposal',
-      summary: '取消已通过但不可执行的提案 #$proposalId',
+      summary: _text("取消已通过但不可执行的提案 #{arg0}", [(proposalId).toString()]),
       fields: {'proposal_id': proposalId.toString(), 'reason': reason},
     );
   }
@@ -2389,11 +2486,15 @@ class PayloadDecoder {
     if (!_hasValidSigningTail(bytes, callEnd)) {
       return null;
     }
-    final voteText = approve ? '赞成' : '反对';
+    final voteText = approve ? _text("赞成") : _text("反对");
 
     return DecodedPayload(
       action: 'joint_vote',
-      summary: '联合投票 $cidNumber 对提案 #$proposalId：$voteText',
+      summary: _text("联合投票 {arg0} 对提案 #{arg1}：{arg2}", [
+        (cidNumber).toString(),
+        (proposalId).toString(),
+        (voteText).toString(),
+      ]),
       fields: {
         'proposal_id': proposalId.toString(),
         'cid_number': cidNumber,
@@ -2415,11 +2516,14 @@ class PayloadDecoder {
       return null;
     }
     final approve = approveByte == 1;
-    final voteText = approve ? '赞成' : '反对';
+    final voteText = approve ? _text("赞成") : _text("反对");
 
     return DecodedPayload(
       action: 'cast_referendum',
-      summary: '公民投票 提案 #$proposalId：$voteText',
+      summary: _text("公民投票 提案 #{arg0}：{arg1}", [
+        (proposalId).toString(),
+        (voteText).toString(),
+      ]),
       fields: {
         'proposal_id': proposalId.toString(),
         'approve': approve.toString(),
@@ -2441,7 +2545,10 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'cast_popular_vote',
-      summary: '公民普选 提案 #$proposalId：投给 ${candidate.$1}',
+      summary: _text("公民普选 提案 #{arg0}：投给 {arg1}", [
+        (proposalId).toString(),
+        (candidate.$1).toString(),
+      ]),
       fields: {
         'proposal_id': proposalId.toString(),
         'cid_number': candidate.$1,
@@ -2468,7 +2575,11 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'cast_mutual_vote',
-      summary: '机构岗位互选 提案 #$proposalId：${role.$1} 席位投给 ${candidate.$1}',
+      summary: _text("机构岗位互选 提案 #{arg0}：{arg1} 席位投给 {arg2}", [
+        (proposalId).toString(),
+        (role.$1).toString(),
+        (candidate.$1).toString(),
+      ]),
       fields: {
         'proposal_id': proposalId.toString(),
         'voter_role_code': role.$1,
@@ -2535,7 +2646,7 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'role_access',
-      summary: '授权$institutionLabel本机岗位访问',
+      summary: _text("授权{arg0}本机岗位访问", [(institutionLabel).toString()]),
       fields: {
         'cid_number': cidNumber,
         'institution_code': institutionLabel,
@@ -2594,7 +2705,7 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'clearing_decrypt',
-      summary: '清算解密授权 - ${cidRead.$1}',
+      summary: _text("清算解密授权 - {arg0}", [(cidRead.$1).toString()]),
       fields: {
         'cid_number': cidRead.$1,
         'signer_public_key': _bytesToLowerHex(
@@ -2687,7 +2798,11 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: action,
-      summary: '更新$entityLabel「$fullName」($cidNumber)',
+      summary: _text("更新{arg0}「{arg1}」({arg2})", [
+        (entityLabel).toString(),
+        (fullName).toString(),
+        (cidNumber).toString(),
+      ]),
       fields: {
         'cid_number': cidNumber,
         'full_name': fullName,
@@ -2743,7 +2858,11 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: action,
-      summary: '为$entityLabel $cidNumber 新增 $accountCount 个机构账户',
+      summary: _text("为{arg0} {arg1} 新增 {arg2} 个机构账户", [
+        (entityLabel).toString(),
+        (cidNumber).toString(),
+        (accountCount).toString(),
+      ]),
       fields: {
         'cid_number': cidNumber,
         'account_names': accountNames.join('、'),
@@ -2789,7 +2908,10 @@ class PayloadDecoder {
     };
     return DecodedPayload(
       action: action,
-      summary: '$entityLabel ${cid.$1} 发起岗位/任职治理',
+      summary: _text("{arg0} {arg1} 发起岗位/任职治理", [
+        (entityLabel).toString(),
+        (cid.$1).toString(),
+      ]),
       fields: fields,
     );
   }
@@ -2857,7 +2979,10 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: action,
-      summary: '$entityLabel ${cid.$1} 发起原生政策',
+      summary: _text("{arg0} {arg1} 发起原生政策", [
+        (entityLabel).toString(),
+        (cid.$1).toString(),
+      ]),
       fields: {
         'cid_number': cid.$1,
         'governance_detail': details.join('；'),
@@ -2938,7 +3063,10 @@ class PayloadDecoder {
     };
     return DecodedPayload(
       action: action,
-      summary: '注册局配置$entityLabel ${cid.$1} 的岗位任职',
+      summary: _text("注册局配置{arg0} {arg1} 的岗位任职", [
+        (entityLabel).toString(),
+        (cid.$1).toString(),
+      ]),
       fields: fields,
       reviewFields: {
         ...fields,
@@ -3022,7 +3150,11 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'propose_issuance',
-      summary: '决议发行 $amountYuan $_unit（$allocLen 项分配）',
+      summary: _text("决议发行 {arg0} {arg1}（{arg2} 项分配）", [
+        (amountYuan).toString(),
+        (_unit).toString(),
+        (allocLen).toString(),
+      ]),
       fields: {
         'actor_cid_number': actorCidNumber,
         'proposer_role_code': roleRead.$1,
@@ -3100,8 +3232,11 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'propose_asset_issue',
-      summary:
-          '发行资产 ${nameRead.$1}（${symbolRead.$1}），初始供应 ${_formatRawAssetAmount(initialSupply, decimals)}',
+      summary: _text("发行资产 {arg0}（{arg1}），初始供应 {arg2}", [
+        (nameRead.$1).toString(),
+        (symbolRead.$1).toString(),
+        (_formatRawAssetAmount(initialSupply, decimals)).toString(),
+      ]),
       fields: <String, String>{
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
@@ -3139,8 +3274,11 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'propose_asset_mint',
-      summary:
-          '资产 #${header.assetId} 增发 ${amount.toString()} raw 到 ${_truncateAddress(to)}',
+      summary: _text("资产 #{arg0} 增发 {arg1} raw 到 {arg2}", [
+        (header.assetId).toString(),
+        (amount.toString()).toString(),
+        (_truncateAddress(to)).toString(),
+      ]),
       fields: {
         'actor_cid_number': header.actorCidNumber,
         'actor_role_code': header.actorRoleCode!,
@@ -3174,8 +3312,11 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'propose_asset_burn',
-      summary:
-          '资产 #${header.assetId} 从 ${_truncateAddress(from)} 销毁 ${amount.toString()} raw',
+      summary: _text("资产 #{arg0} 从 {arg1} 销毁 {arg2} raw", [
+        (header.assetId).toString(),
+        (_truncateAddress(from)).toString(),
+        (amount.toString()).toString(),
+      ]),
       fields: {
         'actor_cid_number': header.actorCidNumber,
         'actor_role_code': header.actorRoleCode!,
@@ -3196,7 +3337,7 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'propose_asset_close',
-      summary: '关闭资产 #${header.assetId}',
+      summary: _text("关闭资产 #{arg0}", [(header.assetId).toString()]),
       fields: {
         'actor_cid_number': header.actorCidNumber,
         'actor_role_code': header.actorRoleCode!,
@@ -3232,8 +3373,12 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'propose_asset_transfer',
-      summary:
-          '资产 #${header.assetId} 划转 ${amount.toString()} raw：${_truncateAddress(from)} → ${_truncateAddress(to)}',
+      summary: _text("资产 #{arg0} 划转 {arg1} raw：{arg2} → {arg3}", [
+        (header.assetId).toString(),
+        (amount.toString()).toString(),
+        (_truncateAddress(from)).toString(),
+        (_truncateAddress(to)).toString(),
+      ]),
       fields: {
         'actor_cid_number': header.actorCidNumber,
         'actor_role_code': header.actorRoleCode!,
@@ -3273,8 +3418,11 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: unfreeze ? 'propose_monitor_unfreeze' : 'propose_monitor_freeze',
-      summary:
-          '${unfreeze ? '解冻' : '冻结'}资产 #${header.assetId} 持仓 ${_truncateAddress(who)}',
+      summary: _text("{arg0}资产 #{arg1} 持仓 {arg2}", [
+        (unfreeze ? _text("解冻") : _text("冻结")).toString(),
+        (header.assetId).toString(),
+        (_truncateAddress(who)).toString(),
+      ]),
       fields: {
         'actor_cid_number': header.actorCidNumber,
         'actor_role_code': header.actorRoleCode!,
@@ -3312,8 +3460,11 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'propose_monitor_confiscate',
-      summary:
-          '监管扣押资产 #${header.assetId} ${amount.toString()} raw（${_truncateAddress(who)}）',
+      summary: _text("监管扣押资产 #{arg0} {arg1} raw（{arg2}）", [
+        (header.assetId).toString(),
+        (amount.toString()).toString(),
+        (_truncateAddress(who)).toString(),
+      ]),
       fields: {
         'actor_cid_number': header.actorCidNumber,
         'actor_role_code': header.actorRoleCode!,
@@ -3356,8 +3507,12 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'propose_monitor_force_transfer',
-      summary:
-          '监管划转资产 #${header.assetId} ${amount.toString()} raw：${_truncateAddress(from)} → ${_truncateAddress(to)}',
+      summary: _text("监管划转资产 #{arg0} {arg1} raw：{arg2} → {arg3}", [
+        (header.assetId).toString(),
+        (amount.toString()).toString(),
+        (_truncateAddress(from)).toString(),
+        (_truncateAddress(to)).toString(),
+      ]),
       fields: {
         'actor_cid_number': header.actorCidNumber,
         'actor_role_code': header.actorRoleCode!,
@@ -3391,7 +3546,7 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'propose_monitor_force_close',
-      summary: '监管封禁资产 #${header.assetId}',
+      summary: _text("监管封禁资产 #{arg0}", [(header.assetId).toString()]),
       fields: {
         'actor_cid_number': header.actorCidNumber,
         'actor_role_code': header.actorRoleCode!,
@@ -3504,8 +3659,16 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'propose_create_personal',
-      summary:
-          '创建个人多签「$accountName」（$adminsLen 管理员，普通阈值 $regularThreshold，注册全员同意，入金 $amountYuan $_unit）',
+      summary: _text(
+        "创建个人多签「{arg0}」（{arg1} 管理员，普通阈值 {arg2}，注册全员同意，入金 {arg3} {arg4}）",
+        [
+          (accountName).toString(),
+          (adminsLen).toString(),
+          (regularThreshold).toString(),
+          (amountYuan).toString(),
+          (_unit).toString(),
+        ],
+      ),
       fields: {
         'account_name': accountName,
         'admins': _adminMachineValue(admins),
@@ -3560,8 +3723,11 @@ class PayloadDecoder {
     final beneficiary = _bytesToLowerHex(Uint8List.fromList(beneficiaryId));
     return DecodedPayload(
       action: action,
-      summary:
-          '提案关闭$entityLabel账户 ${_truncateAddress(account)}(余额转 ${_truncateAddress(beneficiary)})',
+      summary: _text("提案关闭{arg0}账户 {arg1}(余额转 {arg2})", [
+        (entityLabel).toString(),
+        (_truncateAddress(account)).toString(),
+        (_truncateAddress(beneficiary)).toString(),
+      ]),
       fields: {
         'actor_cid_number': actorCidNumber,
         'proposer_role_code': roleRead.$1,
@@ -3586,7 +3752,10 @@ class PayloadDecoder {
     final beneficiary = _bytesToLowerHex(Uint8List.fromList(beneficiaryId));
     return DecodedPayload(
       action: action,
-      summary: '提案关闭$summaryLabel ${_truncateAddress(multisig)}',
+      summary: _text("提案关闭{arg0} {arg1}", [
+        (summaryLabel).toString(),
+        (_truncateAddress(multisig)).toString(),
+      ]),
       fields: {'account_id': multisig, 'beneficiary_account_id': beneficiary},
     );
   }
@@ -3638,7 +3807,11 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'propose_safety_fund_transfer',
-      summary: '安全基金转账 $amountYuan $_unit 给 ${_truncateAddress(beneficiary)}',
+      summary: _text("安全基金转账 {arg0} {arg1} 给 {arg2}", [
+        (amountYuan).toString(),
+        (_unit).toString(),
+        (_truncateAddress(beneficiary)).toString(),
+      ]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'proposer_role_code': roleRead.$1,
@@ -3691,7 +3864,11 @@ class PayloadDecoder {
     final amountYuan = _fenToYuan(amountFen);
     return DecodedPayload(
       action: 'propose_sweep_to_main',
-      summary: '机构 ${actorRead.$1} 费用账户划转 $amountYuan $_unit',
+      summary: _text("机构 {arg0} 费用账户划转 {arg1} {arg2}", [
+        (actorRead.$1).toString(),
+        (amountYuan).toString(),
+        (_unit).toString(),
+      ]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'proposer_role_code': roleRead.$1,
@@ -3740,7 +3917,11 @@ class PayloadDecoder {
     final amountYuan = _fenToYuan(amountFen);
     return DecodedPayload(
       action: 'propose_destroy',
-      summary: '机构 ${actorRead.$1} 决议销毁 $amountYuan $_unit',
+      summary: _text("机构 {arg0} 决议销毁 {arg1} {arg2}", [
+        (actorRead.$1).toString(),
+        (amountYuan).toString(),
+        (_unit).toString(),
+      ]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'proposer_role_code': roleRead.$1,
@@ -3809,8 +3990,12 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: action,
-      summary:
-          '$institutionLabel 管理员集合变更：${_bytesToCc58(accountBytes)} → $adminsLen 人，阈值 $thresholdLabel',
+      summary: _text("{arg0} 管理员集合变更：{arg1} → {arg2} 人，阈值 {arg3}", [
+        (institutionLabel).toString(),
+        (_bytesToCc58(accountBytes)).toString(),
+        (adminsLen).toString(),
+        (thresholdLabel).toString(),
+      ]),
       fields: {
         'institution_code': institutionLabel,
         'account_id': accountHex,
@@ -3872,8 +4057,10 @@ class PayloadDecoder {
           ? 'propose_emergency_grandpa_key_recovery'
           : 'schedule_grandpa_key_rotation',
       summary: emergencyRecovery
-          ? '机构 ${actorRead.$1} GRANDPA 密钥紧急恢复（本机构内部投票）'
-          : '机构 ${actorRead.$1} GRANDPA 密钥正常更换',
+          ? _text("机构 {arg0} GRANDPA 密钥紧急恢复（本机构内部投票）", [
+              (actorRead.$1).toString(),
+            ])
+          : _text("机构 {arg0} GRANDPA 密钥正常更换", [(actorRead.$1).toString()]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
@@ -4255,7 +4442,14 @@ class PayloadDecoder {
     return DecodedPayload(
       action: 'propose_enact_law',
       summary:
-          '发起立法「$title」（$tierLabel·$voteTypeLabel，$chapterCount 章 $articleTotal 条，时间戳 $effectiveAt 生效）',
+          _text("发起立法「{arg0}」（{arg1}·{arg2}，{arg3} 章 {arg4} 条，时间戳 {arg5} 生效）", [
+            (title).toString(),
+            (tierLabel).toString(),
+            (voteTypeLabel).toString(),
+            (chapterCount).toString(),
+            (articleTotal).toString(),
+            (effectiveAt).toString(),
+          ]),
       fields: {
         'title': title,
         'tier': tierLabel,
@@ -4359,8 +4553,17 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'propose_amend_law',
-      summary:
-          '发起修法「$title」（法律 #$lawId·$voteTypeLabel，$chapterCount 章 $articleTotal 条，时间戳 $effectiveAt 生效）',
+      summary: _text(
+        "发起修法「{arg0}」（法律 #{arg1}·{arg2}，{arg3} 章 {arg4} 条，时间戳 {arg5} 生效）",
+        [
+          (title).toString(),
+          (lawId).toString(),
+          (voteTypeLabel).toString(),
+          (chapterCount).toString(),
+          (articleTotal).toString(),
+          (effectiveAt).toString(),
+        ],
+      ),
       fields: {
         'law_id': lawId.toString(),
         'actor_cid_number': actorRead.$1,
@@ -4426,7 +4629,10 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'propose_repeal_law',
-      summary: '发起废法 法律 #$lawId（$voteTypeLabel）',
+      summary: _text("发起废法 法律 #{arg0}（{arg1}）", [
+        (lawId).toString(),
+        (voteTypeLabel).toString(),
+      ]),
       fields: {
         'law_id': lawId.toString(),
         'actor_cid_number': actorRead.$1,
@@ -4457,7 +4663,7 @@ class PayloadDecoder {
       return null;
     }
     final approve = approveByte == 1;
-    final voteText = approve ? '赞成' : '反对';
+    final voteText = approve ? _text("赞成") : _text("反对");
     return DecodedPayload(
       action: action,
       summary: summaryTemplate
@@ -4491,10 +4697,13 @@ class PayloadDecoder {
     if (!_hasValidSigningTail(bytes, callEnd)) {
       return null;
     }
-    final voteText = approve ? '赞成' : '反对';
+    final voteText = approve ? _text("赞成") : _text("反对");
     return DecodedPayload(
       action: 'cast_representative_vote',
-      summary: '代表机构表决 立法提案 #$proposalId：$voteText',
+      summary: _text("代表机构表决 立法提案 #{arg0}：{arg1}", [
+        (proposalId).toString(),
+        (voteText).toString(),
+      ]),
       fields: {
         'proposal_id': proposalId.toString(),
         'voter_role_code': roleRead.$1,
@@ -4516,11 +4725,14 @@ class PayloadDecoder {
       return null;
     }
     final approve = approveByte == 1;
-    final voteText = approve ? '赞成' : '反对';
+    final voteText = approve ? _text("赞成") : _text("反对");
 
     return DecodedPayload(
       action: 'cast_referendum_vote',
-      summary: '特别案公投 立法提案 #$proposalId：$voteText',
+      summary: _text("特别案公投 立法提案 #{arg0}：{arg1}", [
+        (proposalId).toString(),
+        (voteText).toString(),
+      ]),
       fields: {
         'proposal_id': proposalId.toString(),
         'approve': approve.toString(),
@@ -4558,7 +4770,7 @@ class PayloadDecoder {
     if (candidate != null && candidate.next == innerEnd) {
       return DecodedPayload(
         action: 'citizen_candidate_identity',
-        summary: '确认公民参选身份上链：${candidate.cidNumber}',
+        summary: _text("确认公民参选身份上链：{arg0}", [(candidate.cidNumber).toString()]),
         fields: <String, String>{...candidate.fields, ...authorizationFields},
         reviewFields: <String, String>{
           ...candidate.reviewFields,
@@ -4572,7 +4784,7 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'citizen_identity',
-      summary: '确认公民身份上链：${payload.cidNumber}',
+      summary: _text("确认公民身份上链：{arg0}", [(payload.cidNumber).toString()]),
       fields: <String, String>{...payload.fields, ...authorizationFields},
       reviewFields: <String, String>{
         ...payload.reviewFields,
@@ -4764,7 +4976,7 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'revoke_identity',
-      summary: '吊销公民链上身份：${cidRead.$1}',
+      summary: _text("吊销公民链上身份：{arg0}", [(cidRead.$1).toString()]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
@@ -4800,7 +5012,7 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'self_occupy_cid',
-      summary: '自助注册匿名身份：${cid.$1}',
+      summary: _text("自助注册匿名身份：{arg0}", [(cid.$1).toString()]),
       fields: {'cid_number': cid.$1},
     );
   }
@@ -4828,7 +5040,7 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'cid_rebind',
-      summary: '授权公民号自助换绑：${cid.$1}',
+      summary: _text("授权公民号自助换绑：{arg0}", [(cid.$1).toString()]),
       fields: {
         'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
         'cid_number': cid.$1,
@@ -4867,7 +5079,7 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'self_rebind_cid_account_id',
-      summary: '提交公民号自助换绑：${cid.$1}',
+      summary: _text("提交公民号自助换绑：{arg0}", [(cid.$1).toString()]),
       fields: {
         'cid_number': cid.$1,
         'expected_binding_revision': revision.toString(),
@@ -5035,7 +5247,7 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'revoke_cid',
-      summary: '注册局吊销 CID 号:$cidNumber',
+      summary: _text("注册局吊销 CID 号:{arg0}", [(cidNumber).toString()]),
       fields: <String, String>{
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
@@ -5111,8 +5323,10 @@ class PayloadDecoder {
     }
     offset = afterTown;
 
-    final validRange =
-        '${_formatDateInt(validFrom)} 至 ${_formatDateInt(validUntil)}';
+    final validRange = _text("{arg0} 至 {arg1}", [
+      (_formatDateInt(validFrom)).toString(),
+      (_formatDateInt(validUntil)).toString(),
+    ]);
     final residence = '$provinceCode / $cityCode / $townCode';
     return (
       cidNumber: cidNumber,
@@ -5132,7 +5346,7 @@ class PayloadDecoder {
         'cid_number': cidNumber,
         'account_id': accountId,
         'valid_range': validRange,
-        'citizen_status': statusLabel == 'NORMAL' ? '正常' : '注销',
+        'citizen_status': statusLabel == 'NORMAL' ? _text("正常") : _text("注销"),
         'residence': residence,
       },
     );
@@ -5189,8 +5403,8 @@ class PayloadDecoder {
     final sex = bytes[offset];
     offset += 1;
     final sexLabel = switch (sex) {
-      0 => '男',
-      1 => '女',
+      0 => _text("男"),
+      1 => _text("女"),
       _ => null,
     };
     if (sexLabel == null) {
@@ -5336,7 +5550,11 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'register_clearing_bank',
-      summary: '声明清算行节点 ${actorRead.$1} @ $rpcDomain:$rpcPort',
+      summary: _text("声明清算行节点 {arg0} @ {arg1}:{arg2}", [
+        (actorRead.$1).toString(),
+        (rpcDomain).toString(),
+        (rpcPort).toString(),
+      ]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
@@ -5376,7 +5594,11 @@ class PayloadDecoder {
 
     return DecodedPayload(
       action: 'update_clearing_bank_endpoint',
-      summary: '更新清算行 ${actorRead.$1} 端点 → $newDomain:$newPort',
+      summary: _text("更新清算行 {arg0} 端点 → {arg1}:{arg2}", [
+        (actorRead.$1).toString(),
+        (newDomain).toString(),
+        (newPort).toString(),
+      ]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
@@ -5399,7 +5621,7 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'unregister_clearing_bank',
-      summary: '注销清算行节点 ${actorRead.$1}',
+      summary: _text("注销清算行节点 {arg0}", [(actorRead.$1).toString()]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
@@ -5434,7 +5656,10 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'propose_l2_fee_rate',
-      summary: '清算行 ${actorRead.$1} 提案调整链下费率为 $newRateBp BP',
+      summary: _text("清算行 {arg0} 提案调整链下费率为 {arg1} BP", [
+        (actorRead.$1).toString(),
+        (newRateBp).toString(),
+      ]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
@@ -5478,7 +5703,7 @@ class PayloadDecoder {
       }
       return DecodedPayload(
         action: 'set_address_catalog_version',
-        summary: '设置地址库版本 $catalogVersion',
+        summary: _text("设置地址库版本 {arg0}", [(catalogVersion).toString()]),
         fields: {
           'actor_cid_number': actorRead.$1,
           'actor_role_code': roleRead.$1,
@@ -5546,8 +5771,8 @@ class PayloadDecoder {
     final actionText = switch (callIndex) {
       PalletRegistry.setAddressNameCall => '设置地址名称',
       PalletRegistry.removeAddressNameCall => '删除地址名称',
-      PalletRegistry.setAddressCall => '设置完整地址',
-      PalletRegistry.removeAddressCall => '删除完整地址',
+      PalletRegistry.setAddressCall => _text("设置完整地址"),
+      PalletRegistry.removeAddressCall => _text("删除完整地址"),
       _ => '',
     };
     return DecodedPayload(
@@ -5571,9 +5796,9 @@ class PayloadDecoder {
       return null;
     }
     final postType = switch (bytes[offset++]) {
-      0 => '公文',
-      1 => '文章',
-      2 => '视频',
+      0 => _text("公文"),
+      1 => _text("文章"),
+      2 => _text("视频"),
       _ => null,
     };
     if (postType == null) {
@@ -5594,7 +5819,10 @@ class PayloadDecoder {
     final contentHashHex = _bytesToLowerHex(contentHash);
     return DecodedPayload(
       action: 'publish_post',
-      summary: '发布$postType ${postIdRead.$1}',
+      summary: _text("发布{arg0} {arg1}", [
+        (postType).toString(),
+        (postIdRead.$1).toString(),
+      ]),
       fields: {
         'post_id': postIdRead.$1,
         'post_type': postType,
@@ -5619,14 +5847,14 @@ class PayloadDecoder {
     String issuer;
     String? creatorCidNumber;
     if (issuerTag == 0) {
-      issuer = '平台';
+      issuer = _text("平台");
     } else if (issuerTag == 1) {
       final cidRead = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
       if (cidRead == null || cidRead.$1.isEmpty) {
         return null;
       }
       creatorCidNumber = cidRead.$1;
-      issuer = '创作者 $creatorCidNumber';
+      issuer = _text("创作者 {arg0}", [(creatorCidNumber).toString()]);
       offset = cidRead.$2;
     } else {
       return null;
@@ -5642,9 +5870,9 @@ class PayloadDecoder {
         return null;
       }
       final membershipLevel = switch (bytes[offset++]) {
-        0 => '自由会员',
-        1 => '民主会员',
-        2 => '薪火会员',
+        0 => _text("自由会员"),
+        1 => _text("民主会员"),
+        2 => _text("薪火会员"),
         _ => null,
       };
       if (membershipLevel == null) {
@@ -5680,8 +5908,11 @@ class PayloadDecoder {
         !_hasValidSigningTail(bytes, offset)) {
       return null;
     }
-    final priceText =
-        '${_fenToYuan(expectedPriceFen)} $_unit（$expectedPriceFen 分）';
+    final priceText = _text("{arg0} {arg1}（{arg2} 分）", [
+      (_fenToYuan(expectedPriceFen)).toString(),
+      (_unit).toString(),
+      (expectedPriceFen).toString(),
+    ]);
     fields['expected_price_fen'] = priceText;
     return DecodedPayload(
       action: action,
@@ -5699,13 +5930,13 @@ class PayloadDecoder {
     final issuerTag = bytes[offset++];
     String issuer;
     if (issuerTag == 0) {
-      issuer = '平台';
+      issuer = _text("平台");
     } else if (issuerTag == 1) {
       final cidRead = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
       if (cidRead == null || cidRead.$1.isEmpty) {
         return null;
       }
-      issuer = '创作者 ${cidRead.$1}';
+      issuer = _text("创作者 {arg0}", [(cidRead.$1).toString()]);
       offset = cidRead.$2;
     } else {
       return null;
@@ -5715,7 +5946,7 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'cancel',
-      summary: '取消$issuer订阅并停止后续自动扣款',
+      summary: _text("取消{arg0}订阅并停止后续自动扣款", [(issuer).toString()]),
       fields: {'issuer': issuer},
     );
   }
@@ -5764,7 +5995,14 @@ class PayloadDecoder {
         if (priceFen <= BigInt.zero) {
           return null;
         }
-        priceTexts.add('$period ${_fenToYuan(priceFen)} $_unit（$priceFen 分）');
+        priceTexts.add(
+          _text("{arg0} {arg1} {arg2}（{arg3} 分）", [
+            (period).toString(),
+            (_fenToYuan(priceFen)).toString(),
+            (_unit).toString(),
+            (priceFen).toString(),
+          ]),
+        );
       }
       tierLines.add('${tierRead.$1} / ${nameRead.$1}：${priceTexts.join('、')}');
     }
@@ -5774,7 +6012,7 @@ class PayloadDecoder {
     final tiers = tierLines.join('\n');
     return DecodedPayload(
       action: 'set_creator_plans',
-      summary: '设置 $tierCount 个创作者会员档位',
+      summary: _text("设置 {arg0} 个创作者会员档位", [(tierCount).toString()]),
       fields: {'tiers': tiers},
     );
   }
@@ -5793,15 +6031,18 @@ class PayloadDecoder {
     }
     return DecodedPayload(
       action: 'update_creator_tier_name',
-      summary: '把创作者档位 ${tierRead.$1} 改名为 ${nameRead.$1}',
+      summary: _text("把创作者档位 {arg0} 改名为 {arg1}", [
+        (tierRead.$1).toString(),
+        (nameRead.$1).toString(),
+      ]),
       fields: {'tier_id': tierRead.$1, 'tier_name': nameRead.$1},
     );
   }
 
   static String? _billingPeriodLabel(int value) => switch (value) {
-    0 => '月付',
-    1 => '季付',
-    2 => '年付',
+    0 => _text("月付"),
+    1 => _text("季付"),
+    2 => _text("年付"),
     _ => null,
   };
 
@@ -5841,9 +6082,9 @@ class PayloadDecoder {
     }
     final membershipLevel = bytes[offset++];
     final membershipLabel = switch (membershipLevel) {
-      0 => '自由会员',
-      1 => '民主会员',
-      2 => '薪火会员',
+      0 => _text("自由会员"),
+      1 => _text("民主会员"),
+      2 => _text("薪火会员"),
       _ => null,
     };
     if (membershipLabel == null) {
@@ -5854,10 +6095,18 @@ class PayloadDecoder {
     if (newPriceFen <= BigInt.zero || !_hasCallDataEnd(bytes, offset)) {
       return null;
     }
-    final priceText = '${_fenToYuan(newPriceFen)} $_unit（$newPriceFen 分）';
+    final priceText = _text("{arg0} {arg1}（{arg2} 分）", [
+      (_fenToYuan(newPriceFen)).toString(),
+      (_unit).toString(),
+      (newPriceFen).toString(),
+    ]);
     return DecodedPayload(
       action: 'propose_set_platform_price',
-      summary: '由 ${actorRead.$1} 发起$membershipLabel调价提案：$priceText',
+      summary: _text("由 {arg0} 发起{arg1}调价提案：{arg2}", [
+        (actorRead.$1).toString(),
+        (membershipLabel).toString(),
+        (priceText).toString(),
+      ]),
       fields: {
         'actor_cid_number': actorRead.$1,
         'proposer_role_code': roleRead.$1,
@@ -6111,8 +6360,11 @@ class PayloadDecoder {
       action: citizenserveCloudflare
           ? 'citizenserve_cloudflare_publish'
           : 'publish',
-      summary:
-          '授权发布 ${productNamesZh[product.$1]} ${version.$1} 到 ${platformNames[platform.$1]}',
+      summary: _text("授权发布 {arg0} {arg1} 到 {arg2}", [
+        (productNamesZh[product.$1]).toString(),
+        (version.$1).toString(),
+        (platformNames[platform.$1]).toString(),
+      ]),
       fields: fields,
       reviewFields: fields,
     );
@@ -6200,7 +6452,11 @@ class PayloadDecoder {
     };
     return DecodedPayload(
       action: 'node_deploy',
-      summary: '授权部署 $kindName $nodeId 到 $ip',
+      summary: _text("授权部署 {arg0} {arg1} 到 {arg2}", [
+        (kindName).toString(),
+        (nodeId).toString(),
+        (ip).toString(),
+      ]),
       fields: fields,
       reviewFields: {...fields, 'product_id': '公民链'},
     );
@@ -6490,7 +6746,7 @@ class PayloadDecoder {
         .map((admin) {
           final name = '${admin.familyName}${admin.givenName}';
           final profile = name;
-          return '${profile.isEmpty ? '资料待完善' : profile}(${_bytesToCc58(admin.accountBytes)})';
+          return '${profile.isEmpty ? _text("资料待完善") : profile}(${_bytesToCc58(admin.accountBytes)})';
         })
         .join('、');
   }
@@ -7033,7 +7289,7 @@ class PayloadDecoder {
   static String _fenToYuan(BigInt fen) {
     final decimals = _network?.tokenDecimals;
     if (decimals == null) {
-      return '$fen（最小单位）';
+      return _text('{arg0}（最小单位）', [fen.toString()]);
     }
     final factor = BigInt.from(10).pow(decimals);
     final negative = fen.isNegative ? '-' : '';
@@ -7068,32 +7324,34 @@ class QrReviewService {
     if (accountId != null &&
         !QrActions.isSelfAccountDomainAction(body.action) &&
         accountId != body.signerAccountId) {
-      return const OfflineSignVerification(
+      return OfflineSignVerification(
         decoded: null,
         status: SignDecisionStatus.reject,
         actionLabel: null,
-        rejectReason: '签名请求指定的账户与所选账户不一致，已拒绝签名',
+        rejectReason: context.formatText("签名请求指定的账户与所选账户不一致，已拒绝签名"),
       );
     }
-    final qrActionLabel = GeneratedQrActionRegistry.actionLabelForCode(
+    final actionName = GeneratedQrActionRegistry.actionLabelForCode(
       body.action,
     );
-    if (qrActionLabel == null) {
-      return const OfflineSignVerification(
+    if (actionName == null) {
+      return OfflineSignVerification(
         decoded: null,
         status: SignDecisionStatus.reject,
         actionLabel: null,
-        rejectReason: '未登记的签名动作，已拒绝签名',
+        rejectReason: context.formatText("未登记的签名动作，已拒绝签名"),
       );
     }
 
+    final qrActionLabel = context.formatText(actionName);
+
     if (body.action == QrActions.login) {
       if (utf8.decode(body.payloadBytes, allowMalformed: false) != 'onchina') {
-        return const OfflineSignVerification(
+        return OfflineSignVerification(
           decoded: null,
           status: SignDecisionStatus.reject,
-          actionLabel: '登录确认',
-          rejectReason: '登录二维码载荷无效',
+          actionLabel: qrActionLabel,
+          rejectReason: context.formatText("登录二维码载荷无效"),
         );
       }
       return OfflineSignVerification(
@@ -7101,7 +7359,7 @@ class QrReviewService {
         actionLabel: qrActionLabel,
         decoded: DecodedPayload(
           action: 'login',
-          summary: '登录链上中国平台',
+          summary: context.formatText("登录链上中国平台"),
           fields: {
             'system': '链上中国平台',
             'account_id': body.signerAccountId,
@@ -7123,7 +7381,7 @@ class QrReviewService {
         decoded: null,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: 'Runtime 升级签名载荷必须是 32 字节哈希，已拒绝签名',
+        rejectReason: context.formatText("Runtime 升级签名载荷必须是 32 字节哈希，已拒绝签名"),
       );
     }
 
@@ -7141,7 +7399,7 @@ class QrReviewService {
           decoded: null,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '占号/换绑签名载荷无法解码，已拒绝签名',
+          rejectReason: context.formatText("占号/换绑签名载荷无法解码，已拒绝签名"),
         );
       }
       if (!ReviewContext.isGenesisHash(authorization.genesisHash)) {
@@ -7149,7 +7407,7 @@ class QrReviewService {
           decoded: null,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '签名载荷创世哈希格式无效，已拒绝签名',
+          rejectReason: context.formatText("签名载荷创世哈希格式无效，已拒绝签名"),
         );
       }
       if (request.expiresAt != authorization.expiresAt) {
@@ -7157,7 +7415,7 @@ class QrReviewService {
           decoded: null,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '二维码过期时间与授权载荷不一致，已拒绝签名',
+          rejectReason: context.formatText("二维码过期时间与授权载荷不一致，已拒绝签名"),
         );
       }
       final fields = <String, String>{
@@ -7172,8 +7430,12 @@ class QrReviewService {
       final decodedDomain = DecodedPayload(
         action: isOccupy ? 'citizen_occupy' : 'citizen_rebind',
         summary: isOccupy
-            ? '注册局首次绑定,把 CID ${authorization.cidNumber} 绑定到你的账户'
-            : '注册局换绑,把 CID ${authorization.cidNumber} 绑定到你的新账户',
+            ? context.formatText("注册局首次绑定,把 CID {arg0} 绑定到你的账户", [
+                (authorization.cidNumber).toString(),
+              ])
+            : context.formatText("注册局换绑,把 CID {arg0} 绑定到你的新账户", [
+                (authorization.cidNumber).toString(),
+              ]),
         fields: fields,
         reviewFields: fields,
       );
@@ -7183,7 +7445,7 @@ class QrReviewService {
             decoded: decodedDomain,
             status: SignDecisionStatus.reject,
             actionLabel: qrActionLabel,
-            rejectReason: '签名字段缺少中文名称，已拒绝签名',
+            rejectReason: context.formatText("签名字段缺少中文名称，已拒绝签名"),
           );
         }
       }
@@ -7228,7 +7490,7 @@ class QrReviewService {
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: '充值目标账户与签名账户不一致，已拒绝签名',
+        rejectReason: context.formatText("充值目标账户与签名账户不一致，已拒绝签名"),
       );
     }
     if (decoded != null &&
@@ -7240,7 +7502,7 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '收款账户不能与付款账户相同，已拒绝签名',
+          rejectReason: context.formatText("收款账户不能与付款账户相同，已拒绝签名"),
         );
       }
     }
@@ -7252,8 +7514,8 @@ class QrReviewService {
         rejectReason:
             body.payloadBytes.length == 32 &&
                 QrActions.isChainAction(body.action)
-            ? '普通链交易不能只签 32 字节哈希，已拒绝签名'
-            : '签名载荷无法解码，已拒绝签名',
+            ? context.formatText("普通链交易不能只签 32 字节哈希，已拒绝签名")
+            : context.formatText("签名载荷无法解码，已拒绝签名"),
       );
     }
 
@@ -7264,7 +7526,7 @@ class QrReviewService {
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: '兑换收款账户必须是当前签名账户',
+        rejectReason: context.formatText("兑换收款账户必须是当前签名账户"),
       );
     }
 
@@ -7276,7 +7538,7 @@ class QrReviewService {
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: '二维码已过期，已拒绝签名',
+        rejectReason: context.formatText("二维码已过期，已拒绝签名"),
       );
     }
 
@@ -7287,7 +7549,7 @@ class QrReviewService {
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: '换绑授权的当前账户与签名账户不一致，已拒绝签名',
+        rejectReason: context.formatText("换绑授权的当前账户与签名账户不一致，已拒绝签名"),
       );
     }
 
@@ -7300,7 +7562,9 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '链上交易必须携带完整 SigningPayload，已拒绝裸 call data',
+          rejectReason: context.formatText(
+            "链上交易必须携带完整 SigningPayload，已拒绝裸 call data",
+          ),
         );
       }
       if (!ReviewContext.isGenesisHash(signingContext.genesisHash)) {
@@ -7308,7 +7572,7 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '交易创世哈希格式无效，已拒绝签名',
+          rejectReason: context.formatText("交易创世哈希格式无效，已拒绝签名"),
         );
       }
       if (!ReviewContext.supportsTransactionVersion(
@@ -7318,7 +7582,7 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '交易格式版本不受当前钱包支持，请升级公民钱包',
+          rejectReason: context.formatText("交易格式版本不受当前钱包支持，请升级公民钱包"),
         );
       }
       final contextFields = <String, String>{
@@ -7362,7 +7626,7 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '签名载荷创世哈希格式无效，已拒绝签名',
+          rejectReason: context.formatText("签名载荷创世哈希格式无效，已拒绝签名"),
         );
       }
     }
@@ -7380,7 +7644,7 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '授权账户或期限与签名请求不符，已拒绝签名',
+          rejectReason: context.formatText("授权账户或期限与签名请求不符，已拒绝签名"),
         );
       }
     }
@@ -7390,7 +7654,7 @@ class QrReviewService {
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: '联系人删除账户与签名请求不一致，已拒绝签名',
+        rejectReason: context.formatText("联系人删除账户与签名请求不一致，已拒绝签名"),
       );
     }
     if (body.action == QrActions.switchDefaultAccount) {
@@ -7402,7 +7666,7 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '原默认账户或过期时间与签名请求不一致，已拒绝签名',
+          rejectReason: context.formatText("原默认账户或过期时间与签名请求不一致，已拒绝签名"),
         );
       }
     }
@@ -7417,7 +7681,7 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: 'MLS登记账户或签发时间与签名请求不一致，已拒绝签名',
+          rejectReason: context.formatText("MLS登记账户或签发时间与签名请求不一致，已拒绝签名"),
         );
       }
     }
@@ -7435,7 +7699,7 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '广场动作账户或过期时间与签名请求不一致，已拒绝签名',
+          rejectReason: context.formatText("广场动作账户或过期时间与签名请求不一致，已拒绝签名"),
         );
       }
     }
@@ -7448,30 +7712,31 @@ class QrReviewService {
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: '生产批准过期时间与签名请求不一致，已拒绝签名',
+          rejectReason: context.formatText("生产批准过期时间与签名请求不一致，已拒绝签名"),
         );
       }
     }
 
-    final decodedActionLabel = GeneratedQrActionRegistry.actionLabelForKey(
+    final decodedName = GeneratedQrActionRegistry.actionLabelForKey(
       decoded.action,
     );
-    if (decodedActionLabel == null) {
+    if (decodedName == null) {
       return OfflineSignVerification(
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: '签名动作缺少中文名称，已拒绝签名',
+        rejectReason: context.formatText("签名动作缺少中文名称，已拒绝签名"),
       );
     }
 
+    final decodedActionLabel = context.formatText(decodedName);
     final decodedAction = QrActions.fromDecodedAction(decoded.action);
     if (decodedAction == 0) {
       return OfflineSignVerification(
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: '签名动作未登记，已拒绝签名',
+        rejectReason: context.formatText("签名动作未登记，已拒绝签名"),
       );
     }
     if (decodedAction != body.action) {
@@ -7479,7 +7744,7 @@ class QrReviewService {
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: '签名动作和载荷内容不匹配，已拒绝签名',
+        rejectReason: context.formatText("签名动作和载荷内容不匹配，已拒绝签名"),
       );
     }
 
@@ -7495,7 +7760,7 @@ class QrReviewService {
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: decodedActionLabel,
-        rejectReason: '签名字段缺少中文名称，已拒绝签名',
+        rejectReason: context.formatText("签名字段缺少中文名称，已拒绝签名"),
       );
     }
 
