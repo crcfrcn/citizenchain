@@ -24,14 +24,14 @@ impl Db {
         })
     }
 
-    pub(crate) fn cid_full_name_exists(
+    pub(crate) fn full_name_exists(
         &self,
-        cid_full_name: &str,
+        full_name: &str,
         province_code: Option<&str>,
         city_code: Option<&str>,
         exclude_cid_number: Option<&str>,
     ) -> Result<bool, String> {
-        let cid_full_name = cid_full_name.trim().to_string();
+        let full_name = full_name.trim().to_string();
         let province_code = province_code.map(str::to_string);
         let city_code = city_code.map(str::to_string);
         let exclude_cid_number = exclude_cid_number.map(str::to_string);
@@ -47,13 +47,13 @@ impl Db {
                           AND ($4::text IS NULL OR cid_number <> $4)
                      )",
                     &[
-                        &cid_full_name,
+                        &full_name,
                         &province_code,
                         &city_code,
                         &exclude_cid_number,
                     ],
                 )
-                .map_err(|e| format!("query cid_full_name conflict failed: {e}"))?;
+                .map_err(|e| format!("query full_name conflict failed: {e}"))?;
             Ok(row.get(0))
         })
     }
@@ -129,7 +129,7 @@ impl Db {
                             s.education_type, s.family_name, s.given_name, s.representative_cid,
 	                            p.file_path, p.file_name,
 	                            p.mime_type, octet_length(p.file_data)::bigint,
-	                            s.representative_account, s.state_code, s.chain_status
+	                            s.representative_account, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
 		                     FROM subject s
 		                     LEFT JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
                              LEFT JOIN photo p ON p.institution_cid = s.cid_number
@@ -276,12 +276,12 @@ impl Db {
         let category = institution_category_text(inst.category);
         // 行政区名字不入库(china.sqlite 单源),只写 province_code/city_code/town_code。 / The name of the administrative district is not included in the library (china.sqlite single source), only write province_code/city_code/town_code.
         conn.execute(
-            "INSERT INTO subject (cid_number, record_kind, full_name, short_name, subject_kind, profit_kind, province_code, city_code, town_code, institution_code, education_type, private_type, partnership_kind, legal_personality, parent_cid, family_name, given_name, representative_cid, representative_account, creator_account, created_at, state_code, chain_status, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, now()) ON CONFLICT(province_code,cid_number) DO UPDATE SET record_kind=EXCLUDED.record_kind, full_name=EXCLUDED.full_name, short_name=EXCLUDED.short_name, subject_kind=EXCLUDED.subject_kind, profit_kind=EXCLUDED.profit_kind, city_code=EXCLUDED.city_code, town_code=EXCLUDED.town_code, institution_code=EXCLUDED.institution_code, education_type=EXCLUDED.education_type, private_type=EXCLUDED.private_type, partnership_kind=EXCLUDED.partnership_kind, legal_personality=EXCLUDED.legal_personality, parent_cid=EXCLUDED.parent_cid, family_name=EXCLUDED.family_name, given_name=EXCLUDED.given_name, representative_cid=EXCLUDED.representative_cid, representative_account=EXCLUDED.representative_account, creator_account=EXCLUDED.creator_account, state_code=EXCLUDED.state_code, chain_status=EXCLUDED.chain_status, updated_at=now()",
+            "INSERT INTO subject (cid_number, record_kind, full_name, short_name, subject_kind, profit_kind, province_code, city_code, town_code, institution_code, education_type, private_type, partnership_kind, legal_personality, parent_cid, family_name, given_name, representative_cid, representative_account, creator_account, created_at, state_code, chain_status, full_name_zh, short_name_zh, full_name_en, short_name_en, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, now()) ON CONFLICT(province_code,cid_number) DO UPDATE SET record_kind=EXCLUDED.record_kind, full_name=EXCLUDED.full_name, short_name=EXCLUDED.short_name, subject_kind=EXCLUDED.subject_kind, profit_kind=EXCLUDED.profit_kind, city_code=EXCLUDED.city_code, town_code=EXCLUDED.town_code, institution_code=EXCLUDED.institution_code, education_type=EXCLUDED.education_type, private_type=EXCLUDED.private_type, partnership_kind=EXCLUDED.partnership_kind, legal_personality=EXCLUDED.legal_personality, parent_cid=EXCLUDED.parent_cid, family_name=EXCLUDED.family_name, given_name=EXCLUDED.given_name, representative_cid=EXCLUDED.representative_cid, representative_account=EXCLUDED.representative_account, creator_account=EXCLUDED.creator_account, state_code=EXCLUDED.state_code, chain_status=EXCLUDED.chain_status, full_name_zh=EXCLUDED.full_name_zh, short_name_zh=EXCLUDED.short_name_zh, full_name_en=EXCLUDED.full_name_en, short_name_en=EXCLUDED.short_name_en, updated_at=now()",
             &[
                 &inst.cid_number,
                 &kind,
-                &inst.cid_full_name,
-                &inst.cid_short_name,
+                &inst.full_name,
+                &inst.short_name,
                 &category,
                 &inst.p1,
                 &inst.province_code,
@@ -301,6 +301,10 @@ impl Db {
                 &inst.created_at,
                 &inst.status,
                 &inst.chain_status,
+                &inst.full_name_zh,
+                &inst.short_name_zh,
+                &inst.full_name_en,
+                &inst.short_name_en,
             ],
         )
         .map_err(|e| format!("upsert subjects failed: {e}"))?;
@@ -693,7 +697,7 @@ impl Db {
 				                                    COALESCE(ac.account_count, 0),
 				                                    NULL::text, NULL::text, NULL::text, s.full_name, s.short_name,
 				                                    ''::text AS town_name, COALESCE(s.town_code, ''),
-				                                    s.education_type, s.state_code, s.chain_status
+				                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
 		                             FROM subject s
 		                             LEFT JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
 		                             LEFT JOIN subject par ON par.cid_number = s.parent_cid
@@ -772,7 +776,7 @@ impl Db {
                                     COALESCE(ac.account_count, 0),
                                     NULL::text, NULL::text, NULL::text, s.full_name, s.short_name,
                                     ''::text AS town_name, COALESCE(s.town_code, ''),
-                                    s.education_type, s.state_code, s.chain_status
+                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
 	                     FROM subject s
 	                     JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
 	                     LEFT JOIN (
@@ -832,7 +836,7 @@ impl Db {
                                     COALESCE(ac.account_count, 0),
                                     NULL::text, NULL::text, NULL::text, s.full_name, s.short_name,
                                     ''::text AS town_name, COALESCE(s.town_code, ''),
-                                    s.education_type, s.state_code, s.chain_status
+                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
 	                     FROM subject s
 	                     LEFT JOIN (
                         SELECT cid_number, COUNT(*)::BIGINT AS account_count
@@ -895,7 +899,7 @@ impl Db {
 			                                    COALESCE(ac.account_count, 0),
 			                                    NULL::text, NULL::text, NULL::text, s.full_name, s.short_name,
 			                                    ''::text AS town_name, COALESCE(s.town_code, ''),
-			                                    s.education_type, s.state_code, s.chain_status
+			                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
 	                             FROM subject s
 	                             LEFT JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
 	                             LEFT JOIN subject par ON par.cid_number = s.parent_cid

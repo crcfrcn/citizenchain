@@ -1,9 +1,19 @@
 {
+  "description": "Հայաստան (AM); CC58 26; հայկական դրամ (AMD). / 亚美尼亚公民链；编号26；亚美尼亚德拉姆AMD。",
+  "name": "CitizenChainAM",
   "id": "citizenchain-am",
+  "chainType": "Live",
+  "protocolId": "citizenchain-am",
   "properties": {
     "countryCode": "AM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Հայաստանի Հանրապետություն",
+      "short_name": "Հայաստան",
+      "full_name_zh": "亚美尼亚共和国",
+      "short_name_zh": "亚美尼亚",
+      "full_name_en": "Republic of Armenia",
+      "short_name_en": "Armenia"
+    },
     "cc58Format": 26,
     "tokenSymbol": "AMD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cba.am/"
+    "website": "https://www.cba.am/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-am"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

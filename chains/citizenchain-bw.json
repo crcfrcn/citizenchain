@@ -1,9 +1,19 @@
 {
+  "description": "Botswana (BW); CC58 41; BWP. / 博茨瓦纳公民链；编号41；博茨瓦纳普拉BWP。",
+  "name": "CitizenChainBW",
   "id": "citizenchain-bw",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bw",
   "properties": {
     "countryCode": "BW",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Lefatshe la Botswana",
+      "short_name": "Botswana",
+      "full_name_zh": "博茨瓦纳共和国",
+      "short_name_zh": "博茨瓦纳",
+      "full_name_en": "Republic of Botswana",
+      "short_name_en": "Botswana"
+    },
     "cc58Format": 41,
     "tokenSymbol": "BWP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bankofbotswana.bw/"
+    "website": "https://www.bankofbotswana.bw/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBW",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bw"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -1,9 +1,19 @@
 {
+  "description": "Republica Moldova (MD); CC58 99; leu moldovenesc (MDL). / 摩尔多瓦公民链；编号99；摩尔多瓦列伊MDL。",
+  "name": "CitizenChainMD",
   "id": "citizenchain-md",
+  "chainType": "Live",
+  "protocolId": "citizenchain-md",
   "properties": {
     "countryCode": "MD",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republica Moldova",
+      "short_name": "Moldova",
+      "full_name_zh": "摩尔多瓦共和国",
+      "short_name_zh": "摩尔多瓦",
+      "full_name_en": "Republic of Moldova",
+      "short_name_en": "Moldova"
+    },
     "cc58Format": 99,
     "tokenSymbol": "MDL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bnm.md/"
+    "website": "https://www.bnm.md/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMD",
-  "chainType": "Live",
-  "protocolId": "citizenchain-md"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

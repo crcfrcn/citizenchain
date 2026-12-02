@@ -60,7 +60,7 @@ export function LoginView() {
       scopeProvinceName: admin.scopeProvinceName ?? null,
       scopeCityName: admin.scopeCityName ?? null,
       scopeTownName: admin.scopeTownName ?? null,
-      cidShortName: admin.cidShortName ?? null,
+      shortName: admin.shortName ?? null,
     };
     setAuth(nextAuth);
     writeStoredAuth(nextAuth);
@@ -315,7 +315,7 @@ export function LoginView() {
           >
             <Space direction="vertical" style={{ width: '100%' }}>
               {pendingBinding?.candidates.map((candidate) => {
-                const title = candidate.cidShortName || candidate.cidFullName || candidate.institutionCode;
+                const title = candidate.shortName || candidate.fullName || candidate.institutionCode;
                 const scope = [candidate.scopeProvinceName, candidate.scopeCityName, candidate.scopeTownName]
                   .filter(Boolean)
                   .join(' / ');

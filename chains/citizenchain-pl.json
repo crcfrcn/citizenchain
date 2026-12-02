@@ -1,9 +1,19 @@
 {
+  "description": "Polska (PL); CC58 125; złoty polski (PLN). / 波兰公民链；编号125；波兰兹罗提PLN。",
+  "name": "CitizenChainPL",
   "id": "citizenchain-pl",
+  "chainType": "Live",
+  "protocolId": "citizenchain-pl",
   "properties": {
     "countryCode": "PL",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Rzeczpospolita Polska",
+      "short_name": "Polska",
+      "full_name_zh": "波兰共和国",
+      "short_name_zh": "波兰",
+      "full_name_en": "Republic of Poland",
+      "short_name_en": "Poland"
+    },
     "cc58Format": 125,
     "tokenSymbol": "PLN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nbp.pl/"
+    "website": "https://www.nbp.pl/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainPL",
-  "chainType": "Live",
-  "protocolId": "citizenchain-pl"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -507,8 +507,12 @@ pub fn create_institution(
     pallet::Institutions::<Test>::insert(
         &cid_number,
         crate::InstitutionInfo {
-            cid_full_name: account_name("测试私权机构".as_bytes()),
-            cid_short_name: account_name("测试机构".as_bytes()),
+            full_name: account_name("测试私权机构".as_bytes()),
+            short_name: account_name("测试机构".as_bytes()),
+            full_name_zh: account_name("测试私权机构".as_bytes()),
+            short_name_zh: account_name("测试机构".as_bytes()),
+            full_name_en: account_name("Test Institution".as_bytes()),
+            short_name_en: account_name("Test Institution".as_bytes()),
             town_code: BoundedVec::new(),
             legal_representative: None,
             institution_code,

@@ -412,7 +412,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
       <header className="institution-overview-header">
         <div className="institution-overview-heading">
           <h2>
-            {detail.cidFullName}
+            {detail.fullName}
             <span className="institution-overview-voting-rules">
               （ 内部投票阈值 <strong>{detail.internalThreshold}票</strong>
               {' ｜ 联合投票权重 '}<strong>{detail.jointVoteWeight}票</strong> ）
@@ -486,19 +486,19 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
         {proposalList}
       </section>
       {activeProposal?.kind === 'sweep' && (
-        <SweepProposalPage actorCidNumber={cidNumber} cidFullName={detail.cidFullName}
+        <SweepProposalPage actorCidNumber={cidNumber} fullName={detail.fullName}
 
           institutionAccountId={activeProposal.accountId} mainAccountId={detail.mainAccountId}
           roleSigners={activeProposal.signers} onBack={closeProposal} onSuccess={completeProposal} />
       )}
       {activeProposal?.kind === 'safety' && (
-        <SafetyFundProposalPage actorCidNumber={cidNumber} cidFullName={detail.cidFullName}
+        <SafetyFundProposalPage actorCidNumber={cidNumber} fullName={detail.fullName}
 
           institutionAccountId={activeProposal.accountId} roleSigners={activeProposal.signers}
           onBack={closeProposal} onSuccess={completeProposal} />
       )}
       {(activeProposal?.kind === 'transfer' || activeProposal?.kind === 'he') && (
-        <CreateMultisigTransferPage cidNumber={cidNumber} cidFullName={detail.cidFullName}
+        <CreateMultisigTransferPage cidNumber={cidNumber} fullName={detail.fullName}
 
           title={activeProposal.kind === 'he' ? '两和基金转账提案' : '发起转账提案'}
           sourceAccountLabel={activeProposal.kind === 'he' ? '两和基金账户' : '主账户'}
@@ -506,11 +506,11 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
           onBack={closeProposal} onSuccess={completeProposal} />
       )}
       {activeProposal?.kind === 'grandpa-key' && (
-        <GrandpaKeyChangePage actorCidNumber={cidNumber} institutionName={detail.cidFullName}
+        <GrandpaKeyChangePage actorCidNumber={cidNumber} institutionName={detail.fullName}
           roleSigners={activeProposal.signers} onBack={closeProposal} onSuccess={completeProposal} />
       )}
       {activeProposal?.kind === 'protocol-upgrade' && (
-        <ProtocolUpgradeProposalPage actorCidNumber={cidNumber} institutionName={detail.cidFullName}
+        <ProtocolUpgradeProposalPage actorCidNumber={cidNumber} institutionName={detail.fullName}
           roleSigners={activeProposal.signers} onBack={closeProposal} onSuccess={completeProposal} />
       )}
       {showVotingHelp && (

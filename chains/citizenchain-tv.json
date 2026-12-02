@@ -1,9 +1,19 @@
 {
+  "description": "Tuvalu (TV); CC58 192; Token code pending. / 图瓦卢公民链；编号192；独立币种代码待补充。",
+  "name": "CitizenChainTV",
   "id": "citizenchain-tv",
+  "chainType": "Live",
+  "protocolId": "citizenchain-tv",
   "properties": {
     "countryCode": "TV",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Tuvalu",
+      "short_name": "Tuvalu",
+      "full_name_zh": "图瓦卢",
+      "short_name_zh": "图瓦卢",
+      "full_name_en": "Tuvalu",
+      "short_name_en": "Tuvalu"
+    },
     "cc58Format": 192,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://finance.gov.tv/"
+    "website": "https://finance.gov.tv/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTV",
-  "chainType": "Live",
-  "protocolId": "citizenchain-tv"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

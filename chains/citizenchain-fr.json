@@ -1,9 +1,19 @@
 {
+  "description": "France (FR); CC58 5; franc français (FRF). / 法国公民链；编号5；法国法郎FRF。",
+  "name": "CitizenChainFR",
   "id": "citizenchain-fr",
+  "chainType": "Live",
+  "protocolId": "citizenchain-fr",
   "properties": {
     "countryCode": "FR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République française",
+      "short_name": "France",
+      "full_name_zh": "法兰西共和国",
+      "short_name_zh": "法国",
+      "full_name_en": "French Republic",
+      "short_name_en": "France"
+    },
     "cc58Format": 5,
     "tokenSymbol": "FRF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.banque-france.fr/en"
+    "website": "https://www.banque-france.fr/en",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainFR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-fr"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

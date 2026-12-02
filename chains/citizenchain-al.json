@@ -1,9 +1,19 @@
 {
+  "description": "Shqipëri (AL); CC58 25; Leku shqiptar (ALL). / 阿尔巴尼亚公民链；编号25；阿尔巴尼亚列克ALL。",
+  "name": "CitizenChainAL",
   "id": "citizenchain-al",
+  "chainType": "Live",
+  "protocolId": "citizenchain-al",
   "properties": {
     "countryCode": "AL",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republika e Shqipërisë",
+      "short_name": "Shqipëria",
+      "full_name_zh": "阿尔巴尼亚共和国",
+      "short_name_zh": "阿尔巴尼亚",
+      "full_name_en": "Republic of Albania",
+      "short_name_en": "Albania"
+    },
     "cc58Format": 25,
     "tokenSymbol": "ALL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bankofalbania.org/"
+    "website": "https://www.bankofalbania.org/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAL",
-  "chainType": "Live",
-  "protocolId": "citizenchain-al"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

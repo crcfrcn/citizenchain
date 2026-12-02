@@ -1,9 +1,19 @@
 {
+  "description": "Ελλάδα (GR); CC58 68; Δραχμή Ελλάδας (GRD). / 希腊公民链；编号68；希腊德拉克马GRD。",
+  "name": "CitizenChainGR",
   "id": "citizenchain-gr",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gr",
   "properties": {
     "countryCode": "GR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Ελληνική Δημοκρατία",
+      "short_name": "Ελλάδα",
+      "full_name_zh": "希腊共和国",
+      "short_name_zh": "希腊",
+      "full_name_en": "Hellenic Republic",
+      "short_name_en": "Greece"
+    },
     "cc58Format": 68,
     "tokenSymbol": "GRD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bankofgreece.gr/"
+    "website": "https://www.bankofgreece.gr/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gr"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

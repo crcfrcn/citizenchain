@@ -84,7 +84,7 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
                     (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                 &[],
             ).map_err(|e| e.to_string())?;
-            for (index,expected) in [26_i64,204,50,7,301].into_iter().enumerate() {
+            for (index,expected) in [26_i64,208,50,7,301].into_iter().enumerate() {
                 assert_eq!(counts.get::<_,i64>(index),expected);
             }
             for table in ["admin","member","replay","request","nonce","private"] {
@@ -175,7 +175,7 @@ fn private_subject_is_one_record_with_nullable_personality_and_atomic_constraint
     );
     let mut inst: Institution = serde_json::from_value(serde_json::json!({
         "status":"ACTIVE","subjectProperty":"S","chainStatus":"ACTIVE_ON_CHAIN",
-        "cidNumber":cid,"cidFullName":"测试公司","cidShortName":"测试",
+        "cidNumber":cid,"fullName":"测试公司","shortName":"测试",
         "category":"PRIVATE_INSTITUTION","p1":"1","provinceName":"贵州省",
         "cityName":"绥阳市","provinceCode":"GZ","cityCode":"018",
         "institutionCode":"SFGQ","privateType":"COMPANY","createdAt":chrono::Utc::now()
@@ -240,7 +240,7 @@ fn private_maintenance_uses_subject_for_backup_and_cleanup() {
     let db = &sandbox.db;
     let inst: crate::institutions::Institution = serde_json::from_value(serde_json::json!({
         "status":"ACTIVE","subjectProperty":"S","cidNumber":"synthetic-invalid-cid",
-        "cidFullName":"维护测试","category":"PRIVATE_INSTITUTION","p1":"1",
+        "fullName":"维护测试","category":"PRIVATE_INSTITUTION","p1":"1",
         "provinceName":"贵州省","cityName":"绥阳市","provinceCode":"GZ",
         "cityCode":"018","institutionCode":"SFGQ","privateType":"COMPANY",
         "createdAt":chrono::Utc::now()

@@ -31,7 +31,7 @@ pub struct PendingKeyChange {
     /// 发起换钥的机构CID。 / CID, the institution that initiates the key change.
     pub actor_cid_number: String,
     /// 所属机构的规范简称。 / The abbreviation of the standard of the affiliated institution.
-    pub cid_short_name: String,
+    pub short_name: String,
     /// 原GRANDPA公开密钥。 / The original GRANDPA public key.
     pub old_public_key: String,
     /// 候选GRANDPA公开密钥。 / Candidate GRANDPA public key.

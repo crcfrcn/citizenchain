@@ -1,9 +1,19 @@
 {
+  "description": "Moris (MU); CC58 107; roupi morisien (MUR). / 毛里求斯公民链；编号107；毛里求斯卢比MUR。",
+  "name": "CitizenChainMU",
   "id": "citizenchain-mu",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mu",
   "properties": {
     "countryCode": "MU",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republik Moris",
+      "short_name": "Moris",
+      "full_name_zh": "毛里求斯共和国",
+      "short_name_zh": "毛里求斯",
+      "full_name_en": "Republic of Mauritius",
+      "short_name_en": "Mauritius"
+    },
     "cc58Format": 107,
     "tokenSymbol": "MUR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bom.mu/"
+    "website": "https://www.bom.mu/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMU",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mu"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -8,8 +8,8 @@ type ApiEnvelope<T> = {
 
 export interface InstitutionInfoDetail {
   cidNumber: string;
-  cidFullName?: string | null;
-  cidShortName?: string | null;
+  fullName?: string | null;
+  shortName?: string | null;
   category: string;
   subjectProperty: string;
   p1: string;

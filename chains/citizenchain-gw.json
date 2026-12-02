@@ -1,9 +1,19 @@
 {
+  "description": "Guiné-Bissau (GW); CC58 70; Peso da Guiné-Bissau (GWP). / 几内亚比绍公民链；编号70；几内亚比绍比索GWP。",
+  "name": "CitizenChainGW",
   "id": "citizenchain-gw",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gw",
   "properties": {
     "countryCode": "GW",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República da Guiné-Bissau",
+      "short_name": "Guiné-Bissau",
+      "full_name_zh": "几内亚比绍共和国",
+      "short_name_zh": "几内亚比绍",
+      "full_name_en": "Republic of Guinea-Bissau",
+      "short_name_en": "Guinea-Bissau"
+    },
     "cc58Format": 70,
     "tokenSymbol": "GWP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bceao.int/"
+    "website": "https://www.bceao.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGW",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gw"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

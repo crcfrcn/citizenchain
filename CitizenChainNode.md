@@ -39,7 +39,7 @@
 
 28 号 CrossChain 模块提供跨链发送、接收、赎回和第三国转发。兼容链通过普通交易自动登记已在CC58完整登记的对端。不完整条目，以及登记创世哈希与实际块0头部哈希不一致的链，均拒绝准入。到账结果读取资产回执，Success 表示接收成功，Forwarded 表示仍在转发，Rejected 表示接收执行被拒绝。
 
-跨链发送在发起链收取一次本币定额费。中国当前每笔为 10 个最小单位，按两位精度为 0.10 本币，按本链现有规则分配。外来资产的本链转账也按此定额收费。源链发送执行失败会回滚本金和费用，已发送后因对端拒绝或超时退款时保留原发送费。
+跨链发送及外来资产本链转账均复用发起链现有转账费率、最低费、取整和分账，只扣发起链本币。外来资产按同面额对齐精度计算本币费用，不采用市场汇率；转出1000单位外来资产，按发起链转1000本币的档位收费。所有链上转账共用同一收费规则。发送执行失败会回滚本金和费用；成功发送后的拒收或超时退款保留原发送费。<br>Cross-chain sends and local foreign-asset transfers reuse the initiating chain's transfer rate, minimum, rounding, and allocation and pay only its native currency. Foreign-asset amounts are aligned by nominal precision rather than market exchange rates: sending 1,000 foreign units uses the fee tier for 1,000 native units. All on-chain transfers share the same fee policy. Failed sending rolls back principal and fee; rejection or timeout after a successful send retains the original fee.
 
 节点提供独立的 `crosschain-relay` 命令，在已配置的 HTTPS RPC 端点之间自动转发登记、证明、消息和回执。它复用 SDK 授权交易，提交免费证明无需中继私钥或预存本币。最终性证明保存周期为 1 块，转发进度取决于各链的最终确认、可用证明和 RPC 连通情况。
 
@@ -49,9 +49,19 @@
 
 跨链准入使用CC58条目，排除介绍和网站，其余字段须完整有效。实际块0哈希必须匹配登记值，国家代码、精度及业务元数据摘要通过状态证明核对；历史链在启用后的声明被证明前不能收发跨链资金。资产始终按发行链创世哈希区分，准入不承担官方身份认证。
 
-塔塔自动化每次构建取CC58最新正式Release，随后沿用Cargo锁定构建。运行中的Runtime不会自行获得登记表新内容，需启用含该版本的Runtime后生效。
+塔塔自动化核对声明与Cargo锁指定的CC58正式Release，构建时不自动切换版本。运行中的Runtime不会自行获得登记表新内容，需启用含该版本的Runtime后生效。
 
 跨链能力的启用情况以各链实际运行的 Runtime 为准。新国家公链的修改项、部署命令和验收标准见仓库根目录的[公民链部署清单](CitizenChainDeployment.md)。
+
+## 同钱包链上兑换 / Same-wallet On-chain Exchange
+
+Runtime复用上游29号AssetConversion和独立37号PoolAssets，提供本币与已验收外来国家资产的直接兑换、建池、增减流动性及报价API。兑换在持有链资金池内完成，输入来自签名账户，输出回到同一账户；LP份额与24号外来资产独立记账。兑换不调用跨链发送、不改变发行链准备金或货币总发行量。<br>The Runtime reuses upstream AssetConversion at index 29 and independent PoolAssets at index 37 for direct native/verified-foreign swaps, pool creation, liquidity provision/withdrawal, and quote APIs. Swaps settle on the holding chain through liquidity pools, with inputs from and outputs to the signing account. LP shares are separate from foreign assets at index 24. Swaps do not send cross-chain messages or change issuer reserves or currency issuance.
+
+换币只收上游0.1% LP费，费用包含在报价中并留在池内，不额外收转账费或通用交易费；建池费、撤资费均为零，增减流动性不收LP兑换费。池内资金由流动性提供者投入，兑换率随储备变化，须设置最小到账量或最大支出量。遵守上游最小余额及整数舍入规则；资金失败回滚，既有签名账户非零本币余额要求保留。<br>Swaps charge only the upstream 0.1% LP fee, included in the quote and retained in the pool, with no additional transfer or general transaction fee. Pool setup and withdrawal fees are zero; liquidity provision and withdrawal do not charge a swap LP fee. Liquidity providers fund pools, exchange rates vary with reserves, and users must set minimum output or maximum input. Upstream minimum balances and integer rounding apply. Failed operations roll back funds, and existing nonzero native-balance eligibility remains.
+
+节点源码现以exchange包统一跨链转账、中继和兑换，桌面新增“跨链”页。顶部顺序为首页、跨链、交易记录、挖矿及其余机构和文档入口；跨Tab保留已提交交易进度，链身份失效时清除未签草稿。用户可选择已验收国家链、转出本币或外来资产，并在当前持有链办理同钱包兑换；输入、输出、最低到账量及费用在签名前明确展示。外来资产选择本链目标时办理本链转账，本币本链转账继续使用首页入口。<br>Node source now uses the exchange package for transfers, relays, and swaps, with a desktop Cross-chain page. Navigation is Home, Cross-chain, History, Mining, followed by institutions and documents. Submitted progress survives tab changes; invalid chain identity clears unsigned drafts. Users can choose verified national peers, send native or foreign assets, and swap within the same wallet on the holding chain. Inputs, outputs, minimum receipt, and fees are shown before signing. Selecting the local target for a foreign asset performs a local transfer; local native transfers retain the Home entry.
+
+签名复用现有矿工设备认证、一次性授权、SDK签名及冷签会话，不另建钱包或导出私钥。CLI提供exchange quote/prepare；生成的请求使用现有crosschain sign/assemble/submit通用交易流程。节点端沿用原冷签请求和响应验证入口；配套钱包源码已支持28.2、28.6、29.3、29.4的完整离线审阅及同账户校验。未登记或解析异常红色拒签，已登记、完整解析且账户匹配绿色可签。绿色不验证链上状态、实际费用或到账；资料不足显示创世哈希、编号和最小单位，29号外来编号不推定币名或精度。实际启用仍需匹配的Runtime、节点及钱包版本，并分别完成设备验收。<br>Signing reuses miner device authentication, one-time authorization, SDK signing, and cold-sign sessions without another wallet or private-key export. The CLI provides exchange quote/prepare; prepared requests use the common crosschain sign/assemble/submit flow. The existing node cold-request and response-verification interfaces are retained. Companion wallet source supports complete offline review and account checks for 28.2, 28.6, 29.3 and 29.4. Unregistered or malformed actions are rejected in red; registered, fully parsed requests with matching accounts are signable in green. Green does not verify on-chain state, actual fees or delivery. Missing data is displayed as genesis hashes, asset IDs and raw units; index-29 foreign IDs do not establish symbols or precision. Actual use requires matching Runtime, node and wallet versions and separate device acceptance.
 
 ## 本机密钥与安全设置
 
@@ -99,3 +109,6 @@ GRANDPA密钥功能包括：
 [公民链白皮书](CitizenChainWhitepaper.md)
 
 [许可证](LICENSE)
+
+
+当前冷签已知限制 / Current cold-signing limitation：exchange冷签请求生成前的本机RPC预检查目前经rpc_post_url选择公网客户端，未使用桌面RPC的会话证书客户端。隔离节点实测在产生二维码前失败；完整冷签闭环尚未通过。需在现有RPC公共入口修复本机完整地址的客户端选择后，重跑节点—钱包—隔离链验收；不能把钱包绿色审阅或单端测试通过等同于已经上线。<br>The exchange cold-request precheck currently reaches the local desktop RPC through rpc_post_url, which selects the public-network client rather than the desktop session-certificate client. Isolated-node testing fails before QR creation, so full cold-signing acceptance has not passed. The existing shared RPC entry needs corrected client selection for the exact local address, followed by node–wallet–isolated-chain acceptance. Green wallet review or individual component tests do not establish production availability.

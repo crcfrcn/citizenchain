@@ -1,9 +1,19 @@
 {
+  "description": "El Salvador (SV); CC58 144; colón salvadoreño (SVC). / 萨尔瓦多公民链；编号144；萨尔瓦多科朗SVC。",
+  "name": "CitizenChainSV",
   "id": "citizenchain-sv",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sv",
   "properties": {
     "countryCode": "SV",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de El Salvador",
+      "short_name": "El Salvador",
+      "full_name_zh": "萨尔瓦多共和国",
+      "short_name_zh": "萨尔瓦多",
+      "full_name_en": "Republic of El Salvador",
+      "short_name_en": "El Salvador"
+    },
     "cc58Format": 144,
     "tokenSymbol": "SVC",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcr.gob.sv/"
+    "website": "https://www.bcr.gob.sv/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSV",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sv"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

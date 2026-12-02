@@ -1,9 +1,19 @@
 {
+  "description": "България (BG); CC58 34; Български лев (BGN). / 保加利亚公民链；编号34；保加利亚列弗BGN。",
+  "name": "CitizenChainBG",
   "id": "citizenchain-bg",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bg",
   "properties": {
     "countryCode": "BG",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Република България",
+      "short_name": "България",
+      "full_name_zh": "保加利亚共和国",
+      "short_name_zh": "保加利亚",
+      "full_name_en": "Republic of Bulgaria",
+      "short_name_en": "Bulgaria"
+    },
     "cc58Format": 34,
     "tokenSymbol": "BGN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bnb.bg/"
+    "website": "https://www.bnb.bg/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBG",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bg"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -5,6 +5,7 @@ import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import type {DesktopUpdateInfo,DesktopUpdateProgress} from '../control/types';
 import App from '../desktop/App';
 const updates=vi.hoisted(()=>({nodeStatus:vi.fn(),identity:vi.fn(),check:vi.fn(),status:vi.fn(),download:vi.fn(),install:vi.fn()}));
+vi.mock('../exchange/Section',()=>({ExchangeSection:()=> <p>跨链面板</p>}));
 vi.mock('../control/api',()=>({homeNodeApi:{getNodeStatus:updates.nodeStatus,getNodeIdentity:updates.identity},settingsApi:{checkDesktopUpdate:updates.check,desktopUpdateStatus:updates.status,
   downloadDesktopUpdate:updates.download,installDesktopUpdate:updates.install}}));
 vi.mock('../control/index',()=>({HomeNodeSection:({session}:{session:import('../control/HomeNodeSection').NodeSession})=> <><p>首页面板</p><button onClick={()=>session.applyStatus({running:true,state:'stopping',pid:null,lastError:null})}>模拟停止中</button></>,
@@ -26,7 +27,7 @@ vi.mock('../institution/PrbSection',()=>({PrbSection:()=> <p>PRB</p>}));
 vi.mock('../offchain/section',()=>({ClearingBankSection:()=> <p>清算面板</p>}));
 vi.mock('../mining/index',()=>({MiningDashboardSection:()=> <p>挖矿面板</p>}));
 vi.mock('../control/OnChinaPlatformSection',()=>({OnChinaPlatformSection:()=> <p>链上中国面板</p>}));
-it('十一个入口保持顺序：首页双面板与其余单面板切换一致',()=>{const view=render(<App/>);expect([...view.container.querySelectorAll('nav button')].map(e=>e.textContent)).toEqual(['首页','挖矿','交易记录','国家储委会','省储委会','省储行','清算行','白皮书','公民宪法','链上中国','设置']);expect(screen.getByText('首页面板')).toBeTruthy();expect(screen.getByText('交易面板')).toBeTruthy();for(const [tab,content]of [['挖矿','挖矿面板'],['交易记录','交易记录面板'],['国家储委会','NRC'],['省储委会','PRC'],['省储行','PRB'],['清算行','清算面板'],['白皮书','whitepaper'],['公民宪法','constitution'],['链上中国','链上中国面板'],['设置','设置面板']]){fireEvent.click(screen.getByRole('button',{name:tab}));expect(screen.getByText(content)).toBeTruthy();expect(screen.queryByText('交易面板')).toBeNull();}fireEvent.click(screen.getByRole('button',{name:'首页'}));expect(screen.getByText('交易面板')).toBeTruthy();});
+it('十二个入口保持顺序：首页双面板与其余单面板切换一致',()=>{const view=render(<App/>);expect([...view.container.querySelectorAll('nav button')].map(e=>e.textContent)).toEqual(['首页','跨链','交易记录','挖矿','国家储委会','省储委会','省储行','清算行','白皮书','公民宪法','链上中国','设置']);expect(screen.getByText('首页面板')).toBeTruthy();expect(screen.getByText('交易面板')).toBeTruthy();for(const [tab,content]of [['跨链','跨链面板'],['挖矿','挖矿面板'],['交易记录','交易记录面板'],['国家储委会','NRC'],['省储委会','PRC'],['省储行','PRB'],['清算行','清算面板'],['白皮书','whitepaper'],['公民宪法','constitution'],['链上中国','链上中国面板'],['设置','设置面板']]){fireEvent.click(screen.getByRole('button',{name:tab}));expect(screen.getByText(content)).toBeTruthy();expect(screen.queryByText('交易面板')).toBeNull();}fireEvent.click(screen.getByRole('button',{name:'首页'}));expect(screen.getByText('交易面板')).toBeTruthy();});
 
 it('下载进度跨Tab保留，完成后再次点击只安装而不重新下载',async()=>{
   updates.check.mockResolvedValue({currentVersion:'1.0.0',version:'1.0.1',downloadUrl:'https://github.com/package',size:100});

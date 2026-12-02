@@ -17,19 +17,33 @@ pub enum InstitutionRef {
 }
 
 impl InstitutionRef {
-    pub fn cid_full_name(self) -> &'static str {
+    pub fn full_name(self) -> &'static str {
         match self {
             crate::registry::InstitutionRef::Nrc(item)
-            | crate::registry::InstitutionRef::Prc(item) => item.cid_full_name,
-            crate::registry::InstitutionRef::Prb(item) => item.cid_full_name,
+            | crate::registry::InstitutionRef::Prc(item) => item.full_name,
+            crate::registry::InstitutionRef::Prb(item) => item.full_name,
         }
     }
 
-    pub(crate) fn cid_short_name(self) -> &'static str {
+    pub(crate) fn short_name(self) -> &'static str {
         match self {
             crate::registry::InstitutionRef::Nrc(item)
-            | crate::registry::InstitutionRef::Prc(item) => item.cid_short_name,
-            crate::registry::InstitutionRef::Prb(item) => item.cid_short_name,
+            | crate::registry::InstitutionRef::Prc(item) => item.short_name,
+            crate::registry::InstitutionRef::Prb(item) => item.short_name,
+        }
+    }
+
+    pub(crate) fn full_name_zh(self) -> &'static str {
+        match self {
+            Self::Nrc(item) | Self::Prc(item) => item.full_name_zh,
+            Self::Prb(item) => item.full_name_zh,
+        }
+    }
+
+    pub(crate) fn short_name_zh(self) -> &'static str {
+        match self {
+            Self::Nrc(item) | Self::Prc(item) => item.short_name_zh,
+            Self::Prb(item) => item.short_name_zh,
         }
     }
 
@@ -121,8 +135,10 @@ impl InstitutionRef {
     pub(crate) fn to_list_item(self) -> InstitutionListItem {
         let org_type = self.org_type();
         InstitutionListItem {
-            cid_full_name: self.cid_full_name().to_string(),
-            cid_short_name: self.cid_short_name().to_string(),
+            full_name: self.full_name().to_string(),
+            short_name: self.short_name().to_string(),
+            full_name_zh: self.full_name_zh().to_string(),
+            short_name_zh: self.short_name_zh().to_string(),
             full_name_en: self.full_name_en().to_string(),
             short_name_en: self.short_name_en().to_string(),
             cid_number: self.cid_number().to_string(),

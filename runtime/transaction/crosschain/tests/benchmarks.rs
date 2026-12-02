@@ -83,7 +83,7 @@ fn fund<T: Config>(who: &AccountId32) {
         who,
         quantity::<T>()
             .saturating_mul(100)
-            .saturating_add(T::OutboundFee::get()),
+            .saturating_add(primitives::fee_policy::calculate_transfer_fee(quantity::<T>(), false)),
     ));
 }
 fn packet<T: Config>(source: H256, origin: H256, destination: H256) -> Packet {
@@ -362,6 +362,8 @@ pub(crate) mod benchmarks {
         let from: AccountId32 = whitelisted_caller();
         fund::<T>(&from);
         let origin = H256::repeat_byte(7);
+        Peers::<T>::insert(origin, descriptor::<T>());
+        admit::<T>(origin);
         let asset = u32::MAX;
         T::Assets::create(asset, MODULE_ID.into_account_truncating(), true, 1).unwrap();
         ForeignAssets::<T>::insert(origin, asset);

@@ -111,11 +111,15 @@ export function OwnInstitutionInfoPanel({ auth }: OwnInstitutionInfoProps) {
       <Spin spinning={loading}>
         <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small">
           <Descriptions.Item label="机构全称">
-            {displayValue(inst?.cidFullName ?? auth.cidShortName)}
+            {displayValue(inst?.fullName ?? auth.shortName)}
           </Descriptions.Item>
           <Descriptions.Item label="机构简称">
-            {displayValue(inst?.cidShortName ?? auth.cidShortName)}
+            {displayValue(inst?.shortName ?? auth.shortName)}
           </Descriptions.Item>
+          <Descriptions.Item label="中文全称">{displayValue(inst?.fullNameZh)}</Descriptions.Item>
+          <Descriptions.Item label="中文简称">{displayValue(inst?.shortNameZh)}</Descriptions.Item>
+          <Descriptions.Item label="英文全称">{displayValue(inst?.fullNameEn)}</Descriptions.Item>
+          <Descriptions.Item label="英文简称">{displayValue(inst?.shortNameEn)}</Descriptions.Item>
           <Descriptions.Item label="身份CID号"><IdentityCidText value={displayValue(inst?.cidNumber)} /></Descriptions.Item>
           <Descriptions.Item label="机构码">
             {institutionCodeTitle === institutionCode ? institutionCode : `${institutionCodeTitle}(${institutionCode})`}

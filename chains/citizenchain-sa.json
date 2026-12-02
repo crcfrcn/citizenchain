@@ -1,9 +1,19 @@
 {
+  "description": "المملكة العربية السعودية (SA); CC58 17; ريال سعودي (SAR). / 沙特阿拉伯公民链；编号17；沙特里亚尔SAR。",
+  "name": "CitizenChainSA",
   "id": "citizenchain-sa",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sa",
   "properties": {
     "countryCode": "SA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "المملكة العربية السعودية",
+      "short_name": "العربية السعودية",
+      "full_name_zh": "沙特阿拉伯王国",
+      "short_name_zh": "沙特阿拉伯",
+      "full_name_en": "Kingdom of Saudi Arabia",
+      "short_name_en": "Saudi Arabia"
+    },
     "cc58Format": 17,
     "tokenSymbol": "SAR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.sama.gov.sa/en-US/Pages/default.aspx"
+    "website": "https://www.sama.gov.sa/en-US/Pages/default.aspx",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sa"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

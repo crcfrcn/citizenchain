@@ -66,7 +66,7 @@ export function InstitutionListView({ onSelect, orgTypeFilter }: Props) {
             className="institution-card"
             onClick={() => onSelect(item.cidNumber)}
           >
-            <div className="institution-card-name">{item.cidShortName}</div>
+            <div className="institution-card-name">{item.shortName}</div>
             <div className="institution-card-meta">
               <span className="institution-card-type">{item.orgTypeLabel}</span>
             </div>

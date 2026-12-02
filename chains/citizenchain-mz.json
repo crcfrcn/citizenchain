@@ -1,9 +1,19 @@
 {
+  "description": "Moçambique (MZ); CC58 112; Metical moçambicano (MZN). / 莫桑比克公民链；编号112；莫桑比克美提卡MZN。",
+  "name": "CitizenChainMZ",
   "id": "citizenchain-mz",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mz",
   "properties": {
     "countryCode": "MZ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Moçambique",
+      "short_name": "Moçambique",
+      "full_name_zh": "莫桑比克共和国",
+      "short_name_zh": "莫桑比克",
+      "full_name_en": "Republic of Mozambique",
+      "short_name_en": "Mozambique"
+    },
     "cc58Format": 112,
     "tokenSymbol": "MZN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bancomoc.mz/"
+    "website": "https://www.bancomoc.mz/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMZ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mz"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

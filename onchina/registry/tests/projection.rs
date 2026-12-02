@@ -370,8 +370,12 @@ fn chain_institution() -> ChainInstitution {
         province_code: "GZ".to_string(),
         city_code: "018".to_string(),
         town_code: String::new(),
-        cid_full_name: "公民链技术发展基金会".to_string(),
-        cid_short_name: "公民链基金会".to_string(),
+        full_name: "公民链技术发展基金会".to_string(),
+        short_name: "公民链基金会".to_string(),
+        full_name_zh: "公民链技术发展基金会".to_string(),
+        short_name_zh: "公民链基金会".to_string(),
+        full_name_en: "Test Institution".to_string(),
+        short_name_en: "Test Institution".to_string(),
         institution_code: "SFGY".to_string(),
         profit: false,
         is_private: true,
@@ -400,7 +404,7 @@ fn institution_fresh_projection_maps_chain_fields() {
     assert_eq!(dto["chainStatus"], "ACTIVE_ON_CHAIN");
     assert_eq!(dto["subjectProperty"], "S");
     assert_eq!(out.category, InstitutionCategory::PrivateInstitution);
-    assert_eq!(out.cid_short_name.as_deref(), Some("公民链基金会"));
+    assert_eq!(out.short_name.as_deref(), Some("公民链基金会"));
     assert_eq!(out.institution_code, "SFGY");
     assert_eq!(out.has_legal_personality, Some(true));
     assert_eq!(
@@ -432,11 +436,11 @@ fn institution_reprojection_preserves_photo_and_local_classification() {
 
     // 链上后来改了简称(全称/简称是链上来源)。 / The chain was later changed to the abbreviation (the full name/abbreviation is the source on the chain).
     let mut chain = chain_institution();
-    chain.cid_short_name = "基金会新简称".to_string();
+    chain.short_name = "基金会新简称".to_string();
 
     let out = merge_institution_record(&chain, Some(&existing), &scope(), now()).expect("in scope");
     // 链上来源列被更新: / The source column on the chain has been updated:
-    assert_eq!(out.cid_short_name.as_deref(), Some("基金会新简称"));
+    assert_eq!(out.short_name.as_deref(), Some("基金会新简称"));
     // 链下正本绝不被覆盖: / The original under the chain will never be covered:
     assert_eq!(out.photo_path.as_deref(), Some("/photos/foundation.jpg"));
     assert_eq!(out.photo_size, Some(20480));

@@ -1,9 +1,19 @@
 {
+  "description": "Österreich (AT); CC58 28; Österreichischer Schilling (ATS). / 奥地利公民链；编号28；奥地利先令ATS。",
+  "name": "CitizenChainAT",
   "id": "citizenchain-at",
+  "chainType": "Live",
+  "protocolId": "citizenchain-at",
   "properties": {
     "countryCode": "AT",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republik Österreich",
+      "short_name": "Österreich",
+      "full_name_zh": "奥地利共和国",
+      "short_name_zh": "奥地利",
+      "full_name_en": "Republic of Austria",
+      "short_name_en": "Austria"
+    },
     "cc58Format": 28,
     "tokenSymbol": "ATS",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.oenb.at/"
+    "website": "https://www.oenb.at/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAT",
-  "chainType": "Live",
-  "protocolId": "citizenchain-at"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

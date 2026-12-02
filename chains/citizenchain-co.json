@@ -1,9 +1,19 @@
 {
+  "description": "Colombia (CO); CC58 46; peso colombiano (COP). / 哥伦比亚公民链；编号46；哥伦比亚比索COP。",
+  "name": "CitizenChainCO",
   "id": "citizenchain-co",
+  "chainType": "Live",
+  "protocolId": "citizenchain-co",
   "properties": {
     "countryCode": "CO",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Colombia",
+      "short_name": "Colombia",
+      "full_name_zh": "哥伦比亚共和国",
+      "short_name_zh": "哥伦比亚",
+      "full_name_en": "Republic of Colombia",
+      "short_name_en": "Colombia"
+    },
     "cc58Format": 46,
     "tokenSymbol": "COP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.banrep.gov.co/"
+    "website": "https://www.banrep.gov.co/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCO",
-  "chainType": "Live",
-  "protocolId": "citizenchain-co"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

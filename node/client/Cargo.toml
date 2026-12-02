@@ -55,8 +55,5 @@ tokio = { workspace = true, default-features = true, features = ["time"] }
 zeroize = "=1.9.0"
 
 [dev-dependencies]
-crosschain = { path = "../../runtime/transaction/crosschain", features = ["test-helpers"] }
 sc-rpc-api = { workspace = true }
 
-[features]
-test-support = []

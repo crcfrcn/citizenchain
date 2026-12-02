@@ -364,8 +364,12 @@ pub mod pallet {
         /// 机构信息(全称/简称)已更新。 / The institutional information (full name/abbreviation) has been updated.
         InstitutionInfoUpdated {
             cid_number: CidNumberOf<T>,
-            cid_full_name: AccountNameOf<T>,
-            cid_short_name: AccountNameOf<T>,
+            full_name: AccountNameOf<T>,
+            short_name: AccountNameOf<T>,
+            full_name_zh: AccountNameOf<T>,
+            short_name_zh: AccountNameOf<T>,
+            full_name_en: AccountNameOf<T>,
+            short_name_en: AccountNameOf<T>,
             submitter: T::AccountId,
         },
         /// 机构新增账户提案已发起,后续由内部投票引擎计票和回调执行。 / The agency's new account proposal has been launched, followed by the internal voting engine counting and callback.
@@ -624,8 +628,12 @@ pub mod pallet {
         pub fn update_institution_info(
             origin: OriginFor<T>,
             cid_number: CidNumberOf<T>,
-            cid_full_name: AccountNameOf<T>,
-            cid_short_name: AccountNameOf<T>,
+            full_name: AccountNameOf<T>,
+            short_name: AccountNameOf<T>,
+            full_name_zh: AccountNameOf<T>,
+            short_name_zh: AccountNameOf<T>,
+            full_name_en: AccountNameOf<T>,
+            short_name_en: AccountNameOf<T>,
             actor_cid_number: Vec<u8>,
             actor_role_code: Vec<u8>,
         ) -> DispatchResult {
@@ -633,8 +641,12 @@ pub mod pallet {
             crate::institution::maintain::do_update_institution_info::<T>(
                 submitter,
                 cid_number,
-                cid_full_name,
-                cid_short_name,
+                full_name,
+                short_name,
+                full_name_zh,
+                short_name_zh,
+                full_name_en,
+                short_name_en,
                 actor_cid_number,
                 actor_role_code,
             )

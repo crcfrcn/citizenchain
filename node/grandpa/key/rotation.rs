@@ -44,7 +44,7 @@ fn monitor_once(app: &AppHandle) -> Result<(), String> {
         Action::Finalize => {
             crate::key::local::finalize_rotation_key(
                 app,
-                &pending.cid_short_name,
+                &pending.short_name,
                 &old_public_key,
                 &new_public_key,
             )?;

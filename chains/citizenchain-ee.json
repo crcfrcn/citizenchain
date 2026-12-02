@@ -1,9 +1,19 @@
 {
+  "description": "Eesti (EE); CC58 57; Eesti kroon (EEK). / 爱沙尼亚公民链；编号57；爱沙尼亚克朗EEK。",
+  "name": "CitizenChainEE",
   "id": "citizenchain-ee",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ee",
   "properties": {
     "countryCode": "EE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Eesti Vabariik",
+      "short_name": "Eesti",
+      "full_name_zh": "爱沙尼亚共和国",
+      "short_name_zh": "爱沙尼亚",
+      "full_name_en": "Republic of Estonia",
+      "short_name_en": "Estonia"
+    },
     "cc58Format": 57,
     "tokenSymbol": "EEK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.eestipank.ee/"
+    "website": "https://www.eestipank.ee/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainEE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ee"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

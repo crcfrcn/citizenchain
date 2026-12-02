@@ -1,9 +1,19 @@
 {
+  "description": "São Tomé e Príncipe (ST); CC58 143; Dobra de São Tomé e Príncipe (STN). / 圣多美和普林西比公民链；编号143；圣多美和普林西比多布拉STN。",
+  "name": "CitizenChainST",
   "id": "citizenchain-st",
+  "chainType": "Live",
+  "protocolId": "citizenchain-st",
   "properties": {
     "countryCode": "ST",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República Democrática do São Tomé e Príncipe",
+      "short_name": "São Tomé e Príncipe",
+      "full_name_zh": "圣多美和普林西比民主共和国",
+      "short_name_zh": "圣多美和普林西比",
+      "full_name_en": "Democratic Republic of São Tomé and Príncipe",
+      "short_name_en": "São Tomé and Príncipe"
+    },
     "cc58Format": 143,
     "tokenSymbol": "STN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcstp.st/"
+    "website": "https://www.bcstp.st/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainST",
-  "chainType": "Live",
-  "protocolId": "citizenchain-st"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

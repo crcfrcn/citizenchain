@@ -37,7 +37,7 @@ export type ProposalListItem = {
   stageLabel: string;
   status: number;
   statusLabel: string;
-  cidFullName: string | null;
+  fullName: string | null;
   summary: string;
   card?: {
     actionLabel: string;
@@ -82,7 +82,7 @@ export type ProposalFullInfo = MultisigTransferProposalDetails & {
   referendumTally: { yes: number; no: number } | null;
   frozenVoteView: FrozenVoteView | null;
   voterRoleSubjects: Array<{ cidNumber: string; roleCode: string }>;
-  cidFullName: string | null;
+  fullName: string | null;
 };
 
 // 原提案的完整票据身份；版本使用字符串，避免JS整数精度丢失。 / The identity of the complete bill of the original proposal; the version uses strings to avoid the loss of JS integer accuracy.

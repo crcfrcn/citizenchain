@@ -1,9 +1,19 @@
 {
+  "description": "Andorra (AD); CC58 23; pesseta andorrana (ADP). / 安道尔公民链；编号23；安道尔比塞塔ADP。",
+  "name": "CitizenChainAD",
   "id": "citizenchain-ad",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ad",
   "properties": {
     "countryCode": "AD",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Principat d'Andorra",
+      "short_name": "Andorra",
+      "full_name_zh": "安道尔公国",
+      "short_name_zh": "安道尔",
+      "full_name_en": "Principality of Andorra",
+      "short_name_en": "Andorra"
+    },
     "cc58Format": 23,
     "tokenSymbol": "ADP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.afa.ad/"
+    "website": "https://www.afa.ad/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAD",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ad"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

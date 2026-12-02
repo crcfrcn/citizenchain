@@ -131,8 +131,12 @@ fn migration_checks_legacy_composition_and_exact_cid_conversion_without_wallet_a
 }
 fn formed_state(spec: &MemberCompositionSpec, count: u32) -> BTreeMap<Vec<u8>, Vec<u8>> {
     let institution = DecodedInstitution {
-        cid_full_name: b"institution".to_vec(),
-        cid_short_name: b"inst".to_vec(),
+        full_name: b"institution".to_vec(),
+        short_name: b"inst".to_vec(),
+        full_name_zh: b"institution".to_vec(),
+        short_name_zh: b"inst".to_vec(),
+        full_name_en: b"Test Institution".to_vec(),
+        short_name_en: b"Test Institution".to_vec(),
         town_code: vec![],
         legal_representative: None,
         institution_code: spec.institution.code,

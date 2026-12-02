@@ -1,9 +1,19 @@
 {
+  "description": "ليبيا (LY); CC58 98; دينار ليبي (LYD). / 利比亚公民链；编号98；利比亚第纳尔LYD。",
+  "name": "CitizenChainLY",
   "id": "citizenchain-ly",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ly",
   "properties": {
     "countryCode": "LY",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "الدولة ليبيا",
+      "short_name": "ليبيا",
+      "full_name_zh": "利比亚国",
+      "short_name_zh": "利比亚",
+      "full_name_en": "State of Libya",
+      "short_name_en": "Libya"
+    },
     "cc58Format": 98,
     "tokenSymbol": "LYD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://cbl.gov.ly/"
+    "website": "https://cbl.gov.ly/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLY",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ly"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

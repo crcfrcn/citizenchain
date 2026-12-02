@@ -73,14 +73,14 @@ pub use service::{
     institution_account_kind_label, is_protocol_account_name,
     resolve_legal_representative_scope_for_codes,
     resolve_legal_representative_scope_for_institution, validate_account_name,
-    validate_cid_full_name, validate_legal_representative_required,
+    validate_full_name, validate_legal_representative_required,
     LegalRepresentativeCitizenScope, LegalRepresentativeFields, ServiceError, ACCOUNT_NAME_MAIN,
     MAX_ACCOUNT_NAME_BYTES, MAX_ACCOUNT_NAME_CHARS, MAX_INSTITUTION_NAME_BYTES,
-    MAX_INSTITUTION_NAME_CHARS, MAX_LEGAL_REP_PHOTO_BYTES, MAX_PERSON_NAME_BYTES,
+    MAX_LEGAL_REP_PHOTO_BYTES, MAX_PERSON_NAME_BYTES,
     MAX_PERSON_NAME_CHARS,
 };
 pub use subjects::{
-    check_cid_full_name, ensure_institution_visible_to_admin, get_federal_registry,
+    check_full_name, ensure_institution_visible_to_admin, get_federal_registry,
     search_parent_institutions, upload_legal_representative_photo, CheckNameQuery,
     SearchParentsQuery,
 };
@@ -206,8 +206,13 @@ mod projection {
         /// CID 市码(= 归属市)。机构按 CID 市码归属,不依赖 residence。 / CID city code (= belonging city). The institution belongs according to the CID city code and does not rely on residence.
         pub city_code: String,
         pub town_code: String,
-        pub cid_full_name: String,
-        pub cid_short_name: String,
+        pub full_name: String,
+        pub short_name: String,
+        pub full_name_zh: String,
+        pub short_name_zh: String,
+        pub full_name_en: String,
+        pub short_name_en: String,
+
         pub institution_code: String,
         pub profit: bool,
         pub is_private: bool,
@@ -286,10 +291,14 @@ mod projection {
             city_code,
             town_code: String::from_utf8(oci.town_code)
                 .map_err(|_| "institution town code is not UTF-8")?,
-            cid_full_name: String::from_utf8(oci.cid_full_name)
+            full_name: String::from_utf8(oci.full_name)
                 .map_err(|_| "institution full name is not UTF-8")?,
-            cid_short_name: String::from_utf8(oci.cid_short_name)
+            short_name: String::from_utf8(oci.short_name)
                 .map_err(|_| "institution short name is not UTF-8")?,
+            full_name_zh: String::from_utf8(oci.full_name_zh).map_err(|_| "institution name is not UTF-8")?,
+            short_name_zh: String::from_utf8(oci.short_name_zh).map_err(|_| "institution name is not UTF-8")?,
+            full_name_en: String::from_utf8(oci.full_name_en).map_err(|_| "institution name is not UTF-8")?,
+            short_name_en: String::from_utf8(oci.short_name_en).map_err(|_| "institution name is not UTF-8")?,
             institution_code: parts.institution_code_text,
             profit: parts.profit,
             is_private,
@@ -317,8 +326,12 @@ mod projection {
             subject_property: Institution::subject_property_for_code(&chain.institution_code)
                 .ok()?,
             cid_number: chain.cid_number.clone(),
-            cid_full_name: Some(chain.cid_full_name.clone()),
-            cid_short_name: Some(chain.cid_short_name.clone()),
+            full_name: Some(chain.full_name.clone()),
+            short_name: Some(chain.short_name.clone()),
+            full_name_zh: Some(chain.full_name_zh.clone()),
+            short_name_zh: Some(chain.short_name_zh.clone()),
+            full_name_en: Some(chain.full_name_en.clone()),
+            short_name_en: Some(chain.short_name_en.clone()),
             category: if chain.is_private {
                 InstitutionCategory::PrivateInstitution
             } else {

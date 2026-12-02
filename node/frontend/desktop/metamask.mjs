@@ -9,8 +9,8 @@ export function renderInstallHtml(spec) {
       || !Number.isSafeInteger(p.ethereumChainId) || p.ethereumChainId <= 0
       || !Number.isInteger(p.evmDecimals) || p.evmDecimals < 0 || p.evmDecimals > 255
       || typeof p.tokenSymbol !== 'string' || !p.tokenSymbol.trim()) throw Error('国家链规未启用或参数无效');
-  const rpc = new URL(p.rpcUrl), support = new URL(p.supportUrl);
-  for (const url of [rpc, support]) {
+  const rpc = new URL(p.rpcUrl), website = new URL(p.website);
+  for (const url of [rpc, website]) {
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/')
       throw Error('国家公开地址必须为完整HTTPS根地址');
   }
@@ -53,7 +53,7 @@ export function renderInstallHtml(spec) {
   <input id="rpc" type="url" inputmode="url" autocomplete="off" spellcheck="false" value="${html(rpc.href)}" readonly>
   <button id="add-network" type="button">添加并切换公民链</button>
   <p id="status" role="status" aria-live="polite"></p>
-  <a href="${html(support.href)}" rel="noreferrer">公民链官网</a>
+  <a href="${html(website.href)}" rel="noreferrer">公民链官网</a>
   <script>
     (() => {
       'use strict';

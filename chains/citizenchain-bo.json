@@ -1,9 +1,19 @@
 {
+  "description": "Bolivia (BO); CC58 38; boliviano (BOB). / 玻利维亚公民链；编号38；玻利维亚诺BOB。",
+  "name": "CitizenChainBO",
   "id": "citizenchain-bo",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bo",
   "properties": {
     "countryCode": "BO",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Estado Plurinacional de Bolivia",
+      "short_name": "Bolivia",
+      "full_name_zh": "多民族玻利维亚国",
+      "short_name_zh": "玻利维亚",
+      "full_name_en": "Plurinational State of Bolivia",
+      "short_name_en": "Bolivia"
+    },
     "cc58Format": 38,
     "tokenSymbol": "BOB",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcb.gob.bo/"
+    "website": "https://www.bcb.gob.bo/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBO",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bo"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

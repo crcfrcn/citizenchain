@@ -1,9 +1,19 @@
 {
+  "description": "ኤርትራ (ER); CC58 58; ኤርትራዊ ናቕፋ (ERN). / 厄立特里亚公民链；编号58；厄立特里亚纳克法ERN。",
+  "name": "CitizenChainER",
   "id": "citizenchain-er",
+  "chainType": "Live",
+  "protocolId": "citizenchain-er",
   "properties": {
     "countryCode": "ER",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "ሃገረ ኤርትራ",
+      "short_name": "ኤርትራ",
+      "full_name_zh": "厄立特里亚",
+      "short_name_zh": "厄立特里亚",
+      "full_name_en": "State of Eritrea",
+      "short_name_en": "Eritrea"
+    },
     "cc58Format": 58,
     "tokenSymbol": "ERN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://shabait.com/"
+    "website": "https://shabait.com/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainER",
-  "chainType": "Live",
-  "protocolId": "citizenchain-er"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

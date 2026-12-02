@@ -302,6 +302,28 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
         }
     }
 
+    // 报价直接转发上游；LP费用包含在include_fee报价中。 / Delegate quotes upstream; include_fee quotes already include LP fees.
+    impl pallet_asset_conversion::AssetConversionApi<Block, Balance, crate::configs::ExchangeAsset> for Runtime {
+        fn quote_price_exact_tokens_for_tokens(a: crate::configs::ExchangeAsset, b: crate::configs::ExchangeAsset, amount: Balance, include_fee: bool) -> Option<Balance> {
+            if !crate::configs::exchange_pair_allowed(&a, &b) { return None; }
+            crate::AssetConversion::quote_price_exact_tokens_for_tokens(a, b, amount, include_fee)
+        }
+        fn quote_price_tokens_for_exact_tokens(a: crate::configs::ExchangeAsset, b: crate::configs::ExchangeAsset, amount: Balance, include_fee: bool) -> Option<Balance> {
+            if !crate::configs::exchange_pair_allowed(&a, &b) { return None; }
+            crate::AssetConversion::quote_price_tokens_for_exact_tokens(a, b, amount, include_fee)
+        }
+        fn get_reserves(a: crate::configs::ExchangeAsset, b: crate::configs::ExchangeAsset) -> Option<(Balance, Balance)> {
+            if !crate::configs::exchange_pair_allowed(&a, &b) { return None; }
+            crate::AssetConversion::get_reserves(a, b).ok()
+        }
+    }
+
+    impl primitives::fee_policy::CrossChainFeeApi<Block> for Runtime {
+        fn quote_fee(asset_origin: sp_core::H256, amount: u128) -> Result<u128, sp_runtime::DispatchError> {
+            crate::CrossChain::quote_fee(asset_origin, amount)
+        }
+    }
+
     impl primitives::genesis::ChainIdentityApi<Block> for Runtime {
         fn genesis_hash() -> [u8; 32] {
             // ValueQuery 缺键会返回零值，必须先确认实际链状态确实保存了块 0。 / The missing key of ValueQuery will return a zero value. You must first confirm that the actual chain status does save block 0.

@@ -99,7 +99,10 @@ const originalDirectoryStyles = `
 it('省级目录与原版完整样式一致，不继承其他卡片的居中和间距', () => {
  const actual=readFileSync(resolve(process.cwd(),'desktop/global.css'),'utf8');
  const start=actual.indexOf('.institution-grid {');
- expect(actual.slice(start,actual.indexOf('/* 机构详情页 */',start))).toBe(originalDirectoryStyles.slice(1));
+ const end=actual.indexOf('/* 机构详情页',start);expect(end).toBeGreaterThan(start);
+ // 双语注释不属于CSS行为；完整规则金标仍逐字比较。 / Bilingual comments are not CSS behavior; all complete rule text remains pinned.
+ const withoutComments=(css:string)=>css.replace(/\/\*[\s\S]*?\*\//g,'').trim();
+ expect(withoutComments(actual.slice(start,end))).toBe(withoutComments(originalDirectoryStyles));
  const capture=(css:string)=>{
   const style=document.createElement('style');style.textContent=css;document.head.append(style);
   const host=document.createElement('div');
@@ -146,7 +149,7 @@ it.each([
     switch (command) {
       case 'get_institution_detail':
         return {
-          cidNumber, orgType, cidFullName:'测试机构', roles:[], internalThreshold:2, jointVoteWeight:1,
+          cidNumber, orgType, fullName:'测试机构', roles:[], internalThreshold:2, jointVoteWeight:1,
           mainAccountId:accountId('01'), balanceFen:'100',
           nrcAccountId:orgType === 0 ? accountId('02') : null, nrcFeeFen:'200',
           fundAccountId:orgType === 0 ? accountId('03') : null, fundBalanceFen:'300',
@@ -197,7 +200,7 @@ function mockTransferInstitution(orgType: number, canProposeSweep: boolean) {
     switch (command) {
       case 'get_institution_detail':
         return {
-          cidNumber: transferCid, orgType, cidFullName: '测试转账机构',
+          cidNumber: transferCid, orgType, fullName: '测试转账机构',
           mainAccountId, balanceFen: '999999', internalThreshold: 6, jointVoteWeight: 1,
           nrcAccountId: orgType === 0 ? feeAccountId : null,
           cbAccountId: orgType === 1 ? feeAccountId : null,
@@ -816,10 +819,10 @@ it('无效激活请求不展示二维码，禁用岗位或无当前绑定不得�
 
 function mockRosterInterface(orgType:number,state=assignmentState(orgType)){
  const cidNumber=orgType===0?'LN001-NRC0G-944805165-2026':'role-test';
- const item={cidNumber,cidShortName:'合成目录机构',orgTypeLabel:orgType===2?'省储行':'省储委会'};
+ const item={cidNumber,shortName:'合成目录机构',orgTypeLabel:orgType===2?'省储行':'省储委会'};
  mocks.invoke.mockImplementation(async(c,args)=>{
   if(c==='get_governance_overview')return {nationalCouncils:[],provincialCouncils:[item],provincialBanks:[item]};
-  if(c==='get_institution_detail')return {cidNumber:args.cidNumber,orgType,cidFullName:'合成机构',roles:state.roles,mainAccountId:signerAccountId,balanceFen:'0',internalThreshold:2,jointVoteWeight:1};
+  if(c==='get_institution_detail')return {cidNumber:args.cidNumber,orgType,fullName:'合成机构',roles:state.roles,mainAccountId:signerAccountId,balanceFen:'0',internalThreshold:2,jointVoteWeight:1};
   if(c==='get_institution_roles')return {...state,cidNumber:args.cidNumber};
   if(c==='get_role_access')return [{cidNumber:args.cidNumber,personCid:'same-person',roleCode:'LR',accountId:state.roles[1]?.assignments[0]?.accountId,bindingRevision:'1',activatedAtMs:1}];
   if(c==='get_account_balances')return {[signerAccountId]:'12345'};
@@ -920,8 +923,9 @@ it('切换机构后旧余额的迟到结果不能覆盖新页面',async()=>{
 
 it('旧卡片关键样式对照2da4e79金标，新增样式仅限三个储委会储行任职页',()=>{
  const css=readFileSync(resolve(process.cwd(),'institution/styles.css'),'utf8');
- const marker='/* 三个储委会／储行任职页：按2da4e79恢复原卡片布局，仅作用本页。 */';
- const scoped=css.slice(css.indexOf(marker)+marker.length).split('/* 投票详情恢复原任职卡片；')[0];
+ const marker=/\/\* 三个储委会／储行任职页：[\s\S]*?\*\//.exec(css);expect(marker).not.toBeNull();
+ const start=marker!.index+marker![0].length,end=css.indexOf('/* 投票详情恢复原任职卡片；',start);expect(end).toBeGreaterThan(start);
+ const scoped=css.slice(start,end);
  const style=document.createElement('style');style.textContent=scoped;document.head.append(style);
  try{
   const rules=Array.from(style.sheet!.cssRules) as CSSStyleRule[];

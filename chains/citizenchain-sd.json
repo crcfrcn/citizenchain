@@ -1,9 +1,19 @@
 {
+  "description": "السودان (SD); CC58 135; جنيه سوداني (SDG). / 苏丹公民链；编号135；苏丹镑SDG。",
+  "name": "CitizenChainSD",
   "id": "citizenchain-sd",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sd",
   "properties": {
     "countryCode": "SD",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "جمهورية السودان",
+      "short_name": "السودان",
+      "full_name_zh": "苏丹共和国",
+      "short_name_zh": "苏丹",
+      "full_name_en": "Republic of the Sudan",
+      "short_name_en": "Sudan"
+    },
     "cc58Format": 135,
     "tokenSymbol": "SDG",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://cbos.gov.sd/"
+    "website": "https://cbos.gov.sd/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSD",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sd"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

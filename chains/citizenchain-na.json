@@ -1,9 +1,19 @@
 {
+  "description": "Namibia (NA); CC58 113; Namibian Dollar (NAD). / 纳米比亚公民链；编号113；纳米比亚元NAD。",
+  "name": "CitizenChainNA",
   "id": "citizenchain-na",
+  "chainType": "Live",
+  "protocolId": "citizenchain-na",
   "properties": {
     "countryCode": "NA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of Namibia",
+      "short_name": "Namibia",
+      "full_name_zh": "纳米比亚共和国",
+      "short_name_zh": "纳米比亚",
+      "full_name_en": "Republic of Namibia",
+      "short_name_en": "Namibia"
+    },
     "cc58Format": 113,
     "tokenSymbol": "NAD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bon.com.na/"
+    "website": "https://www.bon.com.na/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainNA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-na"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

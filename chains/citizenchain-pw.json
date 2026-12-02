@@ -1,9 +1,19 @@
 {
+  "description": "Palau (PW); CC58 187; Token code pending. / 帕劳公民链；编号187；独立币种代码待补充。",
+  "name": "CitizenChainPW",
   "id": "citizenchain-pw",
+  "chainType": "Live",
+  "protocolId": "citizenchain-pw",
   "properties": {
     "countryCode": "PW",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Beluu er a Belau",
+      "short_name": "Belau",
+      "full_name_zh": "帕劳共和国",
+      "short_name_zh": "帕劳",
+      "full_name_en": "Republic of Palau",
+      "short_name_en": "Palau"
+    },
     "cc58Format": 187,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.palaugov.pw/"
+    "website": "https://www.palaugov.pw/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainPW",
-  "chainType": "Live",
-  "protocolId": "citizenchain-pw"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

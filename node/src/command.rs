@@ -10,7 +10,7 @@ use frame_benchmarking_cli::BenchmarkCmd;
 use frame_benchmarking_cli::ExtrinsicFactory;
 #[cfg(feature = "runtime-benchmarks")]
 use frame_benchmarking_cli::SUBSTRATE_REFERENCE_HARDWARE;
-use primitives::core_const::SUPPORT_URL;
+use primitives::core_const::WEBSITE;
 use primitives::core_const::{CC58_FORMAT, CHAIN_ID};
 use runtime::Block;
 #[cfg(feature = "runtime-benchmarks")]
@@ -40,7 +40,7 @@ impl SubstrateCli for Cli {
     }
 
     fn support_url() -> String {
-        SUPPORT_URL.into()
+        WEBSITE.into()
     }
 
     fn copyright_start_year() -> i32 {
@@ -86,8 +86,9 @@ pub fn run() -> sc_cli::Result<()> {
             once,
             interval_secs,
         }) => {
-            nodeclient::crosschain::relay(rpc, *once, *interval_secs).map_err(sc_cli::Error::Input)
+            exchange::relay::relay(rpc, *once, *interval_secs).map_err(sc_cli::Error::Input)
         }
+        Some(crate::cli::Subcommand::Exchange(cmd)) => cmd.run().map_err(sc_cli::Error::Input),
         Some(crate::cli::Subcommand::Crosschain(cmd)) => cmd.run().map_err(sc_cli::Error::Input),
         Some(crate::cli::Subcommand::Key(cmd)) => {
             if let Some(output) = &cli.node_key_output {
@@ -136,7 +137,17 @@ pub fn run() -> sc_cli::Result<()> {
         }
         Some(crate::cli::Subcommand::ExportChainSpec(cmd)) => {
             let chain_spec = cli.load_spec(&cmd.chain)?;
-            cmd.run(chain_spec)
+            if !cmd.raw && cmd.chain != "citizenchain-fresh" {
+                // 正式导出原样交付唯一JSON，包含创世code及同步锚。 / Export the complete original canonical document.
+                let bytes = match cmd.chain.as_str() {
+                    "" | "dev" | "local" | "staging" => chains::country_bytes(&CHAIN_ID.trim_start_matches("citizenchain-").to_ascii_uppercase()).map_err(sc_cli::Error::Input)?.to_vec(),
+                    id if id == CHAIN_ID => chains::country_bytes(&id.trim_start_matches("citizenchain-").to_ascii_uppercase()).map_err(sc_cli::Error::Input)?.to_vec(),
+                    path => std::fs::read(path)?,
+                };
+                if let Some(path) = &cmd.output { std::fs::write(path, bytes)?; }
+                else { std::io::Write::write_all(&mut std::io::stdout(), &bytes)?; }
+                Ok(())
+            } else { cmd.run(chain_spec) }
         }
         Some(crate::cli::Subcommand::ExportBlocks(cmd)) => {
             let (runner, _lease) = cli.chain_runner(cmd)?;

@@ -5,7 +5,7 @@ import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { CreateInstitutionForm } from '../controls/CreateInstitutionForm';
 import type { CreateInstitutionInput, CreateInstitutionOutput, PrivateType } from '@gmb/onchina-platform/institutions/api';
 import {
-  checkCidFullName,
+  checkFullName,
   searchParentInstitutions,
 } from './api';
 
@@ -25,7 +25,7 @@ export const PrivateCreateModal: React.FC<Props> = (props) => (
     {...props}
     category="PRIVATE_INSTITUTION"
     privateType={props.privateType}
-    checkCidFullName={checkCidFullName}
+    checkFullName={checkFullName}
     createInstitution={props.createInstitution}
     searchParentInstitutions={searchParentInstitutions}
   />

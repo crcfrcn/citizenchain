@@ -71,3 +71,43 @@ fn transfer_fee_goldens_and_per_item_rounding() {
     assert_eq!((0..3).map(|_|calculate_transfer_fee(10_500,false)).sum::<u128>(),33);
     assert!(calculate_transfer_fee(u128::MAX,true)>0);
 }
+
+/// LP费独立于转账费，默认千分之一。 / LP fees are independent of transfer fees and default to one per thousand.
+#[test]
+fn exchange_lp_fee_is_one_per_thousand() {
+    assert_eq!(EXCHANGE_LP_FEE.deconstruct(), 1_000);
+    assert_eq!(EXCHANGE_LP_FEE.mul_floor(10_000u128), 10);
+    assert_eq!(ONCHAIN_MIN_FEE, 10);
+}
+
+/// 同面额跨链计费以发行精度对齐本币，极小额仍执行本链最低费。 / Nominal cross-chain fee bases align issuer precision, retaining the local minimum on tiny amounts.
+#[test]
+fn crosschain_nominal_fee_bases_and_overflow_are_exact() {
+    for (amount,issued,local,base,fee) in [
+        (1u128,18,2,0u128,10u128),
+        (1_000_000_000_000_000_000_000,18,2,100_000,100),
+        (1_000,0,2,100_000,100),
+        (10_500_000_000,8,2,10_500,11),
+        (10_500,2,2,10_500,11),
+    ] {
+        assert_eq!(transfer_fee_base(amount,issued,local),Some(base));
+        assert_eq!(calculate_transfer_fee(base,false),fee);
+    }
+    assert_eq!(transfer_fee_base(u128::MAX,2,2),Some(u128::MAX));
+    assert_eq!(transfer_fee_base(u128::MAX,0,18),None);
+    assert_eq!(transfer_fee_base(1,19,2),None);
+    assert_eq!(transfer_fee_base(1,2,19),None);
+}
+
+/// 费用金标同时供各国Fork与节点核对，不改变已有调用字节金标。 / Fee vectors are shared with forks and nodes without changing existing call encodings.
+#[test]
+fn crosschain_fee_fixture_contracts() {
+    let fixture:serde_json::Value=serde_json::from_str(include_str!("fixtures/call.json")).unwrap();
+    let rows=fixture["crosschain_fees"].as_array().unwrap();assert_eq!(rows.len(),5);
+    for row in rows {
+        let amount=row["amount"].as_str().unwrap().parse::<u128>().unwrap();
+        let base=transfer_fee_base(amount,row["asset_decimals"].as_u64().unwrap() as u8,row["native_decimals"].as_u64().unwrap() as u8).unwrap();
+        assert_eq!(base.to_string(),row["expected_base"]);
+        assert_eq!(calculate_transfer_fee(base,false).to_string(),row["expected_fee"]);
+    }
+}

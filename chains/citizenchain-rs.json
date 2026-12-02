@@ -1,9 +1,19 @@
 {
+  "description": "Србија (RS); CC58 130; српски динар (RSD). / 塞尔维亚公民链；编号130；塞尔维亚第纳尔RSD。",
+  "name": "CitizenChainRS",
   "id": "citizenchain-rs",
+  "chainType": "Live",
+  "protocolId": "citizenchain-rs",
   "properties": {
     "countryCode": "RS",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Република Србија",
+      "short_name": "Србија",
+      "full_name_zh": "塞尔维亚共和国",
+      "short_name_zh": "塞尔维亚",
+      "full_name_en": "Republic of Serbia",
+      "short_name_en": "Serbia"
+    },
     "cc58Format": 130,
     "tokenSymbol": "RSD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://nbs.rs/"
+    "website": "https://nbs.rs/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainRS",
-  "chainType": "Live",
-  "protocolId": "citizenchain-rs"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

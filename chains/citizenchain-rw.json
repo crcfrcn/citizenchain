@@ -1,9 +1,19 @@
 {
+  "description": "U Rwanda (RW); CC58 132; RWF. / 卢旺达公民链；编号132；卢旺达法郎RWF。",
+  "name": "CitizenChainRW",
   "id": "citizenchain-rw",
+  "chainType": "Live",
+  "protocolId": "citizenchain-rw",
   "properties": {
     "countryCode": "RW",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Repubulika y'u Rwanda",
+      "short_name": "Rwanda",
+      "full_name_zh": "卢旺达共和国",
+      "short_name_zh": "卢旺达",
+      "full_name_en": "Republic of Rwanda",
+      "short_name_en": "Rwanda"
+    },
     "cc58Format": 132,
     "tokenSymbol": "RWF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bnr.rw/"
+    "website": "https://www.bnr.rw/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainRW",
-  "chainType": "Live",
-  "protocolId": "citizenchain-rw"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -1,9 +1,19 @@
 {
+  "description": "Česko (CZ); CC58 51; česká koruna (CZK). / 捷克公民链；编号51；捷克克朗CZK。",
+  "name": "CitizenChainCZ",
   "id": "citizenchain-cz",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cz",
   "properties": {
     "countryCode": "CZ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Česká republika",
+      "short_name": "Česko",
+      "full_name_zh": "捷克共和国",
+      "short_name_zh": "捷克",
+      "full_name_en": "Czech Republic",
+      "short_name_en": "Czechia"
+    },
     "cc58Format": 51,
     "tokenSymbol": "CZK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cnb.cz/"
+    "website": "https://www.cnb.cz/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCZ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cz"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

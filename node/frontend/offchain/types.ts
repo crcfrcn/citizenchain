@@ -59,8 +59,8 @@ export type ClearingDecryptRequest = {
 export type ClearingBankView =
   | { kind: 'empty' }
   | { kind: 'add-input-cid' }
-  | { kind: 'check-multisig'; cidNumber: string; cidFullName: string }
+  | { kind: 'check-multisig'; cidNumber: string; fullName: string }
   | { kind: 'institution-detail'; cidNumber: string }
-  | { kind: 'declare-node'; cidNumber: string; cidFullName: string }
+  | { kind: 'declare-node'; cidNumber: string; fullName: string }
   | { kind: 'other-accounts-list'; cidNumber: string; otherAccounts: AccountWithBalance[] }
   | { kind: 'assignments'; cidNumber: string; roles: InstitutionRoleInfo[]; threshold: number };

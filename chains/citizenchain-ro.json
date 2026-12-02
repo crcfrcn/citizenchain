@@ -1,9 +1,19 @@
 {
+  "description": "România (RO); CC58 129; leu românesc (RON). / 罗马尼亚公民链；编号129；罗马尼亚列伊RON。",
+  "name": "CitizenChainRO",
   "id": "citizenchain-ro",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ro",
   "properties": {
     "countryCode": "RO",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "România",
+      "short_name": "România",
+      "full_name_zh": "罗马尼亚",
+      "short_name_zh": "罗马尼亚",
+      "full_name_en": "Romania",
+      "short_name_en": "Romania"
+    },
     "cc58Format": 129,
     "tokenSymbol": "RON",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bnro.ro/"
+    "website": "https://www.bnro.ro/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainRO",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ro"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

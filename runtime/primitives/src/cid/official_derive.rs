@@ -60,25 +60,16 @@ pub struct DerivedInstitutionItem<'a> {
     pub display_area_name: &'a str,
     pub template: &'static OfficialOrgTemplate,
     pub cid_number: &'a str,
-    pub cid_full_name: &'a str,
-    pub cid_short_name: &'a str,
-}
-
-/// 枚举全部派生公权机构,对每个机构调用 `f(cid_number, cid_full_name, cid_short_name)`。 / Enumerate all derived public authority institutions, and call `f(cid_number, cid_full_name, cid_short_name)` for each institution.
-///
-/// 遍历顺序与 `AREA_DATA` 字节序一致,确定性。省行政区部门落省主市、显示名=省名; / THE TRAversAL ORDER IS CONSISTENT WITH THE `AREA_DATA` BYTE ORDER, WHICH IS CERTAIN. The provincial administrative department is the main city of the province, and the display name = the provincial name;
-/// 市行政区显示名=市名。 / The display name of the city administrative region = the name of the city.
-pub fn for_each_public_institution<F>(mut f: F)
-where
-    F: FnMut(&str, &str, &str),
-{
-    for_each_public_institution_detailed(|item| {
-        f(item.cid_number, item.cid_full_name, item.cid_short_name)
-    })
+    pub full_name: &'a str,
+    pub short_name: &'a str,
+    pub full_name_zh: &'a str,
+    pub short_name_zh: &'a str,
+    pub full_name_en: &'a str,
+    pub short_name_en: &'a str,
 }
 
 /// 明细版枚举(创世/onchina 物化/同源校验共用)。 / Detailed version enumeration (Genesis/onchina materialization/co-source verification common).
-pub fn for_each_public_institution_detailed<F>(mut f: F)
+pub fn for_each_public_institution<F>(mut f: F)
 where
     F: for<'a> FnMut(&DerivedInstitutionItem<'a>),
 {
@@ -89,7 +80,8 @@ where
                     template: &'static OfficialOrgTemplate,
                     province_name: &str,
                     city_name: &str,
-                    display_area_name: &str| {
+                    display_area_name: &str,
+                    display_area_name_en: &str| {
         let cid = derive_template_cid(
             scope,
             province_code,
@@ -99,8 +91,7 @@ where
             province_name,
             city_name,
         );
-        let full = template.cid_full_name(display_area_name);
-        let short = template.cid_short_name(display_area_name);
+        let names = template.names(display_area_name, display_area_name_en);
         f(&DerivedInstitutionItem {
             scope,
             province_code,
@@ -111,8 +102,12 @@ where
             display_area_name,
             template,
             cid_number: cid.as_str(),
-            cid_full_name: full.as_str(),
-            cid_short_name: short.as_str(),
+            full_name: &names.full_name,
+            short_name: &names.short_name,
+            full_name_zh: &names.full_name_zh,
+            short_name_zh: &names.short_name_zh,
+            full_name_en: &names.full_name_en,
+            short_name_en: &names.short_name_en,
         });
     };
 
@@ -120,6 +115,7 @@ where
         AreaItem::Province {
             province_code,
             province_name,
+            province_name_en,
             home_city_code,
             home_city_name,
         } => {
@@ -133,6 +129,7 @@ where
                     province_name,
                     home_city_name,
                     province_name,
+                    province_name_en,
                 );
             }
         }
@@ -147,6 +144,7 @@ where
                     city.province_name,
                     city.city_name,
                     city.city_name,
+                    city.city_name_en,
                 );
             }
         }
@@ -161,4 +159,36 @@ pub fn public_institution_derived_count() -> usize {
     let (provinces, cities, _towns) = crate::cid::country::area::area_counts();
     PROVINCE_DEPARTMENT_TEMPLATES.len() * provinces as usize
         + CITY_TEMPLATES.len() * cities as usize
+}
+
+/// 从本国常量及派生规则读取名称；不能给运行期未知机构猜译名。 / Resolve names from national constants and derivation rules, never invent names for dynamic institutions.
+pub fn builtin_institution_name(cid: &[u8]) -> Option<crate::cid::official_template::InstitutionName> {
+    use crate::cid::country::*;
+    use crate::cid::official_template::InstitutionName;
+    macro_rules! find {
+        ($items:expr) => {
+            if let Some(item) = $items.iter().find(|item| item.cid_number.as_bytes() == cid) {
+                return Some(InstitutionName {
+                    full_name: item.full_name.into(), short_name: item.short_name.into(),
+                    full_name_zh: item.full_name_zh.into(), short_name_zh: item.short_name_zh.into(),
+                    full_name_en: item.full_name_en.into(), short_name_en: item.short_name_en.into(),
+                });
+            }
+        };
+    }
+    find!(country_zf::COUNTRY_ZF); find!(country_lf::COUNTRY_LF);
+    find!(country_sf::COUNTRY_SF); find!(country_jc::COUNTRY_JC);
+    find!(country_jy::COUNTRY_JY); find!(country_cb::COUNTRY_CB); find!(country_ch::COUNTRY_CH);
+    find!(core::slice::from_ref(&citizenchain::CITIZENCHAIN_FOUNDATION));
+    let parts = crate::cid::number::parse_cid_number_parts_bytes(cid).ok()?;
+    let r5 = parts.r5.as_bytes();
+    let template = PROVINCE_DEPARTMENT_TEMPLATES.iter().chain(CITY_TEMPLATES.iter())
+        .find(|item| item.institution_code == parts.institution_code_text)?;
+    let provincial = PROVINCE_DEPARTMENT_TEMPLATES.iter().any(|item| core::ptr::eq(item, template));
+    let city = crate::cid::country::area::city_area(r5)?;
+    let scope = if provincial { "PROVINCE" } else { "CITY" };
+    if derive_template_cid(scope, city.province_code, city.city_code, "", template,
+        city.province_name, city.city_name).as_bytes() != cid { return None; }
+    Some(if provincial { template.names(city.province_name, city.province_name_en) }
+        else { template.names(city.city_name, city.city_name_en) })
 }

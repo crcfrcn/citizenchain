@@ -8,6 +8,9 @@ fn presets_match_builder_and_runtime_api() {
     let local = PresetId::from(LOCAL_TESTNET_RUNTIME_PRESET);
     let expected = serde_json::to_vec(&::genesis::config::genesis_config::<RuntimeGenesisConfig>())
         .expect("完整创世配置可序列化");
+    if let Some(output) = std::env::var_os("CITIZENCHAIN_GENESIS_OUTPUT") {
+        std::fs::write(output, &expected).expect("export owned genesis fixture");
+    }
     assert_eq!(::genesis::config::preset_names(), vec![local.clone()]);
     assert_eq!(
         ::genesis::config::get_preset::<RuntimeGenesisConfig>(&local),

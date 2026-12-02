@@ -1,9 +1,19 @@
 {
+  "description": "Guinée (GN); CC58 66; franc guinéen (GNF). / 几内亚公民链；编号66；几内亚法郎GNF。",
+  "name": "CitizenChainGN",
   "id": "citizenchain-gn",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gn",
   "properties": {
     "countryCode": "GN",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République de Guinée",
+      "short_name": "Guinée",
+      "full_name_zh": "几内亚共和国",
+      "short_name_zh": "几内亚",
+      "full_name_en": "Republic of Guinea",
+      "short_name_en": "Guinea"
+    },
     "cc58Format": 66,
     "tokenSymbol": "GNF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcrg-guinee.org/"
+    "website": "https://www.bcrg-guinee.org/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGN",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gn"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

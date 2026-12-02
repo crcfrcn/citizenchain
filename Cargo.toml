@@ -1,10 +1,12 @@
 [workspace]                                  # 公民区块链主体的子工作空间 / The sub-workspace of the citizen blockchain subject
 members = [
+    "crates/chains",
     "node/guard",
     "node/institution",
     "node/control",
     "node/desktop",
     "node/client",
+    "node/exchange",
     "node/mining",
     "node/onchain",
     "node/offchain",
@@ -182,6 +184,7 @@ pallet-transaction-payment-rpc-runtime-api = { git = "https://github.com/crcfrcn
 
 # Pallet 模块。 / Pallets
 pallet-assets = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
+pallet-asset-conversion = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 pallet-utility = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 pallet-balances = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
 pallet-grandpa = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false }
@@ -207,7 +210,7 @@ substrate-wasm-builder = { git = "https://github.com/crcfrcn/polkadot-sdk.git", 
 # 节点身份仍由 Noise 协议按 peer ID 校验。 / The node identity is still verified by the Noise protocol by peer ID.
 [patch.crates-io]
 # CC58 中国链地址注册表：固定组织维护的源码，保持 2027 与既有地址字节兼容。 / CC58 China Chain Address Registry: Fix the source code maintained by the organization to keep 2027 compatible with the existing address bytes.
-cc58 = { git = "https://github.com/crcfrcn/cc58.git", tag = "v1.53.0" }
+cc58 = { git = "https://github.com/crcfrcn/cc58.git", rev = "56d8a30c86dc18b2ec3237307b2018531abaa54f" }
 
 libp2p-websocket = { path = "node/libp2p" }
 # RISC-V 夹具与原生闭包共用上游固定原子能力补丁；来源由正式声明及锁文件控制。 / RISC-V fixtures and the native dependency closure share the pinned upstream atomics-support patch; the release declarations and lockfiles control its provenance.

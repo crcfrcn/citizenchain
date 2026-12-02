@@ -56,6 +56,12 @@ fn role_mutation(registration: bool) -> InstitutionRoleMutation {
     }
 }
 
+const INSTITUTION_NAMES: [(&str, &str); 6] = [
+    ("full_name", "合成机构全称"), ("short_name", "合成机构"),
+    ("full_name_zh", "合成机构中文全称"), ("short_name_zh", "合成机构中文简称"),
+    ("full_name_en", "Synthetic Institution Full Name"), ("short_name_en", "Synthetic Inst."),
+];
+
 fn institution_call(name: &str) -> RuntimeCall {
     let private = name.contains("private");
     let base = if private {
@@ -64,7 +70,7 @@ fn institution_call(name: &str) -> RuntimeCall {
         "LN001-CGOV0-944805165-2026"
     };
     let cid =
-        if name.starts_with("configure_") || name.contains("_policy") || name.starts_with("add_") {
+        if name.starts_with("configure_") || name.contains("_policy") || name.starts_with("add_") || name.starts_with("update_") {
             base
         } else {
             CID
@@ -96,7 +102,19 @@ fn institution_call(name: &str) -> RuntimeCall {
     };
     macro_rules! build {
         ($module:ident, $variant:ident) => {{
-            let call = if name.starts_with("register_") {
+            let call = if name.starts_with("update_") {
+                $module::Call::<Runtime>::update_institution_info {
+                    cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
+                    full_name: INSTITUTION_NAMES[0].1.as_bytes().to_vec().try_into().unwrap(),
+                    short_name: INSTITUTION_NAMES[1].1.as_bytes().to_vec().try_into().unwrap(),
+                    full_name_zh: INSTITUTION_NAMES[2].1.as_bytes().to_vec().try_into().unwrap(),
+                    short_name_zh: INSTITUTION_NAMES[3].1.as_bytes().to_vec().try_into().unwrap(),
+                    full_name_en: INSTITUTION_NAMES[4].1.as_bytes().to_vec().try_into().unwrap(),
+                    short_name_en: INSTITUTION_NAMES[5].1.as_bytes().to_vec().try_into().unwrap(),
+                    actor_cid_number: b"ZS001-FRG07-249474503-2026".to_vec(),
+                    actor_role_code: b"RCHAIR".to_vec(),
+                }
+            } else if name.starts_with("register_") {
                 $module::Call::<Runtime>::register_institution_roles {
                     cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
                     action: registration,
@@ -183,7 +201,9 @@ fn call_for(name: &str) -> RuntimeCall {
                 _ => pallet_utility::Call::force_batch { calls },
             })
         }
-        "propose_public_institution_governance"
+        "update_public_institution_info"
+        | "update_private_institution_info"
+        | "propose_public_institution_governance"
         | "register_public_institution_roles"
         | "propose_private_institution_governance"
         | "register_private_institution_roles"
@@ -200,8 +220,17 @@ fn call_for(name: &str) -> RuntimeCall {
 fn encode_calls(value: &mut Value) {
     assert_eq!(value["cases"].as_array().unwrap().len(), 9);
     assert_eq!(value["institution_extensions"].as_array().unwrap().len(), 6);
+    value["institution_names"] = Value::Array([("update_public_institution_info", 30), ("update_private_institution_info", 31)]
+        .into_iter().map(|(name, pallet)| {
+            let mut fields: serde_json::Map<String, Value> = INSTITUTION_NAMES.into_iter()
+                .map(|(key, value)| (key.into(), json!(value))).collect();
+            fields.insert("cid_number".into(), json!(if pallet == 30 { "LN001-CGOV0-944805165-2026" } else { "LN001-CCOR0-944805165-2026" }));
+            fields.insert("actor_cid_number".into(), json!("ZS001-FRG07-249474503-2026"));
+            fields.insert("actor_role_code".into(), json!("RCHAIR"));
+            json!({"name": name, "pallet_index": pallet, "call_index": 6, "fields": fields})
+        }).collect());
     let mut names = std::collections::BTreeSet::new();
-    for group in ["cases", "institution_extensions"] {
+    for group in ["cases", "institution_extensions", "institution_names"] {
         for row in value[group].as_array_mut().unwrap() {
             assert!(names.insert(row["name"].as_str().unwrap().to_owned()));
             let bytes = call_for(row["name"].as_str().unwrap()).encode();
@@ -400,5 +429,96 @@ fn runtime_fixture_contracts() {
                 "canonical fixture differs from actual Runtime types: {name}"
             );
         }
+    }
+}
+
+/// 独立SCALE字节金标固定29号上游调用，不改既有钱包组。 / Independent SCALE vectors pin upstream index-29 calls without changing existing wallet groups.
+#[test]
+fn exchange_call_golden_contracts() {
+    use crate::configs::ExchangeAsset;
+    let pair = || {
+        (
+            Box::new(ExchangeAsset::Native),
+            Box::new(ExchangeAsset::WithId(42)),
+        )
+    };
+    let recipient = AccountId::new([0xab; 32]);
+    let (a, b) = pair();
+    let calls = [
+        pallet_asset_conversion::Call::create_pool {
+            asset1: a,
+            asset2: b,
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::add_liquidity {
+                asset1: a,
+                asset2: b,
+                amount1_desired: 10_000,
+                amount2_desired: 20_000,
+                amount1_min: 9_000,
+                amount2_min: 18_000,
+                mint_to: recipient.clone(),
+            }
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::remove_liquidity {
+                asset1: a,
+                asset2: b,
+                lp_token_burn: 1_000,
+                amount1_min_receive: 1,
+                amount2_min_receive: 1,
+                withdraw_to: recipient.clone(),
+            }
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::swap_exact_tokens_for_tokens {
+                path: vec![a, b],
+                amount_in: 10_000,
+                amount_out_min: 1,
+                send_to: recipient.clone(),
+                keep_alive: true,
+            }
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::swap_tokens_for_exact_tokens {
+                path: vec![b, a],
+                amount_out: 1_000,
+                amount_in_max: 10_000,
+                send_to: recipient,
+                keep_alive: true,
+            }
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::touch {
+                asset1: a,
+                asset2: b,
+            }
+        },
+    ];
+    let fixture: Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture_path("call.json")).unwrap()).unwrap();
+    let rows = fixture["exchange"].as_array().unwrap();
+    assert_eq!(rows.len(), calls.len());
+    for (call, row) in calls.into_iter().zip(rows) {
+        let call = RuntimeCall::AssetConversion(call);
+        let raw = call.encode();
+        assert_eq!(hex(&raw), row["expected_call_data_hex"]);
+        assert_eq!(
+            raw.len(),
+            row["expected_byte_length"].as_u64().unwrap() as usize
+        );
+        assert_eq!(raw[0] as u64, row["pallet_index"]);
+        assert_eq!(raw[1] as u64, row["call_index"]);
+        assert_eq!(
+            RuntimeCall::decode_all(&mut raw.as_slice())
+                .unwrap()
+                .encode(),
+            raw
+        );
     }
 }

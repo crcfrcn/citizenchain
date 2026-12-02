@@ -1,9 +1,19 @@
 {
+  "description": "ኢትዮጵያ (ET); CC58 60; የኢትዮጵያ ብር (ETB). / 埃塞俄比亚公民链；编号60；埃塞俄比亚比尔ETB。",
+  "name": "CitizenChainET",
   "id": "citizenchain-et",
+  "chainType": "Live",
+  "protocolId": "citizenchain-et",
   "properties": {
     "countryCode": "ET",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "የኢትዮጵያ ፌዴራላዊ ዲሞክራሲያዊ ሪፐብሊክ",
+      "short_name": "ኢትዮጵያ",
+      "full_name_zh": "埃塞俄比亚联邦民主共和国",
+      "short_name_zh": "埃塞俄比亚",
+      "full_name_en": "Federal Democratic Republic of Ethiopia",
+      "short_name_en": "Ethiopia"
+    },
     "cc58Format": 60,
     "tokenSymbol": "ETB",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://nbe.gov.et/"
+    "website": "https://nbe.gov.et/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainET",
-  "chainType": "Live",
-  "protocolId": "citizenchain-et"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

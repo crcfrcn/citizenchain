@@ -1,9 +1,19 @@
 {
+  "description": "Suomi (FI); CC58 61; Suomen markka (FIM). / 芬兰公民链；编号61；芬兰马克FIM。",
+  "name": "CitizenChainFI",
   "id": "citizenchain-fi",
+  "chainType": "Live",
+  "protocolId": "citizenchain-fi",
   "properties": {
     "countryCode": "FI",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Suomen tasavalta",
+      "short_name": "Suomi",
+      "full_name_zh": "芬兰共和国",
+      "short_name_zh": "芬兰",
+      "full_name_en": "Republic of Finland",
+      "short_name_en": "Finland"
+    },
     "cc58Format": 61,
     "tokenSymbol": "FIM",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.suomenpankki.fi/"
+    "website": "https://www.suomenpankki.fi/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainFI",
-  "chainType": "Live",
-  "protocolId": "citizenchain-fi"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

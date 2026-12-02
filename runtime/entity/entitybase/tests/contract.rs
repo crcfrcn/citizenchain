@@ -7,8 +7,12 @@ use codec::Encode;
 #[test]
 fn institution_info_field_order_matches_node_guard() {
     let value = InstitutionInfo {
-        cid_full_name: b"full".to_vec(),
-        cid_short_name: b"short".to_vec(),
+        full_name: b"full".to_vec(),
+        short_name: b"short".to_vec(),
+        full_name_zh: b"full".to_vec(),
+        short_name_zh: b"short".to_vec(),
+        full_name_en: b"Test Institution".to_vec(),
+        short_name_en: b"Test Institution".to_vec(),
         town_code: b"001".to_vec(),
         legal_representative: Some(LegalRepresentative {
             family_name: b"family".to_vec(),
@@ -23,6 +27,10 @@ fn institution_info_field_order_matches_node_guard() {
         (
             b"full".to_vec(),
             b"short".to_vec(),
+            b"full".to_vec(),
+            b"short".to_vec(),
+            b"Test Institution".to_vec(),
+            b"Test Institution".to_vec(),
             b"001".to_vec(),
             Some((
                 b"family".to_vec(),

@@ -1,9 +1,19 @@
 {
+  "description": "Norge (NO); CC58 117; norske kroner (NOK). / 挪威公民链；编号117；挪威克朗NOK。",
+  "name": "CitizenChainNO",
   "id": "citizenchain-no",
+  "chainType": "Live",
+  "protocolId": "citizenchain-no",
   "properties": {
     "countryCode": "NO",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Kongeriket Norge",
+      "short_name": "Norge",
+      "full_name_zh": "挪威王国",
+      "short_name_zh": "挪威",
+      "full_name_en": "Kingdom of Norway",
+      "short_name_en": "Norway"
+    },
     "cc58Format": 117,
     "tokenSymbol": "NOK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.norges-bank.no/"
+    "website": "https://www.norges-bank.no/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainNO",
-  "chainType": "Live",
-  "protocolId": "citizenchain-no"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

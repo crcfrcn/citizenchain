@@ -147,3 +147,143 @@ fn asset_identifier_exhaustion_is_atomic_and_successful_allocations_are_monotoni
         assert_eq!(onchainissue::NextAssetId::<Runtime>::get(), 43);
     });
 }
+
+#[test]
+fn exchange_rejects_third_party_recipients_in_real_signature_and_fee_validation() {
+    use frame_support::dispatch::GetDispatchInfo;
+    use onchain::CallFeeRoute;
+    use sp_runtime::{
+        traits::{TransactionExtension, TxBaseImplication},
+        transaction_validity::TransactionSource,
+    };
+    new_test_ext().execute_with(|| {
+        let (who, foreign) = super::cases::exchange_fixture();
+        let other = AccountId::new([82; 32]);
+        let native = ExchangeAsset::Native;
+        let make = |to: AccountId| {
+            vec![
+                RuntimeCall::AssetConversion(
+                    pallet_asset_conversion::Call::swap_exact_tokens_for_tokens {
+                        path: vec![Box::new(native.clone()), Box::new(foreign.clone())],
+                        amount_in: 1_000,
+                        amount_out_min: 1,
+                        send_to: to.clone(),
+                        keep_alive: true,
+                    },
+                ),
+                RuntimeCall::AssetConversion(
+                    pallet_asset_conversion::Call::swap_tokens_for_exact_tokens {
+                        path: vec![Box::new(foreign.clone()), Box::new(native.clone())],
+                        amount_out: 1_000,
+                        amount_in_max: 10_000,
+                        send_to: to.clone(),
+                        keep_alive: true,
+                    },
+                ),
+                RuntimeCall::AssetConversion(pallet_asset_conversion::Call::add_liquidity {
+                    asset1: Box::new(native.clone()),
+                    asset2: Box::new(foreign.clone()),
+                    amount1_desired: 1_000,
+                    amount2_desired: 2_000,
+                    amount1_min: 0,
+                    amount2_min: 0,
+                    mint_to: to.clone(),
+                }),
+                RuntimeCall::AssetConversion(pallet_asset_conversion::Call::remove_liquidity {
+                    asset1: Box::new(native.clone()),
+                    asset2: Box::new(foreign.clone()),
+                    lp_token_burn: 1_000,
+                    amount1_min_receive: 0,
+                    amount2_min_receive: 0,
+                    withdraw_to: to,
+                }),
+            ]
+        };
+        for (valid, invalid) in make(who.clone()).into_iter().zip(make(other)) {
+            assert!(matches!(
+                RuntimeFeeRouter::fee_route(&who, &valid),
+                primitives::fee_policy::FeeRoute::Free
+            ));
+            assert!(matches!(
+                RuntimeFeeRouter::fee_route(&who, &invalid),
+                primitives::fee_policy::FeeRoute::Reject
+            ));
+            let validate = |call: &RuntimeCall| {
+                CheckNonStakeSender.validate(
+                    RuntimeOrigin::signed(who.clone()),
+                    call,
+                    &call.get_dispatch_info(),
+                    0,
+                    (),
+                    &TxBaseImplication(()),
+                    TransactionSource::External,
+                )
+            };
+            assert!(validate(&valid).is_ok());
+            assert!(validate(&invalid).is_err());
+        }
+    });
+}
+
+#[test]
+fn exchange_rejects_unknown_assets_raw_asset_management_and_nested_entries() {
+    use pallet_revive::evm::fees::NativeFee;
+    new_test_ext().execute_with(|| {
+        let (who, foreign) = super::cases::exchange_fixture();
+        let swap = RuntimeCall::AssetConversion(
+            pallet_asset_conversion::Call::swap_exact_tokens_for_tokens {
+                path: vec![Box::new(ExchangeAsset::Native), Box::new(foreign.clone())],
+                amount_in: 100,
+                amount_out_min: 1,
+                send_to: who.clone(),
+                keep_alive: true,
+            },
+        );
+        assert!(RuntimeCallFilter::contains(&swap));
+        for path in [
+            vec![
+                Box::new(ExchangeAsset::Native),
+                Box::new(ExchangeAsset::WithId(7)),
+            ],
+            vec![Box::new(foreign.clone()), Box::new(foreign.clone())],
+            vec![
+                Box::new(ExchangeAsset::Native),
+                Box::new(foreign.clone()),
+                Box::new(ExchangeAsset::Native),
+            ],
+        ] {
+            assert!(!RuntimeCallFilter::contains(&RuntimeCall::AssetConversion(
+                pallet_asset_conversion::Call::swap_exact_tokens_for_tokens {
+                    path,
+                    amount_in: 100,
+                    amount_out_min: 1,
+                    send_to: who.clone(),
+                    keep_alive: true
+                }
+            )));
+        }
+        assert!(!RuntimeCallFilter::contains(&RuntimeCall::Utility(
+            pallet_utility::Call::batch_all {
+                calls: vec![swap.clone()]
+            }
+        )));
+        assert!(!RuntimeCallFilter::contains(&RuntimeCall::Assets(
+            pallet_assets::Call::force_create {
+                id: 43.into(),
+                owner: who.clone().into(),
+                is_sufficient: true,
+                min_balance: 1
+            }
+        )));
+        assert!(!RuntimeCallFilter::contains(&RuntimeCall::PoolAssets(
+            pallet_assets::Call::force_create {
+                id: 43.into(),
+                owner: who.clone().into(),
+                is_sufficient: true,
+                min_balance: 1
+            }
+        )));
+        assert!(RuntimeNativeFee::quote(&who, &swap).is_err());
+        assert!(RuntimeNativeFee::validate(&who, &swap).is_err());
+    });
+}

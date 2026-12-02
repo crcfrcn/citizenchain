@@ -1,9 +1,19 @@
 {
+  "description": "Ísland (IS); CC58 79; íslensk króna (ISK). / 冰岛公民链；编号79；冰岛克朗ISK。",
+  "name": "CitizenChainIS",
   "id": "citizenchain-is",
+  "chainType": "Live",
+  "protocolId": "citizenchain-is",
   "properties": {
     "countryCode": "IS",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Ísland",
+      "short_name": "Ísland",
+      "full_name_zh": "冰岛",
+      "short_name_zh": "冰岛",
+      "full_name_en": "Iceland",
+      "short_name_en": "Iceland"
+    },
     "cc58Format": 79,
     "tokenSymbol": "ISK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cb.is/"
+    "website": "https://www.cb.is/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainIS",
-  "chainType": "Live",
-  "protocolId": "citizenchain-is"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

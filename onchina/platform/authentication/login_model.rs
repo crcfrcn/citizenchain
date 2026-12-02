@@ -47,7 +47,7 @@ pub(crate) struct AdminSession {
     pub(crate) scope_province_name: Option<String>,
     pub(crate) scope_city_name: Option<String>,
     pub(crate) scope_town_name: Option<String>,
-    pub(crate) cid_short_name: Option<String>,
+    pub(crate) short_name: Option<String>,
     pub(crate) capabilities: crate::modules::capability::CapabilitySet,
     pub(crate) workspace: crate::workspace::InstitutionWorkspace,
     /// 首次密钥设置未完成时，只允许初始化通路；不保存凭证副本。 / When the first key setting is not completed, only the initialization path is allowed; the copy of the certificate is not saved.
@@ -82,7 +82,7 @@ impl AdminSession {
             scope_province_name: admin.scope_province_name,
             scope_city_name: admin.scope_city_name,
             scope_town_name: admin.scope_town_name,
-            cid_short_name: admin.cid_short_name,
+            short_name: admin.short_name,
             capabilities: admin.capabilities,
             workspace: admin.workspace,
             setup_required: admin.setup_required,
@@ -103,7 +103,7 @@ impl AdminSession {
             scope_province_name: self.scope_province_name.clone(),
             scope_city_name: self.scope_city_name.clone(),
             scope_town_name: self.scope_town_name.clone(),
-            cid_short_name: self.cid_short_name.clone(),
+            short_name: self.short_name.clone(),
         }
     }
 
@@ -121,7 +121,7 @@ impl AdminSession {
             scope_province_name: self.scope_province_name.clone(),
             scope_city_name: self.scope_city_name.clone(),
             scope_town_name: self.scope_town_name.clone(),
-            cid_short_name: self.cid_short_name.clone(),
+            short_name: self.short_name.clone(),
             capabilities: self.capabilities,
             workspace: self.workspace.clone(),
             setup_required: self.setup_required,
@@ -141,8 +141,12 @@ pub struct AdminInstitutionCandidate {
     pub admin_level: Option<String>,
     pub institution_cid_number: Option<String>,
     pub frg_province_code: Option<String>,
-    pub cid_full_name: Option<String>,
-    pub cid_short_name: Option<String>,
+    pub full_name: Option<String>,
+    pub short_name: Option<String>,
+    pub full_name_zh: Option<String>,
+    pub short_name_zh: Option<String>,
+    pub full_name_en: Option<String>,
+    pub short_name_en: Option<String>,
     pub scope_province_name: Option<String>,
     pub scope_city_name: Option<String>,
     pub scope_town_name: Option<String>,
@@ -208,8 +212,8 @@ pub struct AdminAuthContext {
     pub scope_city_name: Option<String>,
     /// 镇级机构有值：登记的镇（用于列表按镇过滤、生成时强制锁定）。 / Town-level institutions have values: registered towns (used to filter the list by town and force pinned when generating).
     pub scope_town_name: Option<String>,
-    /// 当前管理员所属机构简称,字段名与 subjects.cid_short_name 保持唯一命名。 / The abbreviation of the current administrator's institution, the field name and subjects.cid_short_name are uniquely named.
-    pub cid_short_name: Option<String>,
+    /// 当前管理员所属机构简称,字段名与 subjects.short_name 保持唯一命名。 / The abbreviation of the current administrator's institution, the field name and subjects.short_name are uniquely named.
+    pub short_name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -234,7 +238,7 @@ pub(crate) struct AdminAuthOutput {
     pub(crate) scope_province_name: Option<String>,
     pub(crate) scope_city_name: Option<String>,
     pub(crate) scope_town_name: Option<String>,
-    pub(crate) cid_short_name: Option<String>,
+    pub(crate) short_name: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -259,7 +263,7 @@ pub(crate) struct AdminIdentifyOutput {
     pub(crate) scope_province_name: Option<String>,
     pub(crate) scope_city_name: Option<String>,
     pub(crate) scope_town_name: Option<String>,
-    pub(crate) cid_short_name: Option<String>,
+    pub(crate) short_name: Option<String>,
 }
 
 #[derive(Deserialize)]

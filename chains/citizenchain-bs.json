@@ -1,9 +1,19 @@
 {
+  "description": "Bahamas (BS); CC58 39; Bahamian Dollar (BSD). / 巴哈马公民链；编号39；巴哈马元BSD。",
+  "name": "CitizenChainBS",
   "id": "citizenchain-bs",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bs",
   "properties": {
     "countryCode": "BS",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Commonwealth of the Bahamas",
+      "short_name": "Bahamas",
+      "full_name_zh": "巴哈马联邦",
+      "short_name_zh": "巴哈马",
+      "full_name_en": "Commonwealth of the Bahamas",
+      "short_name_en": "Bahamas"
+    },
     "cc58Format": 39,
     "tokenSymbol": "BSD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.centralbankbahamas.com/"
+    "website": "https://www.centralbankbahamas.com/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBS",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bs"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

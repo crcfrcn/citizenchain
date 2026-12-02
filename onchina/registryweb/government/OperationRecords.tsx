@@ -58,9 +58,9 @@ const CATEGORY_LABEL: Record<string, string> = {
 const AUDIT_DETAIL_KEY_LABEL: Record<string, string> = {
   city: '市',
   institution: '机构',
-  cidFullName: '机构全称',
-  oldCidFullName: '原机构全称',
-  newCidFullName: '新机构全称',
+  fullName: '机构全称',
+  oldFullName: '原机构全称',
+  newFullName: '新机构全称',
   subjectProperty: '主体属性',
   category: '机构分类',
   privateType: '私权类型',

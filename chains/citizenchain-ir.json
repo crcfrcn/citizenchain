@@ -1,9 +1,19 @@
 {
+  "description": "ایران (IR); CC58 18; ریال ایران (IRR). / 伊朗公民链；编号18；伊朗里亚尔IRR。",
+  "name": "CitizenChainIR",
   "id": "citizenchain-ir",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ir",
   "properties": {
     "countryCode": "IR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "جمهوری اسلامی ایران",
+      "short_name": "ایران",
+      "full_name_zh": "伊朗伊斯兰共和国",
+      "short_name_zh": "伊朗",
+      "full_name_en": "Islamic Republic of Iran",
+      "short_name_en": "Iran"
+    },
     "cc58Format": 18,
     "tokenSymbol": "IRR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbi.ir/default_en.aspx"
+    "website": "https://www.cbi.ir/default_en.aspx",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainIR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ir"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

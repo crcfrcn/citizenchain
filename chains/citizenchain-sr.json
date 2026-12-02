@@ -1,9 +1,19 @@
 {
+  "description": "Suriname (SR); CC58 141; Surinaamse dollar (SRD). / 苏里南公民链；编号141；苏里南元SRD。",
+  "name": "CitizenChainSR",
   "id": "citizenchain-sr",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sr",
   "properties": {
     "countryCode": "SR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republiek Suriname",
+      "short_name": "Suriname",
+      "full_name_zh": "苏里南共和国",
+      "short_name_zh": "苏里南",
+      "full_name_en": "Republic of Suriname",
+      "short_name_en": "Suriname"
+    },
     "cc58Format": 141,
     "tokenSymbol": "SRD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbvs.sr/"
+    "website": "https://www.cbvs.sr/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sr"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

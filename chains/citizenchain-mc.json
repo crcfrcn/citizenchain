@@ -1,9 +1,19 @@
 {
+  "description": "Monaco (MC); CC58 181; Code monétaire à préciser. / 摩纳哥公民链；编号181；独立币种代码待补充。",
+  "name": "CitizenChainMC",
   "id": "citizenchain-mc",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mc",
   "properties": {
     "countryCode": "MC",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Principauté de Monaco",
+      "short_name": "Monaco",
+      "full_name_zh": "摩纳哥公国",
+      "short_name_zh": "摩纳哥",
+      "full_name_en": "Principality of Monaco",
+      "short_name_en": "Monaco"
+    },
     "cc58Format": 181,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.gouv.mc/"
+    "website": "https://www.gouv.mc/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMC",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mc"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

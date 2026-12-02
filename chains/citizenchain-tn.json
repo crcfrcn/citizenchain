@@ -1,9 +1,19 @@
 {
+  "description": "تونس (TN); CC58 150; دينار تونسي (TND). / 突尼斯公民链；编号150；突尼斯第纳尔TND。",
+  "name": "CitizenChainTN",
   "id": "citizenchain-tn",
+  "chainType": "Live",
+  "protocolId": "citizenchain-tn",
   "properties": {
     "countryCode": "TN",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "الجمهورية التونسية",
+      "short_name": "تونس",
+      "full_name_zh": "突尼斯共和国",
+      "short_name_zh": "突尼斯",
+      "full_name_en": "Tunisian Republic",
+      "short_name_en": "Tunisia"
+    },
     "cc58Format": 150,
     "tokenSymbol": "TND",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bct.gov.tn/"
+    "website": "https://www.bct.gov.tn/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTN",
-  "chainType": "Live",
-  "protocolId": "citizenchain-tn"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

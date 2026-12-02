@@ -1,9 +1,19 @@
 {
+  "description": "Cabo Verde (CV); CC58 49; Escudo cabo-verdiano (CVE). / 佛得角公民链；编号49；佛得角埃斯库多CVE。",
+  "name": "CitizenChainCV",
   "id": "citizenchain-cv",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cv",
   "properties": {
     "countryCode": "CV",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Cabo Verde",
+      "short_name": "Cabo Verde",
+      "full_name_zh": "佛得角共和国",
+      "short_name_zh": "佛得角",
+      "full_name_en": "Republic of Cabo Verde",
+      "short_name_en": "Cape Verde"
+    },
     "cc58Format": 49,
     "tokenSymbol": "CVE",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcv.cv/"
+    "website": "https://www.bcv.cv/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCV",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cv"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

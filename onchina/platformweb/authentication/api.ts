@@ -22,7 +22,7 @@ export type AdminAuthCheck = {
   scopeProvinceName?: string | null;
   scopeCityName?: string | null;
   scopeTownName?: string | null;
-  cidShortName?: string | null;
+  shortName?: string | null;
 };
 
 export type AdminIdentifyResult = {
@@ -41,7 +41,7 @@ export type AdminIdentifyResult = {
   scopeProvinceName?: string | null;
   scopeCityName?: string | null;
   scopeTownName?: string | null;
-  cidShortName?: string | null;
+  shortName?: string | null;
 };
 
 export type AdminQrSignRequestResult = {
@@ -69,8 +69,12 @@ export type AdminInstitutionCandidate = {
   adminLevel?: string | null;
   institutionCidNumber?: string | null;
   frgProvinceCode?: string | null;
-  cidFullName?: string | null;
-  cidShortName?: string | null;
+  fullName?: string | null;
+  shortName?: string | null;
+  fullNameZh?: string | null;
+  shortNameZh?: string | null;
+  fullNameEn?: string | null;
+  shortNameEn?: string | null;
   scopeProvinceName?: string | null;
   scopeCityName?: string | null;
   scopeTownName?: string | null;

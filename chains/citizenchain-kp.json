@@ -1,9 +1,19 @@
 {
+  "description": "조선민주주의인민공화국 (KP); CC58 87; 조선 민주주의 인민 공화국 원 (KPW). / 朝鲜公民链；编号87；朝鲜元KPW。",
+  "name": "CitizenChainKP",
   "id": "citizenchain-kp",
+  "chainType": "Live",
+  "protocolId": "citizenchain-kp",
   "properties": {
     "countryCode": "KP",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "조선민주주의인민공화국",
+      "short_name": "조선",
+      "full_name_zh": "朝鲜人民民主共和国",
+      "short_name_zh": "朝鲜",
+      "full_name_en": "Democratic People's Republic of Korea",
+      "short_name_en": "North Korea"
+    },
     "cc58Format": 87,
     "tokenSymbol": "KPW",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.mfa.gov.kp/"
+    "website": "https://www.mfa.gov.kp/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainKP",
-  "chainType": "Live",
-  "protocolId": "citizenchain-kp"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

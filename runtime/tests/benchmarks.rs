@@ -29,6 +29,7 @@ frame_benchmarking::define_benchmarks!(
     [frame_benchmarking, BaselineBench::<Runtime>]
     [frame_system, SystemBench::<Runtime>]
     [frame_system_extensions, SystemExtensionsBench::<Runtime>]
+    [pallet_asset_conversion, AssetConversion]
     [pallet_balances, Balances]
     [pallet_utility, Utility]
     [pallet_revive, Revive]

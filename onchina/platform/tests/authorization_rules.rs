@@ -77,7 +77,7 @@ fn ctx(
         scope_province_name: province.map(str::to_string),
         scope_city_name: city.map(str::to_string),
         scope_town_name: town.map(str::to_string),
-        cid_short_name: None,
+        short_name: None,
     }
 }
 

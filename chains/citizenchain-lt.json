@@ -1,9 +1,19 @@
 {
+  "description": "Lietuva (LT); CC58 95; Lietuvos litas (LTL). / 立陶宛公民链；编号95；立陶宛立特LTL。",
+  "name": "CitizenChainLT",
   "id": "citizenchain-lt",
+  "chainType": "Live",
+  "protocolId": "citizenchain-lt",
   "properties": {
     "countryCode": "LT",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Lietuvos Respublikos",
+      "short_name": "Lietuva",
+      "full_name_zh": "立陶宛共和国",
+      "short_name_zh": "立陶宛",
+      "full_name_en": "Republic of Lithuania",
+      "short_name_en": "Lithuania"
+    },
     "cc58Format": 95,
     "tokenSymbol": "LTL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.lb.lt/"
+    "website": "https://www.lb.lt/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLT",
-  "chainType": "Live",
-  "protocolId": "citizenchain-lt"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

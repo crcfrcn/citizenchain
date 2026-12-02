@@ -64,8 +64,12 @@ fn create_cgov(tag: &str) -> pallet::CidNumberOf<Test> {
     pallet::Institutions::<Test>::insert(
         &cid,
         crate::InstitutionInfo {
-            cid_full_name: cid_full_name("测试公权机构".as_bytes()),
-            cid_short_name: cid_short_name("测试机构".as_bytes()),
+            full_name: full_name("测试公权机构".as_bytes()),
+            short_name: short_name("测试机构".as_bytes()),
+            full_name_zh: full_name("测试公权机构".as_bytes()),
+            short_name_zh: short_name("测试机构".as_bytes()),
+            full_name_en: full_name("Test Institution".as_bytes()),
+            short_name_en: short_name("Test Institution".as_bytes()),
             town_code: empty_town_code(),
             legal_representative: None,
             institution_code,
@@ -373,14 +377,36 @@ fn update_info_and_add_account_keep_cid_as_only_entity_key() {
         assert_ok!(PublicEntity::update_institution_info(
             RuntimeOrigin::signed(creator_account_id()),
             cid.clone(),
-            cid_full_name("更新后的机构全称".as_bytes()),
-            cid_short_name("更新简称".as_bytes()),
+            full_name("更新后的机构全称".as_bytes()),
+            short_name("更新简称".as_bytes()),
+            full_name("更新后的机构全称".as_bytes()),
+            full_name("更新简称".as_bytes()),
+            full_name("Updated Institution".as_bytes()),
+            full_name("Updated Inst.".as_bytes()),
             b"REGISTRY-CID".to_vec(),
             b"REGISTRY-ROLE".to_vec(),
         ));
         let updated = pallet::Institutions::<Test>::get(&cid).expect("institution remains");
+        let before_names = Institutions::<Test>::get(&cid).unwrap();
+        for field in 0..6 {
+            for invalid in [vec![], b" name ".to_vec(), b"bad\nname".to_vec(), vec![0xff]] {
+                let mut names: Vec<AccountNameOf<Test>> = (0..6)
+                    .map(|_| b"Valid name".to_vec().try_into().unwrap()).collect();
+                names[field] = invalid.try_into().unwrap();
+                assert_noop!(PublicEntity::update_institution_info(
+                    RuntimeOrigin::signed(creator_account_id()), cid.clone(),
+                    names[0].clone(), names[1].clone(), names[2].clone(),
+                    names[3].clone(), names[4].clone(), names[5].clone(),
+                    b"REGISTRY-CID".to_vec(), b"REGISTRY-ROLE".to_vec()), Error::<Test>::EmptyAccountName);
+                assert_eq!(Institutions::<Test>::get(&cid).unwrap(), before_names);
+            }
+        }
+        assert_eq!(updated.full_name_zh.as_slice(), "更新后的机构全称".as_bytes());
+        assert_eq!(updated.short_name_zh.as_slice(), "更新简称".as_bytes());
+        assert_eq!(updated.full_name_en.as_slice(), b"Updated Institution");
+        assert_eq!(updated.short_name_en.as_slice(), b"Updated Inst.");
         assert_eq!(
-            updated.cid_full_name.as_slice(),
+            updated.full_name.as_slice(),
             "更新后的机构全称".as_bytes()
         );
 

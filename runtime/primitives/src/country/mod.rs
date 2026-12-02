@@ -11,7 +11,7 @@ pub mod country_zb;
 pub mod country_zf;
 pub mod citizenchain;
 
-/// 内置机构名称四元组的 runtime 指纹。 / The runtime fingerprint of the built-in institution name quart.
+/// 内置机构六字段名称的 runtime 指纹。 / Runtime fingerprint of all six built-in institution name fields.
 pub fn builtin_institution_name_digest() -> [u8; 32] {
     let mut digest = [0x47u8; 32];
     fold_builtin_names(&mut digest, country_zf::COUNTRY_ZF);
@@ -37,29 +37,37 @@ sp_api::decl_runtime_apis! {
 
 fn fold_builtin_names<T: BuiltinInstitutionName>(digest: &mut [u8; 32], items: &[T]) {
     for item in items {
-        fold_name_quad(
+        fold_names(
             digest,
-            item.cid_full_name(),
-            item.cid_short_name(),
+            item.full_name(),
+            item.short_name(),
+            item.full_name_zh(),
+            item.short_name_zh(),
             item.full_name_en(),
             item.short_name_en(),
         );
     }
 }
 
-fn fold_name_quad(
+fn fold_names(
     digest: &mut [u8; 32],
-    cid_full_name: &str,
-    cid_short_name: &str,
+    full_name: &str,
+    short_name: &str,
+    full_name_zh: &str,
+    short_name_zh: &str,
     full_name_en: &str,
     short_name_en: &str,
 ) {
-    fold_bytes(digest, cid_full_name.as_bytes());
+    fold_bytes(digest, full_name.as_bytes());
     fold_bytes(digest, &[0]);
-    fold_bytes(digest, cid_short_name.as_bytes());
+    fold_bytes(digest, short_name.as_bytes());
     fold_bytes(digest, &[1]);
-    fold_bytes(digest, full_name_en.as_bytes());
+    fold_bytes(digest, full_name_zh.as_bytes());
     fold_bytes(digest, &[2]);
+    fold_bytes(digest, short_name_zh.as_bytes());
+    fold_bytes(digest, &[3]);
+    fold_bytes(digest, full_name_en.as_bytes());
+    fold_bytes(digest, &[4]);
     fold_bytes(digest, short_name_en.as_bytes());
     fold_bytes(digest, &[255]);
 }
@@ -77,8 +85,10 @@ fn fold_bytes(digest: &mut [u8; 32], bytes: &[u8]) {
 }
 
 trait BuiltinInstitutionName {
-    fn cid_full_name(&self) -> &'static str;
-    fn cid_short_name(&self) -> &'static str;
+    fn full_name(&self) -> &'static str;
+    fn short_name(&self) -> &'static str;
+    fn full_name_zh(&self) -> &'static str;
+    fn short_name_zh(&self) -> &'static str;
     fn full_name_en(&self) -> &'static str;
     fn short_name_en(&self) -> &'static str;
 }
@@ -86,16 +96,24 @@ trait BuiltinInstitutionName {
 macro_rules! impl_builtin_institution_name {
     ($ty:path) => {
         impl BuiltinInstitutionName for $ty {
-            fn cid_full_name(&self) -> &'static str {
-                self.cid_full_name
+            fn full_name(&self) -> &'static str {
+                self.full_name
             }
 
-            fn cid_short_name(&self) -> &'static str {
-                self.cid_short_name
+            fn short_name(&self) -> &'static str {
+                self.short_name
             }
 
             fn full_name_en(&self) -> &'static str {
                 self.full_name_en
+            }
+
+            fn full_name_zh(&self) -> &'static str {
+                self.full_name_zh
+            }
+
+            fn short_name_zh(&self) -> &'static str {
+                self.short_name_zh
             }
 
             fn short_name_en(&self) -> &'static str {

@@ -1,9 +1,19 @@
 {
+  "description": "Madagasikara (MG); CC58 100; Ariary (MGA). / 马达加斯加公民链；编号100；马达加斯加阿里亚里MGA。",
+  "name": "CitizenChainMG",
   "id": "citizenchain-mg",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mg",
   "properties": {
     "countryCode": "MG",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Repoblikan'i Madagasikara",
+      "short_name": "Madagasikara",
+      "full_name_zh": "马达加斯加共和国",
+      "short_name_zh": "马达加斯加",
+      "full_name_en": "Republic of Madagascar",
+      "short_name_en": "Madagascar"
+    },
     "cc58Format": 100,
     "tokenSymbol": "MGA",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.banky-foibe.mg/"
+    "website": "https://www.banky-foibe.mg/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMG",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mg"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -48,8 +48,8 @@ fn fixture() -> (
     sp_io::storage::set(
         &storage_key(OLD, b"Institutions", &cid),
         &OldInstitution {
-            cid_full_name: b"NRC".to_vec().try_into().unwrap(),
-            cid_short_name: b"NRC".to_vec().try_into().unwrap(),
+            full_name: entry.full_name.as_bytes().to_vec().try_into().unwrap(),
+            short_name: entry.short_name.as_bytes().to_vec().try_into().unwrap(),
             town_code: Default::default(),
             legal_representative: None,
             institution_code: primitives::cid::code::NRC,
@@ -804,11 +804,12 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
             b"PrivateManage".as_slice()
         };
         let cid = test_cid_number(raw.as_bytes());
+        let names = primitives::cid::official_derive::builtin_institution_name(raw.as_bytes()).unwrap();
         sp_io::storage::set(
             &storage_key(pallet, b"Institutions", &cid),
             &OldInstitution {
-                cid_full_name: b"institution".to_vec().try_into().unwrap(),
-                cid_short_name: b"institution".to_vec().try_into().unwrap(),
+                full_name: names.full_name.as_bytes().to_vec().try_into().unwrap(),
+                short_name: names.short_name.as_bytes().to_vec().try_into().unwrap(),
                 town_code: Default::default(),
                 legal_representative: has_representative.then(|| OldRepresentative {
                     family_name: "程".as_bytes().to_vec().try_into().unwrap(),

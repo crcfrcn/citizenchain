@@ -38,6 +38,9 @@ const OFFCHAIN_MAX_RATE_UNITS: u32 = 10;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ProtectedFee {
+    Exchange,
+    Protocol,
+    CrossChain { payer:[u8;32], issuer:[u8;32], amount:u128 },
     Transfers { payer: [u8; 32], mode: String, items: Vec<TransferSpec> },
     Onchain {
         payer_account_id: [u8; 32],
@@ -61,6 +64,34 @@ fn protected_fee(
     let (pallet, fields) = variant(call).ok_or("交易缺少 RuntimeCall 类型")?;
     let call = only_field(fields).ok_or("交易 pallet 调用结构非法")?;
     let (name, fields) = variant(call).ok_or("交易缺少 pallet Call 类型")?;
+    if pallet == "CrossChain" {
+        return match name {
+            "send" | "transfer_foreign" => {
+                let payer=payer.ok_or("跨链转账缺少已验证签名账户")?;
+                let issuer:[u8;32]=composite_field(fields,"asset_origin").and_then(bytes).ok_or("缺少发行链身份")?.try_into().map_err(|_|"发行链身份长度无效")?;
+                let amount=composite_field(fields,"amount").and_then(integer).ok_or("跨链金额无效")?;
+                Ok(Some(ProtectedFee::CrossChain{payer,issuer,amount}))
+            }
+            "register_chain"|"submit_headers"|"receive"|"acknowledge"|"refund" => Ok(Some(ProtectedFee::Protocol)),
+            _ => Err("未知跨链调用".into()),
+        };
+    }
+    if pallet == "AssetConversion" {
+        let payer = payer.ok_or("兑换缺少已验证的签名账户")?;
+        let receiver = match name {
+            "swap_exact_tokens_for_tokens" | "swap_tokens_for_exact_tokens" => Some("send_to"),
+            "add_liquidity" => Some("mint_to"),
+            "remove_liquidity" => Some("withdraw_to"),
+            "create_pool" | "touch" => None,
+            _ => return Err("未知兑换调用".into()),
+        };
+        if let Some(field) = receiver {
+            if composite_field(fields, field).and_then(bytes).as_deref() != Some(payer.as_slice()) {
+                return Err("兑换所得必须回到同一签名账户".into());
+            }
+        }
+        return Ok(Some(ProtectedFee::Exchange));
+    }
     if pallet == "Utility" {return Err("Utility缺少执行期收费规则".into());}
     let transfer =
         matches!(pallet, "Onchain" | "OnchainTransaction") && name == "transfer_with_remark";
@@ -120,6 +151,8 @@ fn protected_fee(
 
 fn expected_fee(rule: ProtectedFee) -> ([u8; 32], u128) {
     match rule {
+        ProtectedFee::CrossChain{..}|ProtectedFee::Protocol => unreachable!("跨链按执行结果及发起链精度校验"),
+        ProtectedFee::Exchange => unreachable!("兑换只核对无额外转账费"),
         ProtectedFee::Transfers { .. } => unreachable!("执行期转账由逐项事务结果核对"),
         crate::guard::runtime_policy::ProtectedFee::Onchain {
             payer_account_id,
@@ -318,6 +351,67 @@ where
         }
     }
     Ok(fees)
+}
+
+/// 新兑换元数据必须保持编号及唯一LP费率；无该模块的历史版本按原规则验证。 / Enforce exchange indices and LP fee only for metadata containing the new module.
+pub(crate) fn check_exchange_metadata(raw: &[u8]) -> Result<(), String> {
+    let metadata = nodeclient::codec::decode_runtime_metadata(raw)?;
+    let mut entries = Vec::new();
+    macro_rules! collect {
+        ($meta:expr) => {
+            for p in $meta.pallets {
+                if matches!(p.name.as_str(), "AssetConversion" | "PoolAssets") {
+                    entries.push((
+                        p.name,
+                        p.index,
+                        p.constants
+                            .into_iter()
+                            .map(|c| (c.name, c.value))
+                            .collect::<BTreeMap<_, _>>(),
+                    ));
+                }
+            }
+        };
+    }
+    match metadata {
+        RuntimeMetadata::V14(m) => collect!(m),
+        RuntimeMetadata::V15(m) => collect!(m),
+        RuntimeMetadata::V16(m) => collect!(m),
+        _ => return Err("兑换metadata版本不受支持".into()),
+    }
+    if entries.is_empty() {
+        return Ok(());
+    }
+    if entries.len() != 2 {
+        return Err("兑换与LP资产模块必须同时登记".into());
+    }
+    for (name, index, constants) in entries {
+        let expected = if name == "AssetConversion" { 29 } else { 37 };
+        if index != expected {
+            return Err("兑换或LP资产模块编号不符".into());
+        }
+        if name == "AssetConversion" {
+            let raw = constants.get("LPFee").ok_or("兑换LP费率缺失")?;
+            if decode_exact::<u32>(raw, "LP费率")?
+                != primitives::fee_policy::EXCHANGE_LP_FEE.deconstruct()
+            {
+                return Err("兑换LP费率不符".into());
+            }
+            for key in ["PoolSetupFee"] {
+                let raw = constants.get(key).ok_or("兑换额外收费参数缺失")?;
+                if decode_exact::<u128>(raw, "建池费")? != 0 {
+                    return Err("兑换不得额外收建池费".into());
+                }
+            }
+            let raw = constants
+                .get("LiquidityWithdrawalFee")
+                .ok_or("撤资费参数缺失")?;
+            if decode_exact::<u32>(raw, "撤资费")? != 0 {
+                return Err("兑换不得额外收撤资费".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 // 旧名称仅由父块或历史metadata解释；当前存储入口固定使用现行注册名。 / The old name is only interpreted by the parent block or historical metadata; the current storage entrance uses the current registration name.
@@ -642,6 +736,24 @@ fn settlement_rate_key(metadata: &[u8], cid: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// 校验普通区块实际产生的固定链上费用和链下清算费用。 / Check the fixed on-chain expenses and off-chain settlement costs actually generated by ordinary blocks.
+/// 历史定额只由父metadata解释；当前路径统一使用本链收费公式和已验收资产精度。 / Historical flat fees are interpreted only from parent metadata; current fees use the local policy and verified asset precision.
+fn crosschain_fee(issuer:[u8;32],amount:u128,read:&impl Fn(&[u8])->Option<Vec<u8>>,metadata:&[u8])->Result<u128,String>{
+    let meta=nodeclient::codec::decode_runtime_metadata(metadata)?;
+    macro_rules! old_fee {($m:expr)=>{$m.pallets.iter().find(|p|p.name=="CrossChain").and_then(|p|p.constants.iter().find(|c|c.name=="OutboundFee")).map(|c|c.value.clone())};}
+    let old=match meta {RuntimeMetadata::V14(m)=>old_fee!(m),RuntimeMetadata::V15(m)=>old_fee!(m),RuntimeMetadata::V16(m)=>old_fee!(m),_=>None};
+    if let Some(raw)=old{return decode_exact(&raw,"历史跨链定额费");}
+    let local:sp_core::H256=decode_exact(&read(&frame_system::BlockHash::<runtime::Runtime>::hashed_key_for(0u32)).ok_or("缺少实际块0身份")?,"块0身份")?;
+    let native=primitives::core_const::TOKEN_DECIMALS as u8;
+    let decimals=if local.as_bytes()==issuer {native} else {
+        let genesis=sp_core::H256::from(issuer);
+        let peer:runtime::crosschain::Descriptor=decode_exact(&read(&runtime::crosschain::Peers::<runtime::Runtime>::hashed_key_for(genesis)).ok_or("缺少发行链精度")?,"发行链精度")?;
+        if read(&runtime::crosschain::VerifiedRegistrations::<runtime::Runtime>::hashed_key_for(genesis)).is_none(){return Err("发行链未验收".into());}
+        peer.decimals
+    };
+    let base=primitives::fee_policy::transfer_fee_base(amount,decimals,native).ok_or("跨链计费金额溢出")?;
+    Ok(primitives::fee_policy::calculate_transfer_fee(base,false))
+}
+
 pub(crate) fn check_block<F>(
     body: &[sp_runtime::OpaqueExtrinsic],
     read_post: F,
@@ -657,6 +769,27 @@ where
         let Some(rule) = rule else {
             continue;
         };
+        if matches!(rule, ProtectedFee::Exchange | ProtectedFee::Protocol) {
+            if events.iter().any(|event| matches!(event, FeeEvent::Paid { extrinsic: Some(i), .. } if *i == index as u32)) {
+                return Err("公共证明和同账户兑换不得额外收取交易费".into());
+            }
+            continue;
+        }
+        if let ProtectedFee::CrossChain{payer,issuer,amount}=&rule {
+            let raw=read_post(&storage_key::events()).ok_or("缺少跨链执行结果")?;
+            let records=records(&raw,parent_metadata)?;
+            let terminal:Vec<_>=records.iter().filter(|e|e.0==Some(index as u32)&&e.1=="System"&&matches!(e.2.as_str(),"ExtrinsicSuccess"|"ExtrinsicFailed")).collect();
+            if terminal.len()!=1 {return Err("跨链执行结果缺失或重复".into());}
+            let paid:Vec<_>=events.iter().filter(|e|matches!(e,FeeEvent::Paid{extrinsic:Some(i),..}if *i==index as u32)).collect();
+            if terminal[0].2=="ExtrinsicFailed" {
+                if !paid.is_empty(){return Err("失败的跨链转账不得扣费".into());}
+                continue;
+            }
+            if *amount==0{return Err("跨链成功转账金额必须非零".into());}
+            let expected=crosschain_fee(*issuer,*amount,&read_post,parent_metadata)?;
+            if paid.len()!=1 || !matches!(paid[0],FeeEvent::Paid{account_id,fee,..}if account_id==payer&&*fee==expected) {return Err("跨链转账费用、付款账户或收费次数不符".into());}
+            continue;
+        }
         if let ProtectedFee::Transfers { payer, mode, items } = &rule {
             let raw = read_post(&storage_key::events()).ok_or("缺少转账结果事件")?;
             inspect_transfers(*payer, mode, items, &records(&raw, parent_metadata)?, index as u32)?;
@@ -853,6 +986,7 @@ where
         &[],
     )?;
     let metadata: sp_core::OpaqueMetadata = decode_exact(&metadata_raw, "候选 metadata")?;
+    check_exchange_metadata(&metadata)?;
     let parent_execution = parent_metadata.map(|raw| execution_fee_enabled(&nodeclient::codec::decode_runtime_metadata(raw)?)).transpose()?.unwrap_or(false);
     let candidate_execution=execution_fee_enabled(&nodeclient::codec::decode_runtime_metadata(&metadata)?)?;
     if parent_execution && !candidate_execution {

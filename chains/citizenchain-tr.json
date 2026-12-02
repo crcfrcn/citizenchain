@@ -1,9 +1,19 @@
 {
+  "description": "Türkiye (TR); CC58 152; Türk lirası (TRY). / 土耳其公民链；编号152；土耳其里拉TRY。",
+  "name": "CitizenChainTR",
   "id": "citizenchain-tr",
+  "chainType": "Live",
+  "protocolId": "citizenchain-tr",
   "properties": {
     "countryCode": "TR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Türkiye Cumhuriyeti",
+      "short_name": "Türkiye",
+      "full_name_zh": "土耳其共和国",
+      "short_name_zh": "土耳其",
+      "full_name_en": "Republic of Turkey",
+      "short_name_en": "Turkey"
+    },
     "cc58Format": 152,
     "tokenSymbol": "TRY",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.tcmb.gov.tr/"
+    "website": "https://www.tcmb.gov.tr/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-tr"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

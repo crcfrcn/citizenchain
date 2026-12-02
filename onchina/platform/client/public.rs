@@ -54,9 +54,13 @@ fn parse_category(value: &str) -> InstitutionCategory {
 pub(crate) struct PublicInstitutionRow {
     pub cid_number: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cid_full_name: Option<String>,
+    pub full_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cid_short_name: Option<String>,
+    pub short_name: Option<String>,
+    pub full_name_zh: Option<String>,
+    pub short_name_zh: Option<String>,
+    pub full_name_en: Option<String>,
+    pub short_name_en: Option<String>,
     pub category: InstitutionCategory,
     pub p1: String,
     /// 行政区**唯一真源键**:省/市/镇 code(= subjects province_code/city_code/town_code)。 / Administrative region ** unique source key **: province/city/town code (= subjects province_code/city_code/town_code).
@@ -104,8 +108,12 @@ impl PublicInstitutionRow {
         };
         Ok(Self {
             cid_number: row.get("cid_number"),
-            cid_full_name: row.get("full_name"),
-            cid_short_name: row.get("short_name"),
+            full_name: row.get("full_name"),
+            short_name: row.get("short_name"),
+            full_name_zh: row.get("full_name_zh"),
+            short_name_zh: row.get("short_name_zh"),
+            full_name_en: row.get("full_name_en"),
+            short_name_en: row.get("short_name_en"),
             category: parse_category(row.get::<_, String>("subject_kind").as_str()),
             p1: row.get("profit_kind"),
             province_code: row.get("province_code"),
@@ -332,7 +340,7 @@ fn query_public_institutions(
     // 全列显式 AS 别名,from_pg_row 按列名取;行政区只下发 code(province_code/city_code/town_code),不吐名字。 / Full column explicit AS alias, taken from_pg_row according to column name; administrative regions only issue code (province_code/city_code/town_code), do not spit out the name.
     let sql = format!(
         "SELECT s.cid_number,
-                s.full_name, s.short_name, s.subject_kind,
+                s.full_name, s.short_name, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en, s.subject_kind,
                 s.profit_kind,
                 s.province_code AS province_code, s.city_code AS city_code,
                 COALESCE(s.town_code, '') AS town_code,

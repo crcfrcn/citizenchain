@@ -1,9 +1,19 @@
 {
+  "description": "Congo-Brazzaville (CG); CC58 170; Code monétaire à préciser. / 刚果（布）公民链；编号170；独立币种代码待补充。",
+  "name": "CitizenChainCG",
   "id": "citizenchain-cg",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cg",
   "properties": {
     "countryCode": "CG",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République du Congo",
+      "short_name": "République du Congo",
+      "full_name_zh": "刚果共和国",
+      "short_name_zh": "刚果",
+      "full_name_en": "Republic of the Congo",
+      "short_name_en": "Republic of the Congo"
+    },
     "cc58Format": 170,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.beac.int/"
+    "website": "https://www.beac.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCG",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cg"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -28,6 +28,7 @@ targets = ["x86_64-unknown-linux-gnu"]
 workspace = true
 
 [dependencies]
+chains = { path = "../crates/chains" }
 private = { path = "../crates/private" }
 chain-signing = { path = "../crates/signing" }
 clap = { workspace = true }
@@ -57,6 +58,7 @@ nodemining = { path = "mining" }
 nodemultisig = { path = "multisig" }
 nodeoffchain = { path = "offchain" }
 nodeonchain = { path = "onchain" }
+exchange = { path = "exchange" }
 nodeproposal = { path = "proposal" }
 noderesolutionissue = { path = "resolutionissue" }
 nodeupgrade = { path = "upgrade" }
@@ -108,7 +110,7 @@ tokio = { workspace = true, default-features = true, features = ["time", "signal
 zeroize = "=1.9.0"
 
 [dev-dependencies]
-nodeclient = { path = "client", features = ["test-support"] }
+exchange = { path = "exchange", features = ["test-support"] }
 crosschain = { path = "../runtime/transaction/crosschain", features = ["test-helpers"] }
 nodedesktop = { path = "desktop", features = ["test-support"] }
 nodeguard = { path = "guard", features = ["test-support"] }

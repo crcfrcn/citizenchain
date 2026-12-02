@@ -1,9 +1,19 @@
 {
+  "description": "عُمان (OM); CC58 119; ريال عماني (OMR). / 阿曼公民链；编号119；阿曼里亚尔OMR。",
+  "name": "CitizenChainOM",
   "id": "citizenchain-om",
+  "chainType": "Live",
+  "protocolId": "citizenchain-om",
   "properties": {
     "countryCode": "OM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "سلطنة عمان",
+      "short_name": "عمان",
+      "full_name_zh": "阿曼苏丹国",
+      "short_name_zh": "阿曼",
+      "full_name_en": "Sultanate of Oman",
+      "short_name_en": "Oman"
+    },
     "cc58Format": 119,
     "tokenSymbol": "OMR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://cbo.gov.om/"
+    "website": "https://cbo.gov.om/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainOM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-om"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

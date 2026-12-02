@@ -1,9 +1,19 @@
 {
+  "description": "नेपाल (NP); CC58 118; नेपाली रूपैयाँ (NPR). / 尼泊尔公民链；编号118；尼泊尔卢比NPR。",
+  "name": "CitizenChainNP",
   "id": "citizenchain-np",
+  "chainType": "Live",
+  "protocolId": "citizenchain-np",
   "properties": {
     "countryCode": "NP",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "नेपाल संघीय लोकतान्त्रिक गणतन्त्र",
+      "short_name": "नेपाल",
+      "full_name_zh": "尼泊尔联邦民主共和国",
+      "short_name_zh": "尼泊尔",
+      "full_name_en": "Federal Democratic Republic of Nepal",
+      "short_name_en": "Nepal"
+    },
     "cc58Format": 118,
     "tokenSymbol": "NPR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nrb.org.np/"
+    "website": "https://www.nrb.org.np/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainNP",
-  "chainType": "Live",
-  "protocolId": "citizenchain-np"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

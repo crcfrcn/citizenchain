@@ -16,8 +16,8 @@ fn primitive_institution_records_registry_and_serialized_overview_agree() {
     assert_eq!(overview.provincial_banks.len(), COUNTRY_CH.len());
     for record in COUNTRY_CB.iter() {
         let found = find_institution(record.cid_number).unwrap();
-        assert_eq!(found.cid_full_name(), record.cid_full_name);
-        assert_eq!(found.cid_short_name(), record.cid_short_name);
+        assert_eq!(found.full_name(), record.full_name);
+        assert_eq!(found.short_name(), record.short_name);
         let json = serde_json::to_value(found.to_list_item()).unwrap();
         assert_eq!(json["cidNumber"], record.cid_number);
         assert_eq!(
@@ -27,8 +27,8 @@ fn primitive_institution_records_registry_and_serialized_overview_agree() {
     }
     for record in COUNTRY_CH.iter() {
         assert_eq!(
-            find_institution(record.cid_number).unwrap().cid_full_name(),
-            record.cid_full_name
+            find_institution(record.cid_number).unwrap().full_name(),
+            record.full_name
         );
     }
     assert!(find_institution("unregistered-test-cid").is_none());

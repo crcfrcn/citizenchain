@@ -1,9 +1,19 @@
 {
+  "description": "Κύπρος (CY); CC58 50; Λίρα Κύπρου (CYP). / 塞浦路斯公民链；编号50；塞浦路斯镑CYP。",
+  "name": "CitizenChainCY",
   "id": "citizenchain-cy",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cy",
   "properties": {
     "countryCode": "CY",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Δημοκρατία της Κύπρος",
+      "short_name": "Κύπρος",
+      "full_name_zh": "塞浦路斯共和国",
+      "short_name_zh": "塞浦路斯",
+      "full_name_en": "Republic of Cyprus",
+      "short_name_en": "Cyprus"
+    },
     "cc58Format": 50,
     "tokenSymbol": "CYP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.centralbank.cy/"
+    "website": "https://www.centralbank.cy/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCY",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cy"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

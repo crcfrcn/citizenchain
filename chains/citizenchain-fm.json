@@ -1,9 +1,19 @@
 {
+  "description": "Micronesia (FM); CC58 174; Token code pending. / 密克罗尼西亚公民链；编号174；独立币种代码待补充。",
+  "name": "CitizenChainFM",
   "id": "citizenchain-fm",
+  "chainType": "Live",
+  "protocolId": "citizenchain-fm",
   "properties": {
     "countryCode": "FM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Federated States of Micronesia",
+      "short_name": "Micronesia",
+      "full_name_zh": "密克罗尼西亚联邦",
+      "short_name_zh": "密克罗尼西亚",
+      "full_name_en": "Federated States of Micronesia",
+      "short_name_en": "Micronesia"
+    },
     "cc58Format": 174,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bankingboard.gov.fm/"
+    "website": "https://www.bankingboard.gov.fm/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainFM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-fm"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

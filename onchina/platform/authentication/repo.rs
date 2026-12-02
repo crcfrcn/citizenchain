@@ -31,6 +31,10 @@ type BindingCandidateMetadata = (
     String,
     String,
     String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
 );
 
 pub(crate) fn resolve_binding_candidate_metadata_conn(
@@ -40,7 +44,7 @@ pub(crate) fn resolve_binding_candidate_metadata_conn(
     let row = conn
         .query_opt(
             "SELECT s.cid_number, s.full_name, s.short_name,
-                    s.province_code, COALESCE(s.city_code, ''), COALESCE(s.town_code, '')
+                    s.province_code, COALESCE(s.city_code, ''), COALESCE(s.town_code, ''), s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
              FROM subject s
              WHERE s.cid_number = $1
              ORDER BY s.updated_at DESC
@@ -53,7 +57,7 @@ pub(crate) fn resolve_binding_candidate_metadata_conn(
                 postgres_error_text(&e)
             )
         })?;
-    Ok(row.map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5))))
+    Ok(row.map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6), r.get(7), r.get(8), r.get(9))))
 }
 
 /// 只补齐候选机构的展示元数据。该函数禁止写入任何授权作用域。 / Only complete the display metadata of the candidate institution. This function prohibits writing to any authorization scope.
@@ -70,17 +74,26 @@ pub(crate) fn hydrate_candidate_institution_metadata_conn(
     else {
         return Err("binding candidate institution_cid_number is required".to_string());
     };
-    let Some((cid_number, cid_full_name, cid_short_name, _, _, _)) =
+    let Some((cid_number, full_name, short_name, _, _, _, full_name_zh, short_name_zh, full_name_en, short_name_en)) =
         resolve_binding_candidate_metadata_conn(conn, cid_number.as_str())?
     else {
         return Ok(false);
     };
     let changed = candidate.institution_cid_number.as_deref() != Some(cid_number.as_str())
-        || candidate.cid_full_name != cid_full_name
-        || candidate.cid_short_name != cid_short_name;
+        || candidate.full_name != full_name
+        || candidate.short_name != short_name
+        || candidate.full_name_zh != full_name_zh
+        || candidate.short_name_zh != short_name_zh
+        || candidate.full_name_en != full_name_en
+        || candidate.short_name_en != short_name_en;
     candidate.institution_cid_number = Some(cid_number);
-    candidate.cid_full_name = cid_full_name;
-    candidate.cid_short_name = cid_short_name;
+    candidate.full_name = full_name;
+    candidate.short_name = short_name;
+    candidate.full_name_zh = full_name_zh;
+    candidate.short_name_zh = short_name_zh;
+    candidate.full_name_en = full_name_en;
+    candidate.short_name_en = short_name_en;
+
     Ok(changed)
 }
 
@@ -514,8 +527,12 @@ mod tests;
 pub struct BindingInstitutionView {
     pub institution_code: String,
     pub institution_cid_number: Option<String>,
-    pub cid_full_name: Option<String>,
-    pub cid_short_name: Option<String>,
+    pub full_name: Option<String>,
+    pub short_name: Option<String>,
+    pub full_name_zh: Option<String>,
+    pub short_name_zh: Option<String>,
+    pub full_name_en: Option<String>,
+    pub short_name_en: Option<String>,
     pub scope_province_name: Option<String>,
     pub scope_city_name: Option<String>,
     pub scope_town_name: Option<String>,
@@ -536,8 +553,13 @@ pub fn candidate_for_binding_conn(
     Ok(BindingInstitutionView {
         institution_code: binding.institution_code.clone(),
         institution_cid_number: Some(binding.institution_cid_number.clone()),
-        cid_full_name: metadata.as_ref().and_then(|m| m.1.clone()),
-        cid_short_name: metadata.and_then(|m| m.2),
+        full_name: metadata.as_ref().and_then(|m| m.1.clone()),
+        short_name: metadata.as_ref().and_then(|m| m.2.clone()),
+        full_name_zh: metadata.as_ref().and_then(|m| m.6.clone()),
+        short_name_zh: metadata.as_ref().and_then(|m| m.7.clone()),
+        full_name_en: metadata.as_ref().and_then(|m| m.8.clone()),
+        short_name_en: metadata.as_ref().and_then(|m| m.9.clone()),
+
         scope_province_name: (!p.is_empty()).then_some(p),
         scope_city_name: (!c.is_empty()).then_some(c),
         scope_town_name: (!t.is_empty()).then_some(t),

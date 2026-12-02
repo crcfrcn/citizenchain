@@ -1,9 +1,19 @@
 {
+  "description": "Crna Gora (ME); CC58 182; Oznaka valute još nije određena. / 黑山公民链；编号182；独立币种代码待补充。",
+  "name": "CitizenChainME",
   "id": "citizenchain-me",
+  "chainType": "Live",
+  "protocolId": "citizenchain-me",
   "properties": {
     "countryCode": "ME",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Црна Гора",
+      "short_name": "Црна Гора",
+      "full_name_zh": "黑山",
+      "short_name_zh": "黑山",
+      "full_name_en": "Montenegro",
+      "short_name_en": "Montenegro"
+    },
     "cc58Format": 182,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbcg.me/"
+    "website": "https://www.cbcg.me/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainME",
-  "chainType": "Live",
-  "protocolId": "citizenchain-me"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

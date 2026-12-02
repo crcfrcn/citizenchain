@@ -30,7 +30,7 @@ import './styles.css';
 
 const STORAGE_KEY = 'gmb-clearing-bank-known-cids';
 
-type KnownCidEntry = { cidNumber: string; cidFullName: string };
+type KnownCidEntry = { cidNumber: string; fullName: string };
 
 function loadKnownCids(): KnownCidEntry[] {
   try {
@@ -42,7 +42,7 @@ function loadKnownCids(): KnownCidEntry[] {
       (e): e is KnownCidEntry =>
         typeof e === 'object' && e !== null
         && typeof (e as { cidNumber?: unknown }).cidNumber === 'string'
-        && typeof (e as { cidFullName?: unknown }).cidFullName === 'string',
+        && typeof (e as { fullName?: unknown }).fullName === 'string',
     );
   } catch {
     return [];
@@ -74,15 +74,15 @@ export function ClearingBankSection() {
 
   const goAdd = useCallback(() => setView({ kind: 'add-input-cid' }), []);
 
-  const goCheckMultisig = useCallback((cidNumber: string, cidFullName: string) => {
+  const goCheckMultisig = useCallback((cidNumber: string, fullName: string) => {
     // **不在此处** saveKnownCid。用户只是选了候选,链上未必存在。 / **Not here** saveKnownCid. The user only selects the candidate, and it may not exist on the chain.
     // 只有 goInstitutionDetail(链上确认存在)才调 saveKnownCid。 / Only goInstitutionDetail (confirmed to exist on the chain) will adjust saveKnownCid.
-    setView({ kind: 'check-multisig', cidNumber, cidFullName });
+    setView({ kind: 'check-multisig', cidNumber, fullName });
   }, []);
 
-  const goInstitutionDetail = useCallback((cidNumber: string, cidFullName?: string) => {
-    if (cidFullName) {
-      saveKnownCid({ cidNumber, cidFullName });
+  const goInstitutionDetail = useCallback((cidNumber: string, fullName?: string) => {
+    if (fullName) {
+      saveKnownCid({ cidNumber, fullName });
       setKnownCids(loadKnownCids());
     }
     setView({ kind: 'institution-detail', cidNumber });
@@ -94,14 +94,14 @@ export function ClearingBankSection() {
         <EmptyView
           knownCids={knownCids}
           onAdd={goAdd}
-          onOpen={(s) => goInstitutionDetail(s.cidNumber, s.cidFullName)}
+          onOpen={(s) => goInstitutionDetail(s.cidNumber, s.fullName)}
         />
       )}
 
       {view.kind === 'add-input-cid' && (
         <ClearingBankAddPage
           onBack={goEmpty}
-          onSelectCandidate={(c) => goCheckMultisig(c.cidNumber, c.cidFullName)}
+          onSelectCandidate={(c) => goCheckMultisig(c.cidNumber, c.fullName)}
           onSelectKnownCid={(s) => goCheckMultisig(s, '')}
         />
       )}
@@ -109,9 +109,9 @@ export function ClearingBankSection() {
       {view.kind === 'check-multisig' && (
         <CheckMultisigView
           cidNumber={view.cidNumber}
-          cidFullName={view.cidFullName}
+          fullName={view.fullName}
           onBack={goEmpty}
-          onExists={() => goInstitutionDetail(view.cidNumber, view.cidFullName)}
+          onExists={() => goInstitutionDetail(view.cidNumber, view.fullName)}
         />
       )}
 
@@ -134,8 +134,8 @@ export function ClearingBankSection() {
               threshold: detail.threshold,
             })
           }
-          onDeclareNode={(cidNumber, cidFullName) =>
-            setView({ kind: 'declare-node', cidNumber, cidFullName })
+          onDeclareNode={(cidNumber, fullName) =>
+            setView({ kind: 'declare-node', cidNumber, fullName })
           }
         />
       )}
@@ -160,9 +160,9 @@ export function ClearingBankSection() {
       {view.kind === 'declare-node' && (
         <ClearingBankDeclareNodePage
           cidNumber={view.cidNumber}
-          cidFullName={view.cidFullName}
+          fullName={view.fullName}
           onBack={goEmpty}
-          onSuccess={() => goInstitutionDetail(view.cidNumber, view.cidFullName)}
+          onSuccess={() => goInstitutionDetail(view.cidNumber, view.fullName)}
         />
       )}
     </div>
@@ -231,7 +231,7 @@ function EmptyView({
             >
               <span className="institution-card-index">→</span>
               <div>
-                <strong>{s.cidFullName}</strong>
+                <strong>{s.fullName}</strong>
                 <code className="institution-card-address" style={{ marginLeft: 8 }}><IdentityCidText value={s.cidNumber} /></code>
               </div>
             </div>
@@ -245,12 +245,12 @@ function EmptyView({
 // ─── 子组件:链上查机构是否已存在,已存在跳详情,不存在提示去 onchina 创建 ─── / ─── Subcomponent: Check whether the mechanism already exists on the chain, jump details already exist, there is no prompt to create onchina ───
 function CheckMultisigView({
   cidNumber,
-  cidFullName,
+  fullName,
   onBack,
   onExists,
 }: {
   cidNumber: string;
-  cidFullName: string;
+  fullName: string;
   onBack: () => void;
   onExists: () => void;
 }) {
@@ -283,11 +283,11 @@ function CheckMultisigView({
         <div className="error">{error}</div>
       ) : missing ? (
         <div className="no-data">
-          <IdentityCidText value={cidFullName || cidNumber} /> 链上尚未创建机构多签。机构创建已迁至 onchina
+          <IdentityCidText value={fullName || cidNumber} /> 链上尚未创建机构多签。机构创建已迁至 onchina
           控制台,请由对应机构岗位人员在 onchina 完成创建并经投票生效后,再回本页声明清算行节点。
         </div>
       ) : (
-        <p>正在判定 <IdentityCidText value={cidFullName || cidNumber} /> 链上多签状态…</p>
+        <p>正在判定 <IdentityCidText value={fullName || cidNumber} /> 链上多签状态…</p>
       )}
     </>
   );

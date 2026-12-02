@@ -1,9 +1,19 @@
 {
+  "description": "الأردن (JO); CC58 82; دينار أردني (JOD). / 约旦公民链；编号82；约旦第纳尔JOD。",
+  "name": "CitizenChainJO",
   "id": "citizenchain-jo",
+  "chainType": "Live",
+  "protocolId": "citizenchain-jo",
   "properties": {
     "countryCode": "JO",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "المملكة الأردنية الهاشمية",
+      "short_name": "الأردن",
+      "full_name_zh": "约旦哈希姆王国",
+      "short_name_zh": "约旦",
+      "full_name_en": "Hashemite Kingdom of Jordan",
+      "short_name_en": "Jordan"
+    },
     "cc58Format": 82,
     "tokenSymbol": "JOD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbj.gov.jo/"
+    "website": "https://www.cbj.gov.jo/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainJO",
-  "chainType": "Live",
-  "protocolId": "citizenchain-jo"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

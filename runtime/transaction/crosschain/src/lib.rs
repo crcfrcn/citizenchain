@@ -85,13 +85,13 @@ pub struct RegisteredNetwork {
 impl RegisteredNetwork {
     pub fn from_entry(entry: &cc58::RegistryEntry) -> Option<Self> {
         use core::str::FromStr;
-        let country: CountryCode = entry.country_code.as_bytes().try_into().ok()?;
+        let country: CountryCode = entry.properties.country_code.as_bytes().try_into().ok()?;
         if !country.iter().all(u8::is_ascii_uppercase) {
             return None;
         }
-        let expected_name = alloc::format!("CitizenChain{}", entry.country_code);
+        let expected_name = alloc::format!("CitizenChain{}", entry.properties.country_code);
         let expected_id =
-            alloc::format!("citizenchain-{}", entry.country_code.to_ascii_lowercase());
+            alloc::format!("citizenchain-{}", entry.properties.country_code.to_ascii_lowercase());
         if entry.name != expected_name
             || entry.id != expected_id
             || entry.protocol_id != expected_id
@@ -114,7 +114,7 @@ impl RegisteredNetwork {
         if decimals > 18 {
             return None;
         }
-        let algorithms = &entry.signature_algorithms;
+        let algorithms = &entry.properties.signature_algorithms;
         if algorithms.transaction.is_empty() || algorithms.finality.is_empty() {
             return None;
         }
@@ -128,7 +128,7 @@ impl RegisteredNetwork {
                 }
             }
         }
-        let hash = entry.genesis_hash?;
+        let hash = entry.properties.genesis_hash?;
         if hash.len() != 66
             || !hash.starts_with("0x")
             || !hash[2..]
@@ -279,13 +279,11 @@ pub struct Outgoing {
     pub parent: Option<(PacketId, H256)>,
 }
 
-pub trait FeeCharger {
-    fn charge(who: &AccountId32, amount: u128) -> DispatchResult;
-}
 
 #[frame_support::pallet]
 pub mod pallet {
     use super::*;
+    use primitives::fee_policy::OnchainFeeCharger;
     use frame_system::pallet_prelude::*;
     use sp_runtime::transaction_validity::{
         InvalidTransaction, TransactionValidityWithRefund, ValidTransaction,
@@ -301,9 +299,7 @@ pub mod pallet {
         type Country: Get<CountryCode>;
         type NativeDecimals: Get<u8>;
         type RegistrationMetadata: Get<H256>;
-        #[pallet::constant]
-        type OutboundFee: Get<u128>;
-        type FeeCharger: FeeCharger;
+        type FeeCharger: primitives::fee_policy::OnchainFeeCharger<AccountId32, u128>;
         type WeightInfo: WeightInfo;
     }
 
@@ -503,8 +499,7 @@ pub mod pallet {
                 asset_origin
             };
             Self::ensure_registered_peer(target)?;
-            let fee = T::OutboundFee::get();
-            T::FeeCharger::charge(&sender, fee)?;
+            let fee = T::FeeCharger::charge(&sender, Self::fee_base(asset_origin, amount)?, false)?;
             if asset_origin == local {
                 T::Currency::transfer(
                     &sender,
@@ -670,7 +665,7 @@ pub mod pallet {
             ensure!(amount > 0, Error::<T>::ZeroAmount);
             let asset =
                 ForeignAssets::<T>::get(asset_origin).ok_or(Error::<T>::AssetUnavailable)?;
-            T::FeeCharger::charge(&from, T::OutboundFee::get())?;
+            T::FeeCharger::charge(&from, Self::fee_base(asset_origin, amount)?, false)?;
             T::Assets::transfer(asset, &from, &to, amount, Preservation::Expendable)?;
             Self::deposit_event(Event::ForeignTransferred {
                 origin: asset_origin,
@@ -756,6 +751,24 @@ pub mod pallet {
             let hash = frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default());
             ensure!(hash != H256::zero(), Error::<T>::Uninitialized);
             Ok(hash)
+        }
+
+        /// 按资产发行身份读取已验收精度，同面额计费不依赖兑换池。 / Read verified issuer precision; nominal fee bases do not depend on pools.
+        fn fee_base(asset_origin: H256, amount: u128) -> Result<u128, DispatchError> {
+            ensure!(amount > 0, Error::<T>::ZeroAmount);
+            let decimals = if asset_origin == Self::genesis()? {
+                T::NativeDecimals::get()
+            } else {
+                Self::ensure_registered_peer(asset_origin)?;
+                Peers::<T>::get(asset_origin).ok_or(Error::<T>::UnknownChain)?.decimals
+            };
+            primitives::fee_policy::transfer_fee_base(amount, decimals, T::NativeDecimals::get())
+                .ok_or_else(|| Error::<T>::Overflow.into())
+        }
+
+        /// 与实际执行期收费器使用同一公式；币种始终为本链本币。 / Share the execution charger's formula; the fee currency is always local native currency.
+        pub fn quote_fee(asset_origin: H256, amount: u128) -> Result<u128, DispatchError> {
+            Ok(primitives::fee_policy::calculate_transfer_fee(Self::fee_base(asset_origin, amount)?, false))
         }
 
         pub fn reserve(peer: H256) -> AccountId32 {

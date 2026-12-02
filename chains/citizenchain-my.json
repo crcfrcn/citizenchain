@@ -1,9 +1,19 @@
 {
+  "description": "Malaysia (MY); CC58 111; Ringgit Malaysia (MYR). / 马来西亚公民链；编号111；马来西亚林吉特MYR。",
+  "name": "CitizenChainMY",
   "id": "citizenchain-my",
+  "chainType": "Live",
+  "protocolId": "citizenchain-my",
   "properties": {
     "countryCode": "MY",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "مليسيا",
+      "short_name": "مليسيا",
+      "full_name_zh": "马来西亚",
+      "short_name_zh": "马来西亚",
+      "full_name_en": "Malaysia",
+      "short_name_en": "Malaysia"
+    },
     "cc58Format": 111,
     "tokenSymbol": "MYR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bnm.gov.my/"
+    "website": "https://www.bnm.gov.my/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMY",
-  "chainType": "Live",
-  "protocolId": "citizenchain-my"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

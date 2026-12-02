@@ -1,9 +1,19 @@
 {
+  "description": "España (ES); CC58 59; peseta española (ESP). / 西班牙公民链；编号59；西班牙比塞塔ESP。",
+  "name": "CitizenChainES",
   "id": "citizenchain-es",
+  "chainType": "Live",
+  "protocolId": "citizenchain-es",
   "properties": {
     "countryCode": "ES",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Reino de España",
+      "short_name": "España",
+      "full_name_zh": "西班牙王国",
+      "short_name_zh": "西班牙",
+      "full_name_en": "Kingdom of Spain",
+      "short_name_en": "Spain"
+    },
     "cc58Format": 59,
     "tokenSymbol": "ESP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bde.es/"
+    "website": "https://www.bde.es/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainES",
-  "chainType": "Live",
-  "protocolId": "citizenchain-es"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

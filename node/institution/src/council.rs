@@ -204,8 +204,10 @@ fn build_institution_detail_sync(
         };
 
     Ok(InstitutionDetail {
-        cid_full_name: entry.cid_full_name().to_string(),
-        cid_short_name: entry.cid_short_name().to_string(),
+        full_name: entry.full_name().to_string(),
+        short_name: entry.short_name().to_string(),
+        full_name_zh: entry.full_name_zh().to_string(),
+        short_name_zh: entry.short_name_zh().to_string(),
         full_name_en: entry.full_name_en().to_string(),
         short_name_en: entry.short_name_en().to_string(),
         cid_number: cid_number.to_string(),
@@ -297,10 +299,12 @@ impl InstitutionType {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstitutionDetail {
-    /// 机构中文全称,字段唯一对齐 runtime/CID 的 `cid_full_name`。 / The full name of the institution in Chinese, the field is uniquely aligned with runtime/CID `cid_full_name`.
-    pub cid_full_name: String,
-    /// 机构中文简称,字段唯一对齐 runtime/CID 的 `cid_short_name`。 / The Chinese abbreviation of the institution is `cid_short_name` uniquely aligned with runtime/CID in the field.
-    pub cid_short_name: String,
+    /// 机构本国语言全称,字段唯一对齐 runtime/CID 的 `full_name`。 / The native full name of the institution, the field is uniquely aligned with runtime/CID `full_name`.
+    pub full_name: String,
+    /// 机构本国语言简称,字段唯一对齐 runtime/CID 的 `short_name`。 / The native short name of the institution is `short_name` uniquely aligned with runtime/CID in the field.
+    pub short_name: String,
+    pub full_name_zh: String,
+    pub short_name_zh: String,
     /// 机构英文全称,读取当前固定 runtime/CID 接口 `full_name_en`。 / The full English name of the institution, read the current fixed runtime/CID interface `full_name_en`.
     pub full_name_en: String,
     /// 机构英文简称,读取当前固定 runtime/CID 接口 `short_name_en`。 / The English abbreviation of the institution reads the current fixed runtime/CID interface `short_name_en`.
@@ -376,10 +380,12 @@ pub struct InstitutionBalanceUpdate {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InstitutionListItem {
-    /// 机构中文全称,字段唯一对齐 runtime/CID 的 `cid_full_name`。 / The full name of the institution in Chinese, the field is uniquely aligned with runtime/CID `cid_full_name`.
-    pub cid_full_name: String,
-    /// 机构中文简称,字段唯一对齐 runtime/CID 的 `cid_short_name`。 / The Chinese abbreviation of the institution is `cid_short_name` uniquely aligned with runtime/CID in the field.
-    pub cid_short_name: String,
+    /// 机构本国语言全称,字段唯一对齐 runtime/CID 的 `full_name`。 / The native full name of the institution, the field is uniquely aligned with runtime/CID `full_name`.
+    pub full_name: String,
+    /// 机构本国语言简称,字段唯一对齐 runtime/CID 的 `short_name`。 / The native short name of the institution is `short_name` uniquely aligned with runtime/CID in the field.
+    pub short_name: String,
+    pub full_name_zh: String,
+    pub short_name_zh: String,
     /// 机构英文全称,读取当前固定 runtime/CID 接口 `full_name_en`。 / The full English name of the institution, read the current fixed runtime/CID interface `full_name_en`.
     pub full_name_en: String,
     /// 机构英文简称,读取当前固定 runtime/CID 接口 `short_name_en`。 / The English abbreviation of the institution reads the current fixed runtime/CID interface `short_name_en`.

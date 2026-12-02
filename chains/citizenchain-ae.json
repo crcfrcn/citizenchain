@@ -1,9 +1,19 @@
 {
+  "description": "الإمارات العربية المتحدة (AE); CC58 19; درهم إماراتي (AED). / 阿拉伯联合酋长国公民链；编号19；阿联酋迪拉姆AED。",
+  "name": "CitizenChainAE",
   "id": "citizenchain-ae",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ae",
   "properties": {
     "countryCode": "AE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "الإمارات العربية المتحدة",
+      "short_name": "دولة الإمارات العربية المتحدة",
+      "full_name_zh": "阿拉伯联合酋长国",
+      "short_name_zh": "阿拉伯联合酋长国",
+      "full_name_en": "United Arab Emirates",
+      "short_name_en": "United Arab Emirates"
+    },
     "cc58Format": 19,
     "tokenSymbol": "AED",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://centralbank.ae/en/"
+    "website": "https://centralbank.ae/en/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ae"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

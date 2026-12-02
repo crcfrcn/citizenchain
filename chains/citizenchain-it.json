@@ -1,9 +1,19 @@
 {
+  "description": "Italia (IT); CC58 80; lira italiana (ITL). / 意大利公民链；编号80；意大利里拉ITL。",
+  "name": "CitizenChainIT",
   "id": "citizenchain-it",
+  "chainType": "Live",
+  "protocolId": "citizenchain-it",
   "properties": {
     "countryCode": "IT",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Repubblica italiana",
+      "short_name": "Italia",
+      "full_name_zh": "意大利共和国",
+      "short_name_zh": "意大利",
+      "full_name_en": "Italian Republic",
+      "short_name_en": "Italy"
+    },
     "cc58Format": 80,
     "tokenSymbol": "ITL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bancaditalia.it/"
+    "website": "https://www.bancaditalia.it/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainIT",
-  "chainType": "Live",
-  "protocolId": "citizenchain-it"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

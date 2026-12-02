@@ -149,18 +149,18 @@ pub(crate) fn fetch_institution_detail(
         .roles;
     let threshold = fetch_institution_threshold(cid_number, manage_pallet, &finalized_hash)?;
 
-    let cid_full_name =
-        String::from_utf8(inst.cid_full_name).map_err(|_| "cid_full_name 非 UTF-8".to_string())?;
-    // 私权机构链上 cid_full_name 为空时回退展示 cid_number,避免详情页标题空白。 / On the private authority chain, cid_full_name is displayed when it is empty to display cid_number to avoid a blank title on the details page.
-    let cid_full_name = if cid_full_name.trim().is_empty() {
+    let full_name =
+        String::from_utf8(inst.full_name).map_err(|_| "full_name 非 UTF-8".to_string())?;
+    // 私权机构链上 full_name 为空时回退展示 cid_number,避免详情页标题空白。 / On the private authority chain, full_name is displayed when it is empty to display cid_number to avoid a blank title on the details page.
+    let full_name = if full_name.trim().is_empty() {
         cid_number.to_string()
     } else {
-        cid_full_name
+        full_name
     };
 
     Ok(Some(InstitutionDetail {
         cid_number: cid_number.to_string(),
-        cid_full_name,
+        full_name,
         institution_code: inst.institution_code,
         main_account_info,
         fee_account_info,

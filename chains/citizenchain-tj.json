@@ -1,9 +1,19 @@
 {
+  "description": "Тоҷикистон (TJ); CC58 147; Сомонии Тоҷикистон (TJS). / 塔吉克斯坦公民链；编号147；塔吉克斯坦索莫尼TJS。",
+  "name": "CitizenChainTJ",
   "id": "citizenchain-tj",
+  "chainType": "Live",
+  "protocolId": "citizenchain-tj",
   "properties": {
     "countryCode": "TJ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Ҷумҳурии Тоҷикистон",
+      "short_name": "Тоҷикистон",
+      "full_name_zh": "塔吉克斯坦共和国",
+      "short_name_zh": "塔吉克斯坦",
+      "full_name_en": "Republic of Tajikistan",
+      "short_name_en": "Tajikistan"
+    },
     "cc58Format": 147,
     "tokenSymbol": "TJS",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nbt.tj/"
+    "website": "https://www.nbt.tj/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTJ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-tj"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -51,7 +51,7 @@ pub(crate) fn build_request_sync(
     if load_pending(app)?.is_some() {
         return Err("本机已有尚未完成的 GRANDPA 换钥流程".to_string());
     }
-    let cid_short_name = crate::key::local::cid_short_name_for_cid(actor_cid_number)?;
+    let short_name = crate::key::local::short_name_for_cid(actor_cid_number)?;
     let (finalized_hash, finalized_number) = finalized_context()?;
     let genesis_hash = H256::from(nodeclient::signing::fetch_genesis_hash()?);
     let old_public_key = fetch_current_public_key(actor_cid_number, &finalized_hash)?;
@@ -121,7 +121,7 @@ pub(crate) fn build_request_sync(
 
     let pending = PendingKeyChange {
         actor_cid_number: actor_cid_number.to_string(),
-        cid_short_name,
+        short_name,
         old_public_key: format!("0x{}", hex::encode(old_public_key)),
         new_public_key: format!("0x{}", hex::encode(new_public_key)),
         change_kind: local_kind,

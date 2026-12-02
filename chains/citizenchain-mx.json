@@ -1,9 +1,19 @@
 {
+  "description": "México (MX); CC58 110; peso mexicano (MXN). / 墨西哥公民链；编号110；墨西哥比索MXN。",
+  "name": "CitizenChainMX",
   "id": "citizenchain-mx",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mx",
   "properties": {
     "countryCode": "MX",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Estados Unidos Mexicanos",
+      "short_name": "México",
+      "full_name_zh": "墨西哥合众国",
+      "short_name_zh": "墨西哥",
+      "full_name_en": "United Mexican States",
+      "short_name_en": "Mexico"
+    },
     "cc58Format": 110,
     "tokenSymbol": "MXN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.banxico.org.mx/"
+    "website": "https://www.banxico.org.mx/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMX",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mx"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

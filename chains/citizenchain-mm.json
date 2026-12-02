@@ -1,9 +1,19 @@
 {
+  "description": "မြန်မာ (MM); CC58 103; မြန်မာ ကျပ် (MMK). / 缅甸公民链；编号103；缅甸元MMK。",
+  "name": "CitizenChainMM",
   "id": "citizenchain-mm",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mm",
   "properties": {
     "countryCode": "MM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "ပြည်ထောင်စု သမ္မတ မြန်မာနိုင်ငံတော်",
+      "short_name": "မြန်မာ",
+      "full_name_zh": "缅甸联邦共和国",
+      "short_name_zh": "缅甸",
+      "full_name_en": "Republic of the Union of Myanmar",
+      "short_name_en": "Myanmar"
+    },
     "cc58Format": 103,
     "tokenSymbol": "MMK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbm.gov.mm/"
+    "website": "https://www.cbm.gov.mm/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mm"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

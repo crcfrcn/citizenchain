@@ -28,17 +28,17 @@ pub fn fetch_stored_action(proposal_id: u128) -> Result<Option<ProposalAction>, 
 }
 
 /// 生成 multisig-transfer 列表摘要。 / Generate a multisig-transfer list summary.
-pub fn format_summary<F>(action: &ProposalAction, resolve_cid_full_name: F) -> String
+pub fn format_summary<F>(action: &ProposalAction, resolve_full_name: F) -> String
 where
     F: Fn(&str) -> Option<String>,
 {
     match action {
         crate::types::ProposalAction::Transfer(detail) => {
-            format_transfer_summary(detail, resolve_cid_full_name)
+            format_transfer_summary(detail, resolve_full_name)
         }
         crate::types::ProposalAction::SafetyFund(detail) => format_safety_fund_summary(detail),
         crate::types::ProposalAction::Sweep(detail) => {
-            format_sweep_summary(detail, resolve_cid_full_name)
+            format_sweep_summary(detail, resolve_full_name)
         }
     }
 }
@@ -268,7 +268,7 @@ fn format_amount_fen(amount_fen: &str) -> String {
     format!("{yuan_grouped}.{cents:02}")
 }
 
-fn format_transfer_summary<F>(detail: &TransferProposalDetail, resolve_cid_full_name: F) -> String
+fn format_transfer_summary<F>(detail: &TransferProposalDetail, resolve_full_name: F) -> String
 where
     F: Fn(&str) -> Option<String>,
 {
@@ -276,7 +276,7 @@ where
     let actor = detail
         .actor_cid_number
         .as_deref()
-        .and_then(resolve_cid_full_name)
+        .and_then(resolve_full_name)
         .unwrap_or_else(|| "个人多签".to_string());
     format!(
         "{actor}转账 {} 元：{remark_short}",
@@ -288,11 +288,11 @@ fn format_safety_fund_summary(detail: &SafetyFundProposalDetail) -> String {
     format!("安全基金转账 {} 元", format_amount_fen(&detail.amount_fen))
 }
 
-fn format_sweep_summary<F>(detail: &SweepProposalDetail, resolve_cid_full_name: F) -> String
+fn format_sweep_summary<F>(detail: &SweepProposalDetail, resolve_full_name: F) -> String
 where
     F: Fn(&str) -> Option<String>,
 {
-    let inst_name = resolve_cid_full_name(&detail.actor_cid_number)
+    let inst_name = resolve_full_name(&detail.actor_cid_number)
         .unwrap_or_else(|| detail.actor_cid_number.clone());
     format!(
         "手续费划转 {} 元：{inst_name}",

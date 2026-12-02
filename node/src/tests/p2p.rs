@@ -130,7 +130,7 @@ fn test_chain_spec() -> crate::chain::ChainSpec {
     properties.insert("tokenDecimals".into(), serde_json::json!(2));
     properties.insert("tokenSymbol".into(), serde_json::json!("GMB"));
 
-    crate::chain::ChainSpec::builder(wasm, None)
+    crate::chain::ChainSpec::builder(wasm, crate::chain::Extensions::default())
         .with_name("CitizenChain P2P Bad Block Test")
         .with_id("citizenchain-p2p-bad-block-test")
         .with_chain_type(ChainType::Development)

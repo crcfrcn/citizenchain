@@ -1,9 +1,19 @@
 {
+  "description": "Marshall Islands (MH); CC58 183; Token code pending. / 马绍尔群岛公民链；编号183；独立币种代码待补充。",
+  "name": "CitizenChainMH",
   "id": "citizenchain-mh",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mh",
   "properties": {
     "countryCode": "MH",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of the Marshall Islands",
+      "short_name": "M̧ajeļ",
+      "full_name_zh": "马绍尔群岛共和国",
+      "short_name_zh": "马绍尔群岛",
+      "full_name_en": "Republic of the Marshall Islands",
+      "short_name_en": "Marshall Islands"
+    },
     "cc58Format": 183,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://mof.gov.mh/"
+    "website": "https://mof.gov.mh/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMH",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mh"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -87,9 +87,17 @@ pub struct LegalRepresentative<AccountName, CidNumber> {
 )]
 pub struct InstitutionInfo<BlockNumber, AccountName, CidNumber> {
     /// 机构全称。 / The full name of the institution.
-    pub cid_full_name: AccountName,
+    pub full_name: AccountName,
     /// 机构简称。 / Abbreviation of the institution.
-    pub cid_short_name: AccountName,
+    pub short_name: AccountName,
+    /// 中文全称。 / Chinese full name.
+    pub full_name_zh: AccountName,
+    /// 中文简称。 / Chinese short name.
+    pub short_name_zh: AccountName,
+    /// 英文全称。 / English full name.
+    pub full_name_en: AccountName,
+    /// 英文简称。 / English short name.
+    pub short_name_en: AccountName,
     /// 所属镇代码。非镇行政区机构与当前私权机构写空值;镇行政区公权机构由注册局创建时写入。 / The town code. Write empty values for non-town administrative institutions and current private institutions; write empty values for public institutions in township administrative regions when they are created by the Registration Bureau.
     pub town_code: AccountName,
     /// 法定代表人公开人员信息。创世没有真实任免资料时为 None。 / The legal representative discloses personnel information. When there is no real appointment and dismissal information in Genesis, it is None.

@@ -1,9 +1,19 @@
 {
+  "description": "Қазақстан (KZ); CC58 89; Қазақстан теңгесі (KZT). / 哈萨克斯坦公民链；编号89；哈萨克斯坦坚戈KZT。",
+  "name": "CitizenChainKZ",
   "id": "citizenchain-kz",
+  "chainType": "Live",
+  "protocolId": "citizenchain-kz",
   "properties": {
     "countryCode": "KZ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Қазақстан Республикасы",
+      "short_name": "Қазақстан",
+      "full_name_zh": "哈萨克斯坦共和国",
+      "short_name_zh": "哈萨克斯坦",
+      "full_name_en": "Republic of Kazakhstan",
+      "short_name_en": "Kazakhstan"
+    },
     "cc58Format": 89,
     "tokenSymbol": "KZT",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://nationalbank.kz/"
+    "website": "https://nationalbank.kz/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainKZ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-kz"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

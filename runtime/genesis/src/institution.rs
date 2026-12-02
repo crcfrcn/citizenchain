@@ -144,8 +144,12 @@ fn insert_public_account<T: publicentity::Config>(
 /// 构建期断言 CID 格式合法、公权家族且协议账户集合完整。 / The construction period assertions CID format is legal, the public power family and the agreement account collection is complete.
 fn insert_derived_public_institution<T: publicentity::Config>(
     cid_number: &str,
-    cid_full_name: &str,
-    cid_short_name: &str,
+    full_name: &str,
+    short_name: &str,
+    full_name_zh: &str,
+    short_name_zh: &str,
+    full_name_en: &str,
+    short_name_en: &str,
 ) {
     let parts = primitives::cid::number::parse_cid_number_parts(cid_number)
         .unwrap_or_else(|e| panic!("genesis derived cid {cid_number} 非法: {e}"));
@@ -167,8 +171,13 @@ fn insert_derived_public_institution<T: publicentity::Config>(
     publicentity::Institutions::<T>::insert(
         &cid,
         PublicInstitutionInfoOf::<T> {
-            cid_full_name: bounded_name(cid_full_name),
-            cid_short_name: bounded_name(cid_short_name),
+            full_name: bounded_name(full_name),
+            short_name: bounded_name(short_name),
+            full_name_zh: bounded_name(full_name_zh),
+            short_name_zh: bounded_name(short_name_zh),
+            full_name_en: bounded_name(full_name_en),
+            short_name_en: bounded_name(short_name_en),
+
             town_code: BoundedVec::new(),
             // 法定代表人不是创世必填项：创世字段为空，后续依法任命时原子写入。 / The legal representative is not a must-fill item for Genesis: the Genesis field is empty, and the atom is written in the subsequent appointment according to law.
             // 人员无有效绑定时，法定代表人席位保持空缺。 / When there is no valid binding of personnel, the seat of the legal representative remains vacant.
@@ -247,8 +256,12 @@ fn insert_derived_account<T: publicentity::Config>(
 
 fn insert_public_institution<T: publicentity::Config>(
     cid_number: &'static str,
-    cid_full_name: &'static str,
-    cid_short_name: &'static str,
+    full_name: &'static str,
+    short_name: &'static str,
+    full_name_zh: &'static str,
+    short_name_zh: &'static str,
+    full_name_en: &'static str,
+    short_name_en: &'static str,
     main_account: [u8; 32],
     fee_account: [u8; 32],
 ) {
@@ -262,8 +275,13 @@ fn insert_public_institution<T: publicentity::Config>(
     publicentity::Institutions::<T>::insert(
         &cid,
         PublicInstitutionInfoOf::<T> {
-            cid_full_name: bounded_static_name::<T>(cid_full_name, "cid_full_name", cid_number),
-            cid_short_name: bounded_static_name::<T>(cid_short_name, "cid_short_name", cid_number),
+            full_name: bounded_static_name::<T>(full_name, "full_name", cid_number),
+            short_name: bounded_static_name::<T>(short_name, "short_name", cid_number),
+            full_name_zh: bounded_static_name::<T>(full_name_zh, "full_name_zh", cid_number),
+            short_name_zh: bounded_static_name::<T>(short_name_zh, "short_name_zh", cid_number),
+            full_name_en: bounded_static_name::<T>(full_name_en, "full_name_en", cid_number),
+            short_name_en: bounded_static_name::<T>(short_name_en, "short_name_en", cid_number),
+
             town_code: BoundedVec::new(),
             // 固定创世机构同样允许尚未任命法定代表人；字段必须保持为空。 / Fixed creation institutions also allow legal representatives who have not been appointed; the fields must remain blank.
             legal_representative: None,
@@ -484,8 +502,13 @@ where
     privateentity::Institutions::<T>::insert(
         &cid,
         PrivateInstitutionInfoOf::<T> {
-            cid_full_name: bounded_name(foundation.cid_full_name.as_bytes(), "机构全称"),
-            cid_short_name: bounded_name(foundation.cid_short_name.as_bytes(), "机构简称"),
+            full_name: bounded_name(foundation.full_name.as_bytes(), "机构全称"),
+            short_name: bounded_name(foundation.short_name.as_bytes(), "机构简称"),
+            full_name_zh: bounded_name(foundation.full_name_zh.as_bytes(), "full_name_zh"),
+            short_name_zh: bounded_name(foundation.short_name_zh.as_bytes(), "short_name_zh"),
+            full_name_en: bounded_name(foundation.full_name_en.as_bytes(), "full_name_en"),
+            short_name_en: bounded_name(foundation.short_name_en.as_bytes(), "short_name_en"),
+
             town_code: BoundedVec::new(),
             legal_representative: has_person.then(|| LegalRepresentative {
                 family_name: bounded_name(
@@ -582,8 +605,9 @@ where
 /// 创世直铸国家/省/市公权机构（注册与创世目录）：纯枚举（primitives 单源）。 / Genesis directly casts national/provincial/municial public authority institutions (registration and creation catalog): pure enumeration (primitives single source).
 /// → 落地存储;账户由 CID 号确定性派生,与 296 常量互不重号。 / → Landing storage; the account is derived from the certainty of the CID number and does not overlap with the 296 constant.
 fn build_template_institutions<T: publicentity::Config>() {
-    primitives::cid::official_derive::for_each_public_institution(|cid, full, short| {
-        insert_derived_public_institution::<T>(cid, full, short);
+    primitives::cid::official_derive::for_each_public_institution(|item| {
+        insert_derived_public_institution::<T>(item.cid_number, item.full_name, item.short_name,
+            item.full_name_zh, item.short_name_zh, item.full_name_en, item.short_name_en);
     });
 }
 
@@ -594,8 +618,12 @@ where
     for node in COUNTRY_CB.iter() {
         insert_public_institution::<T>(
             node.cid_number,
-            node.cid_full_name,
-            node.cid_short_name,
+            node.full_name,
+            node.short_name,
+            node.full_name_zh,
+            node.short_name_zh,
+            node.full_name_en,
+            node.short_name_en,
             node.main_account,
             node.fee_account,
         );
@@ -607,8 +635,12 @@ where
     for node in COUNTRY_CH.iter() {
         insert_public_institution::<T>(
             node.cid_number,
-            node.cid_full_name,
-            node.cid_short_name,
+            node.full_name,
+            node.short_name,
+            node.full_name_zh,
+            node.short_name_zh,
+            node.full_name_en,
+            node.short_name_en,
             node.main_account,
             node.fee_account,
         );
@@ -622,8 +654,12 @@ where
     for node in COUNTRY_ZF.iter() {
         insert_public_institution::<T>(
             node.cid_number,
-            node.cid_full_name,
-            node.cid_short_name,
+            node.full_name,
+            node.short_name,
+            node.full_name_zh,
+            node.short_name_zh,
+            node.full_name_en,
+            node.short_name_en,
             node.main_account,
             node.fee_account,
         );
@@ -631,8 +667,12 @@ where
     for node in COUNTRY_JC.iter() {
         insert_public_institution::<T>(
             node.cid_number,
-            node.cid_full_name,
-            node.cid_short_name,
+            node.full_name,
+            node.short_name,
+            node.full_name_zh,
+            node.short_name_zh,
+            node.full_name_en,
+            node.short_name_en,
             node.main_account,
             node.fee_account,
         );
@@ -640,8 +680,12 @@ where
     for node in COUNTRY_SF.iter() {
         insert_public_institution::<T>(
             node.cid_number,
-            node.cid_full_name,
-            node.cid_short_name,
+            node.full_name,
+            node.short_name,
+            node.full_name_zh,
+            node.short_name_zh,
+            node.full_name_en,
+            node.short_name_en,
             node.main_account,
             node.fee_account,
         );
@@ -649,8 +693,12 @@ where
     for node in COUNTRY_LF.iter() {
         insert_public_institution::<T>(
             node.cid_number,
-            node.cid_full_name,
-            node.cid_short_name,
+            node.full_name,
+            node.short_name,
+            node.full_name_zh,
+            node.short_name_zh,
+            node.full_name_en,
+            node.short_name_en,
             node.main_account,
             node.fee_account,
         );
@@ -658,8 +706,12 @@ where
     for node in COUNTRY_JY.iter() {
         insert_public_institution::<T>(
             node.cid_number,
-            node.cid_full_name,
-            node.cid_short_name,
+            node.full_name,
+            node.short_name,
+            node.full_name_zh,
+            node.short_name_zh,
+            node.full_name_en,
+            node.short_name_en,
             node.main_account,
             node.fee_account,
         );

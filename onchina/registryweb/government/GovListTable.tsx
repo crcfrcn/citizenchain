@@ -30,7 +30,7 @@ function areaText(row: InstitutionListRow) {
 }
 
 function nameText(row: InstitutionListRow) {
-  return row.cidFullName || row.cidShortName || '';
+  return row.fullName || row.shortName || '';
 }
 
 function statusTag(status: string | null | undefined, labels: Record<string, string>) {

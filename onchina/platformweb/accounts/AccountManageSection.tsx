@@ -16,7 +16,7 @@ export type AccountManageSectionProps = {
 
 export function AccountManageSection({ auth }: AccountManageSectionProps) {
   const [cidNumber, setCidNumber] = useState('');
-  const [cidFullName, setCidFullName] = useState('');
+  const [fullName, setFullName] = useState('');
   const [accounts, setAccounts] = useState<InstitutionAccount[]>([]);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -35,7 +35,7 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
         if (cancelled) return;
         const cid = detail.institution.cidNumber;
         setCidNumber(cid);
-        setCidFullName(detail.institution.cidFullName ?? '');
+        setFullName(detail.institution.fullName ?? '');
         // 账户明细一律从链上真源读取(/accounts 后端已改链读)。 / All account details are read from the real source on the chain (/accounts back-end has been changed to chain reading).
         const list = await listAccounts(auth, cid);
         if (!cancelled) setAccounts(list);
@@ -98,7 +98,7 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
       <CreateAccountModal
         auth={auth}
         cidNumber={cidNumber}
-        cidFullName={cidFullName}
+        fullName={fullName}
         existingAccounts={accounts}
         open={createOpen}
         onCancel={() => setCreateOpen(false)}

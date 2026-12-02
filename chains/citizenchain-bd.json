@@ -1,9 +1,19 @@
 {
+  "description": "বাংলাদেশ (BD); CC58 32; বাংলাদেশী টাকা (BDT). / 孟加拉国公民链；编号32；孟加拉塔卡BDT。",
+  "name": "CitizenChainBD",
   "id": "citizenchain-bd",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bd",
   "properties": {
     "countryCode": "BD",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "বাংলাদেশ গণপ্রজাতন্ত্রী",
+      "short_name": "বাংলাদেশ",
+      "full_name_zh": "孟加拉人民共和国",
+      "short_name_zh": "孟加拉国",
+      "full_name_en": "People's Republic of Bangladesh",
+      "short_name_en": "Bangladesh"
+    },
     "cc58Format": 32,
     "tokenSymbol": "BDT",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bb.org.bd/"
+    "website": "https://www.bb.org.bd/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBD",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bd"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

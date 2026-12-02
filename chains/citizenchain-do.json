@@ -1,9 +1,19 @@
 {
+  "description": "República Dominicana (DO); CC58 54; peso dominicano (DOP). / 多米尼加共和国公民链；编号54；多米尼加比索DOP。",
+  "name": "CitizenChainDO",
   "id": "citizenchain-do",
+  "chainType": "Live",
+  "protocolId": "citizenchain-do",
   "properties": {
     "countryCode": "DO",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República Dominicana",
+      "short_name": "República Dominicana",
+      "full_name_zh": "多明尼加共和国",
+      "short_name_zh": "多明尼加",
+      "full_name_en": "Dominican Republic",
+      "short_name_en": "Dominican Republic"
+    },
     "cc58Format": 54,
     "tokenSymbol": "DOP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bancentral.gov.do/"
+    "website": "https://www.bancentral.gov.do/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainDO",
-  "chainType": "Live",
-  "protocolId": "citizenchain-do"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -154,7 +154,7 @@ export const EducationListTable: React.FC<Props> = ({
       { title: '身份CID号', dataIndex: 'cidNumber', width: 260, align: 'center', render: (value: string) => <IdentityCidText value={value} /> },
       {
         title: '机构全称',
-        dataIndex: 'cidFullName',
+        dataIndex: 'fullName',
         width: 180,
         align: 'center',
         render: (v: string | null) =>

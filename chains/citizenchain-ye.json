@@ -1,9 +1,19 @@
 {
+  "description": "اليمن (YE); CC58 163; ريال يمني (YER). / 也门公民链；编号163；也门里亚尔YER。",
+  "name": "CitizenChainYE",
   "id": "citizenchain-ye",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ye",
   "properties": {
     "countryCode": "YE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "الجمهورية اليمنية",
+      "short_name": "اليَمَن",
+      "full_name_zh": "也门共和国",
+      "short_name_zh": "也门",
+      "full_name_en": "Republic of Yemen",
+      "short_name_en": "Yemen"
+    },
     "cc58Format": 163,
     "tokenSymbol": "YER",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cby-ye.com/"
+    "website": "https://www.cby-ye.com/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainYE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ye"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

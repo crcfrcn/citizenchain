@@ -1,9 +1,19 @@
 {
+  "description": "ລາວ (LA); CC58 90; ລາວ ກີບ (LAK). / 老挝公民链；编号90；老挝基普LAK。",
+  "name": "CitizenChainLA",
   "id": "citizenchain-la",
+  "chainType": "Live",
+  "protocolId": "citizenchain-la",
   "properties": {
     "countryCode": "LA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "ສາທາລະນະ ຊາທິປະໄຕ ຄົນລາວ ຂອງ",
+      "short_name": "ສປປລາວ",
+      "full_name_zh": "老挝人民民主共和国",
+      "short_name_zh": "老挝",
+      "full_name_en": "Lao People's Democratic Republic",
+      "short_name_en": "Laos"
+    },
     "cc58Format": 90,
     "tokenSymbol": "LAK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://bol.gov.la/en/"
+    "website": "https://bol.gov.la/en/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-la"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

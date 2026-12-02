@@ -14,7 +14,7 @@ use crate::authentication::login::require_admin_any;
 use crate::authentication::operation_auth::AdminActionType;
 use crate::authorization::get_visible_scope;
 use crate::institutions::{
-    resolve_legal_representative_scope_for_institution, validate_cid_full_name,
+    resolve_legal_representative_scope_for_institution,
     validate_legal_representative_required,
 };
 use crate::institutions::{
@@ -22,7 +22,7 @@ use crate::institutions::{
 };
 use crate::*;
 
-pub async fn check_cid_full_name(
+pub async fn check_full_name(
     State(state): State<AppState>,
     headers: HeaderMap,
     axum::extract::Query(params): axum::extract::Query<CheckNameQuery>,
@@ -34,9 +34,9 @@ pub async fn check_cid_full_name(
     if let Err(resp) = crate::authorization::rules::ensure_registry_admin(&ctx) {
         return resp;
     }
-    let cid_full_name = params.cid_full_name.trim().to_string();
-    if cid_full_name.is_empty() {
-        return api_error(StatusCode::BAD_REQUEST, 1001, "cid_full_name is required");
+    let full_name = params.full_name.trim().to_string();
+    if full_name.is_empty() {
+        return api_error(StatusCode::BAD_REQUEST, 1001, "full_name is required");
     }
     // 公法人/公权机构走"同市同全称"查重;私权机构仍全国查重。 / Public legal persons/public authorities go to the "same city and the same full name" to check the weight; private rights institutions are still checked nationwide.
     let is_public_legal = params.subject_property.as_deref().map(str::trim) == Some("G");
@@ -71,7 +71,7 @@ pub async fn check_cid_full_name(
                 );
             }
         };
-        let cid_full_name = cid_full_name.clone();
+        let full_name = full_name.clone();
         match state.db.with_client(move |conn| {
             let row = conn
                 .query_one(
@@ -80,7 +80,7 @@ pub async fn check_cid_full_name(
                         WHERE record_kind = 'PUBLIC' AND full_name = $1
                           AND province_code = $2 AND city_code = $3
                      )",
-                    &[&cid_full_name, &province_code, &city_code],
+                    &[&full_name, &province_code, &city_code],
                 )
                 .map_err(|e| format!("query city name conflict failed: {e}"))?;
             Ok(row.get(0))
@@ -94,7 +94,7 @@ pub async fn check_cid_full_name(
     } else {
         match state
             .db
-            .cid_full_name_exists(&cid_full_name, None, None, None)
+            .full_name_exists(&full_name, None, None, None)
         {
             Ok(v) => v,
             Err(err) => {
@@ -115,7 +115,7 @@ pub async fn check_cid_full_name(
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckNameQuery {
-    pub cid_full_name: String,
+    pub full_name: String,
     /// 主体属性:G 公法人机构走"同市同全称"查重。 / Main attribute: G public and legal persons go to "the same city and the same full name" to check the weight.
     pub subject_property: Option<String>,
     pub city_name: Option<String>,
@@ -283,7 +283,7 @@ pub(crate) async fn update_institution(
     }) else {
         return api_error(StatusCode::NOT_FOUND, 1004, "institution not found");
     };
-    let old_cid_full_name = existing.cid_full_name.clone().unwrap_or_default();
+    let old_full_name = existing.full_name.clone().unwrap_or_default();
     let old_parent_cid_number = existing.parent_cid_number.clone().unwrap_or_default();
     let scope = get_visible_scope(&ctx);
     if !scope.includes_institution(
@@ -295,30 +295,20 @@ pub(crate) async fn update_institution(
         return api_error(StatusCode::FORBIDDEN, 1003, "out of admin scope");
     }
 
-    if let Some(raw) = input
-        .cid_full_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-    {
-        let new_name = match validate_cid_full_name(raw) {
-            Ok(v) => v,
-            Err(e) => return service_error_to_response(e),
-        };
-        let conflict = match state
-            .db
-            .cid_full_name_exists(&new_name, None, None, Some(&cid_number))
-        {
-            Ok(v) => v,
-            Err(err) => {
-                let message = format!("query institution name failed: {err}");
-                return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, message.as_str());
+    // 名称属于链上登记。本接口仅编辑链下资料，不得覆盖最终块投影。
+    for (submitted, registered) in [
+        (&input.full_name, &existing.full_name),
+        (&input.short_name, &existing.short_name),
+        (&input.full_name_zh, &existing.full_name_zh),
+        (&input.short_name_zh, &existing.short_name_zh),
+        (&input.full_name_en, &existing.full_name_en),
+        (&input.short_name_en, &existing.short_name_en),
+    ] {
+        if let Some(name) = submitted {
+            if registered.as_deref() != Some(name.as_str()) {
+                return api_error(StatusCode::CONFLICT, 1007, "名称六字段必须通过链上机构登记交易修改，不能由链下资料覆盖");
             }
-        };
-        if conflict {
-            return api_error(StatusCode::CONFLICT, 1007, "该机构全称已被使用");
         }
-        existing.cid_full_name = Some(new_name);
     }
     if input.parent_cid_number.is_some() {
         let raw = input
@@ -457,8 +447,8 @@ pub(crate) async fn update_institution(
         Some(cid_number.clone()),
         serde_json::json!({
             "cidNumber": cid_number.clone(),
-            "oldCidFullName": old_cid_full_name,
-            "newCidFullName": existing.cid_full_name.clone().unwrap_or_default(),
+            "oldFullName": old_full_name,
+            "newFullName": existing.full_name.clone().unwrap_or_default(),
             "oldParentCidNumber": old_parent_cid_number,
             "parentCidNumber": existing.parent_cid_number.clone().unwrap_or_default(),
             "familyName": existing.legal_representative.as_ref().map(|value| value.family_name.clone()).unwrap_or_default(),
@@ -622,7 +612,7 @@ pub async fn search_parent_institutions(
             );
             output.push(ParentInstitutionRow {
                 cid_number: row.get(0),
-                cid_full_name: row.get(1),
+                full_name: row.get(1),
                 private_type: row.get(2),
                 partnership_kind: row.get(3),
                 category,

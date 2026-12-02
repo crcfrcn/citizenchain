@@ -27,14 +27,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 type Props = {
   cidNumber: string;
-  cidFullName: string;
+  fullName: string;
   onBack: () => void;
   onSuccess: () => void;
 };
 
 type Step = 'form' | 'testing' | 'tested' | 'qr' | 'submit' | 'done' | 'error';
 
-export function ClearingBankDeclareNodePage({ cidNumber, cidFullName, onBack, onSuccess }: Props) {
+export function ClearingBankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess }: Props) {
   const [step, setStep] = useState<Step>('form');
   const [error, setError] = useState<string | null>(null);
 
@@ -176,7 +176,7 @@ export function ClearingBankDeclareNodePage({ cidNumber, cidFullName, onBack, on
       <button className="back-button" onClick={onBack}>← 返回</button>
       <div className="institution-list-header">
         <h2>声明清算行节点</h2>
-        <span className="institution-list-summary">{cidFullName} (<IdentityCidText value={cidNumber} />)</span>
+        <span className="institution-list-summary">{fullName} (<IdentityCidText value={cidNumber} />)</span>
       </div>
 
       {step === 'form' || step === 'testing' || step === 'tested' || step === 'error' ? (

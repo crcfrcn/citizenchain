@@ -10,7 +10,7 @@ use tauri::AppHandle;
 /// 钱包账户签名模式闭集。 / Wallet account signature mode closed set.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum SignMode {
+pub enum SignMode {
     /// 本机 powr 私钥签名。 / Local powr private key signature.
     Hot,
     /// CitizenWallet 离线扫码签名。 / CitizenWallet scans the code to sign offline.

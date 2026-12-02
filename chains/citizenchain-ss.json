@@ -1,9 +1,19 @@
 {
+  "description": "South Sudan (SS); CC58 142; South Sudanese Pound (SSP). / 南苏丹公民链；编号142；南苏丹镑SSP。",
+  "name": "CitizenChainSS",
   "id": "citizenchain-ss",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ss",
   "properties": {
     "countryCode": "SS",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of South Sudan",
+      "short_name": "South Sudan",
+      "full_name_zh": "南苏丹共和国",
+      "short_name_zh": "南苏丹",
+      "full_name_en": "Republic of South Sudan",
+      "short_name_en": "South Sudan"
+    },
     "cc58Format": 142,
     "tokenSymbol": "SSP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.boss.gov.ss/"
+    "website": "https://www.boss.gov.ss/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSS",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ss"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

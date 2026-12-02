@@ -1,9 +1,19 @@
 {
+  "description": "Naoero (NR); CC58 185; Token code pending. / 瑙鲁公民链；编号185；独立币种代码待补充。",
+  "name": "CitizenChainNR",
   "id": "citizenchain-nr",
+  "chainType": "Live",
+  "protocolId": "citizenchain-nr",
   "properties": {
     "countryCode": "NR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of Nauru",
+      "short_name": "Nauru",
+      "full_name_zh": "瑙鲁共和国",
+      "short_name_zh": "瑙鲁",
+      "full_name_en": "Republic of Nauru",
+      "short_name_en": "Nauru"
+    },
     "cc58Format": 185,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nauru.gov.nr/"
+    "website": "https://www.nauru.gov.nr/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainNR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-nr"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

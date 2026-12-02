@@ -1,9 +1,19 @@
 {
+  "description": "Belize (BZ); CC58 43; Belize Dollar (BZD). / 伯利兹公民链；编号43；伯利兹元BZD。",
+  "name": "CitizenChainBZ",
   "id": "citizenchain-bz",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bz",
   "properties": {
     "countryCode": "BZ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Belize",
+      "short_name": "Belize",
+      "full_name_zh": "伯利兹",
+      "short_name_zh": "伯利兹",
+      "full_name_en": "Belize",
+      "short_name_en": "Belize"
+    },
     "cc58Format": 43,
     "tokenSymbol": "BZD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.centralbank.org.bz/"
+    "website": "https://www.centralbank.org.bz/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBZ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bz"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -1,9 +1,19 @@
 {
+  "description": "Liberia (LR); CC58 93; Liberian Dollar (LRD). / 利比里亚公民链；编号93；利比里亚元LRD。",
+  "name": "CitizenChainLR",
   "id": "citizenchain-lr",
+  "chainType": "Live",
+  "protocolId": "citizenchain-lr",
   "properties": {
     "countryCode": "LR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of Liberia",
+      "short_name": "Liberia",
+      "full_name_zh": "利比里亚共和国",
+      "short_name_zh": "利比里亚",
+      "full_name_en": "Republic of Liberia",
+      "short_name_en": "Liberia"
+    },
     "cc58Format": 93,
     "tokenSymbol": "LRD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbl.org.lr/"
+    "website": "https://www.cbl.org.lr/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-lr"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

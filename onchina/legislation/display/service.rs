@@ -22,7 +22,7 @@ const PROPOSAL_KIND_LEGISLATION: u8 = 2;
 pub(crate) async fn build_display_board(
     identity: &NodeInstitutionIdentity,
     institution_code: String,
-    cid_short_name: Option<String>,
+    short_name: Option<String>,
     scope_label: String,
 ) -> Result<DisplayBoard, String> {
     let at = onchina::chain_runtime::finalized_block_hash().await?;
@@ -70,7 +70,7 @@ pub(crate) async fn build_display_board(
 
     Ok(DisplayBoard {
         institution_code,
-        cid_short_name,
+        short_name,
         scope_label,
         roster_total: roster.len() as u32,
         active_proposals,

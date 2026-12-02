@@ -33,13 +33,13 @@ pub(crate) fn fetch_stored_action(proposal_id: u128) -> Result<Option<ProposalAc
 }
 
 /// 生成业务模块列表摘要。 / Generate a summary of the list of business modules.
-pub(crate) fn format_summary<F>(action: &ProposalAction, resolve_cid_full_name: F) -> String
+pub(crate) fn format_summary<F>(action: &ProposalAction, resolve_full_name: F) -> String
 where
     F: Fn(&str) -> Option<String>,
 {
     match action {
         crate::business::ProposalAction::TransferModule(action) => {
-            nodemultisig::proposal::format_summary(action, resolve_cid_full_name)
+            nodemultisig::proposal::format_summary(action, resolve_full_name)
         }
     }
 }

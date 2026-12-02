@@ -1,9 +1,19 @@
 {
+  "description": "Kiribati (KI); CC58 177; Token code pending. / 基里巴斯公民链；编号177；独立币种代码待补充。",
+  "name": "CitizenChainKI",
   "id": "citizenchain-ki",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ki",
   "properties": {
     "countryCode": "KI",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Ribaberiki Kiribati",
+      "short_name": "Kiribati",
+      "full_name_zh": "基里巴斯共和国",
+      "short_name_zh": "基里巴斯",
+      "full_name_en": "Independent and Sovereign Republic of Kiribati",
+      "short_name_en": "Kiribati"
+    },
     "cc58Format": 177,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.mfed.gov.ki/"
+    "website": "https://www.mfed.gov.ki/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainKI",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ki"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

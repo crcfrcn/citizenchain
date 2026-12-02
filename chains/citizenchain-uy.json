@@ -1,9 +1,19 @@
 {
+  "description": "Uruguay (UY); CC58 157; peso uruguayo (UYU). / 乌拉圭公民链；编号157；乌拉圭比索UYU。",
+  "name": "CitizenChainUY",
   "id": "citizenchain-uy",
+  "chainType": "Live",
+  "protocolId": "citizenchain-uy",
   "properties": {
     "countryCode": "UY",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República Oriental del Uruguay",
+      "short_name": "Uruguay",
+      "full_name_zh": "乌拉圭东岸共和国",
+      "short_name_zh": "乌拉圭",
+      "full_name_en": "Oriental Republic of Uruguay",
+      "short_name_en": "Uruguay"
+    },
     "cc58Format": 157,
     "tokenSymbol": "UYU",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcu.gub.uy/"
+    "website": "https://www.bcu.gub.uy/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainUY",
-  "chainType": "Live",
-  "protocolId": "citizenchain-uy"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

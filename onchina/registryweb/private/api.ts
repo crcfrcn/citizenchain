@@ -35,13 +35,13 @@ export type {
   UpdateInstitutionInput,
 } from '@gmb/onchina-platform/institutions/api';
 
-export async function checkCidFullName(
+export async function checkFullName(
   auth: AdminAuth,
-  cidFullName: string,
+  fullName: string,
   subjectProperty?: string,
   cityName?: string,
 ): Promise<{ exists: boolean }> {
-  const params = new URLSearchParams({ cidFullName: cidFullName });
+  const params = new URLSearchParams({ fullName: fullName });
   if (subjectProperty) params.set('subjectProperty', subjectProperty);
   if (cityName) params.set('cityName', cityName);
   return adminRequest<{ exists: boolean }>(

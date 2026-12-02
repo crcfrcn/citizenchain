@@ -1,9 +1,19 @@
 {
+  "description": "Latvija (LV); CC58 97; Latvijas lats (LVL). / 拉脱维亚公民链；编号97；拉脱维亚拉特LVL。",
+  "name": "CitizenChainLV",
   "id": "citizenchain-lv",
+  "chainType": "Live",
+  "protocolId": "citizenchain-lv",
   "properties": {
     "countryCode": "LV",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Latvijas Republikas",
+      "short_name": "Latvija",
+      "full_name_zh": "拉脱维亚共和国",
+      "short_name_zh": "拉脱维亚",
+      "full_name_en": "Republic of Latvia",
+      "short_name_en": "Latvia"
+    },
     "cc58Format": 97,
     "tokenSymbol": "LVL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bank.lv/"
+    "website": "https://www.bank.lv/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLV",
-  "chainType": "Live",
-  "protocolId": "citizenchain-lv"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

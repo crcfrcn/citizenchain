@@ -1,9 +1,19 @@
 {
+  "description": "Lëtzebuerg (LU); CC58 96; Lëtzebuerger Frang (LUF). / 卢森堡公民链；编号96；卢森堡法郎LUF。",
+  "name": "CitizenChainLU",
   "id": "citizenchain-lu",
+  "chainType": "Live",
+  "protocolId": "citizenchain-lu",
   "properties": {
     "countryCode": "LU",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Groussherzogtum Lëtzebuerg",
+      "short_name": "Lëtzebuerg",
+      "full_name_zh": "卢森堡大公国",
+      "short_name_zh": "卢森堡",
+      "full_name_en": "Grand Duchy of Luxembourg",
+      "short_name_en": "Luxembourg"
+    },
     "cc58Format": 96,
     "tokenSymbol": "LUF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcl.lu/"
+    "website": "https://www.bcl.lu/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLU",
-  "chainType": "Live",
-  "protocolId": "citizenchain-lu"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

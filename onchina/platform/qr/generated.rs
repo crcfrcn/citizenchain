@@ -1,4 +1,4 @@
-// 从统一注册表生成QR_V1码型和信封字段校验器，禁止手改。 / Generate QR_V1 code type and envelope field checker from the unified registration form, and manual modification is prohibited.
+// 从统一注册表生成QR_V1码型和信封字段校验器，禁止手改。
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

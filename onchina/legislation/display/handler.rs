@@ -134,7 +134,7 @@ async fn build_board_uncached(state: &AppState) -> Result<DisplayBoard, Response
     service::build_display_board(
         &identity,
         candidate.institution_code.clone(),
-        candidate.cid_short_name.clone(),
+        candidate.short_name.clone(),
         label,
     )
     .await

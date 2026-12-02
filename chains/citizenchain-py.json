@@ -1,9 +1,19 @@
 {
+  "description": "Paraguay (PY); CC58 127; guaraní paraguayo (PYG). / 巴拉圭公民链；编号127；巴拉圭瓜拉尼PYG。",
+  "name": "CitizenChainPY",
   "id": "citizenchain-py",
+  "chainType": "Live",
+  "protocolId": "citizenchain-py",
   "properties": {
     "countryCode": "PY",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Paraguay",
+      "short_name": "Paraguay",
+      "full_name_zh": "巴拉圭共和国",
+      "short_name_zh": "巴拉圭",
+      "full_name_en": "Republic of Paraguay",
+      "short_name_en": "Paraguay"
+    },
     "cc58Format": 127,
     "tokenSymbol": "PYG",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcp.gov.py/"
+    "website": "https://www.bcp.gov.py/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainPY",
-  "chainType": "Live",
-  "protocolId": "citizenchain-py"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

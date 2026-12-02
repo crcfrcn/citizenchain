@@ -1,9 +1,19 @@
 {
+  "description": "Argentina (AR); CC58 13; peso argentino (ARS). / 阿根廷公民链；编号13；阿根廷比索ARS。",
+  "name": "CitizenChainAR",
   "id": "citizenchain-ar",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ar",
   "properties": {
     "countryCode": "AR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República Argentina",
+      "short_name": "Argentina",
+      "full_name_zh": "阿根廷共和国",
+      "short_name_zh": "阿根廷",
+      "full_name_en": "Argentine Republic",
+      "short_name_en": "Argentina"
+    },
     "cc58Format": 13,
     "tokenSymbol": "ARS",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcra.gob.ar/"
+    "website": "https://www.bcra.gob.ar/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ar"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

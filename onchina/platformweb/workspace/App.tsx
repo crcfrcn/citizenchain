@@ -18,10 +18,10 @@ import { notice } from "../controls/notice";
 const { Header, Content } = Layout;
 
 /** Header 右上角管理员身份；姓名仍保留姓、名两个精确字段，渲染时才拼接。 / The administrator identity in the upper right corner of the header; the name still retains the two precise fields of surname and first name, and it is only spliced when rendering. */
-function resolveHeaderAdminIdentity(auth: AdminAuth | null): { cidShortName: string; familyName: string; givenName: string } {
-  if (!auth) return { cidShortName: '', familyName: '', givenName: '' };
-  const cidShortName = typeof auth.cidShortName === 'string' ? auth.cidShortName.trim() : '';
-  return { cidShortName, familyName: auth.familyName.trim(), givenName: auth.givenName.trim() };
+function resolveHeaderAdminIdentity(auth: AdminAuth | null): { shortName: string; familyName: string; givenName: string } {
+  if (!auth) return { shortName: '', familyName: '', givenName: '' };
+  const shortName = typeof auth.shortName === 'string' ? auth.shortName.trim() : '';
+  return { shortName, familyName: auth.familyName.trim(), givenName: auth.givenName.trim() };
 }
 
 function AppInner() {
@@ -67,7 +67,7 @@ function AppInner() {
           scopeProvinceName: checked.scopeProvinceName ?? null,
           scopeCityName: checked.scopeCityName ?? null,
           scopeTownName: checked.scopeTownName ?? null,
-          cidShortName: checked.cidShortName ?? null,
+          shortName: checked.shortName ?? null,
         };
         setAuth(refreshedAuth);
         writeStoredAuth(refreshedAuth);
@@ -170,9 +170,9 @@ function AppInner() {
                 gap: 8,
               }}
             >
-              {headerAdminIdentity.cidShortName && (
+              {headerAdminIdentity.shortName && (
                 <>
-                  <span>{headerAdminIdentity.cidShortName}</span>
+                  <span>{headerAdminIdentity.shortName}</span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>
                     ·
                   </span>

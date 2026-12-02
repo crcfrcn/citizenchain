@@ -1,9 +1,19 @@
 {
+  "description": "भारत (IN); CC58 14; भारतीय रुपया (INR). / 印度公民链；编号14；印度卢比INR。",
+  "name": "CitizenChainIN",
   "id": "citizenchain-in",
+  "chainType": "Live",
+  "protocolId": "citizenchain-in",
   "properties": {
     "countryCode": "IN",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "भारत गणराज्य",
+      "short_name": "भारत",
+      "full_name_zh": "印度共和国",
+      "short_name_zh": "印度",
+      "full_name_en": "Republic of India",
+      "short_name_en": "India"
+    },
     "cc58Format": 14,
     "tokenSymbol": "INR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.rbi.org.in/"
+    "website": "https://www.rbi.org.in/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainIN",
-  "chainType": "Live",
-  "protocolId": "citizenchain-in"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

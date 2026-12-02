@@ -1,9 +1,19 @@
 {
+  "description": "الجزائر (DZ); CC58 55; دينار جزائري (DZD). / 阿尔及利亚公民链；编号55；阿尔及利亚第纳尔DZD。",
+  "name": "CitizenChainDZ",
   "id": "citizenchain-dz",
+  "chainType": "Live",
+  "protocolId": "citizenchain-dz",
   "properties": {
     "countryCode": "DZ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "الجمهورية الديمقراطية الشعبية الجزائرية",
+      "short_name": "الجزائر",
+      "full_name_zh": "阿尔及利亚人民民主共和国",
+      "short_name_zh": "阿尔及利亚",
+      "full_name_en": "People's Democratic Republic of Algeria",
+      "short_name_en": "Algeria"
+    },
     "cc58Format": 55,
     "tokenSymbol": "DZD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bank-of-algeria.dz/"
+    "website": "https://www.bank-of-algeria.dz/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainDZ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-dz"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

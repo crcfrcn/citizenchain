@@ -78,7 +78,7 @@ it.each(['transferDetail', 'safetyFundDetail', 'sweepDetail', 'runtimeUpgradeDet
     const accountId = '0x' + '01'.repeat(32);
     const info = {
       meta: { proposalId: '7', kind: 0, stage: 0, status: 1, subjectCidNumbers: [] },
-      cidFullName: '测试机构全称', voterRoleSubjects: [],
+      fullName: '测试机构全称', voterRoleSubjects: [],
       transferDetail: null, safetyFundDetail: null, sweepDetail: null, runtimeUpgradeDetail: null,
       [detailKey]: {
         fundingAccountId: accountId, institutionAccountId: accountId,
@@ -197,18 +197,18 @@ it('切换提案后丢弃旧提案迟到结果', async () => {
   mocks.invoke.mockImplementation(async(c:string,a:{proposalId:string})=>{
     if(c==='get_proposal_display') return null;
     if(a.proposalId==='7') return new Promise(resolve=>{resolveOld=resolve;});
-    return {meta:{proposalId:'8',kind:0,stage:0,status:1,subjectCidNumbers:[]},cidFullName:'新提案机构',voterRoleSubjects:[],frozenVoteView:null};
+    return {meta:{proposalId:'8',kind:0,stage:0,status:1,subjectCidNumbers:[]},fullName:'新提案机构',voterRoleSubjects:[],frozenVoteView:null};
   });
   const view=render(<ProposalDetailPage proposalId="7" roleSigners={[]} onBack={()=>{}} />);
   view.rerender(<ProposalDetailPage proposalId="8" roleSigners={[]} onBack={()=>{}} />);
   await screen.findByText('新提案机构');
-  await act(async()=>resolveOld({meta:{proposalId:'7',kind:0,stage:0,status:0,subjectCidNumbers:[]},cidFullName:'旧提案迟到',voterRoleSubjects:[]}));
+  await act(async()=>resolveOld({meta:{proposalId:'7',kind:0,stage:0,status:0,subjectCidNumbers:[]},fullName:'旧提案迟到',voterRoleSubjects:[]}));
   expect(screen.queryByText('旧提案迟到')).toBeNull();
 });
 
 
 function cardProposal(cid='card-cid',id='7'){
- return {meta:{proposalId:id,kind:0,stage:0,status:0,actorCidNumber:cid,subjectCidNumbers:[cid]},voterRoleSubjects:[],cidFullName:cid,
+ return {meta:{proposalId:id,kind:0,stage:0,status:0,actorCidNumber:cid,subjectCidNumbers:[cid]},voterRoleSubjects:[],fullName:cid,
  frozenVoteView:{genesisHash:'chain',blockHash:'final',blockNumber:'1',endBlock:'100',kind:0,stage:0,status:0,scopeError:null,actorCidNumber:cid,
  roles:[{cidNumber:cid,roleCode:'COMMITTEE_MEMBER',error:null,voters:[{personCid:'person-1',accountId:oldWallet,bindingRevision:'1',vote:null,voteError:null}]}]}};
 }

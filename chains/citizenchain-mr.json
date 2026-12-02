@@ -1,9 +1,19 @@
 {
+  "description": "موريتانيا (MR); CC58 105; أوقية موريتانية (MRU). / 毛里塔尼亚公民链；编号105；毛里塔尼亚乌吉亚MRU。",
+  "name": "CitizenChainMR",
   "id": "citizenchain-mr",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mr",
   "properties": {
     "countryCode": "MR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "الجمهورية الإسلامية الموريتانية",
+      "short_name": "موريتانيا",
+      "full_name_zh": "毛里塔尼亚伊斯兰共和国",
+      "short_name_zh": "毛里塔尼亚",
+      "full_name_en": "Islamic Republic of Mauritania",
+      "short_name_en": "Mauritania"
+    },
     "cc58Format": 105,
     "tokenSymbol": "MRU",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcm.mr/"
+    "website": "https://www.bcm.mr/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mr"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

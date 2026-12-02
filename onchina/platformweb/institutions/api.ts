@@ -34,9 +34,13 @@ export type EducationType =
 export interface Institution {
   cidNumber: string;
   /** 详情页展示全称;列表不得与简称同时展示。 / The full name is displayed on the details page; the list shall not be displayed at the same time as the abbreviation. */
-  cidFullName?: string | null;
-  /** 详情页展示简称;机构简称只来自 cid_short_name。 / The details page shows the abbreviation; the abbreviation of the institution only comes from cid_short_name. */
-  cidShortName?: string | null;
+  fullName?: string | null;
+  /** 详情页展示简称;机构简称只来自 short_name。 / The details page shows the abbreviation; the abbreviation of the institution only comes from short_name. */
+  shortName?: string | null;
+  fullNameZh?: string | null;
+  shortNameZh?: string | null;
+  fullNameEn?: string | null;
+  shortNameEn?: string | null;
   /** 主体业务状态,只允许 ACTIVE / REVOKED。 / The main business status is only ALLOWED ACTIVE / REVOKED. */
   status: 'ACTIVE' | 'REVOKED';
   category: InstitutionCategory;
@@ -109,8 +113,12 @@ export interface InstitutionAccount {
 
 export interface InstitutionListRow {
   cidNumber: string;
-  cidFullName?: string | null;
-  cidShortName?: string | null;
+  fullName?: string | null;
+  shortName?: string | null;
+  fullNameZh?: string | null;
+  shortNameZh?: string | null;
+  fullNameEn?: string | null;
+  shortNameEn?: string | null;
   status: 'ACTIVE' | 'REVOKED';
   category: InstitutionCategory;
   subjectProperty: string;
@@ -192,9 +200,13 @@ export interface CreateInstitutionInput {
    * - 法人教育机构(G/S+JY)和手动公权机构(G):**必传**,同步做查重 / - Legal educational institutions (G/S+JY) and manual public power institutions (G): **must be transmitted**, check the weight synchronously
    * - 自动公权机构:不走手动创建接口 / - Automatic public authority: do not go through manual creation interface
   */
-  cidFullName?: string;
-  /** 机构简称,展示简称和链上简称都只使用 cid_short_name。 / Only cid_short_name is used for institutional abbreviations, display abbreviations and on-chain abbreviations. */
-  cidShortName?: string;
+  fullName?: string;
+  /** 机构简称,展示简称和链上简称都只使用 short_name。 / Only short_name is used for institutional abbreviations, display abbreviations and on-chain abbreviations. */
+  shortName?: string;
+  fullNameZh?: string | null;
+  shortNameZh?: string | null;
+  fullNameEn?: string | null;
+  shortNameEn?: string | null;
   /**
    * 所属法人 cid_number。仅需挂靠的非法人创建必传;个体经营/无限合伙是独立非法人, / Affiliated legal person cid_number. The creation of an unincorporated person that only needs to be relied on must be passed on; self-employed/unlimited partnership is an independent unincorporated person,
    * 不接受所属法人。规则单一源:后端 onchina/platform/institutions/subjects_unincorporated_org.rs。 / The affiliated legal person is not accepted. Rule single source: back-end onchina/platform/institutions/subjects_unincorporated_org.rs.
@@ -212,8 +224,12 @@ export interface InstitutionCreatePayload {
   townName: string | null;
   institution: string;
   educationType: EducationType | null;
-  cidFullName: string | null;
-  cidShortName: string | null;
+  fullName: string | null;
+  shortName: string | null;
+  fullNameZh?: string | null;
+  shortNameZh?: string | null;
+  fullNameEn?: string | null;
+  shortNameEn?: string | null;
   parentCidNumber: string | null;
   privateType: PrivateType | null;
   partnershipKind: PartnershipKind | null;
@@ -239,8 +255,13 @@ export function buildInstitutionCreatePayload(input: CreateInstitutionInput): In
     townName: nullableTrim(input.townName),
     institution: input.institution.trim(),
     educationType: nullableTrim(input.educationType) as EducationType | null,
-    cidFullName: nullableTrim(input.cidFullName),
-    cidShortName: nullableTrim(input.cidShortName),
+    fullName: nullableTrim(input.fullName),
+    shortName: nullableTrim(input.shortName),
+    fullNameZh: nullableTrim(input.fullNameZh),
+    shortNameZh: nullableTrim(input.shortNameZh),
+    fullNameEn: nullableTrim(input.fullNameEn),
+    shortNameEn: nullableTrim(input.shortNameEn),
+
     parentCidNumber: nullableTrim(input.parentCidNumber),
     privateType: nullableTrim(input.privateType) as PrivateType | null,
     partnershipKind: nullableTrim(input.partnershipKind) as PartnershipKind | null,
@@ -252,7 +273,7 @@ export interface CreateInstitutionOutput {
   requestId: string;
   cidNumber: string;
   /** 创建成功后的机构全称。 / The full name of the institution after successful creation. */
-  cidFullName: string | null;
+  fullName: string | null;
   category: InstitutionCategory;
   /** 机构上链创建专用 QR_V1/k=1。 / QR_V1/k=1 dedicated to institutional on-chain creation. */
   institutionCreateSignRequest: string;
@@ -260,8 +281,12 @@ export interface CreateInstitutionOutput {
 
 /** 机构详情页可编辑字段。私权类型创建后不可改。 / The fields on the institutional details page can be edited. The type of private rights cannot be changed after it is created. */
 export interface UpdateInstitutionInput {
-  cidFullName?: string | null;
-  cidShortName?: string | null;
+  fullName?: string | null;
+  shortName?: string | null;
+  fullNameZh?: string | null;
+  shortNameZh?: string | null;
+  fullNameEn?: string | null;
+  shortNameEn?: string | null;
   /** 所属法人 cid_number(仅 F;传空串后端会拒) / Affiliated legal person cid_number (only F; the back-end of the empty string will be rejected) */
   parentCidNumber?: string;
   familyName?: string;
@@ -276,7 +301,7 @@ export interface UpdateInstitutionInput {
 /** 法人机构搜索结果项(非法人新增弹窗 + F 详情页"所属法人"选择器用) / Legal person search results item (unincorporated new pop-up window + F for "legal person" selector on the detail page) */
 export interface ParentInstitutionRow {
   cidNumber: string;
-  cidFullName: string;
+  fullName: string;
   subjectProperty: string;
   /** 私权机构类型。仅用于展示父级机构事实。 / Types of private rights institutions. It is only used to show the facts of the parent institution. */
   privateType?: PrivateType | null;
@@ -313,7 +338,7 @@ export interface ListInstitutionsQuery {
   category?: InstitutionCategory;
   provinceName?: string;
   cityName?: string;
-  /** 精确搜索关键字:匹配 cid_number / cid_full_name / cid_short_name;空=返回空页 / Accurate search keywords: match cid_number / cid_full_name / cid_short_name; empty = return to empty page */
+  /** 精确搜索关键字:匹配 cid_number / full_name / short_name;空=返回空页 / Accurate search keywords: match cid_number / full_name / short_name; empty = return to empty page */
   q?: string;
   privateType?: PrivateType;
   cursor?: string | null;

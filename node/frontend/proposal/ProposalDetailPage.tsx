@@ -109,8 +109,8 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
         <span>{kindLabel(meta.kind)}</span>
         <span className="proposal-detail-number">{displayId}</span>
       </h3>
-      {info.cidFullName && (
-        <p className="proposal-institution-name">{info.cidFullName}</p>
+      {info.fullName && (
+        <p className="proposal-institution-name">{info.fullName}</p>
       )}
     </div>
   );

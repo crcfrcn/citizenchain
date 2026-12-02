@@ -61,7 +61,7 @@ jobs:
       with: {node-version: '25.2.1'}
     - uses: dtolnay/rust-toolchain@032958afbdc797a9164d3bc0b56325c1308924a5
       with: {toolchain: '1.97.1', targets: 'aarch64-apple-darwin, wasm32v1-none, wasm32-unknown-unknown', components: rust-src}
-    - name: 使用CC58最新正式Release
+    - name: 核对锁定CC58正式Release
       env: {GH_TOKEN: "${{ github.token }}"}
       run: node --input-type=module -e "const {prepareCc58}=await import('./scripts/runtime.mjs'); await prepareCc58();"
     - name: 恢复本平台官方增量缓存

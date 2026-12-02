@@ -1,9 +1,19 @@
 {
+  "description": "San Marino (SM); CC58 188; Codice valuta da definire. / 圣马力诺公民链；编号188；独立币种代码待补充。",
+  "name": "CitizenChainSM",
   "id": "citizenchain-sm",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sm",
   "properties": {
     "countryCode": "SM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Repubblica di San Marino",
+      "short_name": "San Marino",
+      "full_name_zh": "圣马力诺共和国",
+      "short_name_zh": "圣马力诺",
+      "full_name_en": "Republic of San Marino",
+      "short_name_en": "San Marino"
+    },
     "cc58Format": 188,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcsm.sm/"
+    "website": "https://www.bcsm.sm/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sm"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

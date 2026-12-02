@@ -75,8 +75,12 @@ fn prepare_institution<T: Config>(registry: Registry<T::AccountId>) -> Fixture<T
     Institutions::<T>::insert(
         &cid,
         crate::InstitutionInfo {
-            cid_full_name: b"Benchmark".to_vec().try_into().unwrap(),
-            cid_short_name: b"Bench".to_vec().try_into().unwrap(),
+            full_name: b"Benchmark".to_vec().try_into().unwrap(),
+            short_name: b"Bench".to_vec().try_into().unwrap(),
+            full_name_zh: b"Benchmark".to_vec().try_into().unwrap(),
+            short_name_zh: b"Bench".to_vec().try_into().unwrap(),
+            full_name_en: b"Test Institution".to_vec().try_into().unwrap(),
+            short_name_en: b"Test Institution".to_vec().try_into().unwrap(),
             town_code: Default::default(),
             legal_representative: None,
             institution_code: *b"SFGY",
@@ -616,10 +620,14 @@ mod benchmarks {
             f.cid.clone(),
             name.clone(),
             name.clone(),
+            name.clone(),
+            name.clone(),
+            name.clone(),
+            name.clone(),
             f.registry.cid,
             f.registry.role,
         );
-        assert_eq!(Institutions::<T>::get(f.cid).unwrap().cid_full_name, name);
+        assert_eq!(Institutions::<T>::get(f.cid).unwrap().full_name, name);
     }
     #[benchmark]
     fn register_institution_roles(

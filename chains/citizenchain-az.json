@@ -1,9 +1,19 @@
 {
+  "description": "Azərbaycan (AZ); CC58 29; Azərbaycan Manatı (AZN). / 阿塞拜疆公民链；编号29；阿塞拜疆马纳特AZN。",
+  "name": "CitizenChainAZ",
   "id": "citizenchain-az",
+  "chainType": "Live",
+  "protocolId": "citizenchain-az",
   "properties": {
     "countryCode": "AZ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Azərbaycan Respublikası",
+      "short_name": "Azərbaycan",
+      "full_name_zh": "阿塞拜疆共和国",
+      "short_name_zh": "阿塞拜疆",
+      "full_name_en": "Republic of Azerbaijan",
+      "short_name_en": "Azerbaijan"
+    },
     "cc58Format": 29,
     "tokenSymbol": "AZN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbar.az/"
+    "website": "https://www.cbar.az/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAZ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-az"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

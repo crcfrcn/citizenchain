@@ -1,9 +1,19 @@
 {
+  "description": "Panamá (PA); CC58 120; balboa panameño (PAB). / 巴拿马公民链；编号120；巴拿马巴波亚PAB。",
+  "name": "CitizenChainPA",
   "id": "citizenchain-pa",
+  "chainType": "Live",
+  "protocolId": "citizenchain-pa",
   "properties": {
     "countryCode": "PA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Panamá",
+      "short_name": "Panamá",
+      "full_name_zh": "巴拿马共和国",
+      "short_name_zh": "巴拿马",
+      "full_name_en": "Republic of Panama",
+      "short_name_en": "Panama"
+    },
     "cc58Format": 120,
     "tokenSymbol": "PAB",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.superbancos.gob.pa/"
+    "website": "https://www.superbancos.gob.pa/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainPA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-pa"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

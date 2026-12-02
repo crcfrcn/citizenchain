@@ -343,8 +343,8 @@ vi.mock('../control/NodeModeSection',()=>({NodeModeSection:()=>null}));
 import {OnChinaPlatformSection} from '../control/OnChinaPlatformSection';
 vi.mock('../control/RewardAccountSection',()=>({RewardAccountSection:()=>null}));
 function settingsStatus(command:string) {
- if(command==='get_bootnode_key')return {nodeKey:null,peerId:null,cidShortName:null};
- if(command==='get_grandpa_key')return {key:null,cidShortName:null};
+ if(command==='get_bootnode_key')return {nodeKey:null,peerId:null,shortName:null};
+ if(command==='get_grandpa_key')return {key:null,shortName:null};
  if(command==='get_onchina_host_key_status'||command==='has_role_access')return false;
  return null;
 }
@@ -352,7 +352,7 @@ it.each(['未授权','授权读取失败'])('设置页在%s时保留三个配置
  mocks.invoke.mockImplementation(async(command:string)=>{
   if(command==='has_role_access'){if(mode==='授权读取失败')throw Error('fixture role unavailable');return false;}
   if(command==='get_chain_status')return {nodeVersion:'1.0.0',specVersion:7,transactionVersion:6};
-  if(command==='get_bootnode_key'||command==='get_grandpa_key')return {peerId:null,cidShortName:null};
+  if(command==='get_bootnode_key'||command==='get_grandpa_key')return {peerId:null,shortName:null};
   if(command==='get_onchina_host_key_status')return false;
   return null;
  });
@@ -369,8 +369,8 @@ it.each(['未授权','授权读取失败'])('设置页在%s时保留三个配置
 });
 
 it('岗位授权失效立即清空密钥草稿和待确认密码',async()=>{
- mocks.invoke.mockImplementation(async(command:string)=>command==='get_onchina_host_key_status'?false:{cidShortName:null});
- const props={nodeKey:{nodeKey:null,peerId:null,cidShortName:null},onUpdated:vi.fn(),onApplied:vi.fn()};
+ mocks.invoke.mockImplementation(async(command:string)=>command==='get_onchina_host_key_status'?false:{shortName:null});
+ const props={nodeKey:{nodeKey:null,peerId:null,shortName:null},onUpdated:vi.fn(),onApplied:vi.fn()};
  const view=render(<NodeKeySection {...props} canManage={true}/>);
  const input=screen.getByPlaceholderText<HTMLInputElement>('请输入引导节点私钥（Ed25519 十六进制）');
  fireEvent.change(input,{target:{value:'fixture-node-key'}});
@@ -424,8 +424,8 @@ it.each([[0, '0'], [null, '未取得链上版本']] as const)(
 it('设置页显示引导节点和最终性节点的标题、私钥占位和空输入提示', async () => {
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === 'has_role_access') return true;
-    if (command === 'get_bootnode_key') return { nodeKey: null, peerId: null, cidShortName: null };
-    if (command === 'get_grandpa_key') return { key: null, cidShortName: null };
+    if (command === 'get_bootnode_key') return { nodeKey: null, peerId: null, shortName: null };
+    if (command === 'get_grandpa_key') return { key: null, shortName: null };
     return settingsStatus(command);
   });
   render(<SettingsSection desktopUpdateInfo={{ status: 'unavailable', currentVersion: '1.0.0',
@@ -445,7 +445,7 @@ it('链上中国主机在设备密码验证后提交完整多行 PEM 并更新�
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === 'has_role_access') return true;
     if (command === 'get_bootnode_key') return { peerId: 'test-peer-id' };
-    if (command === 'get_grandpa_key') return { cidShortName: null };
+    if (command === 'get_grandpa_key') return { shortName: null };
     if (command === 'get_onchina_host_key_status') return false;
     if (command === 'set_onchina_host_key') return undefined;
     return null;
@@ -469,15 +469,15 @@ it('链上中国主机在设备密码验证后提交完整多行 PEM 并更新�
 });
 
 it('主机状态在重新进入及查询失败时保留上次结果，后续查询仍可刷新', async () => {
-  const props = { canManage: true, nodeKey: {nodeKey: null, peerId: null, cidShortName: null}, onUpdated: vi.fn(), onApplied: vi.fn() };
+  const props = { canManage: true, nodeKey: {nodeKey: null, peerId: null, shortName: null}, onUpdated: vi.fn(), onApplied: vi.fn() };
   const hostRow = () => within(screen.getByRole('heading', {name: '链上中国主机'}).closest<HTMLElement>('.settings-credential-row')!);
-  mocks.invoke.mockImplementation(async (command: string) => command === 'get_onchina_host_key_status' ? true : {cidShortName: null});
+  mocks.invoke.mockImplementation(async (command: string) => command === 'get_onchina_host_key_status' ? true : {shortName: null});
   const first = render(<NodeKeySection {...props}/>);
   await hostRow().findByText('已设置');
   first.unmount();
   let rejectStatus!: (error: Error) => void;
   mocks.invoke.mockImplementation((command: string) => command === 'get_onchina_host_key_status'
-    ? new Promise<boolean>((_, reject) => {rejectStatus = reject;}) : Promise.resolve({cidShortName: null}));
+    ? new Promise<boolean>((_, reject) => {rejectStatus = reject;}) : Promise.resolve({shortName: null}));
   const second = render(<NodeKeySection {...props}/>);
   expect(hostRow().getByText('已设置')).toBeTruthy();
   expect(hostRow().queryByText('—')).toBeNull();
@@ -485,7 +485,7 @@ it('主机状态在重新进入及查询失败时保留上次结果，后续查�
   expect(hostRow().getByText('已设置')).toBeTruthy();
   expect(screen.getByText(/fixture status unavailable/)).toBeTruthy();
   second.unmount();
-  mocks.invoke.mockImplementation(async (command: string) => command === 'get_onchina_host_key_status' ? false : {cidShortName: null});
+  mocks.invoke.mockImplementation(async (command: string) => command === 'get_onchina_host_key_status' ? false : {shortName: null});
   const third = render(<NodeKeySection {...props}/>);
   await hostRow().findByText('未设置');
   third.unmount();
@@ -494,8 +494,8 @@ it('主机状态在重新进入及查询失败时保留上次结果，后续查�
 it('主机密钥上传成功后不会被较早发出的状态查询覆盖', async () => {
   let resolveStatus!: (configured: boolean) => void;
   mocks.invoke.mockImplementation((command: string) => command === 'get_onchina_host_key_status'
-    ? new Promise<boolean>((resolve) => {resolveStatus = resolve;}) : Promise.resolve({cidShortName: null}));
-  const view = render(<NodeKeySection canManage={true} nodeKey={{nodeKey: null, peerId: null, cidShortName: null}} onUpdated={vi.fn()} onApplied={vi.fn()}/>);
+    ? new Promise<boolean>((resolve) => {resolveStatus = resolve;}) : Promise.resolve({shortName: null}));
+  const view = render(<NodeKeySection canManage={true} nodeKey={{nodeKey: null, peerId: null, shortName: null}} onUpdated={vi.fn()} onApplied={vi.fn()}/>);
   const row = within(screen.getByRole('heading', {name: '链上中国主机'}).closest<HTMLElement>('.settings-credential-row')!);
   fireEvent.change(row.getByPlaceholderText('请输入链上中国主机HTTPS密钥'), {target: {value: 'fixture-private-key'}});
   fireEvent.click(row.getByRole('button', {name: '上传链上中国主机私钥'}));

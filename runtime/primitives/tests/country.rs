@@ -13,13 +13,13 @@ mod derive {
                 n.main_account,
                 AccountKind::InstitutionMain { cid_number: cid }.derive(CC58_FORMAT),
                 "省储行 {} 主账户派生漂移",
-                n.cid_full_name
+                n.full_name
             );
             assert_eq!(
                 n.fee_account,
                 AccountKind::InstitutionFee { cid_number: cid }.derive(CC58_FORMAT),
                 "省储行 {} 费用账户派生漂移",
-                n.cid_full_name
+                n.full_name
             );
         }
     }
@@ -32,13 +32,13 @@ mod derive {
                 n.main_account,
                 AccountKind::InstitutionMain { cid_number: cid }.derive(CC58_FORMAT),
                 "储委会 {} 主账户派生漂移",
-                n.cid_full_name
+                n.full_name
             );
             assert_eq!(
                 n.fee_account,
                 AccountKind::InstitutionFee { cid_number: cid }.derive(CC58_FORMAT),
                 "储委会 {} 费用账户派生漂移",
-                n.cid_full_name
+                n.full_name
             );
         }
     }
@@ -54,14 +54,14 @@ mod derive {
                         AccountKind::InstitutionMain { cid_number: cid }.derive(CC58_FORMAT),
                         "{} {} 主账户派生漂移",
                         $label,
-                        n.cid_full_name
+                        n.full_name
                     );
                     assert_eq!(
                         n.fee_account,
                         AccountKind::InstitutionFee { cid_number: cid }.derive(CC58_FORMAT),
                         "{} {} 费用账户派生漂移",
                         $label,
-                        n.cid_full_name
+                        n.full_name
                     );
                 }
             };
@@ -124,11 +124,11 @@ mod derive {
     #[test]
     fn builtin_institution_name_have_runtime_digest() {
         let digest = crate::cid::country::builtin_institution_name_digest();
-        assert_ne!(digest, [0u8; 32], "内置机构名称四元组 runtime 指纹不可为空");
+        assert_ne!(digest, [0u8; 32], "内置机构名称六字段 runtime 指纹不可为空");
         // 名称常量与原件核对后，通过所属公开实现取得的独立测试金标。 / After checking the name constant with the original, the independent test golden fixtures obtained through the public realization of the affiliation.
         assert_eq!(
             digest,
-            hex_literal::hex!("fff5304630d85d517d715b4fb67aa8ff8f72e778a9236a0f64c2a739f015748c"),
+            hex_literal::hex!("acfffaa508910808b57cbbd85533057d1d344953080f526211b11c6707b1f52d"),
             "内置机构名称内容、顺序或指纹算法发生漂移"
         );
     }
@@ -139,27 +139,29 @@ mod derive {
             ($arr:expr, $label:expr) => {
                 for n in $arr {
                     assert!(
-                        !n.cid_full_name.trim().is_empty(),
-                        "{} 缺少 cid_full_name",
+                        !n.full_name.trim().is_empty(),
+                        "{} 缺少 full_name",
                         $label
                     );
                     assert!(
-                        !n.cid_short_name.trim().is_empty(),
-                        "{} {} 缺少 cid_short_name",
+                        !n.short_name.trim().is_empty(),
+                        "{} {} 缺少 short_name",
                         $label,
-                        n.cid_full_name
+                        n.full_name
                     );
+                    assert_eq!(n.full_name_zh, n.full_name, "{} 本国语言与中文全称不一致", $label);
+                    assert_eq!(n.short_name_zh, n.short_name, "{} 本国语言与中文简称不一致", $label);
                     assert!(
                         !n.full_name_en.trim().is_empty(),
                         "{} {} 缺少 full_name_en",
                         $label,
-                        n.cid_full_name
+                        n.full_name
                     );
                     assert!(
                         !n.short_name_en.trim().is_empty(),
                         "{} {} 缺少 short_name_en",
                         $label,
-                        n.cid_full_name
+                        n.full_name
                     );
                 }
             };
@@ -252,4 +254,45 @@ mod area {
         assert_eq!(pc.len(), 2);
         assert!(!name.is_empty());
     }
+}
+
+/// 通过所属公开枚举导出完整名称，只写调用方明确交付的本轮输出。 / Export six-field names through the owner iterator to an explicit task output.
+#[test]
+fn export_institution_names() {
+    let Some(path) = std::env::var_os("CITIZEN_NAMES_OUTPUT") else { return; };
+    let mut names = std::collections::BTreeMap::new();
+    macro_rules! add {
+        ($items:expr) => { for item in $items {
+            names.insert(item.cid_number.to_string(), serde_json::json!({
+                "full_name":item.full_name,"short_name":item.short_name,
+                "full_name_zh":item.full_name_zh,"short_name_zh":item.short_name_zh,
+                "full_name_en":item.full_name_en,"short_name_en":item.short_name_en}));
+        }};
+    }
+    use crate::cid::country::*;
+    add!(country_zf::COUNTRY_ZF); add!(country_lf::COUNTRY_LF); add!(country_sf::COUNTRY_SF);
+    add!(country_jc::COUNTRY_JC); add!(country_jy::COUNTRY_JY); add!(country_cb::COUNTRY_CB); add!(country_ch::COUNTRY_CH);
+    add!(core::slice::from_ref(&citizenchain::CITIZENCHAIN_FOUNDATION));
+    crate::cid::official_derive::for_each_public_institution(|item| {
+        names.insert(item.cid_number.to_string(), serde_json::json!({
+            "full_name":item.full_name,"short_name":item.short_name,
+            "full_name_zh":item.full_name_zh,"short_name_zh":item.short_name_zh,
+            "full_name_en":item.full_name_en,"short_name_en":item.short_name_en}));
+    });
+    assert_eq!(names.len(), 49_594);
+    std::fs::write(path, serde_json::to_vec(&names).unwrap()).unwrap();
+}
+
+#[test]
+fn country_definition_matches_owned_chain_spec_name_bytes() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../chains/citizenchain-cn.json");
+    let spec: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let names = spec["properties"]["countryName"].as_object().unwrap();
+    let country = crate::cid::code::COUNTRY_CN_INFO;
+    assert_eq!(names.len(), 6);
+    for (field, value) in [
+        ("full_name", country.full_name), ("short_name", country.short_name),
+        ("full_name_zh", country.full_name_zh), ("short_name_zh", country.short_name_zh),
+        ("full_name_en", country.full_name_en), ("short_name_en", country.short_name_en),
+    ] { assert_eq!(names[field].as_str().unwrap().as_bytes(), value.as_bytes(), "{field}"); }
 }

@@ -34,7 +34,7 @@ export function SettingsSection({
   const [nodeKey, setNodeKey] = useState<BootnodeKey>({
     nodeKey: null,
     peerId: null,
-    cidShortName: null,
+    shortName: null,
   });
   const [chainStatus, setChainStatus] = useState<ChainStatus | null>(null);
   const [hasAccess, setHasAccess] = useState(false);

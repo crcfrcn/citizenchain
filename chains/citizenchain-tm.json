@@ -1,9 +1,19 @@
 {
+  "description": "Türkmenistan (TM); CC58 149; Türkmen manady (TMT). / 土库曼斯坦公民链；编号149；土库曼斯坦马纳特TMT。",
+  "name": "CitizenChainTM",
   "id": "citizenchain-tm",
+  "chainType": "Live",
+  "protocolId": "citizenchain-tm",
   "properties": {
     "countryCode": "TM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Türkmenistan",
+      "short_name": "Türkmenistan",
+      "full_name_zh": "土库曼斯坦",
+      "short_name_zh": "土库曼斯坦",
+      "full_name_en": "Turkmenistan",
+      "short_name_en": "Turkmenistan"
+    },
     "cc58Format": 149,
     "tokenSymbol": "TMT",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbt.tm/"
+    "website": "https://www.cbt.tm/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-tm"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

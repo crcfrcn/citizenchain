@@ -1,9 +1,19 @@
 {
+  "description": "Zimbabwe (ZW); CC58 165; ZWG. / 津巴布韦公民链；编号165；津巴布韦金元ZWG。",
+  "name": "CitizenChainZW",
   "id": "citizenchain-zw",
+  "chainType": "Live",
+  "protocolId": "citizenchain-zw",
   "properties": {
     "countryCode": "ZW",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of Zimbabwe",
+      "short_name": "Zimbabwe",
+      "full_name_zh": "津巴布韦共和国",
+      "short_name_zh": "津巴布韦",
+      "full_name_en": "Republic of Zimbabwe",
+      "short_name_en": "Zimbabwe"
+    },
     "cc58Format": 165,
     "tokenSymbol": "ZWG",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.rbz.co.zw/"
+    "website": "https://www.rbz.co.zw/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainZW",
-  "chainType": "Live",
-  "protocolId": "citizenchain-zw"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

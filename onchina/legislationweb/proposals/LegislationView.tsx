@@ -148,7 +148,7 @@ export function LegislationView({ auth }: Props) {
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span style={{ fontSize: 20, fontWeight: 700 }}>
-              {auth.cidShortName ?? auth.institutionCode}
+              {auth.shortName ?? auth.institutionCode}
             </span>
             <Tag color={role.color}>{role.text}</Tag>
           </div>

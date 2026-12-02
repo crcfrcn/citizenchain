@@ -15,14 +15,14 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 
 type Props = {
   actorCidNumber: string;
-  cidFullName: string;
+  fullName: string;
   institutionAccountId: string;
   roleSigners: RoleSigner[];
   onBack: () => void;
   onSuccess: () => void;
 };
 
-export function SafetyFundProposalPage({ actorCidNumber, cidFullName, institutionAccountId, roleSigners, onBack, onSuccess }: Props) {
+export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAccountId, roleSigners, onBack, onSuccess }: Props) {
   const [step, setStep] = useState<TransferProposalStep>('form');
 
   const [selectedSigner, setSelectedSigner] = useState<RoleSigner | null>(
@@ -123,7 +123,7 @@ export function SafetyFundProposalPage({ actorCidNumber, cidFullName, institutio
   return (
     <TransferProposalDialog
       title="安全基金转账提案"
-      institutionName={cidFullName}
+      institutionName={fullName}
       step={step}
       generating={submitting}
       signDisabled={!selectedSigner || !beneficiary.trim() || !amountYuan}

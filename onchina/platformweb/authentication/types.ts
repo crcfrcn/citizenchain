@@ -29,8 +29,8 @@ export type TokenAdminAuth = {
   scopeCityName?: string | null;
   /** 镇级机构所属的镇。 / The town to which the town-level institution belongs. */
   scopeTownName?: string | null;
-  /** 当前管理员所属机构简称,字段名与 subjects.cid_short_name 保持唯一命名。 / The abbreviation of the current administrator's institution, the field name and subjects.cid_short_name are uniquely named. */
-  cidShortName?: string | null;
+  /** 当前管理员所属机构简称,字段名与 subjects.short_name 保持唯一命名。 / The abbreviation of the current administrator's institution, the field name and subjects.short_name are uniquely named. */
+  shortName?: string | null;
 };
 
 export type AdminAuth = TokenAdminAuth;

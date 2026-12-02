@@ -119,7 +119,7 @@ async fn first_submit_and_safe_resubmit_share_registered_authorization() {
         scope_province_name: None,
         scope_city_name: None,
         scope_town_name: None,
-        cid_short_name: None,
+        short_name: None,
     };
     for context in [
         serde_json::json!({}),
@@ -234,7 +234,7 @@ async fn stale_signing_revision_is_rejected_before_any_business_or_chain_call() 
         scope_province_name: None,
         scope_city_name: None,
         scope_town_name: None,
-        cid_short_name: None,
+        short_name: None,
     };
     for context in [
         serde_json::json!({}),

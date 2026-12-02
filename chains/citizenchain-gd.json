@@ -1,9 +1,19 @@
 {
+  "description": "Grenada (GD); CC58 176; Token code pending. / 格林纳达公民链；编号176；独立币种代码待补充。",
+  "name": "CitizenChainGD",
   "id": "citizenchain-gd",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gd",
   "properties": {
     "countryCode": "GD",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Grenada",
+      "short_name": "Grenada",
+      "full_name_zh": "格林纳达",
+      "short_name_zh": "格林纳达",
+      "full_name_en": "Grenada",
+      "short_name_en": "Grenada"
+    },
     "cc58Format": 176,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.eccb-centralbank.org/"
+    "website": "https://www.eccb-centralbank.org/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGD",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gd"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -1,9 +1,19 @@
 {
+  "description": "Guyana (GY); CC58 71; Guyanaese Dollar (GYD). / 圭亚那公民链；编号71；圭亚那元GYD。",
+  "name": "CitizenChainGY",
   "id": "citizenchain-gy",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gy",
   "properties": {
     "countryCode": "GY",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Co-operative Republic of Guyana",
+      "short_name": "Guyana",
+      "full_name_zh": "圭亚那共和国",
+      "short_name_zh": "圭亚那",
+      "full_name_en": "Co-operative Republic of Guyana",
+      "short_name_en": "Guyana"
+    },
     "cc58Format": 71,
     "tokenSymbol": "GYD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://bankofguyana.org.gy/"
+    "website": "https://bankofguyana.org.gy/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGY",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gy"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -35,7 +35,7 @@ fn concurrent_security_grant_consumers_cannot_replay_one_grant() {
         scope_province_name: Some("贵州省".into()),
         scope_city_name: Some("绥阳市".into()),
         scope_town_name: None,
-        cid_short_name: None,
+        short_name: None,
     };
     let payload = json!({"target":"subject-a"});
     let grant = AdminSecurityGrant {
@@ -60,7 +60,7 @@ fn concurrent_security_grant_consumers_cannot_replay_one_grant() {
         .db
         .with_client(|conn| {
             repo::upsert_active_node_binding_conn(conn, &binding)?;
-            repo::insert_admin_session_conn(conn,&AdminSession {token:"grant-session".into(),candidate_id:binding.candidate_id.clone(),expires_at:now+Duration::hours(1),last_active_at:now,binding_revision:ctx.binding_revision.clone(),person_cid:ctx.person_cid.clone(),role_code:ctx.role_code.clone(),setup_required:false,account_id:ctx.account_id.clone(),institution_cid_number:ctx.institution_cid_number.clone(),institution_code:ctx.institution_code.clone(),admin_level:ctx.admin_level.clone(),capabilities:crate::modules::capability::EMPTY,workspace:crate::modules::model::InstitutionWorkspace{workspace_kind:crate::modules::model::WorkspaceKind::Registry,workspace_title:"fixture".into(),workspace_sections:vec![],workspace_modules:vec![]},family_name:ctx.family_name.clone(),given_name:ctx.given_name.clone(),scope_province_name:ctx.scope_province_name.clone(),scope_city_name:ctx.scope_city_name.clone(),scope_town_name:ctx.scope_town_name.clone(),cid_short_name:ctx.cid_short_name.clone()})?;
+            repo::insert_admin_session_conn(conn,&AdminSession {token:"grant-session".into(),candidate_id:binding.candidate_id.clone(),expires_at:now+Duration::hours(1),last_active_at:now,binding_revision:ctx.binding_revision.clone(),person_cid:ctx.person_cid.clone(),role_code:ctx.role_code.clone(),setup_required:false,account_id:ctx.account_id.clone(),institution_cid_number:ctx.institution_cid_number.clone(),institution_code:ctx.institution_code.clone(),admin_level:ctx.admin_level.clone(),capabilities:crate::modules::capability::EMPTY,workspace:crate::modules::model::InstitutionWorkspace{workspace_kind:crate::modules::model::WorkspaceKind::Registry,workspace_title:"fixture".into(),workspace_sections:vec![],workspace_modules:vec![]},family_name:ctx.family_name.clone(),given_name:ctx.given_name.clone(),scope_province_name:ctx.scope_province_name.clone(),scope_city_name:ctx.scope_city_name.clone(),scope_town_name:ctx.scope_town_name.clone(),short_name:ctx.short_name.clone()})?;
             repo::insert_security_grant_conn(conn, &grant)?;
             for token in ["assert-a", "assert-b"] {
                 conn.execute(
@@ -155,7 +155,7 @@ async fn unbind_requires_passkey_and_its_binding_sessions_and_challenge_are_atom
                     scope_province_name: Some("贵州省".into()),
                     scope_city_name: Some("绥阳市".into()),
                     scope_town_name: None,
-                    cid_short_name: None,
+                    short_name: None,
                     capabilities: crate::modules::capability::EMPTY,
                     workspace: crate::modules::model::InstitutionWorkspace {
                         workspace_kind: crate::modules::model::WorkspaceKind::Registry,

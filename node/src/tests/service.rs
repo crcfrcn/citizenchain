@@ -822,7 +822,7 @@ fn national_chain_rejects_invalid_metadata_instead_of_rewriting_it() {
         ("/properties/ethereumChainId", serde_json::json!(1)),
         ("/properties/evmDecimals", serde_json::json!(6)),
         (
-            "/properties/supportUrl",
+            "/properties/website",
             serde_json::json!("https://other.example/"),
         ),
         (
@@ -874,6 +874,17 @@ fn national_files_have_exact_country_set_and_fail_closed() {
             document["properties"]["countryCode"],
             country.to_ascii_uppercase()
         );
+        // 未启用国家也保留完整公共布局，不借空缺字段改变加载限制。 / Disabled countries retain the complete layout and still fail closed.
+        let root = document.as_object().unwrap();
+        assert_eq!(root.len(), chains::ROOT_FIELDS.len());
+        for key in chains::ROOT_FIELDS {
+            assert!(root.contains_key(*key), "{country}.{key}");
+        }
+        let properties = document["properties"].as_object().unwrap();
+        assert_eq!(properties.len(), chains::PROPERTY_FIELDS.len());
+        for key in chains::PROPERTY_FIELDS {
+            assert!(properties.contains_key(*key), "{country}.{key}");
+        }
         if country == "cn" {
             assert_eq!(document["properties"]["enabled"], true);
             assert_eq!(
@@ -887,8 +898,11 @@ fn national_files_have_exact_country_set_and_fail_closed() {
         } else {
             assert_eq!(document["properties"]["enabled"], false);
             assert_eq!(document["properties"]["status"], "待完善");
-            assert_eq!(document.as_object().unwrap().len(), 2);
-            assert_eq!(document["properties"].as_object().unwrap().len(), 3);
+            assert!(document["genesis"].is_null());
+            assert!(document["bootNodes"].as_array().unwrap().is_empty());
+            for key in ["ethereumChainId", "evmDecimals", "rpcUrl", "institutionCatalog"] {
+                assert!(properties[key].is_null(), "{country}.{key}");
+            }
             assert!(crate::chain::chain_config_from_bytes(&bytes)
                 .err()
                 .unwrap()

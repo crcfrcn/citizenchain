@@ -281,8 +281,12 @@ pub mod government {
     #[derive(Debug, Clone)]
     struct ChainInstitutionProjection {
         cid_number: String,
-        cid_full_name: String,
-        cid_short_name: String,
+        full_name: String,
+        short_name: String,
+        full_name_zh: String,
+        short_name_zh: String,
+        full_name_en: String,
+        short_name_en: String,
         category: &'static str,
         p1: String,
         province_code: String,
@@ -563,12 +567,16 @@ pub mod government {
             None => (None, None, None, None),
         };
         Ok(ChainInstitutionProjection {
-            cid_full_name: String::from_utf8(info.cid_full_name).map_err(|_| {
-                format!("chain institution {cid_number} cid_full_name must be utf-8")
+            full_name: String::from_utf8(info.full_name).map_err(|_| {
+                format!("chain institution {cid_number} full_name must be utf-8")
             })?,
-            cid_short_name: String::from_utf8(info.cid_short_name).map_err(|_| {
-                format!("chain institution {cid_number} cid_short_name must be utf-8")
+            short_name: String::from_utf8(info.short_name).map_err(|_| {
+                format!("chain institution {cid_number} short_name must be utf-8")
             })?,
+            full_name_zh: String::from_utf8(info.full_name_zh).map_err(|_| "institution name is not UTF-8")?,
+            short_name_zh: String::from_utf8(info.short_name_zh).map_err(|_| "institution name is not UTF-8")?,
+            full_name_en: String::from_utf8(info.full_name_en).map_err(|_| "institution name is not UTF-8")?,
+            short_name_en: String::from_utf8(info.short_name_en).map_err(|_| "institution name is not UTF-8")?,
             category: "GOV_INSTITUTION",
             p1: if parts.profit { "1" } else { "0" }.to_string(),
             province_code,
@@ -832,12 +840,16 @@ pub mod government {
             .collect::<Vec<Option<String>>>();
         let full_names = chunk
             .iter()
-            .map(|item| item.cid_full_name.clone())
+            .map(|item| item.full_name.clone())
             .collect::<Vec<_>>();
         let short_names = chunk
             .iter()
-            .map(|item| item.cid_short_name.clone())
+            .map(|item| item.short_name.clone())
             .collect::<Vec<_>>();
+        let full_name_zhs = chunk.iter().map(|item| item.full_name_zh.clone()).collect::<Vec<_>>();
+        let short_name_zhs = chunk.iter().map(|item| item.short_name_zh.clone()).collect::<Vec<_>>();
+        let full_name_ens = chunk.iter().map(|item| item.full_name_en.clone()).collect::<Vec<_>>();
+        let short_name_ens = chunk.iter().map(|item| item.short_name_en.clone()).collect::<Vec<_>>();
         let categories = chunk
             .iter()
             .map(|item| item.category.to_string())
@@ -891,7 +903,8 @@ pub mod government {
                 parent_cid, family_name, given_name,
                 representative_cid, representative_account,
                 creator_account, updater_account, created_at, updated_at,
-                source_type, state_code, chain_status
+                source_type, state_code, chain_status,
+                full_name_zh, short_name_zh, full_name_en, short_name_en
              )
              SELECT
                 cid_number, 'PUBLIC', full_name, short_name,
@@ -901,16 +914,17 @@ pub mod government {
                 NULL::text, family_name, given_name,
                 representative_cid, representative_account,
                 NULL::text, NULL::text, now(), now(),
-                'CHAIN', 'ACTIVE', 'ACTIVE_ON_CHAIN'
+                'CHAIN', 'ACTIVE', 'ACTIVE_ON_CHAIN', full_name_zh, short_name_zh, full_name_en, short_name_en
              FROM unnest(
                 $1::text[], $2::text[], $3::text[], $4::text[], $5::text[],
                 $6::text[], $7::text[], $8::text[], $9::text[], $10::text[],
-                $11::text[], $12::text[], $13::text[], $14::text[]
+                $11::text[], $12::text[], $13::text[], $14::text[],
+                $15::text[], $16::text[], $17::text[], $18::text[]
              ) AS u(
                 cid_number, full_name, short_name, subject_kind, profit_kind,
                 institution_code, province_code, city_code, town_code,
                 education_type, family_name, given_name,
-                representative_cid, representative_account
+                representative_cid, representative_account, full_name_zh, short_name_zh, full_name_en, short_name_en
              )
              ON CONFLICT (province_code, cid_number) DO UPDATE SET
                 record_kind = EXCLUDED.record_kind,
@@ -918,6 +932,11 @@ pub mod government {
                 chain_status = EXCLUDED.chain_status,
                 full_name = EXCLUDED.full_name,
                 short_name = EXCLUDED.short_name,
+                full_name_zh = EXCLUDED.full_name_zh,
+                short_name_zh = EXCLUDED.short_name_zh,
+                full_name_en = EXCLUDED.full_name_en,
+                short_name_en = EXCLUDED.short_name_en,
+
                 subject_kind = EXCLUDED.subject_kind,
                 profit_kind = EXCLUDED.profit_kind,
                 city_code = EXCLUDED.city_code,
@@ -940,6 +959,10 @@ pub mod government {
                 OR subject.record_kind IS DISTINCT FROM EXCLUDED.record_kind
                 OR subject.full_name IS DISTINCT FROM EXCLUDED.full_name
                 OR subject.short_name IS DISTINCT FROM EXCLUDED.short_name
+                OR subject.full_name_zh IS DISTINCT FROM EXCLUDED.full_name_zh
+                OR subject.short_name_zh IS DISTINCT FROM EXCLUDED.short_name_zh
+                OR subject.full_name_en IS DISTINCT FROM EXCLUDED.full_name_en
+                OR subject.short_name_en IS DISTINCT FROM EXCLUDED.short_name_en
                 OR subject.subject_kind IS DISTINCT FROM EXCLUDED.subject_kind
                 OR subject.profit_kind IS DISTINCT FROM EXCLUDED.profit_kind
                 OR subject.city_code IS DISTINCT FROM EXCLUDED.city_code
@@ -966,6 +989,10 @@ pub mod government {
                     &given_names,
                     &legal_representative_cid_numbers,
                     &legal_representative_accounts,
+                    &full_name_zhs,
+                    &short_name_zhs,
+                    &full_name_ens,
+                    &short_name_ens,
                 ],
             )
             .map_err(|e| {

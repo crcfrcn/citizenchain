@@ -60,7 +60,7 @@ jobs:
         curl -fsSL --retry 3 https://github.com/protocolbuffers/protobuf/releases/download/v35.0/protoc-35.0-linux-x86_64.zip -o "$RUNNER_TEMP/protoc.zip"
         unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
         echo "PROTOC=$RUNNER_TEMP/protoc/bin/protoc" >> "$GITHUB_ENV"
-    - name: 使用CC58最新正式Release
+    - name: 核对锁定CC58正式Release
       env: {GH_TOKEN: "${{ github.token }}"}
       run: node --input-type=module -e "const {prepareCc58}=await import('./scripts/runtime.mjs'); await prepareCc58();"
     - name: 恢复本平台官方增量缓存

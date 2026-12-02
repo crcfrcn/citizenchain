@@ -101,7 +101,7 @@ impl ModuleBusiness for Module {
                 "admin",
                 "/api/institutions/check-cid-full-name",
                 &["GET"],
-                get(onchina::institutions::check_cid_full_name),
+                get(onchina::institutions::check_full_name),
             ),
             modules::model::ModuleRoute::new(
                 "admin",

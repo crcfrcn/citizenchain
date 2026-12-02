@@ -1,9 +1,19 @@
 {
+  "description": "United States (US); CC58 1; US Dollar (USD). / 美国公民链；编号1；美元USD。",
+  "name": "CitizenChainUS",
   "id": "citizenchain-us",
+  "chainType": "Live",
+  "protocolId": "citizenchain-us",
   "properties": {
     "countryCode": "US",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "United States of America",
+      "short_name": "United States",
+      "full_name_zh": "美利坚合众国",
+      "short_name_zh": "美国",
+      "full_name_en": "United States of America",
+      "short_name_en": "United States"
+    },
     "cc58Format": 1,
     "tokenSymbol": "USD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.federalreserve.gov/"
+    "website": "https://www.federalreserve.gov/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainUS",
-  "chainType": "Live",
-  "protocolId": "citizenchain-us"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

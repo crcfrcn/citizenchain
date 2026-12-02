@@ -1,9 +1,19 @@
 {
+  "description": "საქართველო (GE); CC58 63; ქართული ლარი (GEL). / 格鲁吉亚公民链；编号63；格鲁吉亚拉里GEL。",
+  "name": "CitizenChainGE",
   "id": "citizenchain-ge",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ge",
   "properties": {
     "countryCode": "GE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "საქართველო",
+      "short_name": "საქართველო",
+      "full_name_zh": "格鲁吉亚",
+      "short_name_zh": "格鲁吉亚",
+      "full_name_en": "Georgia",
+      "short_name_en": "Georgia"
+    },
     "cc58Format": 63,
     "tokenSymbol": "GEL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://nbg.gov.ge/"
+    "website": "https://nbg.gov.ge/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ge"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -1,9 +1,19 @@
 {
+  "description": "Nijar (NE); CC58 184; Har yanzu ba a tantance lambar kuɗin ba. / 尼日尔公民链；编号184；独立币种代码待补充。",
+  "name": "CitizenChainNE",
   "id": "citizenchain-ne",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ne",
   "properties": {
     "countryCode": "NE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République du Niger",
+      "short_name": "Niger",
+      "full_name_zh": "尼日尔共和国",
+      "short_name_zh": "尼日尔",
+      "full_name_en": "Republic of Niger",
+      "short_name_en": "Niger"
+    },
     "cc58Format": 184,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bceao.int/"
+    "website": "https://www.bceao.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainNE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ne"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

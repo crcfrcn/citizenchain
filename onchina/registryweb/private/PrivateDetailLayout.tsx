@@ -12,7 +12,7 @@ import { type AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { LegalRepresentativePhoto } from '@gmb/onchina-platform/institutions/Photo';
 import { EDUCATION_TYPE_LABEL, PARTNERSHIP_KIND_LABEL, PRIVATE_TYPE_LABEL } from '@gmb/onchina-platform/institutions/labels';
 import { useInstitutionCodeLabels } from '@gmb/onchina-platform/institutions/institutionLabels';
-import { type InstitutionDetail, type ParentInstitutionRow, checkCidFullName, searchParentInstitutions, updateInstitution, uploadLegalRepresentativePhoto } from './api';
+import { type InstitutionDetail, type ParentInstitutionRow, searchParentInstitutions, updateInstitution, uploadLegalRepresentativePhoto } from './api';
 import { searchLegalRepresentativeCitizens } from '../citizens/api';
 import { AccountList } from '@gmb/onchina-platform/accounts/AccountList';
 import { DocsLibrary } from '@gmb/onchina-platform/documents/Library';
@@ -56,7 +56,7 @@ interface Props {
 }
 
 interface InfoFormValues {
-  cidFullName: string;
+  fullName: string;
   /** 需挂靠的非法人所属法人 cid_number / Unincorporated legal person cid_number that needs to be relied on */
   parentCidNumber?: string;
   familyName: string;
@@ -85,11 +85,6 @@ export const PrivateDetailLayout: React.FC<Props> = ({
   const [form] = Form.useForm<InfoFormValues>();
   const [savingInfo, setSavingInfo] = useState(false);
 
-  // ── 机构全称查重状态 ── / ── The full name of the institution checks the status ──
-  // null = 未查 / 未改名(视为 ok);true = 查重通过;false = 已占用 / Null = unchecked / not renamed (as ok); true = checked and passed; false = occupied
-  const [cidFullNameChecking, setCidFullNameChecking] = useState(false);
-  const [cidFullNameAvailable, setCidFullNameAvailable] = useState<boolean | null>(null);
-  const [currentCidFullName, setCurrentCidFullName] = useState<string>(inst.cidFullName ?? '');
   const [legalRepSearching, setLegalRepSearching] = useState(false);
   const [legalRepOptions, setLegalRepOptions] = useState<string[]>([]);
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -99,7 +94,7 @@ export const PrivateDetailLayout: React.FC<Props> = ({
   const requiresParent = isF && !['GT', 'GP'].includes(inst.institutionCode);
   // 完善判断:全称必填;仅需挂靠的非法人要求 parent_cid_number;私权类型由创建时编码确定。 / Perfect judgment: the full name is required; only need to rely on the non-legal person requirement parent_cid_number; the type of private rights is determined by the code at the time of creation.
   const needsCompletion =
-    !inst.cidFullName ||
+    !inst.fullName ||
     (requiresParent && !inst.parentCidNumber) ||
     !inst.legalRepresentative?.family_name ||
     !inst.legalRepresentative?.given_name ||
@@ -175,10 +170,8 @@ export const PrivateDetailLayout: React.FC<Props> = ({
   // detail 重新加载(保存成功后 onReload)→ 重置编辑态 / Detail reload (onReload after successful saving) → Reset the editing state
   useEffect(() => {
     setEditing(false);
-    setCidFullNameAvailable(null);
-    setCurrentCidFullName(inst.cidFullName ?? '');
     form.setFieldsValue({
-      cidFullName: inst.cidFullName ?? '',
+      fullName: inst.fullName ?? '',
       parentCidNumber: inst.parentCidNumber ?? undefined,
       familyName: inst.legalRepresentative?.family_name ?? '',
       givenName: inst.legalRepresentative?.given_name ?? '',
@@ -193,7 +186,7 @@ export const PrivateDetailLayout: React.FC<Props> = ({
 
   }, [
     inst.cidNumber,
-    inst.cidFullName,
+    inst.fullName,
     inst.parentCidNumber,
     inst.legalRepresentative,
     inst.photoPath,
@@ -201,9 +194,8 @@ export const PrivateDetailLayout: React.FC<Props> = ({
 
   const onClickEdit = () => {
     setEditing(true);
-    setCidFullNameAvailable(null);
     form.setFieldsValue({
-      cidFullName: inst.cidFullName ?? '',
+      fullName: inst.fullName ?? '',
       parentCidNumber: inst.parentCidNumber ?? undefined,
       familyName: inst.legalRepresentative?.family_name ?? '',
       givenName: inst.legalRepresentative?.given_name ?? '',
@@ -214,14 +206,12 @@ export const PrivateDetailLayout: React.FC<Props> = ({
       photoSize: inst.photoSize ?? undefined,
     });
     setPhotoName(inst.photoName ?? '');
-    setCurrentCidFullName(inst.cidFullName ?? '');
   };
 
   const onClickCancel = () => {
     setEditing(false);
-    setCidFullNameAvailable(null);
     form.setFieldsValue({
-      cidFullName: inst.cidFullName ?? '',
+      fullName: inst.fullName ?? '',
       parentCidNumber: inst.parentCidNumber ?? undefined,
       familyName: inst.legalRepresentative?.family_name ?? '',
       givenName: inst.legalRepresentative?.given_name ?? '',
@@ -232,49 +222,6 @@ export const PrivateDetailLayout: React.FC<Props> = ({
       photoSize: inst.photoSize ?? undefined,
     });
     setPhotoName(inst.photoName ?? '');
-    setCurrentCidFullName(inst.cidFullName ?? '');
-  };
-
-  const onCidFullNameInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = e.target.value;
-    setCurrentCidFullName(v);
-    // 全称改动 → 需要重新查重。 / Full name change → need to be re-checked.
-    if (cidFullNameAvailable !== null) setCidFullNameAvailable(null);
-  };
-
-  const isCidFullNameUnchanged = () => {
-    return currentCidFullName.trim() === (inst.cidFullName ?? '').trim();
-  };
-
-  const onCheckCidFullName = async () => {
-    const cidFullName = currentCidFullName.trim();
-    if (!cidFullName) {
-      notice.warning('请先输入机构全称');
-      return;
-    }
-    if (isCidFullNameUnchanged()) {
-      // 与原名一致,直接视为可用 / Consistent with the original name, it is directly regarded as usable.
-      setCidFullNameAvailable(true);
-      return;
-    }
-    setCidFullNameChecking(true);
-    try {
-      // 私权机构全国唯一查重(不传 subject_property/city 即走全国范围;后端会排除自身全称不在此函数, / The only inspection of private rights institutions in the country (if subject_property/city is not transmitted, it will go nationwide; the back-end will exclude its own full name is not in this function,
-      // 所以必须在全称改动时才调用;未改名的场景已在 isCidFullNameUnchanged 提前返回) / Therefore, it must be called when the full name is changed; the scene without changing the name has been returned in advance in isCidFullNameUnchanged)
-      const { exists } = await checkCidFullName(auth, cidFullName);
-      if (exists) {
-        notice.error('该机构全称已被使用,请更换全称');
-        setCidFullNameAvailable(false);
-      } else {
-        notice.success('机构全称可用');
-        setCidFullNameAvailable(true);
-      }
-    } catch (err) {
-      notice.error(err, '');
-      setCidFullNameAvailable(null);
-    } finally {
-      setCidFullNameChecking(false);
-    }
   };
 
   const triggerLegalRepSearch = async () => {
@@ -338,8 +285,8 @@ export const PrivateDetailLayout: React.FC<Props> = ({
   };
 
   const onSaveInfo = async (values: InfoFormValues) => {
-    const cidFullName = values.cidFullName.trim();
-    if (!cidFullName) {
+    const fullName = values.fullName.trim();
+    if (!fullName) {
       notice.error('机构全称不能为空');
       return;
     }
@@ -359,15 +306,16 @@ export const PrivateDetailLayout: React.FC<Props> = ({
       notice.error('请完整填写法定代表人姓、名、身份CID号和证件照');
       return;
     }
-    // 机构全称变了必须查重通过才能保存。 / If the full name of the institution has changed, it must be checked and passed before it can be saved.
-    if (!isCidFullNameUnchanged() && cidFullNameAvailable !== true) {
-      notice.warning('请点击搜索图标检查机构全称是否可用');
-      return;
-    }
     setSavingInfo(true);
     try {
       const input = {
-        cidFullName: cidFullName,
+        fullName: fullName,
+        shortName: inst.shortName,
+        fullNameZh: inst.fullNameZh,
+        shortNameZh: inst.shortNameZh,
+        fullNameEn: inst.fullNameEn,
+        shortNameEn: inst.shortNameEn,
+
         parentCidNumber: requiresParent ? values.parentCidNumber : undefined,
         familyName: familyName,
         givenName: givenName,
@@ -383,19 +331,13 @@ export const PrivateDetailLayout: React.FC<Props> = ({
       setEditing(false);
       onReload();
     } catch (err) {
-      const raw = err instanceof Error ? err.message : '保存失败';
-      if (raw.includes('已被使用') || raw.includes('同名机构')) {
-        notice.error('该机构全称已被使用,请更换全称');
-        setCidFullNameAvailable(false);
-      } else {
-        notice.error(err, '保存失败');
-      }
+      notice.error(err, '保存失败');
     } finally {
       setSavingInfo(false);
     }
   };
 
-  const titleText = inst.cidFullName || '(未设置全称)';
+  const titleText = inst.fullName || '(未设置全称)';
   const createdByLabel = (() => {
     const roleLabel = detail.creatorInstitutionCode
       ? CREATOR_INSTITUTION_LABEL[detail.creatorInstitutionCode] ?? detail.creatorInstitutionCode
@@ -421,7 +363,6 @@ export const PrivateDetailLayout: React.FC<Props> = ({
   })();
 
   // 保存按钮可用判断 / The save button can be used to judge
-  const saveEnabled = isCidFullNameUnchanged() || cidFullNameAvailable === true;
 
   // 右板块右上角按钮组 / Button group in the upper right corner of the right plate
   const rightExtra = canWrite ? (
@@ -435,9 +376,8 @@ export const PrivateDetailLayout: React.FC<Props> = ({
         <Button
           type="primary"
           loading={savingInfo}
-          disabled={!saveEnabled}
           onClick={() => form.submit()}
-          style={saveEnabled ? { backgroundColor: '#52c41a', borderColor: '#52c41a' } : undefined}
+          style={{ backgroundColor: '#52c41a', borderColor: '#52c41a' }}
         >
           保存
         </Button>
@@ -497,7 +437,7 @@ export const PrivateDetailLayout: React.FC<Props> = ({
                   layout="vertical"
                   onFinish={onSaveInfo}
                   initialValues={{
-                    cidFullName: inst.cidFullName ?? '',
+                    fullName: inst.fullName ?? '',
                     parentCidNumber: inst.parentCidNumber ?? undefined,
                     familyName: inst.legalRepresentative?.family_name ?? '',
                     givenName: inst.legalRepresentative?.given_name ?? '',
@@ -508,41 +448,14 @@ export const PrivateDetailLayout: React.FC<Props> = ({
                     photoSize: inst.photoSize ?? undefined,
                   }}
                 >
-                  <Form.Item
-                    label="机构全称"
-                    name="cidFullName"
-                    rules={[
-	                      { required: true, message: '请输入机构全称' },
-                      { max: 30, message: '最多 30 个字' },
-                    ]}
-                    extra={
-                      isCidFullNameUnchanged()
-                        ? '未修改机构全称,无需查重'
-                        : cidFullNameAvailable === true
-                          ? '机构全称可用'
-                          : cidFullNameAvailable === false
-                            ? '该机构全称已被占用,请更换'
-                            : '修改后点击右侧搜索图标检查是否重名'
-                    }
-                  >
-                    <Input
-	                      placeholder="请输入机构全称(最多 30 字)"
-                      maxLength={30}
-                      onChange={onCidFullNameInputChange}
-                      suffix={
-                        <span
-                          style={{
-                            cursor: cidFullNameChecking ? 'default' : 'pointer',
-                            color: cidFullNameChecking ? '#999' : '#1890ff',
-                          }}
-                          onClick={cidFullNameChecking ? undefined : onCheckCidFullName}
-	                          title="检查机构全称是否重名"
-                        >
-                          {cidFullNameChecking ? <Spin size="small" /> : <SearchOutlined />}
-                        </span>
-                      }
-                    />
+                  <Form.Item label="机构本国语言全称" name="fullName" extra="名称六字段由链上机构登记交易修改；此处展示已确认的登记值。">
+                    <Input readOnly />
                   </Form.Item>
+                  <Form.Item label="机构本国语言简称"><Input value={inst.shortName ?? ''} readOnly /></Form.Item>
+                  <Form.Item label="中文全称"><Input value={inst.fullNameZh ?? ''} readOnly /></Form.Item>
+                  <Form.Item label="中文简称"><Input value={inst.shortNameZh ?? ''} readOnly /></Form.Item>
+                  <Form.Item label="英文全称"><Input value={inst.fullNameEn ?? ''} readOnly /></Form.Item>
+                  <Form.Item label="英文简称"><Input value={inst.shortNameEn ?? ''} readOnly /></Form.Item>
                   {requiresParent && (
                     <Form.Item
                       label="所属法人"
@@ -558,7 +471,7 @@ export const PrivateDetailLayout: React.FC<Props> = ({
                           value: r.cidNumber,
                           label: (
                             <div>
-                              <div style={{ fontWeight: 500 }}>{r.cidFullName}</div>
+                              <div style={{ fontWeight: 500 }}>{r.fullName}</div>
                               <div style={{ fontSize: 11, color: '#888' }}>
                                 <IdentityCidText value={r.cidNumber} /> · {r.subjectProperty} · {r.provinceName}/{r.cityName}
                               </div>
@@ -670,7 +583,7 @@ export const PrivateDetailLayout: React.FC<Props> = ({
                 // 只读展示 / Read-only display
                 <Descriptions column={1} size="small">
 	                  <Descriptions.Item label="机构全称">
-                    {inst.cidFullName || (
+                    {inst.fullName || (
                       <span style={{ color: '#999' }}>(未命名)</span>
                     )}
                   </Descriptions.Item>
@@ -679,7 +592,7 @@ export const PrivateDetailLayout: React.FC<Props> = ({
                       {inst.parentCidNumber ? (
                         selectedParent ? (
                           <span>
-                            {selectedParent.cidFullName}
+                            {selectedParent.fullName}
                             <Typography.Text
                               type="secondary"
                               style={{ marginLeft: 6, fontSize: 12 }}

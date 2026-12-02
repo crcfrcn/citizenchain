@@ -25,8 +25,10 @@ pub const LEGAL_REPRESENTATIVE_GIVEN_NAME: &str = "伟";
 /// 公民链技术发展基金会内置身份。 / CitizenChain Technology Development Foundation has a built-in identity.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct CountryCitizenChain {
-    pub cid_full_name: &'static str,
-    pub cid_short_name: &'static str,
+    pub full_name: &'static str,
+    pub short_name: &'static str,
+    pub full_name_zh: &'static str,
+    pub short_name_zh: &'static str,
     pub full_name_en: &'static str,
     pub short_name_en: &'static str,
     pub cid_number: &'static str,
@@ -44,8 +46,10 @@ pub struct CitizenChainFixedRole {
 
 /// 公民链技术发展基金会正式创世身份。 / CitizenChain Technology Development Foundation officially founded the world.
 pub const CITIZENCHAIN_FOUNDATION: CountryCitizenChain = CountryCitizenChain {
-    cid_full_name: "公民链技术发展基金会",
-    cid_short_name: "公民链基金会",
+    full_name: "公民链技术发展基金会",
+    short_name: "公民链基金会",
+    full_name_zh: "公民链技术发展基金会",
+    short_name_zh: "公民链基金会",
     full_name_en: "CitizenChain Technology Development Foundation",
     short_name_en: "CitizenChain Technology Foundation",
     cid_number: "GZ018-SFGYR-201206100-2026",

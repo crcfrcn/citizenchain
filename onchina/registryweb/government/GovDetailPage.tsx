@@ -105,8 +105,8 @@ export const GovDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, onBa
                   <IdentityCidText value={inst.cidNumber} />
                 </Typography.Text>
               </Descriptions.Item>
-              <Descriptions.Item label="全称">{inst.cidFullName || '-'}</Descriptions.Item>
-              <Descriptions.Item label="简称">{inst.cidShortName || inst.cidFullName || '-'}</Descriptions.Item>
+              <Descriptions.Item label="全称">{inst.fullName || '-'}</Descriptions.Item>
+              <Descriptions.Item label="简称">{inst.shortName || inst.fullName || '-'}</Descriptions.Item>
               <Descriptions.Item label="行政区">{administrativeArea}</Descriptions.Item>
               <Descriptions.Item label="机构类型">
                 {institutionLabels[inst.institutionCode] || inst.institutionCode}
@@ -158,7 +158,7 @@ export const GovDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, onBa
       <>
         <InstitutionDetailNavLayout
           backAction={onBack ? { label: backLabel ?? '返回列表', onClick: onBack } : undefined}
-          title={inst.cidFullName ?? inst.cidShortName ?? '(未设置全称)'}
+          title={inst.fullName ?? inst.shortName ?? '(未设置全称)'}
           subtitle={<IdentityCidText value={`身份CID号：${inst.cidNumber}`} />}
           status={
             <Tag color={inst.status === 'ACTIVE' ? 'green' : 'red'}>

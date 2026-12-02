@@ -1,9 +1,19 @@
 {
+  "description": "Angola (AO); CC58 27; Kwanza angolano (AOA). / 安哥拉公民链；编号27；安哥拉宽扎AOA。",
+  "name": "CitizenChainAO",
   "id": "citizenchain-ao",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ao",
   "properties": {
     "countryCode": "AO",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Angola",
+      "short_name": "Angola",
+      "full_name_zh": "安哥拉共和国",
+      "short_name_zh": "安哥拉",
+      "full_name_en": "Republic of Angola",
+      "short_name_en": "Angola"
+    },
     "cc58Format": 27,
     "tokenSymbol": "AOA",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bna.ao/"
+    "website": "https://www.bna.ao/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAO",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ao"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

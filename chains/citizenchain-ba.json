@@ -1,9 +1,19 @@
 {
+  "description": "Bosna i Hercegovina (BA); CC58 30; Bosanskohercegovačka konvertibilna marka (BAM). / 波斯尼亚和黑塞哥维那公民链；编号30；波斯尼亚-黑塞哥维那可兑换马克BAM。",
+  "name": "CitizenChainBA",
   "id": "citizenchain-ba",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ba",
   "properties": {
     "countryCode": "BA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Bosna i Hercegovina",
+      "short_name": "Bosna i Hercegovina",
+      "full_name_zh": "波斯尼亚和黑塞哥维那",
+      "short_name_zh": "波斯尼亚和黑塞哥维那",
+      "full_name_en": "Bosnia and Herzegovina",
+      "short_name_en": "Bosnia and Herzegovina"
+    },
     "cc58Format": 30,
     "tokenSymbol": "BAM",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbbh.ba/"
+    "website": "https://www.cbbh.ba/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ba"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

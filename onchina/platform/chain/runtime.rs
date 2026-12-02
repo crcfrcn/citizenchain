@@ -805,8 +805,12 @@ pub(crate) fn chain_province_name_by_code(province_code: [u8; 2]) -> Option<Stri
 
 /// 解出 `Blake2_128Concat<CidNumber>` storage key 中的 CID。 / Solve the CID in `Blake2_128Concat<CidNumber>` storage key.
 pub struct OnChainInstitution {
-    pub cid_full_name: Vec<u8>,
-    pub cid_short_name: Vec<u8>,
+    pub full_name: Vec<u8>,
+    pub short_name: Vec<u8>,
+    pub full_name_zh: Vec<u8>,
+    pub short_name_zh: Vec<u8>,
+    pub full_name_en: Vec<u8>,
+    pub short_name_en: Vec<u8>,
     pub town_code: Vec<u8>,
     pub legal_representative: Option<OnChainLegalRepresentative>,
     pub institution_code: [u8; 4],
@@ -830,8 +834,12 @@ pub struct OnChainInstitutionAccount {
 /// 与 publicentity `InstitutionInfo` 字段序一致的最小解码结构。 / The minimum decoding structure consistent with the publicentity `InstitutionInfo` field order.
 #[derive(codec::Decode)]
 struct RawInstitutionInfo {
-    cid_full_name: Vec<u8>,
-    cid_short_name: Vec<u8>,
+    full_name: Vec<u8>,
+    short_name: Vec<u8>,
+    full_name_zh: Vec<u8>,
+    short_name_zh: Vec<u8>,
+    full_name_en: Vec<u8>,
+    short_name_en: Vec<u8>,
     town_code: Vec<u8>,
     legal_representative: Option<RawLegalRepresentative>,
     institution_code: [u8; 4],
@@ -896,8 +904,12 @@ pub async fn institution_lookup_at(
             return Err("institution exists in both namespaces".into());
         }
         institution = Some(OnChainInstitution {
-            cid_full_name: info.cid_full_name,
-            cid_short_name: info.cid_short_name,
+            full_name: info.full_name,
+            short_name: info.short_name,
+            full_name_zh: info.full_name_zh,
+            short_name_zh: info.short_name_zh,
+            full_name_en: info.full_name_en,
+            short_name_en: info.short_name_en,
             town_code: info.town_code,
             legal_representative: project_legal_representative(&storage, info.legal_representative)
                 .await?,
@@ -943,8 +955,12 @@ pub(crate) async fn for_each_chain_institution_at(
         f(
             cid,
             OnChainInstitution {
-                cid_full_name: info.cid_full_name,
-                cid_short_name: info.cid_short_name,
+                full_name: info.full_name,
+                short_name: info.short_name,
+                full_name_zh: info.full_name_zh,
+                short_name_zh: info.short_name_zh,
+                full_name_en: info.full_name_en,
+                short_name_en: info.short_name_en,
                 town_code: info.town_code,
                 legal_representative: project_legal_representative(
                     &storage,

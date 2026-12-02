@@ -1,9 +1,19 @@
 {
+  "description": "Malta (MT); CC58 106; Lira Maltija (MTL). / 马耳他公民链；编号106；马耳他里拉MTL。",
+  "name": "CitizenChainMT",
   "id": "citizenchain-mt",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mt",
   "properties": {
     "countryCode": "MT",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Repubblika ta ' Malta",
+      "short_name": "Malta",
+      "full_name_zh": "马耳他共和国",
+      "short_name_zh": "马耳他",
+      "full_name_en": "Republic of Malta",
+      "short_name_en": "Malta"
+    },
     "cc58Format": 106,
     "tokenSymbol": "MTL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.centralbankmalta.org/"
+    "website": "https://www.centralbankmalta.org/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMT",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mt"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

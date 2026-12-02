@@ -1,9 +1,19 @@
 {
+  "description": "Danmark (DK); CC58 53; dansk krone (DKK). / 丹麦公民链；编号53；丹麦克朗DKK。",
+  "name": "CitizenChainDK",
   "id": "citizenchain-dk",
+  "chainType": "Live",
+  "protocolId": "citizenchain-dk",
   "properties": {
     "countryCode": "DK",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Kongeriget Danmark",
+      "short_name": "Danmark",
+      "full_name_zh": "丹麦王国",
+      "short_name_zh": "丹麦",
+      "full_name_en": "Kingdom of Denmark",
+      "short_name_en": "Denmark"
+    },
     "cc58Format": 53,
     "tokenSymbol": "DKK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nationalbanken.dk/"
+    "website": "https://www.nationalbanken.dk/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainDK",
-  "chainType": "Live",
-  "protocolId": "citizenchain-dk"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

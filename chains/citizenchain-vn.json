@@ -1,9 +1,19 @@
 {
+  "description": "Việt Nam (VN); CC58 160; Đồng Việt Nam (VND). / 越南公民链；编号160；越南盾VND。",
+  "name": "CitizenChainVN",
   "id": "citizenchain-vn",
+  "chainType": "Live",
+  "protocolId": "citizenchain-vn",
   "properties": {
     "countryCode": "VN",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Cộng hòa xã hội chủ nghĩa Việt Nam",
+      "short_name": "Việt Nam",
+      "full_name_zh": "越南社会主义共和国",
+      "short_name_zh": "越南",
+      "full_name_en": "Socialist Republic of Vietnam",
+      "short_name_en": "Vietnam"
+    },
     "cc58Format": 160,
     "tokenSymbol": "VND",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.sbv.gov.vn/"
+    "website": "https://www.sbv.gov.vn/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainVN",
-  "chainType": "Live",
-  "protocolId": "citizenchain-vn"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

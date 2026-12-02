@@ -1,9 +1,19 @@
 {
+  "description": "Nicaragua (NI); CC58 115; córdoba oro (NIO). / 尼加拉瓜公民链；编号115；尼加拉瓜科多巴NIO。",
+  "name": "CitizenChainNI",
   "id": "citizenchain-ni",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ni",
   "properties": {
     "countryCode": "NI",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Nicaragua",
+      "short_name": "Nicaragua",
+      "full_name_zh": "尼加拉瓜共和国",
+      "short_name_zh": "尼加拉瓜",
+      "full_name_en": "Republic of Nicaragua",
+      "short_name_en": "Nicaragua"
+    },
     "cc58Format": 115,
     "tokenSymbol": "NIO",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcn.gob.ni/"
+    "website": "https://www.bcn.gob.ni/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainNI",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ni"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

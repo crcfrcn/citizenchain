@@ -33,7 +33,7 @@ it('同人同钱包的不同岗位分别选择，换绑失效的授权不出现'
   if(command==='get_role_access')return roles.map(r=>({cidNumber:'fixture',roleCode:r.roleCode,personCid:'person',accountId,bindingRevision:r.roleCode==='R3'?'1':'2'}));
   if(command==='get_institution_roles')return {cidNumber:'fixture',roles};
  });
- const view=render(<ClearingBankDeclareNodePage cidNumber="fixture" cidFullName="合成机构" onBack={()=>{}} onSuccess={()=>{}}/>);
+ const view=render(<ClearingBankDeclareNodePage cidNumber="fixture" fullName="合成机构" onBack={()=>{}} onSuccess={()=>{}}/>);
  try{
   const select=await screen.findByRole('combobox');
   expect([...select.querySelectorAll('option')].map(x=>x.value)).toEqual(['','person:R1','person:R2']);
@@ -44,7 +44,7 @@ it('同人同钱包的不同岗位分别选择，换绑失效的授权不出现'
 
 it('岗位读取失败明确显示错误且不提供可签名授权',async()=>{
  mocks.invoke.mockImplementation(async(command:string)=>{if(command==='get_institution_roles')throw new Error('岗位读取失败');return [];});
- const view=render(<ClearingBankDeclareNodePage cidNumber="fixture" cidFullName="合成机构" onBack={()=>{}} onSuccess={()=>{}}/>);
+ const view=render(<ClearingBankDeclareNodePage cidNumber="fixture" fullName="合成机构" onBack={()=>{}} onSuccess={()=>{}}/>);
  try{
   await waitFor(()=>expect(screen.getByText('Error: 岗位读取失败')).toBeTruthy());
   expect((screen.getByRole('button',{name:'扫码签名并提交'}) as HTMLButtonElement).disabled).toBe(true);
@@ -63,7 +63,7 @@ it('节点登记从岗位选择到构建及回执提交始终使用同一岗位'
   if(command==='build_register_clearing_bank_request')return{requestId:'request',get requestJson() { return JSON.stringify({i:'fixture-request',e:Math.floor(Date.now()/1000)+300}); },expectedPayloadHash:'hash',signNonce:3,signBlockNumber:0};
   if(command==='submit_register_clearing_bank')throw new Error('合成提交拒绝');
  });
- const view=render(<ClearingBankDeclareNodePage cidNumber="fixture" cidFullName="合成机构" onBack={()=>{}} onSuccess={()=>{}}/>);
+ const view=render(<ClearingBankDeclareNodePage cidNumber="fixture" fullName="合成机构" onBack={()=>{}} onSuccess={()=>{}}/>);
  try{
   fireEvent.change(await screen.findByRole('combobox'),{target:{value:'person:R2'}});
   fireEvent.change(screen.getByRole('textbox'),{target:{value:'rpc.example.com'}});

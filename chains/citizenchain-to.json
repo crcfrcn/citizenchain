@@ -1,9 +1,19 @@
 {
+  "description": "Tonga (TO); CC58 151; Paʻanga fakatonga (TOP). / 汤加公民链；编号151；汤加潘加TOP。",
+  "name": "CitizenChainTO",
   "id": "citizenchain-to",
+  "chainType": "Live",
+  "protocolId": "citizenchain-to",
   "properties": {
     "countryCode": "TO",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Kingdom of Tonga",
+      "short_name": "Tonga",
+      "full_name_zh": "汤加王国",
+      "short_name_zh": "汤加",
+      "full_name_en": "Kingdom of Tonga",
+      "short_name_en": "Tonga"
+    },
     "cc58Format": 151,
     "tokenSymbol": "TOP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.reservebank.to/"
+    "website": "https://www.reservebank.to/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTO",
-  "chainType": "Live",
-  "protocolId": "citizenchain-to"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

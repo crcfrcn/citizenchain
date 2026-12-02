@@ -26,8 +26,10 @@ import type {InstitutionRoleInfo} from './assignments';
 // ── 机构 ── / ── Institution ──
 
 export type InstitutionListItem = {
-  cidFullName: string;
-  cidShortName: string;
+  fullName: string;
+  shortName: string;
+  fullNameZh: string;
+  shortNameZh: string;
   fullNameEn: string;
   shortNameEn: string;
   cidNumber: string;
@@ -46,8 +48,10 @@ export type GovernanceOverview = {
 
 
 export type InstitutionDetail = {
-  cidFullName: string;
-  cidShortName: string;
+  fullName: string;
+  shortName: string;
+  fullNameZh: string;
+  shortNameZh: string;
   fullNameEn: string;
   shortNameEn: string;
   cidNumber: string;

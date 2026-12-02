@@ -1,9 +1,19 @@
 {
+  "description": "سوريا (SY); CC58 145; ليرة سورية (SYP). / 叙利亚公民链；编号145；叙利亚镑SYP。",
+  "name": "CitizenChainSY",
   "id": "citizenchain-sy",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sy",
   "properties": {
     "countryCode": "SY",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "الجمهورية العربية السورية",
+      "short_name": "سوريا",
+      "full_name_zh": "叙利亚阿拉伯共和国",
+      "short_name_zh": "叙利亚",
+      "full_name_en": "Syrian Arab Republic",
+      "short_name_en": "Syria"
+    },
     "cc58Format": 145,
     "tokenSymbol": "SYP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cb.gov.sy/"
+    "website": "https://www.cb.gov.sy/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSY",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sy"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

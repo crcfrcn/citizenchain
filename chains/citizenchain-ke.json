@@ -1,9 +1,19 @@
 {
+  "description": "Kenya (KE); CC58 83; Shilingi ya Kenya (KES). / 肯尼亚公民链；编号83；肯尼亚先令KES。",
+  "name": "CitizenChainKE",
   "id": "citizenchain-ke",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ke",
   "properties": {
     "countryCode": "KE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of Kenya",
+      "short_name": "Kenya",
+      "full_name_zh": "肯尼亚共和国",
+      "short_name_zh": "肯尼亚",
+      "full_name_en": "Republic of Kenya",
+      "short_name_en": "Kenya"
+    },
     "cc58Format": 83,
     "tokenSymbol": "KES",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.centralbank.go.ke/"
+    "website": "https://www.centralbank.go.ke/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainKE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ke"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

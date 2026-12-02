@@ -1,9 +1,19 @@
 {
+  "description": "Cuba (CU); CC58 48; peso cubano (CUP). / 古巴公民链；编号48；古巴比索CUP。",
+  "name": "CitizenChainCU",
   "id": "citizenchain-cu",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cu",
   "properties": {
     "countryCode": "CU",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Cuba",
+      "short_name": "Cuba",
+      "full_name_zh": "古巴共和国",
+      "short_name_zh": "古巴",
+      "full_name_en": "Republic of Cuba",
+      "short_name_en": "Cuba"
+    },
     "cc58Format": 48,
     "tokenSymbol": "CUP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bc.gob.cu/"
+    "website": "https://www.bc.gob.cu/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCU",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cu"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

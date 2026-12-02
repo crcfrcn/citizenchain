@@ -1,11 +1,11 @@
 // 验证MetaMask接入页HTTPS、固定链配置及钱包权限和失败处理。 / Verify MetaMask access page HTTPS, fixed chain configuration and wallet permissions and failure handling.
 
 import {installHtml,renderInstallHtml} from '../desktop/metamask.mjs';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 const generator = new URL('../desktop/metamask.mjs', import.meta.url);
 const generatorPath = fileURLToPath(generator);
 const { default: assert } = await import('node:assert/strict');
-  const { readFileSync } = await import('node:fs');
+  const { readFileSync, readdirSync } = await import('node:fs');
   const { resolve, join } = await import('node:path');
   const { execFileSync } = await import('node:child_process');
   const { default: test } = await import('node:test');
@@ -335,7 +335,7 @@ test('国家文件决定接入参数，禁用与损坏配置不能生成页面',
   const changed = structuredClone(config);
   changed.id = 'citizenchain-zz';
   Object.assign(changed.properties, {countryCode: 'ZZ', ethereumChainId: 4242, tokenSymbol: 'TEST',
-    rpcUrl: 'https://rpc.synthetic.example/', supportUrl: 'https://support.synthetic.example/'});
+    rpcUrl: 'https://rpc.synthetic.example/', website: 'https://support.synthetic.example/'});
   const alternate = renderInstallHtml(changed);
   assert.match(alternate, /chainId: '0x1092'/);
   assert.match(alternate, /symbol: 'TEST'/);
@@ -343,9 +343,49 @@ test('国家文件决定接入参数，禁用与损坏配置不能生成页面',
   for (const [key, value] of [['enabled', false], ['enabled', null], ['ethereumChainId', 0],
       ['ethereumChainId', Number.MAX_SAFE_INTEGER + 1], ['tokenSymbol', ''], ['evmDecimals', -1],
       ['rpcUrl', 'http://rpc.synthetic.example/'], ['rpcUrl', 'https://user@rpc.synthetic.example/'],
-      ['rpcUrl', 'https://rpc.synthetic.example/?key=fixture'], ['supportUrl', 'http://support.synthetic.example/']]) {
+      ['rpcUrl', 'https://rpc.synthetic.example/?key=fixture'], ['website', 'http://support.synthetic.example/']]) {
     const invalid = structuredClone(config);
     invalid.properties[key] = value;
     assert.throws(() => renderInstallHtml(invalid), undefined, key);
+  }
+});
+
+// 登记公共元数据按固定位置和顺序交付，未部署国家只保留明确空值。
+test('all full-node country files share the same public metadata layout', () => {
+  const folder = new URL('../../../chains/', import.meta.url);
+  const files = readdirSync(folder).filter(name => /^citizenchain-[a-z]{2}\.json$/.test(name));
+  assert.equal(files.length, 195);
+  const common = ['countryCode','countryName','cc58Format','tokenSymbol','tokenDecimals','genesisHash','signatureAlgorithms','website'];
+  const root = ['description','name','id','chainType','protocolId','properties','bootNodes','telemetryEndpoints','codeSubstitutes','genesis','lightSyncState'];
+  const props = [...common, 'enabled','status','ethereumChainId','evmDecimals','rpcUrl','institutionCatalog','sdkMinVersion','bootstrapUrl','apiUrl','mediaUrl'];
+  for (const file of files) {
+    const value = JSON.parse(readFileSync(new URL(file, folder), 'utf8'));
+    assert.deepEqual(Object.keys(value), root, file);
+    assert.deepEqual(Object.keys(value.properties), props, file);
+    assert.deepEqual(Object.keys(value.properties.countryName), ['full_name','short_name','full_name_zh','short_name_zh','full_name_en','short_name_en'], file);
+    if (!value.properties.enabled) {
+      assert.equal(value.genesis, null);
+      assert.deepEqual(value.bootNodes, []);
+      assert.equal(value.properties.rpcUrl, null);
+    }
+  }
+});
+
+test('CC58构建只核对锁定正式版，拒绝锁冲突和被移动的Tag', async () => {
+  const root=resolve(process.env.CITIZENCHAIN_SOURCE_ROOT || resolve(import.meta.dirname,'../../..'));
+  const {prepareCc58}=await import(pathToFileURL(join(root,'scripts/runtime.mjs')).href);
+  const commit='a'.repeat(40), manifest=`cc58 = { git = "https://github.com/crcfrcn/cc58.git", rev = "${commit}" }`;
+  const lock=`[[package]]\nname = "cc58"\nversion = "1.51.4"\nsource = "git+https://github.com/crcfrcn/cc58.git?rev=${commit}#${commit}"\n`;
+  for(const broken of ['', 'draft', 'prerelease', 'tag', 'lock']) {
+    const calls=[];
+    const request=prepareCc58({read:file=>String(file).endsWith('Cargo.lock') ? (broken==='lock'?lock.replace(commit,'b'.repeat(40)):lock) : manifest,
+      fetchImpl:async url=>{calls.push(url);
+        if(url.endsWith('/releases/tags/v1.51.4'))return Response.json({tag_name:'v1.51.4',draft:broken==='draft',prerelease:broken==='prerelease',published_at:'published'});
+        if(url.endsWith('/git/ref/tags/v1.51.4'))return Response.json({object:{type:'commit',sha:broken==='tag'?'c'.repeat(40):commit}});
+        throw Error('Unexpected version request '+url);
+      }});
+    if(broken)await assert.rejects(request);else assert.equal(await request,'v1.51.4');
+    assert.ok(calls.every(url=>!url.includes('/latest')));
+    if(broken==='lock')assert.equal(calls.length,0);
   }
 });

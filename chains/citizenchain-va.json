@@ -1,9 +1,19 @@
 {
+  "description": "Santa Sede (VA); CC58 193; Codice valuta da definire. / 圣座（梵蒂冈）公民链；编号193；独立币种代码待补充。",
+  "name": "CitizenChainVA",
   "id": "citizenchain-va",
+  "chainType": "Live",
+  "protocolId": "citizenchain-va",
   "properties": {
     "countryCode": "VA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Status Civitatis Vaticanæ",
+      "short_name": "Vaticanæ",
+      "full_name_zh": "梵蒂冈城国",
+      "short_name_zh": "梵蒂冈",
+      "full_name_en": "Vatican City State",
+      "short_name_en": "Vatican City"
+    },
     "cc58Format": 193,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.vatican.va/"
+    "website": "https://www.vatican.va/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainVA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-va"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

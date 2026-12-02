@@ -1,9 +1,19 @@
 {
+  "description": "Uganda (UG); CC58 156; Shilingi ya Uganda (UGX). / 乌干达公民链；编号156；乌干达先令UGX。",
+  "name": "CitizenChainUG",
   "id": "citizenchain-ug",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ug",
   "properties": {
     "countryCode": "UG",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of Uganda",
+      "short_name": "Uganda",
+      "full_name_zh": "乌干达共和国",
+      "short_name_zh": "乌干达",
+      "full_name_en": "Republic of Uganda",
+      "short_name_en": "Uganda"
+    },
     "cc58Format": 156,
     "tokenSymbol": "UGX",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bou.or.ug/"
+    "website": "https://www.bou.or.ug/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainUG",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ug"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

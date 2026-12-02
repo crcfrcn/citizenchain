@@ -7,16 +7,16 @@ export type RewardAccount = {
 export type BootnodeKey = {
   nodeKey: string | null;
   peerId: string | null;
-  cidShortName: string | null;
+  shortName: string | null;
 };
 
 export type GrandpaKey = {
   key: string | null;
-  cidShortName: string | null;
+  shortName: string | null;
 };
 
 export type BootnodeOption = {
-  cidShortName: string;
+  shortName: string;
   peerId: string;
 };
 

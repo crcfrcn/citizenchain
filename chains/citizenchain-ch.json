@@ -1,9 +1,19 @@
 {
+  "description": "Schweiz (CH); CC58 45; Schweizer Franken (CHF). / 瑞士公民链；编号45；瑞士法郎CHF。",
+  "name": "CitizenChainCH",
   "id": "citizenchain-ch",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ch",
   "properties": {
     "countryCode": "CH",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Schweizerische Eidgenossenschaft",
+      "short_name": "Schweiz",
+      "full_name_zh": "瑞士联邦",
+      "short_name_zh": "瑞士",
+      "full_name_en": "Swiss Confederation",
+      "short_name_en": "Switzerland"
+    },
     "cc58Format": 45,
     "tokenSymbol": "CHF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.snb.ch/"
+    "website": "https://www.snb.ch/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCH",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ch"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

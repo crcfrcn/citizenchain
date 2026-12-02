@@ -15,7 +15,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 
 type Props = {
   cidNumber: string;
-  cidFullName: string;
+  fullName: string;
   title: string;
   sourceAccountLabel: string;
   institutionAccountId: string;
@@ -25,7 +25,7 @@ type Props = {
 };
 
 export function CreateMultisigTransferPage({
-  cidNumber, cidFullName, title, sourceAccountLabel, institutionAccountId, roleSigners, onBack, onSuccess,
+  cidNumber, fullName, title, sourceAccountLabel, institutionAccountId, roleSigners, onBack, onSuccess,
 }: Props) {
   const [step, setStep] = useState<TransferProposalStep>('form');
 
@@ -131,7 +131,7 @@ export function CreateMultisigTransferPage({
   return (
     <TransferProposalDialog
       title={title}
-      institutionName={cidFullName}
+      institutionName={fullName}
       step={step}
       generating={submitting}
       signDisabled={!selectedSigner || !beneficiary.trim() || !amountYuan}

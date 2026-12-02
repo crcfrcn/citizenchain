@@ -1,9 +1,19 @@
 {
+  "description": "New Zealand (NZ); CC58 6; New Zealand Dollar (NZD). / 新西兰公民链；编号6；新西兰元NZD。",
+  "name": "CitizenChainNZ",
   "id": "citizenchain-nz",
+  "chainType": "Live",
+  "protocolId": "citizenchain-nz",
   "properties": {
     "countryCode": "NZ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "New Zealand",
+      "short_name": "New Zealand",
+      "full_name_zh": "新西兰",
+      "short_name_zh": "新西兰",
+      "full_name_en": "New Zealand",
+      "short_name_en": "New Zealand"
+    },
     "cc58Format": 6,
     "tokenSymbol": "NZD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.rbnz.govt.nz/"
+    "website": "https://www.rbnz.govt.nz/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainNZ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-nz"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

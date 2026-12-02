@@ -1,9 +1,19 @@
 {
+  "description": "日本 (JP); CC58 8; 日本円 (JPY). / 日本公民链；编号8；日元JPY。",
+  "name": "CitizenChainJP",
   "id": "citizenchain-jp",
+  "chainType": "Live",
+  "protocolId": "citizenchain-jp",
   "properties": {
     "countryCode": "JP",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "日本",
+      "short_name": "日本",
+      "full_name_zh": "日本国",
+      "short_name_zh": "日本",
+      "full_name_en": "Japan",
+      "short_name_en": "Japan"
+    },
     "cc58Format": 8,
     "tokenSymbol": "JPY",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.boj.or.jp/en/"
+    "website": "https://www.boj.or.jp/en/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainJP",
-  "chainType": "Live",
-  "protocolId": "citizenchain-jp"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

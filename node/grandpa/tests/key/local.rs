@@ -1,6 +1,6 @@
 //! 验证GRANDPA目录使用规范CID简称并拒绝重复名称字段。 / Verify that the GRANDPA directory uses the standard CID abbreviation and rejects duplicate name fields.
 
-use crate::key::local::cid_short_name_for_cid;
+use crate::key::local::short_name_for_cid;
 use crate::key::local::load_institution_catalog;
 use crate::key::local::StoredGrandpaMeta;
 use crate::key::local::CHAIN_SPEC_SRC;
@@ -8,21 +8,21 @@ use primitives::cid::country::country_cb::COUNTRY_CB;
 use std::collections::HashSet;
 
 #[test]
-fn every_grandpa_cid_uses_runtime_cid_short_name_without_duplicate_catalog_name() {
+fn every_grandpa_cid_uses_runtime_short_name_without_duplicate_catalog_name() {
     let document: serde_json::Value = serde_json::from_str(CHAIN_SPEC_SRC).unwrap();
     let catalog = document["properties"]["institutionCatalog"].to_string();
     assert!(!catalog.contains(concat!("authority", "NodeLabel")));
-    assert!(!catalog.contains("cidShortName"));
-    let cid_short_names = COUNTRY_CB
+    assert!(!catalog.contains("shortName"));
+    let short_names = COUNTRY_CB
         .iter()
         .map(|entry| {
-            let actual = cid_short_name_for_cid(entry.cid_number)
+            let actual = short_name_for_cid(entry.cid_number)
                 .expect("每个 NRC/PRC CID 都必须匹配一个权威节点");
-            assert_eq!(actual, entry.cid_short_name);
+            assert_eq!(actual, entry.short_name);
             actual
         })
         .collect::<HashSet<_>>();
-    assert_eq!(cid_short_names.len(), COUNTRY_CB.len());
+    assert_eq!(short_names.len(), COUNTRY_CB.len());
     assert_eq!(load_institution_catalog().unwrap().len(), COUNTRY_CB.len());
 }
 

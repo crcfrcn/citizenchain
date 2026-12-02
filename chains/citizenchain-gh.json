@@ -1,9 +1,19 @@
 {
+  "description": "Ghana (GH); CC58 64; Ghanaian Cedi (GHS). / 加纳公民链；编号64；加纳塞地GHS。",
+  "name": "CitizenChainGH",
   "id": "citizenchain-gh",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gh",
   "properties": {
     "countryCode": "GH",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of Ghana",
+      "short_name": "Ghana",
+      "full_name_zh": "加纳共和国",
+      "short_name_zh": "加纳",
+      "full_name_en": "Republic of Ghana",
+      "short_name_en": "Ghana"
+    },
     "cc58Format": 64,
     "tokenSymbol": "GHS",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bog.gov.gh/"
+    "website": "https://www.bog.gov.gh/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGH",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gh"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

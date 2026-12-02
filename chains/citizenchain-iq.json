@@ -1,9 +1,19 @@
 {
+  "description": "العراق (IQ); CC58 78; دينار عراقي (IQD). / 伊拉克公民链；编号78；伊拉克第纳尔IQD。",
+  "name": "CitizenChainIQ",
   "id": "citizenchain-iq",
+  "chainType": "Live",
+  "protocolId": "citizenchain-iq",
   "properties": {
     "countryCode": "IQ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "جمهورية العراق",
+      "short_name": "العراق",
+      "full_name_zh": "伊拉克共和国",
+      "short_name_zh": "伊拉克",
+      "full_name_en": "Republic of Iraq",
+      "short_name_en": "Iraq"
+    },
     "cc58Format": 78,
     "tokenSymbol": "IQD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://cbi.iq/"
+    "website": "https://cbi.iq/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainIQ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-iq"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

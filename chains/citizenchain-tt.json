@@ -1,9 +1,19 @@
 {
+  "description": "Trinidad & Tobago (TT); CC58 153; Trinidad & Tobago Dollar (TTD). / 特立尼达和多巴哥公民链；编号153；特立尼达和多巴哥元TTD。",
+  "name": "CitizenChainTT",
   "id": "citizenchain-tt",
+  "chainType": "Live",
+  "protocolId": "citizenchain-tt",
   "properties": {
     "countryCode": "TT",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of Trinidad and Tobago",
+      "short_name": "Trinidad and Tobago",
+      "full_name_zh": "特立尼达和多巴哥共和国",
+      "short_name_zh": "特立尼达和多巴哥",
+      "full_name_en": "Republic of Trinidad and Tobago",
+      "short_name_en": "Trinidad and Tobago"
+    },
     "cc58Format": 153,
     "tokenSymbol": "TTD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.central-bank.org.tt/"
+    "website": "https://www.central-bank.org.tt/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTT",
-  "chainType": "Live",
-  "protocolId": "citizenchain-tt"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

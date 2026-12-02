@@ -1,9 +1,19 @@
 {
+  "description": "Bénin (BJ); CC58 168; Code monétaire à préciser. / 贝宁公民链；编号168；独立币种代码待补充。",
+  "name": "CitizenChainBJ",
   "id": "citizenchain-bj",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bj",
   "properties": {
     "countryCode": "BJ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République du Bénin",
+      "short_name": "Bénin",
+      "full_name_zh": "贝宁共和国",
+      "short_name_zh": "贝宁",
+      "full_name_en": "Republic of Benin",
+      "short_name_en": "Benin"
+    },
     "cc58Format": 168,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bceao.int/"
+    "website": "https://www.bceao.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBJ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bj"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

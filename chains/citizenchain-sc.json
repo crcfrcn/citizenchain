@@ -1,9 +1,19 @@
 {
+  "description": "Seychelles (SC); CC58 134; Seychellois Rupee (SCR). / 塞舌尔公民链；编号134；塞舌尔卢比SCR。",
+  "name": "CitizenChainSC",
   "id": "citizenchain-sc",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sc",
   "properties": {
     "countryCode": "SC",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Repiblik Sesel",
+      "short_name": "Sesel",
+      "full_name_zh": "塞舌尔共和国",
+      "short_name_zh": "塞舌尔",
+      "full_name_en": "Republic of Seychelles",
+      "short_name_en": "Seychelles"
+    },
     "cc58Format": 134,
     "tokenSymbol": "SCR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbs.sc/"
+    "website": "https://www.cbs.sc/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSC",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sc"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

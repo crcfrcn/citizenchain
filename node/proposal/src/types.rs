@@ -104,7 +104,7 @@ pub struct ProposalFullInfo {
     pub voter_role_subjects: Vec<VoterRoleSubject>,
     pub frozen_vote_view: Option<FrozenVoteView>,
     /// 关联机构名称（通过 `subject_cid_numbers` 反查）。 / The name of the associated institution (check back through `subject_cid_numbers`).
-    pub cid_full_name: Option<String>,
+    pub full_name: Option<String>,
 }
 
 /// 前端用于过滤可投岗位的最小岗位主体镜像。 / The front-end is used to filter the mirror image of the smallest position subject that can be submitted.
@@ -150,7 +150,7 @@ pub struct ProposalListItem {
     pub stage_label: String,
     pub status: u8,
     pub status_label: String,
-    pub cid_full_name: Option<String>,
+    pub full_name: Option<String>,
     /// 简要描述（转账提案：金额+备注，升级提案：reason 前 50 字）。 / Brief description (transfer proposal: amount + remarks, escalation proposal: the first 50 words of reason).
     pub summary: String,
     pub card: Option<ProposalCardContent>,

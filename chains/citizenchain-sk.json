@@ -1,9 +1,19 @@
 {
+  "description": "Slovensko (SK); CC58 138; slovenská koruna (SKK). / 斯洛伐克公民链；编号138；斯洛伐克克朗SKK。",
+  "name": "CitizenChainSK",
   "id": "citizenchain-sk",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sk",
   "properties": {
     "countryCode": "SK",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Slovenská republika",
+      "short_name": "Slovensko",
+      "full_name_zh": "斯洛伐克共和国",
+      "short_name_zh": "斯洛伐克",
+      "full_name_en": "Slovak Republic",
+      "short_name_en": "Slovakia"
+    },
     "cc58Format": 138,
     "tokenSymbol": "SKK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nbs.sk/"
+    "website": "https://www.nbs.sk/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSK",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sk"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -1,9 +1,19 @@
 {
+  "description": "الكويت (KW); CC58 88; دينار كويتي (KWD). / 科威特公民链；编号88；科威特第纳尔KWD。",
+  "name": "CitizenChainKW",
   "id": "citizenchain-kw",
+  "chainType": "Live",
+  "protocolId": "citizenchain-kw",
   "properties": {
     "countryCode": "KW",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "دولة الكويت",
+      "short_name": "الكويت",
+      "full_name_zh": "科威特国",
+      "short_name_zh": "科威特",
+      "full_name_en": "State of Kuwait",
+      "short_name_en": "Kuwait"
+    },
     "cc58Format": 88,
     "tokenSymbol": "KWD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbk.gov.kw/"
+    "website": "https://www.cbk.gov.kw/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainKW",
-  "chainType": "Live",
-  "protocolId": "citizenchain-kw"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

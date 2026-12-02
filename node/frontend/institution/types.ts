@@ -7,7 +7,7 @@ import type { InstitutionRoleInfo } from "./assignments";
 
 export type EligibleClearingBankCandidate = {
   cidNumber: string;
-  cidFullName: string;
+  fullName: string;
   refProperty: string;
   subType?: string | null;
   parentCidNumber?: string | null;
@@ -33,7 +33,7 @@ export type AccountWithBalance = {
 
 export type InstitutionDetail = {
   cidNumber: string;
-  cidFullName: string;
+  fullName: string;
   /** 机构码（CID institution_code，[u8;4] 序列化为数字数组）。 / Institution code (CID institution_code, [u8;4] serialized into a digital array). */
   institutionCode: number[];
 

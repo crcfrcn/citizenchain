@@ -825,6 +825,9 @@ fn test_config(tokio_handle: tokio::runtime::Handle) -> Configuration {
         NEXT_BASE.fetch_add(1, Ordering::Relaxed),
     ));
     std::fs::create_dir(&root).expect("create fresh independent node guard test base");
+    // Unix系统临时目录可含/var等系统别名，创建后固定真实测试根；生产链接检查不变。 / Resolve OS temp aliases after creating the Unix test root; production link checks remain unchanged.
+    #[cfg(unix)]
+    let root = root.canonicalize().expect("resolve fresh test root");
     let base_path = BasePath::new(root.clone());
     let network = NetworkConfiguration::new(
         "node-guard-bad-block-test",

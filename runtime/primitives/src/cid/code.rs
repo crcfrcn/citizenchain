@@ -12,10 +12,12 @@ pub type InstitutionCode = [u8; 4];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CountryCodeInfo {
     pub country_code: CountryCode,
-    pub country_full_name: &'static str,
-    pub country_full_name_en: &'static str,
-    pub country_short_name: &'static str,
-    pub country_short_name_en: &'static str,
+    pub full_name: &'static str,
+    pub short_name: &'static str,
+    pub full_name_zh: &'static str,
+    pub short_name_zh: &'static str,
+    pub full_name_en: &'static str,
+    pub short_name_en: &'static str,
 }
 
 /// 省行政区代码元数据。 / Provincial administrative code metadata.
@@ -65,10 +67,12 @@ pub const COUNTRY_CN: CountryCode = *b"CN";
 /// 国家代码信息。 / Country code information.
 pub const COUNTRY_CN_INFO: CountryCodeInfo = CountryCodeInfo {
     country_code: COUNTRY_CN,
-    country_full_name: "中华民族联邦共和国",
-    country_full_name_en: "Federal Republic of the Chinese Nation",
-    country_short_name: "中华联邦",
-    country_short_name_en: "Chinese Federation",
+    full_name: "中华民族联邦共和国",
+    short_name: "中华联邦",
+    full_name_zh: "中华民族联邦共和国",
+    short_name_zh: "中华联邦",
+    full_name_en: "Federal Republic of the Chinese Nation",
+    short_name_en: "Chinese Federation",
 };
 
 /// 从文本机构码构造链上字节表示。 / Byte representation on the text mechanism code construction chain.

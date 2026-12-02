@@ -1,6 +1,6 @@
 //! 全链费用协议唯一真源：五类费用路由、费率常量、计算公式与手续费分账。 / The only true source of the whole-chain fee protocol: five types of fee routing, rate constants, calculation formulas and handling fee division.
 
-use sp_runtime::{Debug, Perbill};
+use sp_runtime::{Debug, Perbill, Permill};
 
 /// 链上费收取时点；五类费用分类保持不变。 / The time of collection of on-chain fees; the classification of the five types of fees remains unchanged.
 #[derive(Clone, Copy, Eq, PartialEq, Debug, codec::Encode, codec::Decode, codec::DecodeWithMemTracking, scale_info::TypeInfo)]
@@ -53,7 +53,7 @@ pub enum OffchainFeePayer {
 /// 签名者”的回落空间；`Free` 与 `Reject` 也无法携带付款关系。 / The drop-back space of the "signatory"; `Free` and `Reject` cannot carry a payment relationship.
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub enum FeeRoute<AccountId, Balance> {
-    /// 框架固有、Root 回调或幂等维护调用，不收取交易费。 / Framework inherents, Root callbacks, and idempotent maintenance calls incur no transaction fee.
+    /// 不额外收通用交易费；兑换的LP费用由上游资金池自身处理。 / No additional general transaction fee; the upstream pool handles exchange LP fees.
     Free,
     /// 链上交易费的精确报价、付款账户与收取时点；执行期报价仅供审阅。 / The exact quotation, payment account and collection time of the on-chain transaction fee; the quotation of the execution period is only for review.
     Onchain {
@@ -74,6 +74,9 @@ pub enum FeeRoute<AccountId, Balance> {
 
 /// 交易 tip 协议值：tip 不属于交易费，全链只允许零。 / Transaction tip agreement value: tip does not belong to the transaction fee, and only zero is allowed in the whole chain.
 pub const TRANSACTION_TIP: u128 = 0;
+
+/// 同账户兑换的LP费率，计入上游报价并留在池中；不重复收转账费。 / Same-account exchange LP fee, included in upstream quotes and retained in the pool; no additional transfer fee.
+pub const EXCHANGE_LP_FEE: Permill = Permill::from_parts(1_000);
 
 // 链上交易费:`max(amount × 0.1%, ONCHAIN_MIN_FEE)`。 / On-chain transaction fee: `max(amount × 0.1%, ONCHAIN_MIN_FEE)`.
 pub const ONCHAIN_FEE_RATE: Perbill = Perbill::from_parts(1_000_000);
@@ -113,7 +116,7 @@ pub const OFFCHAIN_FEE_RATE_MAX: Perbill = Perbill::from_parts(1_000_000);
 /// 运营类交易费乘数:1,不额外加价。 / Operation transaction fee multiplier: 1, no additional price increase.
 pub const OPERATIONAL_FEE_MULTIPLIER: u8 = 1;
 
-/// 按交易金额计算链上手续费，金额和返回值单位均为分。 / The on-chain handling fee is calculated according to the transaction amount, and the amount and return value units are divided.
+/// 按本链最小单位计算链上手续费；各国复用同一公式和本国常量。 / Calculate transfer fees in local smallest units using the same formula and national constants.
 ///
 /// 公式：`max(round(amount × ONCHAIN_FEE_RATE), ONCHAIN_MIN_FEE)`。 / Formula: `max(round(amount × ONCHAIN_FEE_RATE), ONCHAIN_MIN_FEE)`.
 pub fn calculate_onchain_fee(amount: u128) -> u128 {
@@ -123,6 +126,23 @@ pub fn calculate_onchain_fee(amount: u128) -> u128 {
 /// 普通单笔和批次子项共用的精确整分报价。 / Accurate whole quotation shared by ordinary single and batch sub-items.
 pub fn calculate_transfer_fee(amount: u128, has_remark: bool) -> u128 {
     calculate_onchain_fee(amount).saturating_add(if has_remark { FLAT_FEE } else { 0 })
+}
+
+/// 同面额计费只对齐最小单位，不采用汇率；溢出和非法精度拒绝。 / Nominal fee bases align smallest units without exchange rates; reject overflow and invalid precision.
+pub fn transfer_fee_base(amount: u128, asset_decimals: u8, native_decimals: u8) -> Option<u128> {
+    if asset_decimals > 18 || native_decimals > 18 { return None; }
+    if native_decimals >= asset_decimals {
+        amount.checked_mul(10u128.checked_pow(u32::from(native_decimals - asset_decimals))?)
+    } else {
+        amount.checked_div(10u128.checked_pow(u32::from(asset_decimals - native_decimals))?)
+    }
+}
+
+sp_api::decl_runtime_apis! {
+    /// 报价始终以发起链本币最小单位返回，不执行扣款。 / Quotes always return initiating-chain native smallest units without charging.
+    pub trait CrossChainFeeApi {
+        fn quote_fee(asset_origin: sp_core::H256, amount: u128) -> Result<u128, sp_runtime::DispatchError>;
+    }
 }
 
 fn mul_perbill_round(amount: u128, rate: Perbill) -> u128 {

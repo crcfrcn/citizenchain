@@ -1,9 +1,19 @@
 {
+  "description": "Barbados (BB); CC58 31; Barbadian Dollar (BBD). / 巴巴多斯公民链；编号31；巴巴多斯元BBD。",
+  "name": "CitizenChainBB",
   "id": "citizenchain-bb",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bb",
   "properties": {
     "countryCode": "BB",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Barbados",
+      "short_name": "Barbados",
+      "full_name_zh": "巴巴多斯",
+      "short_name_zh": "巴巴多斯",
+      "full_name_en": "Barbados",
+      "short_name_en": "Barbados"
+    },
     "cc58Format": 31,
     "tokenSymbol": "BBD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.centralbank.org.bb/"
+    "website": "https://www.centralbank.org.bb/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBB",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bb"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

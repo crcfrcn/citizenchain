@@ -301,7 +301,7 @@ fn user_fixture() -> crate::authentication::login::AdminAuthContext {
         scope_province_name: None,
         scope_city_name: None,
         scope_town_name: None,
-        cid_short_name: None,
+        short_name: None,
     }
 }
 #[test]

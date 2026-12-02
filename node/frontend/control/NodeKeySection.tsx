@@ -43,7 +43,7 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
     hostKeyUploaded.current = false;
     let cancelled = false;
     void api.getGrandpaKey().then((key) => {
-      if (!cancelled) setGrandpaConfigured(Boolean(key.cidShortName));
+      if (!cancelled) setGrandpaConfigured(Boolean(key.shortName));
     }).catch(() => undefined);
     void api.getOnChinaHostKeyStatus().then((configured) => {
       if (!cancelled && !hostKeyUploaded.current) {
@@ -96,7 +96,7 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
         }
         case 'grandpa': {
           const next = await api.setGrandpaKey(grandpaInput.trim(), password);
-          setGrandpaConfigured(Boolean(next.cidShortName));
+          setGrandpaConfigured(Boolean(next.shortName));
           setGrandpaInput('');
           break;
         }

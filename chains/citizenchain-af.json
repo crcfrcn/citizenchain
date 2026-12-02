@@ -1,9 +1,19 @@
 {
+  "description": "افغانستان (AF); CC58 24; افغانۍ (AFN). / 阿富汗公民链；编号24；阿富汗尼AFN。",
+  "name": "CitizenChainAF",
   "id": "citizenchain-af",
+  "chainType": "Live",
+  "protocolId": "citizenchain-af",
   "properties": {
     "countryCode": "AF",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "جمهوری اسلامی افغانستان",
+      "short_name": "افغانستان",
+      "full_name_zh": "阿富汗伊斯兰共和国",
+      "short_name_zh": "阿富汗",
+      "full_name_en": "Islamic Republic of Afghanistan",
+      "short_name_en": "Afghanistan"
+    },
     "cc58Format": 24,
     "tokenSymbol": "AFN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://dab.gov.af/"
+    "website": "https://dab.gov.af/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAF",
-  "chainType": "Live",
-  "protocolId": "citizenchain-af"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

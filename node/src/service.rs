@@ -505,6 +505,7 @@ async fn run_mapping_backfill(
             &miner_signing,
             call,
             None,
+            None,
         )
         .map_err(|error| format!("维护备注入池失败，停止且不重发: {error}"))?;
         log::info!("桌面EVM回填维护备注已提交: {hash}");

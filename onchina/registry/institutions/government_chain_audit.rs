@@ -1,5 +1,5 @@
 //! 注册局显式全量目录验收，启动抽样由平台负责。 / The registration bureau explicitly accepts the full catalog, and the platform is responsible for the start-up sampling.
-use onchina::audit_runtime::catalog::{audit_one, constant_institutions, AuditError};
+use onchina::audit_runtime::catalog::{audit_one, constant_institutions, names_match, AuditError};
 use onchina::chain_runtime;
 use std::collections::BTreeMap;
 pub(crate) fn full_audit_blocking() -> Result<(), String> {
@@ -8,21 +8,21 @@ pub(crate) fn full_audit_blocking() -> Result<(), String> {
         let foundation = primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
         audit_one(
             foundation.cid_number,
-            foundation.cid_full_name,
-            foundation.cid_short_name,
+            &primitives::cid::official_derive::builtin_institution_name(foundation.cid_number.as_bytes()).expect("foundation names"),
         )
         .await
         .map_err(|error| match error {
             AuditError::Mismatch(message) | AuditError::Unreachable(message) => message,
         })?;
-        let mut local: BTreeMap<Vec<u8>, (Vec<u8>, Vec<u8>)> = constant_institutions()
+        let mut local: BTreeMap<Vec<u8>, primitives::cid::official_template::InstitutionName> = constant_institutions()
             .into_iter()
-            .map(|(cid, (full, short))| (cid.into_bytes(), (full.into_bytes(), short.into_bytes())))
+            .map(|(cid, names)| (cid.into_bytes(), names))
             .collect();
-        primitives::cid::official_derive::for_each_public_institution(|cid, full, short| {
+        primitives::cid::official_derive::for_each_public_institution(|item| {
+            let cid = item.cid_number;
             local.insert(
                 cid.as_bytes().to_vec(),
-                (full.as_bytes().to_vec(), short.as_bytes().to_vec()),
+                primitives::cid::official_derive::builtin_institution_name(cid.as_bytes()).expect("derived institution names"),
             );
         });
         let local_total = local.len();
@@ -31,9 +31,8 @@ pub(crate) fn full_audit_blocking() -> Result<(), String> {
         let mut extra_on_chain = 0usize;
         let chain_total = chain_runtime::for_each_chain_institution(|cid, info| {
             match local.remove(&cid) {
-                Some((full, short)) => {
-                    if info.cid_full_name != full
-                        || info.cid_short_name != short
+                Some(names) => {
+                    if !names_match(&info, &names)
                     {
                         mismatched += 1;
                         tracing::error!(

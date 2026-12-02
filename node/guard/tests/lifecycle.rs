@@ -23,8 +23,12 @@ fn cid_with_unchecked_tail(r5: &[u8], code: &[u8], profit: u8, n9: &[u8], year: 
 
 fn private_record() -> InstitutionRecord {
     InstitutionRecord {
-        cid_full_name: b"ordinary company".to_vec(),
-        cid_short_name: b"company".to_vec(),
+        full_name: b"ordinary company".to_vec(),
+        short_name: b"company".to_vec(),
+        full_name_zh: b"ordinary company".to_vec(),
+        short_name_zh: b"company".to_vec(),
+        full_name_en: b"Test Institution".to_vec(),
+        short_name_en: b"Test Institution".to_vec(),
         town_code: Vec::new(),
         legal_representative: None,
         institution_code: *b"SFGQ",
@@ -392,8 +396,12 @@ fn frozen_institution_identity_is_read_from_original_records_and_cannot_be_delet
         Namespace::Private
     };
     let record = InstitutionRecord {
-        cid_full_name: b"fixture".to_vec(),
-        cid_short_name: b"fixture".to_vec(),
+        full_name: b"fixture".to_vec(),
+        short_name: b"fixture".to_vec(),
+        full_name_zh: b"fixture".to_vec(),
+        short_name_zh: b"fixture".to_vec(),
+        full_name_en: b"Test Institution".to_vec(),
+        short_name_en: b"Test Institution".to_vec(),
         town_code: identity.town_code.clone(),
         legal_representative: None,
         institution_code: identity.institution_code,
@@ -441,8 +449,8 @@ fn institution_layout_conversion_keeps_genesis_identity_rules() {
     let representative = record.legal_representative.as_ref().unwrap();
     // 夹具准确保留旧账户字段，但节点生产代码只调用Runtime所属解码器。 / Fixtures accurately retains the old account field, but the node production code only calls the decoder belonging to Runtime.
     let legacy = (
-        &record.cid_full_name,
-        &record.cid_short_name,
+        &record.full_name,
+        &record.short_name,
         &record.town_code,
         Some((
             &representative.family_name,
@@ -455,7 +463,13 @@ fn institution_layout_conversion_keeps_genesis_identity_rules() {
     )
         .encode();
     let before = runtime::guard_institution(&legacy, true).unwrap();
-    assert_eq!(before, record);
+    // 历史字节没有译名字段，不用当前夹具译名冒充旧事实。 / Legacy bytes contain no translation fields; current fixture translations cannot stand in for old facts.
+    let mut historical = record.clone();
+    historical.full_name_zh.clear();
+    historical.short_name_zh.clear();
+    historical.full_name_en.clear();
+    historical.short_name_en.clear();
+    assert_eq!(before, historical);
     let key = storage_key::institution(Namespace::Private, &cid);
     let mut accounts = BTreeMap::new();
     for kind in primitives::institution_constraints::required_protocol_account_kinds(

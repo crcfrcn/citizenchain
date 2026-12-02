@@ -1,9 +1,19 @@
 {
+  "description": "Burkina Faso (BF); CC58 167; Code monétaire à préciser. / 布基纳法索公民链；编号167；独立币种代码待补充。",
+  "name": "CitizenChainBF",
   "id": "citizenchain-bf",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bf",
   "properties": {
     "countryCode": "BF",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République du Burkina",
+      "short_name": "Burkina Faso",
+      "full_name_zh": "布基纳法索",
+      "short_name_zh": "布基纳法索",
+      "full_name_en": "Burkina Faso",
+      "short_name_en": "Burkina Faso"
+    },
     "cc58Format": 167,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bceao.int/"
+    "website": "https://www.bceao.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBF",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bf"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

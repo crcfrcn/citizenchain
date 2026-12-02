@@ -1,9 +1,19 @@
 {
+  "description": "Timor-Leste (TL); CC58 148; Escudo timorense (TPE). / 东帝汶公民链；编号148；帝汶埃斯库多TPE。",
+  "name": "CitizenChainTL",
   "id": "citizenchain-tl",
+  "chainType": "Live",
+  "protocolId": "citizenchain-tl",
   "properties": {
     "countryCode": "TL",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Repúblika Demokrátika Timór-Leste",
+      "short_name": "Timór-Leste",
+      "full_name_zh": "东帝汶民主共和国",
+      "short_name_zh": "东帝汶",
+      "full_name_en": "Democratic Republic of Timor-Leste",
+      "short_name_en": "Timor-Leste"
+    },
     "cc58Format": 148,
     "tokenSymbol": "TPE",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bancocentral.tl/"
+    "website": "https://www.bancocentral.tl/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTL",
-  "chainType": "Live",
-  "protocolId": "citizenchain-tl"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

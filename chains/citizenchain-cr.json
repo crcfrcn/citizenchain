@@ -1,9 +1,19 @@
 {
+  "description": "Costa Rica (CR); CC58 47; colón costarricense (CRC). / 哥斯达黎加公民链；编号47；哥斯达黎加科朗CRC。",
+  "name": "CitizenChainCR",
   "id": "citizenchain-cr",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cr",
   "properties": {
     "countryCode": "CR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Costa Rica",
+      "short_name": "Costa Rica",
+      "full_name_zh": "哥斯达黎加共和国",
+      "short_name_zh": "哥斯达黎加",
+      "full_name_en": "Republic of Costa Rica",
+      "short_name_en": "Costa Rica"
+    },
     "cc58Format": 47,
     "tokenSymbol": "CRC",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bccr.fi.cr/"
+    "website": "https://www.bccr.fi.cr/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cr"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

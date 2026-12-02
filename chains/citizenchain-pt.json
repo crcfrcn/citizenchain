@@ -1,9 +1,19 @@
 {
+  "description": "Portugal (PT); CC58 126; Escudo português (PTE). / 葡萄牙公民链；编号126；葡萄牙埃斯库多PTE。",
+  "name": "CitizenChainPT",
   "id": "citizenchain-pt",
+  "chainType": "Live",
+  "protocolId": "citizenchain-pt",
   "properties": {
     "countryCode": "PT",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República Portuguesa",
+      "short_name": "Portugal",
+      "full_name_zh": "葡萄牙共和国",
+      "short_name_zh": "葡萄牙",
+      "full_name_en": "Portuguese Republic",
+      "short_name_en": "Portugal"
+    },
     "cc58Format": 126,
     "tokenSymbol": "PTE",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bportugal.pt/"
+    "website": "https://www.bportugal.pt/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainPT",
-  "chainType": "Live",
-  "protocolId": "citizenchain-pt"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

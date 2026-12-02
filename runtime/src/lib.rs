@@ -42,6 +42,7 @@ use sp_version::NativeVersion;
 use sp_version::RuntimeVersion;
 
 pub use crosschain;
+pub use pallet_asset_conversion;
 pub use frame_system::Call as SystemCall;
 pub use pallet_balances::Call as BalancesCall;
 pub use pallet_timestamp::Call as TimestampCall;
@@ -215,6 +216,9 @@ where
         _source: TransactionSource,
     ) -> ValidateResult<Self::Val, RuntimeCall> {
         if let Some(who) = origin.as_system_origin_signer() {
+            if !configs::exchange_same_account(who, _call) {
+                return Err(InvalidTransaction::Call.into());
+            }
             if configs::is_stake_account(who) {
                 return Err(InvalidTransaction::Call.into());
             }
@@ -451,6 +455,8 @@ pub type Executive = frame_executive::Executive<
 // 组合先前已配置的 FRAME Pallet，构建 Runtime。 / Create the runtime by composing the FRAME pallets that were previously configured.
 #[frame_support::runtime]
 mod runtime {
+    use pallet_assets::Instance1;
+
     #[runtime::runtime]
     #[runtime::derive(
         RuntimeCall,
@@ -538,7 +544,9 @@ mod runtime {
     #[runtime::pallet_index(7)]
     pub type Personal = personal;
 
-    // pallet_index(29) 原个人成员模块已并入7，永久保留空位，不复用。 / pallet_index(29) The original personal member module has been merged into 7, and the empty space is permanently reserved and will not be reused.
+    // 29号复用上游兑换模块；历史调用按所属父Runtime元数据解释。 / Use index 29 for upstream exchange; interpret historical calls with their parent Runtime metadata.
+    #[runtime::pallet_index(29)]
+    pub type AssetConversion = pallet_asset_conversion;
 
     // PoW 动态难度调整模块：每 600 块根据实际出块速度自动调整挖矿难度 / PoW dynamic difficulty adjustment module: every 600 blocks automatically adjust the mining difficulty according to the actual block speed
     #[runtime::pallet_index(16)]
@@ -566,6 +574,10 @@ mod runtime {
     // 业务调用一律经由 OnchainIssue::propose_* → InternalVote/JointVote callback → 内部 root 调用。 / Business calls are all called through OnchainIssue::propose_* → InternalVote/JointVote callback → internal root.
     #[runtime::pallet_index(24)]
     pub type Assets = pallet_assets;
+
+    // LP份额与外来货币使用独立实例，不混用资产编号。 / Keep LP shares in a separate instance from foreign currencies.
+    #[runtime::pallet_index(37)]
+    pub type PoolAssets = pallet_assets::Pallet<Runtime, Instance1>;
 
     // 立法院模块:法律结构化上链 + 修法走立法投票(立法与宪法协议)。业务壳,只承载法律数据与提案入口; / Legislative Yuan Module: Legal Structured On-Chain + Law Amendment Legislative Voting (Legislation And Constitutional Agreement). The business shell only carries legal data and proposal entrance;
     // 表决/计票/公投归属 legislationvote sub-pallet。 / Voting/counting/recommination belongs to legislationvote sub-pallet.

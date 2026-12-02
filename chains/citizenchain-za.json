@@ -1,9 +1,19 @@
 {
+  "description": "iNingizimu Afrika (ZA); CC58 21; i-South African Rand (ZAR). / 南非公民链；编号21；南非兰特ZAR。",
+  "name": "CitizenChainZA",
   "id": "citizenchain-za",
+  "chainType": "Live",
+  "protocolId": "citizenchain-za",
   "properties": {
     "countryCode": "ZA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of South Africa",
+      "short_name": "South Africa",
+      "full_name_zh": "南非共和国",
+      "short_name_zh": "南非",
+      "full_name_en": "Republic of South Africa",
+      "short_name_en": "South Africa"
+    },
     "cc58Format": 21,
     "tokenSymbol": "ZAR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.resbank.co.za/en/home"
+    "website": "https://www.resbank.co.za/en/home",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainZA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-za"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

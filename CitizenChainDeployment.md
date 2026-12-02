@@ -81,7 +81,7 @@
 
 - [ ] 在 `runtime/primitives/src/genesis.rs`、`runtime/primitives/src/citizen_const.rs`、`runtime/primitives/src/pow_const.rs`、`runtime/issuance/`、`runtime/governance/destroy/` 设置初始分配、认证奖励、出块奖励、质押利息、决议发行和销毁规则。<br>Configure initial allocations, certification rewards, block rewards, staking interest, resolution-based issuance, and destruction rules in `runtime/primitives/src/genesis.rs`, `runtime/primitives/src/citizen_const.rs`, `runtime/primitives/src/pow_const.rs`, `runtime/issuance/`, and `runtime/governance/destroy/`.
 
-- [ ] 在 `runtime/primitives/src/fee_policy.rs`、`runtime/src/configs.rs` 设置本国费用及收款账户。当前 `CrossChain::OutboundFee` 引用 `ONCHAIN_MIN_FEE`，跨链发送及外来资产本链转账按此收取定额本币费。<br>Configure national fees and recipient accounts in `runtime/primitives/src/fee_policy.rs` and `runtime/src/configs.rs`. Currently, `CrossChain::OutboundFee` references `ONCHAIN_MIN_FEE`; cross-chain sends and local transfers of foreign assets charge this flat native-currency fee.
+- [ ] 在 `runtime/primitives/src/fee_policy.rs`、`runtime/src/configs.rs` 设置本国既有链上转账费率、最低费、取整、分账及收款账户。28号跨链发送和外来资产本链转账直接复用同一规则，只扣发起链本币，不另设跨链费率或定额。外来资产以已验收发行精度对齐同面额计费，不依赖市场汇率或兑换池。<br>Set national transfer rates, minimums, rounding, allocations, and recipient accounts in runtime/primitives/src/fee_policy.rs and runtime/src/configs.rs. Index-28 sends and local foreign-asset transfers reuse this policy and pay only initiating-chain native currency, without a separate cross-chain rate or flat fee. Verified issuer precision aligns nominal billing amounts without a market rate or liquidity pool.
 
 ### 第9条　白皮书、公民宪法与立法<br>Article 9. Whitepaper, Citizen Constitution, and Legislation
 
@@ -120,13 +120,25 @@ rg -n 'baseline_key|read_baseline|baseline_entries|referendum_passed|CONSTITUTIO
 
 ### 第12条　协议接口<br>Article 12. Protocol Interfaces
 
+- [ ] 构建前确认 `Cargo.toml` 与 `Cargo.lock` 指向同一CC58正式提交，且该提交提供本仓实际使用的登记结构与 `serde` 特性。启用构建入口的原有声明／锁检查；本机未提交的CC58修改和既有编译产物不代表锁定提交已具备这些接口。<br>Before building, ensure `Cargo.toml` and `Cargo.lock` select the same official CC58 commit and that it provides the registry structure and `serde` feature consumed by this fork. Use the existing manifest/lock checks. Uncommitted local CC58 edits and cached binaries do not establish support in the pinned commit.
+
 - [ ] 保留 28 号 `CrossChain`、协议版本 1 的消息、序号、回执和存储键格式，以及 SDK `AuthorizeCall` 公共证明授权入口和 V5 general 交易兼容性。<br>Preserve `CrossChain` at pallet index 28, protocol version 1 message, nonce, receipt, and storage-key formats, the SDK `AuthorizeCall` authorization entry for public proofs, and V5 general transaction compatibility.
 
 - [ ] 保持 H256 链身份、32 字节账户、u128 最小单位金额和毫秒到期时间的编码语义。国家代码与本币精度由本国常量生成链上 `LocalDescriptor`；本国接口业务参数生成独立的 `LocalRegistrationHash`。<br>Preserve the encoding semantics of H256 chain identities, 32-byte accounts, u128 amounts in smallest units, and millisecond expiry timestamps. National constants generate the country code and native precision in the on-chain LocalDescriptor; national interface parameters generate a separate LocalRegistrationHash.
 
 协议兼容检查逐项完成：①保留 `Header<u32, BlakeTwo256>`；②保留 `CrossChain` 消息及证明存储键、`Timestamp.Now` 和初始 GRANDPA 权威证明位置；③保留公共证明调用的 V5 general 外层及 `TxExtension` 编码、顺序、授权语义；④保留公共证明免费路由，以及用户发送在业务执行期收取一次费用的约定。各国席位、阈值、收费数额与分配可独立设置。<br>Complete these compatibility checks: (1) retain `Header<u32, BlakeTwo256>`; (2) retain CrossChain message and proof storage keys, `Timestamp.Now`, and the initial GRANDPA authority-proof locations; (3) retain the V5 general envelope and the encoding, order, and authorization semantics of `TxExtension` for public proof calls; (4) retain free public-proof routing and one execution-time fee for user sends. National seats, thresholds, fee amounts, and allocations remain independent.
 
-核对入口为 `runtime/transaction/crosschain/src/proof.rs`、`runtime/src/lib.rs`、`runtime/src/configs.rs`、`crates/signing/src/material.rs` 和 `node/client/src/crosschain.rs`。当前转发器按编译期交易类型组装公共证明交易，改变这些编码后不能仅凭协议版本仍为1就声称兼容。<br>Check `runtime/transaction/crosschain/src/proof.rs`, `runtime/src/lib.rs`, `runtime/src/configs.rs`, `crates/signing/src/material.rs`, and `node/client/src/crosschain.rs`. The relay constructs public-proof transactions using compiled transaction types. Keeping protocol version 1 alone does not establish compatibility after changing those encodings.
+核对入口为 `runtime/transaction/crosschain/src/proof.rs`、`runtime/src/lib.rs`、`runtime/src/configs.rs`、`crates/signing/src/material.rs` 和 `node/exchange/src/relay.rs`。当前转发器按编译期交易类型组装公共证明交易，改变这些编码后不能仅凭协议版本仍为1就声称兼容。<br>Check `runtime/transaction/crosschain/src/proof.rs`, `runtime/src/lib.rs`, `runtime/src/configs.rs`, `crates/signing/src/material.rs`, and `node/exchange/src/relay.rs`. The relay constructs public-proof transactions using compiled transaction types. Keeping protocol version 1 alone does not establish compatibility after changing those encodings.
+
+兑换兼容检查：保留29号 `AssetConversion` 和37号 `PoolAssets`，与24号外来资产实例分离；0至37号完整连续，禁止复用已有编号。`runtime/src/configs.rs` 复用上游资金池、LP和报价实现，外来资产继续按已有跨链登记识别，不新增币种表。<br>Exchange compatibility: retain AssetConversion at index 29 and PoolAssets at index 37, separate from foreign assets at index 24. Indices 0 through 37 are contiguous; do not reuse assigned indices. runtime/src/configs.rs reuses upstream pools, LP accounting, and quotes. Foreign assets use existing cross-chain registrations, without a second currency registry.
+
+- [ ] 核对 `runtime/primitives/src/fee_policy.rs` 的 `EXCHANGE_LP_FEE` 为0.1%；`runtime/src/configs.rs` 的建池费和撤资费为零，同账户兑换不额外收转账费或通用交易费。LP费留在池内，不进入发送链转账手续费分配。<br>Verify EXCHANGE_LP_FEE is 0.1% in runtime/primitives/src/fee_policy.rs. Pool setup and withdrawal fees in runtime/src/configs.rs are zero; same-account swaps have no additional transfer or general transaction fee. LP fees remain in the pool and do not enter transfer-fee distribution.
+
+- [ ] 本国流动性提供者以实际持有的本币和已验收外来资产建池，领取本账户LP份额；先验收报价、滑点、储备、同账户收款、增减流动性及失败回滚。增减流动性不收LP兑换费；资金池最低余额可能限制全额撤资，按上游结果执行。金额按各币种最小单位传入，不假设精度相同。<br>National liquidity providers fund pools with their actual native and verified foreign holdings and receive LP shares in their own accounts. Verify quotes, slippage, reserves, same-account receipt, liquidity provision/withdrawal, and rollback before use. Liquidity operations do not charge a swap LP fee; upstream minimum reserve balances can limit full withdrawal. Pass each asset's smallest units without assuming matching precision.
+
+- [ ] 分别验收29号Runtime及三个上游报价API、node/exchange业务包、跨链页面、矿工热签和冷签会话。使用支持28.2、28.6、29.3、29.4审阅的钱包：验收已登记、完整解析且账户匹配为绿色，未知／异常／错账户为红色，同账户跨链可签、兑换只回签名账户。核对签入创世哈希、金额、接收账户及最少到账／最大支付；缺资料显示编号和最小单位，不接受伪币名或精度。离线不验链状态和实际费用；钱包设备及节点往返验收前不得标记冷签端到端上线。保留非零本币余额资格及上游最低余额，首期仅支持本币／外来资产直接兑换。<br>Verify the index-29 Runtime, three upstream quote APIs, node/exchange package, Cross-chain page, miner hot signing, and cold sessions separately. Use a wallet supporting 28.2, 28.6, 29.3 and 29.4: registered, fully parsed requests with matching accounts must be green; unknown, malformed or mismatched requests must be red. Same-account cross-chain sends are allowed; swaps return only to the signer. Check signed genesis identities, amounts, recipients and minimum output/maximum input. Missing data remains IDs and raw units; fabricated symbols or precision are unacceptable. Offline review does not verify chain state or actual fees. Do not mark end-to-end cold signing ready before wallet-device and node round-trip acceptance. Preserve native-balance eligibility and upstream minimum balances. Initial swaps remain direct native/foreign pairs.
+
+节点与前端业务入口统一为 `exchange`：保留 `node/exchange` 的Cargo包名与Rust引用exchange，前端目录为 `node/frontend/exchange`。Runtime包仍为crosschain（28号）；不得为新增节点包重命名链上存储或生成另一份创世。业务从client迁出后不得保留旧模块别名。<br>Node and frontend business use exchange: the Cargo package and Rust crate are exchange under node/exchange, with node/frontend/exchange as the frontend directory. The Runtime package remains crosschain at index 28. Do not rename on-chain storage or regenerate genesis for the node package. Remove obsolete client modules without aliases.
 
 ### 第13条　最终性与证明<br>Article 13. Finality and Proofs
 
@@ -378,7 +390,7 @@ WASM_FILE="$NORMAL_WASM" cargo --config config.toml build --locked --release -p 
 
 上例2个采样点、2次重复用于基准可执行与边界检查；各国按实际硬件增加采样。输出的FRAME回归文件作为测量资料，不直接覆盖当前两类保守权重接口。`SKIP_PALLET_REVIVE_FIXTURES`只跳过与本次跨链基准无关的Solidity夹具编译。<br>The example uses 2 sampling steps and 2 repeats to check benchmark execution and boundaries; increase sampling for national hardware. Retain the generated FRAME regression file as measurement data rather than overwriting the current two conservative weight interfaces. `SKIP_PALLET_REVIVE_FIXTURES` skips only Solidity-fixture compilation unrelated to these cross-chain benchmarks.
 
-塔塔自动化在现有平台 Workflow 的首次 Cargo 调用前，从 CC58 的 `releases/latest` 取得最新正式 Tag，更新本次构建检出的 `Cargo.toml` 和 `Cargo.lock`，后续使用 `--locked`。实现入口为 `scripts/runtime.mjs` 的 `prepareCc58()`。部署方按本国发布流程构建并启用包含完整登记资料的版本。<br>Before the first Cargo call in the platform workflows, Tata automation obtains the latest formal CC58 tag from releases/latest, updates Cargo.toml and Cargo.lock in the build checkout, and uses --locked afterwards. The entry is prepareCc58() in scripts/runtime.mjs. Build and activate a version containing complete registration data through the national release process.
+塔塔自动化在现有平台 Workflow 的首次 Cargo 调用前，核对 `Cargo.toml` 固定的CC58提交、`Cargo.lock`版本与该正式Release的Tag一致，不在构建时改选版本或重写声明与锁。实现入口为 `scripts/runtime.mjs` 的 `prepareCc58()`，后续使用 `--locked`。部署方按本国发布流程构建并启用包含完整登记资料的版本。<br>Before the first Cargo call in each platform workflow, Tata automation verifies that the CC58 commit in Cargo.toml and version in Cargo.lock match the formal release tag. Builds do not select another version or rewrite the manifest or lock. The entry is prepareCc58() in scripts/runtime.mjs; subsequent builds use --locked. Activate the resulting Runtime through the national release process.
 
 <a id="chapter-5"></a>
 
@@ -562,7 +574,7 @@ citizenchain crosschain-relay \
 | B本币发往A / B native to A | `send(destination=A, asset_origin=B, recipient=account_A, amount=q, expires_at=t)` | B锁定准备金；A增加B来源外来资产。 / B locks reserves; A credits foreign assets originating from B. |
 | B持有A资产发回A / Return A assets from B | 在B执行 `send(destination=A, asset_origin=A, recipient=account_A, amount=q, expires_at=t)` / Execute on B | B销毁对应外来资产；A释放本金。 / B burns the foreign assets; A releases principal. |
 | A持有B资产发往C / B assets held on A to C | 在A执行 `send(destination=C, asset_origin=B, recipient=account_C, amount=q, expires_at=t)` / Execute on A | 经B内部结算，C增加B来源资产，只有A收费。 / B settles internally; C credits B-origin assets and only A charges. |
-| C本链转手外来资产 / Local foreign transfer on C | `transfer_foreign(asset_origin=B, to=account_C2, amount=q)` | 持仓转移；C收取一次本币定额费。 / Holdings move; C charges one flat native fee. |
+| C本链转手外来资产 / Local foreign transfer on C | `transfer_foreign(asset_origin=B, to=account_C2, amount=q)` | 持仓转移；C按本国链上转账规则收取一次本币费。 / Holdings move; C charges one native fee under its own transfer policy. |
 
 账户参数为32字节 `AccountId32`，各国 CC58 地址只用于展示。下列 Rust 片段说明现有库的集成入口，可用于本国钱包界面集成；现有通用 CLI 操作见下方，界面由各国自行接入。<br>Account arguments are 32-byte `AccountId32` values; national CC58 addresses are presentation formats. The Rust fragment below identifies the existing library integration entry points for national wallet integration. The common CLI steps appear below; each country wires its own interface.
 
@@ -582,7 +594,7 @@ let extrinsic = chain_signing::assemble_account_signed_extrinsic(
 let signed_hex = chain_signing::signed_extrinsic_hex(&extrinsic);
 ```
 
-通用 CLI 顺序：`prepare` 查询发送链版本、nonce、链上定额费及登记信息，输出可审阅材料；`sign` 在离线机器读取用户指定的既有密钥文件，复用现有 sr25519 或 ML-DSA；`submit` 校验创世身份、版本、费用和签名，预执行并等待最终确认。`assemble` 可单独输出完整交易hex。文件输出使用新建模式，重复操作请换文件名。<br>Common CLI sequence: `prepare` reads the initiating chain’s versions, nonce, flat fee, and registrations and writes reviewable material. `sign` reads an existing user-specified key file offline and reuses sr25519 or ML-DSA. `submit` checks genesis identity, versions, fee, and signature, dry-runs, and waits for finalization. `assemble` can separately output the full transaction hex. Output files use create-new mode; choose new filenames for repeated operations.
+通用 CLI 顺序：`prepare` 查询发送链版本、nonce、链上本币费用报价及登记信息，输出可审阅材料；`sign` 在离线机器读取用户指定的既有密钥文件，复用现有 sr25519 或 ML-DSA；`submit` 校验创世身份、版本、费用和签名，预执行并等待最终确认。`assemble` 可单独输出完整交易hex。文件输出使用新建模式，重复操作请换文件名。<br>Common CLI sequence: `prepare` reads the initiating chain’s versions, nonce, flat fee, and registrations and writes reviewable material. `sign` reads an existing user-specified key file offline and reuses sr25519 or ML-DSA. `submit` checks genesis identity, versions, fee, and signature, dry-runs, and waits for finalization. `assemble` can separately output the full transaction hex. Output files use create-new mode; choose new filenames for repeated operations.
 
 ```sh
 # Step 11 endpoint variables must already be set.
@@ -666,13 +678,29 @@ citizenchain crosschain status --rpc "$RPC_A" --rpc "$RPC_B" --rpc "$RPC_C" \
 | `SettledSuccess`、`Refunded` | 在指定源链历史范围找到对应结算或退款事件。 / The matching settlement or refund event was found in the specified source history. |
 | `PeerUnavailable`、`SourceUnavailable` | 所需端点缺失或不可用，资金状态不据此推断。 / A required endpoint is missing or unavailable; no fund outcome is inferred. |
 
+兑换CLI验收：先在当前资产持有链准备本币／外来资产资金池；省略 `--asset-in` 或 `--asset-out` 中对应一项表示本币，另一项使用该链ForeignAssets映射的真实u32编号。金额和限额为各自资产最小单位。<br>Swap CLI acceptance: first fund a native/foreign pool on the holding chain. Omit the native side's --asset-in or --asset-out; use the actual ForeignAssets u32 ID for the other side. Amount and limit use their respective assets' smallest units.
+
+```sh
+# RPC_A is the verified HTTPS endpoint configured in Article 22.
+read -r -p 'Swap sender AccountId32 (0x + 64 hex): ' SWAP_ACCOUNT
+read -r -p 'ForeignAssets ID on the holding chain: ' FOREIGN_ASSET_ID
+read -r -p 'Native input amount in smallest units: ' INPUT_AMOUNT
+read -r -p 'Minimum foreign output in its smallest units: ' MINIMUM_OUTPUT
+citizenchain exchange quote --rpc "$RPC_A" --asset-out "$FOREIGN_ASSET_ID" --amount "$INPUT_AMOUNT"
+citizenchain exchange prepare --rpc "$RPC_A" --account "$SWAP_ACCOUNT" \
+  --asset-out "$FOREIGN_ASSET_ID" --amount "$INPUT_AMOUNT" --limit "$MINIMUM_OUTPUT" \
+  --output "$CITIZENCHAIN_WORK_DIR/swap.request.json"
+```
+
+按本清单现有crosschain sign、assemble、submit步骤对swap.request.json离线签名和提交，不创建第二套签名流程。核对最终执行成功、输入/输出与资金池余额变化、LP费包含在报价中且无额外本币FeePaid；不存在有效资金池时必须报告错误。桌面“跨链”页须显示实际链身份、币种精度和费用，Tab顺序为首页、跨链、交易记录、挖矿及其余入口。<br>Use this checklist's existing crosschain sign, assemble, and submit steps for swap.request.json, with no second signing flow. Verify finalized success, input/output and pool balance changes, LP-inclusive quotes, and no additional native FeePaid. Missing valid pools must produce an error. The desktop Cross-chain page must show actual chain identity, asset precision, and fees. Navigation is Home, Cross-chain, History, Mining, then the remaining entries.
+
 ### 第24条　仅由发起链收费<br>Article 24. Only the Initiating Chain Charges
 
-跨链发送及外来资产本链转账收取 `OutboundFee` 定额本币费，该值引用 `ONCHAIN_MIN_FEE`。各国在自己的 Fork 中设置费额、分配比例和收款账户，并在白皮书中说明。<br>Cross-chain sends and local transfers of foreign assets charge the flat native-currency OutboundFee, which references ONCHAIN_MIN_FEE. Each country sets the fee, allocation percentages, and recipient accounts in its fork and documents them in its whitepaper.
+跨链发送及外来资产本链转账调用本链既有 `calculate_transfer_fee` 和 `OnchainExecutionFeeCharger`，按本链费率、最低费及取整只收本链本币。外来金额按发行精度对齐本链计费单位，同面额不是市场币值折算。以本链费率0.1%、最低0.1本币为例，转出1000单位本币或外来币，均额外扣1本币；本金完整交付。<br>Cross-chain sends and local foreign-asset transfers call the local calculate_transfer_fee and OnchainExecutionFeeCharger and charge only local native currency under its rate, minimum, and rounding. Foreign amounts align issuer precision to local billing units; nominal billing is not market-value conversion. With a 0.1% local rate and 0.1 native minimum, sending 1,000 native or foreign units costs an additional 1 native unit, while the full principal is delivered.
 
 源链发送执行失败时，本金和费用一并回滚。发送执行成功后，对端拒绝或超时仅退本金，原发送费保留。登记、头部证明更新、接收、回执、退款和内部转发免费，第三链路径同样只由用户最初发起链收费。<br>If source-chain send execution fails, both principal and fee roll back. After successful send execution, remote rejection or timeout refunds only principal; the original fee remains charged. Registration, header-proof updates, receiving, receipts, refunds, and internal forwarding are free. A third-chain route also charges only on the user’s original initiating chain.
 
-费用兼容边界：各国可调整本国 `OutboundFee`、分配比例和收款账户；公共证明调用继续为 `FeeRoute::Free`，用户发送继续为执行期扣费。必须核验一笔交易只有一个实际 `FeePaid`，不能既保留模块内扣费又新增外层预扣。<br>Fee compatibility boundary: countries may change national `OutboundFee`, allocation percentages, and recipient accounts. Keep public proof calls on `FeeRoute::Free` and user sends on execution-time charging. Verify one actual `FeePaid` per transaction; retaining in-module charging while adding an outer deduction would charge twice.
+费用兼容边界：费率、最低费及分账继续由本国唯一费用协议定义。公共证明调用保持免费，用户发送在业务执行期收费。通过 `CrossChainFeeApi_quote_fee` 查询发起链本币报价，成功发送必须只有一次实际 `FeePaid`，失败不得留下费用或分账。不得同时保留外层预扣或独立定额。<br>Fee compatibility: national rates, minimums, and allocation remain in the sole national fee policy. Public proofs stay free and user sends charge during execution. Query native fees through CrossChainFeeApi_quote_fee. Successful sends must have exactly one actual FeePaid; failures leave no fees or allocations. Do not retain an outer deduction or separate flat fee.
 
 资金准备按本国账本的最低余额和建账规则执行。发送方应持有本金、发送链手续费及所需存续余额；准备金和赎回收款账户同样满足本国规则。持有外来资产的用户发起交易时，需准备持有链的本币手续费。<br>Fund accounts under national minimum-balance and account-creation rules. Senders need principal, the initiating-chain fee, and the required remaining balance; reserve and redemption accounts must meet the same national rules. Users sending foreign assets need native currency for fees on the holding chain.
 
@@ -731,3 +759,8 @@ citizenchain crosschain status --rpc "$RPC_A" --rpc "$RPC_B" --rpc "$RPC_C" \
 - [ ] 记录本国源码及依赖版本、节点安装包、冻结链规、创世哈希、状态根、公开节点与 RPC 端点、费用规则及验收结果；交付按第9条完成的本国双语白皮书和公民宪法。<br>Record national source and dependency versions, node packages, the frozen specification, genesis hash, state root, public nodes and RPC endpoints, fee rules, and acceptance results. Deliver the bilingual national whitepaper and Citizen Constitution completed under Article 9.
 
 - [ ] 全部部署项通过后记录本国上线结论和维护负责人；未完成项列明负责人及处理结果，完成后再上线。<br>After all deployment items pass, record the national launch decision and maintenance owner. Assign owners and resolutions to incomplete items and launch after they are completed.
+
+
+### 当前共通未解决项：本机RPC冷签连接<br>Current Shared Unresolved Item: Local RPC Cold-Signing Connection
+
+本项适用于各国Fork：当前exchange冷签预检查通过node/desktop/src/rpc.rs的rpc_post_url访问本机RPC，却选择公网证书客户端；与桌面会话证书不匹配，隔离验收在生成二维码前失败。该业务修复尚未执行。修复后必须实际验收exchange_cold_request、钱包原二维码签名响应和exchange_submit_cold，并检查最终链上事件／跨链回执。修复及完整验收通过前，部署完成清单中的冷签端到端项不得勾选；无需改变国家链规或重新创世。<br>This applies to every national fork: the exchange cold precheck accesses local RPC through node/desktop/src/rpc.rs rpc_post_url but selects the public-root client instead of the desktop session-certificate client. Isolated acceptance fails before QR creation; that business repair has not been applied. Afterwards, exercise exchange_cold_request, the wallet's existing QR response and exchange_submit_cold, then verify final on-chain events/cross-chain receipts. Do not check off end-to-end cold signing before the repair and complete acceptance pass. No national specification change or new genesis is required.

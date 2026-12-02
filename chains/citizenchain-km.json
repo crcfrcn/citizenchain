@@ -1,9 +1,19 @@
 {
+  "description": "Comores (KM); CC58 86; franc comorien (KMF). / 科摩罗公民链；编号86；科摩罗法郎KMF。",
+  "name": "CitizenChainKM",
   "id": "citizenchain-km",
+  "chainType": "Live",
+  "protocolId": "citizenchain-km",
   "properties": {
     "countryCode": "KM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Udzima wa Komori",
+      "short_name": "Komori",
+      "full_name_zh": "科摩罗联盟",
+      "short_name_zh": "科摩罗",
+      "full_name_en": "Union of the Comoros",
+      "short_name_en": "Comoros"
+    },
     "cc58Format": 86,
     "tokenSymbol": "KMF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://banque-comores.km/"
+    "website": "https://banque-comores.km/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainKM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-km"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -7,13 +7,26 @@ mod code {
     #[test]
     fn country_code_uses_constitution_name() {
         assert_eq!(country_code_text(&COUNTRY_CN), Some("CN"));
-        assert_eq!(COUNTRY_CN_INFO.country_full_name, "中华民族联邦共和国");
+        assert_eq!(COUNTRY_CN_INFO.full_name, "中华民族联邦共和国");
         assert_eq!(
-            COUNTRY_CN_INFO.country_full_name_en,
+            COUNTRY_CN_INFO.full_name_en,
             "Federal Republic of the Chinese Nation"
         );
-        assert_eq!(COUNTRY_CN_INFO.country_short_name, "中华联邦");
-        assert_eq!(COUNTRY_CN_INFO.country_short_name_en, "Chinese Federation");
+        assert_eq!(COUNTRY_CN_INFO.short_name, "中华联邦");
+        assert_eq!(COUNTRY_CN_INFO.full_name_zh, COUNTRY_CN_INFO.full_name);
+        assert_eq!(COUNTRY_CN_INFO.short_name_zh, COUNTRY_CN_INFO.short_name);
+        assert_eq!(COUNTRY_CN_INFO.short_name_en, "Chinese Federation");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../chains/citizenchain-cn.json");
+        let spec: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(spec["properties"]["countryName"], serde_json::json!({
+            "full_name": COUNTRY_CN_INFO.full_name,
+            "short_name": COUNTRY_CN_INFO.short_name,
+            "full_name_zh": COUNTRY_CN_INFO.full_name_zh,
+            "short_name_zh": COUNTRY_CN_INFO.short_name_zh,
+            "full_name_en": COUNTRY_CN_INFO.full_name_en,
+            "short_name_en": COUNTRY_CN_INFO.short_name_en,
+        }));
     }
 
     #[test]
@@ -311,15 +324,42 @@ mod official_template {
     #[test]
     fn name_composition_matches_reverse_verified_examples() {
         let gov = &CITY_TEMPLATES[0];
-        assert_eq!(gov.cid_short_name("荔湾市"), "荔湾市政府");
-        assert_eq!(gov.cid_full_name("荔湾市"), "荔湾市自治政府");
+        assert_eq!(gov.short_name("荔湾市"), "荔湾市政府");
+        assert_eq!(gov.full_name("荔湾市"), "荔湾市自治政府");
         let dept = &PROVINCE_DEPARTMENT_TEMPLATES[0];
-        assert_eq!(dept.cid_short_name("广东省"), "广东省国防厅");
+        assert_eq!(dept.short_name("广东省"), "广东省国防厅");
         let town = &TOWN_TEMPLATES[0];
-        assert_eq!(town.cid_short_name("锦程镇"), "锦程镇政府");
+        assert_eq!(town.short_name("锦程镇"), "锦程镇政府");
     }
 }
 mod official_derive {
+    #[test]
+    fn every_derived_institution_exposes_six_complete_names() {
+        crate::cid::official_derive::for_each_public_institution(|item| {
+            let lookup = crate::cid::official_derive::builtin_institution_name(item.cid_number.as_bytes()).expect("derived lookup");
+            for (expected, found) in [item.full_name, item.short_name, item.full_name_zh,
+                item.short_name_zh, item.full_name_en, item.short_name_en].into_iter().zip([
+                    lookup.full_name.as_str(), lookup.short_name.as_str(), lookup.full_name_zh.as_str(),
+                    lookup.short_name_zh.as_str(), lookup.full_name_en.as_str(), lookup.short_name_en.as_str()]) {
+                assert_eq!(expected.as_bytes(), found.as_bytes(), "{}", item.cid_number);
+            }
+            assert_eq!(item.full_name, item.full_name_zh);
+            assert_eq!(item.short_name, item.short_name_zh);
+            for name in [item.full_name, item.short_name, item.full_name_zh,
+                item.short_name_zh, item.full_name_en, item.short_name_en] {
+                assert!(!name.trim().is_empty(), "{} 缺少完整名称", item.cid_number);
+            }
+            assert!(item.full_name_en.is_ascii());
+            assert!(item.short_name_en.is_ascii());
+        });
+        for template in crate::cid::official_template::TOWN_TEMPLATES {
+            let names = template.names("锦程镇", "Jincheng Town");
+            assert_eq!(names.full_name, names.full_name_zh);
+            assert_eq!(names.short_name, names.short_name_zh);
+            assert!(names.full_name_en.starts_with("Jincheng Town "));
+            assert!(names.short_name_en.starts_with("Jincheng Town "));
+        }
+    }
 
     use crate::cid::official_derive::*;
     use alloc::collections::BTreeSet;
@@ -339,7 +379,8 @@ mod official_derive {
         let expected = public_institution_derived_count();
         let mut count = 0usize;
         let mut seen = BTreeSet::<String>::new();
-        for_each_public_institution(|cid, full, short| {
+        for_each_public_institution(|item| {
+            let (cid, full, short) = (item.cid_number, item.full_name, item.short_name);
             count += 1;
             let parts = crate::cid::number::parse_cid_number_parts(cid)
                 .unwrap_or_else(|e| panic!("派生号 {cid} 非法: {e}"));
@@ -385,7 +426,8 @@ mod official_derive {
         }
 
         // 再枚举全部派生机构号,断言与常量及彼此都不重号。 / Then enumerate all the derived institution numbers, assertions and constants and each other are not repeated.
-        for_each_public_institution(|cid, _full, _short| {
+        for_each_public_institution(|item| {
+            let cid = item.cid_number;
             assert!(
                 seen.insert(cid.to_string()),
                 "派生创世机构号 {cid} 与常量或其它派生机构重号"

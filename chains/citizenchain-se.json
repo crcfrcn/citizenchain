@@ -1,9 +1,19 @@
 {
+  "description": "Sverige (SE); CC58 136; svensk krona (SEK). / 瑞典公民链；编号136；瑞典克朗SEK。",
+  "name": "CitizenChainSE",
   "id": "citizenchain-se",
+  "chainType": "Live",
+  "protocolId": "citizenchain-se",
   "properties": {
     "countryCode": "SE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Konungariket Sverige",
+      "short_name": "Sverige",
+      "full_name_zh": "瑞典王国",
+      "short_name_zh": "瑞典",
+      "full_name_en": "Kingdom of Sweden",
+      "short_name_en": "Sweden"
+    },
     "cc58Format": 136,
     "tokenSymbol": "SEK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.riksbank.se/"
+    "website": "https://www.riksbank.se/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-se"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

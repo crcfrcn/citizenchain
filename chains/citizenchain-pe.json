@@ -1,9 +1,19 @@
 {
+  "description": "Perú (PE); CC58 121; sol peruano (PEN). / 秘鲁公民链；编号121；秘鲁索尔PEN。",
+  "name": "CitizenChainPE",
   "id": "citizenchain-pe",
+  "chainType": "Live",
+  "protocolId": "citizenchain-pe",
   "properties": {
     "countryCode": "PE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República del Perú",
+      "short_name": "Perú",
+      "full_name_zh": "秘鲁共和国",
+      "short_name_zh": "秘鲁",
+      "full_name_en": "Republic of Peru",
+      "short_name_en": "Peru"
+    },
     "cc58Format": 121,
     "tokenSymbol": "PEN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcrp.gob.pe/"
+    "website": "https://www.bcrp.gob.pe/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainPE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-pe"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

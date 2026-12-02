@@ -1,9 +1,19 @@
 {
+  "description": "قطر (QA); CC58 128; ريال قطري (QAR). / 卡塔尔公民链；编号128；卡塔尔里亚尔QAR。",
+  "name": "CitizenChainQA",
   "id": "citizenchain-qa",
+  "chainType": "Live",
+  "protocolId": "citizenchain-qa",
   "properties": {
     "countryCode": "QA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "دولة قطر",
+      "short_name": "قطر",
+      "full_name_zh": "卡塔尔国",
+      "short_name_zh": "卡塔尔",
+      "full_name_en": "State of Qatar",
+      "short_name_en": "Qatar"
+    },
     "cc58Format": 128,
     "tokenSymbol": "QAR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.qcb.gov.qa/"
+    "website": "https://www.qcb.gov.qa/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainQA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-qa"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

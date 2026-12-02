@@ -8,8 +8,12 @@ fn sample_row() -> PublicInstitutionRow {
             "AH001-PGV0{}-123456789-2026",
             primitives::cid::number::checksum_char_mod36("AH001PGV01234567892026")
         ),
-        cid_full_name: Some("安徽省人民政府".to_string()),
-        cid_short_name: Some("皖府".to_string()),
+        full_name: Some("安徽省人民政府".to_string()),
+        short_name: Some("皖府".to_string()),
+        full_name_zh: Some("安徽省人民政府".to_string()),
+        short_name_zh: Some("皖府".to_string()),
+        full_name_en: Some("Test Institution".to_string()),
+        short_name_en: Some("Test Institution".to_string()),
         category: InstitutionCategory::GovInstitution,
         p1: "0".to_string(),
         province_code: "AH".to_string(),
@@ -45,8 +49,8 @@ fn public_catalog_reads_real_columns_and_keeps_published_contract() {
     );
     sandbox.db.with_client(|conn| {
             for cid in [&row.cid_number, &other] {
-                conn.execute("INSERT INTO subject(cid_number,record_kind,province_code,city_code,subject_kind,profit_kind,institution_code,full_name,short_name,family_name,given_name,representative_cid,representative_account,created_at,updated_at) VALUES($1,'PUBLIC','AH','001','GOV_INSTITUTION','0','PGV',$2,$3,$4,$5,$6,$7,$8,now())",
-                    &[cid,&row.cid_full_name,&row.cid_short_name,&representative.family_name,&representative.given_name,&representative.cid_number,&representative.account_id,&row.created_at]).map_err(|e| e.to_string())?;
+                conn.execute("INSERT INTO subject(cid_number,record_kind,province_code,city_code,subject_kind,profit_kind,institution_code,full_name,short_name,family_name,given_name,representative_cid,representative_account,created_at,full_name_zh,short_name_zh,full_name_en,short_name_en,updated_at) VALUES($1,'PUBLIC','AH','001','GOV_INSTITUTION','0','PGV',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now())",
+                    &[cid,&row.full_name,&row.short_name,&representative.family_name,&representative.given_name,&representative.cid_number,&representative.account_id,&row.created_at,&row.full_name_zh,&row.short_name_zh,&row.full_name_en,&row.short_name_en]).map_err(|e| e.to_string())?;
                 conn.execute("INSERT INTO government(cid_number,province_code,city_code,institution_code) VALUES($1,'AH','001','PGV')", &[cid]).map_err(|e| e.to_string())?;
             }
             conn.execute("INSERT INTO account(cid_number,province_code,city_code,account_name,created_at) VALUES($1,'AH','001','测试专户',now())", &[&row.cid_number]).map_err(|e| e.to_string())?;
@@ -64,6 +68,11 @@ fn public_catalog_reads_real_columns_and_keeps_published_contract() {
     assert!(more);
     assert_eq!(next.as_deref(), Some(items[0].cid_number.as_str()));
     let json = serde_json::to_value(&items[0]).unwrap();
+    for (key, expected) in [
+        ("full_name", row.full_name.as_ref()), ("short_name", row.short_name.as_ref()),
+        ("full_name_zh", row.full_name_zh.as_ref()), ("short_name_zh", row.short_name_zh.as_ref()),
+        ("full_name_en", row.full_name_en.as_ref()), ("short_name_en", row.short_name_en.as_ref()),
+    ] { assert_eq!(json[key].as_str(), expected.map(String::as_str), "{key}"); }
     assert_eq!(json["legal_representative"]["family_name"], "张");
     assert!(json.get("cidNumber").is_none());
     assert!(json.get("creator_account_id").is_none());

@@ -35,7 +35,7 @@ pub(crate) fn postgres_error_text(err: &postgres::Error) -> String {
 }
 
 // PostgreSQL原生schema注释只记录格式版本；不是业务数据副本。 / PostgreSQL native schema comments only record the format version; not copies of business data.
-const SCHEMA_FORMAT: &str = "onchina:4";
+const SCHEMA_FORMAT: &str = "onchina:5";
 
 #[derive(Clone)]
 pub struct Db {
@@ -127,11 +127,12 @@ impl Db {
     }
 
     /// 既有库只读核验，禁止在旧库旁创建新表或补修损坏结构。 / The existing library has read-only verification, and it is forbidden to create a new table or repair the damaged structure next to the old library.
+    // 用户指定的机构六字段为唯一例外：subject及其分区使用四个标准语言后缀列；其它列仍按两词规则核验。
     fn schema_ready(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
         let row=conn.query_one("SELECT obj_description(n.oid,'pg_namespace'),
             (SELECT count(*) FROM pg_catalog.pg_class c WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND NOT c.relispartition),
             (SELECT count(*) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND NOT c.relispartition AND a.attnum>0 AND NOT a.attisdropped),
-            NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped AND (c.relname !~ '^[a-z]+$' OR a.attname !~ '^[a-z]+_[a-z]+$')),
+            NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped AND (c.relname !~ '^[a-z]+$' OR (a.attname !~ '^[a-z]+_[a-z]+$' AND NOT (a.attname IN ('full_name_zh','short_name_zh','full_name_en','short_name_en') AND (c.relname='subject' OR EXISTS(SELECT 1 FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class p ON p.oid=i.inhparent WHERE i.inhrelid=c.oid AND p.relnamespace=n.oid AND p.relname='subject')))))),
             (SELECT count(*) FROM pg_catalog.pg_class c WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p','v','m','f','S'))
             FROM pg_catalog.pg_namespace n WHERE n.nspname=current_schema()", &[]).map_err(|e| format!("inspect onchina schema failed: {e}"))?;
         let format: Option<String> = row.get(0);
@@ -143,7 +144,7 @@ impl Db {
         if objects == 0 && matches!(format.as_deref(), None | Some("standard public schema")) {
             return Ok(false);
         }
-        if format.as_deref() == Some(SCHEMA_FORMAT) && tables == 26 && columns == 204 && names {
+        if format.as_deref() == Some(SCHEMA_FORMAT) && tables == 26 && columns == 208 && names {
             return Ok(true);
         }
         Err("onchina database format mismatch; explicit data operation required".into())
@@ -363,6 +364,11 @@ impl Db {
                 record_kind TEXT NOT NULL CHECK (record_kind IN ('CITIZEN', 'PUBLIC', 'PRIVATE')),
                 full_name TEXT,
                 short_name TEXT,
+                full_name_zh TEXT,
+                short_name_zh TEXT,
+                full_name_en TEXT,
+                short_name_en TEXT,
+
                 state_code TEXT CHECK (state_code IN ('ACTIVE', 'REVOKED')),
                 chain_status TEXT CHECK (chain_status IN ('ACTIVE_ON_CHAIN', 'REVOKED_ON_CHAIN')),
                 subject_kind TEXT,

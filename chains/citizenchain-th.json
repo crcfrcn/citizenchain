@@ -1,9 +1,19 @@
 {
+  "description": "ไทย (TH); CC58 15; บาท (THB). / 泰国公民链；编号15；泰铢THB。",
+  "name": "CitizenChainTH",
   "id": "citizenchain-th",
+  "chainType": "Live",
+  "protocolId": "citizenchain-th",
   "properties": {
     "countryCode": "TH",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "ราชอาณาจักรไทย",
+      "short_name": "ประเทศไทย",
+      "full_name_zh": "泰王国",
+      "short_name_zh": "泰国",
+      "full_name_en": "Kingdom of Thailand",
+      "short_name_en": "Thailand"
+    },
     "cc58Format": 15,
     "tokenSymbol": "THB",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bot.or.th/en/home.html"
+    "website": "https://www.bot.or.th/en/home.html",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTH",
-  "chainType": "Live",
-  "protocolId": "citizenchain-th"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

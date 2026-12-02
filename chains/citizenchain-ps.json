@@ -1,9 +1,19 @@
 {
+  "description": "الأراضي الفلسطينية (PS); CC58 186; رمز العملة قيد التحديد. / 巴勒斯坦领土公民链；编号186；独立币种代码待补充。",
+  "name": "CitizenChainPS",
   "id": "citizenchain-ps",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ps",
   "properties": {
     "countryCode": "PS",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "دولة فلسطين",
+      "short_name": "فلسطين",
+      "full_name_zh": "巴勒斯坦国",
+      "short_name_zh": "巴勒斯坦",
+      "full_name_en": "State of Palestine",
+      "short_name_en": "Palestine"
+    },
     "cc58Format": 186,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.pma.ps/"
+    "website": "https://www.pma.ps/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainPS",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ps"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

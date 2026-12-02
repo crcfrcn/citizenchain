@@ -1,9 +1,19 @@
 {
+  "description": "Haïti (HT); CC58 74; gourde haïtienne (HTG). / 海地公民链；编号74；海地古德HTG。",
+  "name": "CitizenChainHT",
   "id": "citizenchain-ht",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ht",
   "properties": {
     "countryCode": "HT",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Repiblik Ayiti",
+      "short_name": "Ayiti",
+      "full_name_zh": "海地共和国",
+      "short_name_zh": "海地",
+      "full_name_en": "Republic of Haiti",
+      "short_name_en": "Haiti"
+    },
     "cc58Format": 74,
     "tokenSymbol": "HTG",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.brh.ht/"
+    "website": "https://www.brh.ht/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainHT",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ht"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

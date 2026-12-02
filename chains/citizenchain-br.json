@@ -1,9 +1,19 @@
 {
+  "description": "Brasil (BR); CC58 11; Real brasileiro (BRL). / 巴西公民链；编号11；巴西雷亚尔BRL。",
+  "name": "CitizenChainBR",
   "id": "citizenchain-br",
+  "chainType": "Live",
+  "protocolId": "citizenchain-br",
   "properties": {
     "countryCode": "BR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República Federativa do Brasil",
+      "short_name": "Brasil",
+      "full_name_zh": "巴西联邦共和国",
+      "short_name_zh": "巴西",
+      "full_name_en": "Federative Republic of Brazil",
+      "short_name_en": "Brazil"
+    },
     "cc58Format": 11,
     "tokenSymbol": "BRL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcb.gov.br/en"
+    "website": "https://www.bcb.gov.br/en",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-br"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

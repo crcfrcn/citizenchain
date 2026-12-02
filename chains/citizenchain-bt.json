@@ -1,9 +1,19 @@
 {
+  "description": "འབྲུག (BT); CC58 40; དངུལ་ཀྲམ (BTN). / 不丹公民链；编号40；不丹努尔特鲁姆BTN。",
+  "name": "CitizenChainBT",
   "id": "citizenchain-bt",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bt",
   "properties": {
     "countryCode": "BT",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "འབྲུག་རྒྱལ་ཁབ་",
+      "short_name": "འབྲུག་ཡུལ་",
+      "full_name_zh": "不丹王国",
+      "short_name_zh": "不丹",
+      "full_name_en": "Kingdom of Bhutan",
+      "short_name_en": "Bhutan"
+    },
     "cc58Format": 40,
     "tokenSymbol": "BTN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.rma.org.bt/"
+    "website": "https://www.rma.org.bt/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBT",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bt"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

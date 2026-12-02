@@ -137,8 +137,12 @@ fn representative_names(person: &str) -> BTreeMap<String, String> {
     .into_iter()
     .map(|(owner, cid)| {
         let info = entitybase::InstitutionInfo {
-            cid_full_name: b"institution".to_vec(),
-            cid_short_name: b"institution".to_vec(),
+            full_name: b"institution".to_vec(),
+            short_name: b"institution".to_vec(),
+            full_name_zh: b"institution".to_vec(),
+            short_name_zh: b"institution".to_vec(),
+            full_name_en: b"Test Institution".to_vec(),
+            short_name_en: b"Test Institution".to_vec(),
             town_code: Vec::<u8>::new(),
             legal_representative: Some(entitybase::LegalRepresentative {
                 family_name: "程".as_bytes().to_vec(),

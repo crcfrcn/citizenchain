@@ -1,9 +1,19 @@
 {
+  "description": "ישראל (IL); CC58 77; שקל חדש (ILS). / 以色列公民链；编号77；以色列新谢克尔ILS。",
+  "name": "CitizenChainIL",
   "id": "citizenchain-il",
+  "chainType": "Live",
+  "protocolId": "citizenchain-il",
   "properties": {
     "countryCode": "IL",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "מדינת ישראל",
+      "short_name": "ישראל",
+      "full_name_zh": "以色列国",
+      "short_name_zh": "以色列",
+      "full_name_en": "State of Israel",
+      "short_name_en": "Israel"
+    },
     "cc58Format": 77,
     "tokenSymbol": "ILS",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.boi.org.il/"
+    "website": "https://www.boi.org.il/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainIL",
-  "chainType": "Live",
-  "protocolId": "citizenchain-il"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

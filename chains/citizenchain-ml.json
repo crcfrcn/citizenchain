@@ -1,9 +1,19 @@
 {
+  "description": "Mali (ML); CC58 102; franc malien (MLF). / 马里公民链；编号102；马里法郎MLF。",
+  "name": "CitizenChainML",
   "id": "citizenchain-ml",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ml",
   "properties": {
     "countryCode": "ML",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République du Mali",
+      "short_name": "Mali",
+      "full_name_zh": "马里共和国",
+      "short_name_zh": "马里",
+      "full_name_en": "Republic of Mali",
+      "short_name_en": "Mali"
+    },
     "cc58Format": 102,
     "tokenSymbol": "MLF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bceao.int/"
+    "website": "https://www.bceao.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainML",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ml"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

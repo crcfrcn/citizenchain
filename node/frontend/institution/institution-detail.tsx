@@ -25,7 +25,7 @@ type Props = {
   onBack: () => void;
   onOpenOtherAccounts: (detail: InstitutionDetail) => void;
   onOpenAssignments: (detail: InstitutionDetail) => void;
-  onDeclareNode: (cidNumber: string, cidFullName: string) => void;
+  onDeclareNode: (cidNumber: string, fullName: string) => void;
 };
 
 const PROPOSAL_PAGE_SIZE = 10;
@@ -105,12 +105,12 @@ export function ClearingBankInstitutionDetailPage({
       <button className="back-button" onClick={onBack}>← 返回</button>
 
       <div className="institution-title-row">
-        <h2>{detail.cidFullName}</h2>
+        <h2>{detail.fullName}</h2>
         {!nodeInfo && (
           <button
             className="primary-button"
             style={{ marginLeft: 'auto' }}
-            onClick={() => onDeclareNode(cidNumber, detail.cidFullName)}
+            onClick={() => onDeclareNode(cidNumber, detail.fullName)}
           >
             声明本机为清算行节点 →
           </button>

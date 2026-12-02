@@ -1,0 +1,44 @@
+# 跨链转账、中继与兑换唯一节点业务包。 / The node owner of cross-chain transfer, relay, and exchange business.
+[package]
+name = "exchange"
+publish = false
+edition.workspace = true
+version.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sp-consensus-grandpa = { workspace = true, default-features = true }
+sp-crypto-hashing = { workspace = true, default-features = true }
+cc58 = { version = "1", features = ["std"] }
+frame-system = { workspace = true, default-features = true }
+pallet-balances = { workspace = true, default-features = true }
+pallet-assets = { workspace = true, default-features = true }
+codec = { workspace = true, default-features = true }
+frame-metadata = "=23.0.1"
+hex = "=0.4.3"
+nodeclient = { path = "../client" }
+nodeonchain = { path = "../onchain" }
+nodedesktop = { path = "../desktop" }
+nodecontrol = { path = "../control" }
+primitives = { path = "../../runtime/primitives" }
+runtime = { workspace = true }
+chain-signing = { path = "../../crates/signing" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, default-features = true }
+scale-value = "=0.18.2"
+sp-core = { workspace = true, default-features = true }
+sp-runtime = { workspace = true, default-features = true }
+tauri = { version = "=2.11.5", features = [] }
+zeroize = "=1.9.0"
+
+[dev-dependencies]
+crosschain = { path = "../../runtime/transaction/crosschain", features = ["test-helpers"] }
+
+[features]
+test-support = []

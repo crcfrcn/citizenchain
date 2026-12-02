@@ -118,7 +118,7 @@ pub(crate) async fn admin_auth_check(
             scope_province_name: ctx.scope_province_name,
             scope_city_name: ctx.scope_city_name,
             scope_town_name: ctx.scope_town_name,
-            cid_short_name: ctx.cid_short_name,
+            short_name: ctx.short_name,
         },
     })
     .into_response()

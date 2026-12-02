@@ -63,10 +63,10 @@ pub(crate) fn status_label(status: u8) -> &'static str {
 }
 
 /// 从机构 CID 列表反查第一个可识别的机构名称。 / Reverse the first identifiable institution name from the CID list of the institution.
-pub(crate) fn resolve_cid_full_name_by_subjects(subject_cid_numbers: &[String]) -> Option<String> {
+pub(crate) fn resolve_full_name_by_subjects(subject_cid_numbers: &[String]) -> Option<String> {
     subject_cid_numbers.iter().find_map(|cid| {
         nodeinstitution::registry::find_institution(cid)
-            .map(|item| item.cid_full_name().to_string())
+            .map(|item| item.full_name().to_string())
     })
 }
 
@@ -83,7 +83,7 @@ pub(crate) fn fetch_proposal_display(
         crate::types::ProposalAction::Business(action) => (
             crate::business::format_summary(&action, |actor_cid_number| {
                 nodeinstitution::registry::find_institution(actor_cid_number)
-                    .map(|item| item.cid_full_name().to_string())
+                    .map(|item| item.full_name().to_string())
             }),
             meta.status,
             status_label(meta.status).to_string(),
@@ -184,7 +184,7 @@ fn transfer_card_preserves_the_complete_remark() {
 pub(crate) fn format_fee_rate_summary(d: &FeeRateProposalDetail) -> String {
     let rate_percent = format!("{:.2}%", d.new_rate_bp as f64 / 100.0);
     let inst_name = nodeinstitution::registry::find_institution(&d.actor_cid_number)
-        .map(|item| item.cid_full_name().to_string())
+        .map(|item| item.full_name().to_string())
         .unwrap_or_else(|| {
             if d.actor_cid_number.is_empty() {
                 "未知机构".to_string()

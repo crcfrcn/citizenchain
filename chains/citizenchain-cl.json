@@ -1,9 +1,19 @@
 {
+  "description": "Chile (CL); CC58 12; peso chileno (CLP). / 智利公民链；编号12；智利比索CLP。",
+  "name": "CitizenChainCL",
   "id": "citizenchain-cl",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cl",
   "properties": {
     "countryCode": "CL",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Chile",
+      "short_name": "Chile",
+      "full_name_zh": "智利共和国",
+      "short_name_zh": "智利",
+      "full_name_en": "Republic of Chile",
+      "short_name_en": "Chile"
+    },
     "cc58Format": 12,
     "tokenSymbol": "CLP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcentral.cl/en/"
+    "website": "https://www.bcentral.cl/en/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCL",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cl"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

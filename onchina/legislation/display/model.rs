@@ -45,8 +45,8 @@ pub(crate) struct ActiveProposalView {
 pub(crate) struct DisplayBoard {
     /// 本节点绑定机构码(如 `NRP`)。 / This node binds the institutional code (such as `NRP`).
     pub(crate) institution_code: String,
-    /// 机构简称(单源 `cid_short_name`;未加载为 `None`)。 / The abbreviation of the institution (single source `cid_short_name`; not loaded as `None`).
-    pub(crate) cid_short_name: Option<String>,
+    /// 机构简称(单源 `short_name`;未加载为 `None`)。 / The abbreviation of the institution (single source `short_name`; not loaded as `None`).
+    pub(crate) short_name: Option<String>,
     /// 辖区文案(省·市;国家级为「全国」)。 / Jurisdictional copywriting (provincial and municipal; national level is "national").
     pub(crate) scope_label: String,
     /// 本机构议员岗位的有效人员任职数。 / The number of valid personnel in the position of members of the institution.

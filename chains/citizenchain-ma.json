@@ -1,9 +1,19 @@
 {
+  "description": "المغرب (MA); CC58 22; درهم مغربي (MAD). / 摩洛哥公民链；编号22；摩洛哥迪拉姆MAD。",
+  "name": "CitizenChainMA",
   "id": "citizenchain-ma",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ma",
   "properties": {
     "countryCode": "MA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "المملكة المغربية",
+      "short_name": "المغرب",
+      "full_name_zh": "摩洛哥王国",
+      "short_name_zh": "摩洛哥",
+      "full_name_en": "Kingdom of Morocco",
+      "short_name_en": "Morocco"
+    },
     "cc58Format": 22,
     "tokenSymbol": "MAD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bkam.ma/"
+    "website": "https://www.bkam.ma/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ma"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

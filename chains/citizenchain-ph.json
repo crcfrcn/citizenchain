@@ -1,9 +1,19 @@
 {
+  "description": "Pilipinas (PH); CC58 123; Piso ng Pilipinas (PHP). / 菲律宾公民链；编号123；菲律宾比索PHP。",
+  "name": "CitizenChainPH",
   "id": "citizenchain-ph",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ph",
   "properties": {
     "countryCode": "PH",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of the Philippines",
+      "short_name": "Pilipinas",
+      "full_name_zh": "菲律宾共和国",
+      "short_name_zh": "菲律宾",
+      "full_name_en": "Republic of the Philippines",
+      "short_name_en": "Philippines"
+    },
     "cc58Format": 123,
     "tokenSymbol": "PHP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bsp.gov.ph/"
+    "website": "https://www.bsp.gov.ph/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainPH",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ph"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

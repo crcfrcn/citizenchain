@@ -1,9 +1,19 @@
 {
+  "description": "Brunei (BN); CC58 37; Dolar Brunei (BND). / 文莱公民链；编号37；文莱元BND。",
+  "name": "CitizenChainBN",
   "id": "citizenchain-bn",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bn",
   "properties": {
     "countryCode": "BN",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Nation of Brunei, Abode Damai",
+      "short_name": "Negara Brunei Darussalam",
+      "full_name_zh": "文莱和平之国",
+      "short_name_zh": "文莱",
+      "full_name_en": "Nation of Brunei, Abode of Peace",
+      "short_name_en": "Brunei"
+    },
     "cc58Format": 37,
     "tokenSymbol": "BND",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bdcb.gov.bn/"
+    "website": "https://www.bdcb.gov.bn/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBN",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bn"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

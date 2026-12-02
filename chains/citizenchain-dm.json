@@ -1,9 +1,19 @@
 {
+  "description": "Dominica (DM); CC58 173; Token code pending. / 多米尼克公民链；编号173；独立币种代码待补充。",
+  "name": "CitizenChainDM",
   "id": "citizenchain-dm",
+  "chainType": "Live",
+  "protocolId": "citizenchain-dm",
   "properties": {
     "countryCode": "DM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Commonwealth of Dominica",
+      "short_name": "Dominica",
+      "full_name_zh": "多米尼加共和国",
+      "short_name_zh": "多米尼加",
+      "full_name_en": "Commonwealth of Dominica",
+      "short_name_en": "Dominica"
+    },
     "cc58Format": 173,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.eccb-centralbank.org/"
+    "website": "https://www.eccb-centralbank.org/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainDM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-dm"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

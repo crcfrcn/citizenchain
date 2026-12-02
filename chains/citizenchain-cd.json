@@ -1,9 +1,19 @@
 {
+  "description": "Congo-Kinshasa (CD); CC58 44; franc congolais (CDF). / 刚果（金）公民链；编号44；刚果法郎CDF。",
+  "name": "CitizenChainCD",
   "id": "citizenchain-cd",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cd",
   "properties": {
     "countryCode": "CD",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République démocratique du Congo",
+      "short_name": "RD Congo",
+      "full_name_zh": "刚果民主共和国",
+      "short_name_zh": "民主刚果",
+      "full_name_en": "Democratic Republic of the Congo",
+      "short_name_en": "DR Congo"
+    },
     "cc58Format": 44,
     "tokenSymbol": "CDF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcc.cd/"
+    "website": "https://www.bcc.cd/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCD",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cd"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

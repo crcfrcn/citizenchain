@@ -28,10 +28,14 @@ pub struct Institution {
     pub cid_number: String,
     /// 机构全称。列表可用简称优先展示,详情页同时展示全称和简称。 / The full name of the institution. The list can be displayed first with abbreviations, and the full name and abbreviations are displayed on the details page at the same time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cid_full_name: Option<String>,
+    pub full_name: Option<String>,
     /// 机构简称。确定性公权机构必须写入规范简称,不得重复写全称。 / Abbreviation of the institution. Determinitive public authority institutions must be written in the standard abbreviation, and the full name must not be repeated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cid_short_name: Option<String>,
+    pub short_name: Option<String>,
+    pub full_name_zh: Option<String>,
+    pub short_name_zh: Option<String>,
+    pub full_name_en: Option<String>,
+    pub short_name_en: Option<String>,
     /// 机构展示分类(公权机构/私权机构)。法律主体类型由机构码和父级属性单独判定。 / Classification of institutional display (public authority institutions/private authority institutions). The type of legal subject is determined separately by the institutional code and parent attributes.
     pub category: InstitutionCategory,
     /// 盈利属性("0"/"1")。 / Profit attribute ("0"/"1").
@@ -185,13 +189,17 @@ pub struct CreateInstitutionInput {
     /// 教育机构业务分类。仅 `institution=JY` 的教育入口使用,不参与 CID 号生成。 / Business classification of educational institutions. Only the educational entrance of `institution=JY` is used, and does not participate in the generation of CID number.
     #[serde(default)]
     pub education_type: Option<String>,
-    /// 机构全称。私权、公权和教育新增都应在创建阶段写入 cid_full_name。 / The full name of the institution. Private rights, public rights and education additions should be written into cid_full_name at the creation stage.
-    pub cid_full_name: Option<String>,
+    /// 机构全称。私权、公权和教育新增都应在创建阶段写入 full_name。 / The full name of the institution. Private rights, public rights and education additions should be written into full_name at the creation stage.
+    pub full_name: Option<String>,
     /// 所属法人身份ID。仅需要挂靠的非法人(F)使用;个体经营和无限合伙是独立非法人, / The identity ID of the legal person to which it belongs. Only non-incorporated persons (F) need to be used; self-employment and unlimited partnerships are independent and illegal persons.
     /// 不接受所属法人。 / The affiliated legal person is not accepted.
     #[serde(default)]
     pub parent_cid_number: Option<String>,
-    pub cid_short_name: Option<String>,
+    pub short_name: Option<String>,
+    pub full_name_zh: Option<String>,
+    pub short_name_zh: Option<String>,
+    pub full_name_en: Option<String>,
+    pub short_name_en: Option<String>,
     /// 私权机构类型。私权入口创建时必传,由后端锁定主体属性和机构码。 / Types of private rights institutions. When the private right entrance is created, it must be passed on, and the main attribute and institutional code are pinned by the back-end.
     #[serde(default)]
     pub private_type: Option<String>,
@@ -206,11 +214,14 @@ pub struct CreateInstitutionInput {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInstitutionInput {
     #[serde(default)]
-    pub cid_full_name: Option<String>,
-    // serde 编辑 DTO 契约字段:前端可提交简称,当前后端更新流程未消费,保留契约形。 / Serde edit DTO contract field: the front-end can submit abbreviations, the current back-end update process is not consumed, and the contract form is retained.
+    pub full_name: Option<String>,
+    // 名称六字段只核对链投影；变更必须由链上登记交易最终确认。
     #[serde(default)]
-    #[allow(dead_code)]
-    pub cid_short_name: Option<String>,
+    pub short_name: Option<String>,
+    pub full_name_zh: Option<String>,
+    pub short_name_zh: Option<String>,
+    pub full_name_en: Option<String>,
+    pub short_name_en: Option<String>,
     /// 所属法人 cid_number(仅 F 可设置;S/G 传值会被拒) / Affiliated legal person cid_number (only F can be set; S/G value transmission will be rejected)
     #[serde(default)]
     pub parent_cid_number: Option<String>,
@@ -302,9 +313,13 @@ pub struct InstitutionListRow {
     pub subject_property: String,
     pub cid_number: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cid_full_name: Option<String>,
+    pub full_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cid_short_name: Option<String>,
+    pub short_name: Option<String>,
+    pub full_name_zh: Option<String>,
+    pub short_name_zh: Option<String>,
+    pub full_name_en: Option<String>,
+    pub short_name_en: Option<String>,
     pub category: InstitutionCategory,
     pub p1: String,
     pub province_name: String,
@@ -340,7 +355,7 @@ pub struct InstitutionListRow {
 #[serde(rename_all = "camelCase")]
 pub struct ParentInstitutionRow {
     pub cid_number: String,
-    pub cid_full_name: String,
+    pub full_name: String,
     /// 私权机构类型。前端只用于展示父级机构事实,不派生链上业务角色。 / Types of private rights institutions. The front-end is only used to show the facts of the parent institution, and does not derive the business role on the chain.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub private_type: Option<String>,

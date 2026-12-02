@@ -1,9 +1,19 @@
 {
+  "description": "Samoa (WS); CC58 162; Samoan Tala (WST). / 萨摩亚公民链；编号162；萨摩亚塔拉WST。",
+  "name": "CitizenChainWS",
   "id": "citizenchain-ws",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ws",
   "properties": {
     "countryCode": "WS",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Malo Saʻoloto Tutoʻatasi o Sāmoa",
+      "short_name": "Sāmoa",
+      "full_name_zh": "萨摩亚独立国",
+      "short_name_zh": "萨摩亚",
+      "full_name_en": "Independent State of Samoa",
+      "short_name_en": "Samoa"
+    },
     "cc58Format": 162,
     "tokenSymbol": "WST",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbs.gov.ws/"
+    "website": "https://www.cbs.gov.ws/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainWS",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ws"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

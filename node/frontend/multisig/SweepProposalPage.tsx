@@ -15,14 +15,14 @@ type Props = {
   actorCidNumber: string;
   institutionAccountId: string;
   mainAccountId: string;
-  cidFullName: string;
+  fullName: string;
   roleSigners: RoleSigner[];
   onBack: () => void;
   onSuccess: () => void;
 };
 
 export function SweepProposalPage({
-  actorCidNumber, institutionAccountId, mainAccountId, cidFullName, roleSigners, onBack, onSuccess,
+  actorCidNumber, institutionAccountId, mainAccountId, fullName, roleSigners, onBack, onSuccess,
 }: Props) {
   const [step, setStep] = useState<TransferProposalStep>('form');
   const [selectedSigner, setSelectedSigner] = useState<RoleSigner | null>(
@@ -101,7 +101,7 @@ export function SweepProposalPage({
   return (
     <TransferProposalDialog
       title="手续费划转提案"
-      institutionName={cidFullName}
+      institutionName={fullName}
       step={step}
       generating={submitting}
       signDisabled={!selectedSigner || !amountYuan}

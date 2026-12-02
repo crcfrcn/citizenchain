@@ -292,16 +292,20 @@ fn setup_frg_citizen_identity_admin(
     publicentity::Institutions::<Runtime>::insert(
         &cid_number,
         entitybase::InstitutionInfo {
-            cid_full_name: "联邦注册局测试机构"
+            full_name: "联邦注册局测试机构"
                 .as_bytes()
                 .to_vec()
                 .try_into()
                 .expect("full name fits"),
-            cid_short_name: "注册局测试"
+            short_name: "注册局测试"
                 .as_bytes()
                 .to_vec()
                 .try_into()
                 .expect("short name fits"),
+            full_name_zh: "联邦注册局测试机构".as_bytes().to_vec().try_into().unwrap(),
+            short_name_zh: "注册局测试".as_bytes().to_vec().try_into().unwrap(),
+            full_name_en: "Federal Registry Test Institution".as_bytes().to_vec().try_into().unwrap(),
+            short_name_en: "Registry Test".as_bytes().to_vec().try_into().unwrap(),
             town_code: Default::default(),
             legal_representative: None,
             institution_code: primitives::cid::code::FRG,

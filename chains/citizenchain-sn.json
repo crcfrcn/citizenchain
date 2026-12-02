@@ -1,9 +1,19 @@
 {
+  "description": "Sénégal (SN); CC58 189; Code monétaire à préciser. / 塞内加尔公民链；编号189；独立币种代码待补充。",
+  "name": "CitizenChainSN",
   "id": "citizenchain-sn",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sn",
   "properties": {
     "countryCode": "SN",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République du Sénégal",
+      "short_name": "Sénégal",
+      "full_name_zh": "塞内加尔共和国",
+      "short_name_zh": "塞内加尔",
+      "full_name_en": "Republic of Senegal",
+      "short_name_en": "Senegal"
+    },
     "cc58Format": 189,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bceao.int/"
+    "website": "https://www.bceao.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSN",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sn"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

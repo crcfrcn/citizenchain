@@ -68,7 +68,7 @@ function RegistryPanel({ auth, mode }: Props) {
     {error ? <Alert type="error" message="市注册局读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/> : <Table rowKey="cidNumber" loading={loading} dataSource={rows} pagination={false}
       onRow={row => ({ onClick: () => setSelected(row), style: { cursor: 'pointer' } })} columns={[
         { title: '身份CID号', render: (_, row) => <IdentityCidText value={row.cidNumber}/> },
-        { title: '机构名称', render: (_, row) => row.cidFullName || row.cidShortName || '-' },
+        { title: '机构名称', render: (_, row) => row.fullName || row.shortName || '-' },
         { title: '行政区', render: (_, row) => [row.provinceName, row.cityName, row.townName].filter(Boolean).join(' / ') || '-' },
       ]}/>}
     <Space style={{ marginTop: 12 }}>

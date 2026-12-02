@@ -526,12 +526,12 @@ pub fn generated_cid(tag: &str, institution: &str) -> pallet::CidNumberOf<Test> 
     BoundedVec::try_from(generated_cid_bytes(tag, institution)).expect("cid_number fits")
 }
 
-pub fn cid_full_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
-    BoundedVec::try_from(s.to_vec()).expect("cid_full_name fits")
+pub fn full_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
+    BoundedVec::try_from(s.to_vec()).expect("full_name fits")
 }
 
-pub fn cid_short_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
-    BoundedVec::try_from(s.to_vec()).expect("cid_short_name fits")
+pub fn short_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
+    BoundedVec::try_from(s.to_vec()).expect("short_name fits")
 }
 
 pub fn empty_town_code() -> pallet::AccountNameOf<Test> {

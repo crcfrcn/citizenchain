@@ -1,9 +1,19 @@
 {
+  "description": "United Kingdom (GB); CC58 3; British Pound (GBP). / 英国公民链；编号3；英镑GBP。",
+  "name": "CitizenChainGB",
   "id": "citizenchain-gb",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gb",
   "properties": {
     "countryCode": "GB",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "United Kingdom of Great Britain and Northern Ireland",
+      "short_name": "United Kingdom",
+      "full_name_zh": "大不列颠及北爱尔兰联合王国",
+      "short_name_zh": "英国",
+      "full_name_en": "United Kingdom of Great Britain and Northern Ireland",
+      "short_name_en": "United Kingdom"
+    },
     "cc58Format": 3,
     "tokenSymbol": "GBP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bankofengland.co.uk/"
+    "website": "https://www.bankofengland.co.uk/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGB",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gb"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

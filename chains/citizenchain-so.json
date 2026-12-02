@@ -1,9 +1,19 @@
 {
+  "description": "Soomaaliya (SO); CC58 140; Shilingka Soomaaliya (SOS). / 索马里公民链；编号140；索马里先令SOS。",
+  "name": "CitizenChainSO",
   "id": "citizenchain-so",
+  "chainType": "Live",
+  "protocolId": "citizenchain-so",
   "properties": {
     "countryCode": "SO",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Jamhuuriyadda Federaalka Soomaaliya",
+      "short_name": "Soomaaliya",
+      "full_name_zh": "索马里共和国",
+      "short_name_zh": "索马里",
+      "full_name_en": "Federal Republic of Somalia",
+      "short_name_en": "Somalia"
+    },
     "cc58Format": 140,
     "tokenSymbol": "SOS",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://centralbank.gov.so/"
+    "website": "https://centralbank.gov.so/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSO",
-  "chainType": "Live",
-  "protocolId": "citizenchain-so"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

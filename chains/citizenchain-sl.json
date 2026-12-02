@@ -1,9 +1,19 @@
 {
+  "description": "Sierra Leone (SL); CC58 139; Sierra Leonean Leone (SLE). / 塞拉利昂公民链；编号139；塞拉利昂新利昂SLE。",
+  "name": "CitizenChainSL",
   "id": "citizenchain-sl",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sl",
   "properties": {
     "countryCode": "SL",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of Sierra Leone",
+      "short_name": "Sierra Leone",
+      "full_name_zh": "塞拉利昂共和国",
+      "short_name_zh": "塞拉利昂",
+      "full_name_en": "Republic of Sierra Leone",
+      "short_name_en": "Sierra Leone"
+    },
     "cc58Format": 139,
     "tokenSymbol": "SLE",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://bsl.gov.sl/"
+    "website": "https://bsl.gov.sl/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSL",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sl"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -524,6 +524,8 @@ impl Contains<RuntimeCall> for RuntimeCallFilter {
                     | pallet_revive::Call::eth_instantiate_with_code { .. }
             )
             }
+            RuntimeCall::AssetConversion(call) => exchange_call_assets_allowed(call),
+            RuntimeCall::PoolAssets(_) => false,
             RuntimeCall::CrossChain(_) => true,
             RuntimeCall::Utility(_) => transfer_batch(call).is_some(),
             // Balances 只作为底层余额账本和内部 Currency 能力保留。 / Balances is only reserved as the underlying balance ledger and internal Currency capacity.
@@ -979,7 +981,16 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
         use primitives::fee_policy::FeeRoute;
 
         match call {
-            RuntimeCall::CrossChain(crosschain::Call::send { .. } | crosschain::Call::transfer_foreign { .. }) => transfer_fee_route(who, <<Runtime as crosschain::Config>::OutboundFee as frame_support::traits::Get<u128>>::get()),
+            RuntimeCall::AssetConversion(_) => {
+                if exchange_same_account(who, call) { FeeRoute::Free } else { FeeRoute::Reject }
+            }
+            RuntimeCall::PoolAssets(_) => FeeRoute::Reject,
+            RuntimeCall::CrossChain(crosschain::Call::send { asset_origin, amount, .. } | crosschain::Call::transfer_foreign { asset_origin, amount, .. }) => {
+                match crate::CrossChain::quote_fee(*asset_origin, *amount) {
+                    Ok(fee) => transfer_fee_route(who, fee),
+                    Err(_) => FeeRoute::Reject,
+                }
+            },
             RuntimeCall::CrossChain(crosschain::Call::register_chain { .. }
                 | crosschain::Call::submit_headers { .. }
                 | crosschain::Call::receive { .. }
@@ -3282,6 +3293,166 @@ impl pallet_assets::Config for Runtime {
     type BenchmarkHelper = ();
 }
 
+// 兑换只复用上游资产与资金池内核；本币、外来币和LP份额不混账。 / Exchange reuses upstream kernels with separate native, foreign, and LP ledgers.
+pub type ExchangeAsset = frame_support::traits::fungible::NativeOrWithId<u32>;
+pub type NativeAndAssets = frame_support::traits::fungible::UnionOf<
+    Balances,
+    Assets,
+    frame_support::traits::fungible::NativeFromLeft,
+    ExchangeAsset,
+    AccountId,
+>;
+
+parameter_types! {
+    pub const AssetConversionPalletId: frame_support::PalletId = frame_support::PalletId(*b"py/ascon");
+    pub const ExchangeNative: ExchangeAsset = ExchangeAsset::Native;
+    pub const ExchangeWithdrawalFee: sp_runtime::Permill = sp_runtime::Permill::zero();
+    pub const ExchangeLpFee: sp_runtime::Permill = primitives::fee_policy::EXCHANGE_LP_FEE;
+    // 单位为LP最小份额，不套用任何货币的小数位。 / Units are minimum LP shares, not currency decimals.
+    pub const ExchangeMinLiquidity: Balance = 1;
+}
+
+impl pallet_assets::Config<pallet_assets::Instance1> for Runtime {
+    type RuntimeEvent = RuntimeEvent;
+    type Balance = Balance;
+    type AssetId = u32;
+    type AssetIdParameter = codec::Compact<u32>;
+    type ReserveData = ();
+    type Currency = Balances;
+    type CreateOrigin =
+        frame_support::traits::AsEnsureOriginWithArg<frame_system::EnsureSigned<AccountId>>;
+    type ForceOrigin = frame_system::EnsureRoot<AccountId>;
+    type AssetDeposit = AssetsDepositZero;
+    type AssetAccountDeposit = AssetsDepositZero;
+    type MetadataDepositBase = AssetsDepositZero;
+    type MetadataDepositPerByte = AssetsDepositZero;
+    type ApprovalDeposit = AssetsDepositZero;
+    type StringLimit = AssetsStringLimit;
+    type Holder = ();
+    type Freezer = ();
+    type Extra = ();
+    type CallbackHandle = ();
+    type RemoveItemsLimit = AssetsRemoveItemsLimit;
+    type WeightInfo = pallet_assets::weights::SubstrateWeight<Runtime>;
+    #[cfg(feature = "runtime-benchmarks")]
+    type BenchmarkHelper = ();
+}
+
+/// 仅开放本币与已验收的外来国家资产，不添加另一份币种表。 / Accept native/verified-foreign pairs without a second currency registry.
+pub fn exchange_pair_allowed(a: &ExchangeAsset, b: &ExchangeAsset) -> bool {
+    let id = match (a, b) {
+        (ExchangeAsset::Native, ExchangeAsset::WithId(id))
+        | (ExchangeAsset::WithId(id), ExchangeAsset::Native) => *id,
+        _ => return false,
+    };
+    crosschain::ForeignOrigins::<Runtime>::get(id)
+        .is_some_and(|issuer| crosschain::VerifiedRegistrations::<Runtime>::contains_key(issuer))
+}
+
+fn exchange_call_assets_allowed(call: &pallet_asset_conversion::Call<Runtime>) -> bool {
+    use pallet_asset_conversion::Call;
+    match call {
+        Call::create_pool { asset1, asset2 }
+        | Call::add_liquidity { asset1, asset2, .. }
+        | Call::remove_liquidity { asset1, asset2, .. }
+        | Call::touch { asset1, asset2 } => exchange_pair_allowed(asset1, asset2),
+        Call::swap_exact_tokens_for_tokens { path, .. }
+        | Call::swap_tokens_for_exact_tokens { path, .. } => {
+            path.len() == 2 && exchange_pair_allowed(&path[0], &path[1])
+        }
+        _ => false,
+    }
+}
+
+/// 在签名扩展及唯一费用路由使用同一收款规则，不能仅靠界面限制。 / Share receiver checks between signature validation and the unique fee route, not only the UI.
+pub fn exchange_same_account(who: &AccountId, call: &RuntimeCall) -> bool {
+    use pallet_asset_conversion::Call;
+    let RuntimeCall::AssetConversion(call) = call else {
+        return true;
+    };
+    match call {
+        Call::swap_exact_tokens_for_tokens { send_to, .. }
+        | Call::swap_tokens_for_exact_tokens { send_to, .. } => send_to == who,
+        Call::add_liquidity { mint_to, .. } => mint_to == who,
+        Call::remove_liquidity { withdraw_to, .. } => withdraw_to == who,
+        Call::create_pool { .. } | Call::touch { .. } => true,
+        _ => false,
+    }
+}
+
+// 上游权重加两次登记读取及保守8KiB证明预算，不重写AMM或LP计算。 / Add two registry reads and a conservative 8 KiB proof budget to upstream weights without duplicating AMM/LP math.
+pub struct RuntimeExchangeWeights;
+impl pallet_asset_conversion::WeightInfo for RuntimeExchangeWeights {
+    fn create_pool() -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::create_pool()
+            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn add_liquidity() -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::add_liquidity()
+            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn remove_liquidity() -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::remove_liquidity()
+            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn swap_exact_tokens_for_tokens(n: u32) -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::swap_exact_tokens_for_tokens(
+            n,
+        )
+        .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
+        .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn swap_tokens_for_exact_tokens(n: u32) -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::swap_tokens_for_exact_tokens(
+            n,
+        )
+        .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
+        .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn touch(n: u32) -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::touch(n)
+            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn get_reserves() -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::get_reserves()
+            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+}
+
+impl pallet_asset_conversion::Config for Runtime {
+    type RuntimeEvent = RuntimeEvent;
+    type Balance = Balance;
+    type HigherPrecisionBalance = sp_core::U256;
+    type AssetKind = ExchangeAsset;
+    type Assets = NativeAndAssets;
+    type PoolId = (ExchangeAsset, ExchangeAsset);
+    type PoolLocator = pallet_asset_conversion::WithFirstAsset<
+        ExchangeNative,
+        AccountId,
+        ExchangeAsset,
+        pallet_asset_conversion::AccountIdConverter<AssetConversionPalletId, Self::PoolId>,
+    >;
+    type PoolAssetId = u32;
+    type PoolAssets = crate::PoolAssets;
+    type LPFee = ExchangeLpFee;
+    type PoolSetupFee = ConstU128<0>;
+    type PoolSetupFeeAsset = ExchangeNative;
+    type PoolSetupFeeTarget = ();
+    type LiquidityWithdrawalFee = ExchangeWithdrawalFee;
+    type MintMinLiquidity = ExchangeMinLiquidity;
+    type MaxSwapPathLength = ConstU32<2>;
+    type PalletId = AssetConversionPalletId;
+    type WeightInfo = RuntimeExchangeWeights;
+    #[cfg(feature = "runtime-benchmarks")]
+    type BenchmarkHelper = pallet_asset_conversion::NativeOrWithIdFactory<u32>;
+}
+
+
 parameter_types! {
     pub const OnchainAssetMaxNameLen: u32 = 64;
     pub const OnchainAssetMaxSymbolLen: u32 = 16;
@@ -3337,6 +3508,10 @@ impl pallet_revive::evm::fees::NativeFee<Runtime> for RuntimeNativeFee {
         who: &AccountId,
         call: &RuntimeCall,
     ) -> Result<Balance, sp_runtime::transaction_validity::InvalidTransaction> {
+        // Ethereum原生分发不得绕过同账户兑换入口。 / Ethereum native dispatch cannot bypass the same-account exchange entry.
+        if matches!(call, RuntimeCall::AssetConversion(_) | RuntimeCall::PoolAssets(_)) {
+            return Err(sp_runtime::transaction_validity::InvalidTransaction::Call);
+        }
         use frame_support::dispatch::GetDispatchInfo;
         onchain::charge_details::<Runtime, Balances, RuntimeFeeRouter>(
             who,
@@ -3352,6 +3527,10 @@ impl pallet_revive::evm::fees::NativeFee<Runtime> for RuntimeNativeFee {
         who: &AccountId,
         call: &RuntimeCall,
     ) -> Result<(), sp_runtime::transaction_validity::InvalidTransaction> {
+        // Ethereum原生分发不得绕过同账户兑换入口。 / Ethereum native dispatch cannot bypass the same-account exchange entry.
+        if matches!(call, RuntimeCall::AssetConversion(_) | RuntimeCall::PoolAssets(_)) {
+            return Err(sp_runtime::transaction_validity::InvalidTransaction::Call);
+        }
         use frame_support::dispatch::GetDispatchInfo;
         use pallet_transaction_payment::OnChargeTransaction;
         <Self::Charger as OnChargeTransaction<Runtime>>::can_withdraw_fee(
@@ -3642,12 +3821,6 @@ impl frame_support::traits::Get<sp_core::H256> for CrossChainRegistrationMetadat
         )
     }
 }
-pub struct RuntimeCrossChainFeeCharger;
-impl crosschain::FeeCharger for RuntimeCrossChainFeeCharger {
-    fn charge(who: &AccountId, fee: Balance) -> frame_support::dispatch::DispatchResult {
-        onchain::OnchainExecutionFeeCharger::<Runtime, Balances, OnchainExecutionFeeDistributor>::charge_exact(who, fee).map(|_| ())
-    }
-}
 impl crosschain::Config for Runtime {
     type Currency = Balances;
     type Assets = Assets;
@@ -3655,7 +3828,6 @@ impl crosschain::Config for Runtime {
     type Country = CrossChainCountry;
     type NativeDecimals = CrossChainDecimals;
     type RegistrationMetadata = CrossChainRegistrationMetadata;
-    type OutboundFee = ConstU128<{ primitives::fee_policy::ONCHAIN_MIN_FEE }>;
-    type FeeCharger = RuntimeCrossChainFeeCharger;
+    type FeeCharger = onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
     type WeightInfo = crosschain::weights::SubstrateWeight<Runtime>;
 }

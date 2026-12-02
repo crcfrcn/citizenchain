@@ -1,17 +1,25 @@
 //! 构造链配置和新鲜创世状态，并校验节点守卫创世资料。 / Construct chain configuration and fresh creation state, and verify the node to guard the creation data.
 
 use primitives::core_const::{
-    CC58_FORMAT, CHAIN_ID, CHAIN_NAME, ETHEREUM_CHAIN_ID, EVM_DECIMALS, SUPPORT_URL,
+    CC58_FORMAT, CHAIN_ID, CHAIN_NAME, ETHEREUM_CHAIN_ID, EVM_DECIMALS, WEBSITE,
     TOKEN_DECIMALS, TOKEN_SYMBOL,
 };
 use sc_chain_spec::ChainSpec as _;
 use sc_chain_spec::ChainType;
-use sc_chain_spec::NoExtension;
+
 use sc_chain_spec::Properties;
 use sc_network::config::MultiaddrWithPeerId;
 use std::str::FromStr;
 
-pub type ChainSpec = sc_service::GenericChainSpec<NoExtension>;
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize, sc_chain_spec::ChainSpecExtension)]
+#[serde(rename_all = "camelCase")]
+pub struct Extensions {
+    #[serde(default)]
+    pub description: String,
+    pub light_sync_state: Option<serde_json::Value>,
+}
+
+pub type ChainSpec = sc_service::GenericChainSpec<Extensions>;
 
 // 主网冻结 chainspec(plain)。文件路径相对本文件: / The main network freezes chainspec(plain). The file path is relative to this file:
 // citizenchain/node/src/chain.rs → ../../chains/citizenchain-cn.json
@@ -23,6 +31,8 @@ pub(crate) fn chain_config() -> Result<ChainSpec, String> {
 
 /// 严格核对本国链规与手写协议常量，原始创世资料保持不变。 / Verify the national specification against handwritten protocol constants without changing genesis.
 pub(crate) fn chain_config_from_bytes(bytes: &[u8]) -> Result<ChainSpec, String> {
+    let country = CHAIN_ID.strip_prefix("citizenchain-").ok_or("编译链ID无效")?.to_ascii_uppercase();
+    chains::parse(&country, bytes)?;
     let document: std::collections::BTreeMap<String, Box<serde_json::value::RawValue>> =
         serde_json::from_slice(bytes).map_err(|e| format!("解析 chainspec 失败: {e}"))?;
     let properties: serde_json::Value = serde_json::from_str(
@@ -39,6 +49,18 @@ pub(crate) fn chain_config_from_bytes(bytes: &[u8]) -> Result<ChainSpec, String>
     if properties["countryCode"] != serde_json::json!(country) {
         return Err("国家链规与本国编译身份不一致".into());
     }
+    let names = properties["countryName"].as_object().ok_or("国家名称六字段缺失")?;
+    let country_name = primitives::cid::code::COUNTRY_CN_INFO;
+    if names.len() != 6 { return Err("国家名称必须恰好包含六字段".into()); }
+    for (field, expected) in [
+        ("full_name", country_name.full_name), ("short_name", country_name.short_name),
+        ("full_name_zh", country_name.full_name_zh), ("short_name_zh", country_name.short_name_zh),
+        ("full_name_en", country_name.full_name_en), ("short_name_en", country_name.short_name_en),
+    ] {
+        if names.get(field).and_then(serde_json::Value::as_str).map(str::as_bytes) != Some(expected.as_bytes()) {
+            return Err(format!("国家名称{field}与本国code.rs定义不一致"));
+        }
+    }
     for (key, expected) in [("name", CHAIN_NAME), ("id", CHAIN_ID), ("protocolId", CHAIN_ID)] {
         let actual: String = serde_json::from_str(document.get(key).ok_or_else(|| format!("链规缺少{key}"))?.get())
             .map_err(|error| format!("链规{key}无效: {error}"))?;
@@ -49,11 +71,11 @@ pub(crate) fn chain_config_from_bytes(bytes: &[u8]) -> Result<ChainSpec, String>
         || properties["tokenSymbol"] != serde_json::json!(TOKEN_SYMBOL)
         || properties["ethereumChainId"] != serde_json::json!(ETHEREUM_CHAIN_ID)
         || properties["evmDecimals"] != serde_json::json!(EVM_DECIMALS)
-        || properties["supportUrl"] != serde_json::json!(SUPPORT_URL)
+        || properties["website"] != serde_json::json!(WEBSITE)
     {
         return Err("链规地址或币种参数与本国Runtime常量不一致".into());
     }
-    for key in ["rpcUrl", "supportUrl"] {
+    for key in ["rpcUrl", "website"] {
         let value = properties[key].as_str().ok_or_else(|| format!("链规缺少{key}"))?;
         let url = reqwest::Url::parse(value).map_err(|_| format!("链规{key}无效"))?;
         if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
@@ -107,7 +129,7 @@ pub fn fresh_genesis_config() -> Result<ChainSpec, String> {
     // 汇总配置类型，在 host 构出完整 JSON，再 `with_genesis_config_patch` 注入。 / Summarize the configuration type, construct the complete JSON in host, and then inject `with_genesis_config_patch`.
     let genesis_patch = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
 
-    Ok(crate::chain::ChainSpec::builder(wasm, None)
+    Ok(crate::chain::ChainSpec::builder(wasm, Extensions::default())
         .with_name(CHAIN_NAME)
         .with_id(CHAIN_ID)
         .with_chain_type(ChainType::Live)

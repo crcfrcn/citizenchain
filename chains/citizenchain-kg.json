@@ -1,9 +1,19 @@
 {
+  "description": "Кыргызстан (KG); CC58 84; Кыргызстан сому (KGS). / 吉尔吉斯斯坦公民链；编号84；吉尔吉斯斯坦索姆KGS。",
+  "name": "CitizenChainKG",
   "id": "citizenchain-kg",
+  "chainType": "Live",
+  "protocolId": "citizenchain-kg",
   "properties": {
     "countryCode": "KG",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Кыргыз Республикасы",
+      "short_name": "Кыргызстан",
+      "full_name_zh": "吉尔吉斯斯坦共和国",
+      "short_name_zh": "吉尔吉斯斯坦",
+      "full_name_en": "Kyrgyz Republic",
+      "short_name_en": "Kyrgyzstan"
+    },
     "cc58Format": 84,
     "tokenSymbol": "KGS",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nbkr.kg/"
+    "website": "https://www.nbkr.kg/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainKG",
-  "chainType": "Live",
-  "protocolId": "citizenchain-kg"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

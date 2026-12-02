@@ -1,9 +1,19 @@
 {
+  "description": "Solomon Islands (SB); CC58 133; Solomon Islands Dollar (SBD). / 所罗门群岛公民链；编号133；所罗门群岛元SBD。",
+  "name": "CitizenChainSB",
   "id": "citizenchain-sb",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sb",
   "properties": {
     "countryCode": "SB",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Solomon Islands",
+      "short_name": "Solomon Islands",
+      "full_name_zh": "所罗门群岛",
+      "short_name_zh": "所罗门群岛",
+      "full_name_en": "Solomon Islands",
+      "short_name_en": "Solomon Islands"
+    },
     "cc58Format": 133,
     "tokenSymbol": "SBD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbsi.com.sb/"
+    "website": "https://www.cbsi.com.sb/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSB",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sb"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -1,9 +1,19 @@
 {
+  "description": "Jamaica (JM); CC58 81; Jamaican Dollar (JMD). / 牙买加公民链；编号81；牙买加元JMD。",
+  "name": "CitizenChainJM",
   "id": "citizenchain-jm",
+  "chainType": "Live",
+  "protocolId": "citizenchain-jm",
   "properties": {
     "countryCode": "JM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Jamaica",
+      "short_name": "Jamaica",
+      "full_name_zh": "牙买加",
+      "short_name_zh": "牙买加",
+      "full_name_en": "Jamaica",
+      "short_name_en": "Jamaica"
+    },
     "cc58Format": 81,
     "tokenSymbol": "JMD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://boj.org.jm/"
+    "website": "https://boj.org.jm/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainJM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-jm"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

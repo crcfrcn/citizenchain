@@ -1,9 +1,19 @@
 {
+  "description": "België (BE); CC58 33; Belgische frank (BEF). / 比利时公民链；编号33；比利时法郎BEF。",
+  "name": "CitizenChainBE",
   "id": "citizenchain-be",
+  "chainType": "Live",
+  "protocolId": "citizenchain-be",
   "properties": {
     "countryCode": "BE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Koninkrijk België",
+      "short_name": "België",
+      "full_name_zh": "比利时王国",
+      "short_name_zh": "比利时",
+      "full_name_en": "Kingdom of Belgium",
+      "short_name_en": "Belgium"
+    },
     "cc58Format": 33,
     "tokenSymbol": "BEF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nbb.be/"
+    "website": "https://www.nbb.be/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-be"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

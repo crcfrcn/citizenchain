@@ -34,13 +34,13 @@ fn country_code_from_properties(properties: &Value) -> Option<String> {
     (code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase())).then(|| code.to_owned())
 }
 
-// 角色由 bootnode 对应机构的 `cid_short_name` 映射得出，未命中时统一按“全节点”展示。 / The role is mapped by the `cid_short_name` of the corresponding mechanism of the bootnode, and when it is not hit, it is displayed under the "full node".
+// 角色由 bootnode 对应机构的 `short_name` 映射得出，未命中时统一按“全节点”展示。 / The role is mapped by the `short_name` of the corresponding mechanism of the bootnode, and when it is not hit, it is displayed under the "full node".
 fn role_from_peer_id(peer_id: Option<&str>) -> String {
     if let Some(pid) = peer_id {
-        if let Ok(Some(cid_short_name)) =
-            crate::bootnodes::find_genesis_bootnode_cid_short_name_by_peer_id(pid)
+        if let Ok(Some(short_name)) =
+            crate::bootnodes::find_genesis_bootnode_short_name_by_peer_id(pid)
         {
-            return cid_short_name;
+            return short_name;
         }
     }
     "全节点".to_string()

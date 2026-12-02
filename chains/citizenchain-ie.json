@@ -1,9 +1,19 @@
 {
+  "description": "Éire (IE); CC58 76; Punt Éireannach (IEP). / 爱尔兰公民链；编号76；爱尔兰镑IEP。",
+  "name": "CitizenChainIE",
   "id": "citizenchain-ie",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ie",
   "properties": {
     "countryCode": "IE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Poblacht na hÉireann",
+      "short_name": "Éire",
+      "full_name_zh": "爱尔兰共和国",
+      "short_name_zh": "爱尔兰",
+      "full_name_en": "Republic of Ireland",
+      "short_name_en": "Ireland"
+    },
     "cc58Format": 76,
     "tokenSymbol": "IEP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.centralbank.ie/"
+    "website": "https://www.centralbank.ie/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainIE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ie"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -435,6 +435,89 @@
     - fee_yuan
     - fee_policy
 
+# 冷钱包只离线解析授权，不认证链状态或费率。 / Cold wallets review authorizations offline, not chain state or fee rates.
+- action_key: crosschain_send
+  action_code: 0x1c02
+  action_label_zh: 跨链转账
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CrossChain
+  call: send
+  decoder: crosschain_send
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - execution_chain
+    - destination_chain
+    - asset_origin
+    - asset_description
+    - transfer_amount
+    - recipient_account_id
+    - expires_at
+    - transfer_fee_notice
+    - offline_scope
+
+- action_key: transfer_foreign
+  action_code: 0x1c06
+  action_label_zh: 外来资产本链转账
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CrossChain
+  call: transfer_foreign
+  decoder: transfer_foreign
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - execution_chain
+    - asset_origin
+    - asset_description
+    - transfer_amount
+    - recipient_account_id
+    - transfer_fee_notice
+    - offline_scope
+
+- action_key: swap_exact_in
+  action_code: 0x1d03
+  action_label_zh: 固定支付数量兑换
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: AssetConversion
+  call: swap_exact_tokens_for_tokens
+  decoder: swap_exact_in
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - execution_chain
+    - input_asset
+    - output_asset
+    - amount_in
+    - amount_out_min
+    - recipient_account_id
+    - account_preservation
+    - swap_fee_notice
+    - offline_scope
+
+- action_key: swap_exact_out
+  action_code: 0x1d04
+  action_label_zh: 固定到账数量兑换
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: AssetConversion
+  call: swap_tokens_for_exact_tokens
+  decoder: swap_exact_out
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - execution_chain
+    - input_asset
+    - output_asset
+    - amount_out
+    - amount_in_max
+    - recipient_account_id
+    - account_preservation
+    - swap_fee_notice
+    - offline_scope
+
 - action_key: propose_create_personal
   action_code: 0x0700
   action_label_zh: 发起创建个人多签
@@ -669,8 +752,12 @@
   signing_category: chain_tx
   required_fields:
     - cid_number
-    - cid_full_name
-    - cid_short_name
+    - full_name
+    - short_name
+    - full_name_zh
+    - short_name_zh
+    - full_name_en
+    - short_name_en
     - actor_cid_number
     - actor_role_code
 
@@ -773,8 +860,12 @@
   signing_category: chain_tx
   required_fields:
     - cid_number
-    - cid_full_name
-    - cid_short_name
+    - full_name
+    - short_name
+    - full_name_zh
+    - short_name_zh
+    - full_name_en
+    - short_name_en
     - actor_cid_number
     - actor_role_code
 

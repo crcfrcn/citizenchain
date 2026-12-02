@@ -1,9 +1,19 @@
 {
+  "description": "Cameroun (CM); CC58 172; Code monétaire à préciser. / 喀麦隆公民链；编号172；独立币种代码待补充。",
+  "name": "CitizenChainCM",
   "id": "citizenchain-cm",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cm",
   "properties": {
     "countryCode": "CM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République du Cameroun",
+      "short_name": "Cameroun",
+      "full_name_zh": "喀麦隆共和国",
+      "short_name_zh": "喀麦隆",
+      "full_name_en": "Republic of Cameroon",
+      "short_name_en": "Cameroon"
+    },
     "cc58Format": 172,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.beac.int/"
+    "website": "https://www.beac.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cm"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

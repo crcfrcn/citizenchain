@@ -103,7 +103,7 @@ export function DisplayScreen() {
               margin: 0,
             }}
           >
-            {view.cidShortName || view.institutionCode}
+            {view.shortName || view.institutionCode}
           </h1>
           <div style={{ fontSize: 20, color: '#475569', marginTop: 6 }}>
             立法与表决 · {view.scopeLabel} · 机构码 {view.institutionCode}

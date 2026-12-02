@@ -1,9 +1,19 @@
 {
+  "description": "République centrafricaine (CF); CC58 169; Code monétaire à préciser. / 中非共和国公民链；编号169；独立币种代码待补充。",
+  "name": "CitizenChainCF",
   "id": "citizenchain-cf",
+  "chainType": "Live",
+  "protocolId": "citizenchain-cf",
   "properties": {
     "countryCode": "CF",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Ködörösêse tî Bêafrîka",
+      "short_name": "Bêafrîka",
+      "full_name_zh": "中非共和国",
+      "short_name_zh": "中非共和国",
+      "full_name_en": "Central African Republic",
+      "short_name_en": "Central African Republic"
+    },
     "cc58Format": 169,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.beac.int/"
+    "website": "https://www.beac.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCF",
-  "chainType": "Live",
-  "protocolId": "citizenchain-cf"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

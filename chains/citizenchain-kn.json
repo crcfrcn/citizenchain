@@ -1,9 +1,19 @@
 {
+  "description": "St. Kitts & Nevis (KN); CC58 178; Token code pending. / 圣基茨和尼维斯公民链；编号178；独立币种代码待补充。",
+  "name": "CitizenChainKN",
   "id": "citizenchain-kn",
+  "chainType": "Live",
+  "protocolId": "citizenchain-kn",
   "properties": {
     "countryCode": "KN",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Federation of Saint Christopher and Nevis",
+      "short_name": "Saint Kitts and Nevis",
+      "full_name_zh": "圣克里斯托弗和尼维斯联邦",
+      "short_name_zh": "圣基茨和尼维斯",
+      "full_name_en": "Federation of Saint Christopher and Nevis",
+      "short_name_en": "Saint Kitts and Nevis"
+    },
     "cc58Format": 178,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.eccb-centralbank.org/"
+    "website": "https://www.eccb-centralbank.org/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainKN",
-  "chainType": "Live",
-  "protocolId": "citizenchain-kn"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

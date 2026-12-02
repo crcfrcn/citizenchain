@@ -1,0 +1,16 @@
+[package]
+name = "chains"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+build = "src/build.rs"
+
+[dependencies]
+cc58 = { version = "1", features = ["serde"] }
+serde_json = { version = "=1.0.151", features = ["preserve_order"] }
+blake2 = "=0.10.6"
+hex = "=0.4.3"
+url = "2.5"
+
+[build-dependencies]
+serde_json = { version = "=1.0.151", features = ["preserve_order"] }

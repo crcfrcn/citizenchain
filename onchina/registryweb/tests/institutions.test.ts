@@ -15,7 +15,7 @@ describe('机构本地资料与照片写入', () => {
     const auth = { setupRequired: false, accessToken: 'fixture-session' } as never;
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ code: 0, data: {} })));
     try {
-      for (const run of [() => updateInstitution(auth, 'fixture', { cidFullName: 'fixture' }), () => uploadLegalRepresentativePhoto(auth, new File(['photo'], 'photo.png', { type: 'image/png' }))]) {
+      for (const run of [() => updateInstitution(auth, 'fixture', { fullName: 'fixture' }), () => uploadLegalRepresentativePhoto(auth, new File(['photo'], 'photo.png', { type: 'image/png' }))]) {
         fetcher.mockClear(); vi.mocked(assertPasskey).mockClear();
         await run();
         expect(assertPasskey).toHaveBeenCalledTimes(1);
@@ -178,7 +178,7 @@ describe('机构详情非管理员治理入口', () => {
     vi.resetModules();
     const React = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
-    const detail = { institution: { cidNumber: 'fixture-institution', institutionCode: 'SFGY', category: 'PUBLIC_INSTITUTION', status: 'ACTIVE', cidFullName: '测试机构', createdAt: '2026-01-01T00:00:00Z' }, accounts: [] };
+    const detail = { institution: { cidNumber: 'fixture-institution', institutionCode: 'SFGY', category: 'PUBLIC_INSTITUTION', status: 'ACTIVE', fullName: '测试机构', createdAt: '2026-01-01T00:00:00Z' }, accounts: [] };
     vi.doMock('@gmb/onchina-platform/codes/cache', () => ({ institutionDetailCacheKey: () => 'fixture-key', readCachedInstitutionDetail: () => detail, writeCachedInstitutionDetail: vi.fn() }));
     vi.doMock('@gmb/onchina-platform/institutions/institutionLabels', () => ({ useInstitutionCodeLabels: () => ({}) }));
     vi.doMock('@gmb/onchina-platform/qr/useChainSign', () => ({ useChainSign: () => ({ signChain: vi.fn(), chainSignModal: null }), submitChainSign: vi.fn() }));
@@ -522,7 +522,7 @@ describe('注册局机构浏览与读取失败', () => {
       expect(url.pathname).toBe('/api/institutions/gov'); expect(url.searchParams.get('institutionCode')).toBe('CREG');
       if (failed) return new Response('unavailable', { status: 503 });
       const second = url.searchParams.get('cursor') === 'page-2';
-      return new Response(JSON.stringify({ code: 0, data: { items: [{ cidNumber: second ? 'second-registry' : regCid, institutionCode: 'CREG', cidFullName: second ? '第二注册局' : '第一注册局', provinceName: '贵州省', cityName: '贵阳市' }], page_size: 20, has_more: !second, next_cursor: second ? null : 'page-2' } }));
+      return new Response(JSON.stringify({ code: 0, data: { items: [{ cidNumber: second ? 'second-registry' : regCid, institutionCode: 'CREG', fullName: second ? '第二注册局' : '第一注册局', provinceName: '贵州省', cityName: '贵阳市' }], page_size: 20, has_more: !second, next_cursor: second ? null : 'page-2' } }));
     });
     try {
       await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }))); await c.flush();

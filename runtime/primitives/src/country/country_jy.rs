@@ -4,8 +4,10 @@ use hex_literal::hex;
 
 /// 公民教育委员会机构常量。 / The institutional constant of the Civic Education Committee.
 pub struct CountryJy {
-    pub cid_full_name: &'static str,
-    pub cid_short_name: &'static str,
+    pub full_name: &'static str,
+    pub short_name: &'static str,
+    pub full_name_zh: &'static str,
+    pub short_name_zh: &'static str,
     pub full_name_en: &'static str,
     pub short_name_en: &'static str,
     pub cid_number: &'static str,
@@ -14,8 +16,10 @@ pub struct CountryJy {
 }
 
 pub const COUNTRY_JY: &[CountryJy] = &[CountryJy {
-    cid_full_name: "中华民族联邦共和国公民教育委员会",
-    cid_short_name: "国家教委会",
+    full_name: "中华民族联邦共和国公民教育委员会",
+    short_name: "国家教委会",
+    full_name_zh: "中华民族联邦共和国公民教育委员会",
+    short_name_zh: "国家教委会",
     full_name_en: "Citizen Education Committee of the Federal Republic of the Chinese Nation",
     short_name_en: "National Education Committee",
     cid_number: "BP001-NED0H-689724263-2026",

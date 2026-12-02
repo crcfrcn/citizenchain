@@ -57,17 +57,21 @@ interface FormValues {
   privateType?: PrivateType;
   partnershipKind?: PartnershipKind;
   /** 私权/教育机构/手动公权机构创建时必填全称。 / The full name is required when creating private rights/educational institutions/manual public rights institutions. */
-  cidFullName?: string;
+  fullName?: string;
   /** 私权/教育机构/手动公权机构创建时必填简称。 / The abbreviation required when creating private rights/educational institutions/manual public rights institutions. */
-  cidShortName?: string;
+  shortName?: string;
+  fullNameZh?: string;
+  shortNameZh?: string;
+  fullNameEn?: string;
+  shortNameEn?: string;
   /** 需挂靠的非法人必填;个体经营/无限合伙不接受所属法人。 / Non-legal persons who need to be relied on are required to fill in; self-employment/unlimited partnership do not accept affiliated legal persons. */
   parentCidNumber?: string;
 
 }
 
-type CheckCidFullName = (
+type CheckFullName = (
   auth: AdminAuth,
-  cidFullName: string,
+  fullName: string,
   subjectProperty?: string,
   cityName?: string,
 ) => Promise<{ exists: boolean }>;
@@ -90,7 +94,7 @@ export interface CreateInstitutionFormProps {
   open: boolean;
   lockedProvinceName: string | null;
   lockedCityName: string | null;
-  checkCidFullName: CheckCidFullName;
+  checkFullName: CheckFullName;
   createInstitution: CreateInstitution;
   searchParentInstitutions: SearchParentInstitutions;
   onCancel: () => void;
@@ -104,7 +108,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   open,
   lockedProvinceName,
   lockedCityName,
-  checkCidFullName,
+  checkFullName,
   createInstitution,
   searchParentInstitutions,
   onCancel,
@@ -118,8 +122,8 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const [citiesLoading, setCitiesLoading] = useState(false);
   const [townsLoading, setTownsLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [cidFullNameChecking, setCidFullNameChecking] = useState(false);
-  const [cidFullNameAvailable, setCidFullNameAvailable] = useState<boolean | null>(null);
+  const [fullNameChecking, setFullNameChecking] = useState(false);
+  const [fullNameAvailable, setFullNameAvailable] = useState<boolean | null>(null);
 
   const [currentSubjectProperty, setCurrentSubjectProperty] = useState<string>(
     locks.subjectPropertyChoices[0]?.value ?? '',
@@ -145,7 +149,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const showEducationType = isEducation && !isF;
   const requiresTown = isGov && currentSubjectProperty === 'G' && (watchedInstitution ?? '').startsWith('T');
 
-  // 机构创建阶段直接写入全称和简称,字段只允许 cid_full_name/cid_short_name。 / The full name and abbreviation are directly written in the institution creation stage, and only cid_full_name/cid_short_name is allowed in the field.
+  // 机构创建阶段直接写入全称和简称,字段只允许 full_name/short_name。 / The full name and abbreviation are directly written in the institution creation stage, and only full_name/short_name is allowed in the field.
   const collectNameInModal = isPrivate || isEducation || isGov;
   const nameLabel = isEducation ? '学校全称' : '机构全称';
   const shortNameLabel = isEducation ? '学校简称' : '机构简称';
@@ -214,7 +218,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     const defaultRule = privateType ? privateRuleFor(privateType, defaultPartnershipKind) : null;
     const defaultSubjectProperty = defaultRule?.subjectProperty ?? locks.subjectPropertyChoices[0]?.value ?? '';
     setCurrentSubjectProperty(defaultSubjectProperty);
-    setCidFullNameAvailable(null);
+    setFullNameAvailable(null);
     resetParentState();
     const defaultInstitution = defaultRule?.institution ?? institutionChoicesFor(category, defaultSubjectProperty)[0]?.value;
     const defaultEducationType = category === 'EDUCATION_FORM' && defaultSubjectProperty !== 'F'
@@ -235,8 +239,13 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       educationType: defaultEducationType,
       privateType: privateType,
       partnershipKind: defaultPartnershipKind,
-      cidFullName: defaultCollectName ? '' : undefined,
-      cidShortName: defaultCollectName ? '' : undefined,
+      fullName: defaultCollectName ? '' : undefined,
+      shortName: defaultCollectName ? '' : undefined,
+      fullNameZh: defaultCollectName ? '' : undefined,
+      shortNameZh: defaultCollectName ? '' : undefined,
+      fullNameEn: defaultCollectName ? '' : undefined,
+      shortNameEn: defaultCollectName ? '' : undefined,
+
       parentCidNumber: undefined,
     });
   }, [open, category, privateType, lockedProvinceName, lockedCityName]);
@@ -299,7 +308,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
 
   const onSubjectPropertyChange = (subjectProperty: string) => {
     setCurrentSubjectProperty(subjectProperty);
-    setCidFullNameAvailable(null);
+    setFullNameAvailable(null);
     // 切主体属性必须重置所属法人与 p1(F 的 p1 是父级继承值,残留会提交旧值)。 / The main attribute must reset the legal person and p1 (P1 of F is the parent inheritance value, and the residue will submit the old value).
     resetParentState();
     const nextInstitution = institutionChoicesFor(category, subjectProperty)[0]?.value;
@@ -314,7 +323,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       p1: p1LocksForSubject(subjectProperty, null).value,
       parentCidNumber: undefined,
       townName: undefined,
-      cidFullName: collectName ? (form.getFieldValue('cidFullName') ?? '') : undefined,
+      fullName: collectName ? (form.getFieldValue('fullName') ?? '') : undefined,
     });
   };
 
@@ -398,13 +407,13 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
 
   // ── 全称查重 ───────────────────────────────────────────── / ── Full weight check ────────────────────────────────────────
 
-  const onCheckCidFullName = async () => {
-    const cidFullName = (form.getFieldValue('cidFullName') ?? '').trim();
-    if (!cidFullName) {
+  const onCheckFullName = async () => {
+    const fullName = (form.getFieldValue('fullName') ?? '').trim();
+    if (!fullName) {
       notice.warning(`请先输入${nameLabel}`);
       return;
     }
-    // G(公立学校/公权机构)查重是同市同 cid_full_name,S/F 全国查重。 / G (public school/public authority institution) weight check is the same city and cid_full_name, S/F national weight check.
+    // G(公立学校/公权机构)查重是同市同 full_name,S/F 全国查重。 / G (public school/public authority institution) weight check is the same city and full_name, S/F national weight check.
     const isGovName = currentSubjectProperty === 'G';
     if (isGovName) {
       const cityName = (form.getFieldValue('cityName') ?? '').trim();
@@ -413,32 +422,32 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         return;
       }
     }
-    setCidFullNameChecking(true);
+    setFullNameChecking(true);
     try {
       const cityVal = isGovName ? (form.getFieldValue('cityName') ?? '').trim() : undefined;
-      const { exists } = await checkCidFullName(
+      const { exists } = await checkFullName(
         auth,
-        cidFullName,
+        fullName,
         form.getFieldValue('subjectProperty'),
         cityVal,
       );
       if (exists) {
         notice.error(isGovName ? '该市已存在同全称机构，请更换全称' : '该机构全称已被使用');
-        setCidFullNameAvailable(false);
+        setFullNameAvailable(false);
       } else {
         notice.success('机构全称可用');
-        setCidFullNameAvailable(true);
+        setFullNameAvailable(true);
       }
     } catch (err) {
       notice.error(err, '');
-      setCidFullNameAvailable(null);
+      setFullNameAvailable(null);
     } finally {
-      setCidFullNameChecking(false);
+      setFullNameChecking(false);
     }
   };
 
-  const onCidFullNameChange = () => {
-    if (cidFullNameAvailable !== null) setCidFullNameAvailable(null);
+  const onFullNameChange = () => {
+    if (fullNameAvailable !== null) setFullNameAvailable(null);
   };
 
   // ── 提交 ───────────────────────────────────────────────── / ── Submit ──────────────────────────────────────────
@@ -448,7 +457,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       notice.warning('机构创建业务模块尚未接入，当前不能提交');
       return;
     }
-    if (collectNameInModal && cidFullNameAvailable !== true) {
+    if (collectNameInModal && fullNameAvailable !== true) {
       notice.warning('请先点击搜索图标检查机构全称是否可用');
       return;
     }
@@ -479,12 +488,16 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         townName: requiresTown ? (values.townName ?? '').trim() : undefined,
         institution: institutionCode,
         educationType: showEducationType ? values.educationType : undefined,
-        cidFullName: collectNameInModal
-          ? (values.cidFullName ?? '').trim()
+        fullName: collectNameInModal
+          ? (values.fullName ?? '').trim()
           : undefined,
-        cidShortName: collectNameInModal
-          ? (values.cidShortName ?? '').trim()
+        shortName: collectNameInModal
+          ? (values.shortName ?? '').trim()
           : undefined,
+        fullNameZh: collectNameInModal ? (values.fullNameZh ?? '').trim() : undefined,
+        shortNameZh: collectNameInModal ? (values.shortNameZh ?? '').trim() : undefined,
+        fullNameEn: collectNameInModal ? (values.fullNameEn ?? '').trim() : undefined,
+        shortNameEn: collectNameInModal ? (values.shortNameEn ?? '').trim() : undefined,
         parentCidNumber: requiresParent ? (values.parentCidNumber ?? '').trim() : undefined,
         privateType: isPrivate ? privateType : undefined,
         partnershipKind: isPrivate && privateType === 'PARTNERSHIP'
@@ -514,7 +527,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         notice.error('本省登录管理员未在线,请联系联邦注册局机构管理员登录后重试');
       } else if (raw.includes('已被使用') || raw.includes('同名机构')) {
         notice.error('该市已存在同全称机构，请更换全称');
-        setCidFullNameAvailable(false);
+        setFullNameAvailable(false);
       } else {
         notice.error(err, '创建机构失败');
       }
@@ -611,8 +624,8 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                 onChange={() => {
                   // G 全称查重按市,所属法人搜索按落位省市;换市后两者都要重来。 / G The full name is checked by city, and the legal person searched by province and city; after changing the city, both should be done again.
                   form.setFieldsValue({ townName: undefined });
-                  if (currentSubjectProperty === 'G' && cidFullNameAvailable !== null) {
-                    setCidFullNameAvailable(null);
+                  if (currentSubjectProperty === 'G' && fullNameAvailable !== null) {
+                    setFullNameAvailable(null);
                   }
                   if (isF && (selectedParent || parentOptions.length > 0)) {
                     resetParentState();
@@ -631,7 +644,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                 disabled={instDisabled}
                 onChange={() => {
                   form.setFieldsValue({ townName: undefined });
-                  if (cidFullNameAvailable !== null) setCidFullNameAvailable(null);
+                  if (fullNameAvailable !== null) setFullNameAvailable(null);
                 }}
               />
             </Form.Item>
@@ -667,7 +680,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
             <Col span={12}>
               <Form.Item
                 label={nameLabel}
-                name="cidFullName"
+                name="fullName"
                 rules={[
                   { required: true, message: `请输入${nameLabel}` },
                   { max: 30, message: '最多 30 个字' },
@@ -676,13 +689,13 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                 <Input
                   placeholder={`请输入${nameLabel}`}
                   maxLength={30}
-                  onChange={onCidFullNameChange}
+                  onChange={onFullNameChange}
                   suffix={
                     <span
-                      style={{ cursor: 'pointer', color: cidFullNameChecking ? '#999' : '#1890ff' }}
-                      onClick={cidFullNameChecking ? undefined : onCheckCidFullName}
+                      style={{ cursor: 'pointer', color: fullNameChecking ? '#999' : '#1890ff' }}
+                      onClick={fullNameChecking ? undefined : onCheckFullName}
                     >
-                      {cidFullNameChecking ? <Spin size="small" /> : <SearchOutlined />}
+                      {fullNameChecking ? <Spin size="small" /> : <SearchOutlined />}
                     </span>
                   }
                 />
@@ -691,7 +704,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
             <Col span={12}>
               <Form.Item
                 label={shortNameLabel}
-                name="cidShortName"
+                name="shortName"
                 rules={[
                   { required: true, message: `请输入${shortNameLabel}` },
                   { max: 30, message: '最多 30 个字' },
@@ -703,13 +716,33 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                 />
               </Form.Item>
             </Col>
+            <Col span={12}>
+              <Form.Item name="fullNameZh" label="中文全称" rules={[{ required: true, message: '请输入中文全称' }, { validator: async (_, value: string) => { if (new TextEncoder().encode(value ?? '').length > 128) throw new Error('最多128字节'); } }]}>
+                <Input maxLength={128} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="shortNameZh" label="中文简称" rules={[{ required: true, message: '请输入中文简称' }, { validator: async (_, value: string) => { if (new TextEncoder().encode(value ?? '').length > 128) throw new Error('最多128字节'); } }]}>
+                <Input maxLength={128} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="fullNameEn" label="英文全称" rules={[{ required: true, message: '请输入英文全称' }, { validator: async (_, value: string) => { if (new TextEncoder().encode(value ?? '').length > 128) throw new Error('最多128字节'); } }]}>
+                <Input maxLength={128} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="shortNameEn" label="英文简称" rules={[{ required: true, message: '请输入英文简称' }, { validator: async (_, value: string) => { if (new TextEncoder().encode(value ?? '').length > 128) throw new Error('最多128字节'); } }]}>
+                <Input maxLength={128} />
+              </Form.Item>
+            </Col>
             <Col span={24}>
-              {cidFullNameAvailable === true && (
+              {fullNameAvailable === true && (
                 <div style={{ color: '#52c41a', marginTop: -16, marginBottom: 12, fontSize: 12 }}>
                   机构全称可用
                 </div>
               )}
-              {cidFullNameAvailable === false && (
+              {fullNameAvailable === false && (
                 <div style={{ color: '#ff4d4f', marginTop: -16, marginBottom: 12, fontSize: 12 }}>
                   该机构全称已被占用，请更换
                 </div>
@@ -728,7 +761,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                 filterOption={false}
                 options={parentOptions.map((row) => ({
                   value: row.cidNumber,
-                  label: `${row.cidFullName}(${SUBJECT_PROPERTY_LABEL[row.subjectProperty] ?? row.subjectProperty}) ${row.provinceName}/${row.cityName}`,
+                  label: `${row.fullName}(${SUBJECT_PROPERTY_LABEL[row.subjectProperty] ?? row.subjectProperty}) ${row.provinceName}/${row.cityName}`,
                 }))}
                 onSelect={onParentSelect}
                 onChange={onParentInputChange}
@@ -759,7 +792,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
             </div>
             {selectedParent && (
               <div style={{ color: '#52c41a', marginTop: -8, marginBottom: 12, fontSize: 12 }}>
-                已选:{selectedParent.cidFullName}(
+                已选:{selectedParent.fullName}(
                 {SUBJECT_PROPERTY_LABEL[selectedParent.subjectProperty] ?? selectedParent.subjectProperty}
                 ,{selectedParent.p1 === '1' ? '盈利' : '非盈利'})
               </div>

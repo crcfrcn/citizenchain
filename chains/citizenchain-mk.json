@@ -1,9 +1,19 @@
 {
+  "description": "Северна Македонија (MK); CC58 101; Македонски денар (MKD). / 北马其顿公民链；编号101；马其顿第纳尔MKD。",
+  "name": "CitizenChainMK",
   "id": "citizenchain-mk",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mk",
   "properties": {
     "countryCode": "MK",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Република Северна Македонија",
+      "short_name": "Македонија",
+      "full_name_zh": "北馬其頓共和國",
+      "short_name_zh": "北馬其頓",
+      "full_name_en": "Republic of North Macedonia",
+      "short_name_en": "North Macedonia"
+    },
     "cc58Format": 101,
     "tokenSymbol": "MKD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nbrm.mk/"
+    "website": "https://www.nbrm.mk/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMK",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mk"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

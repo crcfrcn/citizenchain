@@ -1,9 +1,19 @@
 {
+  "description": "Djibouti (DJ); CC58 52; franc djiboutien (DJF). / 吉布提公民链；编号52；吉布提法郎DJF。",
+  "name": "CitizenChainDJ",
   "id": "citizenchain-dj",
+  "chainType": "Live",
+  "protocolId": "citizenchain-dj",
   "properties": {
     "countryCode": "DJ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République de Djibouti",
+      "short_name": "Djibouti",
+      "full_name_zh": "吉布提共和国",
+      "short_name_zh": "吉布提",
+      "full_name_en": "Republic of Djibouti",
+      "short_name_en": "Djibouti"
+    },
     "cc58Format": 52,
     "tokenSymbol": "DJF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://banque-centrale.dj/"
+    "website": "https://banque-centrale.dj/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainDJ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-dj"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

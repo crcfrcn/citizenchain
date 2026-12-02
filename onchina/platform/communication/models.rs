@@ -112,8 +112,12 @@ fn institution_row_from_record(
         status: inst.status.clone(),
         subject_property: inst.subject_property.clone(),
         cid_number: inst.cid_number.clone(),
-        cid_full_name: inst.cid_full_name.clone(),
-        cid_short_name: inst.cid_short_name.clone(),
+        full_name: inst.full_name.clone(),
+        short_name: inst.short_name.clone(),
+        full_name_zh: inst.full_name_zh.clone(),
+        short_name_zh: inst.short_name_zh.clone(),
+        full_name_en: inst.full_name_en.clone(),
+        short_name_en: inst.short_name_en.clone(),
         category: inst.category,
         p1: inst.p1.clone(),
         province_name: inst.province_name.clone(),
@@ -143,8 +147,8 @@ fn institution_row_from_pg_row(
     let creator_family_name: Option<String> = row.get(16);
     let creator_given_name: Option<String> = row.get(17);
     let creator_institution_code: Option<String> = row.get(18);
-    let cid_full_name: Option<String> = row.get(19);
-    let cid_short_name: Option<String> = row.get(20);
+    let full_name: Option<String> = row.get(19);
+    let short_name: Option<String> = row.get(20);
     let town_code: Option<String> = row.get(22);
     let education_type: Option<String> = row.get(23);
     // 省/市/镇名字按 code 现场从 china.sqlite 派生,库里不存名字副本(行政区目录)。 / The name of the province/city/town is derived from china.sqlite according to the code workspace, and there is no copy of the name in the library (administrative administrative directory).
@@ -165,8 +169,12 @@ fn institution_row_from_pg_row(
             &row.get::<_, String>(8),
         )?,
         cid_number: row.get(0),
-        cid_full_name,
-        cid_short_name,
+        full_name,
+        short_name,
+        full_name_zh: row.get("full_name_zh"),
+        short_name_zh: row.get("short_name_zh"),
+        full_name_en: row.get("full_name_en"),
+        short_name_en: row.get("short_name_en"),
         category,
         p1: row.get(3),
         province_name,
@@ -205,8 +213,8 @@ fn institution_from_subject_row(
     let category_text: String = row.get(2);
     let category = institution_category_from_text(category_text.as_str())
         .ok_or_else(|| format!("invalid institution category: {category_text}"))?;
-    let cid_full_name: Option<String> = row.get(15);
-    let cid_short_name: Option<String> = row.get(16);
+    let full_name: Option<String> = row.get(15);
+    let short_name: Option<String> = row.get(16);
     let town_code: Option<String> = row.get(18);
     let education_type: Option<String> = row.get(19);
     // 字段顺序必须与 get_institution_with_accounts 的 SELECT 保持一致; / The field order must be consistent with the SELECT of get_institution_with_accounts;
@@ -230,8 +238,12 @@ fn institution_from_subject_row(
             &row.get::<_, String>(8),
         )?,
         cid_number: row.get(0),
-        cid_full_name,
-        cid_short_name,
+        full_name,
+        short_name,
+        full_name_zh: row.get("full_name_zh"),
+        short_name_zh: row.get("short_name_zh"),
+        full_name_en: row.get("full_name_en"),
+        short_name_en: row.get("short_name_en"),
         category,
         p1: row.get(3),
         province_name,

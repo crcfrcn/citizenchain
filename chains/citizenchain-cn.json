@@ -1,7 +1,309 @@
 {
+  "description": "中国公民链；编号2027；公民币GMB。 / CitizenChainCN; CC58 2027; GMB.",
   "name": "CitizenChainCN",
   "id": "citizenchain-cn",
   "chainType": "Live",
+  "protocolId": "citizenchain-cn",
+  "properties": {
+    "countryCode": "CN",
+    "countryName": {
+      "full_name": "中华民族联邦共和国",
+      "short_name": "中华联邦",
+      "full_name_zh": "中华民族联邦共和国",
+      "short_name_zh": "中华联邦",
+      "full_name_en": "Federal Republic of the Chinese Nation",
+      "short_name_en": "Chinese Federation"
+    },
+    "cc58Format": 2027,
+    "tokenSymbol": "GMB",
+    "tokenDecimals": 2,
+    "genesisHash": "0x18847a5dfd263272f2e7727836fe6582f8c4463ff48609df7b96d5e4d9dd24dd",
+    "signatureAlgorithms": {
+      "transaction": [
+        "sr25519",
+        "ml-dsa-65"
+      ],
+      "finality": [
+        "ed25519"
+      ]
+    },
+    "website": "https://www.crcfrcn.com",
+    "enabled": true,
+    "status": "已配置",
+    "ethereumChainId": 2027,
+    "evmDecimals": 18,
+    "rpcUrl": "https://nrcrpc.crcfrcn.com/",
+    "institutionCatalog": [
+      {
+        "role": "nrc",
+        "peerId": "12D3KooWHepcMGD3h9VC1XNWmrac3pXo63RimV5jhTU2nC2TLAyS",
+        "domain": "nrcgch.crcfrcn.com",
+        "cidNumber": "LN001-NRC0G-944805165-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWPjWNXvCzPv6PPuiGnF3J5uToW3ySfaB7rKkwUrN2CALv",
+        "domain": "prczss.crcfrcn.com",
+        "cidNumber": "ZS001-PRC0E-016974075-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWD9EpWCRceAQBc5rxq8pMS75ke9ovDyqAF8ZjoVQVD3tt",
+        "domain": "prclns.crcfrcn.com",
+        "cidNumber": "LN001-PRC05-773405642-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWJKT8iE9guv4wfem1L9Xd91bNC9CTcLmZyRgUuWkpmEqf",
+        "domain": "prcgds.crcfrcn.com",
+        "cidNumber": "GD001-PRC0V-067440774-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWAxCE4TpEkDKibtQBzFtEuTAvxrDp1JXabhXPY7tAp9qx",
+        "domain": "prcgxs.crcfrcn.com",
+        "cidNumber": "GX001-PRC0C-663454043-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWJdGUANuEpVCmarfH2gi23GodbbbBBabuw9Eb4raBabt8",
+        "domain": "prcfjs.crcfrcn.com",
+        "cidNumber": "FJ001-PRC0I-389570546-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWEhovD6QmFbZZGBS7pkwKZinfGZPCAKvyEGGDqkja8HDa",
+        "domain": "prchns.crcfrcn.com",
+        "cidNumber": "HN001-PRC0S-545676096-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWB7kZKwKEPFDo7DToUeFHeyZCJWXUR1wUN1t6uW7mFr2Z",
+        "domain": "prcyns.crcfrcn.com",
+        "cidNumber": "YN001-PRC0W-145427171-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWC7t4V1Z2aQWS9HikBdXQgXEaTqeZ5YD78cnxtYBDn31M",
+        "domain": "prcgzs.crcfrcn.com",
+        "cidNumber": "GZ001-PRC02-969970096-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWHS6G18ZtqiCGFYxb3CdvXT3Hb3zds8zknuWPCsdkFPPL",
+        "domain": "prchus.crcfrcn.com",
+        "cidNumber": "HU001-PRC0P-400319700-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWNpANUi6qmJCJXkMzyAMzjf4nY9wUdkAbwcGRJgikSY13",
+        "domain": "prcjxs.crcfrcn.com",
+        "cidNumber": "JX001-PRC0J-458681566-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWKLAEv8qEicjGX3MF667gqGF8Lf1iEATskv61pRdGaxS4",
+        "domain": "prczjs.crcfrcn.com",
+        "cidNumber": "ZJ001-PRC08-471270801-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWQqjnQ8wLx6qNX94PoJGZgEJkgyCA3G5ck3zetcpuQp7f",
+        "domain": "prcjss.crcfrcn.com",
+        "cidNumber": "JS001-PRC0O-358467174-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWFgD8cFDqherjpiuRkHwHfAcCwaqXcBjTS2G3LkwUBTsq",
+        "domain": "prcsds.crcfrcn.com",
+        "cidNumber": "SD001-PRC07-027328848-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWQY3DEaJy9wEBE2bQ9gG1B8XByfVaz839jf1ov75kRmD9",
+        "domain": "prcsxs.crcfrcn.com",
+        "cidNumber": "SX001-PRC0O-104465679-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWSkKBEJ2KZXckFhzLvrqqbhpq4PVKeFuWsxdTF7hfzoGc",
+        "domain": "prches.crcfrcn.com",
+        "cidNumber": "HE001-PRC0S-849245626-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWMXQoZ9F6nxMuoC2ZnzxEKAn4z2qPKAugP2CZFEcXDqkT",
+        "domain": "prchbs.crcfrcn.com",
+        "cidNumber": "HB001-PRC0W-499533387-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWS2WYJ9AQ6Y1AKZcKjaHbmCFNkozV7XBBqqDG8kvwsH22",
+        "domain": "prchis.crcfrcn.com",
+        "cidNumber": "HI001-PRC0D-659443961-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWNr4EWB1PwBANoU9h2FzZXfS78vxDQynLtft3TDWMQ42p",
+        "domain": "prcsis.crcfrcn.com",
+        "cidNumber": "SI001-PRC0T-711309909-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWD8qAmRfVPyDn65j8aNLUZ3xKpc4jVVJ2Jdro3LZKJhrY",
+        "domain": "prccqs.crcfrcn.com",
+        "cidNumber": "CQ001-PRC06-478472058-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWR831Zp5wr6AXtwo5f6uoLzig1vTq8GtN8PK7AL3A4t1m",
+        "domain": "prcscs.crcfrcn.com",
+        "cidNumber": "SC001-PRC0Y-935659021-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWRKEFiEJGBdK6AdkJb6ei5FJiqSAvEkk4NxGnoT9p5MUS",
+        "domain": "prcgss.crcfrcn.com",
+        "cidNumber": "GS001-PRC0L-679051155-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWQZF44Z2U9mT6Q371ULaRLHK9ucTuxPVV8WpaUnw9Q4Ug",
+        "domain": "prcbps.crcfrcn.com",
+        "cidNumber": "BP001-PRC0R-189323546-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWE69n2vS9KqPuXvZPAVRAXwfLcnAfHLz6EDBCD6G8Zqdk",
+        "domain": "prchas.crcfrcn.com",
+        "cidNumber": "HA001-PRC0Y-214178517-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWRQt9MWd8v1F5b8nNksRgvCk7XmMgntxiv6RX12gkY5Dx",
+        "domain": "prcsjs.crcfrcn.com",
+        "cidNumber": "SJ001-PRC09-044490898-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWGdzag2ekE4JBbcNYNNg3bAJJrqfrZQnsC4uaVavNpmtX",
+        "domain": "prcljs.crcfrcn.com",
+        "cidNumber": "LJ001-PRC08-279890045-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWHbuz7D91uDpbEPKLpSSKE9ZVqPSsTXFMewBbYAAxJYc2",
+        "domain": "prcjls.crcfrcn.com",
+        "cidNumber": "JL001-PRC05-850461124-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWE8RugcDKrBwxobPzGkVxke4WnGJhi74No53EH7zhaziB",
+        "domain": "prclis.crcfrcn.com",
+        "cidNumber": "LI001-PRC0T-978545133-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWGdFwKQQoZTyGbKHtq6FcEjmXSWJ4MfdebuM37MXXNV1T",
+        "domain": "prcnxs.crcfrcn.com",
+        "cidNumber": "NX001-PRC0J-389752794-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWEL5PTHVD4HEGRcsTxQKWanzW31qSzAGapvwnBsfdTWWS",
+        "domain": "prcqhs.crcfrcn.com",
+        "cidNumber": "QH001-PRC0C-882026762-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWPC96XCXpuuErd8G7bteNhmvkk6NTPjLtccPCiRwLRGSw",
+        "domain": "prcahs.crcfrcn.com",
+        "cidNumber": "AH001-PRC00-589856828-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWQYc1jQZQyaUQC1snk9DHGmydhMdgtJ9LZZ5pbzTciG2J",
+        "domain": "prctws.crcfrcn.com",
+        "cidNumber": "TW001-PRC07-265218823-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWNhQUZN2zvX8WTa5SvbyziGvr18qjVNnhygstb8KHQ7Ro",
+        "domain": "prcxzs.crcfrcn.com",
+        "cidNumber": "XZ001-PRC02-435616961-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWMbsFaTXiGKXqjEFZjuP5Tp7iU4FFvf3MJoSmGRXDVc69",
+        "domain": "prcxjs.crcfrcn.com",
+        "cidNumber": "XJ001-PRC02-671044381-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWBczZmptJkbQkX4yx4XP7QXwtJXxZn1We8R4GtbRExUox",
+        "domain": "prcxks.crcfrcn.com",
+        "cidNumber": "XK001-PRC0P-695945392-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWJKCXsrzLVWLuZVTENBLeLG5F9KcLoeGhdp1tjs8qtk2y",
+        "domain": "prcals.crcfrcn.com",
+        "cidNumber": "AL001-PRC0D-487847725-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWMU7y4HSkWdKQYQ15xQC9L33TUkfcMfBgYQtkxMDcos9v",
+        "domain": "prccls.crcfrcn.com",
+        "cidNumber": "CL001-PRC0J-771698743-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWG8ZyfEQo7MkkcKqUczQkY1eKVZFvvAeUpz4EPFi8vEoN",
+        "domain": "prcyls.crcfrcn.com",
+        "cidNumber": "YL001-PRC0Q-293160581-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWBjDquSWFYAjTy5LWxBqYKC453WT8FpoJTVKK6qGk2G4y",
+        "domain": "prchxs.crcfrcn.com",
+        "cidNumber": "HX001-PRC0D-475713213-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWSeAo5RUTjTX53NmD8Ncv6fXfnkqd461a6FBEGv8szB8N",
+        "domain": "prckls.crcfrcn.com",
+        "cidNumber": "KL001-PRC0O-091969119-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWFrXygQG5HZ1buBcrGwe7KYQagNu29ippkUAbLUndxt9v",
+        "domain": "prchts.crcfrcn.com",
+        "cidNumber": "HT001-PRC00-481172908-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWBUyRBBAb6QFkJ3obK1bniWNFu4Gk7VoZAAQo7jrQfNCf",
+        "domain": "prcrhs.crcfrcn.com",
+        "cidNumber": "RH001-PRC0F-697831866-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWC4errbqKaeyDZVjpNmpryUAfbLM8h6CjvyAbkYjzgnne",
+        "domain": "prcxas.crcfrcn.com",
+        "cidNumber": "XA001-PRC0H-384161601-2026"
+      },
+      {
+        "role": "prc",
+        "peerId": "12D3KooWPciaAo15DT24rXPZK5EUtBdEyotFBhvEdw6d3zBmzVHH",
+        "domain": "prchjs.crcfrcn.com",
+        "cidNumber": "HJ001-PRC0V-963948997-2026"
+      }
+    ],
+    "sdkMinVersion": "2.0.0",
+    "bootstrapUrl": null,
+    "apiUrl": "https://www.crcfrcn.com/api",
+    "mediaUrl": "https://media.crcfrcn.com"
+  },
   "bootNodes": [
     "/dns4/nrcgch.crcfrcn.com/tcp/30333/wss/p2p/12D3KooWHepcMGD3h9VC1XNWmrac3pXo63RimV5jhTU2nC2TLAyS",
     "/dns4/prczss.crcfrcn.com/tcp/30333/wss/p2p/12D3KooWPjWNXvCzPv6PPuiGnF3J5uToW3ySfaB7rKkwUrN2CALv",
@@ -10,285 +312,6 @@
     "/dns4/prchbs.crcfrcn.com/tcp/30333/wss/p2p/12D3KooWMXQoZ9F6nxMuoC2ZnzxEKAn4z2qPKAugP2CZFEcXDqkT"
   ],
   "telemetryEndpoints": null,
-  "protocolId": "citizenchain-cn",
-  "properties": {
-  "cc58Format": 2027,
-  "tokenDecimals": 2,
-  "tokenSymbol": "GMB",
-  "countryCode": "CN",
-  "enabled": true,
-  "status": "已配置",
-  "institutionCatalog": [
-    {
-      "role": "nrc",
-      "peerId": "12D3KooWHepcMGD3h9VC1XNWmrac3pXo63RimV5jhTU2nC2TLAyS",
-      "domain": "nrcgch.crcfrcn.com",
-      "cidNumber": "LN001-NRC0G-944805165-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWPjWNXvCzPv6PPuiGnF3J5uToW3ySfaB7rKkwUrN2CALv",
-      "domain": "prczss.crcfrcn.com",
-      "cidNumber": "ZS001-PRC0E-016974075-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWD9EpWCRceAQBc5rxq8pMS75ke9ovDyqAF8ZjoVQVD3tt",
-      "domain": "prclns.crcfrcn.com",
-      "cidNumber": "LN001-PRC05-773405642-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWJKT8iE9guv4wfem1L9Xd91bNC9CTcLmZyRgUuWkpmEqf",
-      "domain": "prcgds.crcfrcn.com",
-      "cidNumber": "GD001-PRC0V-067440774-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWAxCE4TpEkDKibtQBzFtEuTAvxrDp1JXabhXPY7tAp9qx",
-      "domain": "prcgxs.crcfrcn.com",
-      "cidNumber": "GX001-PRC0C-663454043-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWJdGUANuEpVCmarfH2gi23GodbbbBBabuw9Eb4raBabt8",
-      "domain": "prcfjs.crcfrcn.com",
-      "cidNumber": "FJ001-PRC0I-389570546-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWEhovD6QmFbZZGBS7pkwKZinfGZPCAKvyEGGDqkja8HDa",
-      "domain": "prchns.crcfrcn.com",
-      "cidNumber": "HN001-PRC0S-545676096-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWB7kZKwKEPFDo7DToUeFHeyZCJWXUR1wUN1t6uW7mFr2Z",
-      "domain": "prcyns.crcfrcn.com",
-      "cidNumber": "YN001-PRC0W-145427171-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWC7t4V1Z2aQWS9HikBdXQgXEaTqeZ5YD78cnxtYBDn31M",
-      "domain": "prcgzs.crcfrcn.com",
-      "cidNumber": "GZ001-PRC02-969970096-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWHS6G18ZtqiCGFYxb3CdvXT3Hb3zds8zknuWPCsdkFPPL",
-      "domain": "prchus.crcfrcn.com",
-      "cidNumber": "HU001-PRC0P-400319700-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWNpANUi6qmJCJXkMzyAMzjf4nY9wUdkAbwcGRJgikSY13",
-      "domain": "prcjxs.crcfrcn.com",
-      "cidNumber": "JX001-PRC0J-458681566-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWKLAEv8qEicjGX3MF667gqGF8Lf1iEATskv61pRdGaxS4",
-      "domain": "prczjs.crcfrcn.com",
-      "cidNumber": "ZJ001-PRC08-471270801-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWQqjnQ8wLx6qNX94PoJGZgEJkgyCA3G5ck3zetcpuQp7f",
-      "domain": "prcjss.crcfrcn.com",
-      "cidNumber": "JS001-PRC0O-358467174-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWFgD8cFDqherjpiuRkHwHfAcCwaqXcBjTS2G3LkwUBTsq",
-      "domain": "prcsds.crcfrcn.com",
-      "cidNumber": "SD001-PRC07-027328848-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWQY3DEaJy9wEBE2bQ9gG1B8XByfVaz839jf1ov75kRmD9",
-      "domain": "prcsxs.crcfrcn.com",
-      "cidNumber": "SX001-PRC0O-104465679-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWSkKBEJ2KZXckFhzLvrqqbhpq4PVKeFuWsxdTF7hfzoGc",
-      "domain": "prches.crcfrcn.com",
-      "cidNumber": "HE001-PRC0S-849245626-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWMXQoZ9F6nxMuoC2ZnzxEKAn4z2qPKAugP2CZFEcXDqkT",
-      "domain": "prchbs.crcfrcn.com",
-      "cidNumber": "HB001-PRC0W-499533387-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWS2WYJ9AQ6Y1AKZcKjaHbmCFNkozV7XBBqqDG8kvwsH22",
-      "domain": "prchis.crcfrcn.com",
-      "cidNumber": "HI001-PRC0D-659443961-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWNr4EWB1PwBANoU9h2FzZXfS78vxDQynLtft3TDWMQ42p",
-      "domain": "prcsis.crcfrcn.com",
-      "cidNumber": "SI001-PRC0T-711309909-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWD8qAmRfVPyDn65j8aNLUZ3xKpc4jVVJ2Jdro3LZKJhrY",
-      "domain": "prccqs.crcfrcn.com",
-      "cidNumber": "CQ001-PRC06-478472058-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWR831Zp5wr6AXtwo5f6uoLzig1vTq8GtN8PK7AL3A4t1m",
-      "domain": "prcscs.crcfrcn.com",
-      "cidNumber": "SC001-PRC0Y-935659021-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWRKEFiEJGBdK6AdkJb6ei5FJiqSAvEkk4NxGnoT9p5MUS",
-      "domain": "prcgss.crcfrcn.com",
-      "cidNumber": "GS001-PRC0L-679051155-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWQZF44Z2U9mT6Q371ULaRLHK9ucTuxPVV8WpaUnw9Q4Ug",
-      "domain": "prcbps.crcfrcn.com",
-      "cidNumber": "BP001-PRC0R-189323546-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWE69n2vS9KqPuXvZPAVRAXwfLcnAfHLz6EDBCD6G8Zqdk",
-      "domain": "prchas.crcfrcn.com",
-      "cidNumber": "HA001-PRC0Y-214178517-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWRQt9MWd8v1F5b8nNksRgvCk7XmMgntxiv6RX12gkY5Dx",
-      "domain": "prcsjs.crcfrcn.com",
-      "cidNumber": "SJ001-PRC09-044490898-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWGdzag2ekE4JBbcNYNNg3bAJJrqfrZQnsC4uaVavNpmtX",
-      "domain": "prcljs.crcfrcn.com",
-      "cidNumber": "LJ001-PRC08-279890045-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWHbuz7D91uDpbEPKLpSSKE9ZVqPSsTXFMewBbYAAxJYc2",
-      "domain": "prcjls.crcfrcn.com",
-      "cidNumber": "JL001-PRC05-850461124-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWE8RugcDKrBwxobPzGkVxke4WnGJhi74No53EH7zhaziB",
-      "domain": "prclis.crcfrcn.com",
-      "cidNumber": "LI001-PRC0T-978545133-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWGdFwKQQoZTyGbKHtq6FcEjmXSWJ4MfdebuM37MXXNV1T",
-      "domain": "prcnxs.crcfrcn.com",
-      "cidNumber": "NX001-PRC0J-389752794-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWEL5PTHVD4HEGRcsTxQKWanzW31qSzAGapvwnBsfdTWWS",
-      "domain": "prcqhs.crcfrcn.com",
-      "cidNumber": "QH001-PRC0C-882026762-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWPC96XCXpuuErd8G7bteNhmvkk6NTPjLtccPCiRwLRGSw",
-      "domain": "prcahs.crcfrcn.com",
-      "cidNumber": "AH001-PRC00-589856828-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWQYc1jQZQyaUQC1snk9DHGmydhMdgtJ9LZZ5pbzTciG2J",
-      "domain": "prctws.crcfrcn.com",
-      "cidNumber": "TW001-PRC07-265218823-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWNhQUZN2zvX8WTa5SvbyziGvr18qjVNnhygstb8KHQ7Ro",
-      "domain": "prcxzs.crcfrcn.com",
-      "cidNumber": "XZ001-PRC02-435616961-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWMbsFaTXiGKXqjEFZjuP5Tp7iU4FFvf3MJoSmGRXDVc69",
-      "domain": "prcxjs.crcfrcn.com",
-      "cidNumber": "XJ001-PRC02-671044381-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWBczZmptJkbQkX4yx4XP7QXwtJXxZn1We8R4GtbRExUox",
-      "domain": "prcxks.crcfrcn.com",
-      "cidNumber": "XK001-PRC0P-695945392-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWJKCXsrzLVWLuZVTENBLeLG5F9KcLoeGhdp1tjs8qtk2y",
-      "domain": "prcals.crcfrcn.com",
-      "cidNumber": "AL001-PRC0D-487847725-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWMU7y4HSkWdKQYQ15xQC9L33TUkfcMfBgYQtkxMDcos9v",
-      "domain": "prccls.crcfrcn.com",
-      "cidNumber": "CL001-PRC0J-771698743-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWG8ZyfEQo7MkkcKqUczQkY1eKVZFvvAeUpz4EPFi8vEoN",
-      "domain": "prcyls.crcfrcn.com",
-      "cidNumber": "YL001-PRC0Q-293160581-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWBjDquSWFYAjTy5LWxBqYKC453WT8FpoJTVKK6qGk2G4y",
-      "domain": "prchxs.crcfrcn.com",
-      "cidNumber": "HX001-PRC0D-475713213-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWSeAo5RUTjTX53NmD8Ncv6fXfnkqd461a6FBEGv8szB8N",
-      "domain": "prckls.crcfrcn.com",
-      "cidNumber": "KL001-PRC0O-091969119-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWFrXygQG5HZ1buBcrGwe7KYQagNu29ippkUAbLUndxt9v",
-      "domain": "prchts.crcfrcn.com",
-      "cidNumber": "HT001-PRC00-481172908-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWBUyRBBAb6QFkJ3obK1bniWNFu4Gk7VoZAAQo7jrQfNCf",
-      "domain": "prcrhs.crcfrcn.com",
-      "cidNumber": "RH001-PRC0F-697831866-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWC4errbqKaeyDZVjpNmpryUAfbLM8h6CjvyAbkYjzgnne",
-      "domain": "prcxas.crcfrcn.com",
-      "cidNumber": "XA001-PRC0H-384161601-2026"
-    },
-    {
-      "role": "prc",
-      "peerId": "12D3KooWPciaAo15DT24rXPZK5EUtBdEyotFBhvEdw6d3zBmzVHH",
-      "domain": "prchjs.crcfrcn.com",
-      "cidNumber": "HJ001-PRC0V-963948997-2026"
-    }
-  ],
-  "ethereumChainId": 2027,
-  "evmDecimals": 18,
-  "supportUrl": "https://www.crcfrcn.com",
-  "rpcUrl": "https://nrcrpc.crcfrcn.com/"
-},
   "codeSubstitutes": {},
   "genesis": {
     "runtimeGenesis": {
@@ -2064,5 +2087,9 @@
         }
       }
     }
+  },
+  "lightSyncState": {
+    "finalizedBlockHeader": "0x0000000000000000000000000000000000000000000000000000000000000000001f74a2ca094fc3ebb2143f504d807a6b4f4f9b0a3d13ac808ae84efc7cb1211103170a2e7597b7b7e3d84c05391d139a62b157e78786d8c082f29dcf4c11131400",
+    "grandpaAuthoritySet": "0x043719c39cf92462da2e22a7dfa760f463c801dd86a27a4151d24935e42692e5b50100000000000000000000000000000000000000"
   }
 }

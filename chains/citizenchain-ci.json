@@ -1,9 +1,19 @@
 {
+  "description": "Côte d’Ivoire (CI); CC58 171; Code monétaire à préciser. / 科特迪瓦公民链；编号171；独立币种代码待补充。",
+  "name": "CitizenChainCI",
   "id": "citizenchain-ci",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ci",
   "properties": {
     "countryCode": "CI",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République de Côte d'Ivoire",
+      "short_name": "Côte d'Ivoire",
+      "full_name_zh": "科特迪瓦共和国",
+      "short_name_zh": "科特迪瓦",
+      "full_name_en": "Republic of Côte d'Ivoire",
+      "short_name_en": "Ivory Coast"
+    },
     "cc58Format": 171,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bceao.int/"
+    "website": "https://www.bceao.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainCI",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ci"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

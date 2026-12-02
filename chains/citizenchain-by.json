@@ -1,9 +1,19 @@
 {
+  "description": "Беларусь (BY); CC58 42; беларускі рубель (BYN). / 白俄罗斯公民链；编号42；白俄罗斯卢布BYN。",
+  "name": "CitizenChainBY",
   "id": "citizenchain-by",
+  "chainType": "Live",
+  "protocolId": "citizenchain-by",
   "properties": {
     "countryCode": "BY",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Рэспубліка Беларусь",
+      "short_name": "Белару́сь",
+      "full_name_zh": "白俄罗斯共和国",
+      "short_name_zh": "白俄罗斯",
+      "full_name_en": "Republic of Belarus",
+      "short_name_en": "Belarus"
+    },
     "cc58Format": 42,
     "tokenSymbol": "BYN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.nbrb.by/"
+    "website": "https://www.nbrb.by/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBY",
-  "chainType": "Live",
-  "protocolId": "citizenchain-by"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

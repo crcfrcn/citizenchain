@@ -1,9 +1,19 @@
 {
+  "description": "تشاد (TD); CC58 190; رمز العملة قيد التحديد. / 乍得公民链；编号190；独立币种代码待补充。",
+  "name": "CitizenChainTD",
   "id": "citizenchain-td",
+  "chainType": "Live",
+  "protocolId": "citizenchain-td",
   "properties": {
     "countryCode": "TD",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République du Tchad",
+      "short_name": "Tchad",
+      "full_name_zh": "乍得共和国",
+      "short_name_zh": "乍得",
+      "full_name_en": "Republic of Chad",
+      "short_name_en": "Chad"
+    },
     "cc58Format": 190,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.beac.int/"
+    "website": "https://www.beac.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTD",
-  "chainType": "Live",
-  "protocolId": "citizenchain-td"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -1,9 +1,19 @@
 {
+  "description": "Lesotho (LS); CC58 94; LSL. / 莱索托公民链；编号94；莱索托洛蒂LSL。",
+  "name": "CitizenChainLS",
   "id": "citizenchain-ls",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ls",
   "properties": {
     "countryCode": "LS",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Kingdom of Lesotho",
+      "short_name": "Lesotho",
+      "full_name_zh": "莱索托王国",
+      "short_name_zh": "莱索托",
+      "full_name_en": "Kingdom of Lesotho",
+      "short_name_en": "Lesotho"
+    },
     "cc58Format": 94,
     "tokenSymbol": "LSL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://centralbank.org.ls/"
+    "website": "https://centralbank.org.ls/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLS",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ls"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

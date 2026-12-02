@@ -25,7 +25,7 @@ export interface ActiveProposalView {
 /** 大屏看板顶层快照(本节点机构 + 名册规模 + 活跃提案列表)。 / Top-level snapshot of the large-screen board (node organization + roster scale + active proposal list). */
 export interface DisplayBoard {
   institutionCode: string;
-  cidShortName?: string | null;
+  shortName?: string | null;
   scopeLabel: string;
   rosterTotal: number;
   activeProposals: ActiveProposalView[];

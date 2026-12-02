@@ -402,7 +402,7 @@ fn login_waits_for_host_lock_without_treating_host_as_authorization() {
 #[test]
 fn person_role_and_binding_are_mandatory_session_fields() {
     let now = Utc::now().timestamp_millis();
-    let raw = serde_json::json!({"bindingRevision":"1","personCid":crate::testing::person_cid(),"roleCode":"REGISTRAR","accountId":format!("0x{}","11".repeat(32)),"institutionCode":"FRG","candidateId":"candidate","institutionCidNumber":"original","adminLevel":null,"familyName":"","givenName":"","scopeProvinceName":null,"scopeCityName":null,"scopeTownName":null,"cidShortName":null,"capabilities":crate::modules::capability::EMPTY,"workspace":{"workspace_kind":"registry","workspace_title":"fixture","workspace_sections":[],"workspace_modules":[]},"setupRequired":false,"expiresAt":now+60000,"lastActiveAt":now});
+    let raw = serde_json::json!({"bindingRevision":"1","personCid":crate::testing::person_cid(),"roleCode":"REGISTRAR","accountId":format!("0x{}","11".repeat(32)),"institutionCode":"FRG","candidateId":"candidate","institutionCidNumber":"original","adminLevel":null,"familyName":"","givenName":"","scopeProvinceName":null,"scopeCityName":null,"scopeTownName":null,"shortName":null,"capabilities":crate::modules::capability::EMPTY,"workspace":{"workspace_kind":"registry","workspace_title":"fixture","workspace_sections":[],"workspace_modules":[]},"setupRequired":false,"expiresAt":now+60000,"lastActiveAt":now});
     assert!(serde_json::from_value::<AdminSession>(raw.clone()).is_ok());
     for field in ["personCid", "roleCode", "bindingRevision"] {
         let mut missing = raw.clone();

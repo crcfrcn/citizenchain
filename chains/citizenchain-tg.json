@@ -1,9 +1,19 @@
 {
+  "description": "Togo (TG); CC58 191; Code monétaire à préciser. / 多哥公民链；编号191；独立币种代码待补充。",
+  "name": "CitizenChainTG",
   "id": "citizenchain-tg",
+  "chainType": "Live",
+  "protocolId": "citizenchain-tg",
   "properties": {
     "countryCode": "TG",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "République togolaise",
+      "short_name": "Togo",
+      "full_name_zh": "多哥共和国",
+      "short_name_zh": "多哥",
+      "full_name_en": "Togolese Republic",
+      "short_name_en": "Togo"
+    },
     "cc58Format": 191,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bceao.int/"
+    "website": "https://www.bceao.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTG",
-  "chainType": "Live",
-  "protocolId": "citizenchain-tg"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

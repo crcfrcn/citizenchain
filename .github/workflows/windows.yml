@@ -78,7 +78,7 @@ jobs:
               "OPENSSL_DIR=$openssl" >> $env:GITHUB_ENV
               "OPENSSL_LIB_DIR=$openssl/lib/VC/x64/MD" >> $env:GITHUB_ENV
               "$openssl/bin" >> $env:GITHUB_PATH
-    - name: 使用CC58最新正式Release
+    - name: 核对锁定CC58正式Release
       env: {GH_TOKEN: "${{ github.token }}"}
       run: node --input-type=module -e "const {prepareCc58}=await import('./scripts/runtime.mjs'); await prepareCc58();"
     - name: 恢复本平台官方增量缓存

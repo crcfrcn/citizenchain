@@ -74,8 +74,8 @@ pub(crate) struct OldRepresentative {
 
 #[derive(Encode, Decode, scale_info::TypeInfo)]
 pub(crate) struct OldInstitution {
-    pub(crate) cid_full_name: Name,
-    pub(crate) cid_short_name: Name,
+    pub(crate) full_name: Name,
+    pub(crate) short_name: Name,
     pub(crate) town_code: Name,
     pub(crate) legal_representative: Option<OldRepresentative>,
     pub(crate) institution_code: InstitutionCode,
@@ -284,7 +284,7 @@ pub fn guard_migration_transition(
 }
 
 /// 为永久事实核验读取准确布局，不恢复旧账户授权、不尝试另一种编码回退。 / Read the accurate layout for permanent fact verification, do not restore the authorization of the old account, and do not try another code to go back.
-/// 旧字段只在迁移所有者内部解码，节点获得相同的机构公开事实。 / The old field is only decoded internally by the migration owner, and the node obtains the same institutional disclosure facts.
+/// 历史字段只在迁移所有者内部解码；当时不存在的译名为空，不能作为六字段登记写入。 / The old field is only decoded internally by the migration owner, and the node obtains the same institutional disclosure facts.
 pub fn guard_institution(
     raw: &[u8],
     legacy: bool,
@@ -294,8 +294,12 @@ pub fn guard_institution(
     }
     let old: OldInstitution = decode(raw)?;
     Ok(entitybase::InstitutionInfo {
-        cid_full_name: old.cid_full_name.into_inner(),
-        cid_short_name: old.cid_short_name.into_inner(),
+        full_name: old.full_name.into_inner(),
+        short_name: old.short_name.into_inner(),
+        full_name_zh: Vec::new(),
+        short_name_zh: Vec::new(),
+        full_name_en: Vec::new(),
+        short_name_en: Vec::new(),
         town_code: old.town_code.into_inner(),
         legal_representative: old.legal_representative.map(|person| {
             entitybase::LegalRepresentative {
@@ -514,20 +518,28 @@ pub fn guard_institution_layout(
         .iter()
         .map(|f| f.name.as_deref())
         .collect();
-    frame_support::ensure!(
-        names
-            == [
-                Some("cid_full_name"),
-                Some("cid_short_name"),
-                Some("town_code"),
-                Some("legal_representative"),
-                Some("institution_code"),
-                Some("created_at")
-            ],
-        invalid()
-    );
+    // 历史记录按已部署SCALE位置和类型识别；名称标签不参与旧字节解码。
+    // 当前记录必须严格使用全部六个标准名称字段。
+    let legacy_layout = names.len() == 6 && names[2..] == [Some("town_code"),
+        Some("legal_representative"), Some("institution_code"), Some("created_at")];
+    let current_layout = names == [Some("full_name"), Some("short_name"), Some("full_name_zh"),
+        Some("short_name_zh"), Some("full_name_en"), Some("short_name_en"), Some("town_code"),
+        Some("legal_representative"), Some("institution_code"), Some("created_at")];
+    frame_support::ensure!(legacy_layout || current_layout, invalid());
+    for field in &institution.fields[..if legacy_layout { 3 } else { 7 }] {
+        let mut definition = &types.resolve(field.ty.id).ok_or_else(invalid)?.type_def;
+        // FRAME的BoundedVec在metadata中是单字段包装，SCALE字节仍是Vec<u8>。
+        if let TypeDef::Composite(wrapper) = definition {
+            frame_support::ensure!(wrapper.fields.len() == 1 && wrapper.fields[0].name.is_none(), invalid());
+            definition = &types.resolve(wrapper.fields[0].ty.id).ok_or_else(invalid)?.type_def;
+        }
+        let TypeDef::Sequence(bytes) = definition else { return Err(invalid()); };
+        frame_support::ensure!(matches!(types.resolve(bytes.type_param.id).ok_or_else(invalid)?.type_def,
+            TypeDef::Primitive(scale_info::TypeDefPrimitive::U8)), invalid());
+    }
+    let representative_index = if legacy_layout { 3 } else { 7 };
     let TypeDef::Variant(option) = &types
-        .resolve(institution.fields[3].ty.id)
+        .resolve(institution.fields[representative_index].ty.id)
         .ok_or_else(invalid)?
         .type_def
     else {
@@ -1276,9 +1288,17 @@ fn convert_institution(
     } else {
         progress.counts.private += 1;
     }
+    let translated = primitives::cid::official_derive::builtin_institution_name(cid.as_slice())
+        .ok_or(DispatchError::Other("institution six-field names required before upgrade"))?;
+    frame_support::ensure!(translated.full_name.as_bytes() == info.full_name.as_slice()
+        && translated.short_name.as_bytes() == info.short_name.as_slice(), invalid());
     Ok(entitybase::InstitutionInfo {
-        cid_full_name: info.cid_full_name,
-        cid_short_name: info.cid_short_name,
+        full_name_zh: Name::try_from(translated.full_name_zh.into_bytes()).map_err(|_| invalid())?,
+        short_name_zh: Name::try_from(translated.short_name_zh.into_bytes()).map_err(|_| invalid())?,
+        full_name_en: Name::try_from(translated.full_name_en.into_bytes()).map_err(|_| invalid())?,
+        short_name_en: Name::try_from(translated.short_name_en.into_bytes()).map_err(|_| invalid())?,
+        full_name: info.full_name,
+        short_name: info.short_name,
         town_code: info.town_code,
         legal_representative,
         institution_code: info.institution_code,

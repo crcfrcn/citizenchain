@@ -1,6 +1,6 @@
 //! 将选定引导节点身份及密钥配置到节点启动现场。 / Configure the identity and key of the selected boot node to start workspace.
 
-use nodecontrol::bootnodes::find_genesis_bootnode_cid_short_name_by_peer_id;
+use nodecontrol::bootnodes::find_genesis_bootnode_short_name_by_peer_id;
 use nodecontrol::bootnodes::is_genesis_bootnode_peer_id;
 use nodecontrol::bootnodes::peer_id_from_node_key_hex;
 use nodecontrol::bootnodes::save_bootnode_meta;
@@ -30,12 +30,12 @@ pub(crate) fn set_bootnode_key(
             "该私钥不对应任何创世引导节点（推导 Peer ID: {derived_peer_id}）"
         ));
     }
-    let cid_short_name = find_genesis_bootnode_cid_short_name_by_peer_id(&derived_peer_id)?;
+    let short_name = find_genesis_bootnode_short_name_by_peer_id(&derived_peer_id)?;
 
     let secret_bytes =
         decode_hex_32_strict(&normalized).map_err(|_| "node-key hex decode failed".to_string())?;
     write_secret_ed25519(&app, &secret_bytes)?;
-    save_bootnode_meta(&app, &derived_peer_id, cid_short_name.clone())?;
+    save_bootnode_meta(&app, &derived_peer_id, short_name.clone())?;
 
     // 若节点当前在运行，保存新私钥后立即重启以应用新的 p2p 身份， / If the node is currently running, restart immediately after saving the new private key to apply the new p2p identity.
     // 并轮询确认本机 PeerId 已切换到目标引导节点。 / And poll to confirm that the local PeerId has been switched to the target boot node.
@@ -65,6 +65,6 @@ pub(crate) fn set_bootnode_key(
     Ok(BootnodeKey {
         node_key: None,
         peer_id: Some(derived_peer_id),
-        cid_short_name,
+        short_name,
     })
 }

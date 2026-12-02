@@ -2810,8 +2810,8 @@ dependencies = [
 
 [[package]]
 name = "cc58"
-version = "1.53.0"
-source = "git+https://github.com/crcfrcn/cc58.git?tag=v1.53.0#a2bc433e05fea652fa7ece948067b7e8200bf2a1"
+version = "1.51.5"
+source = "git+https://github.com/crcfrcn/cc58.git?rev=56d8a30c86dc18b2ec3237307b2018531abaa54f#56d8a30c86dc18b2ec3237307b2018531abaa54f"
 dependencies = [
  "Inflector",
  "num-format",
@@ -2936,6 +2936,17 @@ dependencies = [
  "sha2 0.10.9",
  "sp-core",
  "sp-runtime",
+]
+
+[[package]]
+name = "chains"
+version = "1.0.0"
+dependencies = [
+ "blake2 0.10.6",
+ "cc58",
+ "hex",
+ "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -5249,6 +5260,36 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener 5.4.2",
  "pin-project-lite",
+]
+
+[[package]]
+name = "exchange"
+version = "1.0.0"
+dependencies = [
+ "cc58",
+ "chain-signing",
+ "crosschain",
+ "frame-metadata",
+ "frame-system",
+ "hex",
+ "nodeclient",
+ "nodecontrol",
+ "nodedesktop",
+ "nodeonchain",
+ "pallet-assets",
+ "pallet-balances",
+ "parity-scale-codec",
+ "primitives",
+ "runtime",
+ "scale-value",
+ "serde",
+ "serde_json",
+ "sp-consensus-grandpa",
+ "sp-core",
+ "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
+ "sp-runtime",
+ "tauri",
+ "zeroize",
 ]
 
 [[package]]
@@ -9871,9 +9912,11 @@ dependencies = [
  "async-trait",
  "blockchain-harness",
  "chain-signing",
+ "chains",
  "clap",
  "crosschain",
  "ed25519-dalek",
+ "exchange",
  "frame-benchmarking-cli",
  "frame-metadata",
  "frame-support",
@@ -9970,7 +10013,6 @@ dependencies = [
  "blake2b_simd",
  "bs58",
  "chain-signing",
- "crosschain",
  "entitybase",
  "frame-metadata",
  "frame-system",
@@ -16387,6 +16429,7 @@ dependencies = [
  "offchain",
  "onchain",
  "onchainissue",
+ "pallet-asset-conversion",
  "pallet-assets",
  "pallet-balances",
  "pallet-grandpa",

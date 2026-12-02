@@ -64,6 +64,9 @@ pub(crate) enum Subcommand {
     /// 制备、签名、提交跨链用户交易并查询状态。 / Prepare, sign, submit cross-chain user transactions and query the status.
     #[command(subcommand)]
     Crosschain(CrosschainCommand),
+    /// 查询和制备上游同钱包兑换；签名与提交继续使用通用交易入口。 / Quote and prepare upstream same-wallet swaps using the common signing and submission flow.
+    #[command(subcommand)]
+    Exchange(ExchangeCommand),
 
     /// 密钥管理命令行工具。 / Key management cli utilities
     #[command(subcommand)]
@@ -315,7 +318,7 @@ pub(crate) enum CrosschainCommand {
 }
 impl CrosschainCommand {
     pub(crate) fn run(&self) -> Result<(), String> {
-        use nodeclient::crosschain::transaction as tx;
+        use exchange::transaction as tx;
         let read =
             |path: &std::path::Path| std::fs::read_to_string(path).map_err(|e| e.to_string());
         let request = |path: &std::path::Path| -> Result<tx::Prepared, String> {
@@ -346,7 +349,7 @@ impl CrosschainCommand {
                 expires_at,
                 output,
             } => {
-                let r = tx::prepare(
+                let r = exchange::transfer::prepare(
                     rpc,
                     *account,
                     *destination,
@@ -388,7 +391,7 @@ impl CrosschainCommand {
                 nonce,
                 from_block,
             } => {
-                println!("{}", tx::status_from(rpc, *source, *nonce, *from_block)?);
+                println!("{}", exchange::transfer::status_from(rpc, *source, *nonce, *from_block)?);
                 Ok(())
             }
         }
@@ -440,4 +443,41 @@ pub(crate) fn private_ledger_lease(
     country: &std::path::Path,
 ) -> Result<private::LedgerLease, String> {
     private::LedgerLease::acquire(country)
+}
+
+/// 金额和限额均为对应资产最小单位。 / Amounts and limits use the corresponding asset's smallest units.
+#[derive(Debug,clap::Subcommand)]
+pub(crate) enum ExchangeCommand {
+    Quote {
+        #[arg(long)] rpc:String,
+        #[arg(long)] asset_in:Option<u32>,
+        #[arg(long)] asset_out:Option<u32>,
+        #[arg(long)] amount:u128,
+        #[arg(long)] exact_output:bool,
+    },
+    Prepare {
+        #[arg(long)] rpc:String,
+        #[arg(long)] account:sp_core::H256,
+        #[arg(long)] asset_in:Option<u32>,
+        #[arg(long)] asset_out:Option<u32>,
+        #[arg(long)] amount:u128,
+        #[arg(long)] limit:u128,
+        #[arg(long)] exact_output:bool,
+        #[arg(long)] output:std::path::PathBuf,
+    },
+}
+impl ExchangeCommand {
+    pub(crate) fn run(&self)->Result<(),String>{
+        match self {
+            Self::Quote{rpc,asset_in,asset_out,amount,exact_output}=>println!("{}",serde_json::to_string_pretty(&exchange::swap::quote(rpc,*asset_in,*asset_out,*amount,*exact_output)?).map_err(|e|e.to_string())?),
+            Self::Prepare{rpc,account,asset_in,asset_out,amount,limit,exact_output,output}=>{
+                use std::io::Write;
+                let request=exchange::swap::prepare(rpc,*account,*asset_in,*asset_out,*amount,*limit,*exact_output)?;
+                let mut options=std::fs::OpenOptions::new();options.create_new(true).write(true);
+                #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
+                options.open(output).and_then(|mut f|f.write_all(serde_json::to_string_pretty(&request).map_err(std::io::Error::other)?.as_bytes())).map_err(|e|e.to_string())?;
+            },
+        }
+        Ok(())
+    }
 }

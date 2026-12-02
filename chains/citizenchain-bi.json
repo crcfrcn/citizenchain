@@ -1,9 +1,19 @@
 {
+  "description": "Uburundi (BI); CC58 36; Ifaranga ry’Uburundi (BIF). / 布隆迪公民链；编号36；布隆迪法郎BIF。",
+  "name": "CitizenChainBI",
   "id": "citizenchain-bi",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bi",
   "properties": {
     "countryCode": "BI",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republika y'Uburundi",
+      "short_name": "Uburundi",
+      "full_name_zh": "布隆迪共和国",
+      "short_name_zh": "布隆迪",
+      "full_name_en": "Republic of Burundi",
+      "short_name_en": "Burundi"
+    },
     "cc58Format": 36,
     "tokenSymbol": "BIF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.brb.bi/"
+    "website": "https://www.brb.bi/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBI",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bi"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

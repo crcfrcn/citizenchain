@@ -195,8 +195,8 @@ pub fn rpc_post(
     Ok(json.get("result").cloned().unwrap_or(Value::Null))
 }
 
-/// 向指定 URL 发送 JSON-RPC 请求（用于远程 bootnode 查询）。 / Send a JSON-RPC request to the specified URL (for remote bootnode query).
-/// 只允许 HTTPS 且禁止重定向降级；系统证书和主机名验证保持。 / Only HTTPS is allowed and redirection downgrade is prohibited; system certificate and host name verification are maintained.
+/// 向指定HTTPS地址发送JSON-RPC；当前本机地址使用会话证书，其它地址使用系统根。 / Send JSON-RPC over HTTPS using session trust for the current local URL and system roots elsewhere.
+/// 禁止重定向，保留证书和主机名校验；不扩大本机会话信任范围。 / Retain certificate/hostname checks and prohibit redirects without broadening session trust.
 pub fn rpc_post_url(
     url: &str,
     method: &str,
@@ -211,7 +211,15 @@ pub fn rpc_post_url(
         "method": method,
         "params": params,
     });
-    let client = remote_rpc_http_client()?;
+    // 仅当前完整本机地址复用会话证书客户端；其它地址维持系统根证书。 / Reuse the session-certificate client only for the exact current local URL; other URLs retain system roots.
+    let local_url = local_rpc_http_url()
+        .ok()
+        .and_then(|value| secure_rpc_url(&value).ok());
+    let client = if local_url.as_ref() == Some(&url) {
+        rpc_http_client()?
+    } else {
+        remote_rpc_http_client()?
+    };
     let response = client
         .post(url.clone())
         .timeout(request_timeout)

@@ -1,9 +1,19 @@
 {
+  "description": "البحرين (BH); CC58 35; دينار بحريني (BHD). / 巴林公民链；编号35；巴林第纳尔BHD。",
+  "name": "CitizenChainBH",
   "id": "citizenchain-bh",
+  "chainType": "Live",
+  "protocolId": "citizenchain-bh",
   "properties": {
     "countryCode": "BH",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "مملكة البحرين",
+      "short_name": "البحرين",
+      "full_name_zh": "巴林王国",
+      "short_name_zh": "巴林",
+      "full_name_en": "Kingdom of Bahrain",
+      "short_name_en": "Bahrain"
+    },
     "cc58Format": 35,
     "tokenSymbol": "BHD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbb.gov.bh/"
+    "website": "https://www.cbb.gov.bh/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainBH",
-  "chainType": "Live",
-  "protocolId": "citizenchain-bh"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

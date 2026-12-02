@@ -97,7 +97,7 @@ fn institution_projection_rejects_wallet_layout_instead_of_reading_wallet_as_cod
     // 原格式在永久CID后仍有32字节账户；即使账户字节恰好可当作机构码，也必须拒绝。 / The original format still has a 32-byte account after the permanent CID; even if the account byte can be used as an institution code, it must be rejected.
     let representative = (b"family".to_vec(), b"given".to_vec(),
         crate::testing::person_cid().into_bytes(), [b'A'; 32]);
-    let bytes = (b"institution".to_vec(), b"short".to_vec(), Vec::<u8>::new(),
+    let bytes = (b"institution".to_vec(), b"short".to_vec(), b"zh full".to_vec(), b"zh short".to_vec(), b"en full".to_vec(), b"en short".to_vec(), Vec::<u8>::new(),
         Some(representative), *b"FSC\0", 0u32).encode();
     assert!(super::RawInstitutionInfo::decode(&mut bytes.as_slice()).is_ok());
     assert!(super::RawInstitutionInfo::decode_all(&mut bytes.as_slice()).is_err());

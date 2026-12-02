@@ -80,7 +80,7 @@ export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCi
                 if (e.key === 'Enter') onSelectCandidate(r);
               }}
             >
-              <strong>{r.cidFullName}</strong>
+              <strong>{r.fullName}</strong>
               <code className="institution-card-address"><IdentityCidText value={r.cidNumber} /></code>
             </div>
           ))}

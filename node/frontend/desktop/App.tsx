@@ -1,5 +1,6 @@
 // 装配节点桌面导航、首页双面板及各业务页面。 / Assemble node desktop navigation, home page double panel and various business pages.
 
+import {ExchangeSection} from "../exchange/Section";
 import { NrcSection } from "../institution/NrcSection";
 import { PrcSection } from "../institution/PrcSection";
 import { PrbSection } from "../institution/PrbSection";
@@ -10,12 +11,13 @@ import { MiningDashboardSection } from "../mining/index";
 import { OnChinaPlatformSection } from "../control/OnChinaPlatformSection";
 import { homeNodeApi, settingsApi } from "../control/api";
 import type { DesktopInstaller, DesktopUpdateInfo, DesktopUpdateProgress, NodeStatus, NodeIdentity } from "../control/types";
-// 节点 UI 顶级 tab 栏：首页 / 挖矿 / 交易记录 / 国家储委会 / 省储委会 / 省储行 / 清算行 / 白皮书 / 公民宪法 / 链上中国 / 设置。 / Node UI Top Tab: Home / Mining / Transaction Record / National Reserve Board / Provincial Reserve Bank / Provincial Reserve Bank / Clearing Bank / White Paper / Civil Constitution / China on the Chain / Settings.
+// 顶级入口顺序：首页、跨链、交易记录、挖矿及机构与文档。 / Top navigation follows home, exchange, history, mining, institutions, and documents.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 type TabKey =
   | 'home'
+  | 'exchange'
   | 'mining'
   | 'history'
   | 'nrc'
@@ -48,6 +50,7 @@ function HomePanels({session}: {session: import("../control/HomeNodeSection").No
 
 export default function App() {
   const [tab, setTab] = useState<TabKey>('home');
+  const [exchangeOpened,setExchangeOpened]=useState(false);
   const [nodeSession, setNodeSession] = useState<{status: NodeStatus | null; identity: NodeIdentity | null}>({status:null,identity:null});
   const sessionRef = useRef(nodeSession);
   const sessionRevision = useRef(0);
@@ -183,8 +186,9 @@ export default function App() {
       </header>
       <nav className="top-nav">
         <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>首页</button>
-        <button className={tab === 'mining' ? 'active' : ''} onClick={() => setTab('mining')}>挖矿</button>
+        <button className={tab === 'exchange' ? 'active' : ''} onClick={() => {setExchangeOpened(true);setTab('exchange');}}>跨链</button>
         <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>交易记录</button>
+        <button className={tab === 'mining' ? 'active' : ''} onClick={() => setTab('mining')}>挖矿</button>
         <button className={tab === 'nrc' ? 'active' : ''} onClick={() => setTab('nrc')}>国家储委会</button>
         <button className={tab === 'prc' ? 'active' : ''} onClick={() => setTab('prc')}>省储委会</button>
         <button className={tab === 'prb' ? 'active' : ''} onClick={() => setTab('prb')}>省储行</button>
@@ -200,9 +204,10 @@ export default function App() {
         </button>
       </nav>
 
+      {exchangeOpened&&<main className="app" style={{display:tab==='exchange'?undefined:'none'}}><section className="content"><ExchangeSection ready={!!nodeSession.status?.running&&nodeSession.status.state==='running'} countryCode={code}/></section></main>}
       {tab === 'home' ? (
         <HomePanels session={{...nodeSession,applyStatus}} />
-      ) : (
+      ) : tab === 'exchange' ? null : (
         <main className="app">
           <section className={`content${['nrc', 'prc', 'prb', 'clearing-bank'].includes(tab) ? ' institution-pages' : ''}`}>
             {tab === 'onchina' ? <OnChinaPlatformSection /> : null}

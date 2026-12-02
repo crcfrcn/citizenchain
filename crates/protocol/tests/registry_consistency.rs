@@ -405,8 +405,8 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "653b6162ef4d351c5de48a1a43f441bc3b8acdda9e514ee74c0fa16c83db11b9",
-        "Dart动作登记表必须匹配现行岗位与Utility调用合同"
+        "a7602ffb447a0ea8a73b2e21e93147ecd8452c8be9de28448f29afbbf66269fd",
+        "Dart动作登记表必须匹配现行岗位、Utility及28／29号审阅合同"
     );
 }
 
@@ -642,4 +642,33 @@ fn unified_registration_requires_full_action_snapshot_and_explicit_threshold_rev
             );
         }
     }
+}
+
+/// 仅登记四个可完整审阅的资金动作，不放开证明、LP管理或旧29号调用。 / Register only four fully reviewable fund actions, excluding proofs, LP management and old index-29 calls.
+#[test]
+fn exchange_review_actions_preserve_upstream_coordinates() {
+    let entries = actions().unwrap();
+    for (code, key) in [
+        (0x1c02, "crosschain_send"),
+        (0x1c06, "transfer_foreign"),
+        (0x1d03, "swap_exact_in"),
+        (0x1d04, "swap_exact_out"),
+    ] {
+        let row = entries
+            .iter()
+            .find(|entry| entry.action_code == code)
+            .unwrap();
+        assert_eq!(row.action_key, key);
+        assert_eq!(row.decoder, key);
+        assert_eq!(row.signing_category, SigningCategory::ChainTx);
+        assert!(!row.hash_only_allowed);
+        assert!(row
+            .required_fields
+            .iter()
+            .any(|field| field == "offline_scope"));
+    }
+    assert!(entries.iter().all(|row| ![
+        0x1c00, 0x1c01, 0x1c03, 0x1d00, 0x1d01, 0x1d02, 0x1d05, 0x2500
+    ]
+    .contains(&row.action_code)));
 }

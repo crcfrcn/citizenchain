@@ -923,3 +923,281 @@ fn execution_fees_follow_real_official_batch_results_and_reject_tampered_fee() {
         });
     }
 }
+
+/// 使用真实V5签名及父metadata，兑换不得额外产生转账扣费。 / Real V5 signatures and parent metadata must show no extra transfer charge for exchanges.
+#[test]
+fn exchange_guard_accepts_same_wallet_and_rejects_extra_transfer_fee() {
+    let pair = sr25519::Pair::from_seed(&[7; 32]);
+    let payer = chain_signing::account_id_from_public(pair.public());
+    let call = |to| {
+        RuntimeCall::AssetConversion(
+            runtime::pallet_asset_conversion::Call::swap_exact_tokens_for_tokens {
+                path: vec![
+                    Box::new(runtime::configs::ExchangeAsset::Native),
+                    Box::new(runtime::configs::ExchangeAsset::WithId(42)),
+                ],
+                amount_in: 10_000,
+                amount_out_min: 1,
+                send_to: to,
+                keep_alive: true,
+            },
+        )
+    };
+    let metadata = local_metadata();
+    let body = vec![chain_signing::build_signed_extrinsic_local(
+        call(payer.clone()),
+        sp_core::H256::repeat_byte(1),
+        0,
+        &pair,
+    )
+    .into()];
+    assert!(check_block(&body, |_| None, &metadata).is_ok());
+    for fee in [0, 10, 100] {
+        let events: Vec<EventRecord<RuntimeEvent, sp_core::H256>> = vec![EventRecord {
+            phase: Phase::ApplyExtrinsic(0),
+            topics: vec![],
+            event: RuntimeEvent::Onchain(onchain::pallet::Event::FeePaid {
+                account_id: payer.clone(),
+                fee,
+            }),
+        }];
+        assert!(check_block(
+            &body,
+            |key| (key == storage_key::events()).then(|| events.encode()),
+            &metadata
+        )
+        .is_err());
+    }
+    let forged = vec![chain_signing::build_signed_extrinsic_local(
+        call(AccountId32::new([8; 32])),
+        sp_core::H256::repeat_byte(1),
+        0,
+        &pair,
+    )
+    .into()];
+    assert!(check_block(&forged, |_| None, &metadata).is_err());
+}
+
+#[test]
+fn exchange_guard_checks_indices_and_upstream_fee_constants() {
+    use crate::guard::runtime_policy::check_exchange_metadata;
+    let raw = local_metadata();
+    assert!(check_exchange_metadata(&raw).is_ok());
+    for (constant, bytes) in [
+        ("LPFee", 3_000u32.encode()),
+        ("PoolSetupFee", 1u128.encode()),
+        ("LiquidityWithdrawalFee", 1u32.encode()),
+    ] {
+        let mut metadata = nodeclient::codec::decode_runtime_metadata(&raw).unwrap();
+        let RuntimeMetadata::V16(meta) = &mut metadata else {
+            panic!("V16");
+        };
+        let p = meta
+            .pallets
+            .iter_mut()
+            .find(|p| p.name == "AssetConversion")
+            .unwrap();
+        p.constants
+            .iter_mut()
+            .find(|c| c.name == constant)
+            .unwrap()
+            .value = bytes;
+        assert!(check_exchange_metadata(
+            &RuntimeMetadataPrefixed(frame_metadata::META_RESERVED, metadata).encode()
+        )
+        .is_err());
+    }
+    let mut metadata = nodeclient::codec::decode_runtime_metadata(&raw).unwrap();
+    let RuntimeMetadata::V16(meta) = &mut metadata else {
+        panic!("V16");
+    };
+    meta.pallets
+        .iter_mut()
+        .find(|p| p.name == "AssetConversion")
+        .unwrap()
+        .index = 38;
+    assert!(check_exchange_metadata(
+        &RuntimeMetadataPrefixed(frame_metadata::META_RESERVED, metadata).encode()
+    )
+    .is_err());
+    let mut metadata = nodeclient::codec::decode_runtime_metadata(&raw).unwrap();
+    let RuntimeMetadata::V16(meta) = &mut metadata else {
+        panic!("V16");
+    };
+    meta.pallets
+        .retain(|p| !matches!(p.name.as_str(), "AssetConversion" | "PoolAssets"));
+    assert!(check_exchange_metadata(
+        &RuntimeMetadataPrefixed(frame_metadata::META_RESERVED, metadata).encode()
+    )
+    .is_ok());
+}
+
+
+/// 实际WASM候选必须包含兑换接口及准确费用常量，不能用旧夹具代替。 / The actual WASM candidate must expose exchange APIs and exact fee constants rather than an outdated fixture.
+#[test]
+fn exchange_wasm_metadata_and_empty_quote_match_native_contract() {
+    use std::borrow::Cow;
+    let code = runtime::WASM_BINARY.expect("WASM_FILE must embed the current Runtime fixture");
+    let backend: sp_state_machine::InMemoryBackend<BlakeTwo256> = Default::default();
+    let mut overlay = OverlayedChanges::default();
+    let fetcher = sp_core::traits::WrappedRuntimeCode(Cow::Borrowed(code));
+    let runtime_code = sp_core::traits::RuntimeCode {
+        code_fetcher: &fetcher,
+        heap_pages: None,
+        hash: sp_crypto_hashing::blake2_256(code).to_vec(),
+    };
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let raw = call_candidate(
+        &backend,
+        &mut overlay,
+        &executor,
+        &runtime_code,
+        Default::default(),
+        "Metadata_metadata",
+        &[],
+    )
+    .unwrap();
+    let metadata: sp_core::OpaqueMetadata = decode_exact(&raw, "WASM metadata").unwrap();
+    check_exchange_metadata(&metadata).unwrap();
+    let metadata = nodeclient::codec::decode_runtime_metadata(&metadata).unwrap();
+    let RuntimeMetadata::V16(metadata) = metadata else {
+        panic!("Metadata_metadata must return the existing V16 contract");
+    };
+    assert!(metadata
+        .pallets
+        .iter()
+        .any(|p| p.index == 29 && p.name == "AssetConversion"));
+    assert!(metadata
+        .pallets
+        .iter()
+        .any(|p| p.index == 37 && p.name == "PoolAssets"));
+    for (method, args) in [
+        (
+            "AssetConversionApi_get_reserves",
+            (
+                runtime::configs::ExchangeAsset::Native,
+                runtime::configs::ExchangeAsset::WithId(42),
+            )
+                .encode(),
+        ),
+        (
+            "AssetConversionApi_quote_price_exact_tokens_for_tokens",
+            (
+                runtime::configs::ExchangeAsset::Native,
+                runtime::configs::ExchangeAsset::WithId(42),
+                1_000u128,
+                true,
+            )
+                .encode(),
+        ),
+        (
+            "AssetConversionApi_quote_price_tokens_for_exact_tokens",
+            (
+                runtime::configs::ExchangeAsset::WithId(42),
+                runtime::configs::ExchangeAsset::Native,
+                1_000u128,
+                true,
+            )
+                .encode(),
+        ),
+    ] {
+        let result = call_candidate(
+            &backend,
+            &mut overlay,
+            &executor,
+            &runtime_code,
+            Default::default(),
+            method,
+            &args,
+        )
+        .unwrap();
+        assert_eq!(
+            result,
+            vec![0],
+            "unregistered empty pool must return None: {method}"
+        );
+    }
+    // 同一WASM还必须提供发送链本币报价，查询不需要付款账户。 / The same WASM must expose native fee quotes without a payer.
+    let local=sp_core::H256::from(primitives::genesis::GENESIS_HASH);
+    overlay.set_storage(frame_system::BlockHash::<runtime::Runtime>::hashed_key_for(0u32),Some(local.encode()));
+    let raw=call_candidate(&backend,&mut overlay,&executor,&runtime_code,Default::default(),"CrossChainFeeApi_quote_fee",&(local,100_000u128).encode()).unwrap();
+    assert_eq!(decode_exact::<Result<u128,sp_runtime::DispatchError>>(&raw,"WASM fee quote").unwrap(),Ok(100));
+
+}
+
+/// 金额按发行精度计入发送链本币费，失败和协议证明不得收费。 / Sender-native fees use issuer precision; failed transfers and protocol proofs are free.
+#[test]
+fn crosschain_guard_checks_native_fee_precision_failure_and_duplicate_charges() {
+    let pair=sr25519::Pair::from_seed(&[53;32]);let payer=chain_signing::account_id_from_public(pair.public());
+    let local=sp_core::H256::repeat_byte(1);let foreign=sp_core::H256::repeat_byte(2);
+    let metadata=runtime::Runtime::metadata_at_version(16).unwrap();
+    let make=|issuer,amount|RuntimeCall::CrossChain(runtime::crosschain::Call::send{destination:foreign,asset_origin:issuer,recipient:AccountId32::new([54;32]),amount,expires_at:u64::MAX});
+    let body=|call|vec![chain_signing::build_signed_extrinsic_local(call,local,0,&pair).into()];
+    let paid=|fee|EventRecord::<RuntimeEvent,sp_core::H256>{phase:Phase::ApplyExtrinsic(0),topics:vec![],event:RuntimeEvent::Onchain(onchain::pallet::Event::FeePaid{account_id:payer.clone(),fee})};
+    let terminal=|success|EventRecord::<RuntimeEvent,sp_core::H256>{phase:Phase::ApplyExtrinsic(0),topics:vec![],event:RuntimeEvent::System(if success{frame_system::Event::ExtrinsicSuccess{dispatch_info:Default::default()}}else{frame_system::Event::ExtrinsicFailed{dispatch_error:sp_runtime::DispatchError::Other("fixture failure"),dispatch_info:Default::default()}})};
+    let mut state=BTreeMap::from([
+        (frame_system::BlockHash::<runtime::Runtime>::hashed_key_for(0u32),local.encode()),
+        (runtime::crosschain::Peers::<runtime::Runtime>::hashed_key_for(foreign),runtime::crosschain::Descriptor{version:1,country:*b"US",decimals:18}.encode()),
+        (runtime::crosschain::VerifiedRegistrations::<runtime::Runtime>::hashed_key_for(foreign),sp_core::H256::repeat_byte(3).encode()),
+    ]);
+    for (issuer,amount) in [(local,100_000),(foreign,1_000_000_000_000_000_000_000)] {
+        let call=body(make(issuer,amount));
+        for (events,valid) in [(vec![paid(100),terminal(true)],true),(vec![paid(10),terminal(true)],false),(vec![paid(100),paid(100),terminal(true)],false),(vec![terminal(false)],true),(vec![paid(100),terminal(false)],false)] {
+            state.insert(storage_key::events(),events.encode());
+            assert_eq!(check_block(&call,|k|state.get(k).cloned(),metadata.as_slice()).is_ok(),valid);
+        }
+    }
+    // 使用真实跨链调用的失败结果验证零金额历史交易也不会被强制收费。 / Failed zero-amount calls are not forced to pay.
+    state.insert(storage_key::events(),vec![terminal(false)].encode());
+    assert!(check_block(&body(make(local,0)),|k|state.get(k).cloned(),metadata.as_slice()).is_ok());
+}
+
+/// 实际WASM中执行真实签名换币，核对两种余额、储备和零额外转账费。 / Execute a real signed swap in WASM and verify both balances, reserves, and no extra transfer fee.
+#[test]
+fn exchange_wasm_signed_swap_preserves_fee_exemption() {
+    use sp_runtime::{BuildStorage,traits::Header as _};
+    use std::borrow::Cow;
+    let pair=sr25519::Pair::from_seed(&[92;32]);let who=chain_signing::account_id_from_public(pair.public());
+    let local=sp_core::H256::from(primitives::genesis::GENESIS_HASH);let issuer=sp_core::H256::repeat_byte(7);
+    let storage=runtime::RuntimeGenesisConfig::default().build_storage().unwrap();
+    let mut ext=sp_state_machine::TestExternalities::<BlakeTwo256>::new(storage);
+    let before=ext.execute_with(||{
+        runtime::System::set_block_number(1);frame_system::BlockHash::<runtime::Runtime>::insert(0u32,local);
+        runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),who.clone().into(),20_000_000).unwrap();
+        runtime::Assets::force_create(runtime::RuntimeOrigin::root(),42.into(),who.clone().into(),true,1).unwrap();
+        runtime::Assets::mint(runtime::RuntimeOrigin::signed(who.clone()),42.into(),who.clone().into(),40_000_000).unwrap();
+        runtime::crosschain::ForeignOrigins::<runtime::Runtime>::insert(42,issuer);
+        runtime::crosschain::ForeignAssets::<runtime::Runtime>::insert(issuer,42);
+        runtime::crosschain::VerifiedRegistrations::<runtime::Runtime>::insert(issuer,sp_core::H256::repeat_byte(8));
+        let native=runtime::configs::ExchangeAsset::Native;let foreign=runtime::configs::ExchangeAsset::WithId(42);
+        runtime::AssetConversion::create_pool(runtime::RuntimeOrigin::signed(who.clone()),Box::new(native.clone()),Box::new(foreign.clone())).unwrap();
+        runtime::AssetConversion::add_liquidity(runtime::RuntimeOrigin::signed(who.clone()),Box::new(native),Box::new(foreign),1_000_000,2_000_000,0,0,who.clone()).unwrap();
+        (runtime::Balances::free_balance(&who),runtime::Assets::balance(42,&who))
+    });
+    let backend=ext.as_backend();let mut overlay=OverlayedChanges::default();
+    let code=runtime::WASM_BINARY.expect("current WASM_FILE required");
+    let fetcher=sp_core::traits::WrappedRuntimeCode(Cow::Borrowed(code));
+    let runtime_code=sp_core::traits::RuntimeCode{code_fetcher:&fetcher,heap_pages:None,hash:sp_crypto_hashing::blake2_256(code).to_vec()};
+    let executor=sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let header=runtime::Header::new(2,Default::default(),Default::default(),local,Default::default());
+    call_candidate(&backend,&mut overlay,&executor,&runtime_code,local,"Core_initialize_block",&header.encode()).unwrap();
+    let native=runtime::configs::ExchangeAsset::Native;let foreign=runtime::configs::ExchangeAsset::WithId(42);
+    let raw=call_candidate(&backend,&mut overlay,&executor,&runtime_code,local,"AssetConversionApi_quote_price_exact_tokens_for_tokens",&(native.clone(),foreign.clone(),10_000u128,true).encode()).unwrap();
+    let quote=decode_exact::<Option<u128>>(&raw,"populated pool quote").unwrap().unwrap();
+    let call=RuntimeCall::AssetConversion(runtime::pallet_asset_conversion::Call::swap_exact_tokens_for_tokens{path:vec![Box::new(native.clone()),Box::new(foreign.clone())],amount_in:10_000,amount_out_min:quote,send_to:who.clone(),keep_alive:true});
+    let tx=chain_signing::build_signed_extrinsic_local(call,local,0,&pair);
+    let raw=call_candidate(&backend,&mut overlay,&executor,&runtime_code,local,"BlockBuilder_apply_extrinsic",&tx.encode()).unwrap();
+    decode_exact::<sp_runtime::ApplyExtrinsicResult>(&raw,"signed swap outcome").unwrap().unwrap().unwrap();
+    let account=overlay.storage(&frame_system::Account::<runtime::Runtime>::hashed_key_for(&who)).unwrap().unwrap().to_vec();
+    assert_eq!(nodeclient::codec::decode_account(&account).unwrap().data.free,before.0-10_000);
+    let raw=call_candidate(&backend,&mut overlay,&executor,&runtime_code,local,"AssetConversionApi_get_reserves",&(native,foreign).encode()).unwrap();
+    assert_eq!(decode_exact::<Option<(u128,u128)>>(&raw,"pool reserves").unwrap(),Some((1_010_000,2_000_000-quote)));
+    // 固定SDK Account存储首字段为balance，与三链接入账本验收相同。 / In the pinned SDK Account storage starts with balance, as in the three-chain ledger checks.
+    let asset=42u32.encode();let account=who.encode();let mut key=runtime::crosschain::proof::storage_key(b"Assets",b"Account");
+    key.extend(sp_crypto_hashing::blake2_128(&asset));key.extend(asset);key.extend(sp_crypto_hashing::blake2_128(&account));key.extend(account);
+    let raw=overlay.storage(&key).unwrap().unwrap();assert_eq!(u128::decode(&mut &raw[..]).unwrap(),before.1+quote);
+    let events=overlay.storage(&storage_key::events()).unwrap().unwrap().to_vec();
+    let raw=call_candidate(&backend,&mut overlay,&executor,&runtime_code,local,"Metadata_metadata",&[]).unwrap();
+    let metadata:sp_core::OpaqueMetadata=decode_exact(&raw,"WASM metadata").unwrap();
+    check_block(&[tx.into()],|k|(k==storage_key::events()).then(||events.clone()),&metadata).unwrap();
+}

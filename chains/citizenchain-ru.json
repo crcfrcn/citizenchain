@@ -1,9 +1,19 @@
 {
+  "description": "Россия (RU); CC58 131; российский рубль (RUB). / 俄罗斯公民链；编号131；俄罗斯卢布RUB。",
+  "name": "CitizenChainRU",
   "id": "citizenchain-ru",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ru",
   "properties": {
     "countryCode": "RU",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Российская Федерация",
+      "short_name": "Россия",
+      "full_name_zh": "俄罗斯联邦",
+      "short_name_zh": "俄罗斯",
+      "full_name_en": "Russian Federation",
+      "short_name_en": "Russia"
+    },
     "cc58Format": 131,
     "tokenSymbol": "RUB",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbr.ru/"
+    "website": "https://www.cbr.ru/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainRU",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ru"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -1,9 +1,19 @@
 {
+  "description": "Venezuela (VE); CC58 159; bolívar venezolano (VES). / 委内瑞拉公民链；编号159；委内瑞拉玻利瓦尔VES。",
+  "name": "CitizenChainVE",
   "id": "citizenchain-ve",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ve",
   "properties": {
     "countryCode": "VE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República Bolivariana de Venezuela",
+      "short_name": "Venezuela",
+      "full_name_zh": "委内瑞拉玻利瓦尔共和国",
+      "short_name_zh": "委内瑞拉",
+      "full_name_en": "Bolivarian Republic of Venezuela",
+      "short_name_en": "Venezuela"
+    },
     "cc58Format": 159,
     "tokenSymbol": "VES",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bcv.org.ve/"
+    "website": "https://www.bcv.org.ve/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainVE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ve"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

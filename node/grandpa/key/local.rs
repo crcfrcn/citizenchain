@@ -34,14 +34,14 @@ pub struct GrandpaKey {
     /// 不向前端回传私钥，该字段保持原空值。 / Do not send back the private key to the front-end, and the field keeps the original empty value.
     pub key: Option<String>,
     /// 所属机构的规范简称。 / The abbreviation of the standard of the affiliated institution.
-    pub cid_short_name: Option<String>,
+    pub short_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StoredGrandpaMeta {
     #[serde(default)]
-    cid_short_name: Option<String>,
+    short_name: Option<String>,
     #[serde(default)]
     public_key: Option<String>,
 }
@@ -60,11 +60,11 @@ pub struct GrandpaPersistedStateBackup {
 }
 
 #[derive(Debug, Clone)]
-/// 节点运行目录条目；机构简称只允许由 `COUNTRY_CB.cid_short_name` 派生， / The node runs the directory entry; the abbreviation of the institution is only allowed to be derived from `COUNTRY_CB.cid_short_name`,
+/// 节点运行目录条目；机构简称只允许由 `COUNTRY_CB.short_name` 派生， / The node runs the directory entry; the abbreviation of the institution is only allowed to be derived from `COUNTRY_CB.short_name`,
 /// 节点目录不保存第二份名称或链上公钥副本。 / The node directory does not save the second name or a copy of the public key on the chain.
 pub struct InstitutionCatalogEntry {
     /// 所属机构的规范简称。 / The abbreviation of the standard of the affiliated institution.
-    pub cid_short_name: String,
+    pub short_name: String,
     /// 节点原有角色。 / The original role of the node.
     pub role: String,
     /// 节点公开P2P标识。 / The node discloses the P2P identification.
@@ -125,7 +125,7 @@ fn parse_institution_catalog_from_spec(source: &str) -> Result<Vec<InstitutionCa
         return Err("国家链规机构目录 为空".to_string());
     }
 
-    let mut seen_cid_short_names = HashSet::new();
+    let mut seen_short_names = HashSet::new();
     let mut seen_peer_ids = HashSet::new();
     let mut seen_cids = HashSet::new();
     let mut normalized_entries = Vec::with_capacity(entries.len());
@@ -151,10 +151,10 @@ fn parse_institution_catalog_from_spec(source: &str) -> Result<Vec<InstitutionCa
             .iter()
             .find(|i| i.cid_number == entry.cid_number)
             .ok_or_else(|| format!("节点目录第{line}项机构CID未匹配固定储委会"))?;
-        let cid_short_name = institution.cid_short_name;
-        if !seen_cid_short_names.insert(cid_short_name.to_string()) {
+        let short_name = institution.short_name;
+        if !seen_short_names.insert(short_name.to_string()) {
             return Err(format!(
-                "国家链规机构目录 机构简称重复: {cid_short_name}"
+                "国家链规机构目录 机构简称重复: {short_name}"
             ));
         }
         let expected_role = if institution.cid_number.contains("-NRC") {
@@ -164,12 +164,12 @@ fn parse_institution_catalog_from_spec(source: &str) -> Result<Vec<InstitutionCa
         };
         if entry.role != expected_role {
             return Err(format!(
-                "国家链规机构目录 第 {line} 项角色与 {cid_short_name} 不一致"
+                "国家链规机构目录 第 {line} 项角色与 {short_name} 不一致"
             ));
         }
 
         normalized_entries.push(InstitutionCatalogEntry {
-            cid_short_name: cid_short_name.to_string(),
+            short_name: short_name.to_string(),
             role: entry.role.clone(),
             peer_id: peer_id.to_string(),
             cid_number: entry.cid_number.clone(),
@@ -195,11 +195,11 @@ fn load_grandpa_meta(app: &AppHandle) -> Result<Option<StoredGrandpaMeta>, Strin
 /// 原子保存本机GRANDPA机构与公钥元数据。 / Atomicly saves the local GRANDPA mechanism and public key metadata.
 pub fn save_grandpa_meta(
     app: &AppHandle,
-    cid_short_name: Option<String>,
+    short_name: Option<String>,
     public_key: Option<String>,
 ) -> Result<(), String> {
     let raw = serde_json::to_string_pretty(&StoredGrandpaMeta {
-        cid_short_name,
+        short_name,
         public_key,
     })
     .map_err(|e| format!("encode grandpa meta failed: {e}"))?;
@@ -255,7 +255,7 @@ pub fn restore_grandpa_persisted_state(
     backup: &GrandpaPersistedStateBackup,
 ) -> Result<(), String> {
     match &backup.meta {
-        Some(meta) => save_grandpa_meta(app, meta.cid_short_name.clone(), meta.public_key.clone())?,
+        Some(meta) => save_grandpa_meta(app, meta.short_name.clone(), meta.public_key.clone())?,
         None => clear_grandpa_meta(app)?,
     }
 
@@ -356,7 +356,7 @@ fn ensure_public_key_matches(
 /// 在新 authority 已 finalized 后删除旧私钥，并把节点元数据切到新公钥。 / Delete the old private key after the new authority has been finalized, and cut the node metadata to the new public key.
 pub fn finalize_rotation_key(
     app: &AppHandle,
-    cid_short_name: &str,
+    short_name: &str,
     old_public_key: &[u8; 32],
     new_public_key: &[u8; 32],
 ) -> Result<(), String> {
@@ -378,7 +378,7 @@ pub fn finalize_rotation_key(
     )?;
     save_grandpa_meta(
         app,
-        Some(cid_short_name.to_string()),
+        Some(short_name.to_string()),
         Some(format!("0x{new_public_key_hex}")),
     )
 }
@@ -397,13 +397,13 @@ pub fn discard_rotation_candidate(
 }
 
 /// 由机构 CID 定位正式机构简称，不依赖会被治理更换的 GRANDPA 公钥。 / It is abbreviated as the official institution by the institution CID positioning, and does not rely on the GRANDPA public key that will be replaced by governance.
-pub fn cid_short_name_for_cid(actor_cid_number: &str) -> Result<String, String> {
+pub fn short_name_for_cid(actor_cid_number: &str) -> Result<String, String> {
     load_institution_catalog()?
         .into_iter()
         .find(|entry| {
             matches!(entry.role.as_str(), "nrc" | "prc") && entry.cid_number == actor_cid_number
         })
-        .map(|entry| entry.cid_short_name)
+        .map(|entry| entry.short_name)
         .ok_or_else(|| "节点目录中没有该储委会机构CID".into())
 }
 
@@ -463,7 +463,7 @@ fn registered_owner(
     Ok(Some(cid))
 }
 /// 通过同一最终块的公钥正反索引读取所属机构简称。 / Read the abbreviation of the agency through the positive and negative index of the public key of the same final block.
-pub fn cid_short_name_by_grandpa_public_key(public_key: &str) -> Result<Option<String>, String> {
+pub fn short_name_by_grandpa_public_key(public_key: &str) -> Result<Option<String>, String> {
     let at = rpc_post("chain_getFinalizedHead", serde_json::json!([]))?
         .as_str()
         .ok_or("最终块哈希缺失")?
@@ -475,7 +475,7 @@ pub fn cid_short_name_by_grandpa_public_key(public_key: &str) -> Result<Option<S
             _ => Err("登记公钥存储响应无效".into()),
         }
     })?;
-    owner.map(|cid| cid_short_name_for_cid(&cid)).transpose()
+    owner.map(|cid| short_name_for_cid(&cid)).transpose()
 }
 
 /// 从给定Ed25519私钥计算对应公开密钥。 / Calculate the corresponding public key from the given Ed25519 private key.
@@ -542,7 +542,7 @@ pub fn prepare_grandpa_for_start(app: &AppHandle) -> Result<bool, String> {
     let Some(meta) = load_grandpa_meta(app)? else {
         return Ok(false);
     };
-    if meta.cid_short_name.is_none() {
+    if meta.short_name.is_none() {
         return Ok(false);
     }
     let Some(public_key) = meta.public_key.as_deref() else {
@@ -583,11 +583,11 @@ pub fn verify_grandpa_after_start(app: &AppHandle) -> Result<(), String> {
 /// 返回当前本机GRANDPA配置状态，不返回私钥。 / Return the current local GRANDPA configuration status and do not return the private key.
 pub fn get_grandpa_key(app: AppHandle) -> Result<GrandpaKey, String> {
     let meta = load_grandpa_meta(&app)?;
-    let cid_short_name = meta.as_ref().and_then(|v| v.cid_short_name.clone());
-    if cid_short_name.is_none() {
+    let short_name = meta.as_ref().and_then(|v| v.short_name.clone());
+    if short_name.is_none() {
         return Ok(GrandpaKey {
             key: None,
-            cid_short_name: None,
+            short_name: None,
         });
     }
     // 若 meta 记录了机构简称但 keystore 文件已不存在（如链数据被清除）， / If the meta records the abbreviation of the institution but the keystore file no longer exists (such as the chain data is cleared),
@@ -598,14 +598,14 @@ pub fn get_grandpa_key(app: AppHandle) -> Result<GrandpaKey, String> {
             clear_grandpa_meta(&app)?;
             return Ok(GrandpaKey {
                 key: None,
-                cid_short_name: None,
+                short_name: None,
             });
         }
     }
     Ok(GrandpaKey {
         // 私钥不回传给前端，避免二次暴露。 / Private key is not returned to the front-end to avoid secondary exposure.
         key: None,
-        cid_short_name,
+        short_name,
     })
 }
 #[cfg(test)]

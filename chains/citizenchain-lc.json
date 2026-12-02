@@ -1,9 +1,19 @@
 {
+  "description": "St. Lucia (LC); CC58 179; Token code pending. / 圣卢西亚公民链；编号179；独立币种代码待补充。",
+  "name": "CitizenChainLC",
   "id": "citizenchain-lc",
+  "chainType": "Live",
+  "protocolId": "citizenchain-lc",
   "properties": {
     "countryCode": "LC",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Saint Lucia",
+      "short_name": "Saint Lucia",
+      "full_name_zh": "圣卢西亚",
+      "short_name_zh": "圣卢西亚",
+      "full_name_en": "Saint Lucia",
+      "short_name_en": "Saint Lucia"
+    },
     "cc58Format": 179,
     "tokenSymbol": null,
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.eccb-centralbank.org/"
+    "website": "https://www.eccb-centralbank.org/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLC",
-  "chainType": "Live",
-  "protocolId": "citizenchain-lc"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

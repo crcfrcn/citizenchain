@@ -29,7 +29,7 @@ use codec::{DecodeAll, Encode};
 use crate::display::fetch_proposal_display;
 use crate::display::format_proposal_id;
 use crate::display::kind_label;
-use crate::display::resolve_cid_full_name_by_subjects;
+use crate::display::resolve_full_name_by_subjects;
 use crate::display::stage_label;
 use crate::display::status_label;
 use crate::display::ProposalDisplayInfo;
@@ -130,7 +130,7 @@ pub(crate) fn fetch_proposal_page(
                         status_label: status_label(meta.status).to_string(),
                     },
                 };
-                let cid_full_name = resolve_cid_full_name_by_subjects(&meta.subject_cid_numbers);
+                let full_name = resolve_full_name_by_subjects(&meta.subject_cid_numbers);
                 // 双层 ID：展示号从 ProposalDisplayId 反查；查不到时回退为 `#id`。 / Double-layer ID: The display number is checked back from ProposalDisplayId; when it cannot be found, it will be reversed to `#id`.
                 let display_meta = fetch_proposal_display_id(id).ok().flatten();
 
@@ -143,7 +143,7 @@ pub(crate) fn fetch_proposal_page(
                     stage_label: stage_label(meta.stage).to_string(),
                     status: display.status,
                     status_label: display.status_label,
-                    cid_full_name,
+                    full_name,
                     summary: display.summary,
                     card: display.card,
                 });
@@ -200,7 +200,7 @@ pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo,
     } else {
         None
     };
-    let cid_full_name = resolve_cid_full_name_by_subjects(&meta.subject_cid_numbers);
+    let full_name = resolve_full_name_by_subjects(&meta.subject_cid_numbers);
     let plan = read_plan_at(proposal_id, &at)?;
     let voter_role_subjects = plan
         .voter_subjects
@@ -231,7 +231,7 @@ pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo,
         referendum_tally,
         voter_role_subjects,
         frozen_vote_view,
-        cid_full_name,
+        full_name,
     })
 }
 
@@ -335,7 +335,7 @@ pub(crate) fn fetch_institution_proposal_page(
                         status_label: status_label(meta.status).to_string(),
                     },
                 };
-                let cid_full_name = resolve_cid_full_name_by_subjects(&meta.subject_cid_numbers);
+                let full_name = resolve_full_name_by_subjects(&meta.subject_cid_numbers);
                 let display_meta = fetch_proposal_display_id(id).ok().flatten();
                 items.push(ProposalListItem {
                     proposal_id: id,
@@ -346,7 +346,7 @@ pub(crate) fn fetch_institution_proposal_page(
                     stage_label: stage_label(meta.stage).to_string(),
                     status: display.status,
                     status_label: display.status_label,
-                    cid_full_name,
+                    full_name,
                     summary: display.summary,
                     card: display.card,
                 });

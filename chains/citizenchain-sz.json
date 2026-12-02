@@ -1,9 +1,19 @@
 {
+  "description": "Eswatini (SZ); CC58 146; Swazi Lilangeni (SZL). / 斯威士兰公民链；编号146；斯威士兰里兰吉尼SZL。",
+  "name": "CitizenChainSZ",
   "id": "citizenchain-sz",
+  "chainType": "Live",
+  "protocolId": "citizenchain-sz",
   "properties": {
     "countryCode": "SZ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Umbuso weSwatini",
+      "short_name": "eSwatini",
+      "full_name_zh": "斯威士兰王国",
+      "short_name_zh": "斯威士兰",
+      "full_name_en": "Kingdom of Eswatini",
+      "short_name_en": "Eswatini"
+    },
     "cc58Format": 146,
     "tokenSymbol": "SZL",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.centralbank.org.sz/"
+    "website": "https://www.centralbank.org.sz/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainSZ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-sz"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

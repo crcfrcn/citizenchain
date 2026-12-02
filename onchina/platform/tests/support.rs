@@ -32,7 +32,7 @@ pub(crate) fn session_fixture(
     let session: AdminSession = serde_json::from_value(serde_json::json!({
         "bindingRevision":"1","personCid":person_cid(),"roleCode":"REGISTRAR","accountId":actor,"institutionCode":"FRG","candidateId":"fixture-candidate",
         "institutionCidNumber":institution,"adminLevel":"NATIONAL","familyName":"测","givenName":"试",
-        "scopeProvinceName":"贵州省","scopeCityName":null,"scopeTownName":null,"cidShortName":"联邦注册局",
+        "scopeProvinceName":"贵州省","scopeCityName":null,"scopeTownName":null,"shortName":"联邦注册局",
         "capabilities":modules::capability::EMPTY,
         "workspace":{"workspace_kind":"registry","workspace_title":"fixture","workspace_sections":[],"workspace_modules":[]},
         "setupRequired":setup_required,"expiresAt":(now+chrono::Duration::hours(1)).timestamp_millis(),"lastActiveAt":now.timestamp_millis()

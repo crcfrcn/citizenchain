@@ -1,9 +1,19 @@
 {
+  "description": "Fiji (FJ); CC58 62; Fijian Dollar (FJD). / 斐济公民链；编号62；斐济元FJD。",
+  "name": "CitizenChainFJ",
   "id": "citizenchain-fj",
+  "chainType": "Live",
+  "protocolId": "citizenchain-fj",
   "properties": {
     "countryCode": "FJ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Matanitu Tugalala o Viti",
+      "short_name": "Viti",
+      "full_name_zh": "斐济共和国",
+      "short_name_zh": "斐济",
+      "full_name_en": "Republic of Fiji",
+      "short_name_en": "Fiji"
+    },
     "cc58Format": 62,
     "tokenSymbol": "FJD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.rbf.gov.fj/"
+    "website": "https://www.rbf.gov.fj/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainFJ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-fj"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

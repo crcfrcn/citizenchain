@@ -141,6 +141,7 @@ pub(crate) fn submit_powr_signed_tx<C, P>(
     miner_signing: &Mutex<()>,
     call: runtime::RuntimeCall,
     expected_payer: Option<&AccountId>,
+    expected_request: Option<&exchange::transaction::Prepared>,
 ) -> Result<
     (
         String,
@@ -151,7 +152,7 @@ pub(crate) fn submit_powr_signed_tx<C, P>(
 where
     C: ProvideRuntimeApi<Block> + Send + Sync,
     C: HeaderBackend<Block> + 'static,
-    C::Api: AccountNonceApi<Block, AccountId, Nonce> + CoreApi<Block> + BlockBuilder<Block>,
+    C::Api: AccountNonceApi<Block, AccountId, Nonce> + CoreApi<Block> + BlockBuilder<Block> + primitives::fee_policy::CrossChainFeeApi<Block>,
     P: TransactionPool<Block = Block> + 'static,
 {
     use jsonrpsee::types::error::ErrorObject;
@@ -196,6 +197,17 @@ where
         .map_err(|e| ErrorObject::owned(-1, format!("查询运行时版本失败: {e}"), None::<()>))?;
 
     // 5. 使用共享签名材料，版本号取链上 WASM。 / 5. Use the shared signing material and obtain version numbers from the on-chain WASM Runtime.
+    // 与普通热签共用同一锁和System nonce，在锁内核对当前best版本及报价。 / Share the signing lock and System nonce; validate the current best version and quote while locked.
+    if let Some(request)=expected_request {
+        use primitives::fee_policy::CrossChainFeeApi;
+        let fee=match &call {
+            runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::send{asset_origin,amount,..}|runtime::crosschain::Call::transfer_foreign{asset_origin,amount,..})=>client.runtime_api().quote_fee(best_hash,*asset_origin,*amount).map_err(|e|ErrorObject::owned(-1,e.to_string(),None::<()>))?.map_err(|e|ErrorObject::owned(-1,format!("{e:?}"),None::<()>))?,
+            runtime::RuntimeCall::AssetConversion(_)=>0,
+            _=>return Err(ErrorObject::owned(-1,"不允许的exchange调用",None::<()>)),
+        };
+        exchange::transaction::validate_snapshot(request,genesis_hash,nonce,(on_chain_version.spec_version,on_chain_version.transaction_version),fee).map_err(|e|ErrorObject::owned(-1,e,None::<()>))?;
+    }
+
     let material = chain_signing::build_signing_material_from_call(
         call,
         genesis_hash,
@@ -257,7 +269,7 @@ fn parse_account_id(account_id: &str) -> Result<AccountId, jsonrpsee::types::Err
 
 /// 构造 smoldot 轻节点 checkpoint。 / Construct smoldot light node checkpoint.
 ///
-/// CitizenApp 的 chainspec 只保留 `genesis.stateRootHash`,不携带完整创世存储。 / CitizenApp's chainspec only retains `genesis.stateRootHash` and does not carry the complete Genesis storage.
+/// 所有客户端共用完整链规；本接口提供动态同步证明，不产生另一份配置文件。 / All clients share the complete specification; this endpoint supplies sync proofs only.
 /// smoldot 因此还需要一个 finalized header + GRANDPA authority set 作为轻节点 / Smoldot therefore also needs a finalized header + GRANDPA authority set as a light node.
 /// 启动锚点；这里只返回这两个字段,避免把完整 chainspec 塞进 RPC 响应触发大小限制。 / Start the anchor point; only these two fields are returned here to avoid stuffing the complete chainspec into the RPC response trigger size limit.
 fn build_light_sync_state<C>(
@@ -343,6 +355,7 @@ pub(crate) fn create_full<C, P>(
     deps: FullDeps<C, P>,
 ) -> Result<RpcModule<()>, Box<dyn std::error::Error + Send + Sync>>
 where
+    C::Api: primitives::fee_policy::CrossChainFeeApi<Block>,
     C: ProvideRuntimeApi<Block>,
     C: HeaderBackend<Block> + HeaderMetadata<Block, Error = BlockChainError> + 'static,
     C: StorageProvider<Block, sc_service::TFullBackend<Block>> + sc_client_api::BlockBackend<Block> + 'static,
@@ -527,7 +540,7 @@ where
                 fullnodeissue::pallet::Call::bind_reward_account { reward_account_id },
             );
             let _submission =
-                submit_powr_signed_tx(&client, &pool, &keystore, &miner_signing, call, None)?;
+                submit_powr_signed_tx(&client, &pool, &keystore, &miner_signing, call, None, None)?;
             Ok::<&str, jsonrpsee::types::ErrorObjectOwned>("ok")
         })?;
     }
@@ -548,8 +561,22 @@ where
                 },
             );
             let _submission =
-                submit_powr_signed_tx(&client, &pool, &keystore, &miner_signing, call, None)?;
+                submit_powr_signed_tx(&client, &pool, &keystore, &miner_signing, call, None, None)?;
             Ok::<&str, jsonrpsee::types::ErrorObjectOwned>("ok")
+        })?;
+    }
+
+    // 业务校验归exchange，宿主只提供既有矿工签名与交易池。 / Exchange owns validation; the host supplies existing miner signing and pool submission.
+    {
+        let client=client.clone();let pool=pool.clone();let keystore=keystore.clone();let miner_signing=miner_signing.clone();
+        module.register_method("exchange_submitMiner",move|params,_,_|{
+            use jsonrpsee::types::error::ErrorObject;
+            let (request,token):(exchange::transaction::Prepared,String)=params.parse()?;
+            if !consume_miner_transfer_token(&token){return Err(ErrorObject::owned(-1,"矿工提交令牌无效",None::<()>));}
+            let call=exchange::transaction::decode_request(&request).map_err(|e|ErrorObject::owned(-32602,e,None::<()>))?;
+            let payer=AccountId::new(*request.account.as_fixed_bytes());
+            let (tx_hash,_)=submit_powr_signed_tx(&client,&pool,&keystore,&miner_signing,call,Some(&payer),Some(&request))?;
+            Ok::<_,jsonrpsee::types::ErrorObjectOwned>(serde_json::json!({"txHash":tx_hash}))
         })?;
     }
 
@@ -571,7 +598,7 @@ where
             let call = nodeonchain::transfer::build_transfer_call(mode, &transfers)
                 .map_err(|e| ErrorObject::owned(-32602, e, None::<()>))?;
             let (tx_hash, _) =
-                submit_powr_signed_tx(&client, &pool, &keystore, &miner_signing, call, Some(&payer))?;
+                submit_powr_signed_tx(&client, &pool, &keystore, &miner_signing, call, Some(&payer), None)?;
             Ok::<String, jsonrpsee::types::ErrorObjectOwned>(tx_hash)
         })?;
     }

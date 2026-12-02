@@ -9,7 +9,7 @@ use serde::Serialize;
 pub struct EligibleClearingBankCandidate {
     pub cid_number: String,
     /// 机构中文名;两步式未命名时为空串。 / The Chinese name of the institution; the two-step type is empty when it is not named.
-    pub cid_full_name: String,
+    pub full_name: String,
     pub ref_property: String,
     pub sub_type: Option<String>,
     pub parent_cid_number: Option<String>,
@@ -43,7 +43,7 @@ pub struct AccountWithBalance {
 #[serde(rename_all = "camelCase")]
 pub struct InstitutionDetail {
     pub cid_number: String,
-    pub cid_full_name: String,
+    pub full_name: String,
     /// 机构码（CID institution_code，[u8;4]）。清算行属于私权法人机构码。 / Organization code (CID institution_code, [u8;4]). The clearing bank belongs to the code of a private legal person.
     pub institution_code: InstitutionCode,
 

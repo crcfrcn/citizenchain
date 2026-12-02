@@ -1,9 +1,19 @@
 {
+  "description": "Nigeria (NG); CC58 114; Nigerian Naira (NGN). / 尼日利亚公民链；编号114；尼日利亚奈拉NGN。",
+  "name": "CitizenChainNG",
   "id": "citizenchain-ng",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ng",
   "properties": {
     "countryCode": "NG",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Federal Republic of Nigeria",
+      "short_name": "Nigeria",
+      "full_name_zh": "尼日利亚联邦共和国",
+      "short_name_zh": "尼日利亚",
+      "full_name_en": "Federal Republic of Nigeria",
+      "short_name_en": "Nigeria"
+    },
     "cc58Format": 114,
     "tokenSymbol": "NGN",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbn.gov.ng/"
+    "website": "https://www.cbn.gov.ng/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainNG",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ng"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

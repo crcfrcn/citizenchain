@@ -1,9 +1,19 @@
 {
+  "description": "Україна (UA); CC58 155; українська гривня (UAH). / 乌克兰公民链；编号155；乌克兰格里夫纳UAH。",
+  "name": "CitizenChainUA",
   "id": "citizenchain-ua",
+  "chainType": "Live",
+  "protocolId": "citizenchain-ua",
   "properties": {
     "countryCode": "UA",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Україна",
+      "short_name": "Україна",
+      "full_name_zh": "乌克兰",
+      "short_name_zh": "乌克兰",
+      "full_name_en": "Ukraine",
+      "short_name_en": "Ukraine"
+    },
     "cc58Format": 155,
     "tokenSymbol": "UAH",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://bank.gov.ua/"
+    "website": "https://bank.gov.ua/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainUA",
-  "chainType": "Live",
-  "protocolId": "citizenchain-ua"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

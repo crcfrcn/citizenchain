@@ -77,7 +77,7 @@ jobs:
         make -j4
         make install
         echo "CITIZENCHAIN_PG_DIST=$RUNNER_TEMP/pg" >> "$GITHUB_ENV"
-    - name: 使用CC58最新正式Release
+    - name: 核对锁定CC58正式Release
       env: {GH_TOKEN: "${{ github.token }}"}
       run: node --input-type=module -e "const {prepareCc58}=await import('./scripts/runtime.mjs'); await prepareCc58();"
     - name: 恢复本平台官方增量缓存

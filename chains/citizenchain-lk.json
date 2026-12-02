@@ -1,9 +1,19 @@
 {
+  "description": "ශ්‍රී ලංකාව (LK); CC58 92; ශ්‍රී ලංකා රුපියල (LKR). / 斯里兰卡公民链；编号92；斯里兰卡卢比LKR。",
+  "name": "CitizenChainLK",
   "id": "citizenchain-lk",
+  "chainType": "Live",
+  "protocolId": "citizenchain-lk",
   "properties": {
     "countryCode": "LK",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "ශ්‍රී ලංකා ප්‍රජාතාන්ත්‍රික සමාජවාදී ජනරජය",
+      "short_name": "ශ්‍රී ලංකාව",
+      "full_name_zh": "斯里兰卡民主社会主义共和国",
+      "short_name_zh": "斯里兰卡",
+      "full_name_en": "Democratic Socialist Republic of Sri Lanka",
+      "short_name_en": "Sri Lanka"
+    },
     "cc58Format": 92,
     "tokenSymbol": "LKR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbsl.gov.lk/"
+    "website": "https://www.cbsl.gov.lk/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLK",
-  "chainType": "Live",
-  "protocolId": "citizenchain-lk"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

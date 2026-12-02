@@ -34,6 +34,7 @@ frame-try-runtime = { optional = true, workspace = true }
 
 # FRAME Pallet 模块。 / frame pallets
 pallet-assets = { workspace = true }
+pallet-asset-conversion = { workspace = true }
 pallet-balances = { workspace = true }
 pallet-utility = { workspace = true }
 pallet-grandpa = { workspace = true }
@@ -119,6 +120,7 @@ std = [
 	"frame-system/std",
 	"frame-try-runtime?/std",
 	"pallet-assets/std",
+	"pallet-asset-conversion/std",
 	"pallet-balances/std",
 	"pallet-utility/std",
 	"pallet-grandpa/std",
@@ -185,6 +187,7 @@ runtime-benchmarks = [
 	"frame-system-benchmarking/runtime-benchmarks",
 	"frame-system/runtime-benchmarks",
 	"pallet-assets/runtime-benchmarks",
+	"pallet-asset-conversion/runtime-benchmarks",
 	"pallet-balances/runtime-benchmarks",
 	"pallet-utility/runtime-benchmarks",
 	"pallet-grandpa/runtime-benchmarks",
@@ -228,6 +231,7 @@ try-runtime = [
 	"frame-system/try-runtime",
 	"frame-try-runtime/try-runtime",
 	"pallet-assets/try-runtime",
+	"pallet-asset-conversion/try-runtime",
 	"pallet-balances/try-runtime",
 	"pallet-utility/try-runtime",
 	"pallet-grandpa/try-runtime",

@@ -1,9 +1,19 @@
 {
+  "description": "Malawi (MW); CC58 109; Malawian Kwacha (MWK). / 马拉维公民链；编号109；马拉维克瓦查MWK。",
+  "name": "CitizenChainMW",
   "id": "citizenchain-mw",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mw",
   "properties": {
     "countryCode": "MW",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Chalo cha Malawi, Dziko la Malaŵi",
+      "short_name": "Malaŵi",
+      "full_name_zh": "马拉维共和国",
+      "short_name_zh": "马拉维",
+      "full_name_en": "Republic of Malawi",
+      "short_name_en": "Malawi"
+    },
     "cc58Format": 109,
     "tokenSymbol": "MWK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.rbm.mw/"
+    "website": "https://www.rbm.mw/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMW",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mw"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -27,14 +27,14 @@ const NODE_KEY_DIR: &str = "network";
 pub struct BootnodeKey {
     pub node_key: Option<String>,
     pub peer_id: Option<String>,
-    pub cid_short_name: Option<String>,
+    pub short_name: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 /// 创世引导节点选项，供前端/首页做 PeerId 到机构简称映射。 / The creation guide node option is for the front-end/home page to map PeerId to the institutional abbreviation.
 pub struct GenesisBootnodeOption {
-    pub cid_short_name: String,
+    pub short_name: String,
     pub role: String,
     pub peer_id: String,
     pub domain: String,
@@ -45,7 +45,7 @@ pub struct GenesisBootnodeOption {
 struct StoredBootnodeMeta {
     peer_id: String,
     #[serde(default)]
-    cid_short_name: Option<String>,
+    short_name: Option<String>,
 }
 
 fn bootnode_meta_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -63,11 +63,11 @@ fn load_bootnode_meta(app: &AppHandle) -> Result<Option<StoredBootnodeMeta>, Str
 pub fn save_bootnode_meta(
     app: &AppHandle,
     peer_id: &str,
-    cid_short_name: Option<String>,
+    short_name: Option<String>,
 ) -> Result<(), String> {
     let raw = serde_json::to_string_pretty(&StoredBootnodeMeta {
         peer_id: peer_id.to_string(),
-        cid_short_name,
+        short_name,
     })
     .map_err(|e| format!("encode bootnode meta failed: {e}"))?;
     nodedesktop::security::write_text_atomic(&bootnode_meta_path(app)?, &format!("{raw}\n"))
@@ -99,7 +99,7 @@ pub fn genesis_bootnode_options() -> Result<Vec<GenesisBootnodeOption>, String> 
     let options = sc_consensus_grandpa::key::local::load_institution_catalog()?
         .into_iter()
         .map(|entry| GenesisBootnodeOption {
-            cid_short_name: entry.cid_short_name,
+            short_name: entry.short_name,
             role: entry.role,
             peer_id: entry.peer_id,
             domain: entry.domain,
@@ -111,13 +111,13 @@ pub fn genesis_bootnode_options() -> Result<Vec<GenesisBootnodeOption>, String> 
     Ok(options)
 }
 
-pub fn find_genesis_bootnode_cid_short_name_by_peer_id(
+pub fn find_genesis_bootnode_short_name_by_peer_id(
     peer_id: &str,
 ) -> Result<Option<String>, String> {
     Ok(genesis_bootnode_options()?
         .into_iter()
         .find(|n| n.peer_id == peer_id)
-        .map(|n| n.cid_short_name))
+        .map(|n| n.short_name))
 }
 
 pub fn is_genesis_bootnode_peer_id(peer_id: &str) -> Result<bool, String> {
@@ -179,20 +179,20 @@ pub fn get_bootnode_key(app: AppHandle) -> Result<BootnodeKey, String> {
                 return Ok(BootnodeKey {
                     node_key: None,
                     peer_id: None,
-                    cid_short_name: None,
+                    short_name: None,
                 });
             }
             Ok(BootnodeKey {
                 // 私钥不回传给前端，避免二次暴露。 / Private key is not returned to the front-end to avoid secondary exposure.
                 node_key: None,
                 peer_id: Some(meta.peer_id),
-                cid_short_name: meta.cid_short_name,
+                short_name: meta.short_name,
             })
         }
         None => Ok(BootnodeKey {
             node_key: None,
             peer_id: None,
-            cid_short_name: None,
+            short_name: None,
         }),
     }
 }

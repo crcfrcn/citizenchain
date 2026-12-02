@@ -1,9 +1,19 @@
 {
+  "description": "ދިވެހިރާއްޖެ (MV); CC58 108; MVR. / 马尔代夫公民链；编号108；马尔代夫卢菲亚MVR。",
+  "name": "CitizenChainMV",
   "id": "citizenchain-mv",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mv",
   "properties": {
     "countryCode": "MV",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "ދިވެހިރާއްޖޭގެ ޖުމްހޫރިއްޔާ",
+      "short_name": "ދިވެހިރާއްޖޭގެ",
+      "full_name_zh": "马尔代夫共和国",
+      "short_name_zh": "马尔代夫",
+      "full_name_en": "Republic of the Maldives",
+      "short_name_en": "Maldives"
+    },
     "cc58Format": 108,
     "tokenSymbol": "MVR",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.mma.gov.mv/"
+    "website": "https://www.mma.gov.mv/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMV",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mv"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

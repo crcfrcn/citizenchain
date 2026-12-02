@@ -63,7 +63,7 @@ fn ordinary_institution_cannot_prepare_registry_business() {
         scope_province_name: Some("贵州省".into()),
         scope_city_name: Some("绥阳市".into()),
         scope_town_name: None,
-        cid_short_name: None,
+        short_name: None,
     };
     for action in [
         AdminActionType::InstitutionCreate,

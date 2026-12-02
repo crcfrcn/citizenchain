@@ -1,9 +1,19 @@
 {
+  "description": "Guatemala (GT); CC58 69; quetzal guatemalteco (GTQ). / 危地马拉公民链；编号69；危地马拉格查尔GTQ。",
+  "name": "CitizenChainGT",
   "id": "citizenchain-gt",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gt",
   "properties": {
     "countryCode": "GT",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Guatemala",
+      "short_name": "Guatemala",
+      "full_name_zh": "危地马拉共和国",
+      "short_name_zh": "危地马拉",
+      "full_name_en": "Republic of Guatemala",
+      "short_name_en": "Guatemala"
+    },
     "cc58Format": 69,
     "tokenSymbol": "GTQ",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.banguat.gob.gt/"
+    "website": "https://www.banguat.gob.gt/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGT",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gt"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

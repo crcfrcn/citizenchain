@@ -405,13 +405,36 @@ fn update_and_add_account_keep_cid_as_the_target_key() {
             cid_number.clone(),
             account_name("更新后的机构全称".as_bytes()),
             account_name("更新简称".as_bytes()),
+            account_name("更新后的机构全称".as_bytes()),
+            account_name("更新简称".as_bytes()),
+            account_name("Updated Institution".as_bytes()),
+            account_name("Updated Inst.".as_bytes()),
             b"GD001-FRG00-000000001-2026".to_vec(),
             b"REGISTRY-ROLE".to_vec(),
         ));
+        let updated = Institutions::<Test>::get(&cid_number).expect("institution remains");
+        let before_names = Institutions::<Test>::get(&cid_number).unwrap();
+        for field in 0..6 {
+            for invalid in [vec![], b" name ".to_vec(), b"bad\nname".to_vec(), vec![0xff]] {
+                let mut names: Vec<AccountNameOf<Test>> = (0..6)
+                    .map(|_| b"Valid name".to_vec().try_into().unwrap()).collect();
+                names[field] = invalid.try_into().unwrap();
+                assert_noop!(PrivateEntity::update_institution_info(
+                    RuntimeOrigin::signed(registrar()), cid_number.clone(),
+                    names[0].clone(), names[1].clone(), names[2].clone(),
+                    names[3].clone(), names[4].clone(), names[5].clone(),
+                    b"GD001-FRG00-000000001-2026".to_vec(), b"REGISTRY-ROLE".to_vec()), Error::<Test>::EmptyAccountName);
+                assert_eq!(Institutions::<Test>::get(&cid_number).unwrap(), before_names);
+            }
+        }
+        assert_eq!(updated.full_name_zh.as_slice(), "更新后的机构全称".as_bytes());
+        assert_eq!(updated.short_name_zh.as_slice(), "更新简称".as_bytes());
+        assert_eq!(updated.full_name_en.as_slice(), b"Updated Institution");
+        assert_eq!(updated.short_name_en.as_slice(), b"Updated Inst.");
         assert_eq!(
             pallet::Institutions::<Test>::get(&cid_number)
                 .expect("机构必须存在")
-                .cid_short_name,
+                .short_name,
             account_name("更新简称".as_bytes())
         );
 

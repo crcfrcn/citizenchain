@@ -23,7 +23,7 @@ import { notice } from '../controls/notice';
 interface Props {
   auth: AdminAuth;
   cidNumber: string;
-  cidFullName: string;
+  fullName: string;
   /** 当前已有的账户列表(用于前端唯一性预校验) / List of existing accounts (used for front-end uniqueness pre-check) */
   existingAccounts: InstitutionAccount[];
   open: boolean;
@@ -39,7 +39,7 @@ interface FormValues {
 export const CreateAccountModal: React.FC<Props> = ({
   auth,
   cidNumber,
-  cidFullName,
+  fullName,
   existingAccounts,
   open,
   onCancel,
@@ -106,7 +106,7 @@ export const CreateAccountModal: React.FC<Props> = ({
         destroyOnClose
       >
         <div style={{ marginBottom: 12 }}>
-          <Typography.Text type="secondary">机构:{cidFullName}</Typography.Text>
+          <Typography.Text type="secondary">机构:{fullName}</Typography.Text>
           <br />
           <Typography.Text type="secondary" code style={{ fontSize: 11 }}>
             <IdentityCidText value={cidNumber} />

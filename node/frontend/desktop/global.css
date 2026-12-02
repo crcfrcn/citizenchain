@@ -4082,3 +4082,21 @@ select option:checked {
 
 /* 标题上下等距；上方沿用弹窗20px内边距。 / The top and bottom of the title are equidistant; the upper part follows the 20px inner margin of the pop-up window. */
 .address-scan-modal > .qr-instruction {margin: 0 0 20px;}
+
+/* 跨链页复用既有主题；金额和身份可完整换行。 / Exchange uses the existing theme with wrapping amounts and identities. */
+.exchange-page {display:grid;gap:16px;min-width:0;}
+.exchange-page h1 {margin:0;font-size:20px;}
+.exchange-forms {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;}
+.exchange-card,.exchange-review {display:grid;align-content:start;gap:12px;padding:18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);min-width:0;overflow-wrap:anywhere;}
+.exchange-page h2 {margin:0;font-size:17px;}
+.exchange-page label {display:grid;gap:6px;color:var(--text-secondary);}
+.exchange-page input,.exchange-page select,.exchange-page textarea {min-height:38px;width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-app);color:var(--text-primary);font:inherit;}
+.exchange-page button {min-height:38px;padding:8px 14px;background:var(--action-blue);color:white;border:0;border-radius:6px;cursor:pointer;}
+.exchange-page button:disabled {opacity:.5;cursor:not-allowed;}
+.exchange-page p {margin:0;line-height:1.5;}
+.exchange-page [role=alert] {color:#fca5a5;}
+.exchange-review dl {display:grid;gap:8px;margin:0;}
+.exchange-review dt {color:var(--text-secondary);}
+.exchange-review dd {margin:4px 0 0;overflow-wrap:anywhere;}
+.exchange-page pre {max-width:100%;overflow:auto;white-space:pre-wrap;}
+@media(max-width:900px) {.exchange-forms{grid-template-columns:1fr;}}

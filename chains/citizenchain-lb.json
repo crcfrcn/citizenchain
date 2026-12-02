@@ -1,9 +1,19 @@
 {
+  "description": "لبنان (LB); CC58 91; ليرة لبنانية (LBP). / 黎巴嫩公民链；编号91；黎巴嫩镑LBP。",
+  "name": "CitizenChainLB",
   "id": "citizenchain-lb",
+  "chainType": "Live",
+  "protocolId": "citizenchain-lb",
   "properties": {
     "countryCode": "LB",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "الجمهورية اللبنانية",
+      "short_name": "لبنان",
+      "full_name_zh": "黎巴嫩共和国",
+      "short_name_zh": "黎巴嫩",
+      "full_name_en": "Lebanese Republic",
+      "short_name_en": "Lebanon"
+    },
     "cc58Format": 91,
     "tokenSymbol": "LBP",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bdl.gov.lb/"
+    "website": "https://www.bdl.gov.lb/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainLB",
-  "chainType": "Live",
-  "protocolId": "citizenchain-lb"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

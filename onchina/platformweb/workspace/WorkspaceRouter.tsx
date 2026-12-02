@@ -82,7 +82,7 @@ function PasskeySetup() {
   const { auth } = useAuth();
   const { busy, register, refresh } = usePasskeyRegistration();
   return <Card variant="borderless" title="请先设置 Passkey 密钥">
-    <p>{auth?.cidShortName || '当前机构'} · {`${auth?.familyName ?? ''}${auth?.givenName ?? ''}` || '管理员'}</p>
+    <p>{auth?.shortName || '当前机构'} · {`${auth?.familyName ?? ''}${auth?.givenName ?? ''}` || '管理员'}</p>
     <p>首次登录必须完成密钥设置，设置成功后进入工作台。</p>
     <Button type="primary" loading={busy} onClick={() => void register()}>设置密钥</Button>
     <Button disabled={busy} onClick={() => void refresh().catch(error => notice.error(error, '密钥状态确认失败，请重试'))}>刷新状态</Button>

@@ -1,9 +1,19 @@
 {
+  "description": "Papua New Guinea (PG); CC58 122; Papua New Guinean Kina (PGK). / 巴布亚新几内亚公民链；编号122；巴布亚新几内亚基那PGK。",
+  "name": "CitizenChainPG",
   "id": "citizenchain-pg",
+  "chainType": "Live",
+  "protocolId": "citizenchain-pg",
   "properties": {
     "countryCode": "PG",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Independen Stet bilong Papua Niugini",
+      "short_name": "Papua Niugini",
+      "full_name_zh": "巴布亚新几内亚",
+      "short_name_zh": "巴布亚新几内亚",
+      "full_name_en": "Independent State of Papua New Guinea",
+      "short_name_en": "Papua New Guinea"
+    },
     "cc58Format": 122,
     "tokenSymbol": "PGK",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bankpng.gov.pg/"
+    "website": "https://www.bankpng.gov.pg/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainPG",
-  "chainType": "Live",
-  "protocolId": "citizenchain-pg"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

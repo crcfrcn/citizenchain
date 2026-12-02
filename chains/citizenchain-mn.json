@@ -1,9 +1,19 @@
 {
+  "description": "Монгол (MN); CC58 104; Монгол төгрөг (MNT). / 蒙古公民链；编号104；蒙古图格里克MNT。",
+  "name": "CitizenChainMN",
   "id": "citizenchain-mn",
+  "chainType": "Live",
+  "protocolId": "citizenchain-mn",
   "properties": {
     "countryCode": "MN",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Монгол улс",
+      "short_name": "Монгол улс",
+      "full_name_zh": "蒙古",
+      "short_name_zh": "蒙古",
+      "full_name_en": "Mongolia",
+      "short_name_en": "Mongolia"
+    },
     "cc58Format": 104,
     "tokenSymbol": "MNT",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.mongolbank.mn/"
+    "website": "https://www.mongolbank.mn/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainMN",
-  "chainType": "Live",
-  "protocolId": "citizenchain-mn"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -30,7 +30,7 @@ pub fn section(
 
 fn workspace_title(
     workspace_kind: WorkspaceKind,
-    cid_short_name: Option<&str>,
+    short_name: Option<&str>,
     institution_code: &str,
 ) -> String {
     let fallback = match workspace_kind {
@@ -41,7 +41,7 @@ fn workspace_title(
         WorkspaceKind::Public => "公权机构工作台",
         WorkspaceKind::Unincorporated => "非法人机构工作台",
     };
-    cid_short_name
+    short_name
         .map(str::trim)
         .filter(|v| !v.is_empty())
         .map(|v| format!("{v}工作台"))
@@ -76,7 +76,7 @@ pub fn own_institution_sections(_capabilities: CapabilitySet) -> Vec<WorkspaceSe
 pub fn build_institution_workspace(
     catalog: &crate::modules::ModuleCatalog,
     institution_code: &str,
-    cid_short_name: Option<&str>,
+    short_name: Option<&str>,
     capabilities: CapabilitySet,
     mut workspace_modules: Vec<WorkspaceModule>,
 ) -> InstitutionWorkspace {
@@ -96,7 +96,7 @@ pub fn build_institution_workspace(
     }
     InstitutionWorkspace {
         workspace_kind,
-        workspace_title: workspace_title(workspace_kind, cid_short_name, institution_code),
+        workspace_title: workspace_title(workspace_kind, short_name, institution_code),
         workspace_sections,
         workspace_modules,
     }

@@ -1,6 +1,6 @@
 //! 为节点启动配置所属GRANDPA权威密钥。 / Configure the GRANDPA authority key for the node startup.
 
-use crate::key::local::cid_short_name_by_grandpa_public_key;
+use crate::key::local::short_name_by_grandpa_public_key;
 use crate::key::local::grandpa_public_key_from_private_hex;
 use crate::key::local::restore_grandpa_persisted_state;
 use crate::key::local::save_grandpa_meta;
@@ -30,7 +30,7 @@ pub fn set_grandpa_key(
     let backup = snapshot_grandpa_persisted_state(&app)?;
     let normalized = normalize_grandpa_key(&key)?;
     let public_key = grandpa_public_key_from_private_hex(&normalized)?;
-    let cid_short_name = cid_short_name_by_grandpa_public_key(&public_key)?.ok_or_else(|| {
+    let short_name = short_name_by_grandpa_public_key(&public_key)?.ok_or_else(|| {
         format!("私钥与任何权威节点 GRANDPA 公钥不匹配（推导公钥: {public_key}）")
     })?;
 
@@ -38,7 +38,7 @@ pub fn set_grandpa_key(
     let result = apply_change(
         was_running,
         || {
-            save_grandpa_meta(&app, Some(cid_short_name.clone()), Some(public_key.clone()))?;
+            save_grandpa_meta(&app, Some(short_name.clone()), Some(public_key.clone()))?;
             write_grandpa_key_to_keystore(&app, &normalized, &public_key)
         },
         || (host.stop)(app.clone()),
@@ -66,7 +66,7 @@ pub fn set_grandpa_key(
 
     Ok(GrandpaKey {
         key: None,
-        cid_short_name: Some(cid_short_name),
+        short_name: Some(short_name),
     })
 }
 

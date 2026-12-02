@@ -1,9 +1,19 @@
 {
+  "description": "Tanzania (TZ); CC58 154; Shilingi ya Tanzania (TZS). / 坦桑尼亚公民链；编号154；坦桑尼亚先令TZS。",
+  "name": "CitizenChainTZ",
   "id": "citizenchain-tz",
+  "chainType": "Live",
+  "protocolId": "citizenchain-tz",
   "properties": {
     "countryCode": "TZ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Jamhuri ya Muungano wa Tanzania",
+      "short_name": "Tanzania",
+      "full_name_zh": "坦桑尼亚联合共和国",
+      "short_name_zh": "坦桑尼亚",
+      "full_name_en": "United Republic of Tanzania",
+      "short_name_en": "Tanzania"
+    },
     "cc58Format": 154,
     "tokenSymbol": "TZS",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bot.go.tz/"
+    "website": "https://www.bot.go.tz/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainTZ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-tz"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

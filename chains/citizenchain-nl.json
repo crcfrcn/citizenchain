@@ -1,9 +1,19 @@
 {
+  "description": "Nederland (NL); CC58 116; Nederlandse gulden (NLG). / 荷兰公民链；编号116；荷兰盾NLG。",
+  "name": "CitizenChainNL",
   "id": "citizenchain-nl",
+  "chainType": "Live",
+  "protocolId": "citizenchain-nl",
   "properties": {
     "countryCode": "NL",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Koninkrijk der Nederlanden",
+      "short_name": "Nederland",
+      "full_name_zh": "荷兰",
+      "short_name_zh": "荷兰",
+      "full_name_en": "Kingdom of the Netherlands",
+      "short_name_en": "Netherlands"
+    },
     "cc58Format": 116,
     "tokenSymbol": "NLG",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.dnb.nl/"
+    "website": "https://www.dnb.nl/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainNL",
-  "chainType": "Live",
-  "protocolId": "citizenchain-nl"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

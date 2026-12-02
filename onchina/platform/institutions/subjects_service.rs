@@ -10,7 +10,6 @@ pub const ACCOUNT_NAME_MAIN: &str = primitives::account_derive::RESERVED_NAME_MA
 
 pub const MAX_ACCOUNT_NAME_CHARS: usize = 30;
 pub const MAX_ACCOUNT_NAME_BYTES: usize = 128;
-pub const MAX_INSTITUTION_NAME_CHARS: usize = 30;
 pub const MAX_INSTITUTION_NAME_BYTES: usize = 128;
 pub const MAX_PERSON_NAME_CHARS: usize = 30;
 pub const MAX_PERSON_NAME_BYTES: usize = 128;
@@ -186,20 +185,18 @@ impl ServiceError {
 }
 
 /// 校验机构全称格式。 / The full name format of the verification institution.
-pub fn validate_cid_full_name(cid_full_name: &str) -> Result<String, ServiceError> {
-    let trimmed = cid_full_name.trim();
+pub fn validate_full_name(full_name: &str) -> Result<String, ServiceError> {
+    let trimmed = full_name.trim();
     if trimmed.is_empty() {
-        return Err(ServiceError::BadInput("cid_full_name is required"));
-    }
-    if trimmed.chars().count() > MAX_INSTITUTION_NAME_CHARS {
-        return Err(ServiceError::BadInput(
-            "cid_full_name too long (max 30 chars)",
-        ));
+        return Err(ServiceError::BadInput("full_name is required"));
     }
     if trimmed.len() > MAX_INSTITUTION_NAME_BYTES {
         return Err(ServiceError::BadInput(
-            "cid_full_name too long (max 128 bytes)",
+            "full_name too long (max 128 bytes)",
         ));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(ServiceError::BadInput("institution name contains control characters"));
     }
     Ok(trimmed.to_string())
 }

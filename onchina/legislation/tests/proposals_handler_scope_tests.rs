@@ -32,7 +32,7 @@ fn context(level: &str, institution: &str, province: &str, city: &str) -> AdminA
         scope_province_name: Some("广东省".into()),
         scope_city_name: None,
         scope_town_name: None,
-        cid_short_name: None,
+        short_name: None,
     }
 }
 

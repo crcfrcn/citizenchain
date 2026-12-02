@@ -1,9 +1,19 @@
 {
+  "description": "Australia (AU); CC58 7; Australian Dollar (AUD). / 澳大利亚公民链；编号7；澳大利亚元AUD。",
+  "name": "CitizenChainAU",
   "id": "citizenchain-au",
+  "chainType": "Live",
+  "protocolId": "citizenchain-au",
   "properties": {
     "countryCode": "AU",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Commonwealth of Australia",
+      "short_name": "Australia",
+      "full_name_zh": "澳大利亚联邦",
+      "short_name_zh": "澳大利亚",
+      "full_name_en": "Commonwealth of Australia",
+      "short_name_en": "Australia"
+    },
     "cc58Format": 7,
     "tokenSymbol": "AUD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.rba.gov.au/"
+    "website": "https://www.rba.gov.au/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainAU",
-  "chainType": "Live",
-  "protocolId": "citizenchain-au"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

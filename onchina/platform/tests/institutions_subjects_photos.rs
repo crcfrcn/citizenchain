@@ -14,7 +14,7 @@ fn institution_photo_uses_one_record_and_checks_ownership() {
     );
     let mut inst: Institution = serde_json::from_value(serde_json::json!({
         "status":"ACTIVE", "subjectProperty":"G", "chainStatus":"ACTIVE_ON_CHAIN",
-        "cidNumber":cid, "cidFullName":"测试机构", "cidShortName":"测试",
+        "cidNumber":cid, "fullName":"测试机构", "shortName":"测试",
         "category":"GOV_INSTITUTION", "p1":"0", "provinceName":"贵州省",
         "cityName":"绥阳市", "provinceCode":"GZ", "cityCode":"018",
         "institutionCode":"CREG", "createdAt":chrono::Utc::now()

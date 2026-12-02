@@ -1,9 +1,19 @@
 {
+  "description": "Guinea Ecuatorial (GQ); CC58 67; ekuele de Guinea Ecuatorial (GQE). / 赤道几内亚公民链；编号67；赤道几内亚埃奎勒GQE。",
+  "name": "CitizenChainGQ",
   "id": "citizenchain-gq",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gq",
   "properties": {
     "countryCode": "GQ",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "República de Guinea Ecuatorial",
+      "short_name": "Guinea Ecuatorial",
+      "full_name_zh": "赤道几内亚共和国",
+      "short_name_zh": "赤道几内亚",
+      "full_name_en": "Republic of Equatorial Guinea",
+      "short_name_en": "Equatorial Guinea"
+    },
     "cc58Format": 67,
     "tokenSymbol": "GQE",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.beac.int/"
+    "website": "https://www.beac.int/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGQ",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gq"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

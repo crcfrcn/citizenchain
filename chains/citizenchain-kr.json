@@ -1,9 +1,19 @@
 {
+  "description": "대한민국 (KR); CC58 9; 대한민국 원 (KRW). / 韩国公民链；编号9；韩元KRW。",
+  "name": "CitizenChainKR",
   "id": "citizenchain-kr",
+  "chainType": "Live",
+  "protocolId": "citizenchain-kr",
   "properties": {
     "countryCode": "KR",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "대한민국",
+      "short_name": "한국",
+      "full_name_zh": "大韩民国",
+      "short_name_zh": "韩国",
+      "full_name_en": "Republic of Korea",
+      "short_name_en": "South Korea"
+    },
     "cc58Format": 9,
     "tokenSymbol": "KRW",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bok.or.kr/eng/main/main.do"
+    "website": "https://www.bok.or.kr/eng/main/main.do",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainKR",
-  "chainType": "Live",
-  "protocolId": "citizenchain-kr"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

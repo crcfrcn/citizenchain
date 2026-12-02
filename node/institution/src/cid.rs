@@ -23,7 +23,7 @@ struct EligibleSearchEnvelope {
 struct CidEligibleRow {
     cid_number: String,
     #[serde(default)]
-    cid_full_name: Option<String>,
+    full_name: Option<String>,
     ref_property: String,
     #[serde(default)]
     sub_type: Option<String>,
@@ -44,7 +44,7 @@ struct CidEligibleRow {
 fn into_candidate(row: CidEligibleRow) -> EligibleClearingBankCandidate {
     EligibleClearingBankCandidate {
         cid_number: row.cid_number,
-        cid_full_name: row.cid_full_name.unwrap_or_default(),
+        full_name: row.full_name.unwrap_or_default(),
         ref_property: row.ref_property,
         sub_type: row.sub_type,
         parent_cid_number: row.parent_cid_number,

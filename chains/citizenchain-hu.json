@@ -1,9 +1,19 @@
 {
+  "description": "Magyarország (HU); CC58 75; magyar forint (HUF). / 匈牙利公民链；编号75；匈牙利福林HUF。",
+  "name": "CitizenChainHU",
   "id": "citizenchain-hu",
+  "chainType": "Live",
+  "protocolId": "citizenchain-hu",
   "properties": {
     "countryCode": "HU",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Magyarország",
+      "short_name": "Magyarország",
+      "full_name_zh": "匈牙利",
+      "short_name_zh": "匈牙利",
+      "full_name_en": "Hungary",
+      "short_name_en": "Hungary"
+    },
     "cc58Format": 75,
     "tokenSymbol": "HUF",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://english.mnb.hu/"
+    "website": "https://english.mnb.hu/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainHU",
-  "chainType": "Live",
-  "protocolId": "citizenchain-hu"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

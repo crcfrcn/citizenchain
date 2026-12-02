@@ -290,7 +290,7 @@ const FIELD_LABELS: Record<string, string> = {
   province: '省份',
   city: '城市',
   institution: '机构',
-  cidFullName: '机构全称',
+  fullName: '机构全称',
   cidNumber: '身份CID号',
   file: '文件',
   domain: '域名',

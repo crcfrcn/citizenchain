@@ -43,12 +43,20 @@
   field_label_zh: 地址库版本
 - field_key: challenge_id
   field_label_zh: 挑战编号
-- field_key: cid_full_name
-  field_label_zh: 机构全称
+- field_key: full_name
+  field_label_zh: 机构本国语言全称
 - field_key: cid_number
   field_label_zh: CID号
-- field_key: cid_short_name
-  field_label_zh: 机构简称
+- field_key: short_name
+  field_label_zh: 机构本国语言简称
+- field_key: full_name_zh
+  field_label_zh: 机构中文全称
+- field_key: short_name_zh
+  field_label_zh: 机构中文简称
+- field_key: full_name_en
+  field_label_zh: 机构英文全称
+- field_key: short_name_en
+  field_label_zh: 机构英文简称
 - field_key: city_code
   field_label_zh: 市级代码
 - field_key: citizen_status
@@ -324,3 +332,49 @@
 
 - field_key: fee_policy
   field_label_zh: 手续费处理
+
+- field_key: execution_chain
+  field_label_zh: 执行国家链
+
+- field_key: destination_chain
+  field_label_zh: 目标国家链
+
+- field_key: asset_origin
+  field_label_zh: 资产发行链创世哈希
+
+- field_key: transfer_amount
+  field_label_zh: 转出数量
+
+- field_key: input_asset
+  field_label_zh: 支付资产
+
+- field_key: output_asset
+  field_label_zh: 接收资产
+
+- field_key: amount_in
+  field_label_zh: 固定支付数量
+
+- field_key: amount_out
+  field_label_zh: 固定到账数量
+
+- field_key: amount_out_min
+  field_label_zh: 最少到账数量
+
+- field_key: amount_in_max
+  field_label_zh: 最大支付数量
+
+- field_key: account_preservation
+  field_label_zh: 账户存续
+  field_value_zh: "保留账户（调用参数）"
+
+- field_key: transfer_fee_notice
+  field_label_zh: 转账手续费说明
+  field_value_zh: "由执行链按自身规则收取该链本币；具体费率和扣费金额离线未核验。"
+
+- field_key: swap_fee_notice
+  field_label_zh: 兑换手续费说明
+  field_value_zh: "项目约定仅收0.1% LP费、不另收转账费；实际执行费率离线未核验。"
+
+- field_key: offline_scope
+  field_label_zh: 离线审阅范围
+  field_value_zh: "绿色仅表示动作已登记、载荷完整可解析及账户约束匹配，不表示链上状态、费用或到账结果已验证。"

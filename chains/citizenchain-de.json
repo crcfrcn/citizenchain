@@ -1,9 +1,19 @@
 {
+  "description": "Deutschland (DE); CC58 4; Deutsche Mark (DEM). / 德国公民链；编号4；德国马克DEM。",
+  "name": "CitizenChainDE",
   "id": "citizenchain-de",
+  "chainType": "Live",
+  "protocolId": "citizenchain-de",
   "properties": {
     "countryCode": "DE",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Bundesrepublik Deutschland",
+      "short_name": "Deutschland",
+      "full_name_zh": "德意志联邦共和国",
+      "short_name_zh": "德国",
+      "full_name_en": "Federal Republic of Germany",
+      "short_name_en": "Germany"
+    },
     "cc58Format": 4,
     "tokenSymbol": "DEM",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.bundesbank.de/en"
+    "website": "https://www.bundesbank.de/en",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainDE",
-  "chainType": "Live",
-  "protocolId": "citizenchain-de"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

@@ -16,9 +16,13 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct AppInstitutionDetail {
     pub(crate) cid_number: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) cid_full_name: Option<String>,
+    pub(crate) full_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) cid_short_name: Option<String>,
+    pub(crate) short_name: Option<String>,
+    pub(crate) full_name_zh: Option<String>,
+    pub(crate) short_name_zh: Option<String>,
+    pub(crate) full_name_en: Option<String>,
+    pub(crate) short_name_en: Option<String>,
     pub(crate) category: crate::codes::InstitutionCategory,
     pub(crate) p1: String,
     pub(crate) province_name: String,
@@ -50,8 +54,12 @@ pub(crate) struct AppInstitutionSearchQuery {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AppInstitutionSearchRow {
     pub(crate) cid_number: String,
-    pub(crate) cid_full_name: Option<String>,
-    pub(crate) cid_short_name: Option<String>,
+    pub(crate) full_name: Option<String>,
+    pub(crate) short_name: Option<String>,
+    pub(crate) full_name_zh: Option<String>,
+    pub(crate) short_name_zh: Option<String>,
+    pub(crate) full_name_en: Option<String>,
+    pub(crate) short_name_en: Option<String>,
     pub(crate) category: crate::codes::InstitutionCategory,
     pub(crate) province_name: String,
     pub(crate) city_name: String,
@@ -70,8 +78,12 @@ pub(crate) struct AppAccountEntry {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AppInstitutionAccounts {
     pub(crate) cid_number: String,
-    pub(crate) cid_full_name: String,
-    pub(crate) cid_short_name: String,
+    pub(crate) full_name: String,
+    pub(crate) short_name: String,
+    pub(crate) full_name_zh: String,
+    pub(crate) short_name_zh: String,
+    pub(crate) full_name_en: String,
+    pub(crate) short_name_en: String,
     pub(crate) accounts: Vec<AppAccountEntry>,
 }
 
@@ -98,7 +110,7 @@ pub(crate) async fn app_search_institutions(
             .query(
                 // 行政区名字按 code 现场从 china.sqlite 派生,DTO 仍带省/市名字; / The name of the administrative district is derived from china.sqlite according to code workspace, and DTO still has the name of the province/city;
                 // 库里只存 province_code/city_code,排序也按 code(同省/市稳定有序)。 / Only province_code/city_code is stored in the library, and the sorting is also by code (stable and orderly in the same province/city).
-                "SELECT cid_number, full_name, short_name, subject_kind, province_code, city_code
+                "SELECT cid_number, full_name, short_name, subject_kind, province_code, city_code, full_name_zh, short_name_zh, full_name_en, short_name_en
                  FROM subject
                  WHERE record_kind IN ('PUBLIC', 'PRIVATE')
                    AND state_code = 'ACTIVE'
@@ -127,8 +139,12 @@ pub(crate) async fn app_search_institutions(
                     );
                 AppInstitutionSearchRow {
                     cid_number: row.get(0),
-                    cid_full_name: row.get(1),
-                    cid_short_name: row.get(2),
+                    full_name: row.get(1),
+                    short_name: row.get(2),
+                    full_name_zh: row.get("full_name_zh"),
+                    short_name_zh: row.get("short_name_zh"),
+                    full_name_en: row.get("full_name_en"),
+                    short_name_en: row.get("short_name_en"),
                     category: parse_category(row.get::<_, String>(3).as_str()),
                     province_name,
                     city_name,
@@ -176,8 +192,12 @@ pub(crate) async fn app_get_institution(
         message: "ok".to_string(),
         data: AppInstitutionDetail {
             cid_number: inst.cid_number,
-            cid_full_name: inst.cid_full_name,
-            cid_short_name: inst.cid_short_name,
+            full_name: inst.full_name,
+            short_name: inst.short_name,
+            full_name_zh: inst.full_name_zh,
+            short_name_zh: inst.short_name_zh,
+            full_name_en: inst.full_name_en,
+            short_name_en: inst.short_name_en,
             category: inst.category,
             p1: inst.p1,
             province_name: inst.province_name,
@@ -248,8 +268,12 @@ pub(crate) async fn app_list_accounts(
         message: "ok".to_string(),
         data: AppInstitutionAccounts {
             cid_number,
-            cid_full_name: inst.cid_full_name.unwrap_or_default(),
-            cid_short_name: inst.cid_short_name.unwrap_or_default(),
+            full_name: inst.full_name.unwrap_or_default(),
+            short_name: inst.short_name.unwrap_or_default(),
+            full_name_zh: inst.full_name_zh.unwrap_or_default(),
+            short_name_zh: inst.short_name_zh.unwrap_or_default(),
+            full_name_en: inst.full_name_en.unwrap_or_default(),
+            short_name_en: inst.short_name_en.unwrap_or_default(),
             accounts,
         },
     })

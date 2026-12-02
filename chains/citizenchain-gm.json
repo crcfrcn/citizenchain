@@ -1,9 +1,19 @@
 {
+  "description": "Gambia (GM); CC58 65; Gambian Dalasi (GMD). / 冈比亚公民链；编号65；冈比亚达拉西GMD。",
+  "name": "CitizenChainGM",
   "id": "citizenchain-gm",
+  "chainType": "Live",
+  "protocolId": "citizenchain-gm",
   "properties": {
     "countryCode": "GM",
-    "enabled": false,
-    "status": "待完善",
+    "countryName": {
+      "full_name": "Republic of the Gambia",
+      "short_name": "Gambia",
+      "full_name_zh": "冈比亚共和国",
+      "short_name_zh": "冈比亚",
+      "full_name_en": "Republic of the Gambia",
+      "short_name_en": "Gambia"
+    },
     "cc58Format": 65,
     "tokenSymbol": "GMD",
     "tokenDecimals": null,
@@ -17,9 +27,21 @@
         "ed25519"
       ]
     },
-    "website": "https://www.cbg.gm/"
+    "website": "https://www.cbg.gm/",
+    "enabled": false,
+    "status": "待完善",
+    "ethereumChainId": null,
+    "evmDecimals": null,
+    "rpcUrl": null,
+    "institutionCatalog": null,
+    "sdkMinVersion": null,
+    "bootstrapUrl": null,
+    "apiUrl": null,
+    "mediaUrl": null
   },
-  "name": "CitizenChainGM",
-  "chainType": "Live",
-  "protocolId": "citizenchain-gm"
+  "bootNodes": [],
+  "telemetryEndpoints": null,
+  "codeSubstitutes": {},
+  "genesis": null,
+  "lightSyncState": null
 }

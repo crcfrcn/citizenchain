@@ -4,7 +4,7 @@ import React from 'react';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { CreateInstitutionForm } from '../controls/CreateInstitutionForm';
 import {
-  checkCidFullName,
+  checkFullName,
   createInstitution,
   searchParentInstitutions,
   type CreateInstitutionOutput,
@@ -23,7 +23,7 @@ export const EducationCreateModal: React.FC<Props> = (props) => (
   <CreateInstitutionForm
     {...props}
     category="EDUCATION_FORM"
-    checkCidFullName={checkCidFullName}
+    checkFullName={checkFullName}
     createInstitution={createInstitution}
     searchParentInstitutions={searchParentInstitutions}
   />

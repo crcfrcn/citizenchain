@@ -983,7 +983,7 @@ fn chain_spec_with_accounts(
     );
     properties.insert("tokenDecimals".into(), serde_json::json!(2));
     properties.insert("tokenSymbol".into(), serde_json::json!("GMB"));
-    crate::chain::ChainSpec::builder(wasm, None)
+    crate::chain::ChainSpec::builder(wasm, crate::chain::Extensions::default())
         .with_name("Ethereum RPC acceptance")
         .with_id("ethereum-rpc-acceptance")
         .with_chain_type(ChainType::Development)

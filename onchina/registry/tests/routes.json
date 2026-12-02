@@ -28,7 +28,7 @@
       "get"
     ],
     "handlers": [
-      "onchina::institutions::check_cid_full_name"
+      "onchina::institutions::check_full_name"
     ],
     "owner": "registry"
   },
