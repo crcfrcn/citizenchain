@@ -57,6 +57,10 @@ fn check_generated_files() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("qr-protocol 必须位于 citizenchain/crates/protocol")?;
     let cases = [
         (
+            "citizenchain/crates/protocol/lib/model.dart",
+            export_registry_dart()?,
+        ),
+        (
             "citizenwallet/lib/protocol/qr_bodies.g.dart",
             export_qr_bodies_dart()?,
         ),

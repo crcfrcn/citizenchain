@@ -79,3 +79,8 @@ registry/frontend/dist/
 /CLAUDE.md
 
 /target/
+
+# 纯Dart协议库的工具现场；产品应用各自保留依赖锁。
+/crates/protocol/.dart_tool/
+/crates/protocol/pubspec.lock
+/crates/protocol/build/
