@@ -1,4 +1,4 @@
-// 验证语言解析、系统跟随、显式保存及失败隔离。 / Verify locale resolution, persistence and failure isolation.
+// 验证共享地区解析、资源继承、动态参数和标准格式化。
 import 'package:language/language.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,11 +167,12 @@ void main() {
     const amount = '1.00';
     const address = '0x12345678';
     const memo = '备注{arg0}';
-    final detail = Language.reviewText(
-      en,
-      '转账 {arg0} {arg1} 给 {arg2}{arg3}',
-      [amount, 'GMB', address, ', memo: $memo'],
-    );
+    final detail = Language.reviewText(en, '转账 {arg0} {arg1} 给 {arg2}{arg3}', [
+      amount,
+      'GMB',
+      address,
+      ', memo: $memo',
+    ]);
     expect(detail, 'Transfer 1.00 GMB to 0x12345678, memo: 备注{arg0}');
     expect(Language.reviewText(en, '收款账户', const []), 'Recipient account');
     expect(Language.reviewText(en, '付款金额', const []), 'Payment amount');
@@ -180,5 +181,35 @@ void main() {
       'Unknown $address',
     );
     expect(en.authenticateToAddAccounts, isNot(en.authenticateWalletOperation));
+  });
+  test('公开消息访问支持手机和桌面ID，动态值保持原样，缺参拒绝', () {
+    const value = "SYNTHETIC {arg1} ' <tag>\n";
+    expect(
+      Language.get('en', 'walletCopiedValue', {'arg0': value}),
+      '$value copied',
+    );
+    expect(
+      Language.get('zh', 'walletCopiedValue', {'arg0': value}),
+      '${value}已复制',
+    );
+    expect(
+      Language.get('en', 'walletPinAttempts', {'arg0': 0}),
+      'Incorrect PIN. 0 attempts remaining',
+    );
+    expect(Language.get('en', '取消'), 'Cancel');
+    expect(Language.get('zh', '取消'), '取消');
+    expect(() => Language.get('en', 'walletPinAttempts'), throwsArgumentError);
+    expect(
+      () => Language.get('en', 'SYNTHETIC_UNKNOWN_KEY'),
+      throwsArgumentError,
+    );
+    expect(Language.countryOf(const Locale('zh', 'CN')), 'CN');
+    expect(
+      Language.countryOf(
+        const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+      ),
+      'TW',
+    );
+    expect(Language.countryOf(const Locale('en', 'US')), 'US');
   });
 }

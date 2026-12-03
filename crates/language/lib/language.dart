@@ -1,6 +1,7 @@
 // 公民产品共用语言资源与格式化；产品UI、偏好存储及生命周期由调用方持有。
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+
 import 'strings.dart';
 import 'cupertino.dart';
 import 'catalog.dart';
@@ -17,10 +18,16 @@ abstract final class Language {
   static const supportedLocales = AppStrings.supportedLocales;
   static AppStrings of(BuildContext context) => AppStrings.of(context);
   static AppStrings forLocale(Locale locale) => lookupAppStrings(locale);
-  static String get(String tag, String key, [Map<String, Object?> values = const {}]) =>
-      message(parseTag(tag), key, values);
-  static String message(Locale locale, String key, [Map<String, Object?> values = const {}]) =>
-      localizedMessage(forLocale(locale), key, values);
+  static String get(
+    String tag,
+    String key, [
+    Map<String, Object?> values = const {},
+  ]) => message(parseTag(tag), key, values);
+  static String message(
+    Locale locale,
+    String key, [
+    Map<String, Object?> values = const {},
+  ]) => localizedMessage(forLocale(locale), key, values);
   static String reviewText(
     AppStrings strings,
     String message,
@@ -725,8 +732,9 @@ abstract final class Language {
 
   static Locale parseTag(String value) {
     final parts = value.split('-');
-    if (!RegExp(r'^[a-z]{2,3}$').hasMatch(parts.first))
+    if (!RegExp(r'^[a-z]{2,3}$').hasMatch(parts.first)) {
       throw FormatException('Invalid locale tag', value);
+    }
     String? script, region;
     for (final part in parts.skip(1)) {
       if (script == null && RegExp(r'^[A-Z][a-z]{3}$').hasMatch(part)) {
@@ -756,11 +764,11 @@ abstract final class Language {
     return basicLocaleListResolution(preferences, supported);
   }
 
-
   static String countryOf(Locale locale) {
     final region = locale.countryCode;
     if (region != null && RegExp(r'^[A-Z]{2}$').hasMatch(region)) return region;
-    if (locale.languageCode == 'zh') return locale.scriptCode == 'Hant' ? 'TW' : 'CN';
+    if (locale.languageCode == 'zh')
+      return locale.scriptCode == 'Hant' ? 'TW' : 'CN';
     return flagCountries[locale.languageCode] ?? (throw StateError('语言旗帜未定义'));
   }
 }

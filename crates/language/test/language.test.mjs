@@ -29,6 +29,11 @@ test('全部桌面译文参数与英文声明相同，动态值不再次解析',
 
 test('标准复数、引号和变量保护不依赖某个产品',()=>{
  const source='{seconds, plural, one{1 second} other{{seconds} seconds}}';
+ const {bundles}=readCatalog();
+ assert.equal(formatMessage(bundles.en.signingSecondsLeft,'en',{seconds:1}),'Signing request expires in 1 second');
+ assert.equal(formatMessage(bundles.en.signingSecondsLeft,'en',{seconds:3}),'Signing request expires in 3 seconds');
+ assert.equal(formatMessage(bundles.en.memoBytes,'en',{bytes:1}),'1 byte');
+ assert.equal(formatMessage(bundles.en.memoBytes,'en',{bytes:3}),'3 bytes');
  assert.equal(formatMessage(source,'en',{seconds:1}),'1 second');
  assert.equal(formatMessage(source,'en',{seconds:3}),'3 seconds');
  assert.equal(formatMessage("It''s {value}",'en',{value:"{other} '<tag>'"}),"It's {other} '<tag>'");

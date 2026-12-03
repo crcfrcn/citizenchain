@@ -99,12 +99,12 @@ export async function prepareLanguage({output,source=sourceRoot,flutterRoot,envi
 import 'strings.dart';
 const Map<String,String> flagCountries = ${JSON.stringify(catalog.index.flagCountries,null,2)};
 String localizedMessage(AppStrings strings,String key,Map<String,Object?> values) {
-  Object value(String name) { if(!values.containsKey(name)) throw ArgumentError('语言消息缺少参数：'+name); return values[name] ?? ''; }
+  Object value(String name) { if(!values.containsKey(name)) throw ArgumentError('语言消息缺少参数：\$name'); return values[name] ?? ''; }
   String text(String name) => value(name).toString();
-  int integer(String name) { final result=value(name); if(result is! int) throw ArgumentError('语言参数必须为整数：'+name); return result; }
+  int integer(String name) { final result=value(name); if(result is! int) throw ArgumentError('语言参数必须为整数：\$name'); return result; }
   switch(key) {
 ${cases.join('\n')}
-    default: throw ArgumentError('语言资源键未声明：'+key);
+    default: throw ArgumentError('语言资源键未声明：\$key');
   }
 }
 `);

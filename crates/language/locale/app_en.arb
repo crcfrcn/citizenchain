@@ -7073,5 +7073,302 @@
         "type": "String"
       }
     }
+  },
+  "walletOpenReason": "Verify with biometrics to open CitizenWallet",
+  "walletScanInvalid": "Unable to recognize the signing request QR code",
+  "walletSignerMissing": "This device does not have the account specified by the signing request and cannot sign",
+  "walletSignerMismatch": "The account in this signing request does not belong to “{arg0}” and cannot sign in this wallet",
+  "@walletSignerMismatch": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletBindingUnavailable": "This wallet has no account available to bind",
+  "walletCannotSign": "Unable to sign",
+  "walletQrMissing": "No QR code detected",
+  "walletScanRequest": "Scan a signing request for “{arg0}”",
+  "@walletScanRequest": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletReceivingRequest": "Receiving signing request {arg0}%",
+  "@walletReceivingRequest": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletLoadFailed": "Failed to load wallet: {arg0}",
+  "@walletLoadFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletCreateDescription": "Generate a new recovery phrase and account 0",
+  "walletImportTitle": "Import wallet",
+  "walletImportDescription": "Restore an existing wallet using its recovery phrase",
+  "walletNameHint": "Enter a new name",
+  "walletAddTitle": "Add wallet",
+  "walletEmptyTitle": "No wallets yet",
+  "walletEmptyDescription": "Create or import a wallet to get started",
+  "walletSortFailed": "Failed to save order: {arg0}",
+  "@walletSortFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletKeyProtection": "Screen protection is unavailable. Private key hidden",
+  "walletKeyScreenshot": "Screenshot detected. Private key hidden. Do not save private keys in screenshots.",
+  "walletKeyRecording": "Screen recording detected. Private key hidden",
+  "walletCopiedValue": "{arg0} copied",
+  "@walletCopiedValue": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletAccountQr": "Show account code",
+  "walletAccountIdentifier": "Account identifier",
+  "walletComputerLabel": "(for computers)",
+  "walletHumanLabel": "(for people)",
+  "walletDeleteAccount": "Delete this account",
+  "walletPrivateLabel": "(for your eyes only)",
+  "walletRevealKey": "Tap to view private key",
+  "walletNoData": "No data",
+  "walletHide": "Hide",
+  "walletCopy": "Copy",
+  "walletPinTwice": "Enter the 6-digit PIN twice",
+  "walletPinMismatch": "The two entries do not match",
+  "walletDuressDifferent": "The anti-CCP duress PIN must differ from the app lock PIN",
+  "walletSaveRetry": "Failed to save. Please try again",
+  "walletDuressSetup": "Set anti-CCP duress PIN",
+  "walletPinInput": "Enter a 6-digit PIN",
+  "walletPinAgain": "Enter the PIN again",
+  "walletSaving": "Saving…",
+  "walletSave": "Save",
+  "walletPinSetup": "Set app PIN",
+  "walletEnterAgain": "Please enter it again",
+  "walletPinHint": "Please enter a 6-digit PIN",
+  "walletPinConfirm": "Confirm your PIN",
+  "walletPinEnter": "Enter app PIN",
+  "walletLockDisable": "Turn off app lock",
+  "walletPinCurrent": "Enter your current PIN to turn off app lock",
+  "walletOperationRetry": "Operation incomplete. Please try again later",
+  "walletPinRestart": "The entries do not match. Please start again",
+  "walletPinAttempts": "Incorrect PIN. {arg0} attempts remaining",
+  "@walletPinAttempts": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletWipeExit": "To protect data on this device, exit the app. Erasure will continue at the next launch.",
+  "walletDurationHours": "{arg0} h {arg1} min {arg2} s",
+  "@walletDurationHours": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      },
+      "arg2": {
+        "type": "String"
+      }
+    }
+  },
+  "walletDurationMinutes": "{arg0} min {arg1} s",
+  "@walletDurationMinutes": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      },
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "walletDurationSeconds": "{arg0} s",
+  "@walletDurationSeconds": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletLockRetry": "Too many failed verification attempts\nTry again in {arg0}",
+  "@walletLockRetry": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletDigitLabel": "Digit {arg0}",
+  "@walletDigitLabel": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletLoginExpired": "Login QR code has expired",
+  "walletLoginMismatch": "The account in the login QR code does not match the current account",
+  "walletParseFailed": "Parsing failed: {arg0}",
+  "@walletParseFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletSigningFailed": "Signing failed: {arg0}",
+  "@walletSigningFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletBack": "Back",
+  "walletScanLogin": "Scan to log in",
+  "walletAddressLabel": "Address",
+  "walletTimeRemaining": "Time remaining",
+  "walletSecondsCompact": "{arg0}s",
+  "@walletSecondsCompact": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletExpired": "Expired",
+  "walletLoginPrompt": "Confirm to sign in to {arg0} using the current wallet",
+  "@walletLoginPrompt": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletLoginConfirm": "Confirm login",
+  "walletLoginResponse": "Scan this QR code from the login page",
+  "walletSigningProtection": "Screen protection is unavailable. Signing details hidden",
+  "walletSigningCapture": "Screen capture or protection failure detected. Signing details hidden",
+  "walletOfflineFailed": "Offline signing failed",
+  "walletUpgradeReady": "The signing request format is valid. Check the upgrade digest before signing",
+  "walletSigningReady": "The signing request is valid: the action is registered and the payload can be parsed. Check the details before signing",
+  "walletActionUnknown": "Unregistered signing action",
+  "walletTransactionType": "Transaction type",
+  "walletSigningRefused": "Signing refused",
+  "walletUntranslatedField": "Untranslated field",
+  "walletSigningDetails": "Signing details",
+  "walletUpgradeDigest": "32-byte upgrade digest (hash)",
+  "walletUpgradeWarning": "Signs the received digest using the original protocol. The target chain cannot be identified from the digest alone",
+  "walletRequestId": "Request ID",
+  "walletSigningComplete": "Signing complete. Scan the signing response QR code below with the online phone",
+  "walletPhraseProtection": "Screen protection is unavailable. Recovery phrase hidden",
+  "walletPhraseScreenshot": "Screenshot detected. Recovery phrase hidden. Do not save recovery phrases in screenshots.",
+  "walletPhraseRecording": "Screen recording detected. Recovery phrase hidden",
+  "walletRevealPhrase": "View recovery phrase",
+  "walletPhraseWarning": "The recovery phrase can restore every account in this wallet. Disclosure can result in theft of assets.\n\nView it now?",
+  "walletAddClassic": "Add classical account",
+  "walletDeriveClassic": "Derive the next classical account",
+  "walletSpecifyClassic": "Specify classical account",
+  "walletIndexHint": "Enter 1–{arg0} (restore a specific account)",
+  "@walletIndexHint": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletAddQuantum": "Add quantum account",
+  "walletDeriveQuantum": "Derive the next quantum account",
+  "walletSpecifyQuantum": "Specify quantum account",
+  "walletSpecifyIndex": "Specify account index",
+  "walletIndexInvalid": "Enter a valid account index",
+  "walletAccountFailed": "Failed to add account: {arg0}",
+  "@walletAccountFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletPhraseSecret": "Recovery phrase (keep strictly confidential)",
+  "walletPhraseTap": "Tap to view recovery phrase",
+  "walletPhraseBackup": "Write down a backup. If you set a password when creating the wallet, the original password is also required to restore it",
+  "walletAddAccount": "Add account",
+  "walletRestoreAccounts": "Tip: After reinstalling or changing devices, importing the recovery phrase automatically restores only account 0. Add other accounts here using their exact indices (an offline device cannot check on-chain activity).",
+  "walletPhraseCounts": "12, 18 or 24",
+  "walletQrFailed": "Failed to generate QR code",
+  "walletCreateProtection": "Screen protection is unavailable. Cannot create wallet",
+  "walletCreateFailed": "Creation failed: {arg0}",
+  "@walletCreateFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletPhraseHidden": "Recovery phrase hidden. If you have not backed it up, verify your identity in wallet details to view it later",
+  "walletProtectionRetry": "Retry screen protection",
+  "walletBackupDone": "Backed up, finish",
+  "walletChooseCount": "Choose recovery phrase length",
+  "walletWords12": "12 words",
+  "walletWords18": "18 words",
+  "walletWords24": "24 words",
+  "walletEntropy256": "256-bit entropy, higher security",
+  "walletEntropy192": "192-bit entropy, balanced length and security",
+  "walletEntropy128": "128-bit entropy, standard security",
+  "walletPhrasePassword": "Keep your recovery phrase safe. If you set a password, remember it separately",
+  "walletPhraseHandwrite": "Recovery phrase (write down a backup; copying is disabled)",
+  "walletPhraseInput": "Enter recovery phrase",
+  "walletPhraseLength": "The recovery phrase must contain 12, 18 or 24 words",
+  "walletImportedName": "Imported “{arg0}”",
+  "@walletImportedName": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletImportFailed": "Import failed: {arg0}",
+  "@walletImportFailed": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletInputHidden": "Recovery phrase input hidden",
+  "walletDeleteConfirm": "Delete “{arg0}”?\nAll accounts and private keys in this wallet will be removed. Make sure you have backed up the recovery phrase.",
+  "@walletDeleteConfirm": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
+  },
+  "walletAccountDeletion": "Delete “{arg0}”?\nThis account can be restored by deriving it again from the wallet recovery phrase.",
+  "@walletAccountDeletion": {
+    "placeholders": {
+      "arg0": {
+        "type": "String"
+      }
+    }
   }
 }
