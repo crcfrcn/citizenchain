@@ -1,0 +1,12 @@
+{
+  "@@locale": "fr_CA",
+  "@@reviewStatus": "machine-draft",
+  "languageName": "Français (CA)",
+  "languageSettings": "Paramètres de langue",
+  "setLanguage": "Choisir la langue",
+  "followSystem": "Utiliser la langue du système",
+  "applicationSettings": "Application",
+  "networkSettings": "Paramètres réseau",
+  "chinaCitizenChain": "Chaîne citoyenne de Chine",
+  "citizenChain": "Chaîne citoyenne : {country}"
+}

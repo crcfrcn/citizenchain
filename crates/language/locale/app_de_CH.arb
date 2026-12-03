@@ -1,0 +1,12 @@
+{
+  "@@locale": "de_CH",
+  "@@reviewStatus": "machine-draft",
+  "languageName": "Deutsch (CH)",
+  "languageSettings": "Spracheinstellungen",
+  "setLanguage": "Sprache auswählen",
+  "followSystem": "Systemsprache verwenden",
+  "applicationSettings": "App",
+  "networkSettings": "Netzwerkeinstellungen",
+  "chinaCitizenChain": "Chinas Bürgerkette",
+  "citizenChain": "Bürgerkette: {country}"
+}

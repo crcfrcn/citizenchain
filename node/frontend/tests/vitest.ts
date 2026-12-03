@@ -1,3 +1,4 @@
+import {readNodeCatalog} from 'language/prepare';
 // 提供节点前端测试共用的Vitest辅助接口。 / Provide the Vitest auxiliary interface shared by the node front-end test.
 
 import { defineConfig, type UserConfig } from 'vitest/config';
@@ -17,10 +18,10 @@ export default defineConfig(async (): Promise<UserConfig> => ({
   // 测试根固定为前端包，避免从仓库根启动时在根目录生成测试缓存。 / The test root is fixed as a front-end package to avoid generating a test cache in the root directory when starting from the repository root.
   root: testRoot,
   esbuild: { jsx: 'automatic' },
-  ssr: { noExternal: ['@gmb/scanner-react', 'qrcode.react'] },
-  define: { FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
-  resolve: { dedupe: ['react', 'react-dom'] },
-  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../icons', import.meta.url)), fileURLToPath(new URL('../../../crates/scanner', import.meta.url)),fileURLToPath(new URL('../../../runtime/transaction/mldsa', import.meta.url))] } },
+  ssr: { noExternal: ['language', '@gmb/scanner-react', 'qrcode.react'] },
+  define: { __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
+  resolve: { dedupe: ['react', 'react-dom', 'intl-messageformat'] },
+  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../icons', import.meta.url)), fileURLToPath(new URL('../../../crates/scanner', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url)),fileURLToPath(new URL('../../../runtime/transaction/mldsa', import.meta.url))] } },
   test: {
     environment: 'jsdom',
     // Node 25宿主的实验性WebStorage不得覆盖jsdom提供的浏览器存储。 / The experimental WebStorage of the Node 25 host shall not override the browser storage provided by jsdom.

@@ -1,0 +1,7 @@
+arb-dir: locale
+template-arb-file: app_en.arb
+output-dir: lib
+output-localization-file: strings.dart
+output-class: AppStrings
+nullable-getter: false
+use-escaping: true

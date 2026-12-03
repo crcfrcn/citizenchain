@@ -1,0 +1,12 @@
+{
+  "@@locale": "en_IE",
+  "@@reviewStatus": "machine-draft",
+  "languageName": "English (IE)",
+  "languageSettings": "Language settings",
+  "setLanguage": "Set language",
+  "followSystem": "Follow system language",
+  "applicationSettings": "App",
+  "networkSettings": "Network settings",
+  "chinaCitizenChain": "China CitizenChain",
+  "citizenChain": "{country} CitizenChain"
+}

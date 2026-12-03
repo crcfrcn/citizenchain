@@ -1,0 +1,112 @@
+// 共用语言资源的读取、校验与普通工程装配；不改写正式源码或产品界面。
+import {readFileSync,writeFileSync,mkdirSync,cpSync,realpathSync} from 'node:fs';
+import {resolve,join,dirname,sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {execFileSync} from 'node:child_process';
+
+export const sourceRoot=dirname(dirname(fileURLToPath(import.meta.url)));
+const read=path=>JSON.parse(readFileSync(path,'utf8'));
+
+export function readCatalog({source=sourceRoot}={}){
+ const index=read(join(source,'locale/index.json')),bundles={};
+ if(index.version!==1||!Array.isArray(index.node?.keys))throw Error('语言资源声明无效');
+ for(const [tag,file]of Object.entries(index.locales)){
+  if(!/^[A-Za-z0-9_-]+\.arb$/u.test(file))throw Error('语言资源文件名无效');
+  bundles[tag]=read(join(source,'locale',file));
+ }
+ const base=bundles.en;
+ for(const key of Object.keys(base).filter(key=>!key.startsWith('@'))){if(typeof base[key]!=='string')throw Error('英文源词条无效：'+key);}
+ return {index,bundles};
+}
+
+// 地区标签按标准语言层级查找，不保存另一份地区译文或产品偏好。
+function bundleFor(catalog,tag){
+ const candidates=[tag,...tag.split('-').slice(0,-1).map((_v,i,a)=>a.slice(0,a.length-i).join('-'))];
+ const found=candidates.find(code=>catalog.bundles[code]);
+ if(!found)throw Error('语言资源未声明：'+tag);
+ const own=catalog.bundles[found],parent=catalog.index.inherits[found];
+ return parent?{...bundleFor(catalog,parent),...own}:own;
+}
+
+export function readNodeCatalog(options={}){
+ const catalog=readCatalog(options),{index,bundles}=catalog,resources={},parameters={};
+ for(const key of index.node.keys){
+  if(typeof bundles.en[key]!=='string')throw Error('桌面英文源词条缺失：'+key);
+  parameters[key]=Object.keys(bundles.en['@'+key]?.placeholders??{});
+ }
+ for(const code of index.node.languages){
+  const data=bundleFor(catalog,code),translation={};
+  for(const key of index.node.keys){
+   if(typeof data[key]!=='string'||!data[key].trim())throw Error('桌面译文缺失：'+code+' '+key);
+   translation[key]=data[key];
+  }
+  resources[code]={translation};
+ }
+ return {resources,parameters};
+}
+
+// 只在调用方拥有的本轮普通工程生成Flutter访问类，两个手机产品使用同一配方。
+export async function prepareLanguage({output,source=sourceRoot,flutterRoot,environment=process.env,execute}={}){
+ if(!output||!flutterRoot)throw Error('缺少语言输出目录或Flutter公开工具路径');
+ const origin=realpathSync(source),target=resolve(output);
+ if(target===origin||target.startsWith(origin+sep))throw Error('语言生成禁止写正式源码');
+ const catalog=readCatalog({source:origin});
+ const base=catalog.bundles.en;
+ const allKeys=Object.keys(base).filter(key=>!key.startsWith('@'));
+ const names=new Map(allKeys.filter(key=>/^[a-z][A-Za-z0-9_]*$/u.test(key)).map(key=>[key,key]));
+ const dynamicKeys=allKeys.filter(key=>!names.has(key));
+ for(const [i,key]of dynamicKeys.entries()){
+  const name='resourceMessage'+i;
+  if(names.has(name))throw Error('语言访问名称冲突');
+  names.set(key,name);
+ }
+ mkdirSync(target,{recursive:true});
+ for(const name of ['pubspec.yaml','l10n.yaml','lib','flags'])cpSync(join(origin,name),join(target,name),{recursive:true});
+ const locale=join(target,'locale');mkdirSync(locale,{recursive:true});
+ for(const [tag,file]of Object.entries(catalog.index.locales)){
+  const data=bundleFor(catalog,tag),filtered={};
+  if(data['@@locale'])filtered['@@locale']=data['@@locale'];
+  for(const key of allKeys.filter(key=>names.get(key)===key)){
+   if(Object.hasOwn(data,key))filtered[key]=data[key];
+   if(data['@'+key])filtered['@'+key]=data['@'+key];
+  }
+  for(const key of dynamicKeys){
+   const name=names.get(key);
+   if(Object.hasOwn(data,key))filtered[name]=data[key];
+   if(data['@'+key])filtered['@'+name]=data['@'+key];
+  }
+  writeFileSync(join(locale,file),JSON.stringify(filtered,null,2)+'\n');
+ }
+ const env={...environment};delete env.GH_TOKEN;delete env.GITHUB_TOKEN;
+ if(execute)await execute(join(flutterRoot,'bin/flutter'),['gen-l10n'],target,env);
+ else execFileSync(join(flutterRoot,'bin/flutter'),['gen-l10n'],{cwd:target,env,stdio:'inherit'});
+ // 访问层调用官方生成的getter，源消息ID不改名，也不维护旧键别名表。
+ const declarations=readFileSync(join(target,'lib/strings.dart'),'utf8');
+ const signatures=new Map();
+ for(const match of declarations.matchAll(/^  String get (\w+);/gmu))signatures.set(match[1],[]);
+ for(const match of declarations.matchAll(/^  String (\w+)\(([^)]*)\);/gmsu)){
+  signatures.set(match[1],[...match[2].matchAll(/\b(String|int|Object|num|double)\s+(\w+)/gu)].map(x=>({type:x[1],name:x[2]})));
+ }
+ const quote=value=>JSON.stringify(value).replace(/\$/gu,'\\$');
+ const cases=[];
+ for(const [key,name]of names){
+  const parameters=signatures.get(name);
+  if(!parameters)throw Error('官方语言访问接口缺失：'+name);
+  const args=parameters.map(p=>p.type==='int'?'integer('+quote(p.name)+')':p.type==='String'?'text('+quote(p.name)+')':'value('+quote(p.name)+')');
+  cases.push('    case '+quote(key)+': return strings.'+name+(parameters.length?'('+args.join(',')+')':'')+';');
+ }
+ writeFileSync(join(target,'lib/catalog.dart'),`// 来自共用声明和官方访问接口，只在本轮普通工程生成。
+import 'strings.dart';
+const Map<String,String> flagCountries = ${JSON.stringify(catalog.index.flagCountries,null,2)};
+String localizedMessage(AppStrings strings,String key,Map<String,Object?> values) {
+  Object value(String name) { if(!values.containsKey(name)) throw ArgumentError('语言消息缺少参数：'+name); return values[name] ?? ''; }
+  String text(String name) => value(name).toString();
+  int integer(String name) { final result=value(name); if(result is! int) throw ArgumentError('语言参数必须为整数：'+name); return result; }
+  switch(key) {
+${cases.join('\n')}
+    default: throw ArgumentError('语言资源键未声明：'+key);
+  }
+}
+`);
+ return target;
+}

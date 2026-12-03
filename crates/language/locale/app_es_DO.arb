@@ -1,0 +1,12 @@
+{
+  "@@locale": "es_DO",
+  "@@reviewStatus": "machine-draft",
+  "languageName": "Español (DO)",
+  "languageSettings": "Configuración de idioma",
+  "setLanguage": "Seleccionar idioma",
+  "followSystem": "Usar idioma del sistema",
+  "applicationSettings": "Aplicación",
+  "networkSettings": "Configuración de red",
+  "chinaCitizenChain": "Cadena ciudadana de China",
+  "citizenChain": "Cadena ciudadana: {country}"
+}

@@ -1,3 +1,4 @@
+import {readNodeCatalog} from 'language/prepare';
 // 配置节点React前端构建、测试及链原语常量注入。 / Configure node React front-end construction, testing and chain original constant injection.
 
 import {fileURLToPath} from 'node:url';
@@ -42,10 +43,10 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
   plugins: [react(), qrNoticePlugin()],
   // 国家JSON按字段导入，未使用的创世WASM和patch由打包器移除。 / Tree-shake unused genesis fields from named JSON imports.
   json: { namedExports: true, stringify: false },
-  define: { FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: await qrWasmDefinition() },
+  define: { __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: await qrWasmDefinition() },
   // 本仓扫码组件与宿主共用同一React实例，避免链接包加载第二套Hooks运行库。 / The scanning component of this warehouse shares the same React instance with the host to avoid the link package loading the second set of Hooks runtime libraries.
   resolve: {
-    dedupe: ['react', 'react-dom'],
+    dedupe: ['react', 'react-dom', 'intl-messageformat'],
   },
   build: {
     outDir: process.env.CITIZENCHAIN_FRONTEND_DIST || join(tmpdir(), 'citizenchain', 'node-frontend')

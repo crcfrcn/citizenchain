@@ -20,6 +20,9 @@
     "paths": {
       "@gmb/scanner-react": [
         "../../crates/scanner/src/index.ts"
+      ],
+      "intl-messageformat": [
+        "./node_modules/intl-messageformat"
       ]
     },
     "types": [
@@ -27,7 +30,8 @@
       "react",
       "react-dom",
       "vite/client"
-    ]
+    ],
+    "allowJs": true
   },
   "include": [
     "**/*.ts",

@@ -1,0 +1,12 @@
+{
+  "@@locale": "pt_PT",
+  "@@reviewStatus": "machine-draft",
+  "languageName": "Português (PT)",
+  "languageSettings": "Definições de idioma",
+  "setLanguage": "Selecionar idioma",
+  "followSystem": "Usar idioma do sistema",
+  "applicationSettings": "Aplicação",
+  "networkSettings": "Definições de rede",
+  "chinaCitizenChain": "Cadeia cidadã da China",
+  "citizenChain": "Cadeia cidadã: {country}"
+}

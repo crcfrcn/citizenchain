@@ -8,6 +8,7 @@ import {CitizenSignatureModal} from "../desktop/signing";
 import {TransferForm} from '../onchain/TransferForm';
 import {QrSession} from '@gmb/scanner-react';
 import {changeLanguage, english, i18n, savedLanguage, languages, resources} from '../client/format';
+import {messageParameters} from 'language';
 import {homeNodeApi} from '../control/api';
 import ts from 'typescript';
 import {readdirSync} from 'node:fs';
@@ -155,7 +156,7 @@ it('主要语言从完整资源派生，逐项切换和恢复，不回退成中�
  const view=render(<App/>);
  for(const item of languages){
   const pack=resources[item.code].translation;expect(Object.keys(pack).sort()).toEqual(Object.keys(english).sort());
-  for(const [key,value]of Object.entries(pack)){expect(typeof value,key).toBe('string');expect(value.trim(),key).not.toBe('');expect((value.match(/\{\{[^}]+\}\}/g)??[]).sort(),key).toEqual((key.match(/\{\{[^}]+\}\}/g)??[]).sort());}
+  for(const [key,value]of Object.entries(pack)){expect(typeof value,key).toBe('string');expect(value.trim(),key).not.toBe('');expect(messageParameters(value).sort(),key).toEqual(messageParameters(english[key]).sort());}
   await act(()=>changeLanguage(item.code));expect(savedLanguage()).toBe(item.code);expect(document.documentElement.lang).toBe(item.code);
   expect(view.container.querySelector('.app-brand')!.textContent).toContain(pack['公民链']);
   expect(view.container.querySelector('.language-button')!.textContent).toBe(item.label);
