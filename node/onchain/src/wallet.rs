@@ -57,7 +57,7 @@ fn decode_store(raw: &str) -> Result<WalletStore, String> {
 }
 
 fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(nodedesktop::security::app_data_dir(app)?.join("cold-wallets.json"))
+    Ok(nodedesktop::security::national_data_dir(app)?.join("cold-wallets.json"))
 }
 
 pub(crate) fn load(app: &AppHandle) -> Result<WalletStore, String> {

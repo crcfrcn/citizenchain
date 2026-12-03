@@ -69,12 +69,7 @@ pub fn sanitize_path(path: &Path) -> String {
         .to_string()
 }
 
-/// 桌面与CLI使用公共存储库的同一个根目录。 / Desktop and CLI share one storage-root implementation.
-pub fn app_data_dir(_app: &AppHandle) -> Result<PathBuf, String> {
-    let path = default_data_root()?;
-    private::Directory::open(&path, true)?;
-    Ok(path)
-}
+/// 桌面与CLI共用国家目录的父目录。 / Desktop and CLI share the parent of national directories.
 pub fn default_data_root() -> Result<PathBuf, String> {
     private::data_root()
 }
@@ -82,8 +77,8 @@ pub fn chain_data_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
     private::country_dir(root, id)
 }
 /// 本国目录使用国码所选登记的链ID，加载器保持同国校验。 / National directories use the chain ID selected by the country code; loading enforces that identity.
-pub fn national_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let path = chain_data_dir(&app_data_dir(app)?, primitives::core_const::CHAIN_ID)?;
+pub fn national_data_dir(_app: &AppHandle) -> Result<PathBuf, String> {
+    let path = chain_data_dir(&default_data_root()?, primitives::core_const::CHAIN_ID)?;
     private::Directory::open(&path, true)?;
     Ok(path)
 }
@@ -184,7 +179,7 @@ fn rotate_audit_log_if_needed(path: &Path) -> Result<(), String> {
 }
 
 pub fn append_audit_log(app: &AppHandle, action: &str, status: &str) -> Result<(), String> {
-    append_audit_log_at(&app_data_dir(app)?, action, status)
+    append_audit_log_at(&national_data_dir(app)?, action, status)
 }
 
 /// 节点后台任务使用其已核对的数据根目录，复用同一审计文件、锁和轮转实现。 / The background task of the node uses its checked data root directory to reuse the same audit file, lock and rotation.

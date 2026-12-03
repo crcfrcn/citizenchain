@@ -9,7 +9,7 @@ use nodecontrol::state::lock_node_lifecycle;
 use nodecontrol::state::set_runtime_state;
 use nodecontrol::state::AppState;
 use nodecontrol::state::NodeLifecycleState;
-use nodedesktop::security::app_data_dir as node_data_dir;
+use nodedesktop::security::default_data_root;
 
 use std::path::PathBuf;
 
@@ -183,7 +183,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
         // `--clearing-bank` 启动。 / '--clearing-bank` starts.
 
         // 准备启动参数。 / Prepare to start the parameters.
-        let base_path = node_data_dir(&app)?;
+        let base_path = default_data_root()?;
         let initializing = needs_local_chain_initialization(&base_path)?;
         if initializing {
             set_runtime_state(

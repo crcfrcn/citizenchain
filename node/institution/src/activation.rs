@@ -33,7 +33,7 @@ pub struct RoleAccessRequest {
 }
 use nodeclient::signing::now_secs;
 fn path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    Ok(nodedesktop::security::app_data_dir(app)?.join("role-access.json"))
+    Ok(nodedesktop::security::national_data_dir(app)?.join("role-access.json"))
 }
 fn load(app: &AppHandle) -> Result<Vec<RoleAccess>, String> {
     match std::fs::read_to_string(path(app)?) {

@@ -69,7 +69,7 @@ impl NodeMode {
 }
 
 fn node_mode_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(nodedesktop::security::app_data_dir(app)?.join(NODE_MODE_FILE_NAME))
+    Ok(nodedesktop::security::national_data_dir(app)?.join(NODE_MODE_FILE_NAME))
 }
 
 fn load_selected_node_mode(app: &AppHandle) -> Result<NodeMode, String> {

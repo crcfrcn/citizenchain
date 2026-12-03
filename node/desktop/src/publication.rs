@@ -121,7 +121,10 @@ pub fn publish_desktop_rpc_certificate(app: &tauri::AppHandle) -> Result<(), Str
     if !formal_rpc_certificate_profile(profile.as_deref(), cfg!(debug_assertions))? {
         return Ok(());
     }
-    let directory = crate::security::default_data_root()?;
+    let directory = crate::security::chain_data_dir(
+        &crate::security::default_data_root()?,
+        primitives::core_const::CHAIN_ID,
+    )?;
     // 在既有目录工具创建/设权之前检查，避免顺着异常链接修改其它位置的权限。 / Check before creating/positioning the existing directory tool to avoid modifying the permissions of other locations along the abnormal link.
     match std::fs::symlink_metadata(&directory) {
         Ok(_) => {
@@ -132,7 +135,7 @@ pub fn publish_desktop_rpc_certificate(app: &tauri::AppHandle) -> Result<(), Str
         }
         Err(_) => return Err("公开证书目录不可用".into()),
     }
-    if crate::security::app_data_dir(app)? != directory {
+    if crate::security::national_data_dir(app)? != directory {
         return Err("公开证书目录与正式节点不一致".into());
     }
     let certificate = crate::tls::desktop_rpc_certificate().ok_or("桌面 RPC 公开证书尚未准备")?;

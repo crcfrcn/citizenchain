@@ -1,5 +1,10 @@
 // 声明公民链节点的平台、配置需求和控制台动作。 / Declare the platform, configuration requirements and console actions of the CitizenChain node.
 
+import {readFileSync} from 'node:fs';
+
+// 目录身份读取既有冻结链规，不另建国家名称表。 / Read directory identity from the existing frozen specification without another country table.
+export const chainId=JSON.parse(readFileSync(new URL('../chains/citizenchain-cn.json',import.meta.url),'utf8')).id;
+
 export const manifest=Object.freeze({
   "schema": 1,
   "product_id": "citizenchain",
@@ -71,7 +76,7 @@ export const runtimeUpgrade=Object.freeze({platform:'wasm',files:product.platfor
   secretRefs:[{name:'NRC_PUBLICKEY'},{name:'NODE_WSS'}]});
 export const deployment=Object.freeze({platform:'linux-arm',repository:product.repository,product:product.id,workflow:'linuxarm.yml',
   work:'/var/lib/citizenchain-deploy',service:'citizenchain-node.service',package:'citizenchain',executable:'/usr/bin/citizenchain',
-  helper:'/usr/local/sbin/citizenchain-deploy',unit:'citizenchain-deploy',data:'/opt/citizenchain/chains',
+  helper:'/usr/local/sbin/citizenchain-deploy',unit:'citizenchain-deploy',data:`/opt/${chainId}`,
   serviceFile:'/etc/systemd/system/citizenchain-node.service',architecture:'arm64',sshUser:'ubuntu',ready:'deploy-ready:arm64:release'});
 
 // 只交付产品声明和所需输入；Runtime读取基线归自身入口，派发观察仍归通用调用方。 / Only deliver the product statement and the required input; the Runtime reading baseline belongs to its own entrance, and the distribution observation still belongs to the general caller.

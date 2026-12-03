@@ -8,8 +8,8 @@ Type=simple
 User=citizenchain
 # 权威引导节点只公开 P2P；RPC 保持回环监听，供本机组件和后续受控 Tunnel 使用。 / The authoritative boot node is only open to P2P; RPC maintains loop monitoring for local components and subsequent controlled Tunnel use.
 ExecStart=/usr/bin/citizenchain \
-  --base-path /opt/citizenchain/chains \
-  --node-key-file /opt/citizenchain/chains/citizenchain-cn/network/secret_ed25519 \
+  --base-path /opt \
+  --node-key-file /opt/citizenchain-cn/network/secret_ed25519 \
   --validator \
   --rpc-port 9944 \
   --rpc-methods Safe \
@@ -35,7 +35,7 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/citizenchain/chains
+ReadWritePaths=/opt/citizenchain-cn
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

@@ -144,7 +144,7 @@ fn lock_or_reset<'a, T: Default>(mutex: &'a Mutex<T>, name: &str) -> MutexGuard<
 }
 
 fn mining_cache_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(nodedesktop::security::app_data_dir(app)?.join(MINING_CACHE_FILENAME))
+    Ok(nodedesktop::security::national_data_dir(app)?.join(MINING_CACHE_FILENAME))
 }
 
 fn persist_mining_cache(app: &AppHandle, cache: &MiningComputationCache) -> Result<(), String> {

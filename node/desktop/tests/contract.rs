@@ -20,13 +20,13 @@ fn desktop_prefix_uses_national_protocol_constant() {
 
 #[test]
 fn national_directory_is_a_single_child_and_never_crosses_countries() {
-    let root = std::path::Path::new("chains");
+    let root = std::path::Path::new("data");
     assert_eq!(
         crate::security::chain_data_dir(root, "citizenchain-cn").unwrap(),
         root.join("citizenchain-cn")
     );
     assert_ne!(
-        crate::security::chain_data_dir(std::path::Path::new("chains.dev"), "citizenchain-cn")
+        crate::security::chain_data_dir(&root.join("dev"), "citizenchain-cn")
             .unwrap(),
         root.join("citizenchain-cn")
     );

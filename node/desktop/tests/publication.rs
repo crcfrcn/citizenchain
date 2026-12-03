@@ -142,6 +142,33 @@ fn public_certificate_write_failure_is_not_reported_as_delivery() {
 }
 
 #[test]
+fn runtime_directory_matches_national_profiles_on_all_platforms() {
+    let node = std::env::var_os("NODE").expect("目录回归缺少产品已交付的NODE");
+    let entry = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent().unwrap().parent().unwrap().join("scripts/runtime.mjs");
+    let code = r#"
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+const {runtimeDataDirectory}=await import(pathToFileURL(process.argv[1]));
+for(const [platform,environment,expected] of [
+ ['darwin',{},'/home/user/Library/Application Support/citizenchain-cn'],
+ ['win32',{APPDATA:'/roaming'},'/roaming/citizenchain-cn'],
+ ['linux',{XDG_DATA_HOME:'/xdg'},'/xdg/citizenchain-cn'],
+ ['linux',{},'/home/user/.local/share/citizenchain-cn']]){
+ assert.equal(runtimeDataDirectory(platform,environment,'/home/user'),expected);
+ for(const profile of ['dev','development','debug']){
+  assert.equal(runtimeDataDirectory(platform,{...environment,CITIZENCHAIN_DATA_PROFILE:profile},'/home/user'),expected.replace('/citizenchain-cn','/dev/citizenchain-cn'));
+ }
+ assert.throws(()=>runtimeDataDirectory(platform,{...environment,CITIZENCHAIN_DATA_PROFILE:'other'},'/home/user'));
+}
+"#;
+    let result = std::process::Command::new(node)
+        .args(["--input-type=module", "-e", code])
+        .arg(entry).output().unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
+
+#[test]
 fn public_certificate_real_node_https_accepts_only_current_valid_loopback_identity() {
     use rustls::pki_types::PrivatePkcs8KeyDer;
     use std::{

@@ -406,11 +406,10 @@ WASM_FILE="$NORMAL_WASM" cargo --config config.toml build --locked --release -p 
 
 四平台应用标识统一按平台名称加产品ID生成：`macOS.citizenchain`、`Windows.citizenchain`、`LinuxARM.citizenchain`、`LinuxAMD.citizenchain`。同步应用、安装器和快捷方式的身份，使用匹配的 Apple App ID 与签名描述文件，并将软件更新来源设置为本国 Fork 的发布仓库。<br>Generate application identifiers from platform name plus product ID: macOS.citizenchain, Windows.citizenchain, LinuxARM.citizenchain, and LinuxAMD.citizenchain. Align application, installer, and shortcut identities, use matching Apple App IDs and provisioning profiles, and configure updates from the national fork release repository.
 
-桌面正式数据根目录为系统用户数据目录下的 `chains`，开发目录为 `chains.dev`；两者内部按本国链规ID使用 `citizenchain-xx`。源码根目录中的同名 `chains/` 是链规目录，与安装后的用户数据库目录用途不同。<br>Desktop production data uses chains under the OS user-data directory; development uses chains.dev. Both contain citizenchain-xx derived from the national specification ID. The source repository’s chains directory contains chain specifications and serves a different purpose from installed user databases.
+正式数据直接位于系统用户数据目录下的 `citizenchain-xx`；开发数据位于 `dev/citizenchain-xx`，国家ID沿用本国链规。源码根目录的 `chains/` 仍用于链规文件。<br>Production data belongs directly to citizenchain-xx under OS user data; development uses dev/citizenchain-xx. Both use the national specification ID. The source repository's chains directory still contains specification files.
 
 ```text
-chains/                          # production; use chains.dev/ for development
-└── citizenchain-xx/
+citizenchain-xx/                  # development: dev/citizenchain-xx/
     ├── full/                    # public-chain ledger database
     ├── keystore/                # powr and GRANDPA keys
     ├── network/                 # P2P data and secret_ed25519
@@ -420,7 +419,7 @@ chains/                          # production; use chains.dev/ for development
     └── grandpa-key-change.json
 ```
 
-桌面和CLI使用同一套国家路径。CLI的 `--base-path` 指向国家目录的父目录，例如 `/opt/citizenchain/chains`；不要再附加国家ID，否则会重复嵌套。默认国家沿用本国编译的CHAIN_ID；显式密钥路径继续生效。密钥只在当前国家读写，不能广播写入其他国家目录。<br>Desktop and CLI share the same national paths. CLI --base-path names the parent of national directories, for example /opt/citizenchain/chains. Do not append the country ID again. The default country retains the fork’s compiled CHAIN_ID; explicit key paths remain effective. Key operations are confined to the current country and never broadcast into other national directories.
+桌面和CLI使用同一套国家路径。CLI的 `--base-path` 指向国家目录的父目录，例如 `/opt`；不要再附加国家ID，否则会重复嵌套。服务写权限只授予 `/opt/citizenchain-xx`。默认国家沿用本国编译的CHAIN_ID；显式密钥路径继续生效。密钥只在当前国家读写。<br>Desktop and CLI share national paths. CLI --base-path names the parent of national directories, such as /opt; do not append the country ID twice. Grant service writes only to /opt/citizenchain-xx. The compiled CHAIN_ID selects the default country; explicit key paths remain effective and key operations stay within that country.
 
 链上机构服务平台的数据同样归本国家目录管理。按本国 Fork 的平台声明设置模块、TLS 与 PostgreSQL 数据位置，保持账本、密钥、P2P 和机构服务数据按国家隔离。<br>Institutional service-platform data also belongs to the national directory. Configure module, TLS, and PostgreSQL data locations from the national fork platform declarations, keeping ledger, keys, P2P, and institutional service data isolated by country.
 
@@ -428,19 +427,19 @@ chains/                          # production; use chains.dev/ for development
 
 以下示例启动同时承担 PoW 和 GRANDPA 的权威节点。将 `xx` 替换为本国小写代码，准备本机密钥文件；RPC 配置要求见第 20 条。<br>The example starts an authority node serving both PoW and GRANDPA. Replace `xx` with the lowercase national code and prepare the local key file. See Article 20 for RPC configuration requirements.
 
-操作顺序 7：在本国新节点主机准备目录、网络身份与权威密钥。下面命令由已拥有 `/opt/citizenchain` 写权限的节点运行用户执行；`xx` 替换为本国代码。先核对冻结链规中的机构权威公钥，再交互导入对应私钥。<br>Step 7: prepare directories, network identity, and authority keys on the new national node host. Run these commands as the node user with write access to `/opt/citizenchain`; replace `xx` with the national code. Check the institution authority public keys in the frozen specification before interactively importing the matching private keys.
+操作顺序 7：由管理员先准备归节点运行用户所有的 `/opt/citizenchain-xx`，再由该用户准备网络身份与权威密钥；`xx` 替换为本国代码。先核对冻结链规中的机构权威公钥，再交互导入对应私钥。<br>Step 7: an administrator first prepares /opt/citizenchain-xx owned by the node user. That user then prepares network identity and authority keys; replace xx with the national code. Check authority public keys in the frozen specification before interactively importing the matching private keys.
 
 ```sh
 umask 077
-export CC_BASE=/opt/citizenchain
-mkdir -p "$CC_BASE/chains/citizenchain-xx/network" "$CC_BASE/chains/citizenchain-xx/tls"
-install -m 600 chains/citizenchain-xx.json "$CC_BASE/chain-spec.json"
-if test ! -e "$CC_BASE/chains/citizenchain-xx/network/secret_ed25519"; then
+export CC_BASE=/opt
+mkdir -p "$CC_BASE/citizenchain-xx/network" "$CC_BASE/citizenchain-xx/tls"
+install -m 600 chains/citizenchain-xx.json "$CC_BASE/citizenchain-xx/chain-spec.json"
+if test ! -e "$CC_BASE/citizenchain-xx/network/secret_ed25519"; then
   CITIZENCHAIN_HEADLESS=1 citizenchain key generate-node-key \
-    --file "$CC_BASE/chains/citizenchain-xx/network/secret_ed25519"
+    --file "$CC_BASE/citizenchain-xx/network/secret_ed25519"
 fi
 CITIZENCHAIN_HEADLESS=1 citizenchain key insert \
-  --chain "$CC_BASE/chain-spec.json" --base-path "$CC_BASE/chains" \
+  --chain "$CC_BASE/citizenchain-xx/chain-spec.json" --base-path "$CC_BASE" \
   --key-type gran --scheme ed25519
 ```
 
@@ -449,15 +448,15 @@ CITIZENCHAIN_HEADLESS=1 citizenchain key insert \
 操作顺序 8：CLI 的 RPC 证书必须预先提供。下面只为本机 HTTPS 回源生成带127.0.0.1标识的证书；公网 HTTPS 网关另用可验证证书。私钥转为当前加载器要求的 PKCS#8 DER，证书链保留 PEM。<br>Step 8: provide the CLI RPC certificate in advance. The example generates a certificate identifying 127.0.0.1 solely for local HTTPS upstream connections. Use a verifiable certificate separately at the public HTTPS gateway. Convert the private key to PKCS#8 DER as required by the current loader and keep the certificate chain in PEM.
 
 ```sh
-test ! -e "$CC_BASE/chains/citizenchain-xx/tls/rpc-key.pem"
+test ! -e "$CC_BASE/citizenchain-xx/tls/rpc-key.pem"
 openssl req -x509 -newkey rsa:3072 -nodes -days 365 \
-  -keyout "$CC_BASE/chains/citizenchain-xx/tls/rpc-key.pem" -out "$CC_BASE/chains/citizenchain-xx/tls/rpc-cert.pem" \
+  -keyout "$CC_BASE/citizenchain-xx/tls/rpc-key.pem" -out "$CC_BASE/citizenchain-xx/tls/rpc-cert.pem" \
   -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1'
-openssl pkcs8 -topk8 -nocrypt -in "$CC_BASE/chains/citizenchain-xx/tls/rpc-key.pem" \
-  -outform DER -out "$CC_BASE/chains/citizenchain-xx/tls/rpc-key.der"
-chmod 600 "$CC_BASE/chains/citizenchain-xx/tls/"*
-export CITIZENCHAIN_RPC_TLS_CERTIFICATE="$CC_BASE/chains/citizenchain-xx/tls/rpc-cert.pem"
-export CITIZENCHAIN_RPC_TLS_PRIVATE_KEY="$CC_BASE/chains/citizenchain-xx/tls/rpc-key.der"
+openssl pkcs8 -topk8 -nocrypt -in "$CC_BASE/citizenchain-xx/tls/rpc-key.pem" \
+  -outform DER -out "$CC_BASE/citizenchain-xx/tls/rpc-key.der"
+chmod 600 "$CC_BASE/citizenchain-xx/tls/"*
+export CITIZENCHAIN_RPC_TLS_CERTIFICATE="$CC_BASE/citizenchain-xx/tls/rpc-cert.pem"
+export CITIZENCHAIN_RPC_TLS_PRIVATE_KEY="$CC_BASE/citizenchain-xx/tls/rpc-key.der"
 ```
 
 操作顺序 9：保持上述证书环境后启动节点。作为服务运行时，将同样的证书环境、用户、数据路径和启动参数写入本国服务配置。<br>Step 9: start the node with the certificate environment above preserved. When running as a service, put the same certificate environment, user, data paths, and startup arguments in the national service configuration.
@@ -465,8 +464,8 @@ export CITIZENCHAIN_RPC_TLS_PRIVATE_KEY="$CC_BASE/chains/citizenchain-xx/tls/rpc
 ```sh
 CITIZENCHAIN_HEADLESS=1 citizenchain \
   --chain /opt/citizenchain/chain-spec.json \
-  --base-path /opt/citizenchain/chains \
-  --node-key-file /opt/citizenchain/chains/citizenchain-xx/network/secret_ed25519 \
+  --base-path /opt \
+  --node-key-file /opt/citizenchain-xx/network/secret_ed25519 \
   --name country-xx-node-1 \
   --validator \
   --mining-threads 1 \
@@ -491,7 +490,7 @@ set -euo pipefail
 export CC_BASE=/opt/citizenchain
 rpc_local() {
   curl --fail-with-body --silent --show-error \
-    --cacert "$CC_BASE/chains/citizenchain-xx/tls/rpc-cert.pem" \
+    --cacert "$CC_BASE/citizenchain-xx/tls/rpc-cert.pem" \
     -H 'content-type: application/json' --data-binary "$1" \
     https://127.0.0.1:9944
 }

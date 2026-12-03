@@ -8,16 +8,46 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// 共用正式/开发数据根目录，不依赖应用Bundle ID。 / Shared production/development data root, independent of bundle ID.
 pub fn data_root() -> Result<std::path::PathBuf, String> {
     let profile = std::env::var("CITIZENCHAIN_DATA_PROFILE").ok();
-    let name = match profile.as_deref().map(str::trim) {
-        Some("prod" | "production" | "release") => "chains",
-        Some("dev" | "development" | "debug") => "chains.dev",
+    profile_root(
+        dirs::data_dir().ok_or("OS data directory unavailable")?,
+        profile.as_deref(),
+        cfg!(debug_assertions),
+    )
+}
+
+// 正式国家目录直接归系统数据目录；开发目录只增加独立的dev父级。 / Production countries belong directly to OS data; development uses an isolated dev parent.
+fn profile_root(root: std::path::PathBuf, profile: Option<&str>, debug: bool) -> Result<std::path::PathBuf, String> {
+    let development = match profile.map(str::trim) {
+        Some("prod" | "production" | "release") => false,
+        Some("dev" | "development" | "debug") => true,
         Some(value) if !value.is_empty() => return Err("invalid CITIZENCHAIN_DATA_PROFILE".into()),
-        _ if cfg!(debug_assertions) => "chains.dev",
-        _ => "chains",
+        _ => debug,
     };
-    Ok(dirs::data_dir()
-        .ok_or("OS data directory unavailable")?
-        .join(name))
+    Ok(if development { root.join("dev") } else { root })
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::{country_dir, profile_root};
+
+    #[test]
+    fn national_profiles_are_direct_children_and_stay_isolated() {
+        let root = std::path::Path::new("data");
+        for profile in ["prod", "production", "release", " prod "] {
+            let parent = profile_root(root.into(), Some(profile), true).unwrap();
+            assert_eq!(country_dir(&parent, "citizenchain-cn").unwrap(), root.join("citizenchain-cn"));
+        }
+        for profile in ["dev", "development", "debug"] {
+            let parent = profile_root(root.into(), Some(profile), false).unwrap();
+            assert_eq!(country_dir(&parent, "citizenchain-cn").unwrap(), root.join("dev/citizenchain-cn"));
+        }
+        for profile in [None, Some(""), Some(" ")] {
+            assert_eq!(profile_root(root.into(), profile, false).unwrap(), root);
+            assert_eq!(profile_root(root.into(), profile, true).unwrap(), root.join("dev"));
+        }
+        assert!(profile_root(root.into(), Some("other"), false).is_err());
+        assert_ne!(country_dir(root, "citizenchain-cn").unwrap(), country_dir(root, "citizenchain-us").unwrap());
+    }
 }
 
 /// 国别真源由调用方传入，不能包含路径分隔或父目录。 / Callers supply the country ID; separators and parent components are forbidden.

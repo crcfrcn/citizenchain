@@ -120,14 +120,14 @@ fn module_paths_separate_bundle_from_activity_without_creating_directories() {
     assert!(!base.exists());
 
     // 无随包PG/资源时仍交付活动根；正式与开发命名空间不共用模块目录。 / When there is no accompanying PG/resource, the active root is still delivered; the module directory is not officially shared with the development namespace.
-    let development = base.join("chains.dev");
+    let development = base.join("dev/citizenchain-cn");
     assert_eq!(
         module_paths(&development, None, None, None).unwrap(),
         (development.join("modules"), None)
     );
     assert_eq!(
-        module_paths(&base.join("chains"), None, None, None).unwrap(),
-        (base.join("chains/modules"), None)
+        module_paths(&base.join("citizenchain-cn"), None, None, None).unwrap(),
+        (base.join("citizenchain-cn/modules"), None)
     );
     let explicit = base.join("custom modules");
     let source = base.join("initial packages");

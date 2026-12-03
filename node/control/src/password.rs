@@ -58,7 +58,7 @@ fn now_unix_secs() -> u64 {
 }
 
 fn auth_rate_limit_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(nodedesktop::security::app_data_dir(app)?.join(AUTH_RATE_LIMIT_FILE_NAME))
+    Ok(nodedesktop::security::national_data_dir(app)?.join(AUTH_RATE_LIMIT_FILE_NAME))
 }
 
 // 设备密码尝试次数与业务配置分开落盘，便于单独清理和审计。 / The number of device password attempts is separated from the business configuration, which is convenient for separate cleaning and auditing.

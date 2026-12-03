@@ -1,7 +1,7 @@
 import {deepEqual, ok} from 'node:assert/strict'; import {execFileSync} from 'node:child_process';
 import {X509Certificate} from 'node:crypto'; import {cpSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {request} from 'node:https'; import {homedir} from 'node:os'; import {join, resolve, sep} from 'node:path'; import {fileURLToPath} from 'node:url';
-import {zstdDecompressSync} from 'node:zlib'; import {product} from './config.mjs';
+import {zstdDecompressSync} from 'node:zlib'; import {product,chainId} from './config.mjs';
 const root = resolve(import.meta.dirname, '..'), name = product.id, {SKIP_WASM_BUILD: _skip, ...env} = process.env;
 const genesis = '0x' + readFileSync(join(root, 'runtime/primitives/src/genesis.rs'), 'utf8').match(/GENESIS_HASH:[^=]+=\s*hex_literal::hex!\("([a-f0-9]{64})"\)/u)[1];
 const hash = value => /^0x[0-9a-f]{64}$/u.test(value), version = value => Number.isInteger(value) && value >= 0 && value < 0xffffffff;
@@ -48,7 +48,9 @@ export function runtimeDataDirectory(platform = process.platform, environment = 
   const parent = platform === 'darwin' ? join(home, 'Library/Application Support')
     : platform === 'win32' ? environment.APPDATA || join(home, 'AppData/Roaming')
     : environment.XDG_DATA_HOME || join(home, '.local/share');
-  return join(parent, 'chains');
+  const profile=environment.CITIZENCHAIN_DATA_PROFILE?.trim();
+  if(profile&&!['prod','production','release','dev','development','debug'].includes(profile)) throw Error('invalid CITIZENCHAIN_DATA_PROFILE');
+  return ['dev','development','debug'].includes(profile)?join(parent,'dev',chainId):join(parent,chainId);
 }
 export function readRuntimeCertificate(directory = runtimeDataDirectory()) {
   const hex = readFileSync(join(directory, 'rpc-certificate.hex'), 'utf8'); ok(/^(?:[a-f0-9]{2})+$/u.test(hex) && hex.length <= 65536); const der = Buffer.from(hex, 'hex'), cert = new X509Certificate(der); deepEqual(cert.raw, der); return cert.toString();
