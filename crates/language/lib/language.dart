@@ -767,8 +767,9 @@ abstract final class Language {
   static String countryOf(Locale locale) {
     final region = locale.countryCode;
     if (region != null && RegExp(r'^[A-Z]{2}$').hasMatch(region)) return region;
-    if (locale.languageCode == 'zh')
+    if (locale.languageCode == 'zh') {
       return locale.scriptCode == 'Hant' ? 'TW' : 'CN';
+    }
     return flagCountries[locale.languageCode] ?? (throw StateError('语言旗帜未定义'));
   }
 }
