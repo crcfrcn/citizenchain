@@ -154,6 +154,13 @@ jobs:
             if(data.length!==asset.size || createHash('sha256').update(data).digest('hex')!==asset.sha256)throw Error('产物下载校验失败');
             return {asset,data};
           });
+          // 同版本先删旧Release和Tag，再按原流程发布；不判断是否已消费。 / Delete the same-version release and tag before publishing, without consumption checks.
+          try {
+            const {data: old}=await github.rest.repos.getReleaseByTag({...repo,tag});
+            await github.rest.repos.deleteRelease({...repo,release_id:old.id});
+          }catch(error){if(error.status!==404)throw error;}
+          try {await github.rest.git.deleteRef({...repo,ref:'tags/'+tag});}
+          catch(error){if(error.status!==404)throw error;}
           const {data: release}=await create();
           try {
             for(const {asset,data} of inputs){
