@@ -1150,3 +1150,33 @@ fn crosschain_max_authority_header_batch_fits_normal_transaction_budget() {
         "授权和执行两次证明预算必须容纳最大权威及头部批次: {weight:?} > {maximum:?}"
     );
 }
+
+#[test]
+fn institution_names_completion_is_not_a_new_v1_migration_or_a_forged_completion() {
+    use crate::service::institution_progress;
+    use codec::Encode;
+    let version = |name: &[u8]| nodedesktop::storage::prefix(name, b":__STORAGE_VERSION__:");
+    let mut state = std::collections::BTreeMap::from([
+        (
+            b":citizenchain:entity-migration:result:v1".to_vec(),
+            [0u64; 5].encode(),
+        ),
+        (
+            b":citizenchain:institution-names:result:v2".to_vec(),
+            [0u64; 2].encode(),
+        ),
+        (version(b"PublicEntity"), 2u16.encode()),
+        (version(b"PrivateEntity"), 2u16.encode()),
+    ]);
+    assert!(institution_progress(|k| Ok(state.get(k).cloned()))
+        .unwrap()
+        .is_none());
+    state.insert(
+        b":citizenchain:institution-names:progress:v2".to_vec(),
+        vec![255],
+    );
+    assert!(institution_progress(|k| Ok(state.get(k).cloned())).is_err());
+    state.remove(b":citizenchain:institution-names:progress:v2".as_slice());
+    state.insert(version(b"PublicEntity"), 1u16.encode());
+    assert!(institution_progress(|k| Ok(state.get(k).cloned())).is_err());
+}

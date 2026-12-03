@@ -221,6 +221,7 @@ fn migration_views_enumerate_both_sources_and_reject_conflicts_retired_keys_and_
     assert_eq!(layout.physical_prefixes(&table), vec![table.clone()]);
     // 测试阶段选择与Runtime实际进度编码的核验分开；后者在Runtime真实迁移测试覆盖。 / The test stage selection is separated from the verification of Runtime's actual progress coding; the latter is covered by the real migration test in Runtime.
     layout.migration = runtime::MigrationState::Running;
+    layout.entity_migration = runtime::MigrationState::Running;
     assert_eq!(
         layout.physical_prefixes(&table),
         vec![table.clone(), source.clone()]
@@ -238,6 +239,7 @@ fn migration_views_enumerate_both_sources_and_reject_conflicts_retired_keys_and_
         .read_raw(&table, |k| Ok(shadow.get(k).cloned()))
         .is_err());
     layout.migration = runtime::MigrationState::Complete;
+    layout.entity_migration = runtime::MigrationState::Complete;
     assert_eq!(layout.physical_prefixes(&table), vec![table]);
     assert!(layout.logical_key(&source).is_err());
     assert!(layout
@@ -261,23 +263,25 @@ fn migration_completion_accepts_only_real_source_deletes_and_frame_version_initi
     let metadata = runtime::Runtime::metadata_at_version(16).unwrap();
     let mut before = RuntimeStorage::from_metadata(metadata.as_slice()).unwrap();
     before.migration = runtime::MigrationState::Running;
+    before.entity_migration = runtime::MigrationState::Running;
     let mut after = RuntimeStorage::from_metadata(metadata.as_slice()).unwrap();
     after.migration = runtime::MigrationState::Complete;
+    after.entity_migration = runtime::MigrationState::Complete;
     let source = nodedesktop::storage::prefix(b"PublicManage", b":__STORAGE_VERSION__:");
     let target = nodedesktop::storage::prefix(b"PublicEntity", b":__STORAGE_VERSION__:");
     let admin = nodedesktop::storage::prefix(b"PublicAdmins", b":__STORAGE_VERSION__:");
     let state = BTreeMap::from([
         (source.clone(), 0u16.encode()),
-        (target.clone(), 1u16.encode()),
+        (target.clone(), 2u16.encode()),
         (admin.clone(), 0u16.encode()),
     ]);
     let read = |key: &[u8]| Ok(state.get(key).cloned());
     let record = before.read_raw(&target, read).unwrap().unwrap();
     assert!(!record.legacy);
-    assert_eq!(record.bytes, 1u16.encode());
+    assert_eq!(record.bytes, 2u16.encode());
     let raw = BTreeMap::from([
         (source.clone(), None),
-        (target.clone(), Some(1u16.encode())),
+        (target.clone(), Some(2u16.encode())),
         (admin.clone(), None),
     ]);
     let changes = before.transition_changes(&after, &raw, read).unwrap();
@@ -292,7 +296,7 @@ fn migration_completion_accepts_only_real_source_deletes_and_frame_version_initi
         after.transition_changes(&after, &raw, read).is_err(),
         "完成后不得再触及旧来源"
     );
-    for (old, new) in [(vec![0], 1u16.encode()), (0u16.encode(), 2u16.encode())] {
+    for (old, new) in [(vec![0], 2u16.encode()), (0u16.encode(), 3u16.encode())] {
         let bad = BTreeMap::from([(source.clone(), old), (target.clone(), new)]);
         assert!(before
             .read_raw(&target, |key| Ok(bad.get(key).cloned()))
@@ -403,4 +407,87 @@ fn account_balance_decodes_total_and_rejects_invalid_storage() {
     assert_eq!(account_total(&AccountInfo::default()).unwrap(), 0);
     account.data.free = u128::MAX;
     assert!(account_total(&account).is_err());
+}
+
+#[test]
+fn deployed_six_field_metadata_reads_person_representatives_without_ten_field_decode() {
+    use frame_metadata::RuntimeMetadata;
+    let raw = runtime::Runtime::metadata_at_version(16).unwrap();
+    let mut metadata = decode_runtime_metadata(raw.as_slice()).unwrap();
+    let RuntimeMetadata::V16(value) = &mut metadata else {
+        panic!("V16")
+    };
+    let mut ids = std::collections::BTreeSet::new();
+    for pallet in &value.pallets {
+        if ![30, 31].contains(&pallet.index) {
+            continue;
+        }
+        let entry = pallet
+            .storage
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .find(|s| s.name == "Institutions")
+            .unwrap();
+        let frame_metadata::v14::StorageEntryType::Map { value, .. } = &entry.ty else {
+            panic!("机构映射")
+        };
+        ids.insert(value.id);
+    }
+    for ty in &mut value.types.types {
+        if !ids.contains(&ty.id) {
+            continue;
+        }
+        let sp_runtime::scale_info::TypeDef::Composite(row) = &mut ty.ty.type_def else {
+            panic!("机构记录")
+        };
+        row.fields.drain(2..6);
+        row.fields[0].name = Some("cid_full_name".into());
+        row.fields[1].name = Some("cid_short_name".into());
+    }
+    let layout =
+        RuntimeStorage::from_metadata(&RuntimeMetadataPrefixed(META_RESERVED, metadata).encode())
+            .unwrap();
+    assert!(
+        !layout.entity_legacy(true).unwrap(),
+        "人员CID法代不能被标成钱包旧格式"
+    );
+    let cid = b"fixture-cid".to_vec();
+    let prefix = nodedesktop::storage::prefix(b"PublicEntity", b"Institutions");
+    let key = [
+        prefix,
+        sp_crypto_hashing::blake2_128(&cid.encode()).to_vec(),
+        cid.encode(),
+    ]
+    .concat();
+    let representative = Some(entitybase::LegalRepresentative {
+        family_name: b"family".to_vec(),
+        given_name: b"given".to_vec(),
+        person_cid: b"person".to_vec(),
+    });
+    let raw = (
+        b"full".to_vec(),
+        b"short".to_vec(),
+        Vec::<u8>::new(),
+        representative.clone(),
+        *b"SFGQ",
+        7u32,
+    )
+        .encode();
+    let state = BTreeMap::from([(key.clone(), raw.clone())]);
+    let untouched = state.clone();
+    let decoded = layout
+        .read(&key, |k| Ok(state.get(k).cloned()))
+        .unwrap()
+        .unwrap();
+    let value: entitybase::InstitutionInfo<u32, Vec<u8>, Vec<u8>> =
+        codec::DecodeAll::decode_all(&mut decoded.as_slice()).unwrap();
+    assert_eq!(value.full_name, b"full");
+    assert_eq!(value.short_name, b"short");
+    assert_eq!(value.legal_representative, representative);
+    assert_eq!(value.created_at, 7);
+    assert_eq!(state, untouched, "读取布局不得改写真实状态");
+    assert!(runtime::guard_institution(&raw, runtime::InstitutionLayout::Names).is_err());
+    assert!(layout.read(&key, |_| Err("实际读取失败".into())).is_err());
 }

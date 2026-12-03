@@ -166,7 +166,7 @@ fn entity_migration_preserves_indexes_and_only_resolves_verified_people() {
         assert_eq!(Balances::free_balance(&wallet), 0);
         assert_eq!(
             StorageVersion::get::<PublicEntity>(),
-            StorageVersion::new(1)
+            StorageVersion::new(2)
         );
         assert_eq!(
             unhashed::get::<Counts>(RESULT).unwrap(),
@@ -696,7 +696,7 @@ fn entity_migration_keeps_nonempty_blocks_and_rejects_governance_writes() {
 /// 使用现有公民 CID，合成旧钱包任职及已换绑状态；不创建第二个创世公民。 / Use the existing citizen CID, synthesize the old wallet to serve and change the binding status; do not create a second Genesis citizen.
 fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
     use crate::migrations::OldRepresentative;
-    use primitives::cid::country::{country_zf, citizenchain};
+    use primitives::cid::country::{citizenchain, country_zf};
     let person = test_cid_number(citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER.as_bytes());
     let old = AccountId::new([71; 32]);
     let current = AccountId::new([72; 32]);
@@ -1131,20 +1131,22 @@ fn migration_guard_institution_uses_explicit_layout_and_never_restores_wallet_au
         let raw =
             sp_io::storage::get(&storage_key(b"PrivateManage", b"Institutions", &cid)).unwrap();
         let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        let facts = crate::guard_institution(&raw, true).unwrap();
+        let facts = crate::guard_institution(&raw, crate::InstitutionLayout::Legacy).unwrap();
         assert_eq!(
             facts.legal_representative.as_ref().unwrap().person_cid,
             person.to_vec()
         );
-        assert!(crate::guard_institution(&raw, false).is_err());
+        assert!(crate::guard_institution(&raw, crate::InstitutionLayout::Names).is_err());
         assert_eq!(
-            crate::guard_institution(&facts.encode(), false)
+            crate::guard_institution(&facts.encode(), crate::InstitutionLayout::Names)
                 .unwrap()
                 .encode(),
             facts.encode()
         );
-        assert!(crate::guard_institution(&facts.encode(), true).is_err());
-        assert!(crate::guard_institution(&[raw.as_ref(), &[0]].concat(), true).is_err());
+        assert!(crate::guard_institution(&facts.encode(), crate::InstitutionLayout::Legacy).is_err());
+        assert!(crate::guard_institution(&[raw.as_ref(), &[0]].concat(),
+            crate::InstitutionLayout::Legacy
+        ).is_err());
         assert_eq!(Identity::person_account(&person), Some(current));
         assert!(identity::CidByAccountId::<Runtime>::get(&old).is_none());
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
@@ -1164,10 +1166,10 @@ fn migration_guard_layout_uses_real_value_types_and_rejects_unknown_schema() {
     >());
     let unrelated = registry.register_type(&scale_info::meta_type::<u64>());
     let portable = registry.into();
-    assert_eq!(crate::guard_institution_layout(&portable, old.id), Ok(true));
+    assert_eq!(crate::guard_institution_layout(&portable, old.id), Ok(crate::InstitutionLayout::Legacy));
     assert_eq!(
         crate::guard_institution_layout(&portable, current.id),
-        Ok(false)
+        Ok(crate::InstitutionLayout::Names)
     );
     assert!(crate::guard_institution_layout(&portable, unrelated.id).is_err());
     assert!(crate::guard_institution_layout(&portable, u32::MAX).is_err());
@@ -1189,7 +1191,7 @@ fn migration_guard_entity_versions_accept_only_frame_initialized_targets() {
                 Ok(())
             );
             assert!(crate::guard_entity_versions(public, &[0], &initialized).is_err());
-            assert!(crate::guard_entity_versions(public, &0u16.encode(), &2u16.encode()).is_err());
+            assert!(crate::guard_entity_versions(public, &0u16.encode(), &3u16.encode()).is_err());
             assert!(crate::guard_entity_versions(public, &0u16.encode(), &[0]).is_err());
         }
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
@@ -1218,6 +1220,8 @@ fn migration_guard_phase_transition_only_advances_and_freezes_completion() {
             [
                 crate::migrations::PROGRESS.to_vec(),
                 RESULT.to_vec(),
+                crate::migrations::NAME_PROGRESS.to_vec(),
+                crate::migrations::NAME_RESULT.to_vec(),
                 prefix(b"PublicEntity", b":__STORAGE_VERSION__:").to_vec(),
                 prefix(b"PrivateEntity", b":__STORAGE_VERSION__:").to_vec(),
             ]
@@ -2652,4 +2656,612 @@ fn full_state_wasm_migration_replay() {
         .unwrap(),
     )
     .unwrap();
+}
+
+// v9六字段记录与冻结旧格式分别验证，禁止因法代已用人员CID就按十字段解码。
+// Verify deployed six-field records separately from frozen records, including person-CID representatives.
+fn names_fixture() -> Vec<(Vec<u8>, crate::migrations::PersonInstitution)> {
+    use crate::migrations::PersonInstitution;
+    let rows: Vec<_> = COUNTRY_CB
+        .iter()
+        .take(2)
+        .map(|entry| {
+            let cid = test_cid_number(entry.cid_number.as_bytes());
+            let name = primitives::cid::official_derive::builtin_institution_name(&cid).unwrap();
+            let row = PersonInstitution {
+                cid_full_name: name.full_name.into_bytes().try_into().unwrap(),
+                cid_short_name: name.short_name.into_bytes().try_into().unwrap(),
+                town_code: Default::default(),
+                legal_representative: None,
+                institution_code: primitives::cid::code::institution_code_from_cid_number(
+                    entry.cid_number,
+                )
+                .unwrap(),
+                created_at: 0,
+            };
+            let key = storage_key(b"PublicEntity", b"Institutions", &cid);
+            sp_io::storage::set(&key, &row.encode());
+            (key, row)
+        })
+        .collect();
+    StorageVersion::new(1).put::<PublicEntity>();
+    StorageVersion::new(1).put::<PrivateEntity>();
+    unhashed::put(RESULT, &Counts::default());
+    rows
+}
+
+#[test]
+fn names_layout_distinguishes_deployed_person_records_and_rejects_wrong_shape() {
+    use crate::{migrations::PersonInstitution, InstitutionLayout};
+    let mut registry = scale_info::Registry::new();
+    let person = registry.register_type(&scale_info::meta_type::<PersonInstitution>());
+    assert_eq!(
+        crate::guard_institution_layout(&registry.into(), person.id),
+        Ok(InstitutionLayout::Person)
+    );
+    sp_io::TestExternalities::default().execute_with(|| {
+        let (_, mut row) = names_fixture().remove(0);
+        row.legal_representative = Some(entitybase::LegalRepresentative {
+            family_name: b"fixture".to_vec().try_into().unwrap(),
+            given_name: b"person".to_vec().try_into().unwrap(),
+            person_cid: test_cid_number(&real_cid_number("layout-person", "CTZN", "1")),
+        });
+        let decoded = crate::guard_institution(&row.encode(), InstitutionLayout::Person).unwrap();
+        assert_eq!(decoded.full_name, row.cid_full_name.as_slice());
+        assert_eq!(
+            decoded.legal_representative.unwrap().person_cid,
+            row.legal_representative
+                .as_ref()
+                .unwrap()
+                .person_cid
+                .as_slice()
+        );
+        assert!(crate::guard_institution(&row.encode(), InstitutionLayout::Names).is_err());
+        assert!(crate::guard_institution(&row.encode(), InstitutionLayout::Legacy).is_err());
+    });
+}
+
+#[test]
+fn names_migration_is_bounded_in_place_and_preserves_v1_completion_and_other_storage() {
+    use crate::migrations::{NAME_PROGRESS, NAME_RESULT};
+    sp_io::TestExternalities::default().execute_with(|| {
+        let rows = names_fixture();
+        let original = top_storage();
+        let v1 = original[RESULT].clone();
+        assert_eq!(
+            crate::guard_migration_state(|k| sp_io::storage::get(k).map(|v| v.to_vec())),
+            Ok(crate::MigrationState::Complete)
+        );
+        Institutions::on_runtime_upgrade();
+        let start = top_storage();
+        assert_eq!(
+            crate::guard_migration_transition(
+                |k| original.get(k).cloned(),
+                |k| start.get(k).cloned()
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            crate::guard_entity_migration_state(|k| start.get(k).cloned()),
+            Ok(crate::MigrationState::Complete)
+        );
+        assert_eq!(
+            crate::guard_migration_state(|k| start.get(k).cloned()),
+            Ok(crate::MigrationState::Running)
+        );
+        let no_budget = top_storage();
+        assert_eq!(
+            Institutions::step_with_budget(Weight::zero()),
+            Weight::zero()
+        );
+        assert_eq!(top_storage(), no_budget);
+        assert_eq!(Institutions::step_with_budget(Weight::from_parts(1,1)), Weight::zero());
+        assert_eq!(top_storage(), no_budget);
+        let budget = Weight::from_parts(900_000_000, 90_000);
+        let mut prior = start;
+        let mut batches = 0;
+        while Institutions::pending() {
+            assert!(batches < 20);
+            let used = Institutions::step_with_budget(budget);
+            assert!(used.all_lte(budget));
+            let post = top_storage();
+            for (key, old) in &rows {
+                let layout = crate::guard_institution_state_layout(crate::InstitutionLayout::Names, key,
+                    |k| post.get(k).cloned()).unwrap();
+                let record = crate::guard_institution(&post[key], layout).unwrap();
+                assert_eq!(record.full_name, old.cid_full_name.as_slice());
+                assert_eq!(record.created_at, old.created_at);
+                assert_eq!(record.full_name_en.is_empty(), layout == crate::InstitutionLayout::Person);
+            }
+            assert_eq!(
+                crate::guard_migration_transition(
+                    |k| prior.get(k).cloned(),
+                    |k| post.get(k).cloned()
+                ),
+                Ok(())
+            );
+            assert!(
+                crate::guard_migration_transition(
+                    |k| post.get(k).cloned(),
+                    |k| prior.get(k).cloned()
+                )
+                .is_err()
+                    || prior == post
+            );
+            prior = post;
+            batches += 1;
+        }
+        assert!(batches > 1);
+        assert!(!prior.contains_key(NAME_PROGRESS));
+        assert_eq!(prior[RESULT], v1);
+        assert_eq!(prior[NAME_RESULT], [2u64, 0].encode());
+        assert_eq!(
+            StorageVersion::get::<PublicEntity>(),
+            StorageVersion::new(2)
+        );
+        assert_eq!(
+            StorageVersion::get::<PrivateEntity>(),
+            StorageVersion::new(2)
+        );
+        for (key, old) in &rows {
+            let current: publicentity::InstitutionInfoOf<Runtime> =
+                DecodeAll::decode_all(&mut prior[key].as_slice()).unwrap();
+            assert_eq!(current.full_name, old.cid_full_name);
+            assert_eq!(current.short_name, old.cid_short_name);
+            assert_eq!(current.town_code, old.town_code);
+            assert_eq!(current.legal_representative, old.legal_representative);
+            assert_eq!(current.institution_code, old.institution_code);
+            assert_eq!(current.created_at, old.created_at);
+            assert!(
+                !current.full_name_zh.is_empty()
+                    && !current.short_name_zh.is_empty()
+                    && !current.full_name_en.is_empty()
+                    && !current.short_name_en.is_empty()
+            );
+        }
+        for (key, value) in &original {
+            if rows.iter().any(|(row, _)| row == key)
+                || [true, false].into_iter().any(|p| {
+                    *key == prefix(crate::guard_entity_names(p).1, b":__STORAGE_VERSION__:")
+                })
+            {
+                continue;
+            }
+            assert_eq!(prior.get(key), Some(value), "名称补齐不得改写其它原链记录");
+        }
+        Institutions::on_runtime_upgrade();
+        assert_eq!(top_storage(), prior, "完成后不得重新编码或重跑v1");
+    });
+}
+
+#[test]
+fn names_migration_mismatch_and_corrupt_cursor_preserve_failure_evidence() {
+    use crate::migrations::{NAME_PROGRESS, NAME_RESULT};
+    sp_io::TestExternalities::default().execute_with(|| {
+        let mut rows = names_fixture();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        rows[0].1.cid_full_name = b"different registered name".to_vec().try_into().unwrap();
+        sp_io::storage::set(&rows[0].0, &rows[0].1.encode());
+        Institutions::on_runtime_upgrade();
+        let before = top_storage();
+        Institutions::step_with_budget(Weight::MAX);
+        assert_eq!(top_storage(), before);
+        assert!(!sp_io::storage::exists(NAME_RESULT));
+        sp_io::storage::set(NAME_PROGRESS, &[255]);
+        assert!(
+            crate::guard_migration_state(|k| sp_io::storage::get(k).map(|v| v.to_vec())).is_err()
+        );
+    });
+}
+
+/// 材料测试只消费控制台只读取得的完整状态，不连接或写入真实节点。
+/// Material replay consumes a complete read-only snapshot, never the live ledger.
+#[test]
+#[ignore = "由塔塔控制台显式交付第1229块完整公开状态"]
+fn names_replay_finalized_state() {
+    use crate::migrations::{PersonInstitution, NAME_RESULT};
+    let snapshot: Value = serde_json::from_slice(
+        &std::fs::read(std::env::var_os("CITIZENCHAIN_FULL_SNAPSHOT").expect("完整状态材料"))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(snapshot["genesis"], GENESIS);
+    assert_eq!(
+        snapshot["at"],
+        "0x1ccf6c5a7712b1fb94dc6e82e5900a118cf0f2b4098574073f4e02258b6fdc07"
+    );
+    let bytes = |v: &Value| hex::decode(v.as_str().unwrap().trim_start_matches("0x")).unwrap();
+    let original: std::collections::BTreeMap<_, _> = snapshot["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (bytes(&r[0]), bytes(&r[1])))
+        .collect();
+    assert!(original.len() > 500_000);
+    let state_version = sp_runtime::StateVersion::try_from(
+        snapshot["version"]["stateVersion"].as_u64().unwrap() as u8,
+    )
+    .unwrap();
+    let mut ext = sp_io::TestExternalities::new_with_code_and_state(
+        &original[b":code".as_slice()],
+        sp_core::storage::Storage {
+            top: original.clone(),
+            ..Default::default()
+        },
+        state_version,
+    );
+    ext.execute_with(|| {
+        assert_eq!(
+            sp_io::storage::root(state_version),
+            bytes(&snapshot["header"]["stateRoot"])
+        );
+        let before_v1 = sp_io::storage::get(RESULT).unwrap();
+        let mut institutions = std::collections::BTreeMap::new();
+        let mut counts = [0usize; 2];
+        for (index, public) in [true, false].into_iter().enumerate() {
+            let table = prefix(crate::guard_entity_names(public).1, b"Institutions");
+            for (key, value) in original.iter().filter(|(k, _)| k.starts_with(&table)) {
+                let row = PersonInstitution::decode_all(&mut value.as_slice()).unwrap();
+                let cid: publicentity::CidNumberOf<Runtime> =
+                    DecodeAll::decode_all(&mut key[48..].as_ref()).unwrap();
+                let names = primitives::cid::official_derive::builtin_institution_name(&cid)
+                    .expect("所有在链机构必须逐条匹配名称真源");
+                assert_eq!(names.full_name.as_bytes(), row.cid_full_name.as_slice());
+                assert_eq!(names.short_name.as_bytes(), row.cid_short_name.as_slice());
+                institutions.insert(key.clone(), row);
+                counts[index] += 1;
+            }
+        }
+        assert_eq!(counts, [49_593, 1]);
+        Institutions::on_runtime_upgrade();
+        let mut batches = 0;
+        while Institutions::pending() {
+            assert!(batches < 10_000);
+            let used = Institutions::step();
+            assert!(used.all_lte({
+                let max = crate::configs::RuntimeBlockWeights::get().max_block;
+                Weight::from_parts(max.ref_time() / 4, max.proof_size() / 4)
+            }));
+            batches += 1;
+            if batches % 100 == 0 {
+                eprintln!("名称真实状态回放批次 {batches}");
+            }
+        }
+        let final_state = top_storage();
+        assert_eq!(sp_io::storage::get(RESULT).unwrap(), before_v1);
+        assert_eq!(
+            sp_io::storage::get(NAME_RESULT).unwrap().as_ref(),
+            [49_593u64, 1].encode().as_slice()
+        );
+        for (key, old) in &institutions {
+            let new: publicentity::InstitutionInfoOf<Runtime> =
+                DecodeAll::decode_all(&mut final_state[key].as_slice()).unwrap();
+            assert_eq!(new.full_name, old.cid_full_name);
+            assert_eq!(new.short_name, old.cid_short_name);
+            assert_eq!(new.town_code, old.town_code);
+            assert_eq!(new.legal_representative, old.legal_representative);
+            assert_eq!(new.institution_code, old.institution_code);
+            assert_eq!(new.created_at, old.created_at);
+            assert!(
+                !new.full_name_zh.is_empty()
+                    && !new.short_name_zh.is_empty()
+                    && !new.full_name_en.is_empty()
+                    && !new.short_name_en.is_empty()
+            );
+        }
+        for (key, value) in &original {
+            if institutions.contains_key(key)
+                || [true, false].into_iter().any(|p| {
+                    *key == prefix(crate::guard_entity_names(p).1, b":__STORAGE_VERSION__:")
+                })
+            {
+                continue;
+            }
+            assert_eq!(
+                final_state.get(key),
+                Some(value),
+                "原位补齐不得改写任何其它原链键"
+            );
+        }
+        assert_eq!(
+            final_state.len(),
+            original.len() + 1,
+            "只新增名称完成证明，进度已删除"
+        );
+        eprintln!(
+            "完整状态 {}键，机构 {:?}，{}批原位完成，其它键逐字节保持",
+            original.len(),
+            counts,
+            batches
+        );
+    });
+}
+
+/// 用真实Wasm区块API续跑名称补齐；所有签名均来自公开合成测试账户。
+/// Replay real Wasm block APIs with synthetic test-only signatures, never production keys.
+#[test]
+#[ignore = "由塔塔控制台显式交付完整公开状态及本轮Wasm夹具"]
+fn names_wasm_replays_finalized_state() {
+    use pallet_revive::evm::runtime::EthExtra;
+    use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
+    use sp_runtime::traits::TransactionExtension;
+    use sp_runtime::{traits::Header as _, Storage};
+    use sp_state_machine::{Backend, IterArgs, OverlayedChanges, StateMachine};
+    use std::{borrow::Cow, collections::BTreeMap};
+    let snapshot: Value = serde_json::from_slice(
+        &std::fs::read(std::env::var_os("CITIZENCHAIN_FULL_SNAPSHOT").unwrap()).unwrap(),
+    )
+    .unwrap();
+    let bytes = |v: &Value| hex::decode(v.as_str().unwrap().trim_start_matches("0x")).unwrap();
+    let original: BTreeMap<_, _> = snapshot["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (bytes(&r[0]), bytes(&r[1])))
+        .collect();
+    assert!(original.len() > 500_000);
+    assert_eq!(snapshot["genesis"], GENESIS);
+    let state_version = sp_runtime::StateVersion::try_from(
+        snapshot["version"]["stateVersion"].as_u64().unwrap() as u8,
+    )
+    .unwrap();
+    let backend =
+        sc_client_db::BenchmarkingState::<BlakeTwo256>::new(Storage::default(), None, true, true)
+            .unwrap();
+    let (root, transaction) = backend.storage_root(
+        original
+            .iter()
+            .map(|(k, v)| (k.as_slice(), Some(v.as_slice()))),
+        state_version,
+    );
+    backend
+        .commit(root, transaction, Vec::new(), Vec::new())
+        .unwrap();
+    assert_eq!(root.as_bytes(), bytes(&snapshot["header"]["stateRoot"]));
+    let wasm = std::fs::read(std::env::var_os("CITIZENCHAIN_REPLAY_WASM").unwrap()).unwrap();
+    let fetcher = WrappedRuntimeCode(Cow::Borrowed(&wasm));
+    let code = RuntimeCode {
+        code_fetcher: &fetcher,
+        heap_pages: None,
+        hash: sp_io::hashing::blake2_256(&wasm).to_vec(),
+    };
+    let mut overlay = OverlayedChanges::<BlakeTwo256>::default();
+    overlay.set_storage(b":code".to_vec(), Some(wasm.clone()));
+    let child = [0x5c; 32];
+    let signer = AccountId::new(mldsa::account_id(&mldsa::public_key(&child)));
+    let key = frame_system::Account::<Runtime>::hashed_key_for(&signer);
+    assert!(!original.contains_key(&key));
+    let mut account =
+        frame_system::AccountInfo::<Nonce, pallet_balances::AccountData<Balance>>::default();
+    account.providers = 1;
+    account.data.free = 1_000_000;
+    overlay.set_storage(key, Some(account.encode()));
+    let issuance_key = prefix(b"Balances", b"TotalIssuance").to_vec();
+    let issuance = u128::decode_all(&mut original[&issuance_key].as_slice()).unwrap() + 1_000_000;
+    overlay.set_storage(issuance_key, Some(issuance.encode()));
+    let commit = |overlay: &mut OverlayedChanges<BlakeTwo256>| {
+        let changes = overlay
+            .drain_storage_changes(&backend, state_version)
+            .unwrap();
+        let proof = backend.proof_size().unwrap();
+        let state_root = changes.transaction_storage_root;
+        backend
+            .commit(
+                changes.transaction_storage_root,
+                changes.transaction,
+                changes.main_storage_changes,
+                changes.child_storage_changes,
+            )
+            .unwrap();
+        (proof, state_root)
+    };
+    commit(&mut overlay);
+    let mut executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let invoke = |executor: &sc_executor::WasmExecutor<sp_io::SubstrateHostFunctions>,
+                  overlay: &mut OverlayedChanges<BlakeTwo256>,
+                  method: &str,
+                  data: &[u8]| {
+        StateMachine::new(
+            &backend,
+            overlay,
+            executor,
+            method,
+            data,
+            &mut Default::default(),
+            &code,
+            CallContext::Offchain,
+        )
+        .execute()
+        .unwrap_or_else(|e| panic!("Wasm {method}: {e:?}"))
+    };
+    let version = sp_version::RuntimeVersion::decode_all(
+        &mut invoke(&executor, &mut overlay, "Core_version", &[]).as_slice(),
+    )
+    .unwrap();
+    assert_eq!(u64::from(version.spec_version), snapshot["version"]["specVersion"].as_u64().unwrap()+1);
+    assert_eq!(u64::from(version.transaction_version), snapshot["version"]["transactionVersion"].as_u64().unwrap()+1);
+    let mut implicit_ext = sp_io::TestExternalities::default();
+    let implicit = implicit_ext.execute_with(|| {
+        frame_system::BlockHash::<Runtime>::insert(
+            0,
+            Hash::from_slice(&bytes(&snapshot["genesis"])),
+        );
+        let mut checks: TxExtension = EthExtraImpl::get_eth_extension(0, 0);
+        (checks.11).0 = Default::default();
+        let mut implicit = TransactionExtension::<RuntimeCall>::implicit(&checks).unwrap();
+        implicit.3 = version.spec_version;
+        implicit.4 = version.transaction_version;
+        implicit
+    });
+    let call = RuntimeCall::System(frame_system::Call::remark {
+        remark: b"institution-names-replay".to_vec(),
+    });
+    let timestamp =
+        u64::decode_all(&mut original[&prefix(b"Timestamp", b"Now").to_vec()].as_slice()).unwrap();
+    let mut parent = Hash::from_slice(&bytes(&snapshot["at"]));
+    let first = snapshot["header"]["number"].as_u64().unwrap() as u32 + 1;
+    let mut blocks = 0u32;
+    let max = crate::configs::RuntimeBlockWeights::get().max_block;
+    let mut max_proof = 0u32;
+    loop {
+        assert!(blocks < 10_000, "名称Wasm迁移必须在有界块数完成");
+        if blocks == 2 {
+            executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+        }
+        backend.recorder().unwrap().reset();
+        let header = Header::new(
+            first + blocks,
+            Default::default(),
+            Default::default(),
+            parent,
+            Default::default(),
+        );
+        invoke(
+            &executor,
+            &mut overlay,
+            "Core_initialize_block",
+            &header.encode(),
+        );
+        let timestamp: UncheckedExtrinsic = generic::UncheckedExtrinsic::new_bare(
+            RuntimeCall::Timestamp(pallet_timestamp::Call::set {
+                now: timestamp + u64::from(blocks + 1) * 6_000,
+            }),
+        )
+        .into();
+        let result = sp_runtime::ApplyExtrinsicResult::decode_all(
+            &mut invoke(
+                &executor,
+                &mut overlay,
+                "BlockBuilder_apply_extrinsic",
+                &timestamp.encode(),
+            )
+            .as_slice(),
+        )
+        .unwrap();
+        assert_eq!(result, Ok(Ok(())));
+        let mut checks: TxExtension = EthExtraImpl::get_eth_extension(blocks, 0);
+        (checks.11).0 = Default::default();
+        let signed = mldsa::sign_transaction(
+            &child,
+            &(call.clone(), checks.clone(), implicit.clone()).encode(),
+            blocks > 0,
+            &checks.encode(),
+            &call.encode(),
+        )
+        .unwrap();
+        let result = sp_runtime::ApplyExtrinsicResult::decode_all(
+            &mut invoke(
+                &executor,
+                &mut overlay,
+                "BlockBuilder_apply_extrinsic",
+                &signed,
+            )
+            .as_slice(),
+        )
+        .unwrap();
+        assert_eq!(result, Ok(Ok(())));
+        let finalized = Header::decode_all(
+            &mut invoke(&executor, &mut overlay, "BlockBuilder_finalize_block", &[]).as_slice(),
+        )
+        .unwrap();
+        parent = finalized.hash();
+        let (proof, state_root) = commit(&mut overlay);
+        assert_eq!(&state_root, finalized.state_root(), "每个模拟块提交根必须匹配Wasm返回的区块头");
+        blocks += 1;
+        max_proof = max_proof.max(proof);
+        let charged = frame_system::ConsumedWeight::decode_all(
+            &mut backend
+                .storage(&frame_system::BlockWeight::<Runtime>::hashed_key())
+                .unwrap()
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap()
+        .total();
+        assert!(charged.all_lte(max));
+        assert!(
+            u64::from(proof) <= charged.proof_size(),
+            "真实证明必须被区块计费覆盖"
+        );
+        assert!(
+            u64::from(proof) <= max.proof_size() / 4,
+            "维护块保持原四分之一证明预算"
+        );
+        if blocks % 100 == 0 {
+            eprintln!("Wasm名称迁移 {blocks}块");
+        }
+        if backend
+            .storage(crate::migrations::NAME_RESULT)
+            .unwrap()
+            .is_some()
+        {
+            break;
+        }
+    }
+    assert!(blocks > 2, "必须实际覆盖执行器重建及多批续跑");
+    assert!(max_proof > 0, "真实证明必须在后端提交清空记录器前读取");
+    assert!(backend
+        .storage(crate::migrations::NAME_PROGRESS)
+        .unwrap()
+        .is_none());
+    assert_eq!(backend.storage(RESULT).unwrap().unwrap(), original[RESULT]);
+    assert_eq!(
+        backend
+            .storage(crate::migrations::NAME_RESULT)
+            .unwrap()
+            .unwrap(),
+        [49_593u64, 1].encode()
+    );
+    let mut count = [0usize; 2];
+    for (index, public) in [true, false].into_iter().enumerate() {
+        let table = prefix(crate::guard_entity_names(public).1, b"Institutions");
+        for (key, value) in original.iter().filter(|(k, _)| k.starts_with(&table)) {
+            let old =
+                crate::migrations::PersonInstitution::decode_all(&mut value.as_slice()).unwrap();
+            let new: publicentity::InstitutionInfoOf<Runtime> =
+                DecodeAll::decode_all(&mut backend.storage(key).unwrap().unwrap().as_slice())
+                    .unwrap();
+            assert_eq!(new.full_name, old.cid_full_name);
+            assert_eq!(new.short_name, old.cid_short_name);
+            assert_eq!(new.town_code, old.town_code);
+            assert_eq!(new.legal_representative, old.legal_representative);
+            assert_eq!(new.institution_code, old.institution_code);
+            assert_eq!(new.created_at, old.created_at);
+            assert!(
+                !new.full_name_zh.is_empty()
+                    && !new.short_name_zh.is_empty()
+                    && !new.full_name_en.is_empty()
+                    && !new.short_name_en.is_empty()
+            );
+            count[index] += 1;
+        }
+        for name in [
+            b"InstitutionAccounts".as_slice(),
+            b"AccountRegisteredCid",
+            b"InstitutionRoles",
+            b"InstitutionRoleAssignments",
+        ] {
+            let table = prefix(crate::guard_entity_names(public).1, name);
+            for (key, value) in original.iter().filter(|(k, _)| k.starts_with(&table)) {
+                assert_eq!(backend.storage(key).unwrap().as_ref(), Some(value));
+            }
+        }
+    }
+    assert_eq!(count, [49_593, 1]);
+    eprintln!("Wasm真实状态名称补齐通过：{blocks}块，最大证明{max_proof}字节，机构{count:?}");
+    if let Some(path) = std::env::var_os("CITIZENCHAIN_NAME_STATE") {
+        let rows: Vec<_> = backend
+            .pairs(IterArgs::default())
+            .unwrap()
+            .map(|r| r.unwrap())
+            .map(|(k, v)| {
+                serde_json::json!([
+                    format!("0x{}", hex::encode(k)),
+                    format!("0x{}", hex::encode(v))
+                ])
+            })
+            .collect();
+        let metadata = sp_core::OpaqueMetadata::decode_all(&mut invoke(&executor, &mut overlay, "Metadata_metadata", &[]).as_slice()).unwrap();
+        std::fs::write(path,serde_json::to_vec(&serde_json::json!({"genesis":snapshot["genesis"],"source_at":snapshot["at"],"simulated_block":format!("{parent:?}"),"metadata":format!("0x{}",hex::encode(metadata.as_slice())),"rows":rows})).unwrap()).unwrap();
+    }
 }

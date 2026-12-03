@@ -1013,7 +1013,7 @@ impl GenesisReference {
                 let raw = state
                     .read(key)
                     .ok_or(GuardError::GenesisInstitutionDeleted)?;
-                let record = runtime::guard_institution(&raw, true)
+                let record = runtime::guard_institution(&raw, runtime::InstitutionLayout::Legacy)
                     .map_err(|_| GuardError::StorageValueDecodeFailed("冻结Institutions"))?;
                 let code = parse_cid(&cid)?;
                 if code != record.institution_code {

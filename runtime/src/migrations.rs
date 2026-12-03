@@ -25,6 +25,36 @@ use crate::{AccountId, BlockNumber, PrivateEntity, PublicEntity, Runtime};
 pub(crate) const PROGRESS: &[u8] = b":citizenchain:entity-migration:progress:v1";
 pub(crate) const RESULT: &[u8] = b":citizenchain:entity-migration:result:v1";
 const VERSION: u16 = 1;
+const NAME_VERSION: u16 = 2;
+pub(crate) const NAME_PROGRESS: &[u8] = b":citizenchain:institution-names:progress:v2";
+pub(crate) const NAME_RESULT: &[u8] = b":citizenchain:institution-names:result:v2";
+
+/// 布局由实际元数据及所属迁移进度确定，不通过试解码选择。 / Select layout from metadata and owned migration progress, never from decode fallback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstitutionLayout {
+    Legacy,
+    Person,
+    Names,
+}
+
+/// 已部署v9的六字段机构；法代已经使用人员CID。 / Deployed v9 institutions have six fields and person-CID representatives.
+#[derive(Encode, Decode, scale_info::TypeInfo)]
+pub(crate) struct PersonInstitution {
+    pub(crate) cid_full_name: Name,
+    pub(crate) cid_short_name: Name,
+    pub(crate) town_code: Name,
+    pub(crate) legal_representative: Option<entitybase::LegalRepresentative<Name, Cid>>,
+    pub(crate) institution_code: InstitutionCode,
+    pub(crate) created_at: BlockNumber,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Encode, Decode)]
+pub(crate) struct NameProgress {
+    pub(crate) table: u8,
+    pub(crate) cursor: Option<BoundedVec<u8, ConstU32<512>>>,
+    pub(crate) counts: [u64; 2],
+}
+
 const OLD_CAPACITY: u32 = 1989;
 const ACTIVE_CHECK_LIMIT: u32 = 512;
 const SEAT_BATCH: usize = 24;
@@ -204,7 +234,7 @@ pub fn guard_migration_target(key: &[u8]) -> Result<Option<Vec<u8>>, DispatchErr
 }
 
 /// 只读解释所属进度记录，损坏、互斥标记冲突或伪完成状态均拒绝。 / Read-only explain the progress record to which it belongs, and the damage, mutual exclusion mark conflict or pseudo-complete status are all rejected.
-pub fn guard_migration_state(
+pub fn guard_entity_migration_state(
     read: impl Fn(&[u8]) -> Option<Vec<u8>>,
 ) -> Result<MigrationState, DispatchError> {
     match (read(PROGRESS), read(RESULT)) {
@@ -241,7 +271,12 @@ pub fn guard_migration_state(
             for public in [true, false] {
                 let version =
                     read(&prefix(names(public).1, b":__STORAGE_VERSION__:")).ok_or_else(invalid)?;
-                frame_support::ensure!(decode::<u16>(&version)? == VERSION, invalid());
+                let expected = if read(NAME_RESULT).is_some() {
+                    NAME_VERSION
+                } else {
+                    VERSION
+                };
+                frame_support::ensure!(decode::<u16>(&version)? == expected, invalid());
             }
             Ok(MigrationState::Complete)
         }
@@ -251,13 +286,13 @@ pub fn guard_migration_state(
 
 /// 迁移阶段只能前进；同一行的偏移、表和游标均由迁移所有者核对。 / The migration stage can only move forward; the offset, table and cursor of the same line are checked by the migration owner.
 /// 完成记录不可改写，完成后的旧前缀空集另由节点枚举真实状态验证。 / The completion record cannot be rewritten, and the old prefix empty set after completion is verified by the node enumeration of the real state.
-pub fn guard_migration_transition(
+fn guard_entity_transition(
     parent: impl Fn(&[u8]) -> Option<Vec<u8>>,
     post: impl Fn(&[u8]) -> Option<Vec<u8>>,
 ) -> Result<(), DispatchError> {
     match (
-        guard_migration_state(&parent)?,
-        guard_migration_state(&post)?,
+        guard_entity_migration_state(&parent)?,
+        guard_entity_migration_state(&post)?,
     ) {
         (MigrationState::Complete, MigrationState::Complete) => {
             frame_support::ensure!(parent(RESULT) == post(RESULT), invalid());
@@ -285,31 +320,153 @@ pub fn guard_migration_transition(
 
 /// 为永久事实核验读取准确布局，不恢复旧账户授权、不尝试另一种编码回退。 / Read the accurate layout for permanent fact verification, do not restore the authorization of the old account, and do not try another code to go back.
 /// 历史字段只在迁移所有者内部解码；当时不存在的译名为空，不能作为六字段登记写入。 / The old field is only decoded internally by the migration owner, and the node obtains the same institutional disclosure facts.
+fn name_progress(raw: &[u8]) -> Result<NameProgress, DispatchError> {
+    let progress: NameProgress = decode(raw)?;
+    frame_support::ensure!(progress.table <= 2, invalid());
+    if let Some(cursor) = &progress.cursor {
+        frame_support::ensure!(progress.table < 2, invalid());
+        let table = prefix(names(progress.table == 0).1, b"Institutions");
+        let _ = one_key::<Cid>(cursor.strip_prefix(table.as_slice()).ok_or_else(invalid)?)?;
+        frame_support::ensure!(progress.counts[usize::from(progress.table)] > 0, invalid());
+    } else if progress.table < 2 {
+        frame_support::ensure!(progress.counts[usize::from(progress.table)] == 0, invalid());
+    }
+    frame_support::ensure!(progress.table > 0 || progress.counts[1] == 0, invalid());
+    Ok(progress)
+}
+
+/// 名称补齐独立于已经完成的v1搬迁；旧完成证明始终保留。 / Name conversion is separate from completed v1 relocation; retain its proof.
+pub fn guard_migration_state(
+    read: impl Fn(&[u8]) -> Option<Vec<u8>>,
+) -> Result<MigrationState, DispatchError> {
+    let entity = guard_entity_migration_state(&read)?;
+    match (read(NAME_PROGRESS), read(NAME_RESULT)) {
+        (None, None) => Ok(entity),
+        (Some(raw), None) => {
+            frame_support::ensure!(entity == MigrationState::Complete, invalid());
+            name_progress(&raw)?;
+            Ok(MigrationState::Running)
+        }
+        (None, Some(raw)) => {
+            let _: [u64; 2] = decode(&raw)?;
+            frame_support::ensure!(entity == MigrationState::Complete, invalid());
+            Ok(MigrationState::Complete)
+        }
+        (Some(_), Some(_)) => Err(invalid()),
+    }
+}
+
+/// 两次迁移各自单向推进；v2不能重置或覆盖v1完成结果。 / Both migrations advance independently; v2 cannot reset or overwrite v1 completion.
+pub fn guard_migration_transition(
+    parent: impl Fn(&[u8]) -> Option<Vec<u8>>,
+    post: impl Fn(&[u8]) -> Option<Vec<u8>>,
+) -> Result<(), DispatchError> {
+    guard_entity_transition(&parent, &post)?;
+    guard_migration_state(&parent)?;
+    guard_migration_state(&post)?;
+    if let Some(before) = parent(NAME_RESULT) {
+        frame_support::ensure!(post(NAME_RESULT) == Some(before), invalid());
+    }
+    if let Some(before) = parent(NAME_PROGRESS) {
+        let a = name_progress(&before)?;
+        if let Some(after) = post(NAME_PROGRESS) {
+            let b = name_progress(&after)?;
+            let position = |p: &NameProgress| (p.table, p.cursor.clone());
+            frame_support::ensure!(
+                position(&b) >= position(&a)
+                    && b.counts.iter().zip(a.counts).all(|(b, a)| *b >= a)
+                    && (position(&b) != position(&a) || a == b),
+                invalid()
+            );
+        } else {
+            let counts: [u64; 2] = decode(&post(NAME_RESULT).ok_or_else(invalid)?)?;
+            frame_support::ensure!(counts.iter().zip(a.counts).all(|(b, a)| *b >= a), invalid());
+        }
+    }
+    Ok(())
+}
+
+/// 同键补齐期间只按所属游标决定六/十字段，不按值试解码。 / During in-place conversion only the owned cursor selects six versus ten fields.
+pub fn guard_institution_state_layout(
+    declared: InstitutionLayout,
+    key: &[u8],
+    read: impl Fn(&[u8]) -> Option<Vec<u8>>,
+) -> Result<InstitutionLayout, DispatchError> {
+    let Some(raw) = read(NAME_PROGRESS) else {
+        return Ok(declared);
+    };
+    frame_support::ensure!(declared == InstitutionLayout::Names, invalid());
+    let progress = name_progress(&raw)?;
+    for (table, public) in [(0, true), (1, false)] {
+        if key.starts_with(&prefix(names(public).1, b"Institutions")) {
+            return Ok(
+                if table < progress.table
+                    || table == progress.table
+                        && progress
+                            .cursor
+                            .as_ref()
+                            .is_some_and(|cursor| key <= cursor.as_slice())
+                {
+                    InstitutionLayout::Names
+                } else {
+                    InstitutionLayout::Person
+                },
+            );
+        }
+    }
+    Err(invalid())
+}
+
 pub fn guard_institution(
     raw: &[u8],
-    legacy: bool,
+    layout: InstitutionLayout,
 ) -> Result<entitybase::InstitutionInfo<BlockNumber, Vec<u8>, Vec<u8>>, DispatchError> {
-    if !legacy {
-        return decode(raw);
-    }
-    let old: OldInstitution = decode(raw)?;
+    let (full_name, short_name, town_code, legal_representative, institution_code, created_at) =
+        match layout {
+            InstitutionLayout::Names => return decode(raw),
+            InstitutionLayout::Legacy => {
+                let old: OldInstitution = decode(raw)?;
+                (
+                    old.full_name,
+                    old.short_name,
+                    old.town_code,
+                    old.legal_representative
+                        .map(|person| entitybase::LegalRepresentative {
+                            family_name: person.family_name,
+                            given_name: person.given_name,
+                            person_cid: person.cid_number,
+                        }),
+                    old.institution_code,
+                    old.created_at,
+                )
+            }
+            InstitutionLayout::Person => {
+                let old: PersonInstitution = decode(raw)?;
+                (
+                    old.cid_full_name,
+                    old.cid_short_name,
+                    old.town_code,
+                    old.legal_representative,
+                    old.institution_code,
+                    old.created_at,
+                )
+            }
+        };
     Ok(entitybase::InstitutionInfo {
-        full_name: old.full_name.into_inner(),
-        short_name: old.short_name.into_inner(),
+        full_name: full_name.into_inner(),
+        short_name: short_name.into_inner(),
         full_name_zh: Vec::new(),
         short_name_zh: Vec::new(),
         full_name_en: Vec::new(),
         short_name_en: Vec::new(),
-        town_code: old.town_code.into_inner(),
-        legal_representative: old.legal_representative.map(|person| {
-            entitybase::LegalRepresentative {
+        town_code: town_code.into_inner(),
+        legal_representative: legal_representative.map(|person| entitybase::LegalRepresentative {
                 family_name: person.family_name.into_inner(),
                 given_name: person.given_name.into_inner(),
-                person_cid: person.cid_number.into_inner(),
-            }
-        }),
-        institution_code: old.institution_code,
-        created_at: old.created_at,
+                person_cid: person.person_cid.into_inner(),
+            }),
+        institution_code,
+        created_at,
     })
 }
 
@@ -507,7 +664,7 @@ pub fn guard_partial_assignments(
 pub fn guard_institution_layout(
     types: &scale_info::PortableRegistry,
     value_type: u32,
-) -> Result<bool, DispatchError> {
+) -> Result<InstitutionLayout, DispatchError> {
     use scale_info::TypeDef;
     let TypeDef::Composite(institution) = &types.resolve(value_type).ok_or_else(invalid)?.type_def
     else {
@@ -520,11 +677,15 @@ pub fn guard_institution_layout(
         .collect();
     // 历史记录按已部署SCALE位置和类型识别；名称标签不参与旧字节解码。
     // 当前记录必须严格使用全部六个标准名称字段。
-    let legacy_layout = names.len() == 6 && names[2..] == [Some("town_code"),
-        Some("legal_representative"), Some("institution_code"), Some("created_at")];
+    let legacy_layout = names.len() == 6 && (names[..2] == [Some("full_name"), Some("short_name")]
+            || names[..2] == [Some("cid_full_name"), Some("cid_short_name")])
+        && names[2..] == [Some("town_code"),
+        Some("legal_representative"), Some("institution_code"), Some("created_at"),
+            ];
     let current_layout = names == [Some("full_name"), Some("short_name"), Some("full_name_zh"),
         Some("short_name_zh"), Some("full_name_en"), Some("short_name_en"), Some("town_code"),
-        Some("legal_representative"), Some("institution_code"), Some("created_at")];
+        Some("legal_representative"), Some("institution_code"), Some("created_at"),
+        ];
     frame_support::ensure!(legacy_layout || current_layout, invalid());
     for field in &institution.fields[..if legacy_layout { 3 } else { 7 }] {
         let mut definition = &types.resolve(field.ty.id).ok_or_else(invalid)?.type_def;
@@ -568,9 +729,14 @@ pub fn guard_institution_layout(
             Some("account_id"),
         ]
     {
-        Ok(true)
+        frame_support::ensure!(legacy_layout, invalid());
+        Ok(InstitutionLayout::Legacy)
     } else if fields == [Some("family_name"), Some("given_name"), Some("person_cid")] {
-        Ok(false)
+        Ok(if legacy_layout {
+            InstitutionLayout::Person
+        } else {
+            InstitutionLayout::Names
+        })
     } else {
         Err(invalid())
     }
@@ -967,7 +1133,7 @@ fn person(wallet: &AccountId, public: bool) -> Option<Cid> {
 
 /// 仅识别原链已有的五个创世岗位；机构身份沿用所属公开常量。 / Only the five creation positions in the original chain are identified; the identity of the institution is followed by the public constant.
 fn founder_role(public: bool, cid: &[u8], role: &[u8]) -> bool {
-    use primitives::cid::country::{country_zf, citizenchain};
+    use primitives::cid::country::{citizenchain, country_zf};
     if !public {
         return cid == citizenchain::CITIZENCHAIN_FOUNDATION.cid_number.as_bytes()
             && citizenchain::fixed_role(role).is_some();
@@ -1018,7 +1184,7 @@ fn founder_assignment(public: bool, row: &OldAssignment) -> Result<Cid, Dispatch
 
 /// 写入前交叉核对两份法代资料与五条原任职，不把旧钱包的当前持有人当作原任职人。 / Before writing, cross-check the two legal representative information with the original position of the five articles, and do not treat the current holder of the old wallet as the original person.
 fn check_founder() -> Result<(), DispatchError> {
-    use primitives::cid::country::{country_zf, citizenchain};
+    use primitives::cid::country::{citizenchain, country_zf};
     let foundation = Cid::try_from(
         citizenchain::CITIZENCHAIN_FOUNDATION
             .cid_number
@@ -1289,7 +1455,8 @@ fn convert_institution(
         progress.counts.private += 1;
     }
     let translated = primitives::cid::official_derive::builtin_institution_name(cid.as_slice())
-        .ok_or(DispatchError::Other("institution six-field names required before upgrade"))?;
+        .ok_or(DispatchError::Other("institution six-field names required before upgrade",
+        ))?;
     frame_support::ensure!(translated.full_name.as_bytes() == info.full_name.as_slice()
         && translated.short_name.as_bytes() == info.short_name.as_slice(), invalid());
     Ok(entitybase::InstitutionInfo {
@@ -1389,7 +1556,112 @@ fn convert(
 
 impl Institutions {
     pub(crate) fn pending() -> bool {
-        sp_io::storage::exists(PROGRESS)
+        sp_io::storage::exists(PROGRESS) || sp_io::storage::exists(NAME_PROGRESS)
+    }
+
+    fn begin_names() -> Weight {
+        let db = RocksDbWeight::get();
+        let versions = [
+            StorageVersion::get::<PublicEntity>(),
+            StorageVersion::get::<PrivateEntity>(),
+        ];
+        if versions
+            .iter()
+            .all(|version| *version == StorageVersion::new(NAME_VERSION))
+        {
+            return db.reads(2);
+        }
+        if !sp_io::storage::exists(RESULT)
+            && [true, false]
+                .into_iter()
+                .all(|public| next_key(&prefix(names(public).1, b"Institutions"), None).is_none())
+        {
+            return db.reads(5);
+        }
+        // 仅补齐已完成v1的同名表，不能借名称升级重跑任职或机构搬迁。 / Convert only completed v1 tables without replaying assignments or relocation.
+        assert!(
+            versions
+                .iter()
+                .all(|version| *version == StorageVersion::new(VERSION))
+                && guard_entity_migration_state(|key| sp_io::storage::get(key).map(|v| v.to_vec()))
+                    == Ok(MigrationState::Complete),
+            "机构名称迁移来源版本无效"
+        );
+        unhashed::put(NAME_PROGRESS, &NameProgress::default());
+        db.reads_writes(6, 1)
+    }
+
+    fn name_row(progress: &mut NameProgress) -> Result<(), DispatchError> {
+        if progress.table == 2 {
+            StorageVersion::new(NAME_VERSION).put::<PublicEntity>();
+            StorageVersion::new(NAME_VERSION).put::<PrivateEntity>();
+            unhashed::put(NAME_RESULT, &progress.counts);
+            unhashed::kill(NAME_PROGRESS);
+            return Ok(());
+        }
+        let table = prefix(names(progress.table == 0).1, b"Institutions");
+        let Some(key) = next_key(&table, progress.cursor.as_ref().map(|c| c.as_slice())) else {
+            progress.table += 1;
+            progress.cursor = None;
+            unhashed::put(NAME_PROGRESS, progress);
+            return Ok(());
+        };
+        let cid: Cid = one_key(&key[table.len()..])?;
+        let old: PersonInstitution = get(&key)?;
+        let translated =
+            primitives::cid::official_derive::builtin_institution_name(&cid).ok_or_else(invalid)?;
+        frame_support::ensure!(
+            translated.full_name.as_bytes() == old.cid_full_name.as_slice()
+                && translated.short_name.as_bytes() == old.cid_short_name.as_slice(),
+            invalid()
+        );
+        let current = entitybase::InstitutionInfo {
+            full_name: old.cid_full_name,
+            short_name: old.cid_short_name,
+            full_name_zh: Name::try_from(translated.full_name_zh.into_bytes())
+                .map_err(|_| invalid())?,
+            short_name_zh: Name::try_from(translated.short_name_zh.into_bytes())
+                .map_err(|_| invalid())?,
+            full_name_en: Name::try_from(translated.full_name_en.into_bytes())
+                .map_err(|_| invalid())?,
+            short_name_en: Name::try_from(translated.short_name_en.into_bytes())
+                .map_err(|_| invalid())?,
+            town_code: old.town_code,
+            legal_representative: old.legal_representative,
+            institution_code: old.institution_code,
+            created_at: old.created_at,
+        };
+        sp_io::storage::set(&key, &current.encode());
+        progress.counts[usize::from(progress.table)] += 1;
+        progress.cursor = Some(key.try_into().map_err(|_| invalid())?);
+        unhashed::put(NAME_PROGRESS, progress);
+        Ok(())
+    }
+
+    fn step_names(budget: Weight) -> Weight {
+        let db = RocksDbWeight::get();
+        let mut used = Weight::from_parts(0, 65_536).saturating_add(db.reads(1));
+        if !used.all_lte(budget) {
+            return Weight::zero();
+        }
+        // 保守覆盖一行六名称、旧值、新值、游标和版本路径；不扩大原四分之一块预算。 / Reserve row values, six names, cursor and version paths within the existing quarter-block budget.
+        let row = Weight::from_parts(240_000_000, 16_384).saturating_add(db.reads_writes(6, 4));
+        while used.saturating_add(row).all_lte(budget) {
+            let Some(mut progress) = unhashed::get::<NameProgress>(NAME_PROGRESS) else {
+                break;
+            };
+            used = used.saturating_add(row);
+            let result: Result<(), DispatchError> =
+                with_transaction(|| match Self::name_row(&mut progress) {
+                    Ok(()) => TransactionOutcome::Commit(Ok(())),
+                    Err(error) => TransactionOutcome::Rollback(Err(error)),
+                });
+            if result.is_err() {
+                sp_runtime::print("机构名称补齐失败，保留当前游标");
+                break;
+            }
+        }
+        used
     }
 
     pub(crate) fn legacy() -> bool {
@@ -1643,8 +1915,13 @@ impl Institutions {
             );
         }
         Self::add_founder_assignments(&mut progress.counts)?;
-        StorageVersion::new(VERSION).put::<PublicEntity>();
-        StorageVersion::new(VERSION).put::<PrivateEntity>();
+        // 冻结布局的既有转换已经写十字段，直接记录v2，不能再按v9六字段补齐。 / Existing frozen-layout conversion already writes ten fields; record v2 directly.
+        StorageVersion::new(NAME_VERSION).put::<PublicEntity>();
+        StorageVersion::new(NAME_VERSION).put::<PrivateEntity>();
+        unhashed::put(
+            NAME_RESULT,
+            &[progress.counts.public, progress.counts.private],
+        );
         unhashed::put(RESULT, &progress.counts);
         unhashed::kill(PROGRESS);
         Ok(())
@@ -1652,7 +1929,7 @@ impl Institutions {
 
     /// 补齐本次明确接替的七个岗位；五条原任职保留，人员及当前钱包取链上真源。 / Make up for the seven positions clearly taken over this time; five original positions are retained, and the personnel and current wallets are taken from the real source on the chain.
     fn add_founder_assignments(counts: &mut Counts) -> Result<(), DispatchError> {
-        use primitives::cid::country::{country_cb::COUNTRY_CB, citizenchain};
+        use primitives::cid::country::{citizenchain, country_cb::COUNTRY_CB};
         use primitives::governance_skeleton::{
             federal_registry_institution, fixed_institutions, province_commissioner_role_code,
             ROLE_CODE_CHIEF_JUSTICE, ROLE_CODE_COMMITTEE_MEMBER, ROLE_CODE_CONSTITUTION_GUARD,
@@ -1847,6 +2124,9 @@ impl Institutions {
     }
 
     pub(crate) fn step_with_budget(budget: Weight) -> Weight {
+        if sp_io::storage::exists(NAME_PROGRESS) {
+            return Self::step_names(budget);
+        }
         let db = RocksDbWeight::get();
         let base = Weight::from_parts(0, 65_536).saturating_add(db.reads_writes(1, 1));
         if !base.all_lte(budget) {
@@ -1908,7 +2188,7 @@ impl OnRuntimeUpgrade for Institutions {
         }
         let weight = db.reads(128 + u64::from(ACTIVE_CHECK_LIMIT) * 3);
         if !legacy {
-            return weight;
+            return weight.saturating_add(Self::begin_names());
         }
         // 新 Runtime 启动前即核验旧链已处于可迁移状态，避免旧活动提案被新逻辑消费。 / Before the new Runtime starts, it is verified that the old chain is in a migrable state to avoid the old activity proposal being consumed by the new logic.
         Self::preflight().expect("机构迁移前置检查失败");

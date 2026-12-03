@@ -15,7 +15,8 @@ use frame_metadata::META_RESERVED;
 #[derive(Clone)]
 pub struct RuntimeStorage {
     prefixes: Vec<([u8; 16], [u8; 16])>,
-    entity_layouts: [Option<bool>; 2],
+    entity_layouts: [Option<runtime::InstitutionLayout>; 2],
+    entity_migration: runtime::MigrationState,
     migration: runtime::MigrationState,
 }
 
@@ -107,13 +108,16 @@ impl RuntimeStorage {
         Ok(Self {
             prefixes,
             entity_layouts,
+            entity_migration: runtime::MigrationState::NotStarted,
             migration: runtime::MigrationState::NotStarted,
         })
     }
 
     /// 机构原始值布局来自同一执行元数据；缺失声明不能视为新布局。 / The raw institution-value layout comes from the same execution metadata; a missing declaration does not imply the new layout.
     pub fn entity_legacy(&self, public: bool) -> Result<bool, String> {
-        self.entity_layouts[usize::from(!public)].ok_or("实体元数据缺失".into())
+        self.entity_layouts[usize::from(!public)]
+            .map(|layout| layout == runtime::InstitutionLayout::Legacy)
+            .ok_or("实体元数据缺失".into())
     }
 
     /// 迁移进度只经Runtime所属接口解析，错误记录不能退化成未迁移状态。 / Parse migration progress only through the Runtime-owned interface; an erroneous record must not degrade into a not-migrated state.
@@ -122,17 +126,20 @@ impl RuntimeStorage {
         read: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, String>,
     ) -> Result<Self, String> {
         let error = std::cell::RefCell::new(None);
-        let stage = runtime::guard_migration_state(|key| match read(key) {
+        let owned_read = |key: &[u8]| match read(key) {
             Ok(value) => value,
             Err(reason) => {
                 *error.borrow_mut() = Some(reason);
                 None
             }
-        });
+        };
+        let stage = runtime::guard_migration_state(&owned_read);
+        let entity = runtime::guard_entity_migration_state(&owned_read);
         if let Some(reason) = error.into_inner() {
             return Err(reason);
         }
         self.migration = stage.map_err(|e| format!("迁移阶段非法:{e:?}"))?;
+        self.entity_migration = entity.map_err(|e| format!("实体迁移阶段非法:{e:?}"))?;
         if self.migration != runtime::MigrationState::NotStarted
             && (self.entity_legacy(true)? || self.entity_legacy(false)?)
         {
@@ -170,7 +177,7 @@ impl RuntimeStorage {
                 legacy: false,
             }));
         };
-        if self.migration != runtime::MigrationState::Running {
+        if self.entity_migration != runtime::MigrationState::Running {
             let legacy = self.entity_legacy(public)?;
             return Ok(primary.map(|bytes| StorageRecord { bytes, legacy }));
         }
@@ -221,13 +228,33 @@ impl RuntimeStorage {
         key: &[u8],
         read: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, String>,
     ) -> Result<Option<Vec<u8>>, String> {
-        let Some(record) = self.read_raw(key, read)? else {
+        let Some(record) = self.read_raw(key, &read)? else {
             return Ok(None);
         };
         if Self::entity_key(key).is_some()
             && key.get(16..32) == Some(sp_crypto_hashing::twox_128(b"Institutions").as_slice())
         {
-            return runtime::guard_institution(&record.bytes, record.legacy)
+            let public = Self::entity_key(key).ok_or("机构存储归属缺失")?;
+            let declared = if record.legacy {
+                runtime::InstitutionLayout::Legacy
+            } else {
+                self.entity_layouts[usize::from(!public)].ok_or("机构元数据缺失")?
+            };
+            let error = std::cell::RefCell::new(None);
+            let layout =
+                runtime::guard_institution_state_layout(declared, key, |key| match read(key) {
+                    Ok(value) => value,
+                    Err(reason) => {
+                        *error.borrow_mut() = Some(reason);
+                        None
+                    }
+                });
+            if let Some(reason) = error.into_inner() {
+                return Err(reason);
+            }
+            return runtime::guard_institution(&record.bytes,
+                layout.map_err(|e| format!("机构记录布局非法:{e:?}"))?,
+            )
                 .map(|info| Some(info.encode()))
                 .map_err(|e| format!("机构事实解码失败:{e:?}"));
         }
@@ -236,10 +263,10 @@ impl RuntimeStorage {
 
     /// 迁移中的来源键仍由Runtime声明解释，未知来源不能当作普通无关键。 / The source key in migration is still explained by the Runtime declaration, and the unknown source cannot be regarded as ordinary keyless.
     pub fn logical_key(&self, key: &[u8]) -> Result<Vec<u8>, String> {
-        if self.migration == runtime::MigrationState::Complete && runtime::guard_retired_key(key) {
+        if self.entity_migration == runtime::MigrationState::Complete && runtime::guard_retired_key(key) {
             return Err("迁移完成后仍存在已退役来源键".into());
         }
-        if self.migration == runtime::MigrationState::Running {
+        if self.entity_migration == runtime::MigrationState::Running {
             if let Some(target) =
                 runtime::guard_migration_target(key).map_err(|e| format!("迁移键非法:{e:?}"))?
             {
@@ -252,7 +279,7 @@ impl RuntimeStorage {
     /// 枚举必须覆盖当前阶段的全部真实来源，不能漏掉尚未搬迁的机构记录。 / The enumeration must cover all the real sources at the current stage, and the records of the institutions that have not been relocated cannot be omitted.
     pub fn physical_prefixes(&self, logical: &[u8]) -> Vec<Vec<u8>> {
         let mut prefixes = vec![self.key(logical, true)];
-        if self.migration == runtime::MigrationState::Running {
+        if self.entity_migration == runtime::MigrationState::Running {
             if let Some(public) = Self::entity_key(logical) {
                 let (source, _) = runtime::guard_entity_names(public);
                 let prefix = [
@@ -285,8 +312,8 @@ impl RuntimeStorage {
             let parent_key = self.logical_key(key)?;
             // 完成块必须删除最后的来源键；完成态禁止的是残留/重写，不能拒绝本次真实删除。 / The completion block must delete the last source key; the completion state prohibits residual/rewriting, and cannot refuse this real deletion.
             let post_key = if value.is_none()
-                && self.migration == runtime::MigrationState::Running
-                && post.migration == runtime::MigrationState::Complete
+                && self.entity_migration == runtime::MigrationState::Running
+                && post.entity_migration == runtime::MigrationState::Complete
                 && runtime::guard_retired_key(key)
             {
                 parent_key.clone()
@@ -317,8 +344,8 @@ impl RuntimeStorage {
                 }
             }
             let moved = if let Some(source) = source {
-                (self.migration == runtime::MigrationState::Running
-                    || post.migration == runtime::MigrationState::Running
+                (self.entity_migration == runtime::MigrationState::Running
+                    || post.entity_migration == runtime::MigrationState::Running
                     || self.key(&logical, true) != target)
                     && read_parent(source)?.is_some()
                     && read_post(source)?.is_none()
@@ -348,7 +375,7 @@ impl RuntimeStorage {
             for (key, value) in &records {
                 if value.is_some()
                     && **key != post.key(&logical, true)
-                    && !(post.migration == runtime::MigrationState::Running
+                    && !(post.entity_migration == runtime::MigrationState::Running
                         && runtime::guard_migration_target(key)
                             .map_err(|e| format!("迁移键非法:{e:?}"))?
                             .is_some_and(|target| target == logical))

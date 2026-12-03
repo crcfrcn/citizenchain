@@ -1236,3 +1236,81 @@ fn complete_state_import_checks_root_rules_and_runtime_before_delegating() {
     drop(config);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// 复核真实v9状态的完整CID关系，不使用账户样本替代机构全表。
+/// Check every institution and account in the authenticated v9 snapshot.
+#[test]
+#[ignore = "由塔塔控制台显式交付第1229块完整公开状态"]
+fn names_layout_checks_full_finalized_cid_state() {
+    use sc_service::ChainSpec as _;
+    let snapshot: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(std::env::var_os("CITIZENCHAIN_FULL_SNAPSHOT").expect("完整状态")).unwrap(),
+    )
+    .unwrap();
+    let bytes =
+        |v: &serde_json::Value| hex::decode(v.as_str().unwrap().trim_start_matches("0x")).unwrap();
+    let state: BTreeMap<Vec<u8>, Vec<u8>> = snapshot["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (bytes(&r[0]), bytes(&r[1])))
+        .collect();
+    assert!(state.len() > 500_000);
+    let layout = RuntimeStorage::from_metadata(&bytes(&snapshot["metadata"]))
+        .unwrap()
+        .with_state(|k| Ok(state.get(k).cloned()))
+        .unwrap();
+    let spec = node::chain::ChainSpec::from_json_bytes(
+        include_bytes!("../../../chains/citizenchain-cn.json").to_vec(),
+    )
+    .unwrap();
+    let storage = spec.as_storage_builder().build_storage().unwrap();
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let version =
+        sc_service::resolve_state_version_from_wasm::<_, sp_runtime::traits::BlakeTwo256>(
+            &storage, &executor,
+        )
+        .unwrap();
+    let frozen = crate::guard::GenesisState::new(storage, version).unwrap();
+    let reference = crate::guard::cid_lifecycle::GenesisReference::from_frozen(&frozen).unwrap();
+    let keys: Vec<_> = state
+        .keys()
+        .map(|k| layout.logical_key(k).unwrap())
+        .collect();
+    let error = std::cell::RefCell::new(None);
+    let read = |key: &[u8]| match layout.read(key, |k| Ok(state.get(k).cloned())) {
+        Ok(v) => v,
+        Err(e) => {
+            *error.borrow_mut() = Some(e);
+            None
+        }
+    };
+    assert_eq!(
+        crate::guard::cid_lifecycle::check_full_state(&keys, read, &reference),
+        Ok(())
+    );
+    assert!(error.into_inner().is_none());
+    let completed:serde_json::Value=serde_json::from_slice(&std::fs::read(std::env::var_os("CITIZENCHAIN_NAME_STATE").expect("本轮Wasm完成状态")).unwrap()).unwrap();
+    let final_state:BTreeMap<Vec<u8>,Vec<u8>>=completed["rows"].as_array().unwrap().iter().map(|r|(bytes(&r[0]),bytes(&r[1]))).collect();
+    let final_layout=RuntimeStorage::from_metadata(&bytes(&completed["metadata"])).unwrap().with_state(|k|Ok(final_state.get(k).cloned())).unwrap();
+    assert_eq!(final_layout.migration(),runtime::MigrationState::Complete);
+    let final_keys:Vec<_>=final_state.keys().map(|k|final_layout.logical_key(k).unwrap()).collect();
+    assert_eq!(crate::guard::cid_lifecycle::check_full_state(&final_keys,|k|final_layout.read(k,|p|Ok(final_state.get(p).cloned())).unwrap(),&reference),Ok(()));
+    let mut orphan = state.clone();
+    let table = nodedesktop::storage::prefix(b"PublicEntity", b"Institutions");
+    let key = orphan
+        .keys()
+        .find(|k| k.starts_with(&table))
+        .unwrap()
+        .clone();
+    orphan.remove(&key);
+    assert!(
+        crate::guard::cid_lifecycle::check_full_state(
+            &keys,
+            |k| layout.read(k, |p| Ok(orphan.get(p).cloned())).unwrap(),
+            &reference
+        )
+        .is_err(),
+        "真实孤立账户仍须拒绝"
+    );
+}

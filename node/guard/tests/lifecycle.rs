@@ -479,7 +479,7 @@ fn institution_layout_conversion_keeps_genesis_identity_rules() {
         record.created_at,
     )
         .encode();
-    let before = runtime::guard_institution(&legacy, true).unwrap();
+    let before = runtime::guard_institution(&legacy, runtime::InstitutionLayout::Legacy).unwrap();
     // 历史字节没有译名字段，不用当前夹具译名冒充旧事实。 / Legacy bytes contain no translation fields; current fixture translations cannot stand in for old facts.
     let mut historical = record.clone();
     historical.full_name_zh.clear();
@@ -558,5 +558,5 @@ fn institution_layout_conversion_keeps_genesis_identity_rules() {
     assert_eq!(check(None), Err(GuardError::GenesisInstitutionDeleted));
     let mut corrupt = legacy;
     corrupt.push(0);
-    assert!(runtime::guard_institution(&corrupt, true).is_err());
+    assert!(runtime::guard_institution(&corrupt, runtime::InstitutionLayout::Legacy).is_err());
 }

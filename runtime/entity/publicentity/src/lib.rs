@@ -70,8 +70,8 @@ pub mod pallet {
     use super::*;
     use crate::weights::WeightInfo;
 
-    // 第 1 版按人员 CID 保存任职，并使用统一的实体存储前缀。 / Version 1 saves the position by personnel CID and uses a unified entity storage prefix.
-    const STORAGE_VERSION: StorageVersion = StorageVersion::new(1);
+    // 第2版补齐机构六名称；人员CID和统一实体前缀保持。 / Version 2 adds six institution names, retaining person CIDs and entity prefixes.
+    const STORAGE_VERSION: StorageVersion = StorageVersion::new(2);
 
     #[pallet::config]
     pub trait Config: frame_system::Config + engingcore::Config {

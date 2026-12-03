@@ -435,7 +435,7 @@ impl<I> NodeGuard<I> {
                     if suffix.get(..16)
                         == Some(sp_crypto_hashing::twox_128(b"Institutions").as_slice())
                     {
-                        match runtime::guard_institution(&raw, true) {
+                        match runtime::guard_institution(&raw, runtime::InstitutionLayout::Legacy) {
                             Ok(info) => Some(codec::Encode::encode(&info)),
                             Err(error) => {
                                 *composition_error.borrow_mut() =
