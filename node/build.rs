@@ -240,7 +240,7 @@ fn build_tauri() -> Result<(), Box<dyn std::error::Error>> {
 fn build_rpc_assets(source: &Path, output: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let generator = source.join("frontend/desktop/metamask.mjs");
     println!("cargo:rerun-if-changed={}", source.join("../chains/citizenchain-cn.json").display());
-    let icon = source.join("../icons/gmb.png");
+    let icon = source.join("../assets/icons/gmb.png");
     println!("cargo:rerun-if-changed={}", generator.display());
     println!("cargo:rerun-if-changed={}", icon.display());
     println!("cargo:rerun-if-env-changed=NODE");

@@ -237,7 +237,7 @@
 | Function | National governance and finality | Provincial governance and finality voting | Permanent staking and provincial reserve bank governance | PoW block production, chain-data storage, local services, optional OnChina, and clearing services | Wallet, citizen identity, voting, communication |
 ```
 
-<img src="./icons/whitepaper-node-diagram.svg" alt="节点图" width="1000">
+<img src="./assets/icons/whitepaper-node-diagram.svg" alt="节点图" width="1000">
 
 ## 2.2.国家储委会权威节点<br><span class="whitepaper-heading-en">2.2. National Reserve Committee Authority Node</span>
 
@@ -471,7 +471,7 @@ crcfrcn/
 * 机构联合投票阶段由国家储委会19票、43个省储委会43票、43个省储行43票组成，共105票；全部机构内部投票通过、累计105票赞成时直接通过，任一机构内部投票否决，或30天期满仍未全票通过，则进入联合投票模块内部的联合公投阶段。<br><span class="whitepaper-en">The institutional joint voting stage consists of 19 National Reserve Committee votes, 43 Provincial Reserve Committee votes, and 43 Provincial Reserve Bank votes, totaling 105. It passes directly when every institution approves internally, producing all 105 approval votes. Rejection by any institution, or failure to reach unanimity within the 30-day stage, advances the proposal to the joint referendum stage.</span>
 * 联合公投由提案人口快照中的有资格选民参与；赞成票严格超过该快照全体有资格选民的50%即通过，反对票达到50%即否决；联合公投阶段30天期满仍未达到通过条件的则否决。上述30天均按公民协议的区块期限换算。<br><span class="whitepaper-en">A joint referendum is open to eligible voters in the proposal population snapshot. It passes when approval votes strictly exceed 50% of all eligible voters in that snapshot, and is rejected when opposition votes reach 50%. If the 30-day referendum stage expires without meeting the approval threshold, it is rejected. Both 30-day stages use the Runtime’s block-based duration conversion.</span>
 
-<img src="./icons/whitepaper-reserve-architecture.svg" alt="储委会体系架构图" width="1000">
+<img src="./assets/icons/whitepaper-reserve-architecture.svg" alt="储委会体系架构图" width="1000">
 
 ### 5.3.4.立法投票<br><span class="whitepaper-heading-en">5.3.4. legislationvote</span>
 

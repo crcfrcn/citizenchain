@@ -8,7 +8,7 @@ import { AddressScanModal } from "../desktop/scanner";
 import { transactionApi as api } from "./api";
 import type { SignMode, Wallet, WalletStore, WalletBalanceState } from "./types";
 
-import scanIcon from "../../../icons/scan.svg?url";
+import scanIcon from "../../../assets/icons/scan.svg?url";
 import { useState, useEffect, useRef } from 'react';
 
 type Props = {

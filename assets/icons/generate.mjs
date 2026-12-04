@@ -10,10 +10,10 @@ import { deflateSync, inflateSync } from 'node:zlib';
 export async function generateIcons(args=process.argv.slice(2)){
 
 // 公民产品 Logo 唯一派生器。 / The only derivative of the citizen product Logo.
-// 唯一设计真源是 citizenchain/icons/logo.png；产品目录里的 PNG/ICNS/ICO 都只是生成物。 / The only design source is citizenchain/icons/logo.png; PNG/ICNS/ICO in the product catalog are just products.
+// 唯一设计真源是 citizenchain/assets/icons/logo.png；产品目录里的 PNG/ICNS/ICO 都只是生成物。 / The only design source is citizenchain/assets/icons/logo.png; PNG/ICNS/ICO in the product catalog are just products.
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const masterPath = path.join(repoRoot, 'icons/logo.png');
+const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const masterPath = path.join(repoRoot, 'assets/icons/logo.png');
 const productRoots = new Map([['citizenchain', repoRoot]]);
 const outputPath = relativePath => {
   const [product, ...parts] = relativePath.split('/');
@@ -415,7 +415,7 @@ async function buildOutputs() {
   // 桌面 PNG 也必须保留 RGBA 色彩类型。ICNS/ICO 继续复用同一组 RGBA PNG，禁止 / Desktop PNG must also retain the RGBA color type. ICNS/ICO continues to reuse the same group of RGBA PNG, prohibiting
   // 为不同打包格式另造第二套像素派生路径。 / Create a second set of pixel derivation paths for different packaging formats.
   const desktopPng = new Map(desktopSizes.map((size) => [size, encodePng(platformIcon(master, size))]));
-  // icons/logo.png 是母版，只读取；派生文件不得覆盖它。 / icons/logo.png is the read-only master image; derived files must not overwrite it.
+  // assets/icons/logo.png 是母版，只读取；派生文件不得覆盖它。 / icons/logo.png is the read-only master image; derived files must not overwrite it.
   const desktopNames = new Map([
     ['32x32.png', 32], ['32x32@2x.png', 64], ['128x128.png', 128],
     ['128x128@2x.png', 256], ['256x256.png', 256], ['256x256@2x.png', 512],
@@ -426,10 +426,10 @@ async function buildOutputs() {
     // PNG 固定头之后，IHDR 数据的第 10 字节是 color type；6 表示 RGBA。 / After the PNG fixed header, the 10th byte of the IHDR data is color type; 6 represents RGBA.
     // 该断言钉住 Tauri 的真实编译前提，避免生成器与错误 RGB 派生物一起“自洽通过”。 / The assertions pin the real compilation premise of Tauri to avoid the generator "self-passing" with the wrong RGB derivative.
     assert.equal(png[25], 6, `CitizenChain Tauri 图标 ${name} 必须是 RGBA PNG`);
-    outputs.set(`citizenchain/icons/${name}`, png);
+    outputs.set(`citizenchain/assets/icons/${name}`, png);
   }
-  outputs.set('citizenchain/icons/icon.icns', encodeIcns(desktopPng));
-  outputs.set('citizenchain/icons/icon.ico', encodeIco(desktopPng));
+  outputs.set('citizenchain/assets/icons/icon.icns', encodeIcns(desktopPng));
+  outputs.set('citizenchain/assets/icons/icon.ico', encodeIco(desktopPng));
 }
 
 async function writeOrCheck() {
@@ -447,7 +447,7 @@ async function writeOrCheck() {
     }
   }
   if (mismatches.length > 0) {
-    throw new Error(`以下 Logo 派生物未由 citizenchain/icons/logo.png 生成：\n${mismatches.map((item) => `- ${item}`).join('\n')}`);
+    throw new Error(`以下 Logo 派生物未由 citizenchain/assets/icons/logo.png 生成：\n${mismatches.map((item) => `- ${item}`).join('\n')}`);
   }
   if (checkOnly) {
     const forbiddenLegacyAssets = [
@@ -474,7 +474,7 @@ async function writeOrCheck() {
   }
   process.stdout.write(checkOnly
     ? `Logo 唯一真源检查通过：${outputs.size} 个派生文件。\n`
-    : `已从 citizenchain/icons/logo.png 生成 ${outputs.size} 个 Logo 派生文件。\n`);
+    : `已从 citizenchain/assets/icons/logo.png 生成 ${outputs.size} 个 Logo 派生文件。\n`);
 }
 
 for (const base of productRoots.values()) {
@@ -486,7 +486,7 @@ for (const base of productRoots.values()) {
   if (await realpath(base) !== base) throw Error('Logo产品根存在路径别名');
 }
 await buildOutputs();
-for(const alias of ["128x128@2x.png","256x256@2x.png","512x512@2x.png"])outputs.delete("citizenchain/icons/"+alias);
+for(const alias of ["128x128@2x.png","256x256@2x.png","512x512@2x.png"])outputs.delete("citizenchain/assets/icons/"+alias);
 await writeOrCheck();
 
 }

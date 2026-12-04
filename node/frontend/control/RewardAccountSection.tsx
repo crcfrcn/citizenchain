@@ -7,7 +7,7 @@ import { AddressScanModal } from "../desktop/scanner";
 import { accountIdToCc58, ADDRESS_INPUT_PLACEHOLDER, normalizeCc58Address } from "../client/cc58";
 import { settingsApi as api } from "./api";
 import type { RewardAccount } from "./types";
-import scanIcon from "../../../icons/scan.svg?url";
+import scanIcon from "../../../assets/icons/scan.svg?url";
 import { useState, useEffect, useCallback } from 'react';
 
 type Props = {

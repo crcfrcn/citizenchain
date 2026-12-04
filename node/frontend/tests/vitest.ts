@@ -21,7 +21,7 @@ export default defineConfig(async (): Promise<UserConfig> => ({
   ssr: { noExternal: ['language', '@gmb/scanner-react', 'qrcode.react'] },
   define: { __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
   resolve: { dedupe: ['react', 'react-dom', 'intl-messageformat'] },
-  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../icons', import.meta.url)), fileURLToPath(new URL('../../../crates/scanner', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url)),fileURLToPath(new URL('../../../runtime/transaction/mldsa', import.meta.url))] } },
+  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../crates/scanner', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url)),fileURLToPath(new URL('../../../runtime/transaction/mldsa', import.meta.url))] } },
   test: {
     environment: 'jsdom',
     // Node 25宿主的实验性WebStorage不得覆盖jsdom提供的浏览器存储。 / The experimental WebStorage of the Node 25 host shall not override the browser storage provided by jsdom.

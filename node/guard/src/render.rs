@@ -8,7 +8,7 @@ use crate::constitution::MLawVersionLabel;
 /// 完整 HTML 外壳模板，内含版本、目录和正文占位标记。 / Complete HTML shell template, including version, table of contents and body placehag.
 const SHELL: &str = include_str!("shell.html");
 
-const BACKGROUND: &[u8] = include_bytes!("../../../icons/constitution.png");
+const BACKGROUND: &[u8] = include_bytes!("../../../assets/icons/constitution.png");
 
 // 只编码本仓固定PNG原件；不读取用户上传或网络输入。 / Only encode the fixed PNG original of this warehouse; do not read the user's upload or network input.
 fn background_data_uri() -> String {

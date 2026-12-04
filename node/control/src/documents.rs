@@ -49,17 +49,17 @@ pub async fn get_whitepaper_document() -> Result<WhitepaperDocument, String> {
     for (name, svg) in [
         (
             "whitepaper-node-diagram.svg",
-            include_str!("../../../icons/whitepaper-node-diagram.svg"),
+            include_str!("../../../assets/icons/whitepaper-node-diagram.svg"),
         ),
         (
             "whitepaper-reserve-architecture.svg",
-            include_str!("../../../icons/whitepaper-reserve-architecture.svg"),
+            include_str!("../../../assets/icons/whitepaper-reserve-architecture.svg"),
         ),
     ] {
         // 将原 SVG 字节编码为 data URL，安装后无须访问源码目录或官网。 / Encode the original SVG byte into data URL, and there is no need to visit the source code directory or official website after installation.
         let encoded: String = svg.bytes().map(|byte| format!("%{byte:02X}")).collect();
         markdown = markdown.replace(
-            &format!("./icons/{name}"),
+            &format!("./assets/icons/{name}"),
             &format!("data:image/svg+xml,{encoded}"),
         );
     }

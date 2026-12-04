@@ -11,14 +11,14 @@ fn bundled_whitepaper_uses_root_source_and_embeds_both_original_images() {
     for (name, svg) in [
         (
             "whitepaper-node-diagram.svg",
-            include_str!("../../../icons/whitepaper-node-diagram.svg"),
+            include_str!("../../../assets/icons/whitepaper-node-diagram.svg"),
         ),
         (
             "whitepaper-reserve-architecture.svg",
-            include_str!("../../../icons/whitepaper-reserve-architecture.svg"),
+            include_str!("../../../assets/icons/whitepaper-reserve-architecture.svg"),
         ),
     ] {
-        let reference = format!("./icons/{name}");
+        let reference = format!("./assets/icons/{name}");
         assert!(expected.contains(&reference));
         // 按原文位置逐张解码，防止只内嵌其中一张。 / Decode one by one according to the position of the original text to prevent only one of them from being embedded.
         let prefix = expected.split(&reference).next().unwrap();
@@ -40,7 +40,7 @@ fn bundled_whitepaper_uses_root_source_and_embeds_both_original_images() {
         expected = expected.replacen(&reference, &format!("data:image/svg+xml,{encoded}"), 1);
     }
     assert_eq!(document.markdown, expected);
-    assert!(!document.markdown.contains("./icons/whitepaper-"));
+    assert!(!document.markdown.contains("./assets/icons/whitepaper-"));
     assert!(get_other_tabs_content()
         .unwrap()
         .tabs

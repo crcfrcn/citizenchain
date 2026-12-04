@@ -38,11 +38,11 @@ it('迁移后的真实白皮书保留配图、目录展开和5.2协议基础库�
   let source = readFileSync(resolve(root, 'CitizenChainWhitepaper.md'), 'utf8');
   const originals: string[] = [];
   for (const name of ['whitepaper-node-diagram.svg', 'whitepaper-reserve-architecture.svg']) {
-    const svg = readFileSync(resolve(root, 'icons', name), 'utf8');
+    const svg = readFileSync(resolve(root, 'assets', 'icons', name), 'utf8');
     originals.push(svg);
     // 与后端返回的百分号编码 data URL 一致，确认既有净化器保留两张原图。 / Consistent with the percent code data URL returned by the back-end, it is confirmed that the existing purifier retains two original drawings.
     const encoded = [...Buffer.from(svg)].map(byte => '%' + byte.toString(16).padStart(2, '0').toUpperCase()).join('');
-    source = source.replace('./icons/' + name, 'data:image/svg+xml,' + encoded);
+    source = source.replace('./assets/icons/' + name, 'data:image/svg+xml,' + encoded);
   }
   const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
   const scroll = vi.fn();

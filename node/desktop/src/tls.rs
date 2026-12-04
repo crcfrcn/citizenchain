@@ -52,7 +52,7 @@ pub struct RpcTls {
 
 pub const INSTALL_PAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/metamask.html"));
 
-const GMB_ICON: &[u8] = include_bytes!("../../../icons/gmb.png");
+const GMB_ICON: &[u8] = include_bytes!("../../../assets/icons/gmb.png");
 
 /// 桌面三个平台在一次 App 会话中共用同一份本机证书；节点手动重启不轮换信任锚。 / The three desktop platforms share the same native certificate in an App session; the node manually restarts without rotating the trust anchor.
 static DESKTOP_RPC_TLS: OnceLock<DesktopRpcTls> = OnceLock::new();

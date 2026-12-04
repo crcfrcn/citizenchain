@@ -11,7 +11,7 @@ import { TransferProposalDialog, type TransferProposalStep } from "./TransferPro
 import { AddressScanModal } from "../desktop/scanner";
 import { multisigTransferApi as api } from "./api";
 import type { RoleSigner, VoteSignRequestResult } from "./types";
-import scanIcon from "../../../icons/scan.svg?url";
+import scanIcon from "../../../assets/icons/scan.svg?url";
 // 创建转账提案页面：表单 + QR 签名流程。 / Create a transfer proposal page: form + QR signature process.
 import { useState, useRef, useEffect, useCallback } from 'react';
 

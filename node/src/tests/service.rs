@@ -807,6 +807,53 @@ fn institution_maintenance_state_errors_never_become_completion() {
 }
 
 #[test]
+fn runtime_upgrade_maintenance_triggers_initialization_then_stops() {
+    use crate::service::runtime_upgrade_cursor;
+    use codec::Encode;
+    let mut current = runtime::VERSION;
+    current.spec_version = 10;
+    let mut previous = current.clone();
+    previous.spec_version = 9;
+    let raw = frame_system::LastRuntimeUpgradeInfo::from(previous.clone()).encode();
+    let pending = runtime_upgrade_cursor(Ok(Some(raw.clone())), |last| {
+        Ok(last.map(|value| value.was_upgraded(&current)).unwrap_or(true))
+    }).unwrap().unwrap();
+    assert_eq!(pending.len(), 33);
+    assert_eq!(pending[0], 0, "首块使用原机构维护备注路径");
+    assert!(runtime_upgrade_cursor(Ok(Some(raw)), |last| {
+        Ok(last.unwrap().was_upgraded(&previous))
+    }).unwrap().is_none(), "尚未升级时不触发备注");
+    let initialized = frame_system::LastRuntimeUpgradeInfo::from(current.clone()).encode();
+    let after = runtime_upgrade_cursor(Ok(Some(initialized)), |last| {
+        Ok(last.unwrap().was_upgraded(&current))
+    }).unwrap();
+    assert!(after.is_none(), "初始化完成后不重复触发");
+    assert!(mapping_progressed(&pending, after).unwrap());
+    assert!(runtime_upgrade_cursor(Ok(None), |last| {
+        Ok(last.map(|value| value.was_upgraded(&current)).unwrap_or(true))
+    }).unwrap().is_some(), "缺少首次初始化记录时沿用SDK判断");
+}
+
+#[test]
+fn runtime_upgrade_maintenance_read_errors_never_submit() {
+    use crate::service::runtime_upgrade_cursor;
+    use codec::Encode;
+    assert!(runtime_upgrade_cursor(Err("读取失败".into()), |_| {
+        panic!("存储读取失败不能进入升级判断")
+    }).is_err());
+    let mut trailing = frame_system::LastRuntimeUpgradeInfo::from(runtime::VERSION).encode();
+    trailing.push(0);
+    for raw in [vec![255], trailing] {
+        assert!(runtime_upgrade_cursor(Ok(Some(raw)), |_| {
+            panic!("损坏或尾随字节不能进入升级判断")
+        }).is_err());
+    }
+    assert!(runtime_upgrade_cursor(Ok(Some(
+        frame_system::LastRuntimeUpgradeInfo::from(runtime::VERSION).encode()
+    )), |_| Err("Runtime版本读取失败".into())).is_err());
+}
+
+#[test]
 fn pending_maintenance_requires_exact_known_transaction_and_snapshot() {
     use crate::service::pending_maintenance;
     let good = serde_json::json!({"hash":format!("0x{}","11".repeat(32)),"from":757,"cursor":format!("00{}","22".repeat(32))});

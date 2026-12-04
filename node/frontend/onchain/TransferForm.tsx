@@ -6,7 +6,7 @@ import { AddressScanModal } from '../desktop/scanner';
 import { MetricHelp } from '../desktop/MetricHelp';
 import { parseYuanToFen, formatFen, quoteTransfers } from './fee';
 import type { Wallet, TransferDraft, TransferItem } from './types';
-import citizenCoinLogo from '../../../icons/gmb.png?url';
+import citizenCoinLogo from '../../../assets/icons/gmb.png?url';
 import { useEffect, useRef, useState } from 'react';
 type Props = {
     activeWallet: Wallet | null;

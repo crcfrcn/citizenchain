@@ -47,17 +47,17 @@
   "bundle": {
     "active": true,
     "resources": {
-      "../icons/": "icons/",
+      "../assets/icons/": "icons/",
       "../onchina/platform/codes/china.sqlite": "china.sqlite"
     },
     "icon": [
-      "../icons/32x32.png",
-      "../icons/128x128.png",
-      "../icons/256x256.png",
-      "../icons/512x512.png",
-      "../icons/icon.png",
-      "../icons/icon.icns",
-      "../icons/icon.ico"
+      "../assets/icons/32x32.png",
+      "../assets/icons/128x128.png",
+      "../assets/icons/256x256.png",
+      "../assets/icons/512x512.png",
+      "../assets/icons/icon.png",
+      "../assets/icons/icon.icns",
+      "../assets/icons/icon.ico"
     ],
     "targets": [
       "dmg",
@@ -80,7 +80,7 @@
       },
       "nsis": {
         "template": "desktop/installer/windows.nsi",
-        "installerIcon": "../icons/icon.ico",
+        "installerIcon": "../assets/icons/icon.ico",
         "installMode": "perMachine",
         "languages": [
           "SimpChinese"

@@ -4096,7 +4096,7 @@ select option:checked {
 .batch-transfer-footer .transfer-form-submit {width:auto;flex:0 0 auto;margin:0;padding:10px 18px;}
 .transfer-signing-item {padding:10px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere;white-space:pre-wrap;}
 
-.transfer-scan-icon {display:inline-block;width:18px;height:18px;background-color:currentColor;mask:url('../../../icons/scan.svg') center/contain no-repeat;-webkit-mask:url('../../../icons/scan.svg') center/contain no-repeat;}
+.transfer-scan-icon {display:inline-block;width:18px;height:18px;background-color:currentColor;mask:url('../../../assets/icons/scan.svg') center/contain no-repeat;-webkit-mask:url('../../../assets/icons/scan.svg') center/contain no-repeat;}
 
 /* 标题上下等距；上方沿用弹窗20px内边距。 / The top and bottom of the title are equidistant; the upper part follows the 20px inner margin of the pop-up window. */
 .address-scan-modal > .qr-instruction {margin: 0 0 20px;}

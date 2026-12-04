@@ -349,6 +349,26 @@ fn institution_progress(
     Ok(None)
 }
 
+/// 首个升级初始化块沿用SDK判断及原维护备注，不等待尚未创建的机构进度。 / Use the SDK upgrade decision and existing maintenance remark before institution progress exists.
+fn runtime_upgrade_cursor(
+    raw: Result<Option<Vec<u8>>, String>,
+    upgraded: impl FnOnce(Option<&frame_system::LastRuntimeUpgradeInfo>) -> Result<bool, String>,
+) -> Result<Option<Vec<u8>>, String> {
+    use codec::DecodeAll;
+    let raw = raw?;
+    let last = raw
+        .as_deref()
+        .map(|mut bytes| frame_system::LastRuntimeUpgradeInfo::decode_all(&mut bytes))
+        .transpose()
+        .map_err(|e| format!("读取Runtime初始化记录失败: {e}"))?;
+    if !upgraded(last.as_ref())? {
+        return Ok(None);
+    }
+    let mut cursor = vec![0];
+    cursor.extend_from_slice(&blake2_256(&raw.encode()));
+    Ok(Some(cursor))
+}
+
 fn read_maintenance_cursor(
     client: &nodeclient::types::FullClient,
     at: runtime::Hash,
@@ -359,6 +379,21 @@ fn read_maintenance_cursor(
             .map(|v| v.map(|v| v.0))
             .map_err(|e| e.to_string())
     })? {
+        return Ok(Some(cursor));
+    }
+    if let Some(cursor) = runtime_upgrade_cursor(
+        client
+            .storage(
+                at,
+                &StorageKey(frame_system::LastRuntimeUpgrade::<runtime::Runtime>::hashed_key().to_vec()),
+            )
+            .map(|value| value.map(|value| value.0))
+            .map_err(|e| e.to_string()),
+        |last| {
+            let current = client.runtime_api().version(at).map_err(|e| e.to_string())?;
+            Ok(last.map(|value| value.was_upgraded(&current)).unwrap_or(true))
+        },
+    )? {
         return Ok(Some(cursor));
     }
     read_mapping_cursor(client, at).map(|cursor| {
