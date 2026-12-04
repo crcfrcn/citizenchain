@@ -15,12 +15,13 @@ use scale_value::Composite;
 use scale_value::Value;
 use scale_value::ValueDef;
 
-use sp_runtime::traits::BlakeTwo256;
+use sp_runtime::traits::{BlakeTwo256, Hash as _};
 #[cfg(test)]
 use sp_runtime::traits::LazyExtrinsic;
 use sp_state_machine::Backend;
 use sp_state_machine::OverlayedChanges;
-use sp_state_machine::StateMachine;
+use sp_state_machine::Ext;
+use crate::guard::GuardFailure;
 use std::collections::BTreeMap;
 
 const OFFCHAIN_PALLET: &[u8] = b"Offchain";
@@ -489,11 +490,18 @@ struct ExtrinsicSchema {
     extensions: BTreeMap<u8, Vec<(String, u32)>>,
     remark_fee_enabled: bool,
     execution_fee: bool,
+    upgrade: Option<String>,
 }
 
 impl ExtrinsicSchema {
     fn new(raw: &[u8]) -> Result<Self, String> {
         let metadata = nodeclient::codec::decode_runtime_metadata(raw)?;
+        let upgrade = match &metadata {
+            RuntimeMetadata::V14(m) => m.pallets.iter().find(|p| p.index == 12).map(|p| p.name.clone()),
+            RuntimeMetadata::V15(m) => m.pallets.iter().find(|p| p.index == 12).map(|p| p.name.clone()),
+            RuntimeMetadata::V16(m) => m.pallets.iter().find(|p| p.index == 12).map(|p| p.name.clone()),
+            _ => None,
+        };
         let remark_fee_enabled = remark_fee_enabled(&metadata, None)?;
         let execution_fee = execution_fee_enabled(&metadata)?;
         let (types, address, signature, call, versions, extensions) = match metadata {
@@ -586,6 +594,7 @@ impl ExtrinsicSchema {
             extensions,
             remark_fee_enabled,
             execution_fee,
+            upgrade,
         })
     }
 
@@ -614,7 +623,7 @@ impl ExtrinsicSchema {
         Self::account(composite_field(fields, "account").ok_or("认证证明缺少 account")?)
     }
 
-    fn fee(&self, opaque: &sp_runtime::OpaqueExtrinsic) -> Result<Option<ProtectedFee>, String> {
+    fn call(&self, opaque: &sp_runtime::OpaqueExtrinsic) -> Result<(Option<[u8; 32]>, Value<()>), String> {
         let (&tag, mut input) = opaque.inner().split_first().ok_or("交易信封为空")?;
         if !matches!(tag, 0x04 | 0x05 | 0x84 | 0x45) {
             return Err("交易信封版本或类型非法".into());
@@ -664,8 +673,46 @@ impl ExtrinsicSchema {
         if !input.is_empty() {
             return Err("交易包含尾随字节".into());
         }
+        Ok((payer, call))
+    }
+
+    fn fee(&self, opaque: &sp_runtime::OpaqueExtrinsic) -> Result<Option<ProtectedFee>, String> {
+        let (payer, call) = self.call(opaque)?;
         protected_fee(&call, payer, self.remark_fee_enabled, self.execution_fee)
     }
+}
+
+/// 按实际元数据识别携带WASM的外层交易；批量或代理内嵌调用仍归外层哈希。 / Locate WASM-bearing outer transactions using execution metadata, including nested calls.
+pub(crate) fn upgrade_indices(body: &[sp_runtime::OpaqueExtrinsic], metadata: &[u8], code_hash: Option<sp_core::H256>) -> Result<Vec<usize>, String> {
+    fn contains(value: &Value<()>, owner: &str, depth: usize, code_hash: Option<sp_core::H256>) -> Result<bool, String> {
+        if depth > 64 { return Err("升级调用嵌套过深".into()); }
+        if let Ok((pallet, name, fields)) = call_parts(value) {
+            if pallet == owner && matches!(name, "developer_direct_upgrade" | "propose_runtime_upgrade") {
+                return Ok(composite_field(fields, "code").and_then(bytes)
+                    .is_some_and(|code| code_hash.is_none_or(|expected| BlakeTwo256::hash(&code) == expected)));
+            }
+        }
+        let fields = match &value.value {
+            ValueDef::Composite(fields) => Some(fields),
+            ValueDef::Variant(variant) => Some(&variant.values),
+            _ => None,
+        };
+        if let Some(fields) = fields {
+            for child in fields.values() {
+                if contains(child, owner, depth + 1, code_hash)? { return Ok(true); }
+            }
+        }
+        Ok(false)
+    }
+    let schema = ExtrinsicSchema::new(metadata)?;
+    let Some(owner) = &schema.upgrade else { return Ok(Vec::new()); };
+    body.iter().enumerate().filter_map(|(index, opaque)| {
+        match schema.call(opaque).and_then(|(_, call)| contains(&call, owner, 0, code_hash)) {
+            Ok(true) => Some(Ok(index)),
+            Ok(false) => None,
+            Err(error) => Some(Err(error)),
+        }
+    }).collect()
 }
 
 fn decode_body(
@@ -911,25 +958,30 @@ fn call_candidate<B>(
     parent_hash: sp_core::H256,
     method: &str,
     data: &[u8],
-) -> Result<Vec<u8>, String>
+) -> Result<Vec<u8>, GuardFailure>
 where
     B: Backend<BlakeTwo256>,
 {
+    use sp_core::traits::CodeExecutor;
     let mut extensions = Default::default();
-    let result = StateMachine::new(
-        backend,
-        overlay,
-        executor,
-        method,
-        data,
-        &mut extensions,
-        runtime_code,
-        sp_core::traits::CallContext::Onchain { import: false },
-    )
-    .set_parent_hash(parent_hash)
-    .execute()
-    .map_err(|error| format!("候选 runtime 调用 {method} 失败:{error}"));
-    result
+    overlay.enter_runtime().map_err(|_| GuardFailure::Unavailable("候选执行上下文不可用".into()))?;
+    let result = {
+        let mut ext = Ext::new(overlay, backend, Some(&mut extensions));
+        executor.call(&mut ext, runtime_code, method, data, sp_core::traits::CallContext::Onchain { import: false }).0
+    };
+    overlay.exit_runtime().map_err(|_| GuardFailure::Unavailable("候选执行上下文无法退出".into()))?;
+    result.map_err(|error| {
+        use sc_executor::error::{Error, WasmError};
+        let reason = format!("候选runtime调用{method}失败（父块{parent_hash:?}）:{error}");
+        match error {
+            // 原锁SDK的Wasmtime将明确缺失导出交付为Other；只匹配其完整官方诊断，不把其它执行故障归为非法。 / The locked Wasmtime reports a missing export as Other; match only its exact diagnostic.
+            Error::Other(message) if message == format!("Exported method {method} is not found") => GuardFailure::Violation(reason),
+            Error::MethodNotFound(_) | Error::InvalidReturn | Error::InvalidMemoryReference
+            | Error::HeapBaseNotFoundOrInvalid | Error::RuntimeHasStartFn
+            | Error::RuntimeConstruction(WasmError::InvalidModule(_) | WasmError::CantDeserializeWasm | WasmError::InvalidMemory) => GuardFailure::Violation(reason),
+            _ => GuardFailure::Unavailable(reason),
+        }
+    })
 }
 
 /// 只检查候选 runtime 的接口策略，不执行合成业务交易。 / Only check the interface strategy of candidate runtime and do not execute synthetic business transactions.
@@ -939,7 +991,7 @@ pub(crate) fn check_candidate_runtime<B>(
     post_delta: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     candidate_code: &[u8],
     parent_metadata: Option<&[u8]>,
-) -> Result<(), String>
+) -> Result<(), GuardFailure>
 where
     B: Backend<BlakeTwo256>,
 {
@@ -965,7 +1017,7 @@ where
         "Core_version",
         &[],
     )?;
-    let version: sc_executor::RuntimeVersion = decode_exact(&version_raw, "候选 RuntimeVersion")?;
+    let version: sc_executor::RuntimeVersion = decode_exact(&version_raw, "候选 RuntimeVersion").map_err(GuardFailure::Violation)?;
     let benchmark_api_id =
         <dyn frame_benchmarking::Benchmark<runtime::Block> as sp_api::RuntimeApiInfo>::ID;
     if version
@@ -973,7 +1025,7 @@ where
         .iter()
         .any(|(api_id, _)| api_id == &benchmark_api_id)
     {
-        return Err("候选 runtime 暴露 Benchmark runtime API，禁止作为正式 :code".to_string());
+        return Err(GuardFailure::Violation("候选 runtime 暴露 Benchmark runtime API，禁止作为正式 :code".into()));
     }
 
     let metadata_raw = call_candidate(
@@ -985,20 +1037,21 @@ where
         "Metadata_metadata",
         &[],
     )?;
-    let metadata: sp_core::OpaqueMetadata = decode_exact(&metadata_raw, "候选 metadata")?;
-    check_exchange_metadata(&metadata)?;
+    let metadata: sp_core::OpaqueMetadata = decode_exact(&metadata_raw, "候选 metadata").map_err(GuardFailure::Violation)?;
+    check_exchange_metadata(&metadata).map_err(GuardFailure::Violation)?;
     let parent_execution = parent_metadata.map(|raw| execution_fee_enabled(&nodeclient::codec::decode_runtime_metadata(raw)?)).transpose()?.unwrap_or(false);
-    let candidate_execution=execution_fee_enabled(&nodeclient::codec::decode_runtime_metadata(&metadata)?)?;
+    let candidate_metadata = nodeclient::codec::decode_runtime_metadata(&metadata).map_err(GuardFailure::Violation)?;
+    let candidate_execution=execution_fee_enabled(&candidate_metadata).map_err(GuardFailure::Violation)?;
     if parent_execution && !candidate_execution {
-        return Err("普通转账成功收费规则生效后禁止退回外层预扣".into());
+        return Err(GuardFailure::Violation("普通转账成功收费规则生效后禁止退回外层预扣".into()));
     }
     let parent_enabled = parent_metadata
         .map(|raw| remark_fee_enabled(&nodeclient::codec::decode_runtime_metadata(raw)?, None))
         .transpose()?;
     remark_fee_enabled(
-        &nodeclient::codec::decode_runtime_metadata(&metadata)?,
+        &candidate_metadata,
         parent_enabled,
-    )?;
+    ).map_err(GuardFailure::Violation)?;
 
     // 节点二进制级死规则:个人多签禁强制公民 CID。候选 runtime 必须暴露 `AdminPolicyApi` / Node binary death rule: Individual multi-signation prohibits forced citizen CID. Candidate runtime must expose `AdminPolicyApi`
     // 且 `personal_multisig_cid_mandated() == false`;返回 true(强制)或缺失该 API(下方 / And `personal_multisig_cid_mandated() == false`; return true (force) or miss the API (below
@@ -1015,9 +1068,9 @@ where
     let cid_mandated: bool = decode_exact(
         &cid_mandated_raw,
         "候选 AdminPolicyApi 个人多签 CID 强制策略",
-    )?;
+    ).map_err(GuardFailure::Violation)?;
     if cid_mandated {
-        return Err("候选 runtime 违规强制个人多签提供公民 CID(禁强制死规则)".to_string());
+        return Err(GuardFailure::Violation("候选 runtime 违规强制个人多签提供公民 CID(禁强制死规则)".into()));
     }
 
     Ok(())

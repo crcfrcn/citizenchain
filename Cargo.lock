@@ -2810,8 +2810,8 @@ dependencies = [
 
 [[package]]
 name = "cc58"
-version = "1.51.5"
-source = "git+https://github.com/crcfrcn/cc58.git?rev=56d8a30c86dc18b2ec3237307b2018531abaa54f#56d8a30c86dc18b2ec3237307b2018531abaa54f"
+version = "1.51.6"
+source = "git+https://github.com/crcfrcn/cc58.git?rev=d7a49b9f12c74eec37d874984b5baa6225d74e7d#d7a49b9f12c74eec37d874984b5baa6225d74e7d"
 dependencies = [
  "Inflector",
  "num-format",
@@ -3611,6 +3611,8 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "hex",
+ "pallet-asset-conversion",
  "pallet-assets",
  "pallet-balances",
  "parity-scale-codec",
@@ -5266,10 +5268,13 @@ dependencies = [
 name = "exchange"
 version = "1.0.0"
 dependencies = [
+ "bp-header-chain",
  "cc58",
  "chain-signing",
  "crosschain",
+ "finality-grandpa",
  "frame-metadata",
+ "frame-support",
  "frame-system",
  "hex",
  "nodeclient",
@@ -5281,14 +5286,18 @@ dependencies = [
  "parity-scale-codec",
  "primitives",
  "runtime",
+ "scale-info",
  "scale-value",
  "serde",
  "serde_json",
  "sp-consensus-grandpa",
  "sp-core",
  "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
+ "sp-io",
  "sp-runtime",
+ "sp-state-machine",
  "tauri",
+ "tokio",
  "zeroize",
 ]
 

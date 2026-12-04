@@ -1,6 +1,6 @@
 //! 跨链转账和兑换复用既有节点接口与SDK；不自建账本或密码学实现。 / Cross-chain transfers and swaps reuse node interfaces and SDKs, without another ledger or cryptographic implementation.
 use crate::chain::*;
-use codec::{DecodeAll, Encode};
+use codec::DecodeAll;
 use runtime::crosschain::{
     self,
     proof::{ChainHeader, ClientState, EncodedProof, Headers},
@@ -62,21 +62,60 @@ pub(crate) fn sync(source: &Endpoint, target: &Endpoint) -> Result<H256, String>
     if height <= *state.header.number() {
         return Ok(state.header.hash());
     }
-    let end = height.min(
-        state
-            .header
-            .number()
-            .saturating_add(crosschain::proof::MAX_HEADERS),
-    );
+    let base = state.header.hash();
+    let cached = crate::transaction::checkpoint_cache(source.genesis, target.genesis, base);
+    let bounded = cached.is_some();
+    let mut history = cached.unwrap_or_default();
     let mut batch = CheckpointBatch::new(&state);
-    for number in state.header.number().saturating_add(1)..=end {
-        let hash = hash_at(&source.url, number)?;
-        let block = rpc(&source.url, "chain_getBlock", json!([hash]))?;
-        let proof = finality_proof(&block["justifications"])?;
-        if batch.push(header(&source.url, hash)?, proof)? {
+    let mut boundary = false;
+    for (header, proof) in &history {
+        boundary = batch.push(header.clone(), proof.clone())?;
+        if boundary {
             break;
         }
     }
+    let start = history
+        .last()
+        .map_or(*state.header.number(), |(h, _)| *h.number());
+    let limit = state
+        .header
+        .number()
+        .saturating_add(crosschain::proof::MAX_HEADERS);
+    let end = height.min(limit).min(if bounded {
+        start.saturating_add(32)
+    } else {
+        limit
+    });
+    let progress = (|| {
+        // 已缓存末块的证明可能稍后才被RPC持久化，空闲轮次也重新读取。
+        if start >= end && !history.is_empty() && batch.selected.is_none() {
+            let last = history.last_mut().ok_or("头部缓存为空")?;
+            let block = rpc(&source.url, "chain_getBlock", json!([last.0.hash()]))?;
+            last.1 = finality_proof(&block["justifications"])?;
+            batch = CheckpointBatch::new(&state);
+            for (header, proof) in &history {
+                if batch.push(header.clone(), proof.clone())? {
+                    break;
+                }
+            }
+        }
+        if !boundary {
+            for number in start.saturating_add(1)..=end {
+                let hash = hash_at(&source.url, number)?;
+                let block = rpc(&source.url, "chain_getBlock", json!([hash]))?;
+                let proof = finality_proof(&block["justifications"])?;
+                let header = header(&source.url, hash)?;
+                let stop = batch.push(header.clone(), proof.clone())?;
+                history.push((header, proof));
+                if stop {
+                    break;
+                }
+            }
+        }
+        Ok::<(), String>(())
+    })();
+    crate::transaction::save_checkpoint_cache(source.genesis, target.genesis, base, history);
+    progress?;
     if let Some((headers, justification)) = batch.finish()? {
         let hash = headers.last().ok_or("头部批次为空")?.hash();
         let state_proof = storage_proof(&source.url, &[info_key(), registration_key()], hash)?;
@@ -314,5 +353,5 @@ pub fn relay(urls: &[String], once: bool, interval_secs: u64) -> Result<(), Stri
 }
 
 #[cfg(test)]
-#[path = "../tests/relay.rs"]
+#[path = "../tests/delivery.rs"]
 mod tests;

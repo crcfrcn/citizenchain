@@ -7,21 +7,101 @@ use runtime::crosschain::{
 use serde_json::{json, Value};
 use sp_core::H256;
 use sp_runtime::traits::Header as _;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+pub type LocalTransport = dyn Fn(&str, Value) -> Result<Value, String> + Send + Sync;
+static LOCAL_TRANSPORTS: OnceLock<Mutex<HashMap<String, Weak<LocalTransport>>>> = OnceLock::new();
+
+/// 节点持有的内部RPC租约；停机释放，不扩大公网RPC权限。 / A node-owned internal RPC lease, released on shutdown without widening public RPC access.
+pub struct LocalRpc {
+    pub url: String,
+    transport: Arc<LocalTransport>,
+}
+impl LocalRpc {
+    pub fn attach(genesis: H256, transport: Arc<LocalTransport>) -> Result<Self, String> {
+        let url = format!("node://{:x}/", genesis);
+        let mut map = LOCAL_TRANSPORTS
+            .get_or_init(Default::default)
+            .lock()
+            .map_err(|_| "本机RPC租约锁异常")?;
+        if map.get(&url).and_then(Weak::upgrade).is_some() {
+            return Err("本机跨链RPC已经绑定".into());
+        }
+        map.insert(url.clone(), Arc::downgrade(&transport));
+        Ok(Self { url, transport })
+    }
+}
+impl Drop for LocalRpc {
+    fn drop(&mut self) {
+        if let Ok(mut map) = LOCAL_TRANSPORTS.get_or_init(Default::default).lock() {
+            if map
+                .get(&self.url)
+                .and_then(Weak::upgrade)
+                .is_some_and(|p| Arc::ptr_eq(&p, &self.transport))
+            {
+                map.remove(&self.url);
+            }
+        }
+    }
+}
+
+/// 仅查询本地固定登记，不探测其他国家端点。 / Resolve the pinned local registry without probing other networks.
+pub fn registered_rpc(genesis: H256) -> Result<String, String> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(url) = testing::network(genesis) {
+        return Ok(url);
+    }
+    let entry = cc58::REGISTRY
+        .iter()
+        .find(|entry| {
+            runtime::crosschain::RegisteredNetwork::from_entry(entry)
+                .is_some_and(|r| r.genesis == genesis)
+        })
+        .ok_or("国家链缺少完整、兼容的CC58登记")?;
+    let url = entry.properties.rpc_url.ok_or("国家链未登记RPC")?;
+    // HTTPS、凭据和重定向限制由既有RPC客户端继续强制执行。
+    if !url.starts_with("https://") {
+        return Err("国家链RPC必须使用HTTPS".into());
+    }
+    Ok(url.to_string())
+}
+
+pub(crate) fn registration(genesis: H256) -> Option<runtime::crosschain::RegisteredNetwork> {
+    cc58::REGISTRY
+        .iter()
+        .filter_map(runtime::crosschain::RegisteredNetwork::from_entry)
+        .find(|r| r.genesis == genesis)
+}
+
 pub(crate) fn rpc(url: &str, method: &str, params: Value) -> Result<Value, String> {
-    #[cfg(feature = "test-support")]
+    crate::transaction::check_step()?;
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(result) = testing::call(url, method, params.clone()) {
         return result;
     }
-    nodedesktop::rpc::rpc_post_url(
+    let transport = LOCAL_TRANSPORTS
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| "本机RPC租约锁异常")?
+        .get(url)
+        .and_then(Weak::upgrade);
+    if let Some(transport) = transport {
+        let value = transport(method, params)?;
+        crate::transaction::check_step()?;
+        return Ok(value);
+    }
+    let value = nodedesktop::rpc::rpc_post_url(
         url,
         method,
         params,
-        Duration::from_secs(30),
+        crate::transaction::rpc_timeout(),
         2 * primitives::core_const::MAX_BLOCK_BYTES as u64
             + nodedesktop::constants::RPC_RESPONSE_LIMIT_SMALL,
-    )
+    )?;
+    crate::transaction::check_step()?;
+    Ok(value)
 }
 pub(crate) fn unhex(value: &Value) -> Result<Vec<u8>, String> {
     hex::decode(
@@ -81,11 +161,19 @@ pub(crate) fn storage_proof(url: &str, keys: &[Vec<u8>], at: H256) -> Result<Enc
 }
 
 /// 每个配置端点由实际块0标识；同一国家的 Fork 仍须通过链上国家码绑定校验。 / Each configuration endpoint is identified by the actual block 0; Fork in the same country still needs to be verified through the on-chain country code binding.
+#[derive(Clone)]
 pub(crate) struct Endpoint {
     pub(crate) url: String,
     pub(crate) genesis: H256,
 }
 impl Endpoint {
+    pub(crate) fn expected(url: &str, expected: H256) -> Result<Self, String> {
+        let endpoint = Self::new(url)?;
+        if endpoint.genesis != expected {
+            return Err("RPC实际创世身份与所选国家登记不一致".into());
+        }
+        Ok(endpoint)
+    }
     pub(crate) fn new(url: &str) -> Result<Self, String> {
         let genesis = hash_at(url, 0)?;
         let block_zero = header(url, genesis)?;
@@ -101,6 +189,9 @@ impl Endpoint {
         })
     }
     pub(crate) fn submit(&self, call: runtime::RuntimeCall) -> Result<(), String> {
+        if let Some(result) = crate::transaction::protocol_submit(self, &call) {
+            return result;
+        }
         let before = finalized(&self.url)?;
         let start = *header(&self.url, before)?.number();
         let extrinsic =
@@ -152,6 +243,14 @@ impl Endpoint {
 
 // 以执行区块的真实元数据解码事件，各国治理事件的类型可独立演进。 / By decoding events by the real metadata of the execution block, the types of governance events in each country can evolve independently.
 pub(crate) fn dispatch_result(url: &str, block: H256, index: u32) -> Result<(), String> {
+    if execution_succeeded(url, block, index)? {
+        Ok(())
+    } else {
+        Err("跨链转发交易已最终确认但执行失败".into())
+    }
+}
+
+pub(crate) fn execution_succeeded(url: &str, block: H256, index: u32) -> Result<bool, String> {
     let parent = *header(url, block)?.parent_hash();
     let bytes = unhex(&rpc(url, "state_getMetadata", json!([parent]))?)?;
     let raw = unhex(&storage(
@@ -159,7 +258,7 @@ pub(crate) fn dispatch_result(url: &str, block: H256, index: u32) -> Result<(), 
         &crosschain::proof::storage_key(b"System", b"Events"),
         block,
     )?)?;
-    decode_dispatch_result(&bytes, &raw, index)
+    decode_execution(&bytes, &raw, index)
 }
 
 pub(crate) fn decode_event_value(
@@ -200,7 +299,15 @@ pub(crate) fn decode_event_value(
     Ok(events)
 }
 
+#[cfg(test)]
 pub(crate) fn decode_dispatch_result(bytes: &[u8], raw: &[u8], index: u32) -> Result<(), String> {
+    if decode_execution(bytes, raw, index)? {
+        Ok(())
+    } else {
+        Err("跨链转发交易已最终确认但执行失败".into())
+    }
+}
+fn decode_execution(bytes: &[u8], raw: &[u8], index: u32) -> Result<bool, String> {
     use scale_value::{Composite, ValueDef};
     let events = decode_event_value(bytes, raw)?;
     let ValueDef::Composite(records) = events.value else {
@@ -245,8 +352,8 @@ pub(crate) fn decode_dispatch_result(bytes: &[u8], raw: &[u8], index: u32) -> Re
             continue;
         };
         match event.name.as_str() {
-            "ExtrinsicSuccess" => return Ok(()),
-            "ExtrinsicFailed" => return Err("跨链转发交易已最终确认但执行失败".into()),
+            "ExtrinsicSuccess" => return Ok(true),
+            "ExtrinsicFailed" => return Ok(false),
             _ => {}
         }
     }
@@ -369,12 +476,31 @@ pub(crate) fn packet_event(
 }
 
 /// 仅隔离节点验收使用：把同一客户端接到真实节点RPC模块，不改变生产HTTPS信任。 / Only isolate the node for acceptance and use: connect the same client to the real node RPC module without changing the production of HTTPS trust.
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 pub mod testing {
     use super::*;
     use std::cell::RefCell;
     type Transport = Box<dyn Fn(&str, &str, Value) -> Result<Value, String>>;
     thread_local! {static RPC: RefCell<Option<Transport>> = RefCell::new(None);}
+    thread_local! {static NETWORKS: RefCell<Vec<(H256,String)>> = const { RefCell::new(Vec::new()) };}
+    pub(super) fn network(genesis: H256) -> Option<String> {
+        NETWORKS.with(|n| {
+            n.borrow()
+                .iter()
+                .find(|(id, _)| *id == genesis)
+                .map(|(_, u)| u.clone())
+        })
+    }
+    pub fn with_networks<R>(networks: Vec<(H256, String)>, run: impl FnOnce() -> R) -> R {
+        struct Reset(Vec<(H256, String)>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                NETWORKS.with(|n| *n.borrow_mut() = std::mem::take(&mut self.0));
+            }
+        }
+        let _reset = Reset(NETWORKS.with(|n| n.replace(networks)));
+        run()
+    }
     pub(super) fn call(url: &str, method: &str, params: Value) -> Option<Result<Value, String>> {
         RPC.with(|rpc| rpc.borrow().as_ref().map(|f| f(url, method, params)))
     }

@@ -9,6 +9,9 @@ repository.workspace = true
 license.workspace = true
 autotests = false
 
+[lib]
+path = "lib.rs"
+
 [lints]
 workspace = true
 
@@ -36,9 +39,18 @@ sp-core = { workspace = true, default-features = true }
 sp-runtime = { workspace = true, default-features = true }
 tauri = { version = "=2.11.5", features = [] }
 zeroize = "=1.9.0"
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
 crosschain = { path = "../../runtime/transaction/crosschain", features = ["test-helpers"] }
+frame-support = { workspace = true, default-features = true }
+sp-io = { workspace = true, default-features = true }
+sp-state-machine = { workspace = true, default-features = true }
+finality-grandpa = { version = "=0.16.3", features = ["std"] }
+bp-header-chain = { workspace = true }
+scale-info = { workspace = true, default-features = true }
 
 [features]
+default = ["std"]
+std = []
 test-support = []

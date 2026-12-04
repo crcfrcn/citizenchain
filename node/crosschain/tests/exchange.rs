@@ -1,6 +1,7 @@
 //! 用真实SDK编码、签名和独立金标验证同钱包兑换请求。 / Verify same-wallet swap requests with real SDK encoding, signatures, and independent golden vectors.
 use super::*;
 use crate::transaction::{assemble, decode_request, material, validate_snapshot, Prepared};
+use codec::Encode;
 use sp_core::Pair;
 
 fn request(who: H256) -> Prepared {

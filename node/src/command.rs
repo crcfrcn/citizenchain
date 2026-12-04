@@ -86,7 +86,7 @@ pub fn run() -> sc_cli::Result<()> {
             once,
             interval_secs,
         }) => {
-            exchange::relay::relay(rpc, *once, *interval_secs).map_err(sc_cli::Error::Input)
+            exchange::transfer::delivery::relay(rpc, *once, *interval_secs).map_err(sc_cli::Error::Input)
         }
         Some(crate::cli::Subcommand::Exchange(cmd)) => cmd.run().map_err(sc_cli::Error::Input),
         Some(crate::cli::Subcommand::Crosschain(cmd)) => cmd.run().map_err(sc_cli::Error::Input),

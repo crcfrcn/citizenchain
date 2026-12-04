@@ -3294,7 +3294,7 @@ impl pallet_assets::Config for Runtime {
 }
 
 // 兑换只复用上游资产与资金池内核；本币、外来币和LP份额不混账。 / Exchange reuses upstream kernels with separate native, foreign, and LP ledgers.
-pub type ExchangeAsset = frame_support::traits::fungible::NativeOrWithId<u32>;
+pub type ExchangeAsset = crosschain::exchange::Asset;
 pub type NativeAndAssets = frame_support::traits::fungible::UnionOf<
     Balances,
     Assets,
@@ -3340,89 +3340,22 @@ impl pallet_assets::Config<pallet_assets::Instance1> for Runtime {
 
 /// 仅开放本币与已验收的外来国家资产，不添加另一份币种表。 / Accept native/verified-foreign pairs without a second currency registry.
 pub fn exchange_pair_allowed(a: &ExchangeAsset, b: &ExchangeAsset) -> bool {
-    let id = match (a, b) {
-        (ExchangeAsset::Native, ExchangeAsset::WithId(id))
-        | (ExchangeAsset::WithId(id), ExchangeAsset::Native) => *id,
-        _ => return false,
-    };
-    crosschain::ForeignOrigins::<Runtime>::get(id)
-        .is_some_and(|issuer| crosschain::VerifiedRegistrations::<Runtime>::contains_key(issuer))
+    crosschain::exchange::pair_allowed::<Runtime>(a, b)
 }
 
 fn exchange_call_assets_allowed(call: &pallet_asset_conversion::Call<Runtime>) -> bool {
-    use pallet_asset_conversion::Call;
-    match call {
-        Call::create_pool { asset1, asset2 }
-        | Call::add_liquidity { asset1, asset2, .. }
-        | Call::remove_liquidity { asset1, asset2, .. }
-        | Call::touch { asset1, asset2 } => exchange_pair_allowed(asset1, asset2),
-        Call::swap_exact_tokens_for_tokens { path, .. }
-        | Call::swap_tokens_for_exact_tokens { path, .. } => {
-            path.len() == 2 && exchange_pair_allowed(&path[0], &path[1])
-        }
-        _ => false,
-    }
+    crosschain::exchange::call_assets_allowed::<Runtime>(call)
 }
 
-/// 在签名扩展及唯一费用路由使用同一收款规则，不能仅靠界面限制。 / Share receiver checks between signature validation and the unique fee route, not only the UI.
+/// 签名及费用路由复用兑换模块的同账户校验。 / Signing and fee routing share the swap module's same-account policy.
 pub fn exchange_same_account(who: &AccountId, call: &RuntimeCall) -> bool {
-    use pallet_asset_conversion::Call;
     let RuntimeCall::AssetConversion(call) = call else {
         return true;
     };
-    match call {
-        Call::swap_exact_tokens_for_tokens { send_to, .. }
-        | Call::swap_tokens_for_exact_tokens { send_to, .. } => send_to == who,
-        Call::add_liquidity { mint_to, .. } => mint_to == who,
-        Call::remove_liquidity { withdraw_to, .. } => withdraw_to == who,
-        Call::create_pool { .. } | Call::touch { .. } => true,
-        _ => false,
-    }
+    crosschain::exchange::same_account::<Runtime>(who, call)
 }
 
-// 上游权重加两次登记读取及保守8KiB证明预算，不重写AMM或LP计算。 / Add two registry reads and a conservative 8 KiB proof budget to upstream weights without duplicating AMM/LP math.
-pub struct RuntimeExchangeWeights;
-impl pallet_asset_conversion::WeightInfo for RuntimeExchangeWeights {
-    fn create_pool() -> Weight {
-        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::create_pool()
-            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
-            .saturating_add(Weight::from_parts(0, 8 * 1024))
-    }
-    fn add_liquidity() -> Weight {
-        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::add_liquidity()
-            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
-            .saturating_add(Weight::from_parts(0, 8 * 1024))
-    }
-    fn remove_liquidity() -> Weight {
-        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::remove_liquidity()
-            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
-            .saturating_add(Weight::from_parts(0, 8 * 1024))
-    }
-    fn swap_exact_tokens_for_tokens(n: u32) -> Weight {
-        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::swap_exact_tokens_for_tokens(
-            n,
-        )
-        .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
-        .saturating_add(Weight::from_parts(0, 8 * 1024))
-    }
-    fn swap_tokens_for_exact_tokens(n: u32) -> Weight {
-        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::swap_tokens_for_exact_tokens(
-            n,
-        )
-        .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
-        .saturating_add(Weight::from_parts(0, 8 * 1024))
-    }
-    fn touch(n: u32) -> Weight {
-        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::touch(n)
-            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
-            .saturating_add(Weight::from_parts(0, 8 * 1024))
-    }
-    fn get_reserves() -> Weight {
-        pallet_asset_conversion::weights::SubstrateWeight::<Runtime>::get_reserves()
-            .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(2))
-            .saturating_add(Weight::from_parts(0, 8 * 1024))
-    }
-}
+pub type RuntimeExchangeWeights = crosschain::weights::ExchangeWeight<Runtime>;
 
 impl pallet_asset_conversion::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;

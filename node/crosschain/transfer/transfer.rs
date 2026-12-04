@@ -1,9 +1,9 @@
 //! 跨链转账和兑换复用既有节点接口与SDK；不自建账本或密码学实现。 / Cross-chain transfers and swaps reuse node interfaces and SDKs, without another ledger or cryptographic implementation.
 use crate::chain::*;
-use crate::relay::*;
 use crate::transaction::Prepared;
 #[cfg(test)]
 use crate::transaction::{assemble, material};
+use crate::transfer::delivery::*;
 #[cfg(test)]
 use codec::Encode;
 use runtime::crosschain::{self, proof::ClientState, Outgoing, Receipt};
@@ -194,7 +194,11 @@ pub fn status_from(
     Ok(result)
 }
 
-fn status_at(endpoints: &[Endpoint], id: crosschain::PacketId, depth: u8) -> Result<Value, String> {
+pub(crate) fn status_at(
+    endpoints: &[Endpoint],
+    id: crosschain::PacketId,
+    depth: u8,
+) -> Result<Value, String> {
     let source = endpoints
         .iter()
         .find(|e| e.genesis == id.source)

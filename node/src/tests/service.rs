@@ -63,6 +63,74 @@ fn rpc_stage_preserves_original_error_chain() {
 }
 
 #[test]
+fn rejected_upgrade_pool_removal_preserves_dependents_and_other_senders() {
+    use sc_transaction_pool_api::{TransactionPool, TransactionSource, InPoolTransaction};
+    use sp_api::Core as _;
+    use sp_blockchain::HeaderBackend as _;
+    use sp_runtime::traits::{BlakeTwo256, Hash as _};
+    use sp_core::crypto::{Cc58Codec, Cc58AddressFormat};
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let mut config = super::p2p_bad_block_tests::test_config("upgrade-pool", rt.handle().clone());
+    let mut patch = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
+    for seed in ["//Alice", "//Bob"] {
+        let account = runtime::AccountId::from(sp_core::sr25519::Pair::from_string(seed, None).unwrap().public());
+        let address = account.to_cc58check_with_version(Cc58AddressFormat::custom(primitives::core_const::CC58_FORMAT));
+        patch["balances"]["balances"].as_array_mut().unwrap().push(serde_json::json!([address, 1_000_000_000_000u128]));
+    }
+    config.chain_spec = Box::new(crate::chain::ChainSpec::builder(runtime::WASM_BINARY.expect("显式测试WASM"), Default::default())
+        .with_name("upgrade-pool").with_id("upgrade-pool").with_chain_type(sc_chain_spec::ChainType::Development)
+        .with_genesis_config_patch(patch).build());
+    let partial = { let _entered = rt.enter(); crate::service::testing::new_partial_for_test(&config).unwrap() };
+    let at = partial.client.info().best_hash;
+    let version = partial.client.runtime_api().version(at).unwrap();
+    let signed = |seed, nonce, remark| -> sp_runtime::OpaqueExtrinsic {
+        chain_signing::build_signed_extrinsic_with_pair(
+            runtime::RuntimeCall::System(runtime::SystemCall::remark { remark }), at, nonce,
+            version.spec_version, version.transaction_version, &sp_core::sr25519::Pair::from_string(seed, None).unwrap(),
+        ).into()
+    };
+    // 交易池测试使用公开合成账户；守卫归因测试另行约束只交付非法WASM的哈希。 / Use public test keys here; guard tests constrain invalidation to attributed WASM hashes.
+    let bad = signed("//Alice", 0, b"synthetic-rejected-upgrade".to_vec());
+    let dependent = signed("//Alice", 1, b"valid-dependent".to_vec());
+    let ordinary = signed("//Bob", 0, b"valid-independent".to_vec());
+    let hash = |xt: &sp_runtime::OpaqueExtrinsic| BlakeTwo256::hash(&xt.encode());
+    let bad_hash = hash(&bad);
+    let dependent_hash = hash(&dependent);
+    let ordinary_hash = hash(&ordinary);
+    rt.block_on(async {
+        partial.transaction_pool.submit_one(at, TransactionSource::External, bad.clone()).await.unwrap();
+        partial.transaction_pool.submit_one(at, TransactionSource::External, dependent).await.unwrap();
+        partial.transaction_pool.submit_one(at, TransactionSource::External, ordinary).await.unwrap();
+        assert_eq!(partial.transaction_pool.status().ready, 3);
+        assert_eq!(invalidate_upgrade(&*partial.transaction_pool, at, bad_hash).await.unwrap(), 1);
+        assert!(partial.transaction_pool.ready().all(|tx| *tx.hash() != bad_hash));
+        assert!(partial.transaction_pool.ready().any(|tx| *tx.hash() == ordinary_hash));
+        assert!(partial.transaction_pool.futures().iter().any(|tx| *tx.hash() == dependent_hash));
+        assert!(partial.transaction_pool.submit_one(at, TransactionSource::External, bad).await.is_err(), "责任哈希必须禁入");
+    });
+    crate::service::testing::stop_partial(partial, &rt);
+}
+
+#[tokio::test]
+async fn local_mining_does_not_count_known_bad_as_success() {
+    use sc_consensus::{BlockImport, BlockImportParams, BlockCheckParams, ImportResult};
+    use sp_runtime::traits::Header as _;
+    struct Import(bool);
+    #[jsonrpsee::core::async_trait]
+    impl BlockImport<Block> for Import {
+        type Error = sp_consensus::Error;
+        async fn check_block(&self, _: BlockCheckParams<Block>) -> Result<ImportResult, Self::Error> { Ok(ImportResult::AlreadyInChain) }
+        async fn import_block(&self, _: BlockImportParams<Block>) -> Result<ImportResult, Self::Error> {
+            Ok(if self.0 { ImportResult::KnownBad } else { ImportResult::AlreadyInChain })
+        }
+    }
+    let params = || BlockImportParams::new(sp_consensus::BlockOrigin::Own,
+        runtime::opaque::Header::new(1, Default::default(), Default::default(), Default::default(), Default::default()));
+    assert!(MiningImport(Import(true)).import_block(params()).await.is_err());
+    assert_eq!(MiningImport(Import(false)).import_block(params()).await.unwrap(), ImportResult::AlreadyInChain);
+}
+
+#[test]
 fn ethereum_rpc_requires_runtime_revive_after_genesis() {
     let metadata: Vec<u8> = runtime::Runtime::metadata().into();
     assert_eq!(ethereum_rpc_available(&metadata, 0), Ok(true));

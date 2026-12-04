@@ -28,16 +28,29 @@ use sp_runtime::traits::Block as BlockT;
 use sp_storage::StorageKey;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use crate::guard::{GuardFailure, UpgradeRejection, remove_rejected_upgrade};
 
 /// 宪法判定只消费同一已执行区块的逻辑视图；物理定位和真实搬迁由共有接口解释。 / The Constitution determines that only the logical view of the same executed block is consumed; physical positioning and real relocation are explained by the common interface.
 /// 原始delta、父状态及全部永久断言保持，不把set_code所在块误作已完成名称迁移。 / The original delta, parent state and all permanent assertions are maintained, and the block where set_code is located is not mistaken for a completed name migration.
+#[cfg(test)]
 pub(crate) fn check_transition(
     reference: &ImmutableReference,
     before: &RuntimeStorage,
     after: &RuntimeStorage,
     raw: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     read_parent: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, String>,
-) -> Result<(), String> {
+) -> Result<(), GuardFailure> {
+    check_transition_state(reference, before, after, raw, read_parent, false)
+}
+
+fn check_transition_state(
+    reference: &ImmutableReference,
+    before: &RuntimeStorage,
+    after: &RuntimeStorage,
+    raw: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+    read_parent: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, String>,
+    full_state: bool,
+) -> Result<(), GuardFailure> {
     let delta = before.transition_changes(after, raw, &read_parent)?;
     let raw_post = |key: &[u8]| match raw.get(key) {
         Some(value) => Ok(value.clone()),
@@ -51,18 +64,26 @@ pub(crate) fn check_transition(
             if logical.starts_with(&prefix) {
                 let source = before.key(&logical, true);
                 if read_parent(&source)?.is_some() && raw_post(&source)?.is_some() {
-                    return Err("宪法搬迁后仍保留已存在的来源记录".into());
+                    return Err(GuardFailure::Violation("宪法搬迁后仍保留已存在的来源记录".into()));
                 }
             }
         }
     }
-    if !moved && !needs_full_invariant_check(&delta) {
+    if !full_state && !moved && !needs_full_invariant_check(&delta) {
         return Ok(());
     }
-    let parent = |key: &[u8]| before.read(key, &read_parent);
-    check_frozen_constitution_records(&delta, &parent)?;
     // 永久规则的Option接口只表达缺失；读取错误另行保留，不能被当成合法空值。 / The Option interface of the permanent rule only expresses the missing; the reading error is kept separately and cannot be regarded as a legal empty value.
     let read_error = std::cell::RefCell::new(None);
+    let parent = |key: &[u8]| {
+        let value = before.read(key, &read_parent);
+        if let Err(reason) = &value { read_error.borrow_mut().get_or_insert(reason.clone()); }
+        value
+    };
+    let frozen = check_frozen_constitution_records(&delta, &parent);
+    if let Some(reason) = read_error.borrow().as_ref() {
+        return Err(GuardFailure::Unavailable(reason.clone()));
+    }
+    frozen.map_err(GuardFailure::Violation)?;
     let post = |key: &[u8]| match after.read(key, &raw_post) {
         Ok(value) => value,
         Err(reason) => {
@@ -70,7 +91,7 @@ pub(crate) fn check_transition(
             None
         }
     };
-    let verdict = (|| {
+    let verdict: Result<(), String> = (|| {
         let law_bytes = post(&crate::constitution::storage_key::law(CONSTITUTION_LAW_ID))
             .ok_or_else(|| "目标状态缺宪法 Law(0)".to_string())?;
         let law = decode_law_head(&law_bytes).map_err(|e| format!("宪法 Law 解码失败:{e:?}"))?;
@@ -106,8 +127,8 @@ pub(crate) fn check_transition(
         Ok(())
     })();
     match read_error.into_inner() {
-        Some(reason) => Err(reason),
-        None => verdict,
+        Some(reason) => Err(GuardFailure::Unavailable(reason)),
+        None => verdict.map_err(GuardFailure::Violation),
     }
 }
 
@@ -146,6 +167,7 @@ pub struct ConstitutionGuard<I> {
     client: Arc<FullClient>,
     backend: Arc<FullBackend>,
     reference: Result<ImmutableReference, String>,
+    upgrade_rejection: Option<UpgradeRejection>,
 }
 
 impl<I> ConstitutionGuard<I> {
@@ -165,7 +187,14 @@ impl<I> ConstitutionGuard<I> {
             client,
             backend,
             reference,
+            upgrade_rejection: None,
         }
+    }
+
+    /// 宪法拒绝与节点拒绝使用同一服务端定向删池入口。 / Constitutional and node rejection share service-owned invalidation.
+    pub fn with_upgrade_rejection(mut self, callback: UpgradeRejection) -> Self {
+        self.upgrade_rejection = Some(callback);
+        self
     }
 
     pub(crate) fn build_reference(
@@ -237,7 +266,8 @@ impl<I> ConstitutionGuard<I> {
         &self,
         parent_hash: <Block as BlockT>::Hash,
         delta: BTreeMap<Vec<u8>, Option<Vec<u8>>>,
-    ) -> Result<(), String> {
+        full_state: bool,
+    ) -> Result<(), GuardFailure> {
         let read_parent = |key: &[u8]| {
             self.client
                 .storage(parent_hash, &StorageKey(key.to_vec()))
@@ -257,17 +287,18 @@ impl<I> ConstitutionGuard<I> {
             .metadata(parent_hash)
             .map_err(|e| format!("执行Runtime宪法元数据不可读:{e}"))?;
         let after = RuntimeStorage::from_metadata(metadata.as_slice())?.with_state(read_post)?;
-        check_transition(
+        check_transition_state(
             self.reference.as_ref().map_err(Clone::clone)?,
             &before,
             &after,
             &delta,
             read_parent,
+            full_state,
         )
     }
 
     /// 对普通导入形态取得可验证的后置 storage delta；`Ok` 为合法，任何 `Err` 都拒块。 / Obtain verifiable back storage delta for ordinary import forms; `Ok` is legal, and any `Err` rejects blocks.
-    fn verify_block(&self, params: &BlockImportParams<Block>) -> Result<(), String> {
+    fn verify_block(&self, params: &BlockImportParams<Block>, full_state: bool) -> Result<(), GuardFailure> {
         self.reference.as_ref().map_err(Clone::clone)?;
         let parent_hash = *params.header.parent_hash();
         if let Some(body) = &params.body {
@@ -282,15 +313,15 @@ impl<I> ConstitutionGuard<I> {
             let changes = api
                 .into_storage_changes(&parent_state, parent_hash)
                 .map_err(|e| format!("提取存储变更失败:{e}"))?;
-            let delta = changes.main_storage_changes.into_iter().collect();
-            return self.check_delta(parent_hash, delta);
+            let delta: BTreeMap<Vec<u8>, Option<Vec<u8>>> = changes.main_storage_changes.into_iter().collect();
+            return self.check_delta(parent_hash, delta, full_state);
         }
 
         match &params.state_action {
             // 预计算状态变化即使没有 body 也必须经过宪法校验，不能走旧快路径绕过。 / Even if there is no body, the pre-calculated state change must be verified by the Constitution, and cannot be bypassed by the old fast path.
             StateAction::ApplyChanges(StorageChanges::Changes(changes)) => {
-                let delta = changes.main_storage_changes.iter().cloned().collect();
-                self.check_delta(parent_hash, delta)
+                let delta: BTreeMap<Vec<u8>, Option<Vec<u8>>> = changes.main_storage_changes.iter().cloned().collect();
+                self.check_delta(parent_hash, delta, full_state)
             }
             // Skip 明确定义为不执行且不导入状态，因此不可能在本次导入中改写宪法状态。 / Skip is clearly defined as a state that is not executed and not imported, so it is impossible to rewrite the constitutional state in this import.
             StateAction::Skip => Ok(()),
@@ -341,7 +372,7 @@ where
             return crate::guard::import_if_verified(&self.inner, params, verdict).await;
         }
 
-        let verdict = self.verify_block(&params);
+        let verdict = self.verify_block(&params, false);
         if let Err(reason) = &verdict {
             log::error!(
                 target: "constitution-guard",
@@ -349,7 +380,16 @@ where
                 params.post_hash(),
             );
         }
-        crate::guard::import_if_verified(&self.inner, params, verdict).await
+        if matches!(&verdict, Err(GuardFailure::Violation(_))) {
+            remove_rejected_upgrade(&self.client, &params, self.upgrade_rejection.as_ref(), None, |prefix| {
+                match self.verify_block(prefix, true) {
+                    Ok(()) => Ok(false),
+                    Err(GuardFailure::Violation(_)) => Ok(true),
+                    Err(GuardFailure::Unavailable(reason)) => Err(reason),
+                }
+            }).await;
+        }
+        crate::guard::import_if_verified(&self.inner, params, verdict.map_err(|reason| reason.to_string())).await
     }
 }
 #[cfg(test)]

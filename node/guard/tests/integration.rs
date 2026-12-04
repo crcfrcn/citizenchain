@@ -1029,6 +1029,200 @@ fn finalize_total_issuance_is_exact_and_overflow_is_rejected() {
     assert!(plan.add(1).is_err());
 }
 
+fn decoded_upgrade_call(cid: Vec<u8>, role: Vec<u8>, code: Vec<u8>, params: &[u8]) -> runtime::RuntimeCall {
+    // 固定ABI的测试输入仍交给产品真实RuntimeCall解码，未另建生产编码器。 / Decode fixture ABI bytes through the real product RuntimeCall.
+    let mut bytes = vec![12, 2];
+    bytes.extend((cid, role, code).encode()); bytes.extend(params);
+    codec::Decode::decode(&mut &bytes[..]).unwrap()
+}
+
+fn wasm_upgrade_call(code: Vec<u8>) -> runtime::RuntimeCall {
+    let params = sp_state_machine::BasicExternalities::new_empty()
+        .execute_with(|| runtime::Difficulty::active_params().encode());
+    decoded_upgrade_call(b"synthetic-upgrade-actor".to_vec(), b"committee".to_vec(), code, &params)
+}
+
+fn signed_test_call(call: runtime::RuntimeCall, nonce: u32) -> sp_runtime::OpaqueExtrinsic {
+    let alice = sr25519::Pair::from_string("//Alice", None).unwrap();
+    let extrinsic = chain_signing::build_signed_extrinsic_with_pair(
+        call, sp_core::H256::repeat_byte(1), nonce,
+        runtime::VERSION.spec_version, runtime::VERSION.transaction_version, &alice,
+    );
+    extrinsic.into()
+}
+
+#[test]
+fn wasm_rejection_identifies_outer_transactions_using_execution_metadata() {
+    let direct = wasm_upgrade_call(b"synthetic-wasm".to_vec());
+    let mut encoded_batch = vec![27, 0];
+    encoded_batch.extend(vec![runtime::RuntimeCall::System(runtime::SystemCall::remark { remark: vec![1] }), direct.clone()].encode());
+    let batch = codec::Decode::decode(&mut &encoded_batch[..]).unwrap();
+    let body = vec![
+        timestamp_extrinsic(1_782_950_406_000), signed_test_call(direct, 0),
+        signed_test_call(runtime::RuntimeCall::System(runtime::SystemCall::remark { remark: vec![2] }), 1),
+        signed_test_call(batch, 2),
+    ];
+    let metadata = runtime::Runtime::metadata_at_version(16).unwrap();
+    assert_eq!(runtime_policy::upgrade_indices(&body, &metadata, None).unwrap(), vec![1, 3]);
+    let mut malformed = body.clone();
+    malformed[1] = sp_runtime::OpaqueExtrinsic::from_blob(vec![0x45]);
+    assert!(runtime_policy::upgrade_indices(&malformed, &metadata, None).is_err(), "解码故障不得产生待删除哈希");
+    assert_eq!(runtime_policy::upgrade_indices(&[body[0].clone(), body[2].clone()], &metadata, None).unwrap(), Vec::<usize>::new());
+}
+
+/// 隔离创世使用已有公民和NRC岗位，配置测试任职并绑定公开Alice密钥。 / Configure an isolated NRC assignment for an existing citizen using public Alice.
+fn upgrade_test_config(handle: tokio::runtime::Handle) -> (Configuration, Vec<u8>, Vec<u8>) {
+    let mut config = test_config(handle);
+    let storage = config.chain_spec.as_storage_builder().build_storage().unwrap();
+    let mut ext = sp_state_machine::BasicExternalities::new(storage);
+    let (cid, role) = ext.execute_with(|| {
+        let (cid, _) = publicentity::Institutions::<runtime::Runtime>::iter()
+            .find(|(_, info)| info.institution_code == engingcore::types::NRC).expect("隔离创世NRC");
+        let (role, definition) = publicentity::InstitutionRoles::<runtime::Runtime>::iter_prefix(&cid)
+            .find(|(role, _)| role.as_slice() == primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER)
+            .expect("隔离创世NRC委员岗位");
+        let (person, previous) = identity::AccountIdByCid::<runtime::Runtime>::iter().next().expect("隔离创世已有公民");
+        let alice = Sr25519Keyring::Alice.to_account_id();
+        identity::CidByAccountId::<runtime::Runtime>::remove(previous);
+        identity::AccountIdByCid::<runtime::Runtime>::insert(&person, &alice);
+        identity::CidByAccountId::<runtime::Runtime>::insert(&alice, &person);
+        let mut assignments = publicentity::InstitutionRoleAssignments::<runtime::Runtime>::get(&cid, &role);
+        assignments.try_push(entitybase::InstitutionAssignment {
+            cid_number: cid.clone(), person_cid: person.to_vec().try_into().unwrap(), role_code: role.clone(),
+            term_start: if definition.term_required { 1 } else { 0 },
+            term_end: if definition.term_required { u32::MAX } else { 0 },
+            assignment_source: entitybase::InstitutionAssignmentSource::Genesis,
+            assignment_source_ref: Vec::new().try_into().unwrap(), assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+        }).unwrap();
+        publicentity::InstitutionRoleAssignments::<runtime::Runtime>::insert(&cid, &role, assignments);
+        publicentity::Pallet::<runtime::Runtime>::store_genesis_fixed_role_permissions(&cid, &role).unwrap();
+        let (_, fee) = publicentity::InstitutionAccounts::<runtime::Runtime>::iter_prefix(&cid)
+            .find(|(name, _)| name.as_slice() == primitives::account_derive::RESERVED_NAME_FEE).expect("NRC费用账户");
+        runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(), sp_runtime::MultiAddress::Id(fee.account_id), 1_000_000).unwrap();
+        (cid.to_vec(), role.to_vec())
+    });
+    let storage = ext.into_storages();
+    let mut json: serde_json::Value = serde_json::from_str(&config.chain_spec.as_json(true).unwrap()).unwrap();
+    json["genesis"]["raw"]["top"] = serde_json::Value::Object(storage.top.into_iter()
+        .map(|(key, value)| (format!("0x{}", hex::encode(key)), serde_json::json!(format!("0x{}", hex::encode(value)))))
+        .collect());
+    config.chain_spec = Box::new(node::chain::ChainSpec::from_json_bytes(serde_json::to_vec(&json).unwrap()).unwrap());
+    (config, cid, role)
+}
+
+/// 给测试WASM的版本段加一；坏候选只移除受保护API的导出名，不改任何正式产物。 / Bump the isolated fixture version and remove one required export only in the bad candidate.
+fn upgrade_test_wasm(bad: bool) -> Vec<u8> {
+    fn leb(bytes: &[u8], offset: &mut usize) -> usize {
+        let (mut value, mut shift) = (0, 0);
+        loop { let b = bytes[*offset]; *offset += 1; value |= usize::from(b & 127) << shift; if b & 128 == 0 { return value; } shift += 7; }
+    }
+    let mut wasm = runtime::WASM_BINARY.expect("显式测试WASM").to_vec();
+    assert_eq!(&wasm[..4], b"\0asm");
+    let mut offset = 8;
+    let mut bumped = false;
+    while offset < wasm.len() {
+        let section = wasm[offset]; offset += 1;
+        let length = leb(&wasm, &mut offset); let end = offset + length;
+        if section == 0 {
+            let name_length = leb(&wasm, &mut offset);
+            if &wasm[offset..offset + name_length] == b"runtime_version" {
+                offset += name_length;
+                let original = &wasm[offset..end];
+                let mut version = sc_executor::RuntimeVersion::decode(&mut &original[..]).unwrap();
+                version.spec_version += 1; version.transaction_version += 1;
+                let encoded = version.encode();
+                assert_eq!(encoded.len(), original.len());
+                wasm[offset..end].copy_from_slice(&encoded); bumped = true; break;
+            }
+        }
+        offset = end;
+    }
+    assert!(bumped, "测试候选必须有准确版本段");
+    if bad {
+        let name = b"AdminPolicyApi_personal_multisig_cid_mandated";
+        let positions: Vec<_> = wasm.windows(name.len()).enumerate().filter_map(|(i, part)| (part == name).then_some(i)).collect();
+        assert!(!positions.is_empty());
+        for index in positions { wasm[index] = b'X'; }
+    }
+    // 使用产品已声明的Node内置Zstd，保持真实升级5MiB边界；夹具只在内存中压缩。 / Use the declared Node builtin Zstd so fixtures respect the real 5 MiB upgrade limit.
+    use std::io::Write;
+    let mut child = std::process::Command::new(std::env::var_os("NODE").expect("产品Node"))
+        .args(["--input-type=module", "-e", "import {zstdCompressSync,constants} from 'node:zlib';const chunks=[];for await(const c of process.stdin)chunks.push(c);process.stdout.write(Buffer.concat([Buffer.from('52bc537646db8e05','hex'),zstdCompressSync(Buffer.concat(chunks),{params:{[constants.ZSTD_c_compressionLevel]:19}})]));"])
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(&wasm).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "产品Node压缩测试WASM失败");
+    assert!(output.stdout.len() < 5 * 1024 * 1024);
+    output.stdout
+}
+
+fn upgrade_block_params(client: &Arc<FullClient>, calls: &[sp_runtime::OpaqueExtrinsic]) -> BlockImportParams<Block> {
+    let parent = client.info().best_hash;
+    let author = sr25519::Pair::from_string("//Alice//pow", None).unwrap();
+    let mut digest = sp_runtime::Digest::default();
+    digest.push(sp_runtime::DigestItem::PreRuntime(POW_ENGINE_ID, author.public().encode()));
+    let mut builder = sc_block_builder::BlockBuilderBuilder::new(&**client).on_parent_block(parent)
+        .fetch_parent_block_number(&**client).unwrap().with_inherent_digests(digest).build().unwrap();
+    builder.push(timestamp_extrinsic(1_782_950_406_000)).unwrap();
+    for (index, call) in calls.iter().enumerate() {
+        builder.push(call.clone()).unwrap_or_else(|error| panic!("第{index}笔测试交易无法进入真实区块（编码长度{}）:{error:?}", call.encode().len()));
+    }
+    let (block, _) = builder.build().unwrap().into_inner();
+    let (header, body) = block.deconstruct();
+    let mut params = BlockImportParams::new(BlockOrigin::Own, header); params.body = Some(body); params
+}
+
+#[test]
+fn rejected_wasm_is_attributed_without_committing_or_removing_legal_upgrades() {
+    use sp_runtime::traits::{BlakeTwo256, Hash as _};
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (config, cid, role) = upgrade_test_config(rt.handle().clone());
+    let partial = { let _entered = rt.enter(); node::service::testing::new_partial_for_test(&config).unwrap() };
+    let client = partial.client.clone();
+    let parent = client.info().best_hash;
+    let version = client.runtime_api().version(parent).unwrap();
+    let params = sp_state_machine::BasicExternalities::new(config.chain_spec.as_storage_builder().build_storage().unwrap())
+        .execute_with(|| runtime::Difficulty::active_params().encode());
+    let signed = |code: Vec<u8>, nonce| -> sp_runtime::OpaqueExtrinsic {
+        chain_signing::build_signed_extrinsic_with_pair(decoded_upgrade_call(cid.clone(), role.clone(), code, &params),
+            parent, nonce, version.spec_version, version.transaction_version,
+            &sr25519::Pair::from_string("//Alice", None).unwrap()).into()
+    };
+    let legal = signed(upgrade_test_wasm(false), 0);
+    let illegal_code = upgrade_test_wasm(true);
+    let illegal_code_hash: sp_core::H256 = sp_crypto_hashing::blake2_256(&illegal_code).into();
+    let illegal = signed(illegal_code, 1);
+    let build = || upgrade_block_params(&client, &[legal.clone(), illegal.clone()]);
+    let identity = crate::guard::testing::TestGenesisIdentity::from_chain_spec(config.chain_spec.as_ref()).unwrap();
+    let genesis = crate::guard::testing::TestGenesisIdentity::genesis_state(config.chain_spec.as_ref());
+    let removed = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let output = removed.clone();
+    let callback: crate::guard::UpgradeRejection = Arc::new(move |at, hash| {
+        output.lock().unwrap().push((at, hash)); Box::pin(async {})
+    });
+    let guard = NodeGuard::new_for_test(CountingImport::default(), client.clone(), partial.backend.clone(), identity, genesis.clone())
+        .with_upgrade_rejection(callback.clone());
+    guard.check_identity().expect("隔离链创世身份必须可验证");
+    assert!(guard.cid_lifecycle.is_some(), "隔离链CID基准必须可验证");
+    assert_eq!(guard.detect_violation(&mut build()), Ok((true, Some(illegal_code_hash))), "必须由明确规则拒绝，而非检查故障");
+    assert_eq!(crate::guard::rejected_upgrades(&client, &build(), Some(illegal_code_hash), |prefix| guard.check_block_rules(prefix, false, true, &mut None)),
+        Ok(vec![BlakeTwo256::hash(&illegal.encode())]), "拒绝后必须准确归因");
+    let guard = crate::constitution::guard::ConstitutionGuard::new(guard, client.clone(), partial.backend.clone(), genesis)
+        .with_upgrade_rejection(callback);
+    let before_code = client.storage(parent, &sp_storage::StorageKey(sp_storage::well_known_keys::CODE.to_vec())).unwrap();
+    assert_eq!(rt.block_on(guard.import_block(build())).unwrap(), ImportResult::KnownBad);
+    assert_eq!(*removed.lock().unwrap(), vec![(parent, BlakeTwo256::hash(&illegal.encode()))]);
+    assert_ne!(BlakeTwo256::hash(&legal.encode()), BlakeTwo256::hash(&illegal.encode()));
+    assert_eq!(client.info().best_hash, parent);
+    assert_eq!(client.storage(parent, &sp_storage::StorageKey(sp_storage::well_known_keys::CODE.to_vec())).unwrap(), before_code);
+    removed.lock().unwrap().clear();
+    let mut forged = build(); forged.header.set_state_root(sp_core::H256::repeat_byte(9));
+    assert_eq!(rt.block_on(guard.import_block(forged)).unwrap(), ImportResult::KnownBad);
+    assert!(removed.lock().unwrap().is_empty(), "网络伪造区块根不能导致删池");
+    assert_eq!(rt.block_on(guard.import_block(legal_remark_block_params(&client))).unwrap(), ImportResult::AlreadyInChain);
+    drop((guard, client)); node::service::testing::stop_partial(partial, &rt);
+}
+
 #[test]
 #[ignore = "requires explicitly supplied WASM_FILE"]
 fn candidate_runtime_interface_rules_are_enforced() {

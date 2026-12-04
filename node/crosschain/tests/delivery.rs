@@ -1,5 +1,6 @@
 //! 迁入所属业务包的真实协议与签名回归。 / Real protocol and signature regressions migrated with their business owner.
 use super::*;
+use codec::Encode;
 #[cfg(feature = "test-support")]
 #[test]
 fn endpoint_checks_actual_block_zero_instead_of_trusting_reported_hash() {
@@ -238,4 +239,47 @@ fn metadata_events_return_exact_packet_and_terminal_refund() {
     )
     .unwrap()
     .is_none());
+}
+
+#[test]
+fn selected_registry_identity_rejects_a_consistent_but_different_chain() {
+    let zero = ChainHeader::new(
+        0,
+        H256::repeat_byte(1),
+        H256::repeat_byte(2),
+        H256::zero(),
+        Default::default(),
+    );
+    let actual = zero.hash();
+    testing::with_rpc(
+        move |_, method, _| match method {
+            "chain_getBlockHash" => Ok(json!(actual)),
+            "chain_getHeader" => Ok(json!(zero)),
+            _ => Err("unexpected RPC".into()),
+        },
+        || {
+            assert!(Endpoint::expected("https://isolated", actual).is_ok());
+            assert!(Endpoint::expected("https://isolated", H256::repeat_byte(42)).is_err());
+        },
+    );
+}
+
+#[test]
+fn registry_rpc_resolution_never_probes_national_endpoints() {
+    testing::with_rpc(
+        |_, _, _| panic!("resolving registry must not issue RPC"),
+        || {
+            for entry in cc58::REGISTRY.iter() {
+                if let Some(network) = crosschain::RegisteredNetwork::from_entry(entry) {
+                    match entry.properties.rpc_url {
+                        Some(url) if url.starts_with("https://") => {
+                            assert_eq!(registered_rpc(network.genesis).unwrap(), url)
+                        }
+                        _ => assert!(registered_rpc(network.genesis).is_err()),
+                    }
+                }
+            }
+            assert!(registered_rpc(H256::repeat_byte(42)).is_err());
+        },
+    );
 }

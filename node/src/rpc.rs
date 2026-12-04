@@ -155,6 +155,31 @@ where
     C::Api: AccountNonceApi<Block, AccountId, Nonce> + CoreApi<Block> + BlockBuilder<Block> + primitives::fee_policy::CrossChainFeeApi<Block>,
     P: TransactionPool<Block = Block> + 'static,
 {
+    submit_powr_signed_tx_with_handoff(client, pool, keystore, miner_signing, call, expected_payer, expected_request, None)
+}
+
+pub(crate) fn submit_powr_signed_tx_with_handoff<C, P>(
+    client: &Arc<C>,
+    pool: &Arc<P>,
+    keystore: &sp_keystore::KeystorePtr,
+    miner_signing: &Mutex<()>,
+    call: runtime::RuntimeCall,
+    expected_payer: Option<&AccountId>,
+    expected_request: Option<&exchange::transaction::Prepared>,
+    handoff: Option<&dyn Fn(&[u8]) -> Result<(), String>>,
+) -> Result<
+    (
+        String,
+        std::pin::Pin<Box<sc_transaction_pool_api::TransactionStatusStreamFor<P>>>,
+    ),
+    jsonrpsee::types::ErrorObjectOwned,
+>
+where
+    C: ProvideRuntimeApi<Block> + Send + Sync,
+    C: HeaderBackend<Block> + 'static,
+    C::Api: AccountNonceApi<Block, AccountId, Nonce> + CoreApi<Block> + BlockBuilder<Block> + primitives::fee_policy::CrossChainFeeApi<Block>,
+    P: TransactionPool<Block = Block> + 'static,
+{
     use jsonrpsee::types::error::ErrorObject;
     use substrate_frame_rpc_system::{System, SystemApiServer};
 
@@ -233,6 +258,9 @@ where
         .map_err(|_| ErrorObject::owned(-1, "交易编码失败", None::<()>))?;
 
     let tx_hash = pool.hash_of(&opaque);
+    if let Some(handoff) = handoff {
+        handoff(&encoded).map_err(|e|ErrorObject::owned(-1,e,None::<()>))?;
+    }
     // 官方状态流用于维护任务等待最终性；普通 RPC 返回后即可释放其观察者。 / The official status stream is used to maintain tasks and wait for the finality; ordinary RPCs can release their observers after returning.
     let status = futures::executor::block_on(pool.submit_and_watch(
         best_hash,
@@ -575,7 +603,20 @@ where
             if !consume_miner_transfer_token(&token){return Err(ErrorObject::owned(-1,"矿工提交令牌无效",None::<()>));}
             let call=exchange::transaction::decode_request(&request).map_err(|e|ErrorObject::owned(-32602,e,None::<()>))?;
             let payer=AccountId::new(*request.account.as_fixed_bytes());
-            let (tx_hash,_)=submit_powr_signed_tx(&client,&pool,&keystore,&miner_signing,call,Some(&payer),Some(&request))?;
+            let service=exchange::transaction::Service::get(request.genesis).map_err(|e|ErrorObject::owned(-1,e,None::<()>))?;
+            if let Some(hash)=service.existing(&request).map_err(|e|ErrorObject::owned(-1,e,None::<()>))? {
+                return Ok(serde_json::json!({"txHash":hash}));
+            }
+            let from=client.info().finalized_number;
+            let persist=|encoded:&[u8]| service.track(&request,&format!("0x{}",hex::encode(encoded)),from).map(|_|());
+            let submitted=submit_powr_signed_tx_with_handoff(&client,&pool,&keystore,&miner_signing,call,Some(&payer),Some(&request),Some(&persist));
+            let tx_hash=match submitted {
+                Ok((hash,_))=>hash,
+                Err(error)=>match service.existing(&request).map_err(|e|ErrorObject::owned(-1,e,None::<()>))? {
+                    Some(hash)=>hash,
+                    None=>return Err(error),
+                },
+            };
             Ok::<_,jsonrpsee::types::ErrorObjectOwned>(serde_json::json!({"txHash":tx_hash}))
         })?;
     }

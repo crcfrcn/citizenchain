@@ -287,3 +287,19 @@ fn old_namespace_tampering_and_wrong_namespace_rows_remain_rejected() {
         Err("实际存储读取失败".into())
     );
 }
+
+#[test]
+fn constitutional_wasm_rejection_distinguishes_tampering_from_read_failure() {
+    let layout = legislation_layout("Legislation");
+    let state = physical_constitution(&layout);
+    let code = sp_storage::well_known_keys::CODE.to_vec();
+    let law = layout.key(&crate::constitution::storage_key::law(CONSTITUTION_LAW_ID), true);
+    let invalid = BTreeMap::from([(code.clone(), Some(vec![1])), (law, None)]);
+    assert!(matches!(check_transition(&constitution_fixture().0, &layout, &layout, &invalid,
+        |key| Ok(state.get(key).cloned())), Err(GuardFailure::Violation(_))));
+    let upgrade = BTreeMap::from([(code, Some(vec![1]))]);
+    assert_eq!(check_transition(&constitution_fixture().0, &layout, &layout, &upgrade,
+        |_| Err("合成读取故障".into())), Err(GuardFailure::Unavailable("合成读取故障".into())));
+    assert_eq!(check_transition(&constitution_fixture().0, &layout, &layout, &upgrade,
+        |key| Ok(state.get(key).cloned())), Ok(()), "故障消失后合法输入仍可通过");
+}

@@ -376,6 +376,23 @@ pub fn verify_and_submit(
     sign_block_number: u64,
     response_json: &str,
 ) -> Result<VoteSubmitResult, String> {
+    verify_and_submit_with_handoff(
+        request_id, expected_public_key, expected_payload_hash, call_data,
+        sign_nonce, sign_block_number, response_json, |_| Ok(()),
+    )
+}
+
+/// 跨链调用在首次广播前接收已校验签名原文；旧入口保持原行为。 / Cross-chain callers durably accept verified bytes before broadcasting; the existing entry retains its behavior.
+pub fn verify_and_submit_with_handoff(
+    request_id: &str,
+    expected_public_key: &str,
+    expected_payload_hash: &str,
+    call_data: &[u8],
+    sign_nonce: u32,
+    sign_block_number: u64,
+    response_json: &str,
+    handoff: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<VoteSubmitResult, String> {
     // 解析响应 / Parse response
     let response: QrSignResponse =
         serde_json::from_str(response_json).map_err(|e| format!("解析签名响应失败: {e}"))?;
@@ -541,6 +558,9 @@ pub fn verify_and_submit(
             eprintln!("[签名提交] 跳过 dry-run 检查，继续提交");
         }
     }
+
+    // 先将确切签名交易交付持久队列，再广播；回调失败时绝不提交。
+    handoff(&extrinsic_hex)?;
 
     // dry-run 通过后再正式提交 / After the dry-run is passed, it will be formally submitted.
     let result = rpc_post(

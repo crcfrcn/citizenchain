@@ -36,6 +36,65 @@ use sp_consensus::NoNetwork;
 use sp_consensus::SyncOracle;
 use sp_core::sr25519;
 use sp_crypto_hashing::blake2_256;
+
+/// 沿用SDK无效交易接口，只封禁责任哈希；被联动移出的依赖交易重新验证。 / Ban only the offending hash and revalidate dependents removed by the SDK.
+async fn invalidate_upgrade<P>(pool: &P, parent: runtime::Hash, hash: runtime::Hash) -> Result<usize, String>
+where
+    P: sc_transaction_pool_api::TransactionPool<Block = Block, Hash = runtime::Hash>,
+{
+    use sc_transaction_pool_api::{InPoolTransaction, TransactionSource};
+    let removed = pool.report_invalid(Some(parent), [(hash, None)].into_iter().collect()).await;
+    let dependents = removed.iter().filter(|tx| *tx.hash() != hash)
+        .map(|tx| (**tx.data()).clone()).collect::<Vec<_>>();
+    let count = dependents.len();
+    if count > 0 {
+        let results = pool.submit_at(parent, TransactionSource::External, dependents).await
+            .map_err(|_| "非法WASM已移除，但依赖交易重新验证不可用".to_string())?;
+        if results.iter().any(Result::is_err) {
+            return Err("非法WASM已移除，部分依赖交易未通过重新验证".into());
+        }
+    }
+    log::warn!(target: "node-guard", "非法WASM已从交易池移除并禁入: {hash:?}；重新验证依赖交易{count}笔");
+    Ok(count)
+}
+
+fn upgrade_rejection(
+    client: Arc<FullClient>,
+    pool: Arc<sc_transaction_pool::TransactionPoolHandle<Block, FullClient>>,
+) -> nodeguard::guard::UpgradeRejection {
+    Arc::new(move |parent, hash| {
+        let pool = pool.clone();
+        let client = client.clone();
+        Box::pin(async move {
+            if client.info().best_hash != parent { return; }
+            if let Err(reason) = invalidate_upgrade(&*pool, parent, hash).await {
+                log::error!(target: "node-guard", "{reason}；责任交易{hash:?}");
+            }
+        })
+    })
+}
+
+/// 本地挖矿不能把KnownBad当成SDK的Ok成功；网络导入仍保留原拒块语义。 / A locally rejected block must not be counted as an SDK mining success.
+struct MiningImport<I>(I);
+
+#[jsonrpsee::core::async_trait]
+impl<I> sc_consensus::BlockImport<Block> for MiningImport<I>
+where
+    I: sc_consensus::BlockImport<Block, Error = sp_consensus::Error> + Send + Sync,
+{
+    type Error = sp_consensus::Error;
+
+    async fn check_block(&self, params: sc_consensus::BlockCheckParams<Block>) -> Result<sc_consensus::ImportResult, Self::Error> {
+        self.0.check_block(params).await
+    }
+
+    async fn import_block(&self, params: sc_consensus::BlockImportParams<Block>) -> Result<sc_consensus::ImportResult, Self::Error> {
+        match self.0.import_block(params).await? {
+            sc_consensus::ImportResult::KnownBad => Err(sp_consensus::Error::ClientImport("本地候选块已被守卫拒绝".into())),
+            result => Ok(result),
+        }
+    }
+}
 use sp_crypto_hashing::twox_128;
 use sp_keystore::Keystore;
 use sp_storage::StorageKey;
@@ -710,6 +769,8 @@ fn new_partial_inner(
         genesis.clone(),
     );
 
+    let rejection = upgrade_rejection(client.clone(), transaction_pool.clone());
+    let node_guard = node_guard.with_upgrade_rejection(rejection.clone());
     // 宪法守卫保持独立且位于最外层(立法与宪法协议)：先执行整条链最高优先级的 / The constitutional guard remains independent and located at the outermost layer (legislation and constitutional agreement): implement the highest priority of the whole chain first.
     // 不可修改条款校验，再进入节点守卫及 PoW 导入；runtime 升级无法绕过两层执法。 / The clause verification cannot be modified, and then enter the node guard and PoW import; the runtime upgrade cannot bypass the two-layer law enforcement.
     let guarded_import = nodeguard::constitution::guard::ConstitutionGuard::new(
@@ -717,7 +778,7 @@ fn new_partial_inner(
         client.clone(),
         backend.clone(),
         genesis,
-    );
+    ).with_upgrade_rejection(rejection);
 
     let import_queue = sc_consensus_pow::import_queue(
         Box::new(guarded_import),
@@ -926,6 +987,13 @@ pub(crate) fn new_full_with_network_reader(
         &task_manager,
     );
 
+    // 跨链日志归当前节点国家目录；失败仅关闭跨链提交，不影响链同步。
+    let crosschain_service = match exchange::transaction::Service::new(
+        config.data_path.join("crosschain-transactions.json"), client.info().genesis_hash,
+    ) {
+        Ok(service) => Some(service),
+        Err(error) => { eprintln!("[crosschain] 持久后台不可用: {error}"); None },
+    };
     let miner_signing = Arc::new(Mutex::new(()));
     let rpc_extensions_builder = {
         let client = client.clone();
@@ -964,6 +1032,26 @@ pub(crate) fn new_full_with_network_reader(
         telemetry: telemetry.as_mut(),
         tracing_execute_block: None,
     })?;
+
+    if let Some(service) = crosschain_service {
+        let rpc = rpc_handlers.handle().clone();
+        let runtime = tokio::runtime::Handle::current();
+        let transport = Arc::new(move |method: &str, params: serde_json::Value| -> Result<serde_json::Value, String> {
+            let args=params.as_array().cloned().ok_or("内部RPC参数必须为数组")?;
+            let method=method.to_string();let rpc=rpc.clone();
+            let (sender,receiver)=std::sync::mpsc::sync_channel(1);
+            runtime.spawn(async move {
+                let value=tokio::time::timeout(Duration::from_secs(4),rpc.call::<_,serde_json::Value>(&method,args)).await
+                    .map_err(|_|"本机跨链RPC超时".to_string()).and_then(|v|v.map_err(|e|e.to_string()));
+                let _=sender.send(value);
+            });
+            receiver.recv_timeout(Duration::from_secs(5)).map_err(|e|e.to_string())?
+        });
+        match service.attach(transport) {
+            Ok(()) => task_manager.spawn_handle().spawn("crosschain-transactions",Some("crosschain"),service.run()),
+            Err(error) => { service.stop(); eprintln!("[crosschain] RPC绑定失败: {error}"); },
+        }
+    }
 
     if let Some(reader) = local_network {
         reader
@@ -1139,7 +1227,7 @@ pub(crate) fn new_full_with_network_reader(
         client.clone(),
         backend.clone(),
         genesis.clone(),
-    );
+    ).with_upgrade_rejection(upgrade_rejection(client.clone(), transaction_pool.clone()));
 
     // 宪法守卫在挖矿路径同样保持独立最外层，确保最高规则不会被普通节点守卫 / The constitutional guard also maintains an independent outer layer in the mining path to ensure that the highest rule will not be guarded by ordinary nodes.
     // 的后续扩展、重排或 runtime 升级稀释。 / Subsequent expansion, rearrangement or runtime upgrade dilution.
@@ -1148,10 +1236,10 @@ pub(crate) fn new_full_with_network_reader(
         client.clone(),
         backend.clone(),
         genesis,
-    );
+    ).with_upgrade_rejection(upgrade_rejection(client.clone(), transaction_pool.clone()));
 
     let (worker, worker_task) = sc_consensus_pow::start_mining_worker(
-        Box::new(guarded_mining_import),
+        Box::new(MiningImport(guarded_mining_import)),
         client.clone(),
         select_chain,
         algorithm,

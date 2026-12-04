@@ -32,3 +32,43 @@ impl WeightInfo for () {
             .saturating_add(RocksDbWeight::get().reads_writes(64, 64))
     }
 }
+
+// 上游权重加两次登记读取及保守8KiB证明预算，不重写AMM或LP计算。 / Add two registry reads and a conservative 8 KiB proof budget to upstream weights without duplicating AMM/LP math.
+pub struct ExchangeWeight<T>(PhantomData<T>);
+impl<T: frame_system::Config> pallet_asset_conversion::WeightInfo for ExchangeWeight<T> {
+    fn create_pool() -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<T>::create_pool()
+            .saturating_add(T::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn add_liquidity() -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<T>::add_liquidity()
+            .saturating_add(T::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn remove_liquidity() -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<T>::remove_liquidity()
+            .saturating_add(T::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn swap_exact_tokens_for_tokens(n: u32) -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<T>::swap_exact_tokens_for_tokens(n)
+            .saturating_add(T::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn swap_tokens_for_exact_tokens(n: u32) -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<T>::swap_tokens_for_exact_tokens(n)
+            .saturating_add(T::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn touch(n: u32) -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<T>::touch(n)
+            .saturating_add(T::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+    fn get_reserves() -> Weight {
+        pallet_asset_conversion::weights::SubstrateWeight::<T>::get_reserves()
+            .saturating_add(T::DbWeight::get().reads(2))
+            .saturating_add(Weight::from_parts(0, 8 * 1024))
+    }
+}

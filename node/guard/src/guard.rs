@@ -25,6 +25,8 @@ use sp_runtime::traits::Header as HeaderT;
 use sp_storage::StorageKey;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::future::Future;
+use std::pin::Pin;
 
 use nodeclient::codec::RuntimeStorage;
 
@@ -37,6 +39,107 @@ pub struct NodeGuard<I> {
     genesis: Result<Arc<GenesisState>, String>,
     expected_hash: sp_core::H256,
     expected_root: sp_core::H256,
+    upgrade_rejection: Option<UpgradeRejection>,
+}
+
+/// 两层守卫仅交付父块和准确交易哈希，由节点服务拥有交易池操作。 / Guards deliver only the parent and exact transaction hash; the service owns pool mutation.
+pub type UpgradeRejection = Arc<dyn Fn(sp_core::H256, sp_core::H256) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// 明确违反规则与无法完成检查必须分开；后者不能作为删池依据。 / Distinguish a rule violation from an unavailable verification before invalidating a transaction.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum GuardFailure {
+    Violation(String),
+    Unavailable(String),
+}
+
+impl From<String> for GuardFailure {
+    fn from(reason: String) -> Self { Self::Unavailable(reason) }
+}
+
+impl From<&str> for GuardFailure {
+    fn from(reason: &str) -> Self { Self::Unavailable(reason.into()) }
+}
+
+impl std::fmt::Display for GuardFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self { Self::Violation(reason) | Self::Unavailable(reason) => formatter.write_str(reason) }
+    }
+}
+
+/// 仅在已验证的当前父块上匹配非法程序或复核状态前缀，定位准确责任交易。 / Match intrinsically invalid code or verify state prefixes on the validated current parent.
+pub(crate) fn rejected_upgrades(
+    client: &Arc<FullClient>,
+    params: &BlockImportParams<Block>,
+    intrinsic: Option<sp_core::H256>,
+    mut check: impl FnMut(&mut BlockImportParams<Block>) -> Result<bool, String>,
+) -> Result<Vec<sp_core::H256>, String> {
+    use codec::Encode;
+    use sp_runtime::traits::{BlakeTwo256, Hash as _};
+    let parent = *params.header.parent_hash();
+    if parent != client.info().best_hash { return Ok(Vec::new()); }
+    let body = params.body.as_ref().ok_or("归因区块缺少正文")?;
+    let metadata = client.runtime_api().metadata(parent).map_err(|_| "归因元数据不可读")?;
+    let indices = crate::guard::runtime_policy::upgrade_indices(body, &metadata, intrinsic)?;
+    // 接口本身明确非法时，已验证的后置:code就是责任证据；匹配相同程序的外层交易，不构造非法空块。 / A proven code-interface violation is intrinsic; match the verified resulting program without constructing an empty block.
+    if intrinsic.is_some() {
+        return Ok(indices.into_iter().map(|index| BlakeTwo256::hash(&body[index].encode())).collect());
+    }
+    let prefix = |length: usize| -> Result<BlockImportParams<Block>, String> {
+        let mut api = client.runtime_api();
+        // 与SDK BlockBuilder使用相同的上下文和事务提交语义，仅构造父Runtime的只读前缀。 / Match the SDK builder context and transaction semantics when rebuilding the parent-runtime prefix.
+        api.set_call_context(sp_core::traits::CallContext::Onchain { import: false });
+        let mut header = params.header.clone();
+        header.digest_mut().logs.retain(|item| !matches!(item, sp_runtime::DigestItem::Seal(_, _)));
+        api.initialize_block(parent, &header).map_err(|_| "归因初始化失败")?;
+        for extrinsic in body[..length].iter().cloned() {
+            api.execute_in_transaction(|api| match api.apply_extrinsic(parent, extrinsic) {
+                Ok(Ok(_)) => sp_runtime::TransactionOutcome::Commit(Ok(())),
+                Ok(Err(_)) => sp_runtime::TransactionOutcome::Rollback(Err("归因交易有效性失败")),
+                Err(_) => sp_runtime::TransactionOutcome::Rollback(Err("归因执行不可用")),
+            })?;
+        }
+        let header = api.finalize_block(parent).map_err(|_| "归因结束区块失败")?;
+        let mut rebuilt = BlockImportParams::new(params.origin, header);
+        rebuilt.body = Some(body[..length].to_vec());
+        Ok(rebuilt)
+    };
+    for index in indices {
+        if !has_user_transaction(index) { continue; }
+        // 先前状态已违规时不能把当前WASM当成责任交易，也不信任网络传入的状态差量。 / An already-invalid prefix cannot implicate this WASM; never trust incoming state changes.
+        if check(&mut prefix(index)?)? { return Ok(Vec::new()); }
+        if check(&mut prefix(index + 1)?)? {
+            return Ok(vec![BlakeTwo256::hash(&body[index].encode())]);
+        }
+    }
+    Ok(Vec::new())
+}
+
+pub(crate) fn remove_rejected_upgrade(
+    client: &Arc<FullClient>,
+    params: &BlockImportParams<Block>,
+    callback: Option<&UpgradeRejection>,
+    intrinsic: Option<sp_core::H256>,
+    check: impl FnMut(&mut BlockImportParams<Block>) -> Result<bool, String>,
+) -> impl Future<Output = ()> + Send + 'static {
+    // 同步完成归因，异步删池只持有哈希，不跨await持有非Sync的区块导入参数。 / Finish attribution before awaiting; carry hashes rather than non-Sync import parameters.
+    let rejected = if callback.is_some() { rejected_upgrades(client, params, intrinsic, check) } else { Ok(Vec::new()) };
+    let parent = *params.header.parent_hash();
+    let client = client.clone();
+    let callback = callback.cloned();
+    async move {
+        match rejected {
+            Ok(hashes) => {
+                if let Some(callback) = callback {
+                    for hash in hashes {
+                        if client.info().best_hash != parent { break; }
+                        callback(parent, hash).await;
+                    }
+                }
+            }
+            // 只记录固定诊断，不输出原始交易或可能携带签名材料的解码错误。 / Do not log transaction bytes or decoding errors that could contain signature material.
+            Err(_) => log::warn!(target: "node-guard", "WASM拒绝未能准确归因，保留交易池内容"),
+        }
+    }
 }
 
 /// 两类守卫共用的只读创世输入；字段私有，验证后不能改写存储内容。 / The two types of guards share the read-only Genesis input; the field is private, and the stored content cannot be rewritten after verification.
@@ -523,7 +626,14 @@ impl<I> NodeGuard<I> {
             genesis,
             expected_hash,
             expected_root,
+            upgrade_rejection: None,
         }
+    }
+
+    /// 接入节点服务的定向无效交易处理，不授予守卫网络RPC写权限。 / Attach service-owned invalidation without exposing a writable RPC.
+    pub fn with_upgrade_rejection(mut self, callback: UpgradeRejection) -> Self {
+        self.upgrade_rejection = Some(callback);
+        self
     }
 
     fn check_identity(&self) -> Result<(), String> {
@@ -662,7 +772,7 @@ impl<I> NodeGuard<I> {
             &BTreeMap::new(),
             code,
             None,
-        )?;
+        ).map_err(|reason| reason.to_string())?;
         Ok(())
     }
 
@@ -710,13 +820,19 @@ impl<I> NodeGuard<I> {
     }
 
     /// 对正常执行型区块统一预执行一次，并检查当前已注册的全部节点永久策略。 / Pre-execute the normal execution block once, and check the permanent policies of all currently registered nodes.
-    fn detect_violation(&self, params: &mut BlockImportParams<Block>) -> Result<bool, String> {
+    fn detect_violation(&self, params: &mut BlockImportParams<Block>) -> Result<(bool, Option<sp_core::H256>), String> {
+        let mut intrinsic = None;
+        let violation = self.check_block_rules(params, true, false, &mut intrinsic)?;
+        Ok((violation, intrinsic))
+    }
+
+    fn check_block_rules(&self, params: &mut BlockImportParams<Block>, require_user: bool, full_state: bool, intrinsic: &mut Option<sp_core::H256>) -> Result<bool, String> {
         let body = params
             .body
             .clone()
             .ok_or_else(|| "普通执行块缺少 body，无法验证状态".to_string())?;
         let extrinsic_count = body.len();
-        if !has_user_transaction(extrinsic_count) {
+        if require_user && !has_user_transaction(extrinsic_count) {
             log::error!(
                 target: "node-guard",
                 "拒绝区块 #{} ({:?}):空块不允许上链",
@@ -851,6 +967,11 @@ impl<I> NodeGuard<I> {
                 false
             }
         };
+        // 规则读取失败优先于派生的违规判断，不能把读取失败误作交易非法。 / A read failure takes precedence over a derived rule violation.
+        let violation = || match read_error.borrow().as_ref() {
+            Some(reason) => Err(reason.clone()),
+            None => Ok(true),
+        };
 
         if let Err(reason) = crate::guard::runtime_policy::check_transition(&post_delta, read_post)
         {
@@ -860,7 +981,7 @@ impl<I> NodeGuard<I> {
                 params.header.number(),
                 params.post_hash(),
             );
-            return Ok(true);
+            return violation();
         }
         // 事件由父块 Runtime 执行时编码；升级块不能用节点内置的新事件类型解码。 / The event is executed by the parent block Runtime; the upgrade block cannot be decoded with the new event type built into the node.
         if let Err(reason) =
@@ -872,7 +993,7 @@ impl<I> NodeGuard<I> {
                 params.header.number(),
                 params.post_hash(),
             );
-            return Ok(true);
+            return violation();
         }
 
         let mut issuance_plan = crate::guard::FinalizeIssuancePlan::default();
@@ -880,7 +1001,7 @@ impl<I> NodeGuard<I> {
             crate::guard::genesis_pallet::check_transition(&post_delta, &read_parent, &read_post)
         {
             log::error!(target: "node-guard", "创世固定事实校验失败:{reason:?}");
-            return Ok(true);
+            return violation();
         }
 
         if let Err(reason) = crate::guard::fullnode_issuance::check_transition(
@@ -898,7 +1019,7 @@ impl<I> NodeGuard<I> {
                 params.post_hash(),
                 reason,
             );
-            return Ok(true);
+            return violation();
         }
 
         if let Err(reason) = crate::guard::citizen_issuance::check_transition(
@@ -915,7 +1036,7 @@ impl<I> NodeGuard<I> {
                 params.post_hash(),
                 reason,
             );
-            return Ok(true);
+            return violation();
         }
 
         if let Err(reason) = crate::guard::provincialbank_interest::check_transition(
@@ -934,7 +1055,7 @@ impl<I> NodeGuard<I> {
                 params.post_hash(),
                 reason,
             );
-            return Ok(true);
+            return violation();
         }
 
         if let Err(reason) = verify_finalize_issuance(&read_pre, &read_post, &issuance_plan) {
@@ -944,7 +1065,7 @@ impl<I> NodeGuard<I> {
                 params.header.number(),
                 params.post_hash(),
             );
-            return Ok(true);
+            return violation();
         }
 
         if let Some(cid_lifecycle) = self.cid_lifecycle.as_ref() {
@@ -962,7 +1083,7 @@ impl<I> NodeGuard<I> {
                     params.post_hash(),
                     reason,
                 );
-                return Ok(true);
+                return violation();
             }
         } else if post_delta
             .keys()
@@ -975,10 +1096,10 @@ impl<I> NodeGuard<I> {
                 params.header.number(),
                 params.post_hash(),
             );
-            return Ok(true);
+            return Err("CID 生命周期启动基准不可用".into());
         }
 
-        if crate::guard::cid_lifecycle::needs_full_check(&post_delta) || phase_changed {
+        if crate::guard::cid_lifecycle::needs_full_check(&post_delta) || phase_changed || full_state {
             let Some(cid_lifecycle) = self.cid_lifecycle.as_ref() else {
                 log::error!(
                     target: "node-guard",
@@ -986,7 +1107,7 @@ impl<I> NodeGuard<I> {
                     params.header.number(),
                     params.post_hash(),
                 );
-                return Ok(true);
+                return Err("CID 生命周期启动基准不可用".into());
             };
             let mut keys: BTreeMap<Vec<u8>, ()> =
                 Self::cid_state_keys(&self.client, parent_hash, &storage)?
@@ -1010,11 +1131,11 @@ impl<I> NodeGuard<I> {
                     params.post_hash(),
                     reason,
                 );
-                return Ok(true);
+                return violation();
             }
         }
 
-        if post_delta.contains_key(sp_storage::well_known_keys::CODE) {
+        if post_delta.contains_key(sp_storage::well_known_keys::CODE) || full_state {
             // 候选 runtime 生效前全量复核当前/待生效清算行费率；不能只看升级块 / Candidate runtime Full review of the current/to-effective clearing bank rate before it takes effect; you can't just look at the upgrade block.
             // 自己触及的 key，否则新 WASM 可以把存量非法值留到后续块再激活。 / The key you touch, otherwise the new WASM can leave the illegal value of the stock to the subsequent block before activating.
             let mut fee_keys = Self::state_keys_for_prefixes(
@@ -1046,24 +1167,31 @@ impl<I> NodeGuard<I> {
                     params.header.number(),
                     params.post_hash(),
                 );
-                return Ok(true);
+                return violation();
             }
-            let candidate_code =
-                read_post(sp_storage::well_known_keys::CODE).ok_or("runtime 升级后缺少 :code")?;
-            if let Err(reason) = crate::guard::runtime_policy::check_candidate_runtime(
-                &parent_state,
-                parent_hash,
-                &raw_post_delta,
-                &candidate_code,
-                Some(parent_metadata.as_slice()),
-            ) {
-                log::error!(
-                    target: "node-guard",
-                    "拒绝区块 #{} ({:?}):候选 runtime 接口策略非法 —— {reason}",
-                    params.header.number(),
-                    params.post_hash(),
-                );
-                return Ok(true);
+            if post_delta.contains_key(sp_storage::well_known_keys::CODE) {
+                let candidate_code =
+                    read_post(sp_storage::well_known_keys::CODE).ok_or("runtime 升级后缺少 :code")?;
+                if let Err(reason) = crate::guard::runtime_policy::check_candidate_runtime(
+                    &parent_state,
+                    parent_hash,
+                    &raw_post_delta,
+                    &candidate_code,
+                    Some(parent_metadata.as_slice()),
+                ) {
+                    log::error!(
+                        target: "node-guard",
+                        "拒绝区块 #{} ({:?}):候选 runtime 接口策略非法 —— {reason}",
+                        params.header.number(),
+                        params.post_hash(),
+                    );
+                    let verdict = match reason {
+                        GuardFailure::Violation(_) => violation(),
+                        GuardFailure::Unavailable(reason) => Err(reason),
+                    };
+                    if matches!(&verdict, Ok(true)) { *intrinsic = Some(sp_crypto_hashing::blake2_256(&candidate_code).into()); }
+                    return verdict;
+                }
             }
             if let Err(reason) = crate::guard::genesis_pallet::check_full_state(read_post) {
                 log::error!(
@@ -1073,7 +1201,7 @@ impl<I> NodeGuard<I> {
                     params.post_hash(),
                     reason,
                 );
-                return Ok(true);
+                return violation();
             }
             if let Err(reason) = crate::guard::provincialbank_interest::check_full_state(
                 *params.header.number(),
@@ -1086,14 +1214,14 @@ impl<I> NodeGuard<I> {
                     params.post_hash(),
                     reason,
                 );
-                return Ok(true);
+                return violation();
             }
         }
 
         // runtime 升级必须复核升级前已存在、升级后仍存在以及本块新增/删除的全部内部 / The runtime upgrade must review all the internals that exist before the upgrade, still exist after the upgrade, and all the new/deleted internals of this block.
         // 提案和阈值快照，防止新 WASM 通过移走旧 storage 绕过五类固定治理阈值语义。 / Proposals and threshold snapshots to prevent the new WASM from bypassing the five types of fixed governance threshold semantics by removing the old storage.
         let runtime_upgrade_vote_keys =
-            if post_delta.contains_key(sp_storage::well_known_keys::CODE) {
+            if post_delta.contains_key(sp_storage::well_known_keys::CODE) || full_state {
                 let mut keys = Self::state_keys_for_prefixes(
                     &self.client,
                     parent_hash,
@@ -1143,7 +1271,7 @@ impl<I> NodeGuard<I> {
                 params.post_hash(),
                 reason,
             );
-            return Ok(true);
+            return violation();
         }
         if let Some(reason) = read_error.into_inner() {
             return Err(reason);
@@ -1191,8 +1319,12 @@ where
         }
 
         let verdict = match self.detect_violation(&mut params) {
-            Ok(true) => Err("节点永久规则明确判定为违规".to_string()),
-            Ok(false) => Ok(()),
+            Ok((true, intrinsic)) => {
+                remove_rejected_upgrade(&self.client, &params, self.upgrade_rejection.as_ref(), intrinsic,
+                    |prefix| self.check_block_rules(prefix, false, true, &mut None)).await;
+                Err("节点永久规则明确判定为违规".to_string())
+            },
+            Ok((false, _)) => Ok(()),
             // 沿用现有 fail-closed 口径：无法完成节点规则检查时不导入未经验证的区块。 / Follow the existing fail-closed caliber: do not import unverified blocks when the node rule check cannot be completed.
             Err(reason) => {
                 log::error!(

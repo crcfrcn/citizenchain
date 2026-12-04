@@ -47,15 +47,14 @@ pub fn prepare_operation(
             expires_at,
         } => {
             let destination = hash(&destination)?;
-            let local = Endpoint::new(url)?.genesis;
-            crate::transfer::prepare(
+            crate::transfer::commands::prepare(
                 url,
                 account,
-                (destination != local).then_some(destination),
-                Some(hash(&issuer)?),
+                destination,
+                hash(&issuer)?,
                 recipient_account(&recipient)?,
                 number(&amount)?,
-                (destination != local).then_some(expires_at),
+                expires_at,
             )
         }
         Operation::Swap {
@@ -64,7 +63,7 @@ pub fn prepare_operation(
             amount,
             limit,
             exact_output,
-        } => crate::swap::prepare(
+        } => crate::exchange::commands::prepare(
             url,
             account,
             input,
@@ -255,6 +254,25 @@ pub fn state(url: &str, account: H256) -> Result<State, String> {
             });
         }
     }
+    // 候选国家来自本地完整登记；只在用户实际选中后联网验真，不探测国家组合。
+    peers = cc58::REGISTRY
+        .iter()
+        .filter_map(|entry| {
+            let network = runtime::crosschain::RegisteredNetwork::from_entry(entry)?;
+            if network.genesis == endpoint.genesis
+                || !entry
+                    .properties
+                    .rpc_url
+                    .is_some_and(|u| u.starts_with("https://"))
+            {
+                return None;
+            }
+            Some(Peer {
+                genesis: network.genesis,
+                country: entry.properties.country_code.to_string(),
+            })
+        })
+        .collect();
     let timestamp = read::<u64>(url, &prefix("Timestamp", "Now"), at)?.ok_or("缺少链上时间")?;
     peers.sort_by(|a, b| a.country.cmp(&b.country));
     Ok(State {
@@ -280,9 +298,9 @@ pub async fn exchange_quote(
     output: Option<u32>,
     amount: String,
     exact_output: bool,
-) -> Result<crate::swap::Quote, String> {
+) -> Result<crate::exchange::Quote, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        crate::swap::quote(
+        crate::exchange::quote(
             &nodedesktop::rpc::local_rpc_http_url()?,
             input,
             output,
@@ -301,11 +319,26 @@ pub async fn exchange_prepare(
 ) -> Result<Prepared, String> {
     let account = hash(&account_id)?;
     wallet(&app, account, None)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        prepare_operation(&nodedesktop::rpc::local_rpc_http_url()?, account, operation)
-    })
-    .await
-    .map_err(|_| "交易制备任务失败")?
+    let url = nodedesktop::rpc::local_rpc_http_url()?;
+    let read_url = url.clone();
+    let genesis =
+        tauri::async_runtime::spawn_blocking(move || Endpoint::new(&read_url).map(|e| e.genesis))
+            .await
+            .map_err(|e| e.to_string())??;
+    let service = crate::transaction::Service::get(genesis)?;
+    if let Operation::Transfer {
+        destination,
+        issuer,
+        ..
+    } = &operation
+    {
+        service
+            .prepare_routes(hash(destination)?, hash(issuer)?)
+            .await?;
+    }
+    tauri::async_runtime::spawn_blocking(move || prepare_operation(&url, account, operation))
+        .await
+        .map_err(|_| "交易制备任务失败")?
 }
 
 /// 桌面冷签在阻塞任务核对本机RPC快照；热签宿主使用签名锁内快照。 / Desktop cold signing checks local RPC in blocking tasks; hot hosts validate inside the signing lock.
@@ -327,7 +360,13 @@ pub async fn exchange_submit_hot(
     let unlock = nodedesktop::security::ensure_unlock_password(&unlock_password)?;
     nodecontrol::password::verify_device_login_password(&app, unlock)?;
     drop(unlock_password);
-    tauri::async_runtime::spawn_blocking(move || {
+    let service = crate::transaction::Service::get(request.genesis)?;
+    if let Some(hash) = service.existing(&request)? {
+        return service.wait(&hash).await;
+    }
+    let saved_service = service.clone();
+    let saved_request = request.clone();
+    let submitted = tauri::async_runtime::spawn_blocking(move || {
         let token = nodedesktop::security::issue_miner_transfer_token()?;
         let result = nodedesktop::rpc::rpc_post(
             "exchange_submitMiner",
@@ -336,10 +375,21 @@ pub async fn exchange_submit_hot(
             nodedesktop::constants::RPC_RESPONSE_LIMIT_SMALL,
         );
         nodedesktop::security::revoke_miner_transfer_token(&token);
-        result
+        // 广播应答丢失不代表资金失败；持久日志保留了确切交易。
+        match saved_service.existing(&saved_request)? {
+            Some(hash) => Ok::<String, String>(hash),
+            None => {
+                let value = result?;
+                value["txHash"]
+                    .as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| "热签提交没有交易身份".into())
+            }
+        }
     })
     .await
-    .map_err(|_| "热签提交任务失败")?
+    .map_err(|_| "热签提交任务失败")??;
+    service.wait(&submitted).await
 }
 
 #[tauri::command]
@@ -356,11 +406,17 @@ pub async fn exchange_cold_request(
         let call = validate_local(&request)?;
         let bytes =
             hex::decode(wallet.account_id.trim_start_matches("0x")).map_err(|e| e.to_string())?;
-        nodeclient::signing::build_sign_request_from_call_data(
+        let session = nodeclient::signing::build_sign_request_from_call_data(
             &wallet.account_id,
             &bytes,
             &call.encode(),
-        )
+        )?;
+        crate::transaction::validate_cold_context(
+            &request,
+            session.sign_nonce,
+            &session.expected_payload_hash,
+        )?;
+        Ok(session)
     })
     .await
     .map_err(|_| "冷签请求任务失败")?
@@ -381,14 +437,23 @@ pub async fn exchange_submit_cold(
         request.account,
         Some(nodeonchain::wallet::SignMode::Cold),
     )?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let service = crate::transaction::Service::get(request.genesis)?;
+    if let Some(hash) = service.existing(&request)? {
+        return service.wait(&hash).await;
+    }
+    let saved_service = service.clone();
+    let submitted = tauri::async_runtime::spawn_blocking(move || {
+        crate::transaction::validate_cold_context(&request, sign_nonce, &expected_payload_hash)?;
         let call = validate_local(&request)?;
         if hex::decode(call_data_hex.trim_start_matches("0x")).map_err(|e| e.to_string())?
             != call.encode()
         {
             return Err("冷签调用与制备交易不一致".into());
         }
-        let result = nodeclient::signing::verify_and_submit(
+        let at = finalized(&saved_service.local_url)?;
+        let from = *header(&saved_service.local_url, at)?.number();
+        let mut saved = None;
+        let result = nodeclient::signing::verify_and_submit_with_handoff(
             &request_id,
             &wallet.account_id,
             &expected_payload_hash,
@@ -396,11 +461,22 @@ pub async fn exchange_submit_cold(
             sign_nonce,
             sign_block_number,
             &response_json,
-        )?;
-        Ok(json!({"txHash":result.tx_hash}))
+            |encoded| {
+                saved = Some(saved_service.track(&request, encoded, from)?);
+                Ok(())
+            },
+        );
+        if let Some(hash) = saved {
+            return Ok(hash);
+        }
+        if let Some(hash) = saved_service.existing(&request)? {
+            return Ok(hash);
+        }
+        result.map(|r| r.tx_hash)
     })
     .await
-    .map_err(|_| "冷签提交任务失败")?
+    .map_err(|_| "冷签提交任务失败")??;
+    service.wait(&submitted).await
 }
 
 #[tauri::command]
@@ -409,10 +485,11 @@ pub async fn exchange_status(
     source: H256,
     nonce: String,
 ) -> Result<Value, String> {
+    let _ = urls; // 保留旧参数形状，但不接受界面指定的网络入口。
+    let service = crate::transaction::Service::get(source)?;
     tauri::async_runtime::spawn_blocking(move || {
-        crate::transfer::status(
-            &urls,
-            source,
+        crate::transfer::tasks::selected_status(
+            &service,
             nonce.parse::<u64>().map_err(|_| "消息序号无效")?,
         )
     })
@@ -422,15 +499,20 @@ pub async fn exchange_status(
 #[tauri::command]
 pub async fn exchange_result(tx_hash: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move||{
-        let url=nodedesktop::rpc::local_rpc_http_url()?;let transaction=hash(&tx_hash)?;let mut at=finalized(&url)?;
+        let url=nodedesktop::rpc::local_rpc_http_url()?;let transaction=hash(&tx_hash)?;
+        let genesis=Endpoint::new(&url)?.genesis;
+        if let Ok(service)=crate::transaction::Service::get(genesis) {
+            if let Some(result)=service.result(&tx_hash)? {return Ok(result);}
+        }
+        let mut at=finalized(&url)?;
         // 只读有界最终块扫描，不重发。 / Bounded finalized scanning never resubmits transactions.
         for _ in 0..256 {
             let block=rpc(&url,"chain_getBlock",json!([at]))?;
             let body=block["block"]["extrinsics"].as_array().ok_or("区块交易列表无效")?;
             for (index,raw) in body.iter().enumerate(){let bytes=unhex(raw)?;let ext=sp_runtime::OpaqueExtrinsic::decode_all(&mut bytes.as_slice()).map_err(|e|e.to_string())?;if sp_crypto_hashing::blake2_256(&ext.encode())==*transaction.as_fixed_bytes(){
-                let outcome=dispatch_result(&url,at,index as u32);
+                let succeeded=execution_succeeded(&url,at,index as u32)?;
                 let packet=sent_at(&url,at,index as u32)?;
-                return Ok(json!({"state":if outcome.is_ok(){"finalized"}else{"failed"},"error":outcome.err(),"packet":packet.map(|id|json!({"source":id.source,"nonce":id.nonce.to_string()})),"finalizedBlock":at}));
+                return Ok(json!({"state":if !succeeded{"failed"}else if packet.is_some(){"pending"}else{"finalized"},"error":if succeeded{None}else{Some("链上执行失败")},"packet":packet.map(|id|json!({"source":id.source,"nonce":id.nonce.to_string()})),"finalizedBlock":at}));
             }}
             let head=header(&url,at)?;if *head.number()==0{break;}at=*head.parent_hash();
         }

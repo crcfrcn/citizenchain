@@ -164,6 +164,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             state.last_error = None;
             state.node_handle.take()
         };
+        exchange::transaction::Service::stop_all();
         drop(old_handle);
 
         nodedesktop::rpc::clear_genesis_hash_cache();
@@ -332,6 +333,7 @@ fn stop_node_sync(app: AppHandle) -> Result<NodeStatus, String> {
             state.last_error = None;
             state.node_handle.take()
         };
+        exchange::transaction::Service::stop_all();
         drop(old_handle);
 
         nodedesktop::rpc::clear_genesis_hash_cache();

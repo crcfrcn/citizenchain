@@ -6,7 +6,7 @@ members = [
     "node/control",
     "node/desktop",
     "node/client",
-    "node/exchange",
+    "node/crosschain",
     "node/mining",
     "node/onchain",
     "node/offchain",
@@ -210,7 +210,7 @@ substrate-wasm-builder = { git = "https://github.com/crcfrcn/polkadot-sdk.git", 
 # 节点身份仍由 Noise 协议按 peer ID 校验。 / The node identity is still verified by the Noise protocol by peer ID.
 [patch.crates-io]
 # CC58 中国链地址注册表：固定组织维护的源码，保持 2027 与既有地址字节兼容。 / CC58 China Chain Address Registry: Fix the source code maintained by the organization to keep 2027 compatible with the existing address bytes.
-cc58 = { git = "https://github.com/crcfrcn/cc58.git", rev = "56d8a30c86dc18b2ec3237307b2018531abaa54f" }
+cc58 = { git = "https://github.com/crcfrcn/cc58.git", rev = "d7a49b9f12c74eec37d874984b5baa6225d74e7d" }
 
 libp2p-websocket = { path = "node/libp2p" }
 # RISC-V 夹具与原生闭包共用上游固定原子能力补丁；来源由正式声明及锁文件控制。 / RISC-V fixtures and the native dependency closure share the pinned upstream atomics-support patch; the release declarations and lockfiles control its provenance.

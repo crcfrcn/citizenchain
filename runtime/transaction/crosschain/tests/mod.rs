@@ -1,10 +1,15 @@
 //! 三个独立状态实例，使用真实 GRANDPA 签名和 SDK trie 证明往返资产。 / Three independent state instances, using real GRANDPA signature and SDK trie to prove the round-trip assets.
 use super::*;
 use bp_header_chain::justification::GrandpaJustification;
-use frame_support::{assert_noop, assert_ok, derive_impl, parameter_types, traits::Everything};
+use frame_support::{
+    assert_noop, assert_ok, derive_impl, parameter_types,
+    traits::{Everything, ExistenceRequirement},
+};
 use sp_consensus_grandpa::{AuthorityId, AuthoritySignature};
 use sp_core::{ed25519, Pair};
 use sp_runtime::{generic::Digest, traits::IdentityLookup, BuildStorage};
+
+mod exchange;
 
 type Block = frame_system::mocking::MockBlockU32<Test>;
 frame_support::construct_runtime!(pub enum Test {
@@ -905,7 +910,10 @@ fn cc58_admission_requires_every_business_field_and_ignores_website() {
     us.properties.genesis_hash =
         Some("0x1111111111111111111111111111111111111111111111111111111111111111");
     us.properties.token_decimals = Some(0);
-    assert!(RegisteredNetwork::from_entry(&us).is_some());
+    assert_eq!(
+        RegisteredNetwork::from_entry(&us).unwrap().genesis,
+        H256::repeat_byte(0x11)
+    );
     us.properties.token_decimals = Some(19);
     assert!(RegisteredNetwork::from_entry(&us).is_none());
     let mut row = cn;

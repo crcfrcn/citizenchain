@@ -2,7 +2,8 @@
 use super::*;
 use codec::{Decode, DecodeAll};
 use exchange::chain::testing;
-use exchange::{relay, transaction as tx};
+use exchange::transaction as tx;
+use exchange::transfer::delivery as relay;
 use runtime::crosschain::{self as x, proof::data};
 use sc_client_api::{Finalizer, StorageProvider};
 use sp_runtime::traits::Header as _;
@@ -655,10 +656,10 @@ fn cold_swaps(
         (100_000, 2000)
     );
     let quote =
-        exchange::swap::quote("https://isolated-0", None, Some(asset), 100_000, false).unwrap();
+        exchange::exchange::quote("https://isolated-0", None, Some(asset), 100_000, false).unwrap();
     assert_eq!(quote.lp_fee_parts, 1000);
     assert_eq!(quote.amount_out, "999");
-    let request = exchange::swap::prepare(
+    let request = exchange::exchange::prepare(
         "https://isolated-0",
         who,
         None,
@@ -687,9 +688,9 @@ fn cold_swaps(
     );
     chains.borrow()[0].successful_swap();
     let quote =
-        exchange::swap::quote("https://isolated-0", Some(asset), None, 10_000, true).unwrap();
+        exchange::exchange::quote("https://isolated-0", Some(asset), None, 10_000, true).unwrap();
     let input = quote.amount_in.parse::<u128>().unwrap();
-    let request = exchange::swap::prepare(
+    let request = exchange::exchange::prepare(
         "https://isolated-0",
         who,
         Some(asset),
@@ -723,7 +724,7 @@ fn cold_swaps(
         chains.borrow()[0].foreign(issuer),
     );
     let reserves = chains.borrow_mut()[0].reserves(handle, asset);
-    let request = exchange::swap::prepare(
+    let request = exchange::exchange::prepare(
         "https://isolated-0",
         who,
         None,

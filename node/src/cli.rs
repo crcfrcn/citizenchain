@@ -469,10 +469,10 @@ pub(crate) enum ExchangeCommand {
 impl ExchangeCommand {
     pub(crate) fn run(&self)->Result<(),String>{
         match self {
-            Self::Quote{rpc,asset_in,asset_out,amount,exact_output}=>println!("{}",serde_json::to_string_pretty(&exchange::swap::quote(rpc,*asset_in,*asset_out,*amount,*exact_output)?).map_err(|e|e.to_string())?),
+            Self::Quote{rpc,asset_in,asset_out,amount,exact_output}=>println!("{}",serde_json::to_string_pretty(&exchange::exchange::quote(rpc,*asset_in,*asset_out,*amount,*exact_output)?).map_err(|e|e.to_string())?),
             Self::Prepare{rpc,account,asset_in,asset_out,amount,limit,exact_output,output}=>{
                 use std::io::Write;
-                let request=exchange::swap::prepare(rpc,*account,*asset_in,*asset_out,*amount,*limit,*exact_output)?;
+                let request=exchange::exchange::prepare(rpc,*account,*asset_in,*asset_out,*amount,*limit,*exact_output)?;
                 let mut options=std::fs::OpenOptions::new();options.create_new(true).write(true);
                 #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
                 options.open(output).and_then(|mut f|f.write_all(serde_json::to_string_pretty(&request).map_err(std::io::Error::other)?.as_bytes())).map_err(|e|e.to_string())?;
