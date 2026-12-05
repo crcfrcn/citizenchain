@@ -69,6 +69,7 @@ export type CitizenType = 'CTZN' | 'NATP';
  */
 export type CreateCitizenInput = {
   cidType: CitizenType;
+  accountIds: [string, string, string];
 };
 
 /** 直接录入公民返回 DTO。 / Directly enter the citizen to return to DTO. */
@@ -217,14 +218,14 @@ export async function searchLegalRepresentativeCitizens(
 }
 
 /**
- * 占号 prepare 返回(段1):发号 + **公民钱包域签名 QR**(占即绑,b.u 空、钱包自填本账户)。 / Occupy number prepare return (section 1): issue number + ** CitizenWallet domain signature QR** (occupy is tied, b.u empty, wallet self-fill in this account).
+ * 发号后为三个指定钱包分别生成授权二维码。 / Issue the CID and generate authorization requests for all three named wallets.
  * 此步不落任何档案 —— 公民占号签名回来 → 段2 组装 occupy_cid → / This step does not drop any files - the citizen's signature comes back → Section 2 Assembly occupy_cid →
  * 管理员冷签交易 finalized+ExtrinsicSuccess 且同块状态核验通过后才建档。 / The administrator's cold signing transaction is finalized+ExtrinsicSuccess and the same block status verification is passed before the file is established.
  */
 export type PrepareCitizenOccupyResult = {
   requestId: string;
   cidNumber: string;
-  citizenSignRequest: string;
+  citizenSignRequests: string[];
   expiresAt: number;
 };
 
@@ -236,7 +237,7 @@ export type SubmitCitizenOccupyResult = {
   expiresAt: number;
 };
 
-/** 换绑 prepare(段1)返回:**新钱包域签名 QR**(b.u 空、完整授权模板含零账户槽)。 / Rebind prepare (Segment 1) Return: ** New wallet domain signature QR** (b.u empty, complete authorization template with zero account slot). */
+/** 为指定新钱包生成完整换绑授权二维码。 / Generate a full rebind request for the named new wallet. */
 export type PrepareCitizenRebindResult = {
   requestId: string;
   cidNumber: string;
@@ -261,7 +262,6 @@ export type FinalizedCitizenBinding = {
   bindingRevision?: number | null;
   votingIdentity: boolean;
   candidateIdentity: boolean;
-  registryRebindRequired: boolean;
   registrarCidNumber?: string | null;
   finalizedBlockNumber: number;
   finalizedBlockHash: string;
@@ -301,13 +301,12 @@ export async function prepareCitizenOccupy(
 export async function submitCitizenOccupy(
   auth: AdminAuth,
   requestId: string,
-  accountId: string,
-  occupySignature: string,
+  signatures: string[],
 ): Promise<SubmitCitizenOccupyResult> {
   return request<SubmitCitizenOccupyResult>('/api/admin/citizens/occupy/submit', {
     method: 'POST',
     headers: jsonAdminHeaders(auth),
-    body: JSON.stringify({ requestId: requestId, accountId, occupySignature }),
+    body: JSON.stringify({ requestId, signatures }),
   });
 }
 
@@ -319,6 +318,8 @@ export async function submitCitizenOccupy(
 export async function prepareCitizenRebind(
   auth: AdminAuth,
   cidNumber: string,
+  slot: number,
+  newAccountId: string,
 ): Promise<PrepareCitizenRebindResult> {
   // 链上写(registrar_rebind_cid)= passkey + 冷签:prepare 段消费一次 passkey 断言(冷签在段3)。 / On-chain writing (registrar_rebind_cid) = passkey + cold signature: prepare segment consumes one passkey assertions (cold signature in paragraph 3).
   const assertion = await assertPasskey(auth);
@@ -326,7 +327,7 @@ export async function prepareCitizenRebind(
   return request<PrepareCitizenRebindResult>('/api/admin/citizens/rebind/prepare', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ cidNumber: cidNumber }),
+    body: JSON.stringify({ cidNumber, slot, newAccountId }),
   });
 }
 

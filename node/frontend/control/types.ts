@@ -20,7 +20,7 @@ export type BootnodeOption = {
   peerId: string;
 };
 
-export type NodeMode = 'archive' | 'normal';
+export type NodeMode = 'canon' | 'pruned';
 
 export type NodeModeStatus = 'active' | 'pending';
 
@@ -34,7 +34,7 @@ export type NodeModeOption = {
 
 export type NodeModeState = {
   selectedMode: NodeMode;
-  effectiveMode: NodeMode;
+  effectiveMode: NodeMode | null;
   options: NodeModeOption[];
 };
 

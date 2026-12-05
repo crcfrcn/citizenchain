@@ -17,6 +17,9 @@ pub struct NodeHandle {
     pub alive: Arc<AtomicBool>,
     pub exit_error: Arc<Mutex<Option<String>>>,
     pub network: LocalNetworkReader,
+    /// 只在SDK服务构造成功后交付的实际配置。 / Actual configuration returned after SDK service construction succeeds.
+    pub state_pruning: Option<sc_service::PruningMode>,
+    pub blocks_pruning: sc_service::BlocksPruning,
 }
 
 impl NodeHandle {

@@ -655,20 +655,6 @@ async fn run_mapping_backfill(
     }
 }
 
-/// 在打开链库之前验证归档配置；不修改既有库的模式或历史数据。 / Verify the archive configuration before opening the chain library; do not modify the pattern or historical data of the existing library.
-pub(crate) fn check_archive(config: &Configuration) -> Result<(), ServiceError> {
-    if !matches!(
-        config.state_pruning,
-        Some(sc_service::PruningMode::ArchiveAll)
-    ) || config.blocks_pruning != sc_service::BlocksPruning::KeepAll
-    {
-        return Err(ServiceError::Other(
-            "归档全节点要求保存全部状态和区块，拒绝裁剪配置".into(),
-        ));
-    }
-    Ok(())
-}
-
 pub(crate) fn new_partial(config: &Configuration) -> Result<Service, ServiceError> {
     #[cfg(any(test, feature = "test-support"))]
     return new_partial_inner(config, None);
@@ -682,7 +668,6 @@ fn new_partial_inner(
         nodeguard::guard::testing::TestGenesisIdentity,
     >,
 ) -> Result<Service, ServiceError> {
-    check_archive(config)?;
     // 失败作为守卫诊断交付，不以 ? 传播成服务构造失败。 / Failure is delivered as a guard diagnosis, not with? Spread to service construction failure.
     #[cfg(any(test, feature = "test-support"))]
     let genesis = match test_genesis_identity {

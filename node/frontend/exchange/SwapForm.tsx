@@ -3,8 +3,9 @@ import {useTranslation} from 'react-i18next';
 // 固定兑换布局不代表协议已启用；报价、制备及数量限制继续使用真实链资料。 / A fixed layout does not enable the protocol; quotes, preparation and limits require actual chain data.
 import {useState,useEffect,useRef} from 'react';
 import {exchangeApi} from './api';
-import {units,display,type ChainState,type Prepared,type Quote} from './types';
+import {units,display,currencySymbol,type ChainState,type Prepared,type Quote} from './types';
 import {sanitizeError} from '../client/tauri';
+import {ExchangePicker} from './TransferForm';
 type Props={chain:ChainState|null;account:string;busy:boolean;onPrepared:(request:Prepared)=>void};
 export function SwapForm({chain,account,busy,onPrepared}:Props){
   useTranslation();
@@ -33,8 +34,8 @@ export function SwapForm({chain,account,busy,onPrepared}:Props){
     finally{if(alive.current&&revision.current===token)setPending(false);}
   };
   return <section className="exchange-card" aria-label={t('跨链兑换')}><h2>{t('跨链兑换')}</h2>
-    <label>{t('支付货币')}<select className="wallet-manage-btn" value={a?.origin??''} disabled={busy||pending||!assets.length} onChange={e=>{setInput(e.target.value);setOutput('');reset();}}>{!a&&<option value="">{t(assets.length?'请选择资产':'待链上资产资料就绪')}</option>}{assets.map(x=><option key={x.origin} value={x.origin}>{x.symbol} · {x.country}</option>)}</select></label>
-    <label>{t('接收货币')}<select className="wallet-manage-btn" value={output} disabled={busy||pending||!a} onChange={e=>{setOutput(e.target.value);reset();}}><option value="">{t('请选择资产')}</option>{assets.filter(x=>a&&x.origin!==a.origin&&(a.id===null||x.id===null)).map(x=><option key={x.origin} value={x.origin}>{x.symbol} · {x.country}</option>)}</select></label>
+    <div className="exchange-field"><span>{t('支付货币')}</span><ExchangePicker label={t('支付货币')} value={a?.origin??''} placeholder={t(assets.length?'请选择资产':'待链上资产资料就绪')} options={assets.map(x=>({value:x.origin,label:currencySymbol(x),currency:true,title:x.symbol}))} disabled={busy||pending||!assets.length} onChange={value=>{setInput(value);setOutput('');reset();}}/></div>
+    <div className="exchange-field"><span>{t('接收货币')}</span><ExchangePicker label={t('接收货币')} value={output} placeholder={t('请选择资产')} options={[{value:'',label:t('请选择资产')},...assets.filter(x=>a&&x.origin!==a.origin&&(a.id===null||x.id===null)).map(x=>({value:x.origin,label:currencySymbol(x),currency:true,title:x.symbol}))]} disabled={busy||pending||!a} onChange={value=>{setOutput(value);reset();}}/></div>
     <label>{t('支付金额')}<input value={amount} inputMode="decimal" placeholder="0.00" disabled={busy||pending} onChange={e=>{setAmount(e.target.value);reset();}}/></label>
     <button type="button" disabled={busy||pending||!a||!b||!amount} onClick={()=>void getQuote()}>{pending?t('正在查询…'):t('获取链上报价')}</button>
     <p>{t('预计获得 ')}{quote&&b?`${display(quote.amountOut,b.decimals)} ${b.symbol}`:t('待报价')}</p>

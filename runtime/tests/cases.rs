@@ -1272,10 +1272,7 @@ fn native_signed_transactions_require_balance_and_keep_nonce_after_reap() {
         let public = mldsa::public_key(&child);
         let wallet = AccountId::new(mldsa::account_id(&public));
         let person = test_cid_number(&real_cid_number("runtime-nonce", "CTZN", "1"));
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(wallet.clone()),
-            person.clone()
-        ));
+        assert_ok!(self_occupy(wallet.clone(), person.clone()));
         assert_eq!(Identity::person_account(&person), Some(wallet.clone()));
         assert_eq!(System::sufficients(&wallet), 0);
         assert!(!frame_system::Account::<Runtime>::contains_key(&wallet));
@@ -2496,7 +2493,7 @@ fn runtime_citizen_identity_frg_province_admin_registers_voting_identity() {
             actor_cid_number.clone(),
             actor_role_code.clone(),
             citizen_cid_number.clone(),
-            account_id.clone(),
+            cid_accounts(&account_id),
             expires_at,
             sign_cid_occupy(&signer_pair, &citizen_cid_number, &account_id, expires_at,),
         ));
@@ -2594,7 +2591,7 @@ fn runtime_citizen_identity_reader_reads_voting_and_candidate_identity() {
             actor_cid_number.clone(),
             actor_role_code.clone(),
             citizen_cid_number.clone(),
-            account_id.clone(),
+            cid_accounts(&account_id),
             expires_at,
             sign_cid_occupy(&signer_pair, &citizen_cid_number, &account_id, expires_at,),
         ));
@@ -2672,7 +2669,7 @@ fn runtime_registrar_rebind_preserves_candidate_cid_and_enforces_residence_scope
             actor_cid_number.clone(),
             hu_role_code.clone(),
             citizen_cid_number.clone(),
-            current_account_id.clone(),
+            cid_accounts(&current_account_id),
             expires_at,
             sign_cid_occupy(
                 &current_pair,
@@ -2738,6 +2735,7 @@ fn runtime_registrar_rebind_preserves_candidate_cid_and_enforces_residence_scope
                 other_actor_cid_number,
                 gd_role_code,
                 citizen_cid_number.clone(),
+                identity::CidSlot::Main,
                 new_account_id.clone(),
                 1,
                 expires_at,
@@ -2756,6 +2754,7 @@ fn runtime_registrar_rebind_preserves_candidate_cid_and_enforces_residence_scope
             actor_cid_number,
             hu_role_code,
             citizen_cid_number.clone(),
+            identity::CidSlot::Main,
             new_account_id.clone(),
             1,
             expires_at,
@@ -2830,10 +2829,7 @@ fn runtime_square_post_normal_publish_requires_and_records_active_cid() {
             .clone()
             .try_into()
             .expect("cid number should fit");
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(signer_account_id.clone()),
-            bounded_cid_number.clone(),
-        ));
+        assert_ok!(self_occupy(signer_account_id.clone(), bounded_cid_number.clone()));
         set_runtime_square_platform_membership(bounded_cid_number.clone(), 1_893_456_000_000);
         assert_ok!(Square::publish_post(
             RuntimeOrigin::signed(signer_account_id.clone()),
@@ -2861,6 +2857,85 @@ fn runtime_square_post_normal_publish_requires_and_records_active_cid() {
 }
 
 #[test]
+fn runtime_cid_registers_backups_that_have_not_sent_a_transaction() {
+    new_test_ext().execute_with(|| {
+        let cid = test_cid_number(&real_cid_number("CID-PQ-BACKUPS", "CTZN", "1"));
+        let main = AccountId::new([52; 32]);
+        let first_seed = [53; 32];
+        let second_seed = [54; 32];
+        let first = AccountId::new(mldsa::account_id(&mldsa::public_key(&first_seed)));
+        let second = AccountId::new(mldsa::account_id(&mldsa::public_key(&second_seed)));
+        let accounts = [main.clone(), first.clone(), second.clone()];
+        let expires_at = cid_authorization_expires_at();
+        let authorization = identity::CidOccupyAuthorization {
+            genesis_hash: System::block_hash(0),
+            cid_number: cid.clone(),
+            accounts: accounts.clone(),
+            expected_binding_revision: 0,
+            expires_at,
+        };
+        let message = primitives::sign::signing_message(
+            primitives::sign::OP_SIGN_CID_OCCUPY,
+            &codec::Encode::encode(&authorization),
+        );
+        let [first_signature, second_signature]: [identity::SignatureOf<Runtime>; 2] = [first_seed, second_seed].map(|seed| {
+            let (public, signature) = mldsa::sign_with_public(&seed, &message).unwrap();
+            mldsa::encode_pq_signature(&public, &signature).try_into().unwrap()
+        });
+        assert!(!mldsa::PqPublicKey::<Runtime>::contains_key(&first));
+        assert!(!mldsa::PqPublicKey::<Runtime>::contains_key(&second));
+        assert_noop!(
+            Identity::self_occupy_cid(
+                RuntimeOrigin::signed(main.clone()), cid.clone(), [first.clone(), second.clone()],
+                expires_at, [second_signature.clone(), first_signature.clone()],
+            ),
+            identity::Error::<Runtime>::InvalidOccupySignature
+        );
+        assert_ok!(Identity::self_occupy_cid(
+            RuntimeOrigin::signed(main), cid.clone(), [first, second], expires_at,
+            [first_signature, second_signature],
+        ));
+        assert_eq!(Identity::binding_accounts(&cid), Some(accounts));
+    });
+}
+
+#[test]
+fn runtime_cid_backup_can_publish_and_pays_its_own_transaction_fee() {
+    use onchain::CallFeeRoute;
+
+    new_test_ext().execute_with(|| {
+        let main = AccountId::new([43; 32]);
+        let [_, first, second] = cid_accounts(&main);
+        let cid = test_cid_number(&real_cid_number("SQUARE-BACKUP", "CTZN", "1"));
+        assert_ok!(self_occupy(main, cid.clone()));
+        set_runtime_square_platform_membership(cid.clone(), 1_893_456_000_000);
+        for (backup, post_id) in [(first, b"sqp_backup_first".to_vec()), (second, b"sqp_backup_second".to_vec())] {
+            let call = RuntimeCall::Square(square::pallet::Call::publish_post {
+                post_id,
+                post_type: square::SquarePostType::Document,
+                content_hash: [7; 32],
+                storage_receipt_id: b"sqr_backup".to_vec(),
+            });
+            assert_eq!(
+                <RuntimeFeeRouter as CallFeeRoute<AccountId, RuntimeCall, Balance>>::fee_route(&backup, &call),
+                primitives::fee_policy::FeeRoute::Onchain {
+                    fee_amount: primitives::fee_policy::ONCHAIN_MIN_FEE,
+                    timing: primitives::fee_policy::FeeTiming::Outer,
+                    payer_account_id: backup.clone(),
+                },
+            );
+            let RuntimeCall::Square(square::pallet::Call::publish_post {
+                post_id, post_type, content_hash, storage_receipt_id,
+            }) = call else { unreachable!() };
+            assert_ok!(Square::publish_post(
+                RuntimeOrigin::signed(backup), post_id, post_type, content_hash, storage_receipt_id,
+            ));
+        }
+        assert_eq!(square::PublishedPostCountByCid::<Runtime>::get(cid), 2);
+    });
+}
+
+#[test]
 fn runtime_square_post_derives_normal_category_for_voting_only_citizen() {
     new_test_ext().execute_with(|| {
         let (_, registrar, actor_cid_number, actor_role_code) =
@@ -2879,7 +2954,7 @@ fn runtime_square_post_derives_normal_category_for_voting_only_citizen() {
             actor_cid_number.clone(),
             actor_role_code.clone(),
             citizen_cid_number.clone(),
-            account_id.clone(),
+            cid_accounts(&account_id),
             expires_at,
             sign_cid_occupy(&signer_pair, &citizen_cid_number, &account_id, expires_at,),
         ));
@@ -2940,7 +3015,7 @@ fn runtime_square_post_campaign_records_chain_cid_for_verified_account_id() {
             actor_cid_number.clone(),
             actor_role_code.clone(),
             citizen_cid_number.clone(),
-            account_id.clone(),
+            cid_accounts(&account_id),
             expires_at,
             sign_cid_occupy(&signer_pair, &citizen_cid_number, &account_id, expires_at,),
         ));

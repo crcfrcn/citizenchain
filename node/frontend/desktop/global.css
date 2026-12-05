@@ -47,7 +47,7 @@ body {
 .language-menu { position:absolute; max-height:min(70vh,480px); overflow-y:auto; top:calc(100% + 4px); right:0; min-width:150px; padding:4px; border:1px solid var(--border); border-radius:8px; background:var(--bg-card); box-shadow:0 8px 24px #0006; }
 .language-menu button { display:flex; justify-content:space-between; gap:16px; width:100%; min-height:32px; padding:6px 10px; border:0; border-radius:4px; background:transparent; color:var(--text-primary); text-align:left; cursor:pointer; }
 .language-menu button:hover, .language-menu button[aria-checked="true"] { background:var(--bg-app); }
-.language-picker button:focus-visible,.exchange-wallet-picker button:focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
+.language-picker button:focus-visible,.exchange-picker button:focus-visible { outline:2px solid var(--primary); outline-offset:1px; }
 .country-code-capsule { position:absolute; right:0; top:50%; transform:translateY(-50%); display:inline-flex; align-items:center; justify-content:center; height:14px; border:1px solid var(--border); border-radius:999px; background:var(--bg-card); color:var(--text-secondary); padding:0 6px; font-size:10px; line-height:1; letter-spacing:.04em; }
 /* 保留原宽度及80%字样，向上校正1px使大写代码的视觉留白一致。 / Preserve width and 80% lettering; offset the uppercase glyphs upward by 1px for optical centering. */
 .country-code-capsule > span { display:inline-flex; align-items:center; justify-content:center; line-height:10px; transform:translateY(-1px) scale(.8); transform-origin:center; }
@@ -3368,8 +3368,7 @@ select option:checked {
 }
 
 .transfer-form input:focus,
-.exchange-forms input:focus,
-.exchange-forms select:focus {
+.exchange-forms input:focus {
   outline: 2px solid var(--primary);
   outline-offset: -1px;
 }
@@ -4106,19 +4105,23 @@ select option:checked {
 .exchange-page {display:grid;gap:16px;min-width:0;}
 .exchange-heading {display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:-8px;}
 .exchange-page .exchange-wallet {display:flex;align-items:center;gap:8px;min-width:0;color:var(--text-secondary);}
-.exchange-wallet-picker {position:relative;width:180px;max-width:100%;min-width:0;}
-.exchange-wallet-button {display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:start;}
-.exchange-wallet-button > span,.exchange-wallet-menu button > span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.exchange-wallet-button svg {flex:none;}
-.exchange-wallet-menu {z-index:1101;width:100%;min-width:0;}
+.exchange-picker {position:relative;width:100%;max-width:100%;min-width:0;}
+.exchange-wallet > .exchange-picker {width:180px;}
+.exchange-picker-button {display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:start;}
+.exchange-picker-value {display:flex;align-items:center;gap:6px;min-width:0;flex:1;}
+.exchange-picker-value > span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.exchange-picker-button svg {flex:none;}
+.exchange-picker-menu {z-index:1101;width:100%;min-width:0;}
+/* 与首页共用圆角图片样式，18px实占位配6px间距，保持32px控件高度。 / Share Home's rounded image style; reserve 18px plus a 6px gap within the 32px control. */
+.exchange-picker .exchange-currency-logo {width:18px;height:18px;flex:none;}
 .exchange-recipient {display:grid;gap:6px;}
 .exchange-forms {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;}
 .exchange-card,.exchange-review {display:grid;align-content:start;gap:12px;padding:18px;border:1px solid var(--border);border-radius:12px;background:var(--bg-card);min-width:0;overflow-wrap:anywhere;}
 .exchange-forms > .exchange-card {display:flex;flex-direction:column;}
 .exchange-forms > .exchange-card > button:last-of-type {margin-top:auto;}
 .exchange-page h2 {margin:0;font-size:17px;}
-.exchange-page label {display:grid;gap:6px;color:var(--text-secondary);}
-.exchange-forms > .exchange-card > label > input,.exchange-forms > .exchange-card > label > select,.exchange-recipient input {width:100%;font-family:inherit;}
+.exchange-page label,.exchange-field {display:grid;gap:6px;color:var(--text-secondary);}
+.exchange-forms > .exchange-card > label > input,.exchange-recipient input {width:100%;font-family:inherit;}
 .exchange-page button:not(.scan-icon-btn):not(.wallet-manage-btn):not([role="menuitemradio"]) {min-height:38px;padding:8px 14px;background:var(--action-blue);color:white;border:0;border-radius:6px;cursor:pointer;}
 .exchange-page button:disabled {opacity:.5;cursor:not-allowed;}
 .exchange-page p {margin:0;line-height:1.5;}

@@ -315,6 +315,66 @@ fn truncate_chars_appends_ellipsis_when_over_limit() {
 }
 
 #[test]
+fn frame_entity_versions_follow_executed_metadata_layouts() {
+    for version in [14, 15, 16] {
+        let original = runtime::Runtime::metadata_at_version(version).unwrap();
+        let mut metadata = decode_runtime_metadata(original.as_slice()).unwrap();
+        // 保留真实字段类型，仅还原历史六字段声明，由正式定位器识别布局。 / Retain actual field types and restore the historical six-field declaration for the real locator.
+        macro_rules! six_fields {
+            ($value:expr) => {{
+                let ids: std::collections::BTreeSet<_> = $value.pallets.iter()
+                    .filter(|p| matches!(p.index, 30 | 31))
+                    .map(|p| {
+                        let entry = p.storage.as_ref().unwrap().entries.iter()
+                            .find(|s| s.name == "Institutions").unwrap();
+                        let frame_metadata::v14::StorageEntryType::Map { value, .. } = &entry.ty
+                        else { panic!("institution map"); };
+                        value.id
+                    }).collect();
+                for ty in &mut $value.types.types {
+                    if !ids.contains(&ty.id) { continue; }
+                    let sp_runtime::scale_info::TypeDef::Composite(composite) = &mut ty.ty.type_def
+                    else { panic!("institution structure"); };
+                    composite.fields.retain(|field| !matches!(field.name.as_deref(),
+                        Some("full_name_zh" | "short_name_zh" | "full_name_en" | "short_name_en")));
+                }
+            }};
+        }
+        match &mut metadata {
+            RuntimeMetadata::V14(value) => six_fields!(value),
+            RuntimeMetadata::V15(value) => six_fields!(value),
+            RuntimeMetadata::V16(value) => six_fields!(value),
+            _ => panic!("supported metadata"),
+        }
+        let historical = RuntimeMetadataPrefixed(META_RESERVED, metadata).encode();
+        for (bytes, expected, wrong) in [
+            (historical.as_slice(), 1u16, 2u16),
+            (original.as_slice(), 2u16, 1u16),
+        ] {
+            let mut layout = RuntimeStorage::from_metadata(bytes).unwrap();
+            layout.migration = runtime::MigrationState::Running;
+            layout.entity_migration = runtime::MigrationState::Running;
+            for (source, target) in [(b"PublicManage".as_slice(), b"PublicEntity".as_slice()),
+                (b"PrivateManage".as_slice(), b"PrivateEntity".as_slice())] {
+                let source = nodedesktop::storage::prefix(source, b":__STORAGE_VERSION__:");
+                let target = nodedesktop::storage::prefix(target, b":__STORAGE_VERSION__:");
+                let mut state = BTreeMap::from([(source.clone(), 0u16.encode()), (target.clone(), expected.encode())]);
+                let record = layout.read_raw(&target, |key| Ok(state.get(key).cloned())).unwrap().unwrap();
+                assert_eq!(record.bytes, expected.encode());
+                assert!(!record.legacy);
+                state.insert(target.clone(), wrong.encode());
+                assert!(layout.read_raw(&target, |key| Ok(state.get(key).cloned())).is_err());
+                state.insert(target.clone(), vec![0]);
+                assert!(layout.read_raw(&target, |key| Ok(state.get(key).cloned())).is_err());
+                state.insert(target.clone(), expected.encode());
+                state.insert(source, vec![0]);
+                assert!(layout.read_raw(&target, |key| Ok(state.get(key).cloned())).is_err());
+            }
+        }
+    }
+}
+
+#[test]
 fn truncate_chars_safe_for_multibyte_utf8() {
     // 8 个汉字 ≤ 10 字符上限 → 不截断 / 8 Chinese characters ≤ 10 characters upper limit → not truncated
     assert_eq!(truncate_chars("中华人民共和国家", 10), "中华人民共和国家");

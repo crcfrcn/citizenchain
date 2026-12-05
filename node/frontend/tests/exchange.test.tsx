@@ -22,10 +22,17 @@ const local='0x'+'01'.repeat(32),foreign='0x'+'02'.repeat(32),account='0x'+'03'.
 const chain:ChainState={genesis:local,country:'CN',timestamp:100_000,peers:[{genesis:foreign,country:'BB'}],assets:[{origin:local,id:null,country:'CN',symbol:'AAA',decimals:2,balance:'1000000'},{origin:foreign,id:42,country:'BB',symbol:'BBB',decimals:18,balance:'10000000000000000000000'}]};
 const request:Prepared={genesis:local,account,nonce:0,specVersion:1,transactionVersion:1,callHex:'0x1d03',review:{action:'swap',input:null,output:42,amount:'1000',limit:'99',lpFeeParts:1000},payloadHex:'0x01',signingMessage:'0x02',fee:'0',pqRegistered:false};
 beforeEach(()=>{Object.values(api).forEach(fn=>fn.mockReset());api.prepare.mockResolvedValue(request);api.hot.mockResolvedValue({txHash:'0x'+'04'.repeat(32)});api.wallets.mockResolvedValue({wallets:[{accountId:account,name:'测试钱包',signMode:'hot'}],activeAccountId:account});});
+function selectPicker(label:string,value:string){
+ fireEvent.click(screen.getByRole('button',{name:label}));
+ const menu=screen.getByRole('menu',{name:label});
+ const option=within(menu).getAllByRole('menuitemradio').find(item=>(item as HTMLButtonElement).value===value);
+ expect(option).toBeTruthy();fireEvent.click(option!);
+}
+
 it('跨链表单切换English保留外来币精度、本币收费、账户和输入',async()=>{
  const done=vi.fn();render(<TransferForm chain={chain} account={account} busy={false} onPrepared={done}/>);
- fireEvent.change(screen.getByLabelText('转出货币'),{target:{value:foreign}});
- fireEvent.change(screen.getByLabelText('接收链'),{target:{value:foreign}});
+ selectPicker('转出货币',foreign);
+ selectPicker('接收链',foreign);
  fireEvent.change(screen.getByLabelText('收款地址'),{target:{value:account}});
  const amount=screen.getByLabelText('转出金额');fireEvent.change(amount,{target:{value:'1000'}});
  await act(()=>changeLanguage('en'));
@@ -42,7 +49,7 @@ it('跨链表单切换English保留外来币精度、本币收费、账户和输
 it('兑换切换English保留链上报价、滑点限制和零额外交易费',async()=>{
  api.quote.mockResolvedValue({amountIn:'1000',amountOut:'99000000000000000000',lpFeeParts:1000});
  render(<SwapForm chain={chain} account={account} busy={false} onPrepared={vi.fn()}/>);
- fireEvent.change(screen.getByLabelText('接收货币'),{target:{value:foreign}});
+ selectPicker('接收货币',foreign);
  fireEvent.change(screen.getByLabelText('支付金额'),{target:{value:'10'}});
  fireEvent.click(screen.getByRole('button',{name:'获取链上报价'}));
  const limit=await screen.findByLabelText('最少到账金额');await waitFor(()=>expect(limit).toHaveProperty('value','99'));
@@ -60,7 +67,7 @@ it('金额以资产精度精确转换，不接受超精度、浮点特殊值和u
 });
 it('外来资产转出传递发行身份及原始最小单位，不显示已删除的说明',async()=>{
  const done=vi.fn();render(<TransferForm chain={chain} account={account} busy={false} onPrepared={done}/>);
- fireEvent.change(screen.getByLabelText('转出货币'),{target:{value:foreign}});fireEvent.change(screen.getByLabelText('接收链'),{target:{value:foreign}});fireEvent.change(screen.getByLabelText('收款地址'),{target:{value:account}});fireEvent.change(screen.getByLabelText('转出金额'),{target:{value:'1000'}});
+ selectPicker('转出货币',foreign);selectPicker('接收链',foreign);fireEvent.change(screen.getByLabelText('收款地址'),{target:{value:account}});fireEvent.change(screen.getByLabelText('转出金额'),{target:{value:'1000'}});
  fireEvent.click(screen.getByRole('button',{name:'查看并核对转账'}));
  await waitFor(()=>expect(done).toHaveBeenCalledWith(request));
  expect(api.prepare).toHaveBeenCalledWith(account,{kind:'transfer',issuer:foreign,destination:foreign,recipient:account,amount:'1000000000000000000000',expiresAt:3_700_000});
@@ -68,7 +75,7 @@ it('外来资产转出传递发行身份及原始最小单位，不显示已删�
 });
 it('兑换显示上游含LP费报价，最少到账量进入制备请求',async()=>{
  const done=vi.fn();api.quote.mockResolvedValue({amountIn:'1000',amountOut:'99000000000000000000',lpFeeParts:1000});render(<SwapForm chain={chain} account={account} busy={false} onPrepared={done}/>);
- fireEvent.change(screen.getByLabelText('接收货币'),{target:{value:foreign}});fireEvent.change(screen.getByLabelText('支付金额'),{target:{value:'10'}});fireEvent.click(screen.getByRole('button',{name:'获取链上报价'}));
+ selectPicker('接收货币',foreign);fireEvent.change(screen.getByLabelText('支付金额'),{target:{value:'10'}});fireEvent.click(screen.getByRole('button',{name:'获取链上报价'}));
  await waitFor(()=>expect(screen.getByText(/LP费率 0.1%/)).toBeTruthy());
  expect(api.quote).toHaveBeenCalledWith(null,42,'1000');expect(screen.getByLabelText('最少到账金额')).toHaveProperty('value','99');
  fireEvent.click(screen.getByRole('button',{name:'核对兑换'}));await waitFor(()=>expect(done).toHaveBeenCalled());
@@ -76,7 +83,7 @@ it('兑换显示上游含LP费报价，最少到账量进入制备请求',async(
 });
 it('没有资金池时只显示真实报价错误，不生成可提交兑换',async()=>{
  api.quote.mockRejectedValue(new Error('无有效资金池报价'));render(<SwapForm chain={chain} account={account} busy={false} onPrepared={vi.fn()}/>);
- fireEvent.change(screen.getByLabelText('接收货币'),{target:{value:foreign}});fireEvent.change(screen.getByLabelText('支付金额'),{target:{value:'1'}});fireEvent.click(screen.getByRole('button',{name:'获取链上报价'}));
+ selectPicker('接收货币',foreign);fireEvent.change(screen.getByLabelText('支付金额'),{target:{value:'1'}});fireEvent.click(screen.getByRole('button',{name:'获取链上报价'}));
  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('无有效资金池'));expect(api.prepare).not.toHaveBeenCalled();
 });
 it('热签审阅显示零额外本币费，连续点击只提交一次',async()=>{
@@ -88,7 +95,7 @@ it('热签审阅显示零额外本币费，连续点击只提交一次',async()=
 it('国家切换后迟到的旧链响应不能恢复旧资产或旧签名请求',async()=>{
  let complete:(v:ChainState)=>void=()=>{};api.state.mockReturnValue(new Promise(r=>{complete=r;}));const view=render(<ExchangeSection ready countryCode="CN"/>);
  await waitFor(()=>expect(api.state).toHaveBeenCalled());view.rerender(<ExchangeSection ready={false} countryCode={null}/>);
- await act(async()=>complete(chain));expect(screen.queryByText(/当前公民链：CN/)).toBeNull();expect(screen.getByText(/请先启动节点/)).toBeTruthy();
+ await act(async()=>complete(chain));expect(screen.queryByText(/当前链：CN/)).toBeNull();expect(screen.getByText(/请先启动节点/)).toBeTruthy();
 });
 
 it('冷签沿用原二维码会话并明确离线绿色不证明链上结果',async()=>{
@@ -150,13 +157,13 @@ it('RPC读取失败和无钱包均保留面板，不伪装为协议待升级',as
 it('协议就绪后启用原接口，失去链身份后的迟到制备结果不得进入签名',async()=>{
  let complete:(v:Prepared)=>void=()=>{};api.prepare.mockReturnValue(new Promise(r=>{complete=r;}));const done=vi.fn(),view=render(<TransferForm chain={null} account={account} busy={false} onPrepared={done}/>);
  fireEvent.change(screen.getByLabelText('收款地址'),{target:{value:account}});fireEvent.change(screen.getByLabelText('转出金额'),{target:{value:'100'}});
- view.rerender(<TransferForm chain={chain} account={account} busy={false} onPrepared={done}/>);expect(screen.getByLabelText('转出金额')).toHaveProperty('value','100');fireEvent.change(screen.getByLabelText('接收链'),{target:{value:foreign}});
+ view.rerender(<TransferForm chain={chain} account={account} busy={false} onPrepared={done}/>);expect(screen.getByLabelText('转出金额')).toHaveProperty('value','100');selectPicker('接收链',foreign);
  fireEvent.click(screen.getByRole('button',{name:'查看并核对转账'}));expect(api.prepare).toHaveBeenCalledTimes(1);view.rerender(<TransferForm chain={null} account={account} busy={false} onPrepared={done}/>);await act(async()=>complete(request));expect(done).not.toHaveBeenCalled();
 });
 
 it('失去链上下文后不恢复迟到报价，重连后必须重新报价',async()=>{
  let complete:(v:{amountIn:string;amountOut:string;lpFeeParts:number})=>void=()=>{};api.quote.mockReturnValue(new Promise(r=>{complete=r;}));const view=render(<SwapForm chain={chain} account={account} busy={false} onPrepared={vi.fn()}/>);
- fireEvent.change(screen.getByLabelText('接收货币'),{target:{value:foreign}});fireEvent.change(screen.getByLabelText('支付金额'),{target:{value:'10'}});fireEvent.click(screen.getByRole('button',{name:'获取链上报价'}));
+ selectPicker('接收货币',foreign);fireEvent.change(screen.getByLabelText('支付金额'),{target:{value:'10'}});fireEvent.click(screen.getByRole('button',{name:'获取链上报价'}));
  view.rerender(<SwapForm chain={null} account={account} busy={false} onPrepared={vi.fn()}/>);await act(async()=>complete({amountIn:'1000',amountOut:'99000000000000000000',lpFeeParts:1000}));
  expect(screen.getByLabelText('最少到账金额')).toHaveProperty('value','');expect(screen.getByRole('button',{name:'核对兑换'})).toHaveProperty('disabled',true);
  view.rerender(<SwapForm chain={chain} account={account} busy={false} onPrepared={vi.fn()}/>);expect(screen.getByRole('button',{name:'核对兑换'})).toHaveProperty('disabled',true);expect(api.prepare).not.toHaveBeenCalled();
@@ -164,8 +171,8 @@ it('失去链上下文后不恢复迟到报价，重连后必须重新报价',as
 
 
 it('已选外来资产资料消失时不自动换成本币制备',()=>{
- const view=render(<TransferForm chain={chain} account={account} busy={false} onPrepared={vi.fn()}/>);fireEvent.change(screen.getByLabelText('转出货币'),{target:{value:foreign}});
- fireEvent.change(screen.getByLabelText('接收链'),{target:{value:foreign}});fireEvent.change(screen.getByLabelText('收款地址'),{target:{value:account}});fireEvent.change(screen.getByLabelText('转出金额'),{target:{value:'100'}});
+ const view=render(<TransferForm chain={chain} account={account} busy={false} onPrepared={vi.fn()}/>);selectPicker('转出货币',foreign);
+ selectPicker('接收链',foreign);fireEvent.change(screen.getByLabelText('收款地址'),{target:{value:account}});fireEvent.change(screen.getByLabelText('转出金额'),{target:{value:'100'}});
  view.rerender(<TransferForm chain={{...chain,assets:chain.assets.slice(0,1)}} account={account} busy={false} onPrepared={vi.fn()}/>);
  expect(screen.getByLabelText('转出货币')).toHaveProperty('value','');expect(screen.getByRole('button',{name:'查看并核对转账'})).toHaveProperty('disabled',true);expect(api.prepare).not.toHaveBeenCalled();
 });
@@ -175,11 +182,11 @@ it('标题同排使用紧凑钱包控件，实际国家链显示本地化名称'
  api.state.mockResolvedValue(chain);const view=render(<ExchangeSection ready countryCode="CN"/>);
  await waitFor(()=>expect(screen.getByLabelText('交易钱包').textContent).toBe('测试钱包'));
  const heading=view.container.querySelector('.exchange-heading')!;
- expect(heading.contains(screen.getByText('当前公民链：中国公民链'))).toBe(true);
+ expect(heading.contains(screen.getByText('当前链：中国公民链'))).toBe(true);
  expect(screen.queryByRole('heading',{name:'跨链交易'})).toBeNull();
  expect(heading.contains(screen.getByLabelText('交易钱包'))).toBe(true);
  expect(screen.getByLabelText('交易钱包').classList.contains('wallet-manage-btn')).toBe(true);
- expect(screen.getByText('当前公民链：中国公民链')).toBeTruthy();
+ expect(screen.getByText('当前链：中国公民链')).toBeTruthy();
  await act(()=>changeLanguage('en'));expect(countryChainLabel('US')).toBe('United States CitizenChain');
  expect(countryChainLabel(null)).toBe('—');expect(countryChainLabel('invalid')).toBe('—');
 });
@@ -206,7 +213,7 @@ it('五个选择框与首页钱包管理按钮等高，扫码底部无取消且�
    expect(getComputedStyle(control).height).toBe(getComputedStyle(reference).height);
    expect(getComputedStyle(control).minHeight).toBe(getComputedStyle(reference).minHeight);
   }
-  const chainLine=screen.getByText('当前公民链：中国公民链');
+  const chainLine=screen.getByText('当前链：中国公民链');
   expect(chainLine.tagName).toBe('P');expect(getComputedStyle(chainLine).alignSelf).toBe('flex-start');
   expect(getComputedStyle(chainLine).lineHeight).toBe('1');expect(getComputedStyle(chainLine).paddingTop).toBe('7px');
   expect(getComputedStyle(view.container.querySelector('.exchange-heading')!).marginTop).toBe('-8px');
@@ -218,6 +225,57 @@ it('五个选择框与首页钱包管理按钮等高，扫码底部无取消且�
   expect(getComputedStyle(dialog).paddingBottom).toBe(getComputedStyle(dialog).paddingLeft);
   fireEvent.keyDown(document,{key:'Escape'});expect(screen.queryByRole('dialog')).toBeNull();
  }finally{view.unmount();reference.remove();style.remove();}
+});
+
+it('货币logo与首页共用圆角图片，实际占位且选择仍传递原发行身份',()=>{
+ const source={...chain,assets:chain.assets.map(asset=>({...asset,symbol:`GMB.${asset.country}`}))};
+ const style=document.createElement('style');style.textContent=readFileSync(resolve(process.cwd(),'desktop/global.css'),'utf8');document.head.append(style);
+ const view=render(<div className="exchange-page"><TransferForm chain={source} account={account} busy={false} onPrepared={vi.fn()}/><SwapForm chain={source} account={account} busy={false} onPrepared={vi.fn()}/></div>);
+ const reference=document.createElement('button');reference.className='wallet-manage-btn';document.body.append(reference);
+ const homeLogo=document.createElement('img');homeLogo.className='transfer-form-currency';document.body.append(homeLogo);
+ try{
+  fireEvent.click(screen.getByRole('button',{name:'接收链'}));
+  expect(within(screen.getByRole('menu',{name:'接收链'})).getByRole('menuitemradio',{name:'请选择接收链'})).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole('menu'),{key:'Escape'});
+  expect(screen.getByLabelText('接收货币').querySelector('img')).toBeNull();
+  selectPicker('接收货币',foreign);selectPicker('转出货币',foreign);
+  for(const label of ['转出货币','支付货币','接收货币']){
+   const control=screen.getByRole('button',{name:label});
+   const logo=control.querySelector('img')!;
+   expect(logo.getAttribute('src')).toContain('gmb.png');expect(logo.getAttribute('alt')).toBe('');
+   expect(logo.getAttribute('aria-hidden')).toBe('true');
+   expect(getComputedStyle(logo).borderRadius).toBe(getComputedStyle(homeLogo).borderRadius);
+   expect(getComputedStyle(logo).objectFit).toBe(getComputedStyle(homeLogo).objectFit);
+   expect(getComputedStyle(logo).width).toBe('18px');expect(getComputedStyle(logo).height).toBe('18px');
+   expect(getComputedStyle(logo.parentElement!).display).toBe('flex');expect(getComputedStyle(logo.parentElement!).gap).toBe('6px');
+   expect(getComputedStyle(control).height).toBe(getComputedStyle(reference).height);
+   expect(getComputedStyle(control).backgroundImage).not.toContain('gmb.png');
+   fireEvent.click(control);const menu=screen.getByRole('menu',{name:label});
+   expect(menu.classList.contains('language-menu')).toBe(true);expect(getComputedStyle(menu).position).toBe('absolute');
+   for(const option of within(menu).getAllByRole('menuitemradio').filter(item=>(item as HTMLButtonElement).value)){
+    expect(option.querySelector('img')).toBeTruthy();expect(option.querySelector('.exchange-picker-value')?.textContent).toBe('GMB');
+   }
+   fireEvent.keyDown(menu,{key:'Escape'});
+  }
+  expect(screen.getByLabelText('转出货币')).toHaveProperty('value',foreign);expect(screen.getByLabelText('接收货币')).toHaveProperty('value',foreign);
+  expect(api.prepare).not.toHaveBeenCalled();expect(api.quote).not.toHaveBeenCalled();
+ }finally{view.unmount();reference.remove();homeLogo.remove();style.remove();}
+});
+
+it('四个表单菜单均沿用钱包浮层，选择当前项保留输入且失去链资料后关闭',()=>{
+ const view=render(<div className="exchange-page"><TransferForm chain={chain} account={account} busy={false} onPrepared={vi.fn()}/><SwapForm chain={chain} account={account} busy={false} onPrepared={vi.fn()}/></div>);
+ const amount=screen.getByLabelText('转出金额');fireEvent.change(amount,{target:{value:'10'}});
+ for(const label of ['转出货币','接收链','支付货币','接收货币']){
+  const trigger=screen.getByRole('button',{name:label});fireEvent.keyDown(trigger,{key:'ArrowDown'});
+  const menu=screen.getByRole('menu',{name:label});expect(menu.classList.contains('language-menu')).toBe(true);
+  const current=within(menu).getAllByRole('menuitemradio').find(item=>item.getAttribute('aria-checked')==='true')!;
+  expect(document.activeElement).toBe(current);fireEvent.click(current);expect(screen.queryByRole('menu')).toBeNull();expect(document.activeElement).toBe(trigger);
+ }
+ expect(amount).toHaveProperty('value','10');
+ fireEvent.click(screen.getByRole('button',{name:'转出货币'}));
+ view.rerender(<div className="exchange-page"><TransferForm chain={null} account={account} busy={false} onPrepared={vi.fn()}/><SwapForm chain={null} account={account} busy={false} onPrepared={vi.fn()}/></div>);
+ expect(screen.queryByRole('menu')).toBeNull();expect(screen.getByRole('button',{name:'转出货币'})).toHaveProperty('disabled',true);
+ expect(api.prepare).not.toHaveBeenCalled();expect(api.quote).not.toHaveBeenCalled();
 });
 
 it('系统将CN称为中国大陆时，界面仍按语言资源显示中国公民链',async()=>{

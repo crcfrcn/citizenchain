@@ -11,6 +11,16 @@ use frame_support::{
 	weights::{constants::RocksDbWeight, Weight},
 };
 
+pub fn occupancy_overhead<T: frame_system::Config>() -> Weight {
+	Weight::from_parts(350_000_000, 32_768)
+		.saturating_add(T::DbWeight::get().reads_writes(8, 3))
+}
+
+pub fn rebind_overhead<T: frame_system::Config>() -> Weight {
+	Weight::from_parts(100_000_000, 32_768)
+		.saturating_add(T::DbWeight::get().reads(6))
+}
+
 /// Weight functions for `identity`.
 pub trait WeightInfo {
 	/// Storage: `PublicManage::Institutions` (r:1 w:0)
@@ -306,6 +316,9 @@ pub trait WeightInfo {
 	/// Storage: `Identity::BindingRevisionByCid` (r:1 w:1)
 	/// Proof: `Identity::BindingRevisionByCid` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	fn self_occupy_cid() -> Weight;
+	fn bind_backups() -> Weight {
+		Self::self_occupy_cid()
+	}
 	/// Storage: `Identity::AccountIdByCid` (r:1 w:1)
 	/// Proof: `Identity::AccountIdByCid` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
 	/// Storage: `Identity::CidRegistry` (r:1 w:0)

@@ -26,6 +26,9 @@ interface Props {
 
 interface FormValues {
   cidType: CitizenType;
+  mainAccount: string;
+  firstBackup: string;
+  secondBackup: string;
 }
 
 export function CitizenCreateModal({
@@ -59,21 +62,22 @@ export function CitizenCreateModal({
     }
     const payload: CreateCitizenInput = {
       cidType: values.cidType,
+      accountIds: [values.mainAccount, values.firstBackup, values.secondBackup],
     };
     setSubmitting(true);
     try {
       // 段1:发号 + 公民钱包域签名占号 QR(占即绑,b.u 空、钱包自填本账户)。 / Section 1: Issue number + CitizenWallet domain signature account number QR (occupy immediately bind, b.u empty, wallet self-fill in this account).
       const prepared = await prepareCitizenOccupy(auth, payload);
       // 段1→2:公民本人扫码占号,返回其钱包账户与占号签名。 / Paragraph 1→2: The citizen himself scans the code and returns to his wallet account and signature.
-      const citizenSigned = await signCitizen(
-        prepared.requestId,
-        prepared.citizenSignRequest,
-      );
+      const signatures: string[] = [];
+      for (const [slot, request] of prepared.citizenSignRequests.entries()) {
+        const signed = await signCitizen(`${prepared.requestId}-${slot}`, request);
+        signatures.push(signed.signature);
+      }
       const admin = await submitCitizenOccupy(
         auth,
         prepared.requestId,
-        citizenSigned.accountId,
-        citizenSigned.signature,
+        signatures,
       );
       // 段2→3:注册局管理员冷签占即绑 extrinsic 并提交进块。 / Section 2→3: The registry administrator's cold signature immediately binds extrinsic and submits it into the block.
       const adminSigned = await signAdmin(admin.requestId, admin.signRequest);
@@ -133,7 +137,7 @@ export function CitizenCreateModal({
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="占即绑:先由公民本人钱包扫码占号,再由注册局管理员冷签上链。姓名 / 性别 / 出生等档案占号后可在详情页「编辑资料」补齐。"
+          message="先填主账户和两个副账户。三个钱包分别扫码授权后，由注册局管理员冷签上链。"
         />
         <Form form={form} layout="vertical" onFinish={onSubmit} initialValues={{ cidType: 'CTZN' }}>
           <Form.Item
@@ -148,6 +152,15 @@ export function CitizenCreateModal({
               ]}
             />
           </Form.Item>
+          {([
+            ['mainAccount', '主账户'],
+            ['firstBackup', '副账户 2'],
+            ['secondBackup', '副账户 3'],
+          ] as const).map(([name, label]) => (
+            <Form.Item key={name} name={name} label={label} rules={[{ required: true }]}>
+              <Input />
+            </Form.Item>
+          ))}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16 }}>
             <Form.Item label="居住省">
               <Input readOnly value={provinceName ?? ''} />

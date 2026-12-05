@@ -7,7 +7,7 @@ import {resolve} from 'node:path';
 import {CitizenSignatureModal} from "../desktop/signing";
 import {TransferForm} from '../onchain/TransferForm';
 import {QrSession} from '@gmb/scanner-react';
-import {changeLanguage, english, i18n, savedLanguage, languages, resources} from '../client/format';
+import {changeLanguage, english, i18n, selectedLanguage, restoreLanguage, refreshDeviceLanguage, languages, resources} from '../client/format';
 import {messageParameters} from 'language';
 import {homeNodeApi} from '../control/api';
 import ts from 'typescript';
@@ -99,7 +99,7 @@ it.each(['CN','US'])('切换语言保留实际%s胶囊、表单和节点会话',
  expect(screen.getByLabelText('合成输入')).toBe(input);
  expect(vi.mocked(homeNodeApi.getNodeStatus).mock.calls.length).toBe(reads);
  expect(document.documentElement.lang).toBe('en');expect(document.title).toBe('CitizenChain');
- expect(localStorage.getItem('citizenchain.language')).toBe('en');expect(savedLanguage()).toBe('en');
+ expect(localStorage.getItem('citizenchain.language')).toBe('en');expect(selectedLanguage()).toBe('en');
  fireEvent.click(screen.getByRole('button',{name:'Select language'}));
  fireEvent.click(screen.getByRole('menuitemradio',{name:'简体中文'}));
  expect(await screen.findByRole('button',{name:'选择语言'})).toBeTruthy();
@@ -115,7 +115,7 @@ it('切换语言保留当前Tab，并支持键盘和外部关闭',async()=>{
  fireEvent.keyDown(menu,{key:'ArrowDown'});
  expect(document.activeElement).toBe(screen.getByRole('menuitemradio',{name:languages[1].label}));
  fireEvent.keyDown(menu,{key:'End'});expect(document.activeElement).toBe(screen.getByRole('menuitemradio',{name:languages[languages.length-1].label}));
- fireEvent.keyDown(menu,{key:'Home'});expect(document.activeElement).toBe(screen.getByRole('menuitemradio',{name:'简体中文'}));
+ fireEvent.keyDown(menu,{key:'Home'});expect(document.activeElement).toBe(screen.getByRole('menuitemradio',{name:resources['zh-CN'].translation.followSystem}));
  fireEvent.keyDown(menu,{key:'Escape'});expect(screen.queryByRole('menu')).toBeNull();expect(document.activeElement).toBe(picker);
  fireEvent.click(picker);fireEvent.pointerDown(document.body);expect(screen.queryByRole('menu')).toBeNull();
  fireEvent.click(picker);fireEvent.click(screen.getByRole('menuitemradio',{name:'English'}));
@@ -124,13 +124,16 @@ it('切换语言保留当前Tab，并支持键盘和外部关闭',async()=>{
  expect(view.container.querySelector('.language-picker')!.hasAttribute('data-tauri-drag-region')).toBe(false);
 });
 
-it('首次及无效语言默认简体中文，存储受限仍能切换',async()=>{
- localStorage.removeItem('citizenchain.language');expect(savedLanguage()).toBe('zh-CN');
- localStorage.setItem('citizenchain.language','unknown');expect(savedLanguage()).toBe('zh-CN');
+it('首次及无效语言跟随设备，存储受限仍保留本次手动选择',async()=>{
+ const device=vi.spyOn(navigator,'languages','get').mockReturnValue(['fr-CA']);
+ localStorage.removeItem('citizenchain.language');await restoreLanguage();expect(selectedLanguage()).toBeNull();expect(i18n.language).toBe('fr');
+ localStorage.setItem('citizenchain.language','unknown');await restoreLanguage();expect(selectedLanguage()).toBeNull();
  const get=vi.spyOn(Storage.prototype,'getItem').mockImplementation(()=>{throw Error('disabled');});
- expect(savedLanguage()).toBe('zh-CN');get.mockRestore();
+ await restoreLanguage();expect(selectedLanguage()).toBeNull();get.mockRestore();
  const set=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw Error('disabled');});
- await changeLanguage('en');expect(i18n.t('公民链')).toBe('CitizenChain');set.mockRestore();
+ await changeLanguage('en');expect(i18n.t('公民链')).toBe('CitizenChain');expect(selectedLanguage()).toBe('en');
+ device.mockReturnValue(['de-DE']);await refreshDeviceLanguage();expect(i18n.language).toBe('en');set.mockRestore();
+ await changeLanguage(null);expect(selectedLanguage()).toBeNull();expect(i18n.language).toBe('de');expect(localStorage.getItem('citizenchain.language')).toBeNull();device.mockRestore();
 });
 
 it('所有已接入的静态界面文案均交付英文，保持协议标识并使用14px居中胶囊',()=>{
@@ -152,17 +155,17 @@ it('所有已接入的静态界面文案均交付英文，保持协议标识并�
 
 
 it('主要语言从完整资源派生，逐项切换和恢复，不回退成中文',async()=>{
- expect(languages).toHaveLength(17);expect(languages.map(x=>x.code)).toEqual(Object.keys(resources));
+ expect(languages).toHaveLength(17);expect(languages.map(x=>x.code).sort()).toEqual(Object.keys(resources).sort());
  const view=render(<App/>);
  for(const item of languages){
   const pack=resources[item.code].translation;expect(Object.keys(pack).sort()).toEqual(Object.keys(english).sort());
   for(const [key,value]of Object.entries(pack)){expect(typeof value,key).toBe('string');expect(value.trim(),key).not.toBe('');expect(messageParameters(value).sort(),key).toEqual(messageParameters(english[key]).sort());}
-  await act(()=>changeLanguage(item.code));expect(savedLanguage()).toBe(item.code);expect(document.documentElement.lang).toBe(item.code);
+  await act(()=>changeLanguage(item.code));expect(selectedLanguage()).toBe(item.code);expect(document.documentElement.lang).toBe(item.code);
   expect(view.container.querySelector('.app-brand')!.textContent).toContain(pack['公民链']);
   expect(view.container.querySelector('.language-button')!.textContent).toBe(item.label);
   expect(document.documentElement.dir).toBe(item.code==='ar'?'rtl':'ltr');
  }
- localStorage.setItem('citizenchain.language','__proto__');expect(savedLanguage()).toBe('zh-CN');
+ localStorage.setItem('citizenchain.language','__proto__');await act(()=>restoreLanguage());expect(selectedLanguage()).toBeNull();
 });
 
 it('语言菜单使用线条箭头，macOS名称紧随原生按钮右侧并保持同排',()=>{
@@ -178,4 +181,16 @@ it('语言菜单使用线条箭头，macOS名称紧随原生按钮右侧并保�
  expect(getComputedStyle(page.querySelector('.language-picker')!).transform).toBe('translateY(8px)');
  expect(getComputedStyle(capsule).top).toBe('50%');expect(getComputedStyle(capsule).transform).toBe('translateY(-50%)');expect(getComputedStyle(capsule).height).toBe('14px');expect(getComputedStyle(capsule).alignItems).toBe('center');expect(getComputedStyle(capsule).paddingTop).toBe(getComputedStyle(capsule).paddingBottom);
  }finally{style.remove();}
+});
+
+
+it('设备首项和共享排序保留菜单键盘、选中与关闭交互',async()=>{
+ const device=vi.spyOn(navigator,'languages','get').mockReturnValue(['en-GB']);localStorage.removeItem('citizenchain.language');await restoreLanguage();
+ const view=render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Select language'}));
+ const items=screen.getAllByRole('menuitemradio');expect(items).toHaveLength(18);expect(items[0].getAttribute('aria-checked')).toBe('true');
+ expect(items.slice(1).map(item=>item.getAttribute('lang'))).toEqual(languages.map(item=>item.code));
+ fireEvent.click(screen.getByRole('menuitemradio',{name:'简体中文'}));expect(await screen.findByRole('button',{name:'选择语言'})).toBeTruthy();expect(selectedLanguage()).toBe('zh-CN');
+ device.mockReturnValue(['de-DE']);await act(async()=>{window.dispatchEvent(new Event('languagechange'));});expect(i18n.language).toBe('zh-CN');
+ fireEvent.click(screen.getByRole('button',{name:'选择语言'}));fireEvent.click(screen.getByRole('menuitemradio',{name:resources['zh-CN'].translation.followSystem}));
+ expect(await screen.findByRole('button',{name:resources.de.translation['选择语言']})).toBeTruthy();expect(selectedLanguage()).toBeNull();expect(i18n.language).toBe('de');expect(view.container.querySelector('.language-menu')).toBeNull();device.mockRestore();
 });

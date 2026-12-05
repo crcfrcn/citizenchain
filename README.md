@@ -1,28 +1,8 @@
 <!-- readme-language-menu:start -->
 <div align="right">
-<details>
-<summary><img src="assets/readme/language.svg" width="18" height="18" alt="语言"> <strong>简体中文</strong></summary>
-
 <p>
-<a href="README.md" lang="zh-CN" hreflang="zh-CN">简体中文 ✓</a><br>
-<a href="assets/readme/i18n/zh-TW/README.md" lang="zh-TW" hreflang="zh-TW">繁體中文</a><br>
-<a href="assets/readme/i18n/en/README.md" lang="en" hreflang="en">English</a><br>
-<a href="assets/readme/i18n/es/README.md" lang="es" hreflang="es">Español</a><br>
-<a href="assets/readme/i18n/fr/README.md" lang="fr" hreflang="fr">Français</a><br>
-<a href="assets/readme/i18n/de/README.md" lang="de" hreflang="de">Deutsch</a><br>
-<a href="assets/readme/i18n/it/README.md" lang="it" hreflang="it">Italiano</a><br>
-<a href="assets/readme/i18n/pt/README.md" lang="pt" hreflang="pt">Português</a><br>
-<a href="assets/readme/i18n/ru/README.md" lang="ru" hreflang="ru">Русский</a><br>
-<a href="assets/readme/i18n/ar/README.md" lang="ar" hreflang="ar">العربية</a><br>
-<a href="assets/readme/i18n/hi/README.md" lang="hi" hreflang="hi">हिन्दी</a><br>
-<a href="assets/readme/i18n/ja/README.md" lang="ja" hreflang="ja">日本語</a><br>
-<a href="assets/readme/i18n/ko/README.md" lang="ko" hreflang="ko">한국어</a><br>
-<a href="assets/readme/i18n/id/README.md" lang="id" hreflang="id">Bahasa Indonesia</a><br>
-<a href="assets/readme/i18n/vi/README.md" lang="vi" hreflang="vi">Tiếng Việt</a><br>
-<a href="assets/readme/i18n/th/README.md" lang="th" hreflang="th">ไทย</a><br>
-<a href="assets/readme/i18n/tr/README.md" lang="tr" hreflang="tr">Türkçe</a><br>
+<img src="assets/readme/language.svg" width="18" height="18" alt="语言"> <a href="README.md" lang="zh-CN" hreflang="zh-CN"><strong>简体中文 ✓</strong></a> · <a href="assets/i18n/zh-TW/README.md" lang="zh-TW" hreflang="zh-TW">繁體中文</a> · <a href="assets/i18n/en/README.md" lang="en" hreflang="en">English</a> · <a href="assets/i18n/de/README.md" lang="de" hreflang="de">Deutsch</a> · <a href="assets/i18n/fr/README.md" lang="fr" hreflang="fr">Français</a> · <a href="assets/i18n/ja/README.md" lang="ja" hreflang="ja">日本語</a> · <a href="assets/i18n/ko/README.md" lang="ko" hreflang="ko">한국어</a> · <a href="assets/i18n/hi/README.md" lang="hi" hreflang="hi">हिन्दी</a> · <a href="assets/i18n/th/README.md" lang="th" hreflang="th">ไทย</a> · <a href="assets/i18n/id/README.md" lang="id" hreflang="id">Bahasa Indonesia</a> · <a href="assets/i18n/ar/README.md" lang="ar" hreflang="ar">العربية</a> · <a href="assets/i18n/es/README.md" lang="es" hreflang="es">Español</a> · <a href="assets/i18n/it/README.md" lang="it" hreflang="it">Italiano</a> · <a href="assets/i18n/pt/README.md" lang="pt" hreflang="pt">Português</a> · <a href="assets/i18n/ru/README.md" lang="ru" hreflang="ru">Русский</a> · <a href="assets/i18n/tr/README.md" lang="tr" hreflang="tr">Türkçe</a> · <a href="assets/i18n/vi/README.md" lang="vi" hreflang="vi">Tiếng Việt</a>
 </p>
-</details>
 </div>
 <!-- readme-language-menu:end -->
 
@@ -155,7 +135,12 @@ macOS 解压后运行包内安装器；Windows 运行安装程序；Linux 安装
 
 下载安装包，在首页启动节点即可进入本机运行流程；桌面端准备本机 RPC 的 TLS 连接。初次同步需要下载并验证链数据，耗时取决于历史规模、网络和磁盘条件。
 
-当前可启用的节点数据模式为 **归档全节点**，保留历史状态和区块。普通裁剪模式在设置中标为待实现。部署时预留持续增长的磁盘空间；需要提供历史状态证明的互通节点应保留完整归档。
+设置页提供两种节点模式，选择持久保存并在下次启动节点时生效。
+
+- **归档全节点（canon，默认）**：保留全部主链历史，清理淘汰分叉。
+- **剪裁全节点（pruned）**：保留最近512个最终块的数据，减少存储占用。
+
+提供完整历史状态证明的互通服务应使用归档全节点。
 
 ### Linux / 无界面运行
 
@@ -233,7 +218,7 @@ PoW 负责出块，GRANDPA 负责最终性确认。原生账户交易按链上�
 ```text
 citizenchain/
 ├── node/
-│   ├── crosschain/             # 无 src 层的节点跨链业务包
+│   ├── exchange/               # 跨链转账、兑换与执行结果查询
 │   │   ├── transfer/           # 定向消息、证明递送、结算与退款
 │   │   └── exchange/           # 当前链的同钱包兑换与报价
 │   ├── frontend/               # 节点桌面界面

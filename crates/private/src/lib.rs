@@ -241,30 +241,33 @@ impl Directory {
             Ok(file)
         }
     }
-    /// 清理固定账本子目录，绝不删除国家目录本身。 / Remove the fixed ledger child, never the country directory.
+    /// 清理国别目录内的账本，保留国别目录及其密钥和网络身份。 / Clear ledger directories without removing the country, keys or network identity.
     pub fn clear_ledger(&self) -> Result<(), String> {
+        for name in ["full", "canon", "pruned"] {
         #[cfg(unix)]
         {
             use std::os::fd::AsRawFd;
             remove_child(
                 self.handles.last().unwrap().as_raw_fd(),
-                std::ffi::OsStr::new("full"),
+                std::ffi::OsStr::new(name),
                 true,
-            )
+            )?;
         }
         #[cfg(windows)]
         {
-            let full = self.path.join("full");
+            let full = self.path.join(name);
             match fs::symlink_metadata(&full) {
                 Ok(_) => {
                     let guard = Self::open(&full, false)?;
                     drop(guard);
-                    fs::remove_dir_all(full).map_err(|e| e.to_string())
+                    fs::remove_dir_all(full).map_err(|e| e.to_string())?;
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(e.to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+                Err(e) => return Err(e.to_string()),
             }
         }
+        }
+        Ok(())
     }
 }
 

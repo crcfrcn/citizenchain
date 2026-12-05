@@ -1,14 +1,21 @@
 // 验证统一资源、标准ICU及动态值保护，不调用产品界面或用户存储。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtempSync,mkdirSync,cpSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 import {readCatalog,readNodeCatalog,sourceRoot,prepareLanguage} from '../src/prepare.mjs';
-import {resourcesFor,languagesFor,messageFormatter,formatMessage,messageParameters} from '../src/index.mjs';
+import {resourcesFor,languagesFor,messageFormatter,formatMessage,messageParameters,resolveDeviceLanguage} from '../src/index.mjs';
 
-test('手机与桌面来自同一资源，保留现有语言集合和排序',()=>{
+test('手机与桌面保留同一语言资源，菜单共用国家排序',()=>{
  const all=readCatalog(),catalog=readNodeCatalog(),languages=languagesFor(catalog);
  assert.equal(Object.keys(all.index.locales).length,116);
- assert.deepEqual(languages.map(x=>x.code),['zh-CN','zh-TW','en','es','fr','de','it','pt','ru','ar','hi','ja','ko','id','vi','th','tr']);
- assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,780);
+ assert.deepEqual(languages.map(x=>x.code),['zh-CN','zh-TW','en','de','fr','ja','ko','hi','th','id','ar','es','it','pt','ru','tr','vi']);
+ assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,786);
+ for(const key of ['剪裁全节点','保留全部主链历史，清理淘汰分叉。','保留最近512个最终块的数据，减少存储占用。','已保存，重启节点后生效。','未运行']){
+  assert.ok(all.index.node.keys.includes(key));
+  assert.equal(typeof resourcesFor(catalog).en.translation[key],'string');
+ }
  assert.equal(resourcesFor(catalog).en.translation.languageName,all.bundles.en.languageName);
  assert.equal(languages[0].label,'简体中文');
 });
@@ -49,4 +56,24 @@ test('缺参明确失败，未注册业务文本保持原文',()=>{
 
 test('生成器拒绝写正式共享源码',async()=>{
  await assert.rejects(prepareLanguage({output:sourceRoot,flutterRoot:'/synthetic/flutter'}),/禁止写正式源码/u);
+});
+
+
+test('共享菜单完整且同国相邻，支持语言原序不参与菜单排序',()=>{
+ const {index}=readCatalog();assert.equal(index.menu.length,116);assert.equal(new Set(index.menu).size,116);assert.deepEqual([...index.menu].sort(),Object.keys(index.locales).sort());
+ assert.deepEqual(index.menu.slice(0,5),['zh','bo','ug','zh-HK','zh-TW']);assert.deepEqual(index.menu.slice(5,8),['en','es-PR','es-US']);
+ for(const group of [['en-CA','fr-CA'],['cy','en-GB'],['de-CH','gsw'],['sr','sr-Latn']]){const positions=group.map(code=>index.menu.indexOf(code));assert.equal(positions[1],positions[0]+1);}
+ assert.ok(index.menu.indexOf('en-CA')<index.menu.indexOf('en-GB'));assert.ok(index.menu.indexOf('en-NZ')<index.menu.indexOf('en-AU'));
+});
+test('桌面设备匹配不受菜单顺序影响，地区和文字脚本按标准解析',()=>{
+ const catalog=readNodeCatalog();for(const [preferences,expected]of [[['en-AU'],'en'],[['zh-HK'],'zh-TW'],[['zh-Hant'],'zh-TW'],[['zh-Hans-HK'],'zh-CN'],[['fr-CA'],'fr'],[['zz','de-DE'],'de'],[['invalid_'],'en'],[[],'en']]){assert.equal(resolveDeviceLanguage(catalog,preferences),expected);assert.equal(resolveDeviceLanguage({...catalog,menu:[...catalog.menu].reverse()},preferences),expected);}
+});
+
+test('共享菜单缺项、重复或未知语言均明确拒绝',()=>{
+ const work=mkdtempSync(join(tmpdir(),'language-menu-'));
+ try{
+  mkdirSync(join(work,'locale'));cpSync(join(sourceRoot,'locale'),join(work,'locale'),{recursive:true});
+  const file=join(work,'locale/index.json'),index=JSON.parse(readFileSync(file,'utf8'));
+  for(const menu of [undefined,index.menu.slice(1),[...index.menu.slice(1),index.menu[1]],[...index.menu.slice(1),'invalid']]){writeFileSync(file,JSON.stringify({...index,menu}));assert.throws(()=>readCatalog({source:work}),/语言菜单顺序声明无效/u);}
+ }finally{rmSync(work,{recursive:true,force:true});}
 });

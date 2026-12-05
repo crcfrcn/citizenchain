@@ -528,15 +528,27 @@ fn block_fee_fen(block_hash: &str) -> (u128, u32) {
     }
 }
 
+// 统计只需区块头的矿工摘要，不读取可能包含WASM升级的交易正文。 / Read only the header's author digest, without downloading transaction bodies containing runtime upgrades.
+fn block_author(
+    block_hash: &str,
+    rpc: impl FnOnce(&str, Value) -> Result<Value, String>,
+) -> Result<String, String> {
+    let header = rpc("chain_getHeader", serde_json::json!([block_hash]))?;
+    let logs = header
+        .get("digest")
+        .and_then(|digest| digest.get("logs"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    Ok(author_from_pow_digest_logs(&logs).unwrap_or_else(|| "未知".to_string()))
+}
+
 // 单块处理负责把链上原始数据转换成统计友好的结构， / Single-block processing is responsible for converting the original data on the chain into a statistically friendly structure.
 // 后续累计逻辑只消费 ProcessedBlock，减少状态更新分散在多处。 / The subsequent cumulative logic only consumes ProcessedBlock, reducing the status update scattered in many places.
 fn process_block(height: u64, ts_key: &str) -> Result<ProcessedBlock, String> {
     let block_hash = block_hash_by_height(height)?;
-    let block = rpc_post(
-        "chain_getBlock",
-        Value::Array(vec![Value::String(block_hash.clone())]),
-    )
-    .map_err(|e| format!("load block {height} failed: {e}"))?;
+    let author = block_author(&block_hash, rpc_post)
+        .map_err(|e| format!("load block header {height} failed: {e}"))?;
 
     let (fee_fen, fee_query_failures) = block_fee_fen(&block_hash);
 
@@ -545,17 +557,6 @@ fn process_block(height: u64, ts_key: &str) -> Result<ProcessedBlock, String> {
         Ok(v) => (v, false),
         Err(_) => (None, true),
     };
-
-    let logs = block
-        .get("block")
-        .and_then(|b| b.get("header"))
-        .and_then(|h| h.get("digest"))
-        .and_then(|d| d.get("logs"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-
-    let author = author_from_pow_digest_logs(&logs).unwrap_or_else(|| "未知".to_string());
 
     Ok(ProcessedBlock {
         height,

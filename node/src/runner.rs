@@ -145,6 +145,7 @@ fn node_args(
     rpc_port: u16,
     node_name: Option<&str>,
     validator: bool,
+    mode: nodecontrol::mode::NodeMode,
 ) -> Vec<String> {
     let node_key_file = base_path
         .join(primitives::core_const::CHAIN_ID)
@@ -174,11 +175,13 @@ fn node_args(
         format!("/ip4/0.0.0.0/tcp/{listen_port}/wss"),
         "--listen-addr".into(),
         format!("/ip6/::/tcp/{listen_port}/wss"),
-        // 参数与CLI共同固定为归档；服务层还会在打开数据库前复核实际配置。 / The parameters are fixed as archives with CLI; the service layer will also review the actual configuration before opening the database.
+        // 两种模式均直接传给SDK；Full同步建立完整正典历史。 / Pass both modes directly to the SDK and use full synchronization.
         "--state-pruning".into(),
-        "archive".into(),
+        mode.pruning_arg().into(),
         "--blocks-pruning".into(),
-        "archive".into(),
+        mode.pruning_arg().into(),
+        "--sync".into(),
+        "full".into(),
         "--rpc-port".into(),
         rpc_port.to_string(),
         "--rpc-methods".into(),
@@ -213,6 +216,7 @@ pub(crate) fn start_node_in_process(
     validator: bool,
     mining_threads: usize,
     gpu_device: Option<usize>,
+    mode: nodecontrol::mode::NodeMode,
 ) -> Result<NodeHandle, String> {
     let rpc_tls = nodedesktop::tls::desktop_rpc_tls()?;
     let args = node_args(
@@ -221,9 +225,11 @@ pub(crate) fn start_node_in_process(
         rpc_port,
         node_name.as_deref(),
         validator,
+        mode,
     );
 
-    let (startup_tx, startup_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    let (startup_tx, startup_rx) = std::sync::mpsc::channel::<Result<
+        (Option<sc_service::PruningMode>, sc_service::BlocksPruning), String>>();
     let exit_error = Arc::new(Mutex::new(None));
     let thread_exit_error = Arc::clone(&exit_error);
     let thread_rpc_task_failure = Arc::new(Mutex::new(None));
@@ -288,6 +294,7 @@ pub(crate) fn start_node_in_process(
                 // UI 启动路径暂不支持清算行角色, / The UI startup path does not support the clearing line role for the time being.
                 // 全部透传 None(bank CID / role / password / reserve interval);生产用户 / All transmission None(bank CID / role / password / reserve interval); production user
                 // 通过 CLI 的 `--clearing-bank` 进入无 UI 模式启动清算行节点。 / Enter the UI-free mode through CLI's `--clearing-bank` to start the clearing line node.
+                let pruning = (config.state_pruning.clone(), config.blocks_pruning);
                 let service = {
                     let _entered = lifetime.runtime.enter();
                     crate::service::new_full_with_network_reader(
@@ -305,7 +312,7 @@ pub(crate) fn start_node_in_process(
                 };
                 match service {
                     Ok(task_manager) => {
-                        let _ = startup_tx.send(Ok(()));
+                        let _ = startup_tx.send(Ok(pruning));
                         run_node_tasks(
                             lifetime.runtime,
                             task_manager,
@@ -334,12 +341,14 @@ pub(crate) fn start_node_in_process(
             let _ = thread.join();
             Err(err)
         }
-        Ok(Ok(())) => Ok(NodeHandle {
+        Ok(Ok((state_pruning, blocks_pruning))) => Ok(NodeHandle {
             shutdown_tx: Some(shutdown_tx),
             thread: Some(thread),
             alive,
             exit_error,
             network,
+            state_pruning,
+            blocks_pruning,
         }),
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
             let _ = shutdown_tx.send(());

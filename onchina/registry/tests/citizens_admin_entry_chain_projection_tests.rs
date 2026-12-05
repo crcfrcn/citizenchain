@@ -67,6 +67,7 @@ async fn recovery_lease_and_projection_commit_survive_revocation_failure_and_ret
         residence_province_code: b"GZ".to_vec(),
         residence_city_code: b"018".to_vec(),
         account_id: Some([0x33; 32]),
+        backups: None,
         binding_revision: Some(1),
         identity_version: 0,
         voting: None,

@@ -56,6 +56,7 @@ pub struct FinalizedCitizenIdentity {
     pub residence_province_code: Vec<u8>,
     pub residence_city_code: Vec<u8>,
     pub account_id: Option<[u8; 32]>,
+    pub backups: Option<[[u8; 32]; 2]>,
     pub binding_revision: Option<u64>,
     /// 该 CID 当前身份版本；每次身份写入单调 +1，尚无身份时为 0。 / The current identity version of the CID; each time the identity is written monotonous +1, it is 0 when there is no identity.
     pub identity_version: u64,
@@ -64,6 +65,14 @@ pub struct FinalizedCitizenIdentity {
 }
 
 impl FinalizedCitizenIdentity {
+    pub fn account_at_slot(&self, slot: u8) -> Option<[u8; 32]> {
+        match slot {
+            0 => self.account_id,
+            1 | 2 => self.backups.map(|accounts| accounts[usize::from(slot - 1)]),
+            _ => None,
+        }
+    }
+
     pub fn is_unoccupied(&self) -> bool {
         self.cid_status == FinalizedCidStatus::Missing
     }
@@ -77,9 +86,6 @@ impl FinalizedCitizenIdentity {
         }
     }
 
-    pub fn registry_rebind_required(&self) -> bool {
-        self.voting.is_some() || self.candidate.is_some()
-    }
 }
 
 #[derive(Decode)]
@@ -222,7 +228,15 @@ pub(crate) async fn read_active_cid_number_by_account_id_at(
         .await?
         .ok_or_else(|| "CidByAccountId points to a CID without active binding".to_string())?;
     if current_account_id != account_id {
-        return Err("CidByAccountId does not match AccountIdByCid".to_string());
+        let cid_key = vec![dynamic::Value::from_bytes(&cid_number)];
+        let backups = storage.fetch(&dynamic::storage(
+            storage.pallet_name(10)?, "BackupAccountsByCid", cid_key,
+        )).await.map_err(|error| error.to_string())?
+            .ok_or_else(|| "CID has no backup bindings".to_string())?;
+        let backups = decode_all::<[[u8; 32]; 2]>(backups.encoded(), "BackupAccountsByCid")?;
+        if backups[0] == backups[1] || backups.contains(&current_account_id) || !backups.contains(&account_id) {
+            return Err("CID backup account binding mismatch".to_string());
+        }
     }
     Ok(Some(cid_number))
 }
@@ -295,6 +309,27 @@ pub async fn read_citizen_identity_at(
         )?),
         None => None,
     };
+    let backups = storage
+        .fetch(&dynamic::storage(storage.pallet_name(10)?, "BackupAccountsByCid", cid_key()))
+        .await
+        .map_err(|error| format!("fetch BackupAccountsByCid {cid_number} failed: {error}"))?
+        .map(|value| decode_all::<[[u8; 32]; 2]>(value.encoded(), "BackupAccountsByCid"))
+        .transpose()?;
+    if let Some([first, second]) = backups {
+        let main = account_id.ok_or_else(|| "backup binding has no main account".to_string())?;
+        if main == first || main == second || first == second {
+            return Err("duplicate CID wallet account".to_string());
+        }
+        for backup in [first, second] {
+            let reverse = storage.fetch(&dynamic::storage(
+                storage.pallet_name(10)?, "CidByAccountId", vec![dynamic::Value::from_bytes(backup)],
+            )).await.map_err(|error| error.to_string())?
+                .ok_or_else(|| "backup reverse binding missing".to_string())?;
+            if decode_all::<Vec<u8>>(reverse.encoded(), "CidByAccountId")? != cid_number.as_bytes() {
+                return Err("backup reverse binding mismatch".to_string());
+            }
+        }
+    }
     let binding_revision = match storage
         .fetch(&dynamic::storage(
             storage.pallet_name(10)?,
@@ -405,6 +440,7 @@ pub async fn read_citizen_identity_at(
         residence_province_code: province,
         residence_city_code: city,
         account_id,
+        backups,
         binding_revision,
         voting,
         candidate,

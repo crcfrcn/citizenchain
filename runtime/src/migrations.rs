@@ -5,7 +5,7 @@ use codec::{Decode, DecodeAll, Encode};
 use frame_support::migrations::MultiStepMigrator;
 use frame_support::{
     storage::{unhashed, with_transaction, TransactionOutcome},
-    traits::{ConstU32, OnRuntimeUpgrade, PalletInfoAccess, StorageVersion},
+    traits::{ConstU32, Get, OnRuntimeUpgrade, PalletInfoAccess, StorageVersion},
     weights::{constants::RocksDbWeight, Weight},
     BoundedVec,
 };
@@ -147,19 +147,17 @@ pub fn guard_entity_names(public: bool) -> (&'static [u8], &'static [u8]) {
 }
 
 /// FRAME在升级钩子前初始化目标版本；迁移中它可与尚未删除的来源版本共存。 / FRAME INITIALIZES THE TARGET VERSION BEFORE UPGRADING THE HOOK; DURING MIGRATION, IT CAN COEXIST WITH THE SOURCE VERSION THAT HAS NOT BEEN DELETED.
-/// 仅接受所属模块声明的初始化版本，不把双版本例外扩展到任何业务记录。 / Only the initial version of the module declaration is accepted, and the dual version exception is not extended to any business record.
+/// 版本由执行Runtime的已核验机构布局确定，不能拿节点当前编译版本核验历史块。 / Derive the version from the executed runtime's verified institution layout, never the node's compiled version.
 pub fn guard_entity_versions(
-    public: bool,
+    layout: InstitutionLayout,
     source: &[u8],
     target: &[u8],
 ) -> Result<(), DispatchError> {
     let _: StorageVersion = decode(source)?;
-    let expected = if public {
-        <PublicEntity as frame_support::traits::GetStorageVersion>::in_code_storage_version()
-            .initialized()
-    } else {
-        <PrivateEntity as frame_support::traits::GetStorageVersion>::in_code_storage_version()
-            .initialized()
+    let expected = match layout {
+        InstitutionLayout::Person => StorageVersion::new(VERSION),
+        InstitutionLayout::Names => StorageVersion::new(NAME_VERSION),
+        InstitutionLayout::Legacy => return Err(invalid()),
     };
     frame_support::ensure!(decode::<StorageVersion>(target)? == expected, invalid());
     Ok(())
@@ -2211,6 +2209,70 @@ impl MultiStepMigrator for Institutions {
 // EVM 账户迁移扫描实体前缀。机构迁移完成前保留原游标，按既有钩子随后继续。 / EVM account migration scans the entity prefix. Keep the original cursor before the institutional migration is completed, and continue with the existing hook.
 const EVM_DEFERRED: &[u8] = b":citizenchain:entity-migration:evm-deferred:v1";
 pub struct EvmBackfill;
+
+#[derive(Clone)]
+pub(crate) struct CidBindingMigration {
+    pub cid: identity::CidNumberBound,
+    pub main: crate::AccountId,
+    pub revision: u64,
+    pub backups: [crate::AccountId; 2],
+}
+
+pub(crate) fn migrate_cid_bindings(
+    entries: &[CidBindingMigration],
+) -> Result<frame_support::weights::Weight, DispatchError> {
+    use identity::{
+        AccountIdByCid, BackupAccountsByCid, BindingRevisionByCid, CidByAccountId, CidCount,
+        CidRecordStatus, CidRegistry,
+    };
+
+    let count = u64::try_from(entries.len()).map_err(|_| invalid())?;
+    frame_support::ensure!(CidCount::<crate::Runtime>::get() == count, invalid());
+
+    let mut seen_cids = alloc::collections::BTreeSet::new();
+    let mut seen_accounts = alloc::collections::BTreeSet::new();
+    let mut revisions = Vec::with_capacity(entries.len());
+    for CidBindingMigration { cid, main, revision, backups } in entries {
+        frame_support::ensure!(seen_cids.insert(cid), invalid());
+        frame_support::ensure!(
+            CidRegistry::<crate::Runtime>::get(cid)
+                .is_some_and(|record| record.status == CidRecordStatus::Active && record.revoked_at.is_none()),
+            invalid()
+        );
+        frame_support::ensure!(
+            AccountIdByCid::<crate::Runtime>::get(cid).as_ref() == Some(main)
+                && CidByAccountId::<crate::Runtime>::get(main).as_ref() == Some(cid),
+            invalid()
+        );
+        frame_support::ensure!(!BackupAccountsByCid::<crate::Runtime>::contains_key(cid), invalid());
+        for account in backups {
+            frame_support::ensure!(
+                seen_accounts.insert(account) && !CidByAccountId::<crate::Runtime>::contains_key(account),
+                invalid()
+            );
+        }
+        frame_support::ensure!(
+            *revision > 0 && BindingRevisionByCid::<crate::Runtime>::get(cid) == Some(*revision),
+            invalid()
+        );
+        revisions.push(revision.checked_add(1).ok_or_else(invalid)?);
+    }
+
+    for (CidBindingMigration { cid, backups, .. }, revision) in entries.iter().zip(revisions) {
+        for account in backups {
+            crate::Identity::register_binding_account(cid, account);
+        }
+        BackupAccountsByCid::<crate::Runtime>::insert(cid, backups);
+        BindingRevisionByCid::<crate::Runtime>::insert(cid, revision);
+    }
+
+    Ok(<crate::Runtime as frame_system::Config>::DbWeight::get()
+        .reads_writes(1u64.saturating_add(count.saturating_mul(7)), count.saturating_mul(4))
+        .saturating_add(
+            <<crate::Runtime as identity::Config>::OnAccountRegistered as Get<frame_support::weights::Weight>>::get()
+                .saturating_mul(count.saturating_mul(2)),
+        ))
+}
 
 impl OnRuntimeUpgrade for EvmBackfill {
     fn on_runtime_upgrade() -> Weight {

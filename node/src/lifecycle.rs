@@ -31,7 +31,7 @@ fn is_database_lock_error(error: &str) -> bool {
     lower.contains("national data lock held")
         || lower.contains("lock hold by current process")
         || lower.contains("no locks available")
-        || (lower.contains("/full/lock") && lower.contains("lock"))
+        || (["/full/lock", "/canon/lock", "/pruned/lock"].iter().any(|path| lower.contains(path)) && lower.contains("lock"))
 }
 
 fn state_for_start_error(error: &str) -> NodeLifecycleState {
@@ -62,6 +62,7 @@ fn start_node_in_process_with_retry(
     rpc_port: u16,
     enable_grandpa_validator: bool,
     mining_threads: usize,
+    mode: nodecontrol::mode::NodeMode,
 ) -> Result<NodeHandle, String> {
     for attempt in 0..=NODE_LOCK_RETRY_LIMIT {
         match crate::runner::start_node_in_process(
@@ -72,6 +73,7 @@ fn start_node_in_process_with_retry(
             enable_grandpa_validator,
             mining_threads,
             None, // gpu_device
+            mode,
         ) {
             Ok(handle) => return Ok(handle),
             Err(err) if is_database_lock_error(&err) && attempt < NODE_LOCK_RETRY_LIMIT => {
@@ -185,7 +187,8 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
 
         // 准备启动参数。 / Prepare to start the parameters.
         let base_path = default_data_root()?;
-        let initializing = needs_local_chain_initialization(&base_path)?;
+        let mode = nodecontrol::mode::selected_node_mode(&app)?;
+        let initializing = needs_local_chain_initialization(&base_path, mode)?;
         if initializing {
             set_runtime_state(
                 &app,
@@ -193,7 +196,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
                 None,
             )?;
         }
-        install_genesis_state_if_available(&app, &base_path)?;
+        install_genesis_state_if_available(&app, &base_path, mode)?;
         // clean-run 本机重新创世时注入 fresh plain chainspec；普通启动仍用冻结主网 spec。 / Clean-run injects fresh plain chainspec when the machine is re-created; the normal start still freezes the main network spec.
         let chain_spec = std::env::var("CITIZENCHAIN_CHAIN_SPEC")
             .ok()
@@ -212,6 +215,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             rpc_port,
             enable_grandpa_validator,
             mining_threads,
+            mode,
         )?;
 
         // 存储句柄。首次准备本地数据保留“初始化中”，已有数据库保持“启动中”。 / Store the handle. For the first time, the local data is reserved as "initializing", and the existing database is maintained as "starting".

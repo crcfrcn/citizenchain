@@ -1,7 +1,7 @@
 // node持有React绑定、语言偏好与金额显示；译文只来自language共享包。
 import i18n from 'i18next';
 import {initReactI18next} from 'react-i18next';
-import {resourcesFor,languagesFor,messageFormatter} from 'language';
+import {resourcesFor,languagesFor,messageFormatter,resolveDeviceLanguage} from 'language';
 declare const __LANGUAGE_CATALOG__: Parameters<typeof resourcesFor>[0];
 const catalog=__LANGUAGE_CATALOG__;
 export const resources=resourcesFor(catalog);
@@ -9,22 +9,31 @@ export const english=resources.en.translation;
 export type Language = ReturnType<typeof languagesFor>[number]['code'];
 export const languages = languagesFor(catalog);
 const languageKey = 'citizenchain.language';
-export function savedLanguage(): Language {
-  try { const saved=localStorage.getItem(languageKey); return languages.find(item => item.code === saved)?.code ?? 'zh-CN'; }
-  catch { return 'zh-CN'; }
+function readLanguage(): Language | null {
+  try { const saved=localStorage.getItem(languageKey); return languages.find(item => item.code === saved)?.code ?? null; }
+  catch { return null; }
+}
+let selection=readLanguage();
+export function selectedLanguage(): Language | null { return selection; }
+function deviceLanguage(): Language {
+  return resolveDeviceLanguage(catalog,typeof navigator==='undefined'?[]:navigator.languages.length?navigator.languages:[navigator.language]);
 }
 void i18n.use(messageFormatter(catalog,()=>i18n.language)).use(initReactI18next).init({
   postProcess: 'language',
-  lng: savedLanguage(), fallbackLng: 'zh-CN', supportedLngs: languages.map(item => item.code),
+  lng: selection ?? deviceLanguage(), fallbackLng: 'en', supportedLngs: Object.keys(resources),
   keySeparator: false, nsSeparator: false, initAsync: false,
   interpolation: {escapeValue: false},
   resources,
 });
-export async function changeLanguage(language: Language): Promise<void> {
-  if (!languages.some(item => item.code === language)) throw Error('Unsupported language');
-  await i18n.changeLanguage(language);
-  try { localStorage.setItem(languageKey, language); } catch { /* 禁用存储时仍允许本次切换。 / Switching still works when storage is unavailable. */ }
+export async function changeLanguage(language: Language | null): Promise<void> {
+  if (language!==null&&!languages.some(item => item.code === language)) throw Error('Unsupported language');
+  const previous=selection;selection=language;
+  try { await i18n.changeLanguage(language ?? deviceLanguage()); }
+  catch(error) { selection=previous;throw error; }
+  try { if(language===null)localStorage.removeItem(languageKey);else localStorage.setItem(languageKey, language); } catch { /* 禁用存储时仍保留本次选择。 */ }
 }
+export async function restoreLanguage(): Promise<void> {selection=readLanguage();await i18n.changeLanguage(selection ?? deviceLanguage());}
+export async function refreshDeviceLanguage(): Promise<void> {if(selection===null)await i18n.changeLanguage(deviceLanguage());}
 export {i18n};
 
 // CN界面称谓由语言资源明确为中国；其余国名复用系统资料，协议身份仍使用CC58。 / Locale resources name CN explicitly as China; other UI country names use system data, while protocol identities use CC58.

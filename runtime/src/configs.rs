@@ -1118,8 +1118,20 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
 
             RuntimeCall::Identity(
                 identity::pallet::Call::self_occupy_cid { .. }
-                | identity::pallet::Call::self_rebind_cid_account_id { .. },
+                | identity::pallet::Call::bind_backups { .. }
+                | identity::pallet::Call::self_rebind_cid_account_id { .. }
+                | identity::pallet::Call::dual_rebind_cid_account_id { .. },
             ) => signer_onchain_route(who, 0),
+            RuntimeCall::Identity(
+                identity::pallet::Call::occupy_cid { actor_cid_number, actor_role_code, .. }
+                | identity::pallet::Call::registrar_rebind_cid { actor_cid_number, actor_role_code, .. },
+            ) => {
+                if is_authorized_institution_actor(who, actor_cid_number.as_slice(), actor_role_code.as_slice()) {
+                    signer_onchain_route(who, 0)
+                } else {
+                    FeeRoute::Reject
+                }
+            }
 
             RuntimeCall::Identity(
                 identity::pallet::Call::register_voting_identity {
@@ -1135,12 +1147,6 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                     actor_cid_number, actor_role_code, ..
                 }
                 | identity::pallet::Call::revoke_identity {
-                    actor_cid_number, actor_role_code, ..
-                }
-                | identity::pallet::Call::occupy_cid {
-                    actor_cid_number, actor_role_code, ..
-                }
-                | identity::pallet::Call::registrar_rebind_cid {
                     actor_cid_number, actor_role_code, ..
                 }
                 | identity::pallet::Call::revoke_cid {
@@ -1791,6 +1797,22 @@ fn verify_citizen_identity_account_signature(
     mldsa::verify_account::<Runtime>(account_id, &message, signature.as_slice())
 }
 
+fn verify_cid_binding_signature(
+    account_id: &AccountId,
+    payload: &[u8],
+    signature: &identity::pallet::SignatureOf<Runtime>,
+    op_tag: u8,
+) -> bool {
+    if signature.len() != mldsa::SIGNATURE_ENVELOPE_BYTES {
+        return verify_citizen_identity_account_signature(account_id, payload, signature, op_tag);
+    }
+    let Ok((public, signature)) = mldsa::decode_pq_signature(signature.as_slice()) else {
+        return false;
+    };
+    let message = primitives::sign::signing_message(op_tag, payload);
+    mldsa::verify_account_signature(account_id.as_ref(), &public, &message, &signature)
+}
+
 /// FRAME benchmark 的临时 sr25519 签名夹具。 / Temporary sr25519 signature fixtures of FRAME benchmark.
 ///
 /// 使用 Polkadot SDK host crypto 把私钥只放在 benchmark externalities keystore； / Use Polkadot SDK host crypto to put the private key only in the benchmark externalities keystore;
@@ -2044,7 +2066,7 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
         payload: &[u8],
         signature: &identity::pallet::SignatureOf<Runtime>,
     ) -> bool {
-        verify_citizen_identity_account_signature(
+        verify_cid_binding_signature(
             account_id,
             payload,
             signature,
@@ -2092,7 +2114,7 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
         payload: &[u8],
         signature: &identity::pallet::SignatureOf<Runtime>,
     ) -> bool {
-        verify_citizen_identity_account_signature(
+        verify_cid_binding_signature(
             account_id,
             payload,
             signature,
@@ -2105,7 +2127,7 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
         payload: &[u8],
         signature: &identity::pallet::SignatureOf<Runtime>,
     ) -> bool {
-        verify_citizen_identity_account_signature(
+        verify_cid_binding_signature(
             account_id,
             payload,
             signature,
@@ -2148,7 +2170,7 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
 impl identity::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type OnAccountRegistered = crate::evm_accounts::EvmAccountMapping;
-    type MaxCitizenSignatureLength = ConstU32<{ mldsa::SIGNATURE_BYTES as u32 }>;
+    type MaxCitizenSignatureLength = ConstU32<{ mldsa::SIGNATURE_ENVELOPE_BYTES as u32 }>;
     type CitizenIdentityAuthority = RuntimeCitizenIdentityAuthority;
     #[cfg(feature = "runtime-benchmarks")]
     type BenchmarkHelper = RuntimeCitizenIdentityBenchmarkHelper;
@@ -2165,10 +2187,7 @@ pub struct RuntimeSquarePostCitizenIdentity;
 
 impl square::SquarePostCitizenIdentityProvider<AccountId> for RuntimeSquarePostCitizenIdentity {
     fn active_cid_number(account_id: &AccountId) -> Option<Vec<u8>> {
-        let cid_number = identity::CidByAccountId::<Runtime>::get(account_id)?;
-        if identity::AccountIdByCid::<Runtime>::get(&cid_number).as_ref() != Some(account_id) {
-            return None;
-        }
+        let cid_number = crate::Identity::cid_for_signer(account_id)?;
         let record = identity::CidRegistry::<Runtime>::get(&cid_number)?;
         (record.status == identity::CidRecordStatus::Active).then(|| cid_number.to_vec())
     }

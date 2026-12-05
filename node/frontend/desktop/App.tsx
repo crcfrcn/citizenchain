@@ -1,6 +1,6 @@
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
-import {changeLanguage, i18n, languages, type Language} from '../client/format';
+import {changeLanguage, i18n, languages, selectedLanguage, refreshDeviceLanguage, type Language} from '../client/format';
 // 装配节点桌面导航、首页双面板及各业务页面。 / Assemble node desktop navigation, home page double panel and various business pages.
 
 import {ExchangeSection} from "../exchange/Section";
@@ -56,8 +56,14 @@ export default function App() {
   useTranslation();
   const [languageOpen, setLanguageOpen] = useState(false);
   const languageRef = useRef<HTMLDivElement>(null);
+  const selection = selectedLanguage();
   const language = languages.find(item => item.code === i18n.resolvedLanguage)?.code ?? 'zh-CN';
   const languageLabel = languages.find(item => item.code === language)!.label;
+  useEffect(() => {
+    const refresh=()=>{void refreshDeviceLanguage();};
+    window.addEventListener('languagechange',refresh);
+    return ()=>window.removeEventListener('languagechange',refresh);
+  },[]);
   useEffect(() => {
     if (languageOpen) languageRef.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
   }, [languageOpen]);
@@ -75,7 +81,7 @@ export default function App() {
     // 浏览器预览无原生窗口；桌面沿用Tauri标题接口。 / Browser previews have no native window; desktop uses Tauri's title API.
     if ('__TAURI_INTERNALS__' in window) void getCurrentWindow().setTitle(t('公民链')).catch(() => undefined);
   }, [language]);
-  const selectLanguage = (value: Language) => {
+  const selectLanguage = (value: Language | null) => {
     setLanguageOpen(false);
     void changeLanguage(value);
     languageRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
@@ -233,9 +239,12 @@ export default function App() {
                 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
               items[next]?.focus();
             }}>
+            <button type="button" role="menuitemradio" aria-checked={selection===null} onClick={()=>selectLanguage(null)}>
+              <span>{t('followSystem')}</span><span aria-hidden="true">{selection===null?'✓':''}</span>
+            </button>
             {languages.map(item => <button key={item.code} type="button" role="menuitemradio"
-              aria-checked={language === item.code} lang={item.code} onClick={() => selectLanguage(item.code)}>
-              <span>{item.label}</span><span aria-hidden="true">{language === item.code ? '✓' : ''}</span>
+              aria-checked={selection === item.code} lang={item.code} onClick={() => selectLanguage(item.code)}>
+              <span>{item.label}</span><span aria-hidden="true">{selection === item.code ? '✓' : ''}</span>
             </button>)}
           </div>}
         </div>

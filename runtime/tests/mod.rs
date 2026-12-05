@@ -136,27 +136,50 @@ fn sign_citizen_identity_message(
         .expect("citizen identity signature fits")
 }
 
-/// 注册局首次占号时，新账户签署绑定创世哈希、固定 revision=0 和过期时间的唯一载荷。 / When the registry occupies the number for the first time, the new account signs a unique load that binds the creation hash, fixed revision=0 and expiration time.
+fn cid_backup_pairs(main: &AccountId) -> [sr25519::Pair; 2] {
+    [1u8, 2].map(|slot| {
+        let mut seed = codec::Encode::encode(main);
+        seed.push(slot);
+        sr25519::Pair::from_seed(&sp_io::hashing::blake2_256(&seed))
+    })
+}
+
+fn cid_accounts(main: &AccountId) -> [AccountId; 3] {
+    let [first, second] = cid_backup_pairs(main);
+    [main.clone(), AccountId::new(first.public().0), AccountId::new(second.public().0)]
+}
+
 fn sign_cid_occupy(
-    signer_pair: &sr25519::Pair,
+    signer: &sr25519::Pair,
     cid_number: &identity::CidNumberBound,
     account_id: &AccountId,
     expires_at: u64,
-) -> identity::pallet::SignatureOf<Runtime> {
-    let payload = codec::Encode::encode(&identity::CidOccupyAuthorization {
+) -> [identity::pallet::SignatureOf<Runtime>; 3] {
+    let payload = cid_occupy_payload(cid_number, account_id, expires_at);
+    let [first, second] = cid_backup_pairs(account_id);
+    [signer, &first, &second].map(|pair| {
+        sign_citizen_identity_message(pair, primitives::sign::OP_SIGN_CID_OCCUPY, &payload)
+    })
+}
+
+fn cid_occupy_payload(cid: &identity::CidNumberBound, main: &AccountId, expires_at: u64) -> Vec<u8> {
+    codec::Encode::encode(&identity::CidOccupyAuthorization {
         genesis_hash: System::block_hash(0),
-        cid_number: cid_number.clone(),
-        account_id: account_id.clone(),
+        cid_number: cid.clone(),
+        accounts: cid_accounts(main),
         expected_binding_revision: 0,
         expires_at,
+    })
+}
+
+fn self_occupy(main: AccountId, cid: identity::CidNumberBound) -> frame_support::dispatch::DispatchResult {
+    let expires_at = cid_authorization_expires_at();
+    let payload = cid_occupy_payload(&cid, &main, expires_at);
+    let signatures = cid_backup_pairs(&main).map(|pair| {
+        sign_citizen_identity_message(&pair, primitives::sign::OP_SIGN_CID_OCCUPY, &payload)
     });
-    let msg = primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_OCCUPY, &payload);
-    signer_pair
-        .sign(&msg)
-        .0
-        .to_vec()
-        .try_into()
-        .expect("cid occupy signature fits")
+    let [_, first, second] = cid_accounts(&main);
+    Identity::self_occupy_cid(RuntimeOrigin::signed(main), cid, [first, second], expires_at, signatures)
 }
 
 /// 注册局换绑时，新账户签署完整绑定快照；当前账户不参与本入口签名。 / When the registry changes the binding, the new account signs the complete binding snapshot; the current account does not participate in this entry signature.
@@ -171,6 +194,7 @@ fn sign_cid_registrar_rebind(
     let payload = codec::Encode::encode(&identity::CidRebindAuthorization {
         genesis_hash: System::block_hash(0),
         cid_number: cid_number.clone(),
+        slot: identity::CidSlot::Main,
         current_account_id: current_account_id.clone(),
         new_account_id: new_account_id.clone(),
         expected_binding_revision,
@@ -640,14 +664,13 @@ fn unified_self_rebind_real_signatures_survive_clock_gap_but_not_binding_revisio
         let a = AccountId::new(first.public().0);
         let b = AccountId::new(second.public().0);
         let cid = test_cid_number(&real_cid_number("unified-clock", "CTZN", "CN"));
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(a.clone()),
-            cid.clone()
-        ));
+        assert_ok!(self_occupy(a.clone(), cid.clone()));
         let authorization =
             |old: AccountId, target: AccountId, revision| identity::SelfRebindAuthorization {
+                mode: identity::RebindMode::SelfSigned,
                 genesis_hash: System::block_hash(0),
                 cid_number: cid.clone(),
+                slot: identity::CidSlot::Main,
                 current_account_id: old,
                 new_account_id: target,
                 expected_binding_revision: revision,
@@ -661,8 +684,9 @@ fn unified_self_rebind_real_signatures_survive_clock_gap_but_not_binding_revisio
         assert_ok!(Identity::self_rebind_cid_account_id(
             RuntimeOrigin::signed(b.clone()),
             cid.clone(),
+            identity::CidSlot::Main,
             1,
-            old.clone()
+            old.clone(),
         ));
         let back = sign_citizen_identity_message(
             &second,
@@ -672,15 +696,22 @@ fn unified_self_rebind_real_signatures_survive_clock_gap_but_not_binding_revisio
         assert_ok!(Identity::self_rebind_cid_account_id(
             RuntimeOrigin::signed(a.clone()),
             cid.clone(),
+            identity::CidSlot::Main,
             2,
-            back
+            back,
         ));
         assert_eq!(
             identity::BindingRevisionByCid::<Runtime>::get(&cid),
             Some(3)
         );
         assert_noop!(
-            Identity::self_rebind_cid_account_id(RuntimeOrigin::signed(b), cid, 1, old),
+            Identity::self_rebind_cid_account_id(
+                RuntimeOrigin::signed(b),
+                cid,
+                identity::CidSlot::Main,
+                1,
+                old,
+            ),
             identity::Error::<Runtime>::BindingRevisionMismatch
         );
     });

@@ -1,76 +1,57 @@
-//! 验证节点模式选项、持久值及未开放模式的拒绝。 / Verify the rejection of node mode options, persistent values and unopen mode.
+//! 验证SDK模式选择、持久化和真实运行状态。 / Verify SDK mode selection, persistence and effective mode.
 
-use crate::mode::build_node_mode_state;
-
-#[test]
-fn pending_selected_mode_falls_back_to_archive() {
-    let state = build_node_mode_state(crate::mode::NodeMode::Normal);
-
-    assert_eq!(state.selected_mode, crate::mode::NodeMode::Archive);
-    assert_eq!(state.effective_mode, crate::mode::NodeMode::Archive);
-}
+use crate::mode::{build_node_mode_state, NodeMode, NodeModeStatus, read_selected_mode, write_selected_mode};
 
 #[test]
-fn mode_options_expose_archive_active_and_normal_pending() {
-    let state = build_node_mode_state(crate::mode::NodeMode::Archive);
-
-    let archive = state
-        .options
-        .iter()
-        .find(|option| option.mode == crate::mode::NodeMode::Archive)
-        .expect("archive option exists");
-    let normal = state
-        .options
-        .iter()
-        .find(|option| option.mode == crate::mode::NodeMode::Normal)
-        .expect("normal option exists");
-
-    assert_eq!(
-        archive.implementation_status,
-        crate::mode::NodeModeStatus::Active
-    );
-    assert!(archive.enabled);
-    assert_eq!(
-        normal.implementation_status,
-        crate::mode::NodeModeStatus::Pending
-    );
-    assert!(!normal.enabled);
+fn canon_and_pruned_are_enabled_with_sdk_arguments() {
+    let state = build_node_mode_state(NodeMode::Canon, None);
     assert_eq!(state.options.len(), 2);
+    assert!(state.options.iter().all(|item| item.enabled && item.implementation_status == NodeModeStatus::Active));
+    assert_eq!(state.options[0].label, "归档全节点");
+    assert_eq!(state.options[1].label, "剪裁全节点");
+    assert_eq!(NodeMode::Canon.pruning_arg(), "archive-canonical");
+    assert_eq!(NodeMode::Pruned.pruning_arg(), "512");
+    assert_eq!(NodeMode::Canon.directory(), "canon");
+    assert_eq!(NodeMode::Pruned.directory(), "pruned");
 }
 
 #[test]
-fn wire_value_rejects_unknown_node_mode() {
-    let error = crate::mode::NodeMode::from_wire_value("light").expect_err("unknown mode fails");
-
-    assert!(error.contains("全节点模式无效"));
+fn selected_mode_does_not_pretend_to_change_running_configuration() {
+    let state = build_node_mode_state(NodeMode::Pruned, Some(NodeMode::Canon));
+    assert_eq!(state.selected_mode, NodeMode::Pruned);
+    assert_eq!(state.effective_mode, Some(NodeMode::Canon));
+    assert_eq!(build_node_mode_state(NodeMode::Canon, None).effective_mode, None);
 }
 
 #[test]
-fn pending_wire_value_is_not_selectable() {
-    let error = crate::mode::NodeMode::from_wire_value("normal")
-        .and_then(crate::mode::NodeMode::ensure_enabled)
-        .expect_err("pending mode is disabled");
-
-    assert!(error.contains("尚未完成"));
+fn mode_selection_defaults_to_canon_and_persists_until_changed() {
+    let root = std::path::PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap_or_else(|| std::env::temp_dir().into_os_string()))
+        .join(format!("mode-selection-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap(); }
+    let path = root.join("node-mode.json");
+    assert_eq!(read_selected_mode(&path).unwrap(), NodeMode::Canon);
+    write_selected_mode(&path, NodeMode::Pruned).unwrap();
+    for _ in 0..2 { assert_eq!(read_selected_mode(&path).unwrap(), NodeMode::Pruned); }
+    write_selected_mode(&path, NodeMode::Canon).unwrap();
+    assert_eq!(read_selected_mode(&path).unwrap(), NodeMode::Canon);
+    std::fs::write(&path, "invalid json").unwrap();
+    assert!(read_selected_mode(&path).is_err());
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
-fn stored_communication_mode_is_cleaned_to_archive() {
-    let mode = crate::mode::parse_stored_node_mode("communication")
-        .expect("bad previous local state falls back");
-
-    assert_eq!(mode, crate::mode::NodeMode::Archive);
+fn old_and_unknown_mode_values_are_not_compatibility_aliases() {
+    for mode in ["archive", "normal", "communication", "light", ""] {
+        assert!(NodeMode::from_wire_value(mode).is_err(), "{mode}");
+    }
+    assert_eq!(NodeMode::from_wire_value("canon").unwrap(), NodeMode::Canon);
+    assert_eq!(NodeMode::from_wire_value("pruned").unwrap(), NodeMode::Pruned);
 }
 
 #[test]
-fn archive_mode_description_does_not_claim_pruned_history_is_restored() {
-    let state = build_node_mode_state(crate::mode::NodeMode::Archive);
-    let archive = state
-        .options
-        .iter()
-        .find(|option| option.mode == crate::mode::NodeMode::Archive)
-        .unwrap();
-    assert!(archive.enabled);
-    assert!(archive.description.contains("全部历史状态和区块"));
-    assert!(archive.description.contains("不会"));
+fn descriptions_distinguish_canonical_history_from_512_block_window() {
+    let state = build_node_mode_state(NodeMode::Canon, Some(NodeMode::Canon));
+    assert_eq!(state.options[0].description, "保留全部主链历史，清理淘汰分叉。");
+    assert_eq!(state.options[1].description, "保留最近512个最终块的数据，减少存储占用。");
 }

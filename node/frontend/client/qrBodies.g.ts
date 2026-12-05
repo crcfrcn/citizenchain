@@ -29,10 +29,7 @@ export const QR_BODY_SCHEMA = [
       {
         "allowed_ints": [],
         "constraint": "signer_public_key",
-        "empty_for_action_codes": [
-          10,
-          11
-        ],
+        "empty_for_action_codes": [],
         "exact_bytes": null,
         "field_key": "signer_public_key",
         "min_bytes": null,

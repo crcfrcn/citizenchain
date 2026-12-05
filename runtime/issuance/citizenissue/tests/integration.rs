@@ -256,9 +256,9 @@ fn occupy_tag(tag: &str) {
         citizen_cid_number(tag)
             .try_into()
             .expect("cid number should fit"),
-        1,
+        [1, 1_001, 1_002],
         expires_at,
-        valid_signature(),
+        core::array::from_fn(|_| valid_signature()),
     ));
 }
 

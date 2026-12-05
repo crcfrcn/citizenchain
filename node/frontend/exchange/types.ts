@@ -1,5 +1,10 @@
 // 跨链页面使用字符串金额及链上资产身份。 / Exchange views use string amounts and on-chain asset identities.
 export type Asset = {origin:string;id:number|null;country:string;symbol:string;decimals:number;balance:string};
+// 仅省略界面符号的国家后缀；链上发行身份与请求值保持原样。 / Omit the display-only country suffix while retaining the asset origin and request values.
+export function currencySymbol(asset:Asset):string {
+  const suffix=`.${asset.country}`;
+  return asset.symbol.endsWith(suffix)?asset.symbol.slice(0,-suffix.length):asset.symbol;
+}
 export type Peer = {genesis:string;country:string};
 export type ChainState = {genesis:string;country:string;assets:Asset[];peers:Peer[];timestamp:number};
 export type Operation = {kind:'transfer';destination:string;issuer:string;recipient:string;amount:string;expiresAt:number}

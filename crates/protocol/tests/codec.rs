@@ -73,20 +73,20 @@ fn schema_rejects_unknown_keys_and_noncanonical_account_id() {
 }
 
 #[test]
-fn schema_enforces_signer_public_key_action_condition() {
+fn schema_requires_named_signer_for_cid_occupy_and_rebind() {
     let payload = bytes_to_b64(&[0x22]);
-    let self_account = serde_json::json!({
-        "p": QR_V1,
-        "k": 1,
-        "i": "request-1",
-        "e": 1_800_000_000,
-        "b": { "a": 10, "g": 1, "u": "", "d": payload }
-    });
-    assert!(validate_qr_value(&self_account).is_ok());
-
-    let mut invalid = self_account;
-    invalid["b"]["u"] = Value::String(bytes_to_b64(&[0x11; PUBLIC_KEY_BYTES]));
-    assert!(validate_qr_value(&invalid).is_err());
+    for action in [10, 11] {
+        let mut request = serde_json::json!({
+            "p": QR_V1,
+            "k": 1,
+            "i": "request-1",
+            "e": 1_800_000_000,
+            "b": { "a": action, "g": 1, "u": "", "d": payload }
+        });
+        assert!(validate_qr_value(&request).is_err());
+        request["b"]["u"] = Value::String(bytes_to_b64(&[0x11; PUBLIC_KEY_BYTES]));
+        assert!(validate_qr_value(&request).is_ok());
+    }
 }
 
 #[test]

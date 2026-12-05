@@ -682,7 +682,10 @@ fn entity_migration_keeps_nonempty_blocks_and_rejects_governance_writes() {
         )));
         assert!(!RuntimeCallFilter::contains(&RuntimeCall::Identity(
             identity::Call::self_occupy_cid {
-                cid_number: test_cid_number(b"CN220-CTZN2-198805200-2026")
+                cid_number: test_cid_number(b"CN220-CTZN2-198805200-2026"),
+                backups: [AccountId::new([90; 32]), AccountId::new([91; 32])],
+                expires_at: 1,
+                signatures: Default::default(),
             }
         )));
         let progress = sp_io::storage::get(crate::migrations::PROGRESS);
@@ -690,6 +693,58 @@ fn entity_migration_keeps_nonempty_blocks_and_rejects_governance_writes() {
         assert_ne!(sp_io::storage::get(crate::migrations::PROGRESS), progress);
         finish(80);
         assert!(!Institutions::ongoing());
+    });
+}
+
+#[test]
+fn cid_binding_migration_prechecks_every_row_and_preserves_existing_main_accounts() {
+    use crate::migrations::{migrate_cid_bindings, CidBindingMigration};
+
+    new_test_ext().execute_with(|| {
+        let (person, _, main) = founder_fixture();
+        let another = test_cid_number(&real_cid_number("migration-second", "CTZN", "1"));
+        let another_main = AccountId::new([83; 32]);
+        identity::CidRegistry::<Runtime>::insert(
+            &another,
+            identity::CidRegistry::<Runtime>::get(&person).unwrap(),
+        );
+        identity::AccountIdByCid::<Runtime>::insert(&another, &another_main);
+        identity::CidByAccountId::<Runtime>::insert(&another_main, &another);
+        identity::BindingRevisionByCid::<Runtime>::insert(&another, 1);
+        identity::CidCount::<Runtime>::put(2);
+        let first = CidBindingMigration {
+            cid: person.clone(),
+            main: main.clone(),
+            revision: 2,
+            backups: [AccountId::new([81; 32]), AccountId::new([82; 32])],
+        };
+        let second = CidBindingMigration {
+            cid: another.clone(),
+            main: another_main.clone(),
+            revision: 1,
+            backups: [AccountId::new([84; 32]), AccountId::new([85; 32])],
+        };
+
+        let initial = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        assert!(migrate_cid_bindings(core::slice::from_ref(&first)).is_err());
+        for invalid in [
+            CidBindingMigration { main: main.clone(), ..second.clone() },
+            CidBindingMigration { revision: 2, ..second.clone() },
+            CidBindingMigration { backups: [second.backups[0].clone(), main.clone()], ..second.clone() },
+            CidBindingMigration { backups: first.backups.clone(), ..second.clone() },
+        ] {
+            assert!(migrate_cid_bindings(&[first.clone(), invalid]).is_err());
+            assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), initial);
+        }
+        let entries = [first.clone(), second.clone()];
+        assert!(migrate_cid_bindings(&entries).is_ok());
+        let [first_backup, second_backup] = first.backups;
+        assert_eq!(Identity::binding_accounts(&person), Some([main, first_backup, second_backup]));
+        assert_eq!(identity::BindingRevisionByCid::<Runtime>::get(&person), Some(3));
+        let [first_backup, second_backup] = second.backups;
+        assert_eq!(Identity::binding_accounts(&another), Some([another_main, first_backup, second_backup]));
+        assert_eq!(identity::BindingRevisionByCid::<Runtime>::get(&another), Some(2));
+        assert!(migrate_cid_bindings(&entries).is_err());
     });
 }
 
@@ -1181,18 +1236,31 @@ fn migration_guard_entity_versions_accept_only_frame_initialized_targets() {
     sp_io::TestExternalities::default().execute_with(|| {
         AllPalletsWithSystem::before_all_runtime_migrations();
         let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        for (public, name) in [
-            (true, b"PublicEntity".as_slice()),
-            (false, b"PrivateEntity".as_slice()),
-        ] {
+        for name in [b"PublicEntity".as_slice(), b"PrivateEntity".as_slice()] {
             let initialized = sp_io::storage::get(&prefix(name, b":__STORAGE_VERSION__:")).unwrap();
             assert_eq!(
-                crate::guard_entity_versions(public, &0u16.encode(), &initialized),
+                crate::guard_entity_versions(crate::InstitutionLayout::Names, &0u16.encode(), &initialized),
                 Ok(())
             );
-            assert!(crate::guard_entity_versions(public, &[0], &initialized).is_err());
-            assert!(crate::guard_entity_versions(public, &0u16.encode(), &3u16.encode()).is_err());
-            assert!(crate::guard_entity_versions(public, &0u16.encode(), &[0]).is_err());
+            assert!(crate::guard_entity_versions(crate::InstitutionLayout::Names, &[0], &initialized).is_err());
+            assert!(crate::guard_entity_versions(crate::InstitutionLayout::Names, &0u16.encode(), &3u16.encode()).is_err());
+            assert!(crate::guard_entity_versions(crate::InstitutionLayout::Names, &0u16.encode(), &[0]).is_err());
+        }
+        for (layout, expected, wrong) in [
+            (crate::InstitutionLayout::Person, 1u16, 2u16),
+            (crate::InstitutionLayout::Names, 2u16, 1u16),
+        ] {
+            assert_eq!(crate::guard_entity_versions(layout, &0u16.encode(), &expected.encode()), Ok(()));
+            for value in [0u16, wrong, 3u16, u16::MAX] {
+                assert!(crate::guard_entity_versions(layout, &0u16.encode(), &value.encode()).is_err());
+            }
+            let mut trailing = expected.encode();
+            trailing.push(0);
+            assert!(crate::guard_entity_versions(layout, &0u16.encode(), &trailing).is_err());
+            assert!(crate::guard_entity_versions(layout, &[0, 0, 0], &expected.encode()).is_err());
+        }
+        for version in [1u16, 2u16] {
+            assert!(crate::guard_entity_versions(crate::InstitutionLayout::Legacy, &0u16.encode(), &version.encode()).is_err());
         }
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
     });

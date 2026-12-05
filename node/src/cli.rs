@@ -154,7 +154,7 @@ impl Cli {
         Ok((runner, lease))
     }
 
-    /// 桌面和独立CLI使用同一参数合同；上游裁剪参数只允许完整归档值。 / Desktop and independent CLI use the same parameter contract; upstream cropping parameters only allow complete archiving values.
+    /// 桌面和CLI复用SDK裁剪参数，默认保存完整正典历史。 / Desktop and CLI use SDK pruning arguments and default to canonical archiving.
     pub(crate) fn parse_archive_from<I, T>(args: I) -> Result<Self, clap::Error>
     where
         I: IntoIterator<Item = T>,
@@ -166,15 +166,7 @@ impl Cli {
             for id in ["state_pruning", "blocks_pruning"] {
                 if command.get_arguments().any(|arg| arg.get_id() == id) {
                     command = command.mut_arg(id, |arg| {
-                        arg.default_value("archive")
-                            .value_parser(clap::builder::ValueParser::new(|value: &str| {
-                                if value == "archive" {
-                                    Ok(sc_cli::DatabasePruningMode::Archive)
-                                } else {
-                                    Err("公民链归档全节点只允许 archive，禁止裁剪状态或区块"
-                                        .to_string())
-                                }
-                            }))
+                        arg.default_value("archive-canonical")
                     });
                 }
             }
@@ -405,7 +397,12 @@ pub(crate) fn apply_chain_paths(config: &mut sc_service::Configuration) -> Resul
     let country =
         nodedesktop::security::chain_data_dir(config.base_path.path(), config.chain_spec.id())?;
     private::Directory::open(&country, true)?;
-    let full = country.join("full");
+    let name = match &config.state_pruning {
+        Some(sc_service::PruningMode::ArchiveAll) => "full",
+        Some(sc_service::PruningMode::ArchiveCanonical) => nodecontrol::mode::NodeMode::Canon.directory(),
+        Some(sc_service::PruningMode::Constrained(_)) | None => nodecontrol::mode::NodeMode::Pruned.directory(),
+    };
+    let full = country.join(name);
     config.database = match &config.database {
         DatabaseSource::Auto { cache_size, .. } => DatabaseSource::Auto {
             paritydb_path: full.clone(),
@@ -469,10 +466,10 @@ pub(crate) enum ExchangeCommand {
 impl ExchangeCommand {
     pub(crate) fn run(&self)->Result<(),String>{
         match self {
-            Self::Quote{rpc,asset_in,asset_out,amount,exact_output}=>println!("{}",serde_json::to_string_pretty(&exchange::exchange::quote(rpc,*asset_in,*asset_out,*amount,*exact_output)?).map_err(|e|e.to_string())?),
+            Self::Quote{rpc,asset_in,asset_out,amount,exact_output}=>println!("{}",serde_json::to_string_pretty(&exchange::crosschain::quote(rpc,*asset_in,*asset_out,*amount,*exact_output)?).map_err(|e|e.to_string())?),
             Self::Prepare{rpc,account,asset_in,asset_out,amount,limit,exact_output,output}=>{
                 use std::io::Write;
-                let request=exchange::exchange::prepare(rpc,*account,*asset_in,*asset_out,*amount,*limit,*exact_output)?;
+                let request=exchange::crosschain::prepare(rpc,*account,*asset_in,*asset_out,*amount,*limit,*exact_output)?;
                 let mut options=std::fs::OpenOptions::new();options.create_new(true).write(true);
                 #[cfg(unix)] {use std::os::unix::fs::OpenOptionsExt;options.mode(0o600);}
                 options.open(output).and_then(|mut f|f.write_all(serde_json::to_string_pretty(&request).map_err(std::io::Error::other)?.as_bytes())).map_err(|e|e.to_string())?;

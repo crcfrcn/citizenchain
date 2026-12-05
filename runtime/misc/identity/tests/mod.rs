@@ -284,7 +284,7 @@ fn occupy_tag_as(tag: &str, account: u64) {
         registrar_cid_number(),
         registrar_role_code(),
         cid(&cid_bytes),
-        account,
+        test_accounts(account),
         expires_at,
         occupy_signature(account, &cid_bytes, expires_at),
     ));
@@ -321,8 +321,10 @@ fn self_rebind_signature(
     expected_binding_revision: u64,
 ) -> pallet::SignatureOf<Test> {
     let payload = SelfRebindAuthorization {
+        mode: RebindMode::SelfSigned,
         genesis_hash: System::block_hash(0),
         cid_number: cid(cid_number),
+        slot: CidSlot::Main,
         current_account_id,
         new_account_id,
         expected_binding_revision,
@@ -350,6 +352,7 @@ fn rebind_authorization(
     CidRebindAuthorization {
         genesis_hash: System::block_hash(0),
         cid_number: cid(cid_number),
+        slot: CidSlot::Main,
         current_account_id,
         new_account_id,
         expected_binding_revision,
@@ -379,23 +382,34 @@ fn rebind_signature(
         .expect("rebind signature should fit")
 }
 
+fn test_accounts(main: u64) -> [u64; 3] {
+    [main, 1_000 + main * 2, 1_001 + main * 2]
+}
+
+fn self_occupy(origin: RuntimeOrigin, cid: CidNumberBound) -> frame_support::dispatch::DispatchResult {
+    let main = frame_system::ensure_signed(origin.clone())?;
+    let [_, first, second] = test_accounts(main);
+    let expires_at = rebind_expires_at();
+    let [_, first_signature, second_signature] = occupy_signature(main, cid.as_slice(), expires_at);
+    Identity::self_occupy_cid(origin, cid, [first, second], expires_at, [first_signature, second_signature])
+}
+
 fn occupy_signature(
-    account_id: u64,
+    main: u64,
     cid_number: &[u8],
     expires_at: u64,
-) -> pallet::SignatureOf<Test> {
+) -> [pallet::SignatureOf<Test>; 3] {
+    let accounts = test_accounts(main);
     let payload = CidOccupyAuthorization {
         genesis_hash: System::block_hash(0),
         cid_number: cid(cid_number),
-        account_id,
+        accounts,
         expected_binding_revision: 0,
         expires_at,
-    }
-    .encode();
-    rebind_signature_bytes(&account_id, &payload)
-        .to_vec()
-        .try_into()
-        .expect("occupy signature should fit")
+    }.encode();
+    accounts.map(|account| {
+        rebind_signature_bytes(&account, &payload).to_vec().try_into().expect("occupy signature fits")
+    })
 }
 
 fn rebind_expires_at() -> u64 {

@@ -22,6 +22,40 @@ import {HomeNodeSection} from '../control/HomeNodeSection';
 import {OtherTabsSection} from '../control/OtherTabsSection';
 import type {NodeStatus} from '../control/types';
 
+it('节点模式显示已选值和实际运行值，保存后不伪报即时切换',async()=>{
+ const {NodeModeSection}=await vi.importActual<typeof import('../control/NodeModeSection')>('../control/NodeModeSection');
+ const options=[
+  {mode:'canon' as const,label:'归档全节点',implementationStatus:'active' as const,enabled:true,description:'保留全部主链历史，清理淘汰分叉。'},
+  {mode:'pruned' as const,label:'剪裁全节点',implementationStatus:'active' as const,enabled:true,description:'保留最近512个最终块的数据，减少存储占用。'},
+ ];
+ const onUpdated=vi.fn();
+ const initial={selectedMode:'canon' as const,effectiveMode:'canon' as const,options};
+ const receipt={selectedMode:'pruned' as const,effectiveMode:'canon' as const,options};
+ mocks.invoke.mockResolvedValue(receipt);
+ const view=render(<NodeModeSection nodeMode={initial} onUpdated={onUpdated}/>);
+ expect(screen.getByRole('button',{name:/剪裁全节点/}).hasAttribute('disabled')).toBe(false);
+ fireEvent.click(screen.getByRole('button',{name:/剪裁全节点/}));
+ await waitFor(()=>expect(onUpdated).toHaveBeenCalledWith(receipt));
+ expect(mocks.invoke).toHaveBeenCalledWith('set_node_mode',{mode:'pruned'});
+ view.rerender(<NodeModeSection nodeMode={receipt} onUpdated={onUpdated}/>);
+ expect(screen.getByText('已保存，重启节点后生效。')).toBeTruthy();
+ expect(screen.getByText(/当前运行：/).textContent).toContain('归档全节点');
+ expect(screen.getByRole('button',{name:/剪裁全节点/}).getAttribute('aria-pressed')).toBe('true');
+ view.unmount();
+});
+
+it('节点模式保存失败保留错误，未运行状态不冒充已启动',async()=>{
+ const {NodeModeSection}=await vi.importActual<typeof import('../control/NodeModeSection')>('../control/NodeModeSection');
+ const options=[{mode:'canon' as const,label:'归档全节点',implementationStatus:'active' as const,enabled:true,description:'保留全部主链历史，清理淘汰分叉。'},
+ {mode:'pruned' as const,label:'剪裁全节点',implementationStatus:'active' as const,enabled:true,description:'保留最近512个最终块的数据，减少存储占用。'}];
+ const onUpdated=vi.fn();mocks.invoke.mockRejectedValue(new Error('保存失败'));
+ const view=render(<NodeModeSection nodeMode={{selectedMode:'canon',effectiveMode:null,options}} onUpdated={onUpdated}/>);
+ expect(screen.getByText(/当前运行：/).textContent).toContain('未运行');
+ fireEvent.click(screen.getByRole('button',{name:/剪裁全节点/}));
+ await screen.findByText(/保存失败/);expect(onUpdated).not.toHaveBeenCalled();
+ view.unmount();
+});
+
 const runningNode: NodeStatus = {running:true,state:'running',pid:1,lastError:null};
 const stoppedNode: NodeStatus = {running:false,state:'stopped',pid:null,lastError:null};
 const homeReceipts: Record<string, unknown> = {

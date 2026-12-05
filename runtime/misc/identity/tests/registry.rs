@@ -98,10 +98,7 @@ fn self_occupy_cid_binds_account_and_stays_anonymous() {
     use codec::Encode;
     new_test_ext().execute_with(|| {
         let cid_bytes = citizen_cid_number("self1");
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            cid(&cid_bytes),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&cid_bytes)));
         // 占即绑:双向绑定成立。 / Occupy and tie: two-way binding is established.
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(1));
         assert_eq!(CidByAccountId::<Test>::get(1), Some(cid(&cid_bytes)));
@@ -127,20 +124,12 @@ fn self_occupy_cid_binds_account_and_stays_anonymous() {
 }
 
 #[test]
-fn self_occupy_cid_is_idempotent_for_same_account_id() {
+fn self_occupy_cid_rejects_replay_without_changing_binding() {
     new_test_ext().execute_with(|| {
         let cid_bytes = citizen_cid_number("self2");
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            cid(&cid_bytes),
-        ));
-        // 同账户同 CID 重放幂等(commitment 同值,SELF registrar 同值),不报错。 / Replaying the same account and CID is idempotent, retaining the same commitment and SELF registrar without an error.
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            cid(&cid_bytes),
-        ));
-        assert_eq!(CidByAccountId::<Test>::get(1), Some(cid(&cid_bytes)));
-        assert_eq!(System::sufficients(&1), 0);
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&cid_bytes)));
+        assert_noop!(self_occupy(RuntimeOrigin::signed(1), cid(&cid_bytes)), Error::<Test>::CidAlreadyOccupied);
+        assert_eq!(Identity::binding_accounts(&cid(&cid_bytes)), Some(test_accounts(1)));
         assert_eq!(Identity::person_account(&cid(&cid_bytes)), Some(1));
     });
 }
@@ -148,16 +137,10 @@ fn self_occupy_cid_is_idempotent_for_same_account_id() {
 #[test]
 fn self_occupy_cid_rejects_second_cid_for_same_account_id() {
     new_test_ext().execute_with(|| {
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            cid(&citizen_cid_number("self3a")),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&citizen_cid_number("self3a"))));
         // 一账户一 CID:同账户再占另一个 CID 被拒。 / One account and one CID: The same account occupies another CID and is rejected.
         assert_noop!(
-            Identity::self_occupy_cid(
-                RuntimeOrigin::signed(1),
-                cid(&citizen_cid_number("self3b")),
-            ),
+            self_occupy(RuntimeOrigin::signed(1), cid(&citizen_cid_number("self3b"))),
             Error::<Test>::AccountIdAlreadyBoundToAnotherCid
         );
     });
@@ -167,14 +150,11 @@ fn self_occupy_cid_rejects_second_cid_for_same_account_id() {
 fn self_occupy_cid_rejects_cid_taken_by_another_account_id() {
     new_test_ext().execute_with(|| {
         let cid_bytes = citizen_cid_number("self4");
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            cid(&cid_bytes),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&cid_bytes)));
         // CID 已被账户 1 占绑,账户 2 占同一 CID 被拒(双向闭环)。 / CID has been tied to account 1, and account 2 has the same CID to be rejected (two-way closed-loop).
         assert_noop!(
-            Identity::self_occupy_cid(RuntimeOrigin::signed(2), cid(&cid_bytes)),
-            Error::<Test>::CidAccountIdBindingMismatch
+            self_occupy(RuntimeOrigin::signed(2), cid(&cid_bytes)),
+            Error::<Test>::CidAlreadyOccupied
         );
     });
 }
@@ -184,7 +164,7 @@ fn self_occupy_cid_rejects_non_citizen_code() {
     new_test_ext().execute_with(|| {
         // 自助占号只认 CTZN;机构码(CGOV)CID 被 ensure_valid_citizen_cid 拒。 / Only CTZN is recognized for self-service account; the institution code (CGOV) CID is rejected by ensure_valid_citizen_cid.
         assert_noop!(
-            Identity::self_occupy_cid(RuntimeOrigin::signed(1), cid(&public_cid_number("self5")),),
+            self_occupy(RuntimeOrigin::signed(1), cid(&public_cid_number("self5"))),
             Error::<Test>::InvalidCitizenCode
         );
     });
@@ -208,10 +188,7 @@ fn self_occupy_cid_accepts_resident_natp_type() {
         )
         .expect("natp cid should generate")
         .into_bytes();
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(3),
-            cid(&natp),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(3), cid(&natp)));
         assert_eq!(CidByAccountId::<Test>::get(3), Some(cid(&natp)));
         // 匿名:居民也不写投票身份。 / Anonymous: Residents do not write voting identities.
         assert!(!VotingIdentityByCid::<Test>::contains_key(cid(&natp)));
@@ -242,7 +219,7 @@ fn self_occupy_cid_rejects_smtp_type() {
     new_test_ext().execute_with(|| {
         // 自助只限 CTZN/NATP:智能人 SMTP 不可自助占号(须其它流程)。 / Self-service is limited to CTZN/NATP: Smart people SMTP cannot occupy the number by self-service (other processes are required).
         assert_noop!(
-            Identity::self_occupy_cid(RuntimeOrigin::signed(3), smtp_cid_number()),
+            self_occupy(RuntimeOrigin::signed(3), smtp_cid_number()),
             Error::<Test>::InvalidCitizenCode
         );
     });
@@ -252,10 +229,7 @@ fn self_occupy_cid_rejects_smtp_type() {
 fn person_queries_reject_invalid_cids_even_with_matching_indexes() {
     new_test_ext().execute_with(|| {
         let valid = citizen_cid_number("person-query-format");
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            cid(&valid),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&valid)));
         let record = CidRegistry::<Test>::get(cid(&valid)).expect("有效登记测试夹具");
         let mut padded = valid.clone();
         padded.push(b' ');
@@ -296,10 +270,7 @@ fn person_queries_reject_invalid_cids_even_with_matching_indexes() {
 fn person_queries_require_active_registry_and_matching_indexes() {
     new_test_ext().execute_with(|| {
         let person_cid = cid(&citizen_cid_number("person-query-binding"));
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            person_cid.clone(),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), person_cid.clone()));
         let assert_missing = || {
             assert_eq!(Identity::person_cid(&1), None);
             assert_eq!(Identity::person_account(&person_cid), None);
@@ -330,10 +301,7 @@ fn person_queries_require_active_registry_and_matching_indexes() {
 fn person_queries_read_an_explicit_snapshot_without_writing_or_hiding_corruption() {
     new_test_ext().execute_with(|| {
         let person = cid(&citizen_cid_number("person-snapshot"));
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            person.clone()
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), person.clone()));
         let keys = [
             CidByAccountId::<Test>::hashed_key_for(1),
             AccountIdByCid::<Test>::hashed_key_for(&person),
@@ -671,7 +639,7 @@ fn occupy_cid_binds_account_and_stays_anonymous() {
             registrar_cid_number(),
             registrar_role_code(),
             cid(&cid_bytes),
-            7,
+            test_accounts(7),
             expires_at,
             occupy_signature(7, &cid_bytes, expires_at),
         ));
@@ -714,7 +682,7 @@ fn occupy_cid_accepts_resident_natp_type() {
             registrar_cid_number(),
             registrar_role_code(),
             cid(&natp),
-            8,
+            test_accounts(8),
             expires_at,
             occupy_signature(8, &natp, expires_at),
         ));
@@ -735,7 +703,7 @@ fn occupy_cid_rejects_replay_after_first_binding() {
                 registrar_cid_number(),
                 registrar_role_code(),
                 cid(&cid_bytes),
-                1,
+                test_accounts(1),
                 expires_at,
                 occupy_signature(1, &cid_bytes, expires_at),
             ),
@@ -748,7 +716,7 @@ fn occupy_cid_rejects_replay_after_first_binding() {
                 registrar_cid_number(),
                 registrar_role_code(),
                 cid(&cid_bytes),
-                2,
+                test_accounts(2),
                 expires_at,
                 occupy_signature(2, &cid_bytes, expires_at),
             ),
@@ -833,9 +801,9 @@ fn revoke_cid_tombstones_and_revokes_bound_identity() {
                 registrar_cid_number(),
                 registrar_role_code(),
                 cid(&citizen_cid_number("RV-1")),
-                1,
+                test_accounts(1),
                 rebind_expires_at(),
-                valid_signature(),
+                core::array::from_fn(|_| valid_signature()),
             ),
             Error::<Test>::CidAlreadyOccupied
         );
@@ -986,15 +954,9 @@ fn cid_count_is_zero_without_any_occupied_cid() {
 fn cid_count_increments_on_self_occupy() {
     new_test_ext().execute_with(|| {
         assert_eq!(CidCount::<Test>::get(), 0);
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            cid(&citizen_cid_number("count-self-1")),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&citizen_cid_number("count-self-1"))));
         assert_eq!(CidCount::<Test>::get(), 1);
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(2),
-            cid(&citizen_cid_number("count-self-2")),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(2), cid(&citizen_cid_number("count-self-2"))));
         assert_eq!(CidCount::<Test>::get(), 2);
     });
 }
@@ -1013,19 +975,12 @@ fn cid_count_increments_on_registrar_occupy() {
 /// 幂等重入不得加 1：同账户同 CID 重复提交只是恢复路径，链上没有新登记记录。 / Idempotent reentry must not increment the count: repeating the same account and CID is only a recovery path and creates no new on-chain registration record.
 /// 少了这条守卫，用户建档失败重试一次就把计数虚增一个，且永远无法回落。 / Without this guard, if the user fails to build a file and try again, the count will be increased by one, and it will never fall back.
 #[test]
-fn cid_count_stays_flat_on_idempotent_reoccupy() {
+fn cid_count_stays_flat_on_rejected_reoccupy() {
     new_test_ext().execute_with(|| {
         let cid_bytes = citizen_cid_number("count-idem");
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            cid(&cid_bytes),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&cid_bytes)));
         assert_eq!(CidCount::<Test>::get(), 1);
-        // 同账户同 CID 重放：do_occupy_cid 走幂等分支，不写库也不计数。 / Replay with the same account and CID: do_occupy_cid takes the idempotent branch, without writing storage or incrementing the count.
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(1),
-            cid(&cid_bytes),
-        ));
+        assert_noop!(self_occupy(RuntimeOrigin::signed(1), cid(&cid_bytes)), Error::<Test>::CidAlreadyOccupied);
         assert_eq!(CidCount::<Test>::get(), 1);
         assert_eq!(CidRegistry::<Test>::iter().count(), 1);
     });

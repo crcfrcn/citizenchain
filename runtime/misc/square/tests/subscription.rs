@@ -57,6 +57,32 @@ fn subscribe_charges_immediately_and_schedules_real_calendar_due_time() {
 }
 
 #[test]
+fn backup_can_subscribe_without_paying_from_its_balance() {
+    new_test_ext().execute_with(|| {
+        setup_platform();
+        let main = subscriber_account_id();
+        let backup = AccountId32::new([66; 32]);
+        IDENTITY_BINDINGS.with(|bindings| {
+            bindings.borrow_mut().push((subscriber_cid_number().to_vec(), backup.clone()));
+        });
+        let before = Balances::free_balance(&main);
+        let backup_before = Balances::free_balance(&backup);
+        assert_ok!(Square::subscribe(
+            RuntimeOrigin::signed(backup.clone()),
+            IssuerKey::Platform,
+            platform_plan(),
+            PLATFORM_PRICE,
+        ));
+        assert_eq!(Balances::free_balance(&main), before - PLATFORM_PRICE);
+        assert_eq!(Balances::free_balance(&backup), backup_before);
+        let subscription = Subscriptions::<Test>::get((subscriber_cid_number(), IssuerKey::Platform)).unwrap();
+        initialize_at(subscription.paid_until);
+        assert_eq!(Balances::free_balance(&main), before - 2 * PLATFORM_PRICE);
+        assert_eq!(Balances::free_balance(&backup), backup_before);
+    });
+}
+
+#[test]
 fn runtime_renews_at_due_time_without_external_call_and_uses_latest_price() {
     new_test_ext().execute_with(|| {
         setup_platform();

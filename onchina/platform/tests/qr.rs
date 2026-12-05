@@ -150,24 +150,28 @@ fn sign_response_parses_paired_current_account_handover_signature() {
 }
 
 #[test]
-fn domain_sign_request_leaves_account_empty_and_carries_exact_authorization_template() {
-    // b.u 留空；b.d 必须原样携带完整授权模板，构造器不得重排或补写业务字段。 / B.u remains blank; b.d must carry the complete authorization template as it is, and the constructor must not rearrend or rewrite the business fields.
-    let mut authorization_template = vec![0xaau8; 32];
-    authorization_template.extend_from_slice(b"\x68CN220-CTZN2-198805200-2026");
-    authorization_template.extend_from_slice(&[0u8; 32]);
-    authorization_template.extend_from_slice(&0u64.to_le_bytes());
-    authorization_template.extend_from_slice(&1_800_000_000u64.to_le_bytes());
-    let json = build_domain_sign_request_bytes(
+fn domain_sign_request_carries_the_named_wallet_and_full_authorization() {
+    let mut authorization = vec![0xaau8; 32];
+    authorization.extend_from_slice(b"\x68CN220-CTZN2-198805200-2026");
+    authorization.extend_from_slice(&[0x11u8; 32]);
+    authorization.extend_from_slice(&[0x22u8; 32]);
+    authorization.extend_from_slice(&[0x33u8; 32]);
+    authorization.extend_from_slice(&0u64.to_le_bytes());
+    authorization.extend_from_slice(&1_800_000_000u64.to_le_bytes());
+    let signer = format!("0x{}", "22".repeat(32));
+    let json = build_sign_request_bytes(
         "citizen-occupy-req-1",
+        1_799_999_900,
         1_800_000_000,
-        &authorization_template,
+        &signer,
+        &authorization,
         action_occupy(),
     )
     .expect("域签名请求应生成");
     let value: serde_json::Value = serde_json::from_str(&json).expect("生成的应是合法 JSON");
     assert_eq!(value["p"], QR_V1);
     assert_eq!(value["k"], 1);
-    assert_eq!(value["b"]["u"], "");
+    assert_eq!(value["b"]["u"], URL_SAFE_NO_PAD.encode([0x22u8; 32]));
     assert_eq!(
         value["b"]["a"].as_u64().expect("动作码"),
         u64::from(action_occupy())
@@ -177,7 +181,7 @@ fn domain_sign_request_leaves_account_empty_and_carries_exact_authorization_temp
         URL_SAFE_NO_PAD
             .decode(encoded_payload)
             .expect("b.d 应可解码"),
-        authorization_template,
+        authorization,
     );
 }
 

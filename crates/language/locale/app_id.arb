@@ -1541,7 +1541,7 @@
   "请输入链上中国主机HTTPS密钥": "Masukkan kunci HTTPS host Onchain China",
   "请选择…": "Pilih...",
   "请选择人员岗位": "Pilih peran personel",
-  "请选择已验收的国家链": "Pilih rantai nasional yang diterima",
+  "请选择接收链": "Pilih rantai penerima",
   "请选择资产": "Pilih aset",
   "读取中": "Membaca",
   "读取中…": "Membaca...",
@@ -1685,7 +1685,7 @@
   "中国": "Tiongkok",
   "支付金额": "Jumlah pembayaran",
   "最少到账金额": "Jumlah minimum penerimaan",
-  "当前公民链：": "Rantai Warga saat ini: ",
+  "当前链：": "Rantai saat ini: ",
   "reviewEstimatedFee": "Biaya perkiraan",
   "readingStatus": "Membaca...",
   "walletAddress": "Alamat akun",
@@ -2107,5 +2107,10 @@
   "walletPhraseInput": "Masukkan frasa pemulihan",
   "walletImportedName": "«{arg0}» berhasil diimpor",
   "walletImportFailed": "Impor gagal: {arg0}",
-  "walletInputHidden": "Masukan frasa pemulihan disembunyikan"
+  "walletInputHidden": "Masukan frasa pemulihan disembunyikan",
+  "剪裁全节点": "Node penuh dengan pemangkasan",
+  "保留全部主链历史，清理淘汰分叉。": "Simpan seluruh riwayat kanonis dan hapus cabang yang ditinggalkan.",
+  "保留最近512个最终块的数据，减少存储占用。": "Simpan data 512 blok final terbaru untuk mengurangi penggunaan disk.",
+  "已保存，重启节点后生效。": "Disimpan. Berlaku setelah node dimulai ulang.",
+  "未运行": "Tidak berjalan"
 }

@@ -7,7 +7,7 @@ mod sign_request;
 
 pub use generated::QrKind;
 pub(crate) use sign_request::build_sign_request;
-pub use sign_request::{build_domain_sign_request_bytes, build_sign_request_bytes};
+pub use sign_request::build_sign_request_bytes;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -53,14 +53,12 @@ pub(crate) fn action_onchina_confirm() -> u16 {
     *ACTION_ONCHINA_CONFIRM_CODE
 }
 
-/// 注册局代办首次绑定的公民域签名。b.d 是含零 account_id 槽的 / The registration bureau handles the signature of the first bound citizen domain. B.d contains zero account_id slots
-/// CidOccupyAuthorization 模板，公民钱包替换该槽后按 OP_SIGN_CID_OCCUPY 签名。 / CidOccupyAuthorization template, CitizenWallet replaces the slot and signs according to OP_SIGN_CID_OCCUPY.
+/// 注册局首次绑定的完整三账户授权。 / Full three-account authorization for registrar registration.
 pub fn action_occupy() -> u16 {
     *ACTION_CITIZEN_OCCUPY_CODE
 }
 
-/// 注册局代办换绑钱包的新账户域签名。b.d 是含零 new_account_id 槽的 / The registry office replaces the new account domain signature of the wallet. B.d contains zero new_account_id slot
-/// CidRebindAuthorization 模板，域为 OP_SIGN_CID_REGISTRAR_REBIND。 / CidRebindAuthorization template, the domain is OP_SIGN_CID_REGISTRAR_REBIND.
+/// 注册局换绑的新账户授权签名。 / Authorization signed by the new account in a registrar rebind.
 pub fn action_rebind() -> u16 {
     *ACTION_CITIZEN_REBIND_CODE
 }

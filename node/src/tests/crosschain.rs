@@ -656,10 +656,10 @@ fn cold_swaps(
         (100_000, 2000)
     );
     let quote =
-        exchange::exchange::quote("https://isolated-0", None, Some(asset), 100_000, false).unwrap();
+        exchange::crosschain::quote("https://isolated-0", None, Some(asset), 100_000, false).unwrap();
     assert_eq!(quote.lp_fee_parts, 1000);
     assert_eq!(quote.amount_out, "999");
-    let request = exchange::exchange::prepare(
+    let request = exchange::crosschain::prepare(
         "https://isolated-0",
         who,
         None,
@@ -688,9 +688,9 @@ fn cold_swaps(
     );
     chains.borrow()[0].successful_swap();
     let quote =
-        exchange::exchange::quote("https://isolated-0", Some(asset), None, 10_000, true).unwrap();
+        exchange::crosschain::quote("https://isolated-0", Some(asset), None, 10_000, true).unwrap();
     let input = quote.amount_in.parse::<u128>().unwrap();
-    let request = exchange::exchange::prepare(
+    let request = exchange::crosschain::prepare(
         "https://isolated-0",
         who,
         Some(asset),
@@ -724,7 +724,7 @@ fn cold_swaps(
         chains.borrow()[0].foreign(issuer),
     );
     let reserves = chains.borrow_mut()[0].reserves(handle, asset);
-    let request = exchange::exchange::prepare(
+    let request = exchange::crosschain::prepare(
         "https://isolated-0",
         who,
         None,

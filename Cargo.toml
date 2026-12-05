@@ -6,7 +6,7 @@ members = [
     "node/control",
     "node/desktop",
     "node/client",
-    "node/crosschain",
+    "node/exchange",
     "node/mining",
     "node/onchain",
     "node/offchain",

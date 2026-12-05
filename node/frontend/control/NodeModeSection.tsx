@@ -19,13 +19,14 @@ export function NodeModeSection({ nodeMode, onUpdated }: Props) {
 
   const effectiveModeLabel = useMemo(() => {
     if (!nodeMode) return '读取中';
+    if (!nodeMode.effectiveMode) return '未运行';
     return (
       nodeMode.options.find((option) => option.mode === nodeMode.effectiveMode)?.label ??
       '归档全节点'
     );
   }, [nodeMode]);
 
-  const selectedMode = nodeMode?.selectedMode ?? 'archive';
+  const selectedMode = nodeMode?.selectedMode ?? 'canon';
 
   const selectMode = async (mode: NodeMode) => {
     if (!nodeMode || mode === nodeMode.selectedMode) return;
@@ -84,6 +85,7 @@ export function NodeModeSection({ nodeMode, onUpdated }: Props) {
           <p className="section-inline-hint">{t("正在读取全节点模式...")}</p>
         )}
         {error ? <p className="section-inline-error">{t(error ?? '')}</p> : null}
+        {nodeMode && nodeMode.selectedMode !== nodeMode.effectiveMode ? <p className="section-inline-hint">{t('已保存，重启节点后生效。')}</p> : null}
       </div>
     </section>
   );

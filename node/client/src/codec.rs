@@ -189,7 +189,9 @@ impl RuntimeStorage {
                 if key.get(16..32)
                     == Some(sp_crypto_hashing::twox_128(b":__STORAGE_VERSION__:").as_slice())
                 {
-                    runtime::guard_entity_versions(public, &old, &bytes)
+                    let layout = self.entity_layouts[usize::from(!public)]
+                        .ok_or("实体元数据缺失")?;
+                    runtime::guard_entity_versions(layout, &old, &bytes)
                         .map_err(|e| format!("FRAME初始化实体版本键非法:{e:?}"))?;
                     return Ok(Some(StorageRecord {
                         bytes,

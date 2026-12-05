@@ -1797,7 +1797,7 @@
   "请输入链上中国主机HTTPS密钥": "Geben Sie den Onchain China-Host HTTPS-Schlüssel ein",
   "请选择…": "Wählen Sie…",
   "请选择人员岗位": "Wählen Sie eine Mitarbeiterrolle aus",
-  "请选择已验收的国家链": "Wählen Sie eine akzeptierte nationale Kette aus",
+  "请选择接收链": "Empfangende Chain auswählen",
   "请选择资产": "Ein Asset auswählen",
   "读取中": "Lesen",
   "读取中…": "Lesen...",
@@ -1941,5 +1941,10 @@
   "中国": "China",
   "支付金额": "Zahlungsbetrag",
   "最少到账金额": "Mindestens erhaltener Betrag",
-  "当前公民链：": "Aktuelle CitizenChain: "
+  "当前链：": "Aktuelle Chain: ",
+  "剪裁全节点": "Beschnittener vollständiger Knoten",
+  "保留全部主链历史，清理淘汰分叉。": "Bewahrt die gesamte kanonische Historie auf und entfernt verworfene Zweige.",
+  "保留最近512个最终块的数据，减少存储占用。": "Bewahrt die Daten der letzten 512 finalisierten Blöcke auf und spart Speicherplatz.",
+  "已保存，重启节点后生效。": "Gespeichert. Wird beim Neustart des Knotens wirksam.",
+  "未运行": "Nicht gestartet"
 }

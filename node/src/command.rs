@@ -192,7 +192,7 @@ pub fn run() -> sc_cli::Result<()> {
                     .path()
                     .ok_or_else(|| sc_cli::Error::Input("无账本目录".into()))?;
                 if !cmd.yes {
-                    print!("仅删除账本 {:?}，保留密钥和P2P数据。继续？[y/N]: ", path);
+                    print!("将删除国别目录 {:?} 内的full、canon、pruned账本（当前所选 {:?}），保留钱包、密钥和P2P数据。继续？[y/N]: ", config.data_path, path);
                     std::io::stdout().flush()?;
                     let mut answer = String::new();
                     std::io::stdin().read_line(&mut answer)?;

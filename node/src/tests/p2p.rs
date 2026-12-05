@@ -718,6 +718,17 @@ fn p2p_sync_rejects_self_consistent_bad_node_guard_block() {
 #[cfg(feature = "runtime-tests")]
 #[test]
 fn archive_default_survives_257_finalized_blocks_and_restart() {
+    pruning_finalized_blocks_and_restart(false);
+}
+
+#[cfg(feature = "runtime-tests")]
+#[test]
+fn pruned_512_discards_old_state_and_body_but_keeps_headers_and_current_state() {
+    pruning_finalized_blocks_and_restart(true);
+}
+
+#[cfg(feature = "runtime-tests")]
+fn pruning_finalized_blocks_and_restart(pruned: bool) {
     use sc_cli::CliConfiguration;
     use sc_client_api::backend::Finalizer;
     use sc_client_api::BlockBackend;
@@ -726,9 +737,10 @@ fn archive_default_survives_257_finalized_blocks_and_restart() {
         "归档整链回归必须内置本轮测试WASM"
     );
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let mut config = test_config("archive-restart", rt.handle().clone());
+    let mut config = test_config(if pruned {"pruned-restart"} else {"archive-restart"}, rt.handle().clone());
     let root = config.base_path.path().to_path_buf();
-    let cli = crate::cli::Cli::parse_archive_from(["node", "--tmp"]).unwrap();
+    let args = if pruned {vec!["node","--tmp","--state-pruning=512","--blocks-pruning=512"]} else {vec!["node","--tmp"]};
+    let cli = crate::cli::Cli::parse_archive_from(args).unwrap();
     let defaults = cli
         .run
         .create_configuration(&cli, rt.handle().clone())
@@ -787,8 +799,9 @@ fn archive_default_survives_257_finalized_blocks_and_restart() {
     let law = sp_storage::StorageKey(nodeguard::constitution::storage_key::law(0));
     let initial_law = partial.client.storage(initial_hash, &law).unwrap().unwrap();
     let mut first = initial_hash;
-    println!("归档重启：产品默认配置已装配，开始257个真实执行块");
-    for number in 1..=257 {
+    let count = if pruned {513} else {257};
+    println!("SDK模式重启：开始{count}个真实执行块，pruned={pruned}");
+    for number in 1..=count {
         let mut params = legal_remark_block_params(&partial.client);
         seal_with_valid_pow(&mut params, &partial.client);
         let hash = params.post_hash();
@@ -811,27 +824,30 @@ fn archive_default_survives_257_finalized_blocks_and_restart() {
             println!("归档重启：已最终确定{number}块");
         }
     }
-    assert_eq!(
-        partial.client.storage(initial_hash, &law).unwrap(),
-        Some(initial_law.clone())
-    );
-    assert!(partial.client.block_body(first).unwrap().is_some());
+    let check = |partial: &crate::service::Service| {
+        assert!(partial.client.header(first).unwrap().is_some());
+        let best=partial.client.info().best_hash;
+        assert_eq!(partial.client.storage(best,&law).unwrap(),Some(initial_law.clone()));
+        if pruned {
+            assert!(partial.client.storage(first,&law).is_err(),"超过512窗口的状态应由SDK裁剪");
+            assert!(partial.client.block_body(first).unwrap().is_none(),"过期正文应由SDK裁剪");
+        } else {
+            assert_eq!(partial.client.storage(initial_hash,&law).unwrap(),Some(initial_law.clone()));
+            assert!(partial.client.block_body(first).unwrap().is_some());
+        }
+    };
+    check(&partial);
     drop(importer);
     crate::service::testing::stop_partial(partial, &rt);
     partial = {
         let _enter = rt.enter();
         new_partial_for_test(&config).unwrap()
     };
-    assert_eq!(partial.client.info().finalized_number, 257);
+    assert_eq!(partial.client.info().finalized_number, count);
     assert_eq!(partial.client.info().genesis_hash, initial_hash);
-    assert_eq!(
-        partial.client.storage(initial_hash, &law).unwrap(),
-        Some(initial_law)
-    );
-    assert!(partial.client.storage(first, &law).unwrap().is_some());
-    assert!(partial.client.block_body(first).unwrap().is_some());
+    check(&partial);
     crate::service::testing::stop_partial(partial, &rt);
     drop(config);
     std::fs::remove_dir_all(root).unwrap();
-    println!("归档重启：257个最终块、早期状态和正文、同库重启及清场全部通过");
+    println!("SDK模式重启：{count}个最终块、保存范围、同库重启及清场全部通过，pruned={pruned}");
 }

@@ -405,8 +405,8 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "a7602ffb447a0ea8a73b2e21e93147ecd8452c8be9de28448f29afbbf66269fd",
-        "Dart动作登记表必须匹配现行岗位、Utility及28／29号审阅合同"
+        "df8bf2cb721f07a16cf341b1dd1ab617b4f7a8f3a4344f670a807b7a1fbec97d",
+        "Dart动作登记表必须匹配现行审阅合同及CID补绑和双签换绑"
     );
 }
 
@@ -558,7 +558,7 @@ fn generated_qr_body_validators_are_current() {
     assert_eq!(
         generated_sha256(&export_qr_bodies_dart().expect("Dart body schema 必须可生成"))
             .expect("Dart body 原消费者金标摘要"),
-        "1b46f13bad94462ea0da3cb9c0836552834f9998fc0331b83de8d4c26fd6b012",
+        "e63f2a5eac08d3cc8569baa126933ae6591055947dd63824bae85aa4c3c395e7",
         "Dart body 与原消费者完整字节不一致"
     );
     let cases = [

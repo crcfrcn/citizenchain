@@ -360,9 +360,9 @@
       }
     }
   },
-  "recipientAddressHint": "Enter a CitizenChain CC58 address or an Ethereum 0x address",
+  "recipientAddressHint": "Enter a CitizenChain or Ethereum address",
   "@recipientAddressHint": {
-    "description": "请输入 公民链CC58地址 或 以太坊0x地址"
+    "description": "请输入公民链或以太坊地址"
   },
   "resolvingRecipient": "Looking up the recipient account…",
   "@resolvingRecipient": {
@@ -6525,7 +6525,7 @@
   "请输入设备开机密码": "Enter the device login password",
   "请输入钱包名称": "Enter wallet name",
   "请选择…": "Select…",
-  "请选择已验收的国家链": "Select an accepted national chain",
+  "请选择接收链": "Select receiving chain",
   "请选择资产": "Select an asset",
   "读取中…": "Reading…",
   "读取失败：": "Read failed: ",
@@ -6894,7 +6894,7 @@
   "中国": "China",
   "支付金额": "Payment amount",
   "最少到账金额": "Minimum received amount",
-  "当前公民链：": "Current CitizenChain: ",
+  "当前链：": "Current chain: ",
   "@{{v0}} 元": {
     "placeholders": {
       "v0": {
@@ -7370,5 +7370,10 @@
         "type": "String"
       }
     }
-  }
+  },
+  "剪裁全节点": "Pruned full node",
+  "保留全部主链历史，清理淘汰分叉。": "Keep all canonical history and discard abandoned forks.",
+  "保留最近512个最终块的数据，减少存储占用。": "Keep data for the latest 512 finalized blocks to reduce disk usage.",
+  "已保存，重启节点后生效。": "Saved. Takes effect when the node restarts.",
+  "未运行": "Not running"
 }

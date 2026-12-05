@@ -12,6 +12,7 @@ import {
   Card,
   ConfigProvider,
   Descriptions,
+  Input,
   Modal,
   Popconfirm,
   Select,
@@ -379,10 +380,34 @@ function CitizenDetailContent({
 
   const rebindWallet = async () => {
     if (!canWrite || !current.accountId || rebinding || chainSubmitting || prepareLoading || completeLoading) return;
+    let slot = 0;
+    let newAddress = '';
+    const confirmed = await new Promise<boolean>((resolve) => {
+      Modal.confirm({
+        title: '选择更换的绑定账户',
+        content: <Space direction="vertical" style={{ width: '100%' }}>
+          <Select defaultValue={0} onChange={(value) => { slot = value; }} options={[
+            { value: 0, label: '1. 主账户' },
+            { value: 1, label: '2. 副账户' },
+            { value: 2, label: '3. 副账户' },
+          ]} />
+          <Input placeholder="新地址" onChange={(event) => { newAddress = event.target.value.trim(); }} />
+        </Space>,
+        onOk: () => {
+          if (!newAddress) {
+            notice.error('请输入新钱包地址');
+            return Promise.reject();
+          }
+          resolve(true);
+        },
+        onCancel: () => resolve(false),
+      });
+    });
+    if (!confirmed) return;
     setRebinding(true);
     try {
       // 段1:发起换绑,返回给新钱包的域签名 QR。 / Paragraph 1: Initiate a rebinding and return the domain signature QR to the new wallet.
-      const prep = await prepareCitizenRebind(auth, current.cidNumber);
+      const prep = await prepareCitizenRebind(auth, current.cidNumber, slot, newAddress);
       // 段1→2:新钱包本人扫码换绑(占即绑,自填本账户)。 / Paragraph 1→2: In the new wallet, I scan the code to change the binding (occupy and bind, fill in this account by yourself).
       const newWalletSigned = await signNewWallet(prep.requestId, prep.walletSignRequest);
       const admin = await submitCitizenRebind(

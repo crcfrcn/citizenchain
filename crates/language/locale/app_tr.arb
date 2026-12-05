@@ -1531,7 +1531,7 @@
   "请输入链上中国主机HTTPS密钥": "Onchain Çin ana sunucusu HTTPS anahtarını girin",
   "请选择…": "Seçin...",
   "请选择人员岗位": "Bir personel rolü seçin",
-  "请选择已验收的国家链": "Kabul edilmiş bir ulusal zincir seçin",
+  "请选择接收链": "Alıcı zinciri seçin",
   "请选择资产": "Bir varlık seçin",
   "读取中": "Okuma",
   "读取中…": "Okuma...",
@@ -1675,7 +1675,7 @@
   "中国": "Çin",
   "支付金额": "Ödeme tutarı",
   "最少到账金额": "Alınacak en az tutar",
-  "当前公民链：": "Geçerli Vatandaş Zinciri: ",
+  "当前链：": "Geçerli zincir: ",
   "reviewAmountToSend": "Gönderilecek tutar",
   "walletRecoveryPhrase": "Kurtarma ifadesi",
   "walletAddress": "Hesap adresi",
@@ -2107,5 +2107,10 @@
   "walletPhraseHandwrite": "Kurtarma ifadesi (yedeklemek için elle yazın, kopyalama kapalıdır)",
   "walletImportedName": "«{arg0}» içe aktarıldı",
   "walletImportFailed": "İçe aktarılamadı: {arg0}",
-  "walletInputHidden": "Kurtarma ifadesi giriş alanı gizlendi"
+  "walletInputHidden": "Kurtarma ifadesi giriş alanı gizlendi",
+  "剪裁全节点": "Budanmış tam düğüm",
+  "保留全部主链历史，清理淘汰分叉。": "Kanonik zincirin tüm geçmişini korur ve terk edilmiş dalları siler.",
+  "保留最近512个最终块的数据，减少存储占用。": "Disk kullanımını azaltmak için son 512 kesinleşmiş bloğun verilerini korur.",
+  "已保存，重启节点后生效。": "Kaydedildi. Düğüm yeniden başlatıldığında uygulanır.",
+  "未运行": "Çalışmıyor"
 }

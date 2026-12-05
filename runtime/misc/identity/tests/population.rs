@@ -150,10 +150,7 @@ fn natp_resident_cannot_become_voting_citizen() {
         )
         .expect("natp cid should generate")
         .into_bytes();
-        assert_ok!(Identity::self_occupy_cid(
-            RuntimeOrigin::signed(5),
-            cid(&natp),
-        ));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(5), cid(&natp)));
         assert_noop!(
             Identity::register_voting_identity(
                 RuntimeOrigin::signed(100),

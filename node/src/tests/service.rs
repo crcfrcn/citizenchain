@@ -555,20 +555,18 @@ async fn mapping_backfill_audit_write_failure_preserves_original_result() {
 }
 
 #[test]
-fn archive_service_rejects_pruning_before_opening_database() {
+fn service_configuration_uses_sdk_canonical_and_pruned_modes() {
     use sc_cli::CliConfiguration;
-    let cli = crate::cli::Cli::parse_archive_from(["node", "--tmp"]).unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let mut config = cli
-        .run
-        .create_configuration(&cli, runtime.handle().clone())
-        .unwrap();
-    assert!(crate::service::check_archive(&config).is_ok());
-    config.state_pruning = Some(sc_service::PruningMode::blocks_pruning(256));
-    assert!(crate::service::check_archive(&config).is_err());
-    config.state_pruning = Some(sc_service::PruningMode::ArchiveAll);
-    config.blocks_pruning = sc_service::BlocksPruning::KeepFinalized;
-    assert!(crate::service::check_archive(&config).is_err());
+    for value in ["archive-canonical", "512"] {
+        let state = format!("--state-pruning={value}");
+        let blocks = format!("--blocks-pruning={value}");
+        let cli = crate::cli::Cli::parse_archive_from(["node", "--tmp", &state, &blocks]).unwrap();
+        let config = cli.run.create_configuration(&cli, runtime.handle().clone()).unwrap();
+        let sdk: sc_cli::DatabasePruningMode = value.parse().unwrap();
+        assert_eq!(config.state_pruning, Some(sdk.into()));
+        assert_eq!(config.blocks_pruning, sdk.into());
+    }
 }
 
 #[test]
@@ -700,7 +698,7 @@ fn archive_old_constrained_database_is_not_silently_relabelled() {
         .run
         .create_configuration(&cli, rt.handle().clone())
         .unwrap();
-    // 仅底层隔离夹具建立已有块0的旧式库，产品启动入口始终固定归档。 / Only the bottom isolation fixtures establishes an old library with block 0, and the product startup entrance is always fixed and archived.
+    // SDK已有库的模式不能被产品开关伪改；数值窗口仍由SDK解释。 / A product switch cannot relabel an existing SDK database mode.
     config.state_pruning = Some(sc_service::PruningMode::blocks_pruning(256));
     let executor = sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor);
     let (client, backend, keys, manager) = {

@@ -25,51 +25,58 @@ pub type CidNumberBound = BoundedVec<u8, ConstU32<32>>;
 pub type AreaCodeBound = BoundedVec<u8, ConstU32<16>>;
 pub type RoleCodeBound = BoundedVec<u8, ConstU32<64>>;
 
-/// 注册局代办及身份写入授权允许提交上链的最长时间；自助换绑不使用该期限。 / The registration bureau's agency and identity writing authorization allow the maximum period of submission on the chain; self-service binding does not use this period.
+/// 占号、注册局换绑和身份写入授权的最长有效期。 / Maximum lifetime for occupancy, registrar rebinding and identity authorizations.
 pub const MAX_CID_AUTHORIZATION_LIFETIME_SECS: u64 = 600;
 
-/// 注册局代办换绑由目标账户签署的 SCALE 授权载荷。 / The registry replaces the SCALE authorization payload signed by the target account on behalf of the registry.
-///
-/// 字段顺序是公民、冷钱包、OnChina 与 runtime 的共同协议；绑定创世哈希、当前账户和 / The field order is the common agreement of citizen, cold wallet, OnChina and runtime; bind Genesis hash, current account and
-/// 当前 revision，确保授权不能跨链、跨绑定轮次或在账户再次轮换后重放。 / Current revision, make sure that the authorization cannot be cross-chain, cross-binding round or replay after the account is rotated again.
-#[derive(
-    Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
-)]
+#[derive(Clone, Copy, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
+pub enum CidSlot {
+    Main,
+    First,
+    Second,
+}
+
+impl CidSlot {
+    fn index(self) -> usize {
+        match self { Self::Main => 0, Self::First => 1, Self::Second => 2 }
+    }
+}
+
+#[derive(Clone, Copy, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
+pub enum RebindMode {
+    #[codec(index = 1)]
+    SelfSigned,
+    #[codec(index = 2)]
+    DualSigned,
+}
+
+#[derive(Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
 pub struct CidRebindAuthorization<Hash, AccountId> {
     pub genesis_hash: Hash,
     pub cid_number: CidNumberBound,
+    pub slot: CidSlot,
     pub current_account_id: AccountId,
     pub new_account_id: AccountId,
     pub expected_binding_revision: u64,
-    /// Unix 秒；必须晚于当前链上时间，且不得超过当前时间 600 秒。 / Unix seconds; must be later than the current on-chain time, and must not exceed 600 seconds in the current time.
     pub expires_at: u64,
 }
 
-/// 自助换绑授权只绑定创世、CID、原/新账户和当前绑定版本；二维码会话期限不进入链协议。 / Self-service binding authorization only binds Genesis, CID, original/new account and current binding version; the QR code session period does not enter the chain protocol.
-#[derive(
-    Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
-)]
+#[derive(Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
 pub struct SelfRebindAuthorization<Hash, AccountId> {
+    pub mode: RebindMode,
     pub genesis_hash: Hash,
     pub cid_number: CidNumberBound,
+    pub slot: CidSlot,
     pub current_account_id: AccountId,
     pub new_account_id: AccountId,
     pub expected_binding_revision: u64,
 }
 
-/// 注册局首次占号时由新账户签署的唯一 SCALE 载荷。 / The unique SCALE payload signed by the new account when the registry occupies the number for the first time.
-///
-/// `expected_binding_revision` 只能为 0；链上同时要求 CID 尚无登记、绑定和 revision， / `expected_binding_revision` can only be 0; at the same time, the chain requires that CID has no registration, binding and revision,
-/// 因而公开过的首次绑定证明不能在吊销、换绑或其它链上再次使用。 / Therefore, the published first binding certificate cannot be used again on cancellation, rebinding or other chains.
-#[derive(
-    Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
-)]
+#[derive(Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
 pub struct CidOccupyAuthorization<Hash, AccountId> {
     pub genesis_hash: Hash,
     pub cid_number: CidNumberBound,
-    pub account_id: AccountId,
+    pub accounts: [AccountId; 3],
     pub expected_binding_revision: u64,
-    /// Unix 秒；必须晚于当前链上时间，且不得超过当前时间 600 秒。 / Unix seconds; must be later than the current on-chain time, and must not exceed 600 seconds in the current time.
     pub expires_at: u64,
 }
 
@@ -698,12 +705,16 @@ pub mod pallet {
         OptionQuery,
     >;
 
-    /// 永久公民 CID 当前绑定的唯一签名账户。 / The unique signature account currently bound by the permanent citizen CID.
+    /// 永久 CID 的主账户。 / The main account of the permanent CID.
     #[pallet::storage]
     pub type AccountIdByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, T::AccountId, OptionQuery>;
 
-    /// 当前签名账户反向绑定的永久公民 CID；与 `AccountIdByCid` 必须闭环。 / The permanent citizen CID of the current signature account reverse binding; and `AccountIdByCid` must be closed-loop.
+    #[pallet::storage]
+    pub type BackupAccountsByCid<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberBound, [T::AccountId; 2], OptionQuery>;
+
+    /// 三个账户各自反查同一个永久 CID。 / All three signers resolve to the same permanent CID.
     #[pallet::storage]
     pub type CidByAccountId<T: Config> =
         StorageMap<_, Blake2_128Concat, T::AccountId, CidNumberBound, OptionQuery>;
@@ -899,6 +910,7 @@ pub mod pallet {
         /// CID 完成换绑；业务数据仍由永久 CID 寻址。 / CID completes the rebinding; the business data is still addressed by the permanent CID.
         CidAccountIdRebound {
             cid_number: CidNumberBound,
+            slot: CidSlot,
             previous_account_id: T::AccountId,
             new_account_id: T::AccountId,
             binding_revision: u64,
@@ -913,6 +925,10 @@ pub mod pallet {
         PopulationMaintenanceFaulted {
             eligibility_date: u32,
             fault: PopulationFault,
+        },
+        CidBackupsBound {
+            cid_number: CidNumberBound,
+            binding_revision: u64,
         },
     }
 
@@ -947,8 +963,7 @@ pub mod pallet {
         AccountIdAlreadyBoundToAnotherCid,
         /// 自助换绑:该 CID 当前未绑定任何账户(号未占或已吊销)。 / Self-service binding: This CID is not currently bound to any account (the number is not occupied or has been revoked).
         NotBoundToAnyCid,
-        /// 自助换绑:该 CID 已升级投票/竞选公民,账户变更只能经注册局。 / Self-service change: The CID has been upgraded to vote/run for citizenship, and the account change can only be made through the registry.
-        CivicRebindRequiresRegistrar,
+        DuplicateBindingAccount,
         /// 换绑目标与当前绑定账户相同；绑定 revision 只记录真实变更。 / The binding target is the same as the current binding account; the binding revision only records the real changes.
         RebindAccountIdUnchanged,
         /// 调用声明的绑定 revision 不是该 CID 当前 revision。 / The binding revision of the call declaration is not the current revision of the CID.
@@ -984,6 +999,7 @@ pub mod pallet {
         PopulationCounterOverflow,
         /// 四级人口计数减法下溢，说明人口不变量已经损坏。 / The four-level population count subtraction method overflows, indicating that the population invariant has been damaged.
         PopulationCounterUnderflow,
+        BackupAccountsAlreadyBound,
     }
 
     #[pallet::hooks]
@@ -1310,143 +1326,120 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 公民自助占号(匿名):本人一笔自签交易占一个 CN 前缀的匿名身份 CID + 绑本账户。 / Citizen self-service account (anonymous): My self-signed transaction occupies an anonymous identity CID + bind this account with a CN prefix.
-        /// 类型限 CTZN(公民)/ NATP(居民),用户自选(q3);投票/竞选公民只能经注册局线下 / Type limit CTZN (citizen)/NATP (resident), user self-selected (q3); voting/running for citizens can only be offline through the registry
-        /// 注册(q1)。不写公民档、无注册局;签名人自付最低链上费(fee_route 走 / Register (q1). No citizen file, no registry; the signatory pays the minimum on-chain fee (fee_route
-        /// signer_onchain_route)。commitment 由链上从 origin 计算(= `blake2_256(account_id
-        /// 公钥)`,D2 锚定基;换绑授权来自当前双向绑定而非本值)。复用已退役的 call_index(5)。
-        /// The fee route is signer_onchain_route. The chain derives commitment from the origin as blake2_256(account_id public-key bytes), providing the D2 anchor; rebinding authorization comes from the current bidirectional binding rather than this commitment. This call reuses the retired call_index (5).
+        /// 主账户发起注册，两副账户共同授权完整名单。 / The main account submits and both backups consent to the complete list.
         #[pallet::call_index(5)]
-        #[pallet::weight(<T as Config>::WeightInfo::self_occupy_cid().saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
-        pub fn self_occupy_cid(origin: OriginFor<T>, cid_number: CidNumberBound) -> DispatchResult {
+        #[pallet::weight(<T as Config>::WeightInfo::self_occupy_cid().saturating_add(crate::weights::occupancy_overhead::<T>()).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get().saturating_mul(3)))]
+        pub fn self_occupy_cid(
+            origin: OriginFor<T>,
+            cid_number: CidNumberBound,
+            backups: [T::AccountId; 2],
+            expires_at: u64,
+            signatures: [SignatureOf<T>; 2],
+        ) -> DispatchResult {
             let account_id = ensure_signed(origin)?;
-            // 自助只出匿名身份,类型限 CTZN(公民)/ NATP(居民),用户自选。 / Self-service only has anonymous identity, the type is limited to CTZN (citizen)/NATP (resident), and users can choose by themselves.
-            Self::ensure_valid_self_registrable_cid(&cid_number)?;
-            // commitment 链上算:同一账户重放得同值,do_occupy_cid 幂等续用。 / Compute commitment on chain: replaying the same account produces the same value, and do_occupy_cid reuses it idempotently.
-            let commitment = blake2_256(&account_id.encode());
-            // 一账户一 CID + CID 未被他人绑(复用双向闭环校验)。 / One account one CID + CID is not bound by others (reuse two-way closed-loop verification).
-            Self::ensure_account_id_binding_available(&cid_number, &account_id)?;
-            // 占号:SELF sentinel 作 registrar、居住地空(匿名去地域); / Occupy number: SELF sentinel as registrar, empty residence (anonymously go to the region);
-            // 格式 + CTZN|NATP + 全局原子查重仲裁在 do_occupy_cid 内。 / Format + CTZN|NATP + global atomic weighting arbitration is in do_occupy_cid.
-            let self_registrar = CidNumberBound::truncate_from(SELF_OCCUPY_REGISTRAR.to_vec());
-            let empty_area = AreaCodeBound::default();
-            Self::do_occupy_cid(
-                &self_registrar,
-                &cid_number,
-                &commitment,
-                &empty_area,
-                &empty_area,
-            )?;
-            // 占即绑:写双向绑定(匿名 CID = 有绑定、无 VotingIdentity)。 / Occupy binding: write two-way binding (anonymous CID = with binding, no VotingIdentity).
-            let binding_revision = Self::bind_account_id(&cid_number, &account_id);
+            let [first, second] = backups;
+            let accounts = [account_id.clone(), first, second];
+            let payload = Self::occupy_authorization(&cid_number, &accounts, expires_at)?;
+            for (backup, signature) in accounts[1..].iter().zip(&signatures) {
+                Self::ensure_occupy_signature(backup, &payload, signature)?;
+            }
+            let registrar = CidNumberBound::truncate_from(SELF_OCCUPY_REGISTRAR.to_vec());
+            Self::register_accounts(&registrar, &cid_number, accounts)?;
             Self::deposit_event(Event::<T>::CidSelfOccupied {
                 cid_number,
                 account_id,
+                binding_revision: 1,
+            });
+            Ok(())
+        }
+
+        /// 已有主账户的 CID 一次绑定两个副账户。 / A CID with a main account binds both backups in one call.
+        #[pallet::call_index(11)]
+        #[pallet::weight(<T as Config>::WeightInfo::bind_backups().saturating_add(crate::weights::occupancy_overhead::<T>()).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get().saturating_mul(2)))]
+        pub fn bind_backups(
+            origin: OriginFor<T>,
+            cid_number: CidNumberBound,
+            backups: [T::AccountId; 2],
+            expected_binding_revision: u64,
+            expires_at: u64,
+            signatures: [SignatureOf<T>; 2],
+        ) -> DispatchResult {
+            let main = ensure_signed(origin)?;
+            Self::ensure_cid_occupied_active(&cid_number)?;
+            Self::ensure_current_account_id_binding(&cid_number, &main)?;
+            ensure!(
+                !BackupAccountsByCid::<T>::contains_key(&cid_number),
+                Error::<T>::BackupAccountsAlreadyBound
+            );
+            ensure!(expected_binding_revision > 0, Error::<T>::BindingRevisionMismatch);
+            Self::ensure_expected_binding_revision(&cid_number, expected_binding_revision)?;
+            let binding_revision = expected_binding_revision
+                .checked_add(1)
+                .ok_or(Error::<T>::BindingRevisionOverflow)?;
+            let [first, second] = backups;
+            let accounts = [main, first, second];
+            let payload = Self::binding_authorization(
+                &cid_number, &accounts, expected_binding_revision, expires_at,
+            )?;
+            for (backup, signature) in accounts[1..].iter().zip(&signatures) {
+                Self::ensure_occupy_signature(backup, &payload, signature)?;
+            }
+            let [_, first, second] = accounts;
+            Self::register_backups(&cid_number, [first, second]);
+            BindingRevisionByCid::<T>::insert(&cid_number, binding_revision);
+            Self::deposit_event(Event::<T>::CidBackupsBound {
+                cid_number,
                 binding_revision,
             });
             Ok(())
         }
 
-        /// 匿名 CID 自助换绑(轮换):把 CID 从当前绑定账户换绑到新账户,CID 与业务数据不变。 / Anonymous CID self-service binding (rotation): bind CID from the current binding account to the new account, and the CID and business data remain unchanged.
-        /// origin = 新账户(自签即证新账户受控 + 自付费);`current_account_signature` = 当前绑定账户 / Origin = new account (self-signed new account is controlled + self-paid); `current_account_signature` = current binding account
-        /// 对 [`SelfRebindAuthorization`] 的 op-tag 授权签名。 / Authorize the op-tag of [`SelfRebindAuthorization`].
-        /// 当前账户从 `AccountIdByCid[cid]` 反查、不用传;已升级投票/竞选公民的 CID 只能经注册局 / The current account is checked from `AccountIdByCid[cid]` and does not need to be transmitted; the CID that has been upgraded to vote/run for citizens can only be passed through the registry.
-        /// 换绑。CTZN 匿名 + NATP 均可自助换绑。新账户任意(能签即可),但不得已绑另一 CID。 / Change the tie. CTZN Anonymous + NATP can be self-serviced. The new account is arbitrary (as long as you can sign it), but you have to bind another CID.
+        /// 被替换钱包授权，新钱包提交。 / The replaced wallet authorizes and the new wallet submits.
         #[pallet::call_index(9)]
-        #[pallet::weight(<T as Config>::WeightInfo::self_rebind_cid_account_id().saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
+        #[pallet::weight(<T as Config>::WeightInfo::self_rebind_cid_account_id().saturating_add(crate::weights::rebind_overhead::<T>()).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
         pub fn self_rebind_cid_account_id(
             origin: OriginFor<T>,
             cid_number: CidNumberBound,
+            slot: CidSlot,
             expected_binding_revision: u64,
             current_account_signature: SignatureOf<T>,
         ) -> DispatchResult {
             let new_account_id = ensure_signed(origin)?;
-            // 当前账户 = 该 CID 当前绑定账户(不存在=号未占/已吊销 → 拒)，以链上绑定为准。 / Current account = the CID's current binding account (non-existent = account not occupied/revoked → rejected), subject to on-chain binding.
-            let current_account_id =
-                AccountIdByCid::<T>::get(&cid_number).ok_or(Error::<T>::NotBoundToAnyCid)?;
-            Self::ensure_cid_occupied_active(&cid_number)?;
-            // 匿名限定(q1):已升级投票/竞选公民只能经注册局换绑。 / Anonymous limitation (q1): Citizens who have been upgraded to vote/candidacy can only be changed by the registry.
-            ensure!(
-                !VotingIdentityByCid::<T>::contains_key(&cid_number),
-                Error::<T>::CivicRebindRequiresRegistrar
-            );
-            ensure!(
-                current_account_id != new_account_id,
-                Error::<T>::RebindAccountIdUnchanged
-            );
-            Self::ensure_expected_binding_revision(&cid_number, expected_binding_revision)?;
-            // 创世哈希 + 当前/目标账户 + revision共同锁死本次授权，禁止跨链/跨轮次重放。 / Genesis hash + current/target account + revision jointly lock this authorization, and cross-chain/cross-round replay is prohibited.
-            let payload = Self::self_rebind_authorization(
-                cid_number.clone(),
-                current_account_id.clone(),
-                new_account_id.clone(),
+            let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id, expected_binding_revision)?;
+            let old = accounts[slot.index()]
+                .as_ref()
+                .ok_or(Error::<T>::CidAccountIdBindingMismatch)?;
+            let payload = SelfRebindAuthorization {
+                mode: RebindMode::SelfSigned,
+                genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
+                cid_number: cid_number.clone(),
+                slot,
+                current_account_id: old.clone(),
+                new_account_id: new_account_id.clone(),
                 expected_binding_revision,
-            )
-            .encode();
-            Self::ensure_rebind_signature(
-                &current_account_id,
-                &payload,
-                &current_account_signature,
-            )?;
-            // 新账户任意,但不得已绑另一个 CID(一账户一 CID)。 / The new account is arbitrary, but another CID (one account and one CID) must be tied.
-            if let Some(existing) = CidByAccountId::<T>::get(&new_account_id) {
-                ensure!(
-                    existing == cid_number,
-                    Error::<T>::AccountIdAlreadyBoundToAnotherCid
-                );
-            }
-            // 换绑:删旧反向索引、写新双向绑定。 / Change binding: delete the old reverse index and write a new two-way binding.
-            let binding_revision = Self::rebind_account_id(
-                &cid_number,
-                &current_account_id,
-                &new_account_id,
-                expected_binding_revision,
-            )?;
-            Self::deposit_event(Event::<T>::CidAccountIdRebound {
-                cid_number,
-                previous_account_id: current_account_id,
-                new_account_id,
-                binding_revision,
-            });
-            Ok(())
+            }.encode();
+            Self::ensure_rebind_signature(old, &payload, &current_account_signature)?;
+            Self::apply_rebind(cid_number, slot, accounts, new_account_id, expected_binding_revision)
         }
 
-        /// 注册局代 CID 换绑：由有权限注册局把永久 CID 换绑到新账户；无论当前钱包 / The registry replaces the CID on behalf of the registry: the authorized registry will bind the permanent CID to the new account; regardless of the current wallet
-        /// 是否可用，本入口都不要求当前账户签名，也不引入换绑投票。 / Whether it is available or not, this entrance does not require the signature of the current account, nor does it introduce the change of binding voting.
-        ///
-        /// 匿名 CID 由任一在册 CREG/FRG 办理；实名 CID 必须由本市 CREG 或对应省 FRG / Anonymous CID is handled by any registered CREG/FRG; real-name CID must be handled by the city's CREG or the corresponding province's FRG.
-        /// 依其投票身份居住地作用域办理。新账户对 [`CidRebindAuthorization`] 使用 / It shall be handled according to the scope of the place of residence of his voting identity. The new account is used for [`CidRebindAuthorization`]
-        /// `OP_SIGN_CID_REGISTRAR_REBIND` 签名，证明新账户受控。费用由注册局机构承担。 / `OP_SIGN_CID_REGISTRAR_REBIND` SIGNATURE TO PROVE THAT THE NEW ACCOUNT IS CONTROLLED. The cost shall be borne by the registry.
-        /// 复用删批量占号释放出的 `call_index(7)`。 / Reuse the `call_index(7)` released by deleting the batch number.
+        /// 注册局保留既有权限及辖区，新钱包授权。 / The registrar retains existing authority and scope; the new wallet authorizes.
         #[pallet::call_index(7)]
-        #[pallet::weight(<T as Config>::WeightInfo::registrar_rebind_cid().saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
-        // 8 个参数逐字节镜像 CidRebindAuthorization 签名载荷,属链上编码契约。 / 8 parameters mirror the CidRebindAuthorization signature load by byte, which belongs to the on-chain coding contract.
-        // citizenwallet payload_decoder 逐字段解码并中文展示(两色识别要求 / Citizenwallet payload_decoder decode field by field and display in Chinese (two-color identification requirements
-        // expected_binding_revision / expires_at / new_account_signature 三个防重放 / expected_binding_revision / expires_at / new_account_signature three anti-replay
-        // 字段单独可见),合并成结构体会同时改 SCALE 编码和破坏该展示,故只放宽本函数。 / THE FIELD IS VISIBLE SEPARATELY), MERGING INTO A STRUCTURE WILL CHANGE THE SCALE CODING AND DESTROY THE DISPLAY AT THE SAME TIME, SO ONLY THIS FUNCTION IS RELAXED.
+        #[pallet::weight(<T as Config>::WeightInfo::registrar_rebind_cid().saturating_add(crate::weights::rebind_overhead::<T>()).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
         #[allow(clippy::too_many_arguments)]
         pub fn registrar_rebind_cid(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
             actor_role_code: RoleCodeBound,
             cid_number: CidNumberBound,
+            slot: CidSlot,
             new_account_id: T::AccountId,
             expected_binding_revision: u64,
             expires_at: u64,
             new_account_signature: SignatureOf<T>,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
-            // 当前账户 = 该 CID 当前绑定账户(不存在=号未占/已吊销 → 拒)。 / Current account = the current binding account of the CID (non-existent = account not occupied/revoked → rejected).
-            let current_account_id =
-                AccountIdByCid::<T>::get(&cid_number).ok_or(Error::<T>::NotBoundToAnyCid)?;
-            Self::ensure_cid_occupied_active(&cid_number)?;
-            ensure!(
-                current_account_id != new_account_id,
-                Error::<T>::RebindAccountIdUnchanged
-            );
-            Self::ensure_expected_binding_revision(&cid_number, expected_binding_revision)?;
+            let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id, expected_binding_revision)?;
             Self::ensure_cid_authorization_window(expires_at)?;
-            // 实名按居住地作用域，匿名按全国注册局权限；两条路径共用 action_code 7。 / The real name is according to the scope of the place of residence, and the anonymity is according to the authority of the National Registry; two paths share action_code 7.
             let authorized = match VotingIdentityByCid::<T>::get(&cid_number) {
                 Some(identity) => T::CitizenIdentityAuthority::can_manage_voting_identity(
                     &registrar,
@@ -1465,64 +1458,33 @@ pub mod pallet {
                 ),
             };
             ensure!(authorized, Error::<T>::UnauthorizedRegistrar);
-            // 创世哈希 + 当前账户 + revision + 过期时间共同锁死新账户控制证明。 / Creation hash + current account + revision + expiration time jointly lock the new account control certificate.
-            let payload = Self::rebind_authorization(
-                cid_number.clone(),
-                current_account_id.clone(),
-                new_account_id.clone(),
+            let payload = CidRebindAuthorization {
+                genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
+                cid_number: cid_number.clone(),
+                slot,
+                current_account_id: accounts[slot.index()].clone()
+                    .ok_or(Error::<T>::CidAccountIdBindingMismatch)?,
+                new_account_id: new_account_id.clone(),
                 expected_binding_revision,
                 expires_at,
-            )
-            .encode();
-            Self::ensure_registrar_rebind_signature(
-                &new_account_id,
-                &payload,
-                &new_account_signature,
-            )?;
-            // 新账户任意,但不得已绑另一个 CID(一账户一 CID)。 / The new account is arbitrary, but another CID (one account and one CID) must be tied.
-            if let Some(existing) = CidByAccountId::<T>::get(&new_account_id) {
-                ensure!(
-                    existing == cid_number,
-                    Error::<T>::AccountIdAlreadyBoundToAnotherCid
-                );
-            }
-            // 换绑:删旧反向索引、写新双向绑定并单调推进 revision。 / Change binding: delete the old reverse index, write a new two-way binding and promote revision monotonously.
-            let binding_revision = Self::rebind_account_id(
-                &cid_number,
-                &current_account_id,
-                &new_account_id,
-                expected_binding_revision,
-            )?;
-            Self::deposit_event(Event::<T>::CidAccountIdRebound {
-                cid_number,
-                previous_account_id: current_account_id,
-                new_account_id,
-                binding_revision,
-            });
-            Ok(())
+            }.encode();
+            Self::ensure_registrar_rebind_signature(&new_account_id, &payload, &new_account_signature)?;
+            Self::apply_rebind(cid_number, slot, accounts, new_account_id, expected_binding_revision)
         }
 
-        /// 注册局占号(占即绑,匿名):管理员一笔冷签为用户占一个 CN 前缀的匿名身份 CID / Registration office account (occupy is tied, anonymous): the administrator's cold signature for the user to occupy an anonymous identity of a CN prefix CID
-        /// 并当场绑定用户钱包账户。类型限 CTZN(公民)/ NATP(居民);CID 为全国号、无省市 / And bind the user's wallet account on the spot. Type limit CTZN (citizen)/ NATP (resident); CID is the national number, no province or city
-        /// 归属,任一在册注册局(CREG/FRG)均可办(`can_manage_anonymous_cid`,不做辖区匹配)。 / Attribution, any registered registry (CREG/FRG) can do it (`can_manage_anonymous_cid`, no jurisdiction matching).
-        /// 用户对 [`CidOccupyAuthorization`] 的签名(域 `OP_SIGN_CID_OCCUPY`)证明账户受控; / The user's signature of [`CidOccupyAuthorization`] (domain `OP_SIGN_CID_OCCUPY`) proves that the account is under control;
-        /// commitment 链上算 `blake2_256(account_id 公钥)`(与自助占号同基);不写 VotingIdentity / Commitment on the chain calculates `blake2_256(account_id public key)` (same base with self-service account); do not write VotingIdentity
-        /// (匿名),居住/姓名等档案改由 onchina 链下 `citizens` 表选填保存。 / (Anonymous), residence/name and other files are selected and saved by the `citizens` form under the onchina chain.
+        /// 注册局提交占号，三个账户签署同一份授权。 / The registrar submits and all three accounts sign the same authorization.
         #[pallet::call_index(6)]
-        #[pallet::weight(<T as Config>::WeightInfo::occupy_cid().saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
+        #[pallet::weight(<T as Config>::WeightInfo::occupy_cid().saturating_add(crate::weights::occupancy_overhead::<T>()).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get().saturating_mul(3)))]
         pub fn occupy_cid(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
             actor_role_code: RoleCodeBound,
             cid_number: CidNumberBound,
-            account_id: T::AccountId,
+            accounts: [T::AccountId; 3],
             expires_at: u64,
-            citizen_signature: SignatureOf<T>,
+            signatures: [SignatureOf<T>; 3],
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
-            // 类型:公民 CTZN 或 居民 NATP(智能人 SMTP 与机构码拒)。 / Type: Citizen CTZN or resident NATP (smart person SMTP and institutional code rejection).
-            Self::ensure_valid_self_registrable_cid(&cid_number)?;
-            // 鉴权:任一在册注册局持 identity 管理权即可,不做辖区匹配(全国号)。 / Authentication: It is enough for any registered registry to hold the right of identity management, and does not match the jurisdiction (national number).
             ensure!(
                 T::CitizenIdentityAuthority::can_manage_anonymous_cid(
                     &registrar,
@@ -1532,40 +1494,46 @@ pub mod pallet {
                 ),
                 Error::<T>::UnauthorizedRegistrar
             );
-            // 注册局首次绑定只接受从未登记、从未绑定且 revision 不存在的 CID。 / The first binding of the registry only accepts CIDs that have never been registered, never bound and revision does not exist.
-            ensure!(
-                !CidRegistry::<T>::contains_key(&cid_number)
-                    && !AccountIdByCid::<T>::contains_key(&cid_number)
-                    && !BindingRevisionByCid::<T>::contains_key(&cid_number),
-                Error::<T>::CidAlreadyOccupied
-            );
-            Self::ensure_cid_authorization_window(expires_at)?;
-            // 创世哈希 + 固定 revision=0 + 过期时间共同锁死首次绑定证明。 / Genesis hash + fixed revision=0 + expiration time jointly lock the first binding certificate.
-            let payload = CidOccupyAuthorization {
+            let payload = Self::occupy_authorization(&cid_number, &accounts, expires_at)?;
+            for (account, signature) in accounts.iter().zip(&signatures) {
+                Self::ensure_occupy_signature(account, &payload, signature)?;
+            }
+            Self::register_accounts(&actor_cid_number, &cid_number, accounts)
+        }
+
+        /// 保留的两位共同授权：一位签交易，另一位签换绑载荷。 / The two retained accounts must authorize: one signs the call and the other signs the payload.
+        #[pallet::call_index(10)]
+        #[pallet::weight(<T as Config>::WeightInfo::self_rebind_cid_account_id().saturating_add(crate::weights::rebind_overhead::<T>()).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
+        pub fn dual_rebind_cid_account_id(
+            origin: OriginFor<T>,
+            cid_number: CidNumberBound,
+            slot: CidSlot,
+            new_account_id: T::AccountId,
+            expected_binding_revision: u64,
+            other_signature: SignatureOf<T>,
+        ) -> DispatchResult {
+            let signer = ensure_signed(origin)?;
+            let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id, expected_binding_revision)?;
+            let [Some(main), Some(first), Some(second)] = &accounts else {
+                return Err(Error::<T>::CidAccountIdBindingMismatch.into());
+            };
+            let bound = [main, first, second];
+            let index = slot.index();
+            let signer_index = bound.iter().position(|account| *account == &signer)
+                .filter(|signer_index| *signer_index != index)
+                .ok_or(Error::<T>::CidAccountIdBindingMismatch)?;
+            let other_index = 3 - index - signer_index;
+            let payload = SelfRebindAuthorization {
+                mode: RebindMode::DualSigned,
                 genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
                 cid_number: cid_number.clone(),
-                account_id: account_id.clone(),
-                expected_binding_revision: 0,
-                expires_at,
-            }
-            .encode();
-            Self::ensure_occupy_signature(&account_id, &payload, &citizen_signature)?;
-            // 一账户一 CID + CID 未被他人绑(复用双向闭环校验)。 / One account one CID + CID is not bound by others (reuse two-way closed-loop verification).
-            Self::ensure_account_id_binding_available(&cid_number, &account_id)?;
-            // 占号:actor_cid 作 registrar、居住地空(匿名去地域); / Occupy number: actor_cid as registrar, place of residence empty (anonymously go to the region);
-            // commitment = blake2_256(account_id),格式+类型+全局原子查重在 do_occupy_cid 内。 / Commitment = blake2_256(account_id), format + type + global atomic check weight in do_occupy_cid.
-            let commitment = blake2_256(&account_id.encode());
-            let empty_area = AreaCodeBound::default();
-            Self::do_occupy_cid(
-                &actor_cid_number,
-                &cid_number,
-                &commitment,
-                &empty_area,
-                &empty_area,
-            )?;
-            // 占即绑:写双向绑定(匿名 CID = 有绑定、无 VotingIdentity)。 / Occupy binding: write two-way binding (anonymous CID = with binding, no VotingIdentity).
-            Self::bind_account_id(&cid_number, &account_id);
-            Ok(())
+                slot,
+                current_account_id: bound[index].clone(),
+                new_account_id: new_account_id.clone(),
+                expected_binding_revision,
+            }.encode();
+            Self::ensure_rebind_signature(bound[other_index], &payload, &other_signature)?;
+            Self::apply_rebind(cid_number, slot, accounts, new_account_id, expected_binding_revision)
         }
 
         /// 吊销:登记表墓碑(Active→Revoked,永不复用);号已绑定链上身份 / Revocation: Registration form tombstone (Active→Revoked, never reused); the number has been bound to the identity on the chain
@@ -1902,24 +1870,65 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 初次登记或候选升级时校验 CID↔账户双向绑定没有指向另一主体。 / When registering for the first time or candidate for upgrade, check that the two-way binding of the CID↔ account does not point to another subject.
-        fn ensure_account_id_binding_available(
+        fn occupy_authorization(
             cid_number: &CidNumberBound,
-            account: &T::AccountId,
-        ) -> DispatchResult {
-            if let Some(existing) = AccountIdByCid::<T>::get(cid_number) {
-                ensure!(
-                    existing == *account,
-                    Error::<T>::CidAccountIdBindingMismatch
-                );
+            accounts: &[T::AccountId; 3],
+            expires_at: u64,
+        ) -> Result<Vec<u8>, DispatchError> {
+            Self::ensure_valid_self_registrable_cid(cid_number)?;
+            ensure!(
+                !CidRegistry::<T>::contains_key(cid_number)
+                    && !AccountIdByCid::<T>::contains_key(cid_number)
+                    && !BackupAccountsByCid::<T>::contains_key(cid_number)
+                    && !BindingRevisionByCid::<T>::contains_key(cid_number),
+                Error::<T>::CidAlreadyOccupied
+            );
+            Self::binding_authorization(cid_number, accounts, 0, expires_at)
+        }
+
+        fn binding_authorization(
+            cid_number: &CidNumberBound,
+            accounts: &[T::AccountId; 3],
+            expected_binding_revision: u64,
+            expires_at: u64,
+        ) -> Result<Vec<u8>, DispatchError> {
+            ensure!(Self::distinct_accounts(accounts), Error::<T>::DuplicateBindingAccount);
+            let first_free_slot = if expected_binding_revision == 0 { 0 } else { 1 };
+            for account in &accounts[first_free_slot..] {
+                ensure!(!CidByAccountId::<T>::contains_key(account), Error::<T>::AccountIdAlreadyBoundToAnotherCid);
             }
-            if let Some(existing) = CidByAccountId::<T>::get(account) {
-                ensure!(
-                    existing == *cid_number,
-                    Error::<T>::AccountIdAlreadyBoundToAnotherCid
-                );
+            Self::ensure_cid_authorization_window(expires_at)?;
+            Ok(CidOccupyAuthorization {
+                genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
+                cid_number: cid_number.clone(),
+                accounts: accounts.clone(),
+                expected_binding_revision,
+                expires_at,
+            }.encode())
+        }
+
+        pub fn distinct_accounts(accounts: &[T::AccountId; 3]) -> bool {
+            accounts[0] != accounts[1] && accounts[0] != accounts[2] && accounts[1] != accounts[2]
+        }
+
+        pub fn cid_for_signer(who: &T::AccountId) -> Option<CidNumberBound> {
+            let cid_number = CidByAccountId::<T>::get(who)?;
+            let main = AccountIdByCid::<T>::get(&cid_number)?;
+            if &main == who {
+                return Some(cid_number);
             }
-            Ok(())
+            BackupAccountsByCid::<T>::get(&cid_number)
+                .filter(|backups| !backups.contains(&main) && backups[0] != backups[1] && backups.contains(who))
+                .map(|_| cid_number)
+        }
+
+        pub fn binding_accounts(cid_number: &CidNumberBound) -> Option<[T::AccountId; 3]> {
+            let main = AccountIdByCid::<T>::get(cid_number)?;
+            let [first, second] = BackupAccountsByCid::<T>::get(cid_number)?;
+            let accounts = [main, first, second];
+            (Self::distinct_accounts(&accounts) && accounts.iter().all(|account|
+                CidByAccountId::<T>::get(account).as_ref() == Some(cid_number)
+            )).then_some(accounts)
         }
 
         /// 身份资料更新只能使用该永久 CID 当前绑定的账户；CID 主键和账户绑定都不属于本入口可变字段。 / Identity information update can only use the account currently bound by the permanent CID; the CID primary key and the account binding are not part of the variable fields of this entrance.
@@ -1935,67 +1944,92 @@ pub mod pallet {
             Ok(())
         }
 
-        fn bind_account_id(cid_number: &CidNumberBound, account: &T::AccountId) -> u64 {
-            AccountIdByCid::<T>::insert(cid_number, account);
+        fn register_accounts(
+            registrar: &CidNumberBound,
+            cid_number: &CidNumberBound,
+            accounts: [T::AccountId; 3],
+        ) -> DispatchResult {
+            let commitment = blake2_256(&accounts[0].encode());
+            let empty_area = AreaCodeBound::default();
+            Self::do_occupy_cid(registrar, cid_number, &commitment, &empty_area, &empty_area)?;
+            let [main, first, second] = accounts;
+            AccountIdByCid::<T>::insert(cid_number, &main);
+            Self::register_binding_account(cid_number, &main);
+            Self::register_backups(cid_number, [first, second]);
+            BindingRevisionByCid::<T>::insert(cid_number, 1);
+            Ok(())
+        }
+
+        fn register_backups(cid_number: &CidNumberBound, backups: [T::AccountId; 2]) {
+            for account in &backups {
+                Self::register_binding_account(cid_number, account);
+            }
+            BackupAccountsByCid::<T>::insert(cid_number, backups);
+        }
+
+        pub fn register_binding_account(cid_number: &CidNumberBound, account: &T::AccountId) {
             CidByAccountId::<T>::insert(account, cid_number);
             <T::OnAccountRegistered as frame_support::traits::OnNewAccount<T::AccountId>>::on_new_account(account);
-            if let Some(binding_revision) = BindingRevisionByCid::<T>::get(cid_number) {
-                return binding_revision;
-            }
-            BindingRevisionByCid::<T>::insert(cid_number, 1);
-            1
         }
 
-        /// 换绑:删除当前账户反向索引、写入新双向绑定并把 revision 严格推进一轮。 / Rebinding: Delete the reverse index of the current account, write a new two-way binding and strictly promote the revision for a round.
-        fn rebind_account_id(
+        fn rebind_accounts(
             cid_number: &CidNumberBound,
-            current_account_id: &T::AccountId,
+            slot: CidSlot,
             new_account_id: &T::AccountId,
             expected_binding_revision: u64,
-        ) -> Result<u64, DispatchError> {
-            let binding_revision = expected_binding_revision
-                .checked_add(1)
-                .ok_or(Error::<T>::BindingRevisionOverflow)?;
-            CidByAccountId::<T>::remove(current_account_id);
-            AccountIdByCid::<T>::insert(cid_number, new_account_id);
-            CidByAccountId::<T>::insert(new_account_id, cid_number);
-            <T::OnAccountRegistered as frame_support::traits::OnNewAccount<T::AccountId>>::on_new_account(new_account_id);
-            BindingRevisionByCid::<T>::insert(cid_number, binding_revision);
-            Ok(binding_revision)
+        ) -> Result<[Option<T::AccountId>; 3], DispatchError> {
+            let main = AccountIdByCid::<T>::get(cid_number).ok_or(Error::<T>::NotBoundToAnyCid)?;
+            Self::ensure_cid_occupied_active(cid_number)?;
+            let accounts = if BackupAccountsByCid::<T>::contains_key(cid_number) {
+                Self::binding_accounts(cid_number)
+                    .ok_or(Error::<T>::CidAccountIdBindingMismatch)?
+                    .map(Some)
+            } else {
+                ensure!(
+                    CidByAccountId::<T>::get(&main).as_ref() == Some(cid_number),
+                    Error::<T>::CidAccountIdBindingMismatch
+                );
+                [Some(main), None, None]
+            };
+            let current = accounts[slot.index()].as_ref()
+                .ok_or(Error::<T>::CidAccountIdBindingMismatch)?;
+            ensure!(current != new_account_id, Error::<T>::RebindAccountIdUnchanged);
+            ensure!(!accounts.iter().flatten().any(|account| account == new_account_id), Error::<T>::DuplicateBindingAccount);
+            ensure!(!CidByAccountId::<T>::contains_key(new_account_id), Error::<T>::AccountIdAlreadyBoundToAnotherCid);
+            Self::ensure_expected_binding_revision(cid_number, expected_binding_revision)?;
+            Ok(accounts)
         }
 
-        /// 原账户自助换绑使用独立结构，不改变注册局新账户授权的期限协议。 / The original account self-service binding uses an independent structure, and does not change the term agreement of the new account authorization of the registry.
-        fn self_rebind_authorization(
+        fn apply_rebind(
             cid_number: CidNumberBound,
-            current_account_id: T::AccountId,
+            slot: CidSlot,
+            mut accounts: [Option<T::AccountId>; 3],
             new_account_id: T::AccountId,
             expected_binding_revision: u64,
-        ) -> SelfRebindAuthorization<T::Hash, T::AccountId> {
-            SelfRebindAuthorization {
-                genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
-                cid_number,
-                current_account_id,
-                new_account_id,
-                expected_binding_revision,
+        ) -> DispatchResult {
+            let binding_revision = expected_binding_revision.checked_add(1).ok_or(Error::<T>::BindingRevisionOverflow)?;
+            let previous_account_id = accounts[slot.index()].replace(new_account_id.clone())
+                .ok_or(Error::<T>::CidAccountIdBindingMismatch)?;
+            match slot {
+                CidSlot::Main => AccountIdByCid::<T>::insert(&cid_number, &new_account_id),
+                CidSlot::First | CidSlot::Second => {
+                    let [_, Some(first), Some(second)] = accounts else {
+                        return Err(Error::<T>::CidAccountIdBindingMismatch.into());
+                    };
+                    BackupAccountsByCid::<T>::insert(&cid_number, [first, second]);
+                }
             }
-        }
-
-        /// 构造注册局代办换绑载荷；字段声明顺序即 SCALE 协议顺序。 / The structure registry replaces the binding load on behalf of the bureau; the order of field declaration is the order of the SCALE protocol.
-        fn rebind_authorization(
-            cid_number: CidNumberBound,
-            current_account_id: T::AccountId,
-            new_account_id: T::AccountId,
-            expected_binding_revision: u64,
-            expires_at: u64,
-        ) -> CidRebindAuthorization<T::Hash, T::AccountId> {
-            CidRebindAuthorization {
-                genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
+            CidByAccountId::<T>::remove(&previous_account_id);
+            Self::register_binding_account(&cid_number, &new_account_id);
+            BindingRevisionByCid::<T>::insert(&cid_number, binding_revision);
+            Self::deposit_event(Event::<T>::CidAccountIdRebound {
                 cid_number,
-                current_account_id,
+                slot,
+                previous_account_id,
                 new_account_id,
-                expected_binding_revision,
-                expires_at,
-            }
+                binding_revision,
+            });
+            Ok(())
         }
 
         fn ensure_expected_binding_revision(
@@ -2565,14 +2599,22 @@ pub mod pallet {
             else {
                 return Ok(None);
             };
-            if Self::read_person_value::<T::AccountId>(
+            let Some(main) = Self::read_person_value::<T::AccountId>(
                 &AccountIdByCid::<T>::hashed_key_for(&cid),
                 &read,
-            )?
-            .as_ref()
-                != Some(wallet)
-            {
+            )? else {
                 return Ok(None);
+            };
+            if &main != wallet {
+                let backups = Self::read_person_value::<[T::AccountId; 2]>(
+                    &BackupAccountsByCid::<T>::hashed_key_for(&cid),
+                    &read,
+                )?;
+                if !backups.is_some_and(|accounts|
+                    !accounts.contains(&main) && accounts[0] != accounts[1] && accounts.contains(wallet)
+                ) {
+                    return Ok(None);
+                }
             }
             Ok(Self::active_person_at(&cid, &read)?.then_some(cid))
         }
@@ -2639,10 +2681,7 @@ pub mod pallet {
         /// 账户反向 CID、CID 正向账户、CID 身份和 CID 登记状态必须同时一致；身份或 / Account reverse CID, CID forward account, CID identity and CID registration status must be consistent at the same time; identity or
         /// CID 已吊销、任一方向绑定缺失或错配都返回 `None`，不得退化为裸账户授权。 / CID has been revoked, missing or mismatched binding in any direction will return `None` and shall not be degenerated into bare account authorization.
         pub fn citizen_subject(who: &T::AccountId) -> Option<CitizenSubject<T::AccountId>> {
-            let cid_number = CidByAccountId::<T>::get(who)?;
-            if AccountIdByCid::<T>::get(&cid_number).as_ref() != Some(who) {
-                return None;
-            }
+            let cid_number = Self::cid_for_signer(who)?;
             let identity = VotingIdentityByCid::<T>::get(&cid_number)?;
             if identity.citizen_status != CitizenStatus::Normal {
                 return None;
@@ -2716,11 +2755,7 @@ pub mod pallet {
             who: &T::AccountId,
             population_data: &PopulationData,
         ) -> Option<CitizenSubject<T::AccountId>> {
-            // 历史资格跟随永久 CID；账户只负责当前交易签名和 CID 反向解析。 / Historical qualifications follow the permanent CID; the account is only responsible for the current transaction signature and CID reverse analysis.
-            let cid_number = CidByAccountId::<T>::get(who)?;
-            if AccountIdByCid::<T>::get(&cid_number).as_ref() != Some(who) {
-                return None;
-            }
+            let cid_number = Self::cid_for_signer(who)?;
             let identity =
                 Self::identity_at_revision(&cid_number, population_data.eligibility_revision)?;
             (Self::identity_counts_as_voter(&identity)

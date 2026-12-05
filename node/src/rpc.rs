@@ -83,33 +83,50 @@ pub(crate) fn identity_binding(
             None::<()>,
         ));
     }
-    let forward = decoded::<AccountId>(read(
-        at,
-        identity::AccountIdByCid::<runtime::Runtime>::hashed_key_for(cid),
+    let mismatch = || jsonrpsee::types::ErrorObjectOwned::owned(
+        -32012, "identity_binding_mismatch", None::<()>,
+    );
+    let main = decoded::<AccountId>(read(
+        at, identity::AccountIdByCid::<runtime::Runtime>::hashed_key_for(cid),
+    )?)?.ok_or_else(mismatch)?;
+    let backups = decoded::<[AccountId; 2]>(read(
+        at, identity::BackupAccountsByCid::<runtime::Runtime>::hashed_key_for(cid),
     )?)?;
-    let reverse = decoded::<identity::CidNumberBound>(read(
-        at,
-        identity::CidByAccountId::<runtime::Runtime>::hashed_key_for(account),
-    )?)?;
-    let revision = decoded::<u64>(read(
-        at,
-        identity::BindingRevisionByCid::<runtime::Runtime>::hashed_key_for(cid),
-    )?)?;
-    if forward.as_ref() != Some(account)
-        || reverse.as_ref() != Some(cid)
-        || !revision.is_some_and(|v| v > 0)
-    {
-        return Err(jsonrpsee::types::ErrorObjectOwned::owned(
-            -32012,
-            "identity_binding_mismatch",
-            None::<()>,
-        ));
+    let accounts = match backups {
+        Some([first, second]) => {
+            let complete = [main, first, second];
+            if !runtime::Identity::distinct_accounts(&complete) {
+                return Err(mismatch());
+            }
+            complete.map(Some)
+        }
+        None => [Some(main), None, None],
+    };
+    if !accounts.iter().flatten().any(|member| member == account) {
+        return Err(mismatch());
     }
+    for member in accounts.iter().flatten() {
+        let reverse = decoded::<identity::CidNumberBound>(read(
+            at, identity::CidByAccountId::<runtime::Runtime>::hashed_key_for(member),
+        )?)?;
+        if reverse.as_ref() != Some(cid) {
+            return Err(mismatch());
+        }
+    }
+    let revision = decoded::<u64>(read(
+        at, identity::BindingRevisionByCid::<runtime::Runtime>::hashed_key_for(cid),
+    )?)?.filter(|value| *value > 0).ok_or_else(mismatch)?;
     let cid = std::str::from_utf8(cid.as_slice()).map_err(|_| {
         jsonrpsee::types::ErrorObjectOwned::owned(-32010, "identity_state_unavailable", None::<()>)
     })?;
     Ok(Some(
-        serde_json::json!({"block":format!("0x{}",hex::encode(at.as_bytes())),"cid_number":cid,"account_id":format!("0x{}",hex::encode(account.encode())),"bind_rev":revision}),
+        serde_json::json!({
+            "block": format!("0x{}", hex::encode(at.as_bytes())),
+            "cid_number": cid,
+            "account_id": format!("0x{}", hex::encode(account.encode())),
+            "accounts": accounts.map(|member| member.map(|account| format!("0x{}", hex::encode(account.encode())))),
+            "bind_rev": revision
+        }),
     ))
 }
 

@@ -33,7 +33,7 @@ pub(crate) use qr_login::{
     admin_auth_qr_complete, admin_auth_qr_result, admin_auth_qr_sign_request,
 };
 pub use signature::parse_account_id_bytes;
-pub(crate) use signature::verify_admin_signature_bytes;
+pub use signature::verify_admin_signature_bytes;
 
 // 既有测试目录直接调用原挑战创建函数，生产接口不增加旁路。 / The existing test directory directly calls the original challenge to create the function, and the production interface does not add bypass.
 #[cfg(test)]

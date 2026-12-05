@@ -24,7 +24,7 @@ pub(crate) fn verify_admin_signature(
 ///   (`QR_V1|k|id|system|expires|principal`,与冷端 `signature_message.dart` 同源); / (`QR_V1|k|id|system|expires|principal`, same source as the cold end `signature_message.dart`);
 /// - 治理动作:`action_sign::verify_account_signature` 传 / - Governance action: `action_sign::verify_account_signature` transmission
 ///   `signing_message(OP_SIGN_ONCHINA_CONFIRM, payload)` 的 32 字节摘要。 / The 32-byte summary of `signing_message(OP_SIGN_ONCHINA_CONFIRM, payload)`.
-pub(crate) fn verify_admin_signature_bytes(
+pub fn verify_admin_signature_bytes(
     account_id: &str,
     message: &[u8],
     signature_text: &str,

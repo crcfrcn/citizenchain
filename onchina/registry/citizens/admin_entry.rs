@@ -33,6 +33,8 @@ use onchina::crypto::pubkey::normalize_account_id;
 pub(crate) struct AdminCreateCitizenInput {
     /// 人主体类型:CTZN(公民)/ NATP(居民)。必填,决定发号机构码,区分公民与居民。 / Human subject type: CTZN (citizen)/ NATP (resident). Required, decide the issuing agency code, distinguish between citizens and residents.
     pub(crate) cid_type: String,
+    #[serde(default)]
+    pub(crate) account_ids: Option<[String; 3]>,
 }
 
 /// 直接录入公民返回 DTO。 / Directly enter the citizen to return to DTO.

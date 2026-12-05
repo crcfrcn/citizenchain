@@ -21,11 +21,14 @@ export function readCatalog({source=sourceRoot}={}){
 }
 
 // 地区标签按标准语言层级查找，不保存另一份地区译文或产品偏好。
-function bundleFor(catalog,tag){
+function bundleTag(catalog,tag){
  const candidates=[tag,...tag.split('-').slice(0,-1).map((_v,i,a)=>a.slice(0,a.length-i).join('-'))];
  const found=candidates.find(code=>catalog.bundles[code]);
  if(!found)throw Error('语言资源未声明：'+tag);
- const own=catalog.bundles[found],parent=catalog.index.inherits[found];
+ return found;
+}
+function bundleFor(catalog,tag){
+ const found=bundleTag(catalog,tag),own=catalog.bundles[found],parent=catalog.index.inherits[found];
  return parent?{...bundleFor(catalog,parent),...own}:own;
 }
 
@@ -43,7 +46,8 @@ export function readNodeCatalog(options={}){
   }
   resources[code]={translation};
  }
- return {resources,parameters};
+ const menu=[...index.node.languages].sort((a,b)=>index.menu.indexOf(bundleTag(catalog,a))-index.menu.indexOf(bundleTag(catalog,b)));
+ return {resources,parameters,menu};
 }
 
 // 只在调用方拥有的本轮普通工程生成Flutter访问类，两个手机产品使用同一配方。

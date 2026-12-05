@@ -17,6 +17,7 @@ fn active_binding_requires_positive_revision() {
         residence_province_code: b"GD".to_vec(),
         residence_city_code: b"001".to_vec(),
         account_id: Some([3; 32]),
+        backups: None,
         binding_revision: Some(0),
         voting: None,
         candidate: None,
@@ -38,6 +39,7 @@ fn revoked_cid_has_no_active_binding_even_when_audit_mapping_remains() {
         residence_province_code: b"GD".to_vec(),
         residence_city_code: b"001".to_vec(),
         account_id: Some([3; 32]),
+        backups: None,
         binding_revision: Some(3),
         voting: None,
         candidate: None,
@@ -46,7 +48,7 @@ fn revoked_cid_has_no_active_binding_even_when_audit_mapping_remains() {
 }
 
 #[test]
-fn voting_or_candidate_requires_registry_rebind() {
+fn voting_identity_keeps_the_same_wallet_binding() {
     let snapshot = FinalizedCitizenIdentity {
         genesis_hash: [0; 32],
         identity_version: 0,
@@ -59,6 +61,7 @@ fn voting_or_candidate_requires_registry_rebind() {
         residence_province_code: b"GD".to_vec(),
         residence_city_code: b"001".to_vec(),
         account_id: Some([3; 32]),
+        backups: None,
         binding_revision: Some(2),
         voting: Some(FinalizedVotingIdentity {
             passport_valid_from: 20260101,
@@ -70,7 +73,8 @@ fn voting_or_candidate_requires_registry_rebind() {
         }),
         candidate: None,
     };
-    assert!(snapshot.registry_rebind_required());
+    assert_eq!(snapshot.account_at_slot(0), Some([3; 32]));
+    assert_eq!(snapshot.account_at_slot(1), None);
 }
 
 #[test]

@@ -1546,7 +1546,7 @@
   "请输入链上中国主机HTTPS密钥": "Inserisci la chiave HTTPS del host Onchain China",
   "请选择…": "Seleziona…",
   "请选择人员岗位": "Seleziona un ruolo del personale",
-  "请选择已验收的国家链": "Seleziona una catena nazionale accettata",
+  "请选择接收链": "Seleziona la chain ricevente",
   "请选择资产": "Seleziona un asset",
   "读取中": "Lettura",
   "读取中…": "Lettura...",
@@ -1690,7 +1690,7 @@
   "中国": "Cina",
   "支付金额": "Importo da pagare",
   "最少到账金额": "Importo minimo ricevuto",
-  "当前公民链：": "CitizenChain attuale: ",
+  "当前链：": "Chain attuale: ",
   "citizenWallet": "CitizenWallet",
   "productManual": "Manuale del prodotto",
   "walletLayersTitle": "Un portafoglio, cinque livelli",
@@ -2107,5 +2107,10 @@
   "activateTheInstitutionS": "Attiva prima il portafoglio di firma dell’istituto. L’idoneità a proporre viene verificata utilizzando il CID on-chain e il codice del ruolo.",
   "linkAClearingBank": "Collega una banca di compensazione prima di effettuare un deposito.",
   "readTheOnChain": "Leggi la tariffa on-chain prima di inviare",
-  "estimatedOnChainFee": "Commissione stimata sulla catena: {arg0} yuan"
+  "estimatedOnChainFee": "Commissione stimata sulla catena: {arg0} yuan",
+  "剪裁全节点": "Nodo completo potato",
+  "保留全部主链历史，清理淘汰分叉。": "Conserva tutta la cronologia canonica e rimuove le diramazioni abbandonate.",
+  "保留最近512个最终块的数据，减少存储占用。": "Conserva i dati degli ultimi 512 blocchi finalizzati per ridurre lo spazio su disco.",
+  "已保存，重启节点后生效。": "Salvato. Si applica al riavvio del nodo.",
+  "未运行": "Non in esecuzione"
 }

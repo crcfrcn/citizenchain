@@ -2,14 +2,32 @@
 // @ts-check
 import {IntlMessageFormat} from 'intl-messageformat';
 
-/** @typedef {{resources:Record<string,{translation:Record<string,string>}>,parameters:Record<string,string[]>}} Catalog */
+/** @typedef {{resources:Record<string,{translation:Record<string,string>}>,parameters:Record<string,string[]>,menu:string[]}} Catalog */
 
 /** @param {Catalog} catalog */
 export function resourcesFor(catalog){return catalog.resources;}
 
 /** @param {Catalog} catalog */
 export function languagesFor(catalog){
- return Object.keys(catalog.resources).map(code=>({code,label:catalog.resources[code].translation['languageName']}));
+ return catalog.menu.map(code=>({code,label:catalog.resources[code].translation['languageName']}));
+}
+
+/** 设备匹配只读支持语言，不使用菜单顺序决定兜底。
+ * @param {Catalog} catalog @param {readonly string[]} preferences */
+export function resolveDeviceLanguage(catalog,preferences){
+ const supported=Object.keys(catalog.resources);
+ for(const preference of preferences){
+  let locale;try{locale=new Intl.Locale(preference);}catch{continue;}
+  if(supported.includes(locale.baseName))return locale.baseName;
+  const candidates=supported.filter(code=>new Intl.Locale(code).language===locale.language);
+  if(!candidates.length)continue;
+  const full=locale.maximize();
+  return candidates.find(code=>{const value=new Intl.Locale(code).maximize();return value.region===full.region&&value.script===full.script;})
+   ??candidates.find(code=>new Intl.Locale(code).maximize().script===full.script)
+   ??candidates[0];
+ }
+ if(!Object.prototype.hasOwnProperty.call(catalog.resources,'en'))throw Error('语言资源缺少英文兜底');
+ return 'en';
 }
 
 /** @param {string} source @param {string} locale @param {Record<string,string|number>} values */

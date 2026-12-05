@@ -73,9 +73,10 @@ impl<T: Config> Pallet<T> {
                 return Ok(());
             }
         }
+        let payer = Self::current_account_id_for_cid(&subscriber_cid_number)?;
         Self::charge_and_schedule(
             subscriber_cid_number,
-            subscriber_account_id,
+            payer,
             issuer,
             plan,
             Some(expected_price_fen),
@@ -415,12 +416,13 @@ impl<T: Config> Pallet<T> {
             let base_end = add_calendar_period(now, new_plan.billing_period())
                 .ok_or(Error::<T>::CalendarOverflow)?;
 
+            let payer = Self::current_account_id_for_cid(&subscriber_cid_number)?;
             let (charged_now, paid_until) = if new_price > credit {
                 // 升档：立即补扣差额，新周期从现在起算。 / Upgrade: deduct the difference immediately, and the new cycle will start from now.
                 let charge = new_price.saturating_sub(credit);
                 let amount: BalanceOf<T> = charge.saturated_into();
                 T::Currency::transfer(
-                    &subscriber_account_id,
+                    &payer,
                     &payee,
                     amount,
                     ExistenceRequirement::KeepAlive,
@@ -448,7 +450,7 @@ impl<T: Config> Pallet<T> {
             Self::schedule_renewal(&key, paid_until);
             Self::deposit_event(Event::SubscriptionPlanChanged {
                 subscriber_cid_number,
-                payer_account_id: subscriber_account_id,
+                payer_account_id: payer,
                 issuer,
                 new_plan,
                 charged_now,

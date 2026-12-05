@@ -12,8 +12,8 @@ const GENESIS_STATE_RESOURCE_DIR: &str = "genesis-state";
 
 use primitives::core_const::CHAIN_ID;
 
-fn local_chain_db_dir(base_path: &std::path::Path) -> PathBuf {
-    base_path.join(CHAIN_ID).join("full")
+fn local_chain_db_dir(base_path: &std::path::Path, mode: nodecontrol::mode::NodeMode) -> PathBuf {
+    base_path.join(CHAIN_ID).join(mode.directory())
 }
 
 fn dir_has_entries(path: &std::path::Path) -> Result<bool, String> {
@@ -40,7 +40,7 @@ fn genesis_state_source(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn is_genesis_state_package(path: &std::path::Path) -> bool {
-    path.join("manifest.json").is_file() && path.join(CHAIN_ID).join("full").is_dir()
+    path.join("manifest.json").is_file() && ["canon", "pruned"].iter().any(|mode| path.join(CHAIN_ID).join(mode).is_dir())
 }
 
 fn has_genesis_state_marker(path: &std::path::Path) -> bool {
@@ -106,10 +106,11 @@ fn copy_dir_recursive(source: &std::path::Path, target: &std::path::Path) -> Res
 pub(crate) fn install_genesis_state_if_available(
     app: &AppHandle,
     base_path: &std::path::Path,
+    mode: nodecontrol::mode::NodeMode,
 ) -> Result<(), String> {
     let country = base_path.join(CHAIN_ID);
     let _lease = crate::cli::private_ledger_lease(&country)?;
-    let target_db = local_chain_db_dir(base_path);
+    let target_db = local_chain_db_dir(base_path, mode);
     if target_db.exists() {
         private::Directory::open(&target_db, false)?;
         if dir_has_entries(&target_db)? {
@@ -121,7 +122,7 @@ pub(crate) fn install_genesis_state_if_available(
     let Some(source_root) = genesis_state_source(app) else {
         return Ok(());
     };
-    let source_db = source_root.join(CHAIN_ID).join("full");
+    let source_db = source_root.join(CHAIN_ID).join(mode.directory());
     if !source_db.is_dir() {
         return Err(format!(
             "创世链状态包缺少数据库目录: {}",
@@ -135,7 +136,7 @@ pub(crate) fn install_genesis_state_if_available(
         .map_err(|e| format!("创建本地链目录失败({}): {e}", target_chain_dir.display()))?;
 
     // 只复制链数据库,不复制 keystore / network key。节点身份仍由本机生成和管理。 / Only copy the chain database, not keystore / network key. The node identity is still generated and managed by the local machine.
-    let tmp_db = target_chain_dir.join("full.genesis-copying");
+    let tmp_db = target_chain_dir.join(format!("{}.genesis-copying", mode.directory()));
     if tmp_db.exists() {
         fs::remove_dir_all(&tmp_db)
             .map_err(|e| format!("清理临时创世数据库目录失败({}): {e}", tmp_db.display()))?;
@@ -170,8 +171,9 @@ pub(crate) fn install_genesis_state_if_available(
 
 pub(crate) fn needs_local_chain_initialization(
     base_path: &std::path::Path,
+    mode: nodecontrol::mode::NodeMode,
 ) -> Result<bool, String> {
-    let target_db = local_chain_db_dir(base_path);
+    let target_db = local_chain_db_dir(base_path, mode);
     if !target_db.exists() {
         return Ok(true);
     }

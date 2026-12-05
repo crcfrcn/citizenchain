@@ -13,15 +13,15 @@ use sp_runtime::traits::Zero;
 
 use crate::{
     pallet::{
-        AccountIdByCid, BindingRevisionByCid, CidByAccountId, CidRegistry, Config,
+        AccountIdByCid, BackupAccountsByCid, BindingRevisionByCid, CidByAccountId, CidRegistry, Config,
         PopulationMaintenanceFault, PopulationReadyDate, VotingEligibilityVersionCount,
         VotingIdentityByCid,
     },
     AreaCodeBound, BenchmarkHelper, Call, CandidateIdentityPayload, CidNumberBound,
-    CidOccupyAuthorization, CidRebindAuthorization, CidRecord, CidRecordStatus,
+    CidOccupyAuthorization, CidRebindAuthorization, CidRecord, CidRecordStatus, CidSlot,
     CitizenIdentityAuthority, CitizenIdentityAuthorization, CitizenSex, CitizenStatus, FamilyName,
-    GivenName, Pallet, RoleCodeBound, SelfRebindAuthorization, VotingIdentityPayload,
-    MAX_CID_AUTHORIZATION_LIFETIME_SECS,
+    GivenName, Pallet, RebindMode, RoleCodeBound, SelfRebindAuthorization, VotingIdentityPayload,
+    MAX_CID_AUTHORIZATION_LIFETIME_SECS, SELF_OCCUPY_REGISTRAR,
 };
 
 const BENCHMARK_TIMESTAMP_MILLIS: u64 = 1_800_000_000_000;
@@ -170,6 +170,37 @@ fn seed_occupied<T: Config>(
     AccountIdByCid::<T>::insert(cid_number, account_id);
     CidByAccountId::<T>::insert(account_id, cid_number);
     BindingRevisionByCid::<T>::insert(cid_number, 1);
+}
+
+fn occupy_proofs<T: Config>(
+    cid: &CidNumberBound,
+    expected_binding_revision: u64,
+) -> ([T::AccountId; 3], u64, [crate::pallet::SignatureOf<T>; 3]) {
+    let signers = core::array::from_fn::<_, 3, _>(|_| signer::<T>());
+    let accounts = signers.clone().map(|(_, account)| account);
+    let expires = <T::TimeProvider as frame_support::traits::UnixTime>::now()
+        .as_secs().saturating_add(MAX_CID_AUTHORIZATION_LIFETIME_SECS);
+    let payload = CidOccupyAuthorization {
+        genesis_hash: genesis_hash::<T>(),
+        cid_number: cid.clone(),
+        accounts: accounts.clone(),
+        expected_binding_revision,
+        expires_at: expires,
+    };
+    let signatures = signers.map(|(signer, _)| signature::<T>(&signer, primitives::sign::OP_SIGN_CID_OCCUPY, &payload));
+    (accounts, expires, signatures)
+}
+
+fn seed_rebind<T: Config>(cid: &CidNumberBound, main: &T::AccountId) -> [BenchmarkSigner<T::AccountId>; 2] {
+    let registrar = CidNumberBound::truncate_from(SELF_OCCUPY_REGISTRAR.to_vec());
+    seed_occupied::<T>(&registrar, cid, main);
+    let backups = [signer::<T>(), signer::<T>()];
+    let accounts = backups.clone().map(|(_, account)| account);
+    for account in &accounts {
+        CidByAccountId::<T>::insert(account, cid);
+    }
+    BackupAccountsByCid::<T>::insert(cid, accounts);
+    backups
 }
 
 fn setup_registration<T: Config>(
@@ -377,25 +408,8 @@ mod benchmarks {
     fn occupy_cid() {
         set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
         let authority = authority::<T>();
-        let (signer, account_id) = signer::<T>();
         let cid_number = citizen_cid(6);
-        let expires_at = <T::TimeProvider as frame_support::traits::UnixTime>::now()
-            .as_secs()
-            .saturating_add(MAX_CID_AUTHORIZATION_LIFETIME_SECS);
-        let authorization = CidOccupyAuthorization {
-            genesis_hash: genesis_hash::<T>(),
-            cid_number: cid_number.clone(),
-            account_id: account_id.clone(),
-            expected_binding_revision: 0,
-            expires_at,
-        };
-        let signature = signature::<T>(
-            &signer,
-            primitives::sign::OP_SIGN_CID_OCCUPY,
-            &authorization,
-        );
-
-        let sufficients = frame_system::Pallet::<T>::sufficients(&account_id);
+        let (accounts, expires_at, signatures) = occupy_proofs::<T>(&cid_number, 0);
 
         #[extrinsic_call]
         _(
@@ -403,117 +417,129 @@ mod benchmarks {
             authority.1,
             authority.2,
             cid_number.clone(),
-            account_id.clone(),
+            accounts.clone(),
             expires_at,
-            signature,
+            signatures,
         );
 
-        assert!(CidRegistry::<T>::contains_key(&cid_number));
-        assert_eq!(frame_system::Pallet::<T>::sufficients(&account_id), sufficients);
-        assert_eq!(AccountIdByCid::<T>::get(&cid_number), Some(account_id));
-        assert_eq!(BindingRevisionByCid::<T>::get(&cid_number), Some(1));
+        assert_eq!(Pallet::<T>::binding_accounts(&cid_number), Some(accounts));
     }
 
     #[benchmark]
     fn self_occupy_cid() {
-        let account_id: T::AccountId = whitelisted_caller();
+        set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
         let cid_number = citizen_cid(7);
-
-        let sufficients = frame_system::Pallet::<T>::sufficients(&account_id);
+        let (accounts, expires_at, [_, first_signature, second_signature]) = occupy_proofs::<T>(&cid_number, 0);
+        let [main, first, second] = accounts.clone();
 
         #[extrinsic_call]
-        _(RawOrigin::Signed(account_id.clone()), cid_number.clone());
+        _(RawOrigin::Signed(main), cid_number.clone(), [first, second], expires_at, [first_signature, second_signature]);
 
-        assert!(CidRegistry::<T>::contains_key(&cid_number));
-        assert_eq!(frame_system::Pallet::<T>::sufficients(&account_id), sufficients);
-        assert_eq!(AccountIdByCid::<T>::get(&cid_number), Some(account_id));
+        assert_eq!(Pallet::<T>::binding_accounts(&cid_number), Some(accounts));
+    }
+
+    #[benchmark]
+    fn bind_backups() {
+        set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
+        let cid_number = citizen_cid(11);
+        let (accounts, expires_at, [_, first_signature, second_signature]) =
+            occupy_proofs::<T>(&cid_number, 1);
+        let [main, first, second] = accounts.clone();
+        let registrar = CidNumberBound::truncate_from(SELF_OCCUPY_REGISTRAR.to_vec());
+        seed_occupied::<T>(&registrar, &cid_number, &main);
+
+        #[extrinsic_call]
+        _(
+            RawOrigin::Signed(main),
+            cid_number.clone(),
+            [first, second],
+            1,
+            expires_at,
+            [first_signature, second_signature],
+        );
+
+        assert_eq!(Pallet::<T>::binding_accounts(&cid_number), Some(accounts));
+        assert_eq!(BindingRevisionByCid::<T>::get(&cid_number), Some(2));
     }
 
     #[benchmark]
     fn self_rebind_cid_account_id() {
         set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        // 先自助占号建立当前绑定，再换绑到新账户。 / First, self-service account to establish the current binding, and then change the binding to the new account.
         let (current_signer, current_account_id) = signer::<T>();
         let new_account_id: T::AccountId = whitelisted_caller();
         let cid_number = citizen_cid(8);
-        Pallet::<T>::self_occupy_cid(
-            RawOrigin::Signed(current_account_id.clone()).into(),
-            cid_number.clone(),
-        )
-        .expect("self occupy sets up the binding");
+        let _ = seed_rebind::<T>(&cid_number, &current_account_id);
         let authorization = SelfRebindAuthorization {
+            mode: RebindMode::SelfSigned,
             genesis_hash: genesis_hash::<T>(),
             cid_number: cid_number.clone(),
+            slot: CidSlot::Main,
             current_account_id,
             new_account_id: new_account_id.clone(),
             expected_binding_revision: 1,
         };
-        let signature = signature::<T>(
-            &current_signer,
-            primitives::sign::OP_SIGN_CID_REBIND,
-            &authorization,
-        );
-
-        let sufficients = frame_system::Pallet::<T>::sufficients(&new_account_id);
+        let signature = signature::<T>(&current_signer, primitives::sign::OP_SIGN_CID_REBIND, &authorization);
 
         #[extrinsic_call]
-        _(
-            RawOrigin::Signed(new_account_id.clone()),
-            cid_number.clone(),
-            1,
-            signature,
-        );
+        _(RawOrigin::Signed(new_account_id.clone()), cid_number.clone(), CidSlot::Main, 1, signature);
 
-        assert_eq!(frame_system::Pallet::<T>::sufficients(&new_account_id), sufficients);
         assert_eq!(AccountIdByCid::<T>::get(&cid_number), Some(new_account_id));
+        assert_eq!(BindingRevisionByCid::<T>::get(&cid_number), Some(2));
+    }
+
+    #[benchmark]
+    fn dual_rebind_cid_account_id() {
+        set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
+        let (_, current_account_id) = signer::<T>();
+        let new_account_id: T::AccountId = whitelisted_caller();
+        let cid_number = citizen_cid(10);
+        let [(other, first), (_, submitter)] = seed_rebind::<T>(&cid_number, &current_account_id);
+        let authorization = SelfRebindAuthorization {
+            mode: RebindMode::DualSigned,
+            genesis_hash: genesis_hash::<T>(),
+            cid_number: cid_number.clone(),
+            slot: CidSlot::Main,
+            current_account_id,
+            new_account_id: new_account_id.clone(),
+            expected_binding_revision: 1,
+        };
+        let signature = signature::<T>(&other, primitives::sign::OP_SIGN_CID_REBIND, &authorization);
+
+        #[extrinsic_call]
+        _(RawOrigin::Signed(submitter.clone()), cid_number.clone(), CidSlot::Main, new_account_id.clone(), 1, signature);
+
+        assert_eq!(Pallet::<T>::binding_accounts(&cid_number), Some([new_account_id, first, submitter]));
         assert_eq!(BindingRevisionByCid::<T>::get(&cid_number), Some(2));
     }
 
     #[benchmark]
     fn registrar_rebind_cid() {
         set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        // 先自助占号建立当前绑定，再由注册局代换绑到新账户。 / First, self-service account to establish the current binding, and then the registry will bind it to the new account.
         let authority = authority::<T>();
         let current_account_id: T::AccountId = account("registrar_rebind_current", 0, 0);
         let (new_signer, new_account_id) = signer::<T>();
         let cid_number = citizen_cid(9);
-        Pallet::<T>::self_occupy_cid(
-            RawOrigin::Signed(current_account_id.clone()).into(),
-            cid_number.clone(),
-        )
-        .expect("self occupy sets up the binding");
+        let _ = seed_rebind::<T>(&cid_number, &current_account_id);
         let expires_at = <T::TimeProvider as frame_support::traits::UnixTime>::now()
             .as_secs()
             .saturating_add(MAX_CID_AUTHORIZATION_LIFETIME_SECS);
         let authorization = CidRebindAuthorization {
             genesis_hash: genesis_hash::<T>(),
             cid_number: cid_number.clone(),
+            slot: CidSlot::Main,
             current_account_id,
             new_account_id: new_account_id.clone(),
             expected_binding_revision: 1,
             expires_at,
         };
-        let signature = signature::<T>(
-            &new_signer,
-            primitives::sign::OP_SIGN_CID_REGISTRAR_REBIND,
-            &authorization,
-        );
-
-        let sufficients = frame_system::Pallet::<T>::sufficients(&new_account_id);
+        let signature = signature::<T>(&new_signer, primitives::sign::OP_SIGN_CID_REGISTRAR_REBIND, &authorization);
 
         #[extrinsic_call]
         _(
-            RawOrigin::Signed(authority.0),
-            authority.1,
-            authority.2,
-            cid_number.clone(),
-            new_account_id.clone(),
-            1,
-            expires_at,
-            signature,
+            RawOrigin::Signed(authority.0), authority.1, authority.2,
+            cid_number.clone(), CidSlot::Main, new_account_id.clone(), 1, expires_at, signature,
         );
 
-        assert_eq!(frame_system::Pallet::<T>::sufficients(&new_account_id), sufficients);
         assert_eq!(AccountIdByCid::<T>::get(&cid_number), Some(new_account_id));
         assert_eq!(BindingRevisionByCid::<T>::get(&cid_number), Some(2));
     }

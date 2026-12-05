@@ -109,7 +109,6 @@ pub(crate) struct FinalizedCitizenBindingOutput {
     pub(crate) binding_revision: Option<u64>,
     pub(crate) voting_identity: bool,
     pub(crate) candidate_identity: bool,
-    pub(crate) registry_rebind_required: bool,
     pub(crate) registrar_cid_number: Option<String>,
     pub(crate) finalized_block_number: u32,
     pub(crate) finalized_block_hash: String,
@@ -162,7 +161,6 @@ pub(crate) async fn finalized_citizen_binding(
             binding_revision: snapshot.binding_revision,
             voting_identity: snapshot.voting.is_some(),
             candidate_identity: snapshot.candidate.is_some(),
-            registry_rebind_required: snapshot.registry_rebind_required(),
             registrar_cid_number: snapshot
                 .registrar_cid_number
                 .map(|value| String::from_utf8_lossy(&value).into_owned()),

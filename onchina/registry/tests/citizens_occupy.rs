@@ -50,6 +50,7 @@ fn finalized_snapshot(
         residence_province_code: b"GD".to_vec(),
         residence_city_code: b"001".to_vec(),
         account_id,
+        backups: None,
         binding_revision,
         identity_version: 0,
         voting: None,
@@ -95,6 +96,8 @@ fn finalized_target_rejects_pending_failed_and_accepts_only_exact_target() {
     let current_account_id = [0x11u8; 32];
     let new_account_id = [0x22u8; 32];
     let expectation = FinalizedBindingExpectation {
+        slot: 0,
+        expected_backups: None,
         genesis_hash: [0xaau8; 32],
         current_binding: Some((current_account_id, 7)),
         target_account_id: new_account_id,
@@ -160,6 +163,8 @@ fn finalized_occupy_target_requires_same_registrar_and_account_commitment() {
     let registrar = b"CN001-CREG-0001".to_vec();
     let commitment = blake2_256(&account_id);
     let expectation = FinalizedBindingExpectation {
+        slot: 0,
+        expected_backups: None,
         genesis_hash: [0xaau8; 32],
         current_binding: None,
         target_account_id: account_id,
@@ -194,26 +199,19 @@ fn finalized_occupy_target_requires_same_registrar_and_account_commitment() {
 ///        ‖ account_id(32 裸字节) ‖ expires_at(u64 LE) ‖ Compact(len)+occupy_signature。 / ‖ account_id(32 naked bytes) ‖ expires_at(u64 LE) ‖ Compact(len)+occupy_signature.
 #[test]
 fn encode_occupy_cid_call_byte_golden() {
-    let account_id = [0x11u8; 32];
-    let occupy_signature = [0x22u8; 4];
+    let accounts = [[0x11u8; 32], [0x33u8; 32], [0x44u8; 32]];
+    let signatures = [vec![0x22u8; 4], vec![0x33u8; 4], vec![0x44u8; 4]];
     let out = encode_occupy_cid_call(
         "A",
         "B",
         "C",
-        &account_id,
+        &accounts,
         0x0102_0304_0506_0708,
-        &occupy_signature,
+        &signatures,
     );
-    // 0a06 | 04 41 | 04 42 | 04 43 | 11*32 | 0807060504030201 | 10 | 22*4
-    let expected = concat!(
-        "0a06",
-        "0441",
-        "0442",
-        "0443",
-        "1111111111111111111111111111111111111111111111111111111111111111",
-        "0807060504030201",
-        "10",
-        "22222222",
+    let expected = format!(
+        "0a06044104420443{}{}{}0807060504030201102222222210333333331044444444",
+        "11".repeat(32), "33".repeat(32), "44".repeat(32),
     );
     assert_eq!(hex::encode(out), expected);
 }
@@ -227,6 +225,7 @@ fn encode_registrar_rebind_cid_call_byte_golden() {
         "A",
         "B",
         "C",
+        2,
         &new_account_id,
         0x1112_1314_1516_1718,
         0x0102_0304_0506_0708,
@@ -238,6 +237,7 @@ fn encode_registrar_rebind_cid_call_byte_golden() {
         "0441",
         "0442",
         "0443",
+        "02",
         "1111111111111111111111111111111111111111111111111111111111111111",
         "1817161514131211",
         "0807060504030201",
@@ -252,11 +252,12 @@ fn encode_registrar_rebind_cid_call_byte_golden() {
 fn verify_occupy_signature_roundtrip_and_domain_separation() {
     let pair = sr25519::Pair::from_seed(&[7u8; 32]);
     let account = pair.public().0;
+    let accounts = [account, [3; 32], [4; 32]];
     let account_hex = format!("0x{}", hex::encode(account));
     let cid = "CN220-CTZN2-198805200-2026";
     let genesis_hash = [0xabu8; 32];
     let expires_at = 1_800_000_000;
-    let payload = encode_cid_occupy_authorization(&genesis_hash, cid, &account, expires_at);
+    let payload = encode_cid_occupy_authorization(&genesis_hash, cid, &accounts, expires_at);
     let msg = primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_OCCUPY, &payload);
     let sig_hex = format!("0x{}", hex::encode(pair.sign(&msg).0));
 
@@ -269,7 +270,7 @@ fn verify_occupy_signature_roundtrip_and_domain_separation() {
     let changed_cid = encode_cid_occupy_authorization(
         &genesis_hash,
         "CN220-CTZN2-000000000-2026",
-        &account,
+        &accounts,
         expires_at,
     );
     assert!(!verify_occupy_signature(
@@ -277,14 +278,14 @@ fn verify_occupy_signature_roundtrip_and_domain_separation() {
         &changed_cid,
         sig_hex.as_str()
     ));
-    let changed_genesis = encode_cid_occupy_authorization(&[0xacu8; 32], cid, &account, expires_at);
+    let changed_genesis = encode_cid_occupy_authorization(&[0xacu8; 32], cid, &accounts, expires_at);
     assert!(!verify_occupy_signature(
         account_hex.as_str(),
         &changed_genesis,
         sig_hex.as_str()
     ));
     let changed_expiry =
-        encode_cid_occupy_authorization(&genesis_hash, cid, &account, expires_at + 1);
+        encode_cid_occupy_authorization(&genesis_hash, cid, &accounts, expires_at + 1);
     assert!(!verify_occupy_signature(
         account_hex.as_str(),
         &changed_expiry,
@@ -312,6 +313,7 @@ fn verify_registrar_rebind_signature_roundtrip_and_domain_separation() {
     let payload = encode_cid_rebind_authorization(
         &genesis_hash,
         cid,
+        2,
         &current_account,
         &account,
         expected_binding_revision,
@@ -330,6 +332,7 @@ fn verify_registrar_rebind_signature_roundtrip_and_domain_separation() {
         encode_cid_rebind_authorization(
             &[0xceu8; 32],
             cid,
+            2,
             &current_account,
             &account,
             expected_binding_revision,
@@ -338,6 +341,7 @@ fn verify_registrar_rebind_signature_roundtrip_and_domain_separation() {
         encode_cid_rebind_authorization(
             &genesis_hash,
             cid,
+            2,
             &[0x45u8; 32],
             &account,
             expected_binding_revision,
@@ -346,6 +350,7 @@ fn verify_registrar_rebind_signature_roundtrip_and_domain_separation() {
         encode_cid_rebind_authorization(
             &genesis_hash,
             cid,
+            2,
             &current_account,
             &account,
             expected_binding_revision + 1,
@@ -354,6 +359,7 @@ fn verify_registrar_rebind_signature_roundtrip_and_domain_separation() {
         encode_cid_rebind_authorization(
             &genesis_hash,
             cid,
+            2,
             &current_account,
             &account,
             expected_binding_revision,
@@ -384,6 +390,7 @@ fn verify_current_account_signature_requires_chain_current_account_and_own_domai
     let payload = encode_cid_rebind_authorization(
         &[0xaau8; 32],
         "CN330-NATP3-111111111-2026",
+        2,
         &current_account,
         &new_account,
         7,

@@ -15,8 +15,8 @@ describe('公民业务后端自动授权的前端契约', () => {
         { run: () => api.prepareCitizenOnchainSignature(auth, 'cid', 'wallet', 'voting'), path: '/api/admin/citizens/cid/onchain/prepare', body: { accountId: 'wallet', identityLevel: 'voting' }, passkey: false },
         { run: () => api.prepareCitizenOnchainSignature(auth, 'cid', 'wallet', 'candidate'), path: '/api/admin/citizens/cid/onchain/prepare', body: { accountId: 'wallet', identityLevel: 'candidate' }, passkey: false },
         { run: () => api.completeCitizenOnchainSignature(auth, 'cid', 'wallet', 'voting', 'response'), path: '/api/admin/citizens/cid/onchain/complete', body: { accountId: 'wallet', identityLevel: 'voting', signResponse: 'response' }, passkey: true },
-        { run: () => api.prepareCitizenOccupy(auth, { cidType: 'CTZN' }), path: '/api/admin/citizens', body: { cidType: 'CTZN' }, passkey: true },
-        { run: () => api.prepareCitizenRebind(auth, 'cid'), path: '/api/admin/citizens/rebind/prepare', body: { cidNumber: 'cid' }, passkey: true },
+        { run: () => api.prepareCitizenOccupy(auth, { cidType: 'CTZN', accountIds: ['main','first','second'] }), path: '/api/admin/citizens', body: { cidType: 'CTZN', accountIds: ['main','first','second'] }, passkey: true },
+        { run: () => api.prepareCitizenRebind(auth, 'cid', 1, 'target'), path: '/api/admin/citizens/rebind/prepare', body: { cidNumber: 'cid', slot: 1, newAccountId: 'target' }, passkey: true },
         { run: () => api.prepareCitizenRevoke(auth, 'cid'), path: '/api/admin/citizens/cid/onchain/revoke/prepare', body: {}, passkey: true },
       ]) {
         fetcher.mockClear(); vi.mocked(assertPasskey).mockClear();
@@ -42,7 +42,7 @@ describe('公民业务后端自动授权的前端契约', () => {
     const fetcher = vi.spyOn(globalThis, 'fetch');
     try {
       fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: 1003, message: '当前管理员无此业务办理权限' }), { status: 403 }));
-      await expect(api.prepareCitizenRebind(auth, 'cid')).rejects.toThrow('当前管理员无此业务办理权限');
+      await expect(api.prepareCitizenRebind(auth, 'cid', 1, 'target')).rejects.toThrow('当前管理员无此业务办理权限');
       expect(fetcher).toHaveBeenCalledTimes(1);
       expect(fetcher.mock.calls[0][0]).not.toContain('operation-roles');
       fetcher.mockClear();
@@ -75,7 +75,7 @@ browserTest('新增公民不显示岗位输入，取消无认证，占号保留�
   vi.doMock('@gmb/onchina-platform/qr/useChainSign', () => ({ useChainSign: (title: string) => ({ signChain: title.startsWith('请公民本人') ? citizenSign : adminSign, chainSignModal: null }), submitChainSign: submit }));
   vi.doMock('@gmb/onchina-platform/controls/notice', () => ({ notice: { success: vi.fn(), error } }));
   const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-    if (String(url) === '/api/admin/citizens') return new Response(JSON.stringify({ code: 0, data: { requestId: 'fixture-occupy', citizenSignRequest: 'fixture-occupy-code' } }));
+    if (String(url) === '/api/admin/citizens') return new Response(JSON.stringify({ code: 0, data: { requestId: 'fixture-occupy', citizenSignRequests: ['main-code', 'first-code', 'second-code'] } }));
     if (String(url) === '/api/admin/citizens/occupy/submit') return new Response(JSON.stringify({ code: 0, data: { requestId: 'fixture-admin', signRequest: 'fixture-admin-code' } }));
     throw new Error('unexpected request: ' + url);
   });
@@ -92,14 +92,22 @@ browserTest('新增公民不显示岗位输入，取消无认证，占号保留�
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(assertion).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();
+    for (const [id, value] of [['mainAccount','main'], ['firstBackup','first'], ['secondBackup','second']]) {
+      const input = document.getElementById(id) as HTMLInputElement;
+      expect(input).toBeTruthy();
+      await React.act(async () => {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      });
+    }
     await click('发起占号');
     await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
     expect(assertion).toHaveBeenCalledTimes(1);
-    expect(citizenSign).toHaveBeenCalledTimes(1);
+    expect(citizenSign).toHaveBeenCalledTimes(3);
     expect(adminSign).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(onCreated).toHaveBeenCalledWith('fixture-cid');
-    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ cidType: 'CTZN' });
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ cidType: 'CTZN', accountIds: ['main', 'first', 'second'] });
     expect(error).not.toHaveBeenCalled();
   } finally {
     await React.act(async () => root.unmount());

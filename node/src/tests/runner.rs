@@ -25,6 +25,8 @@ fn stopping_node_revokes_network_reader_before_shutdown_notification() {
         alive: alive.clone(),
         exit_error: Arc::new(Mutex::new(None)),
         network: network.clone(),
+        state_pruning: Some(sc_service::PruningMode::ArchiveCanonical),
+        blocks_pruning: sc_service::BlocksPruning::KeepFinalized,
     };
     drop(handle);
     assert!(!alive.load(Ordering::Acquire));
@@ -178,56 +180,31 @@ fn cleanup_panic_is_appended_without_overwriting_first_error() {
 }
 
 #[test]
-fn archive_cli_defaults_and_aliases_cannot_enable_pruning() {
+fn cli_defaults_to_canonical_and_preserves_sdk_pruning_options() {
     use sc_cli::CliConfiguration;
     let runtime = lifecycle_runtime();
-    for args in [
-        vec!["node", "--tmp"],
-        vec![
-            "node",
-            "--tmp",
-            "--state-pruning",
-            "archive",
-            "--blocks-pruning=archive",
-        ],
-        vec![
-            "node",
-            "--tmp",
-            "--pruning=archive",
-            "--keep-blocks",
-            "archive",
-        ],
-    ] {
-        let cli = crate::cli::Cli::parse_archive_from(args).unwrap();
-        let config = cli
-            .run
-            .create_configuration(&cli, runtime.handle().clone())
-            .unwrap();
-        assert!(matches!(
-            config.state_pruning,
-            Some(sc_service::PruningMode::ArchiveAll)
-        ));
-        assert_eq!(config.blocks_pruning, sc_service::BlocksPruning::KeepAll);
+    let default = crate::cli::Cli::parse_archive_from(["node", "--tmp"]).unwrap();
+    let default = default.run.create_configuration(&default, runtime.handle().clone()).unwrap();
+    assert_eq!(default.state_pruning, Some(sc_service::PruningMode::ArchiveCanonical));
+    assert_eq!(default.blocks_pruning, sc_service::BlocksPruning::KeepFinalized);
+    for value in ["archive", "archive-canonical", "512"] {
+        let state = format!("--state-pruning={value}");
+        let blocks = format!("--blocks-pruning={value}");
+        let cli = crate::cli::Cli::parse_archive_from(["node", "--tmp", &state, &blocks]).unwrap();
+        let config = cli.run.create_configuration(&cli, runtime.handle().clone()).unwrap();
+        let sdk: sc_cli::DatabasePruningMode = value.parse().unwrap();
+        assert_eq!(config.state_pruning, Some(sdk.into()));
+        assert_eq!(config.blocks_pruning, sdk.into());
     }
-    for flag in [
-        "--state-pruning=256",
-        "--pruning=256",
-        "--state-pruning=archive-canonical",
-        "--blocks-pruning=256",
-        "--keep-blocks=256",
-        "--blocks-pruning=archive-canonical",
-    ] {
-        assert!(
-            crate::cli::Cli::parse_archive_from(["node", flag]).is_err(),
-            "{flag}"
-        );
-    }
+    let cli = crate::cli::Cli::parse_archive_from(["node", "--tmp", "--pruning=512", "--keep-blocks=512"]).unwrap();
+    let config = cli.run.create_configuration(&cli, runtime.handle().clone()).unwrap();
+    assert_eq!(config.state_pruning, Some(sc_service::PruningMode::blocks_pruning(512)));
+    assert_eq!(config.blocks_pruning, sc_service::BlocksPruning::Some(512));
+    assert!(crate::cli::Cli::parse_archive_from(["node", "--state-pruning=invalid"]).is_err());
     for command in ["check-block", "export-state", "import-blocks", "chain-info"] {
         let mut args = vec!["node", command];
-        if command == "check-block" {
-            args.push("0");
-        }
-        let cli = crate::cli::Cli::parse_archive_from(args.clone()).expect("合法工具命令必须保留");
+        if command == "check-block" { args.push("0"); }
+        let cli = crate::cli::Cli::parse_archive_from(args).unwrap();
         let pruning = match cli.subcommand.as_ref().unwrap() {
             crate::cli::Subcommand::CheckBlock(cmd) => &cmd.import_params.pruning_params,
             crate::cli::Subcommand::ExportState(cmd) => &cmd.pruning_params,
@@ -235,14 +212,8 @@ fn archive_cli_defaults_and_aliases_cannot_enable_pruning() {
             crate::cli::Subcommand::ChainInfo(cmd) => &cmd.pruning_params,
             _ => unreachable!(),
         };
-        assert_eq!(
-            pruning.state_pruning,
-            Some(sc_cli::DatabasePruningMode::Archive)
-        );
-        assert_eq!(pruning.blocks_pruning, sc_cli::DatabasePruningMode::Archive);
-        args.push("--state-pruning=256");
-        let error = crate::cli::Cli::parse_archive_from(args).unwrap_err();
-        assert!(error.to_string().contains("只允许 archive"), "{error}");
+        assert_eq!(pruning.state_pruning, Some(sc_cli::DatabasePruningMode::ArchiveCanonical));
+        assert_eq!(pruning.blocks_pruning, sc_cli::DatabasePruningMode::ArchiveCanonical);
     }
 }
 
@@ -278,7 +249,7 @@ fn desktop_arguments_preserve_identity_and_archive_with_official_listen_ports() 
             )
             .unwrap();
         }
-        let args = node_args(&path, None, 19944, Some("fixture-node"), explicit_key);
+        let args = node_args(&path, None, 19944, Some("fixture-node"), explicit_key, nodecontrol::mode::NodeMode::Canon);
         let cli = crate::cli::Cli::parse_archive_from(args).unwrap();
         let mut config = cli
             .run
@@ -306,9 +277,9 @@ fn desktop_arguments_preserve_identity_and_archive_with_official_listen_ports() 
         assert_eq!(config.network.node_name, "fixture-node");
         assert!(matches!(
             config.state_pruning,
-            Some(sc_service::PruningMode::ArchiveAll)
+            Some(sc_service::PruningMode::ArchiveCanonical)
         ));
-        assert_eq!(config.blocks_pruning, sc_service::BlocksPruning::KeepAll);
+        assert_eq!(config.blocks_pruning, sc_service::BlocksPruning::KeepFinalized);
         let NodeKeyConfig::Ed25519(Secret::File(actual)) = config.network.node_key else {
             panic!("桌面启动必须继续复用原身份文件");
         };
@@ -455,7 +426,7 @@ fn national_layout_and_purge_preserve_keys_p2p_and_other_countries() {
     crate::cli::apply_chain_paths(&mut config).unwrap();
     let country = root.join(primitives::core_const::CHAIN_ID);
     assert_eq!(config.base_path.path(), country);
-    assert_eq!(config.database.path().unwrap(), country.join("full"));
+    assert_eq!(config.database.path().unwrap(), country.join("canon"));
     assert_eq!(config.keystore.path().unwrap(), country.join("keystore"));
     assert_eq!(
         config.network.net_config_path.as_ref().unwrap(),
@@ -463,6 +434,8 @@ fn national_layout_and_purge_preserve_keys_p2p_and_other_countries() {
     );
     for relative in [
         "full/CURRENT",
+        "canon/CURRENT",
+        "pruned/CURRENT",
         "keystore/synthetic-powr",
         "network/secret_ed25519",
         "grandpa-key-change.json",
@@ -477,6 +450,8 @@ fn national_layout_and_purge_preserve_keys_p2p_and_other_countries() {
     assert!(country.join("full/CURRENT").exists());
     purge_country(&country).unwrap();
     assert!(!country.join("full").exists());
+    assert!(!country.join("canon").exists());
+    assert!(!country.join("pruned").exists());
     for relative in [
         "keystore/synthetic-powr",
         "network/secret_ed25519",
@@ -641,7 +616,7 @@ fn blocking_shutdown_keeps_the_real_database_and_country_lock_beyond_the_old_tim
     // 原停机上限为30秒；超过该时间仍不能取得锁。 / The old shutdown limit was 30 seconds; the lease must still be held afterwards.
     std::thread::sleep(std::time::Duration::from_secs(31));
     assert!(purge_country(&country).is_err());
-    assert!(country.join("full").exists());
+    assert!(country.join("canon").exists());
     finish_tx.send(()).unwrap();worker.join().unwrap();
     purge_country(&country).unwrap();std::fs::remove_dir_all(root).unwrap();
 }
@@ -696,5 +671,24 @@ fn actual_sdk_open_rejects_linked_keystore_and_network_subdirectories() {
     assert!(crate::service::new_partial(&config).is_err());
     assert_eq!(std::fs::read(other.join("marker")).unwrap(),b"foreign key fixture");
     assert_eq!(std::fs::read_dir(&other).unwrap().count(),1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn desktop_pruned_mode_uses_sdk_512_and_its_own_database() {
+    use sc_cli::CliConfiguration;
+    let runtime = lifecycle_runtime();
+    let root = std::path::PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap()).join(format!("pruned-arguments-{}",std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let args = node_args(&root,None,19944,None,false,nodecontrol::mode::NodeMode::Pruned);
+    let cli = crate::cli::Cli::parse_archive_from(args).unwrap();
+    let mut config = cli.run.create_configuration(&cli,runtime.handle().clone()).unwrap();
+    crate::cli::apply_chain_paths(&mut config).unwrap();
+    let country=root.join(primitives::core_const::CHAIN_ID);
+    assert_eq!(config.database.path().unwrap(),country.join("pruned"));
+    assert_eq!(config.state_pruning,Some(sc_service::PruningMode::blocks_pruning(512)));
+    assert_eq!(config.blocks_pruning,sc_service::BlocksPruning::Some(512));
+    assert_eq!(config.keystore.path().unwrap(),country.join("keystore"));
+    assert!(!country.join("full").exists());
     std::fs::remove_dir_all(root).unwrap();
 }

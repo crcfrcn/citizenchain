@@ -181,6 +181,8 @@ fn append_bounded(out: &mut Vec<u8>, bytes: &[u8]) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FinalizedBindingExpectation {
     genesis_hash: [u8; 32],
+    slot: u8,
+    expected_backups: Option<[[u8; 32]; 2]>,
     /// 首次绑定为 None；换绑为交易提交前的绑定账户/revision。 / The first binding is None; the binding is the binding account/revision before the transaction is submitted.
     current_binding: Option<([u8; 32], u64)>,
     target_account_id: [u8; 32],
@@ -220,13 +222,15 @@ pub(crate) fn finalized_target_state(
                 && snapshot.commitment == Some(*commitment)
         }
     };
+    let binding = snapshot.account_at_slot(expectation.slot).zip(snapshot.binding_revision);
     if snapshot.cid_status == FinalizedCidStatus::Active
-        && snapshot.active_binding()
+        && binding
             == Some((
                 expectation.target_account_id,
                 expectation.target_binding_revision,
             ))
         && occupy_record_matches
+        && expectation.expected_backups.is_none_or(|accounts| snapshot.backups == Some(accounts))
     {
         return FinalizedTargetState::Confirmed;
     }
@@ -234,7 +238,7 @@ pub(crate) fn finalized_target_state(
         None => snapshot.is_unoccupied(),
         Some(current) => {
             snapshot.cid_status == FinalizedCidStatus::Active
-                && snapshot.active_binding() == Some(current)
+                && binding == Some(current)
         }
     };
     if still_current
@@ -267,13 +271,15 @@ pub(crate) async fn verify_finalized_binding_at(
 fn encode_cid_occupy_authorization(
     genesis_hash: &[u8; 32],
     cid_number: &str,
-    account_id: &[u8; 32],
+    accounts: &[[u8; 32]; 3],
     expires_at: u64,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(genesis_hash);
     append_bounded(&mut out, cid_number.as_bytes());
-    out.extend_from_slice(account_id);
+    for account in accounts {
+        out.extend_from_slice(account);
+    }
     out.extend_from_slice(&OCCUPY_EXPECTED_BINDING_REVISION.to_le_bytes());
     out.extend_from_slice(&expires_at.to_le_bytes());
     out
@@ -282,6 +288,7 @@ fn encode_cid_occupy_authorization(
 fn encode_cid_rebind_authorization(
     genesis_hash: &[u8; 32],
     cid_number: &str,
+    slot: u8,
     current_account_id: &[u8; 32],
     new_account_id: &[u8; 32],
     expected_binding_revision: u64,
@@ -290,6 +297,7 @@ fn encode_cid_rebind_authorization(
     let mut out = Vec::new();
     out.extend_from_slice(genesis_hash);
     append_bounded(&mut out, cid_number.as_bytes());
+    out.push(slot);
     out.extend_from_slice(current_account_id);
     out.extend_from_slice(new_account_id);
     out.extend_from_slice(&expected_binding_revision.to_le_bytes());
@@ -306,9 +314,9 @@ fn encode_occupy_cid_call(
     actor_cid_number: &str,
     actor_role_code: &str,
     cid_number: &str,
-    account_id: &[u8; 32],
+    accounts: &[[u8; 32]; 3],
     expires_at: u64,
-    occupy_signature: &[u8],
+    signatures: &[Vec<u8>],
 ) -> Vec<u8> {
     let mut out = Vec::new();
     out.push(CITIZEN_IDENTITY_PALLET_INDEX);
@@ -316,25 +324,31 @@ fn encode_occupy_cid_call(
     append_bounded(&mut out, actor_cid_number.as_bytes());
     append_bounded(&mut out, actor_role_code.as_bytes());
     append_bounded(&mut out, cid_number.as_bytes());
-    out.extend_from_slice(account_id);
+    for account in accounts {
+        out.extend_from_slice(account);
+    }
     out.extend_from_slice(&expires_at.to_le_bytes());
-    append_bounded(&mut out, occupy_signature);
+    for proof in signatures {
+        append_bounded(&mut out, proof);
+    }
     out
 }
 
 /// 验用户首次绑定签名；authorization 必须由当前链创世哈希、revision=0 和过期时间构造。 / Verify the user's first binding signature; authorization must be constructed by the current chain creation hash, revision=0 and expiration time.
 fn verify_occupy_signature(account_id: &str, authorization: &[u8], signature_hex: &str) -> bool {
-    let Some(account_id_bytes) = parse_account_id_bytes(account_id) else {
-        return false;
-    };
-    let Some(signature) = parse_signature_bytes(signature_hex) else {
-        return false;
-    };
     let message =
         primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_OCCUPY, authorization);
-    let public = sr25519::Public::from_raw(account_id_bytes);
-    let signature = sr25519::Signature::from_raw(signature);
-    sr25519::Pair::verify(&signature, message, &public)
+    onchina::authentication::login::verify_admin_signature_bytes(account_id, &message, signature_hex)
+}
+
+fn read_wallet_account(account: &str) -> Option<[u8; 32]> {
+    use sp_core::crypto::{AccountId32, Cc58Codec};
+    if let Some(normalized) = normalize_account_id(account) {
+        return parse_account_id_bytes(&normalized);
+    }
+    let (account, format) = AccountId32::from_cc58check_with_version(account.trim()).ok()?;
+    (format.prefix() == primitives::core_const::CC58_FORMAT)
+        .then(|| *<AccountId32 as AsRef<[u8; 32]>>::as_ref(&account))
 }
 
 /// registrar_rebind_cid(actor_cid_number, actor_role_code, cid_number, new_account_id,
@@ -345,6 +359,7 @@ fn encode_registrar_rebind_cid_call(
     actor_cid_number: &str,
     actor_role_code: &str,
     cid_number: &str,
+    slot: u8,
     new_account_id: &[u8; 32],
     expected_binding_revision: u64,
     expires_at: u64,
@@ -356,6 +371,7 @@ fn encode_registrar_rebind_cid_call(
     append_bounded(&mut out, actor_cid_number.as_bytes());
     append_bounded(&mut out, actor_role_code.as_bytes());
     append_bounded(&mut out, cid_number.as_bytes());
+    out.push(slot);
     out.extend_from_slice(new_account_id);
     out.extend_from_slice(&expected_binding_revision.to_le_bytes());
     out.extend_from_slice(&expires_at.to_le_bytes());
@@ -369,19 +385,11 @@ fn verify_registrar_rebind_signature(
     authorization: &[u8],
     signature_hex: &str,
 ) -> bool {
-    let Some(account_id_bytes) = parse_account_id_bytes(account_id) else {
-        return false;
-    };
-    let Some(signature) = parse_signature_bytes(signature_hex) else {
-        return false;
-    };
     let message = primitives::sign::signing_message(
         primitives::sign::OP_SIGN_CID_REGISTRAR_REBIND,
         authorization,
     );
-    let public = sr25519::Public::from_raw(account_id_bytes);
-    let signature = sr25519::Signature::from_raw(signature);
-    sr25519::Pair::verify(&signature, message, &public)
+    onchina::authentication::login::verify_admin_signature_bytes(account_id, &message, signature_hex)
 }
 
 /// 验当前账户对同一换绑授权载荷的签名；仅证明客户端可继承此前私有密文，不是注册局 / Check the signature of the current account to the same binding authorization load; only prove that the client can inherit the previous private ciphertext, not the registry.
@@ -407,6 +415,10 @@ fn verify_current_account_signature(
 fn parse_signature_bytes(signature_hex: &str) -> Option<[u8; 64]> {
     let raw = hex::decode(signature_hex.trim_start_matches("0x")).ok()?;
     raw.try_into().ok()
+}
+
+fn rebind_slot(context: &serde_json::Value) -> Option<u8> {
+    context.get("slot")?.as_u64().filter(|slot| *slot <= 2).map(|slot| slot as u8)
 }
 
 pub(crate) fn finalized_binding_expectation(
@@ -450,8 +462,17 @@ pub(crate) fn finalized_binding_expectation(
             .and_then(|value| value.as_str())
             .filter(|value| !value.is_empty())
             .ok_or_else(|| "finalized occupy context missing actor_cid_number".to_string())?;
+        let expected_backups = session.context.get("account_ids").cloned()
+                .and_then(|value| serde_json::from_value::<[String; 3]>(value).ok())
+                .and_then(|[main, first, second]| {
+                    (parse_hex32(&main)? == target_account_id)
+                        .then_some([parse_hex32(&first)?, parse_hex32(&second)?])
+                })
+                .ok_or_else(|| "finalized occupy context missing account_ids".to_string())?;
         FinalizedBindingExpectation {
             genesis_hash,
+            slot: 0,
+            expected_backups: Some(expected_backups),
             current_binding: None,
             target_account_id,
             target_binding_revision: 1,
@@ -487,6 +508,8 @@ pub(crate) fn finalized_binding_expectation(
             .ok_or_else(|| "finalized rebind revision overflow".to_string())?;
         FinalizedBindingExpectation {
             genesis_hash,
+            slot: rebind_slot(&session.context).ok_or_else(|| "finalized rebind slot missing".to_string())?,
+            expected_backups: None,
             current_binding: Some((current_account_id, current_binding_revision)),
             target_account_id,
             target_binding_revision,
@@ -519,9 +542,7 @@ fn encode_revoke_cid_call(
 pub(crate) struct PrepareCitizenOccupyOutput {
     pub(crate) request_id: String,
     pub(crate) cid_number: String,
-    /// 公民钱包域签名请求二维码；b.d 锁定创世哈希、CID、revision=0 和过期时间， / CitizenWallet domain signature request QR code; b.d pinned Genesis hash, CID, revision=0 and expiration time,
-    /// account_id 槽留零，钱包选定本账户后填入并签名。 / account_id slot keep the coin, the wallet selects this account and fills in and signs.
-    pub(crate) citizen_sign_request: String,
+    pub(crate) citizen_sign_requests: Vec<String>,
     pub(crate) expires_at: i64,
 }
 
@@ -531,10 +552,7 @@ pub(crate) struct PrepareCitizenOccupyOutput {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SubmitCitizenOccupyInput {
     pub(crate) request_id: String,
-    /// 用户钱包账户(0x 小写 hex),占即绑主键;由用户签名响应二维码带回。 / The user's wallet account (0x is small and hex), the main key is tied; it is brought back by the user's signature in response to the QR code.
-    pub(crate) account_id: String,
-    /// 用户对 CidOccupyAuthorization 的占号授权签名(域 OP_SIGN_CID_OCCUPY)。 / The user's signature authorization for CidOccupyAuthorization (domain OP_SIGN_CID_OCCUPY).
-    pub(crate) occupy_signature: String,
+    pub(crate) signatures: [String; 3],
 }
 
 /// 提交用户占号签名返回:管理员冷签请求二维码(第三段冷签用)。 / Submit the user's account signature back: the administrator's cold signature request QR code (the third paragraph of the cold signature).
@@ -553,6 +571,8 @@ pub(crate) struct SubmitCitizenOccupyOutput {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PrepareCitizenRebindInput {
     pub(crate) cid_number: String,
+    pub(crate) slot: u8,
+    pub(crate) new_account_id: String,
 }
 
 #[derive(Serialize)]
@@ -624,6 +644,16 @@ pub(crate) async fn prepare_citizen_occupy(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    let Some([Some(main), Some(first), Some(second)]) =
+        input.account_ids.as_ref().map(|accounts| accounts.each_ref().map(|value| read_wallet_account(value)))
+    else {
+        return api_error(StatusCode::BAD_REQUEST, 1001, "必须提供三个有效钱包账户");
+    };
+    if main == first || main == second || first == second {
+        return api_error(StatusCode::BAD_REQUEST, 1001, "三个钱包账户必须不同");
+    }
+    let accounts = [main, first, second];
+    let account_ids = accounts.map(|account| format!("0x{}", hex::encode(account)));
     let seed = cid_seed(&validated);
 
     // 发号:本地投影查重后，从同一 finalized 快照确认登记、绑定和 revision 都不存在。 / Issue number: After the local projection is checked, it is confirmed that registration, binding and revision do not exist from the same finalized snapshot.
@@ -719,6 +749,7 @@ pub(crate) async fn prepare_citizen_occupy(
             "genesis_hash": format!("0x{}", hex::encode(genesis_hash)),
             "expected_binding_revision": OCCUPY_EXPECTED_BINDING_REVISION,
             "authorization_expires_at": authorization_expires_at,
+            "account_ids": account_ids,
         }),
         expires_at,
         consumed_at: None,
@@ -733,21 +764,23 @@ pub(crate) async fn prepare_citizen_occupy(
     }
 
     // account_id 槽以 32 字节零占位；钱包必须解析完整模板并在原槽位填入所选账户。 / The account_id slot occupies the place with 32 bytes; the wallet must parse the complete template and fill in the selected account in the original slot.
-    let authorization_template = encode_cid_occupy_authorization(
+    let authorization = encode_cid_occupy_authorization(
         &genesis_hash,
         cid_number.as_str(),
-        &[0u8; 32],
+        &accounts,
         authorization_expires_at,
     );
-    let citizen_sign_request = match onchina::qr::build_domain_sign_request_bytes(
-        request_id.as_str(),
-        authorization_expires_at as i64,
-        &authorization_template,
-        onchina::qr::action_occupy(),
-    ) {
-        Ok(v) => v,
-        Err(resp) => return resp,
-    };
+    let mut citizen_sign_requests = Vec::with_capacity(3);
+    for (slot, account_id) in account_ids.iter().enumerate() {
+        let request = onchina::qr::build_sign_request_bytes(
+            &format!("{request_id}-{slot}"), issued_at.timestamp(), authorization_expires_at as i64,
+            account_id, &authorization, onchina::qr::action_occupy(),
+        );
+        match request {
+            Ok(value) => citizen_sign_requests.push(value),
+            Err(response) => return response,
+        }
+    }
 
     onchina::audit_runtime::append_audit_log(
         &state,
@@ -770,7 +803,7 @@ pub(crate) async fn prepare_citizen_occupy(
         data: PrepareCitizenOccupyOutput {
             request_id,
             cid_number,
-            citizen_sign_request,
+            citizen_sign_requests,
             expires_at: authorization_expires_at as i64,
         },
     })
@@ -863,9 +896,12 @@ pub(crate) async fn submit_citizen_occupy(
     }
 
     // 用户钱包账户(0x 小写 hex,占即绑主键)。 / User wallet account (0x small hex, occupy the main key).
-    let Some(account_id_hex) = normalize_account_id(input.account_id.as_str()) else {
-        return api_error(StatusCode::BAD_REQUEST, 1001, "用户钱包账户格式错误");
+    let Some(account_ids) = session.context.get("account_ids").cloned()
+        .and_then(|value| serde_json::from_value::<[String; 3]>(value).ok())
+    else {
+        return api_error(StatusCode::CONFLICT, 1005, "占号会话缺少三账户名单");
     };
+    let account_id_hex = account_ids[0].clone();
     let finalized = match read_finalized_cid_binding(cid_number.as_str()).await {
         Ok(snapshot) => snapshot,
         Err(err) => {
@@ -912,27 +948,29 @@ pub(crate) async fn submit_citizen_occupy(
         );
         return api_error(StatusCode::GONE, 1005, "占号授权已过期,请重新发起");
     }
-    let Some(account_id_bytes) = parse_account_id_bytes(account_id_hex.as_str()) else {
+    let [Some(main), Some(first), Some(second)] =
+        account_ids.each_ref().map(|account| parse_account_id_bytes(account))
+    else {
         return api_error(StatusCode::BAD_REQUEST, 1001, "用户钱包账户格式错误");
     };
+    let accounts = [main, first, second];
     let authorization = encode_cid_occupy_authorization(
         &expected_genesis_hash,
         cid_number.as_str(),
-        &account_id_bytes,
+        &accounts,
         authorization_expires_at,
     );
     // 链、CID、账户、revision=0、过期时间任一变化都会导致验签失败。 / Any change in chain, CID, account, revision=0, and expiration time will lead to signature verification failure.
-    if !verify_occupy_signature(
-        account_id_hex.as_str(),
-        &authorization,
-        input.occupy_signature.as_str(),
-    ) {
-        return api_error(StatusCode::BAD_REQUEST, 1003, "用户占号签名验证失败");
+    let mut signatures = Vec::with_capacity(3);
+    for (account, signature) in account_ids.iter().zip(&input.signatures) {
+        if !verify_occupy_signature(account, &authorization, signature) {
+            return api_error(StatusCode::BAD_REQUEST, 1003, "钱包占号签名验证失败");
+        }
+        let Ok(bytes) = hex::decode(signature.trim_start_matches("0x")) else {
+            return api_error(StatusCode::BAD_REQUEST, 1001, "钱包占号签名格式错误");
+        };
+        signatures.push(bytes);
     }
-    let Some(occupy_signature_bytes) = parse_signature_bytes(input.occupy_signature.as_str())
-    else {
-        return api_error(StatusCode::BAD_REQUEST, 1001, "用户占号签名格式错误");
-    };
 
     let actor_cid_number = match active_registry_cid_number(&state) {
         Ok(v) => v,
@@ -942,9 +980,9 @@ pub(crate) async fn submit_citizen_occupy(
         &actor_cid_number,
         actor_role_code.as_str(),
         cid_number.as_str(),
-        &account_id_bytes,
+        &accounts,
         authorization_expires_at,
-        &occupy_signature_bytes,
+        &signatures,
     );
     let prepared = match chain_submit::prepare_signing(&call, ctx.account_id.as_str()).await {
         Ok(v) => v,
@@ -1032,6 +1070,11 @@ pub(crate) async fn prepare_citizen_rebind(
     if cid_number.is_empty() {
         return api_error(StatusCode::BAD_REQUEST, 1001, "cid_number 不能为空");
     }
+    let slot = input.slot;
+    let Some(target) = read_wallet_account(&input.new_account_id) else {
+        return api_error(StatusCode::BAD_REQUEST, 1001, "新钱包地址无效");
+    };
+    let target_hex = format!("0x{}", hex::encode(target));
     let (actor_role_code, finalized) = match resolve_operation_role(
         &state,
         &ctx,
@@ -1076,7 +1119,7 @@ pub(crate) async fn prepare_citizen_rebind(
         FinalizedCidStatus::Revoked => {
             return api_error(StatusCode::CONFLICT, 1005, "链上 CID 已吊销,禁止换绑");
         }
-        FinalizedCidStatus::Active => match finalized.active_binding() {
+        FinalizedCidStatus::Active => match finalized.account_at_slot(slot).zip(finalized.binding_revision) {
             Some(binding) => binding,
             None => {
                 tracing::error!(
@@ -1093,6 +1136,9 @@ pub(crate) async fn prepare_citizen_rebind(
             }
         },
     };
+    if (0..3).any(|position| finalized.account_at_slot(position) == Some(target)) {
+        return api_error(StatusCode::BAD_REQUEST, 1001, "新钱包不能与已绑定账户重复");
+    }
     let Some(authorization_expires_at) = authorization_expires_at(finalized.chain_now_seconds)
     else {
         return api_error(
@@ -1114,6 +1160,8 @@ pub(crate) async fn prepare_citizen_rebind(
             "actor_role_code": actor_role_code,
             "genesis_hash": format!("0x{}", hex::encode(finalized.genesis_hash)),
             "current_account_id": format!("0x{}", hex::encode(current_account_id)),
+            "new_account_id": target_hex,
+            "slot": slot,
             "expected_binding_revision": expected_binding_revision,
             "authorization_expires_at": authorization_expires_at,
         }),
@@ -1128,19 +1176,22 @@ pub(crate) async fn prepare_citizen_rebind(
         tracing::error!(error = %err, "insert rebind pending session failed");
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "换绑会话落库失败");
     }
-    // new_account_id 槽以 32 字节零占位；钱包必须在精确槽位填入所选新账户后签名。 / The new_account_id slot occupies zero space with 32 bytes; the wallet must be signed after filling in the selected new account in the exact slot.
-    let authorization_template = encode_cid_rebind_authorization(
+    // 将真实目标账户和位置纳入签名材料。 / Include the selected target account and slot in the signed authorization.
+    let authorization = encode_cid_rebind_authorization(
         &finalized.genesis_hash,
         cid_number.as_str(),
+        slot,
         &current_account_id,
-        &[0u8; 32],
+        &target,
         expected_binding_revision,
         authorization_expires_at,
     );
-    let wallet_sign_request = match onchina::qr::build_domain_sign_request_bytes(
+    let wallet_sign_request = match onchina::qr::build_sign_request_bytes(
         request_id.as_str(),
+        issued_at.timestamp(),
         authorization_expires_at as i64,
-        &authorization_template,
+        &target_hex,
+        &authorization,
         onchina::qr::action_rebind(),
     ) {
         Ok(v) => v,
@@ -1276,6 +1327,14 @@ pub(crate) async fn submit_citizen_rebind(
     let Some(account_id_bytes) = parse_account_id_bytes(account_id_hex.as_str()) else {
         return api_error(StatusCode::BAD_REQUEST, 1001, "新钱包账户格式错误");
     };
+    let Some(slot) = rebind_slot(&session.context) else {
+        return api_error(StatusCode::CONFLICT, 1005, "换绑会话缺少有效位置");
+    };
+    let intended_target = session.context.get("new_account_id")
+        .and_then(|value| value.as_str()).and_then(parse_hex32);
+    if intended_target != Some(account_id_bytes) {
+        return api_error(StatusCode::BAD_REQUEST, 1001, "签名钱包与换绑目标不一致");
+    }
     if account_id_bytes == current_account_id {
         return api_error(
             StatusCode::BAD_REQUEST,
@@ -1306,7 +1365,9 @@ pub(crate) async fn submit_citizen_rebind(
     };
     if finalized.genesis_hash != expected_genesis_hash
         || finalized.cid_status != FinalizedCidStatus::Active
-        || finalized.active_binding() != Some((current_account_id, expected_binding_revision))
+        || finalized.account_at_slot(slot) != Some(current_account_id)
+        || finalized.binding_revision != Some(expected_binding_revision)
+        || (0..3).any(|position| finalized.account_at_slot(position) == Some(account_id_bytes))
     {
         delete_session_best_effort(&state, session.request_id.as_str(), "rebind state changed");
         return api_error(
@@ -1326,6 +1387,7 @@ pub(crate) async fn submit_citizen_rebind(
     let authorization = encode_cid_rebind_authorization(
         &expected_genesis_hash,
         cid_number.as_str(),
+        slot,
         &current_account_id,
         &account_id_bytes,
         expected_binding_revision,
@@ -1375,8 +1437,8 @@ pub(crate) async fn submit_citizen_rebind(
     ) {
         return api_error(StatusCode::BAD_REQUEST, 1003, "新账户换绑签名验证失败");
     }
-    let Some(new_account_signature_bytes) =
-        parse_signature_bytes(input.new_account_signature.as_str())
+    let Ok(new_account_signature_bytes) =
+        hex::decode(input.new_account_signature.trim_start_matches("0x"))
     else {
         return api_error(StatusCode::BAD_REQUEST, 1001, "换绑签名格式错误");
     };
@@ -1391,6 +1453,7 @@ pub(crate) async fn submit_citizen_rebind(
         &actor_cid_number,
         actor_role_code.as_str(),
         cid_number.as_str(),
+        slot,
         &account_id_bytes,
         expected_binding_revision,
         authorization_expires_at,

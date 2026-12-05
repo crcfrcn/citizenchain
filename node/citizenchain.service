@@ -14,7 +14,7 @@ ExecStart=/usr/bin/citizenchain \
   --rpc-port 9944 \
   --rpc-methods Safe \
   --no-prometheus \
-  --state-pruning archive \
+  --state-pruning archive-canonical \
   --trie-cache-size 268435456 \
   --listen-addr /ip4/0.0.0.0/tcp/30333/wss \
   --in-peers 32 \
