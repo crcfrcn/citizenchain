@@ -4,7 +4,7 @@ use crate::mode::{build_node_mode_state, NodeMode, NodeModeStatus, read_selected
 
 #[test]
 fn canon_and_pruned_are_enabled_with_sdk_arguments() {
-    let state = build_node_mode_state(NodeMode::Canon, None);
+    let state = build_node_mode_state(NodeMode::Canon, None, false);
     assert_eq!(state.options.len(), 2);
     assert!(state.options.iter().all(|item| item.enabled && item.implementation_status == NodeModeStatus::Active));
     assert_eq!(state.options[0].label, "归档全节点");
@@ -17,10 +17,10 @@ fn canon_and_pruned_are_enabled_with_sdk_arguments() {
 
 #[test]
 fn selected_mode_does_not_pretend_to_change_running_configuration() {
-    let state = build_node_mode_state(NodeMode::Pruned, Some(NodeMode::Canon));
+    let state = build_node_mode_state(NodeMode::Pruned, Some(NodeMode::Canon), false);
     assert_eq!(state.selected_mode, NodeMode::Pruned);
     assert_eq!(state.effective_mode, Some(NodeMode::Canon));
-    assert_eq!(build_node_mode_state(NodeMode::Canon, None).effective_mode, None);
+    assert_eq!(build_node_mode_state(NodeMode::Canon, None, false).effective_mode, None);
 }
 
 #[test]
@@ -51,7 +51,47 @@ fn old_and_unknown_mode_values_are_not_compatibility_aliases() {
 
 #[test]
 fn descriptions_distinguish_canonical_history_from_512_block_window() {
-    let state = build_node_mode_state(NodeMode::Canon, Some(NodeMode::Canon));
+    let state = build_node_mode_state(NodeMode::Canon, Some(NodeMode::Canon), false);
     assert_eq!(state.options[0].description, "保留全部主链历史，清理淘汰分叉。");
     assert_eq!(state.options[1].description, "保留最近512个最终块的数据，减少存储占用。");
+}
+
+
+#[test]
+fn boot_and_finality_identities_lock_selection_without_faking_effective_mode() {
+    for (bootnode, finality) in [(true, false), (false, true), (true, true)] {
+        let required = crate::mode::archive_required(bootnode, finality);
+        let state = build_node_mode_state(NodeMode::Pruned, Some(NodeMode::Pruned), required);
+        assert_eq!(state.selected_mode, NodeMode::Canon);
+        assert_eq!(state.effective_mode, Some(NodeMode::Pruned));
+        assert!(state.options[0].enabled);
+        assert!(!state.options[1].enabled);
+        assert!(crate::mode::validate_node_mode(NodeMode::Pruned, required).is_err());
+        assert!(crate::mode::validate_node_mode(NodeMode::Canon, required).is_ok());
+    }
+    assert!(!crate::mode::archive_required(false, false));
+    assert!(crate::mode::validate_node_mode(NodeMode::Pruned, false).is_ok());
+}
+
+#[test]
+fn startup_persists_canon_for_required_roles_and_keeps_existing_ledger_paths() {
+    let root = std::env::temp_dir().join(format!("role-mode-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir(&root).unwrap();
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap(); }
+    for name in ["canon", "pruned", "keystore", "network"] {
+        std::fs::create_dir(root.join(name)).unwrap();
+        std::fs::write(root.join(name).join("retained"), b"synthetic retained data").unwrap();
+    }
+    let path = root.join("node-mode.json");
+    write_selected_mode(&path, NodeMode::Pruned).unwrap();
+    assert_eq!(crate::mode::read_startup_mode(&path, false).unwrap(), NodeMode::Pruned);
+    assert_eq!(read_selected_mode(&path).unwrap(), NodeMode::Pruned);
+    assert_eq!(crate::mode::read_startup_mode(&path, true).unwrap(), NodeMode::Canon);
+    assert_eq!(read_selected_mode(&path).unwrap(), NodeMode::Canon);
+    assert_eq!(crate::mode::read_startup_mode(&path, false).unwrap(), NodeMode::Canon);
+    for name in ["canon", "pruned", "keystore", "network"] {
+        assert_eq!(std::fs::read(root.join(name).join("retained")).unwrap(), b"synthetic retained data");
+    }
+    std::fs::remove_dir_all(root).unwrap();
 }

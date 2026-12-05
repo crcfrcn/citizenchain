@@ -570,6 +570,66 @@ fn service_configuration_uses_sdk_canonical_and_pruned_modes() {
 }
 
 #[test]
+fn boot_and_finality_roles_require_both_sdk_canonical_settings() {
+    use sc_cli::CliConfiguration;
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let cli = crate::cli::Cli::parse_archive_from(["node", "--tmp"]).unwrap();
+    let mut config = cli.run.create_configuration(&cli, runtime.handle().clone()).unwrap();
+    for (state, blocks, canonical) in [
+        (sc_service::PruningMode::ArchiveCanonical, sc_service::BlocksPruning::KeepFinalized, true),
+        (sc_service::PruningMode::blocks_pruning(512), sc_service::BlocksPruning::KeepFinalized, false),
+        (sc_service::PruningMode::ArchiveCanonical, sc_service::BlocksPruning::Some(512), false),
+        (sc_service::PruningMode::ArchiveAll, sc_service::BlocksPruning::KeepAll, false),
+    ] {
+        config.state_pruning = Some(state);
+        config.blocks_pruning = blocks;
+        for (bootnode, finality) in [(true, false), (false, true), (true, true)] {
+            assert_eq!(crate::service::check_archive_mode(&config, bootnode, finality).is_ok(), canonical);
+        }
+        assert!(crate::service::check_archive_mode(&config, false, false).is_ok());
+    }
+}
+
+#[test]
+fn explicit_finality_pruning_is_rejected_before_opening_the_ledger() {
+    use sc_cli::CliConfiguration;
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let cli = crate::cli::Cli::parse_archive_from(["node", "--tmp"]).unwrap();
+    let mut config = cli.run.create_configuration(&cli, runtime.handle().clone()).unwrap();
+    config.role = sc_service::Role::Authority;
+    config.state_pruning = Some(sc_service::PruningMode::blocks_pruning(512));
+    config.blocks_pruning = sc_service::BlocksPruning::Some(512);
+    let ledger = config.database.path().unwrap().to_path_buf();
+    assert!(!ledger.exists());
+    let error = crate::service::ensure_archive_role(&config).unwrap_err();
+    assert!(error.to_string().contains(nodecontrol::mode::ARCHIVE_REQUIRED));
+    assert!(!ledger.exists());
+    config.state_pruning = Some(sc_service::PruningMode::ArchiveCanonical);
+    config.blocks_pruning = sc_service::BlocksPruning::KeepFinalized;
+    assert!(crate::service::ensure_archive_role(&config).is_ok());
+    assert!(!ledger.exists());
+}
+
+#[test]
+fn ordinary_identity_and_finality_observer_can_still_use_pruning() {
+    use sc_cli::CliConfiguration;
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let cli = crate::cli::Cli::parse_archive_from(["node", "--tmp"]).unwrap();
+    let mut config = cli.run.create_configuration(&cli, runtime.handle().clone()).unwrap();
+    config.role = sc_service::Role::Full;
+    config.network.node_key = sc_network::config::NodeKeyConfig::Ed25519(sc_network::config::Secret::New);
+    config.keystore = sc_service::config::KeystoreConfig::InMemory;
+    config.disable_grandpa = false;
+    config.state_pruning = Some(sc_service::PruningMode::blocks_pruning(512));
+    config.blocks_pruning = sc_service::BlocksPruning::Some(512);
+    assert!(crate::service::ensure_archive_role(&config).is_ok());
+    // 合成普通P2P身份不命中引导目录，不能因为存在密钥就要求归档。 / A synthetic ordinary P2P identity must not be treated as a bootnode merely because it has a key.
+    config.network.node_key = sc_network::config::NodeKeyConfig::Ed25519(
+        sc_network::config::Secret::Input(sc_network::config::ed25519::SecretKey::try_from_bytes([0x33; 32]).unwrap()));
+    assert!(crate::service::ensure_archive_role(&config).is_ok());
+}
+
+#[test]
 fn archive_frozen_genesis_is_verified_once_without_chain_database() {
     let first =
         crate::chain::guard_genesis().unwrap_or_else(|error| panic!("冻结输入校验失败:{error}"));

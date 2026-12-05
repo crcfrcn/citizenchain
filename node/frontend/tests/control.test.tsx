@@ -56,6 +56,24 @@ it('节点模式保存失败保留错误，未运行状态不冒充已启动',as
  view.unmount();
 });
 
+it('引导或最终性身份锁定归档，剪裁按钮禁用且不伪报当前运行模式',async()=>{
+ const {NodeModeSection}=await vi.importActual<typeof import('../control/NodeModeSection')>('../control/NodeModeSection');
+ const options=[
+  {mode:'canon' as const,label:'归档全节点',implementationStatus:'active' as const,enabled:true,description:'保留全部主链历史，清理淘汰分叉。'},
+  {mode:'pruned' as const,label:'剪裁全节点',implementationStatus:'active' as const,enabled:false,description:'保留最近512个最终块的数据，减少存储占用。'},
+ ];
+ const onUpdated=vi.fn();
+ const view=render(<NodeModeSection nodeMode={{selectedMode:'canon',effectiveMode:'pruned',options}} onUpdated={onUpdated}/>);
+ const pruned=screen.getByRole('button',{name:/剪裁全节点/});
+ expect(pruned.hasAttribute('disabled')).toBe(true);
+ expect(screen.getByRole('button',{name:/归档全节点/}).getAttribute('aria-pressed')).toBe('true');
+ expect(screen.getByText(/当前运行：/).textContent).toContain('剪裁全节点');
+ fireEvent.click(pruned);
+ expect(mocks.invoke).not.toHaveBeenCalled();
+ expect(onUpdated).not.toHaveBeenCalled();
+ view.unmount();
+});
+
 const runningNode: NodeStatus = {running:true,state:'running',pid:1,lastError:null};
 const stoppedNode: NodeStatus = {running:false,state:'stopped',pid:null,lastError:null};
 const homeReceipts: Record<string, unknown> = {
@@ -400,6 +418,26 @@ it.each(['未授权','授权读取失败'])('设置页在%s时保留三个配置
  expect(screen.queryByText('设备密码验证')).toBeNull();
  expect(mocks.invoke.mock.calls.some(([command])=>String(command).startsWith('set_'))).toBe(false);
  expect(mocks.invoke.mock.calls.some(([command])=>command==='get_grandpa_key'||command==='get_onchina_host_key_status')).toBe(false);
+});
+
+it('最终性身份设置成功后通知设置页刷新模式限制',async()=>{
+ mocks.invoke.mockImplementation(async(command:string)=>{
+  if(command==='get_onchina_host_key_status')return false;
+  if(command==='set_grandpa_key')return {key:null,shortName:'fixture-finality'};
+  return {key:null,shortName:null};
+ });
+ const onApplied=vi.fn();
+ const view=render(<NodeKeySection canManage={true} nodeKey={{nodeKey:null,peerId:null,shortName:null}} onUpdated={vi.fn()} onApplied={onApplied}/>);
+ const row=within(screen.getByRole('heading',{name:'最终性节点'}).closest<HTMLElement>('.settings-credential-row')!);
+ await row.findByText('未设置');
+ fireEvent.change(row.getByPlaceholderText('请输入最终性节点私钥'),{target:{value:'fixture-finality-key'}});
+ fireEvent.click(row.getByRole('button',{name:'上传私钥'}));
+ fireEvent.change(screen.getByPlaceholderText('请输入设备开机密码'),{target:{value:'fixture-password'}});
+ fireEvent.click(screen.getByRole('button',{name:'确认'}));
+ await waitFor(()=>expect(onApplied).toHaveBeenCalledTimes(1));
+ expect(mocks.invoke).toHaveBeenCalledWith('set_grandpa_key',{key:'fixture-finality-key',unlockPassword:'fixture-password'});
+ expect(row.getByText('已设置')).toBeTruthy();
+ view.unmount();
 });
 
 it('岗位授权失效立即清空密钥草稿和待确认密码',async()=>{

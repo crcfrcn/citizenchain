@@ -187,7 +187,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
 
         // 准备启动参数。 / Prepare to start the parameters.
         let base_path = default_data_root()?;
-        let mode = nodecontrol::mode::selected_node_mode(&app)?;
+        let mode = nodecontrol::mode::startup_node_mode(&app)?;
         let initializing = needs_local_chain_initialization(&base_path, mode)?;
         if initializing {
             set_runtime_state(

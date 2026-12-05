@@ -196,6 +196,21 @@ pub(crate) async fn create_account(
     .into_response()
 }
 
+/// 仅供有效会话读取账户列表：本次所选准确机构按归属放行，其它机构仍按岗位辖区。 / Account-list reads may access the session's exact institution; other institutions retain the selected role's jurisdiction checks.
+fn can_read_accounts(ctx: &AdminAuthContext, institution: &super::Institution) -> bool {
+    if !ctx.institution_cid_number.is_empty()
+        && ctx.institution_cid_number == institution.cid_number
+    {
+        return true;
+    }
+    get_visible_scope(ctx).includes_institution(
+        &institution.cid_number,
+        &institution.province_name,
+        &institution.city_name,
+        &institution.town_name,
+    )
+}
+
 pub(crate) async fn list_accounts(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -207,7 +222,7 @@ pub(crate) async fn list_accounts(
     };
     // 只读查询(Session 档):三档铁律规定读操作只要有效会话,不得要求 passkey。 / Read-only query (Session file): The three-speed iron rule stipulates that as long as the reading operation has a valid session, passkey shall not be required.
     let cid_number = cid_number.trim().to_string();
-    // 机构存在性与作用域仍以本地 subjects 表确认;账户明细一律从链上读取。 / The existence and scope of the institution are still confirmed by the local subjects table; the account details are all read from the chain.
+    // 本机构按当前会话所选CID确认归属，其它机构保留岗位辖区判断；账户明细仍从链上读取。 / Match the selected institution CID for own-account reads, retain jurisdiction for other institutions, and read accounts from the chain.
     let Some((inst, _)) = (match state.db.get_institution_with_accounts(&cid_number) {
         Ok(v) => v,
         Err(err) => {
@@ -217,13 +232,7 @@ pub(crate) async fn list_accounts(
     }) else {
         return api_error(StatusCode::NOT_FOUND, 1004, "institution not found");
     };
-    let scope = get_visible_scope(&ctx);
-    if !scope.includes_institution(
-        &inst.cid_number,
-        &inst.province_name,
-        &inst.city_name,
-        &inst.town_name,
-    ) {
+    if !can_read_accounts(&ctx, &inst) {
         return api_error(StatusCode::FORBIDDEN, 1003, "out of admin scope");
     }
     let code = match code_bytes(&inst.institution_code) {

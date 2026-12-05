@@ -850,6 +850,64 @@ pub(crate) fn new_full(
     )
 }
 
+fn canonical_pruning(config: &Configuration) -> bool {
+    matches!(config.state_pruning.as_ref(), Some(sc_service::PruningMode::ArchiveCanonical))
+        && config.blocks_pruning == sc_service::BlocksPruning::KeepFinalized
+}
+
+fn check_archive_mode(config: &Configuration, bootnode: bool, finality: bool) -> Result<(), ServiceError> {
+    if nodecontrol::mode::archive_required(bootnode, finality) && !canonical_pruning(config) {
+        return Err(ServiceError::Other(nodecontrol::mode::ARCHIVE_REQUIRED.into()));
+    }
+    Ok(())
+}
+
+/// 桌面和CLI在打开账本前共用同一限制；仅通过SDK读取本机身份及GRANDPA公钥。 / Desktop and CLI share the pre-database restriction; inspect identity and GRANDPA public keys through SDK interfaces.
+fn ensure_archive_role(config: &Configuration) -> Result<(), ServiceError> {
+    if canonical_pruning(config) {
+        return Ok(());
+    }
+    if config.role.is_authority() {
+        return check_archive_mode(config, false, true);
+    }
+    let inspect_identity = match &config.network.node_key {
+        sc_network::config::NodeKeyConfig::Ed25519(sc_network::config::Secret::New) => false,
+        sc_network::config::NodeKeyConfig::Ed25519(sc_network::config::Secret::Input(_)) => true,
+        sc_network::config::NodeKeyConfig::Ed25519(sc_network::config::Secret::File(path)) => {
+            if !path.try_exists().map_err(|e| ServiceError::Other(e.to_string()))? {
+                false
+            } else {
+                let parent = path.parent().ok_or_else(|| ServiceError::Other("network-key parent missing".into()))?;
+                let directory = private::Directory::open(parent, false).map_err(ServiceError::Other)?;
+                directory.open_file(path.file_name().and_then(|v| v.to_str())
+                    .ok_or_else(|| ServiceError::Other("invalid network-key filename".into()))?)
+                    .map_err(ServiceError::Other)?.is_some()
+            }
+        }
+    };
+    if inspect_identity {
+        let pair = config.network.node_key.clone().into_keypair()
+            .map_err(|e| ServiceError::Other(format!("读取节点身份失败: {e}")))?;
+        let peer_id = pair.public().to_peer_id().to_string();
+        let bootnode = nodecontrol::bootnodes::is_genesis_bootnode_peer_id(&peer_id)
+            .map_err(ServiceError::Other)?;
+        check_archive_mode(config, bootnode, false)?;
+    }
+    let finality = match &config.keystore {
+        sc_service::config::KeystoreConfig::Path { path, .. }
+            if path.try_exists().map_err(|e| ServiceError::Other(e.to_string()))? => {
+                let directory = private::Directory::open(path, false).map_err(ServiceError::Other)?;
+                directory.validate_files().map_err(ServiceError::Other)?;
+                !sc_service::KeystoreContainer::new(&config.keystore)?.keystore()
+                    .keys(sp_consensus_grandpa::KEY_TYPE)
+                    .map_err(|e| ServiceError::Other(format!("读取最终性身份失败: {e}")))?
+                    .is_empty()
+            }
+        _ => false,
+    };
+    check_archive_mode(config, false, finality)
+}
+
 pub(crate) fn new_full_with_network_reader(
     mut config: Configuration,
     mining_threads: usize,
@@ -866,6 +924,7 @@ pub(crate) fn new_full_with_network_reader(
     reserve_interval_secs: Option<u64>,
     local_network: Option<LocalNetworkReader>,
 ) -> Result<TaskManager, ServiceError> {
+    ensure_archive_role(&config)?;
     // 复用现有桌面接线识别本机任务，不增加服务器或外部RPC入口。 / Reuse the existing desktop wiring to identify local tasks without adding server or external RPC entrances.
     let desktop_mapping = local_network.is_some();
     let mapping_base = config.base_path.path().to_path_buf();

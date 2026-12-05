@@ -100,6 +100,7 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
         case 'grandpa': {
           const next = await api.setGrandpaKey(grandpaInput.trim(), password);
           setGrandpaConfigured(Boolean(next.shortName));
+          onApplied();
           setGrandpaInput('');
           break;
         }

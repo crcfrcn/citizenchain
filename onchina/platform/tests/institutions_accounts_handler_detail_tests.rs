@@ -1,4 +1,88 @@
-//! 验证账户状态、真实余额及缺失展示数据的处理。 / Verify the account status, real balance and the processing of missing display data.
+//! 验证账户读取归属、岗位辖区、账户状态、真实余额及缺失展示数据。 / Verify account-read ownership, role jurisdiction, account status, real balances and missing display data.
+
+fn account_reader() -> super::AdminAuthContext {
+    super::AdminAuthContext {
+        binding_revision: "1".into(),
+        person_cid: crate::testing::person_cid(),
+        role_code: "PROVINCE_COMMISSIONER_GZ".into(),
+        account_id: format!("0x{}", "11".repeat(32)),
+        institution_cid_number: "fixture-federal-registry".into(),
+        institution_code: "FRG".into(),
+        admin_level: Some("NATIONAL".into()),
+        family_name: "测试".into(),
+        given_name: "人员".into(),
+        scope_province_name: Some("贵州省".into()),
+        scope_city_name: None,
+        scope_town_name: None,
+        short_name: None,
+    }
+}
+
+fn account_institution(cid: &str, province: &str, city: &str) -> crate::institutions::Institution {
+    serde_json::from_value(serde_json::json!({
+        "status":"ACTIVE", "subjectProperty":"G", "cidNumber":cid,
+        "category":"GOV_INSTITUTION", "p1":"0",
+        "provinceName":province, "cityName":city, "provinceCode":"ZS",
+        "cityCode":"001", "institutionCode":"FRG", "createdAt":"2026-01-01T00:00:00Z"
+    })).expect("synthetic institution must decode")
+}
+
+#[test]
+fn selected_federal_registry_accounts_are_readable_without_national_jurisdiction() {
+    let ctx = account_reader();
+    let own = account_institution(&ctx.institution_cid_number, "中枢特区", "中枢市");
+    assert!(super::can_read_accounts(&ctx, &own));
+    let scope = super::get_visible_scope(&ctx);
+    assert!(!scope.nationwide);
+    assert!(scope.includes_province("贵州省"));
+    assert!(!scope.includes_province("中枢特区"));
+    assert!(!scope.includes_province("安徽省"));
+}
+
+#[test]
+fn other_institutions_keep_the_selected_roles_geographic_limits() {
+    let ctx = account_reader();
+    let local = account_institution("fixture-local-institution", "贵州省", "贵阳市");
+    let outside = account_institution("fixture-other-federal-registry", "安徽省", "合肥市");
+    assert!(super::can_read_accounts(&ctx, &local));
+    assert!(!super::can_read_accounts(&ctx, &outside));
+    // 相同机构码不等于本次所选准确机构，不能获得本机构读取例外。 / The same institution code is not the same selected institution.
+    assert_eq!(outside.institution_code, ctx.institution_code);
+    assert_ne!(outside.cid_number, ctx.institution_cid_number);
+}
+
+#[test]
+fn changing_selected_institution_does_not_merge_the_same_persons_appointments() {
+    let previous = account_reader();
+    let old_institution = account_institution(&previous.institution_cid_number, "中枢特区", "中枢市");
+    let mut current = previous.clone();
+    current.institution_cid_number = "fixture-city-registry".into();
+    current.institution_code = "CREG".into();
+    current.role_code = "REGISTRAR".into();
+    current.admin_level = Some("CITY".into());
+    current.scope_province_name = Some("安徽省".into());
+    current.scope_city_name = Some("合肥市".into());
+    let mut own = account_institution(&current.institution_cid_number, "安徽省", "合肥市");
+    own.institution_code = "CREG".into();
+    let mut other_city = account_institution("fixture-other-city-registry", "安徽省", "芜湖市");
+    other_city.institution_code = "CREG".into();
+    assert_eq!(previous.person_cid, current.person_cid);
+    assert!(super::can_read_accounts(&previous, &old_institution));
+    assert!(super::can_read_accounts(&current, &own));
+    assert!(!super::can_read_accounts(&current, &old_institution));
+    assert!(!super::can_read_accounts(&current, &other_city));
+}
+
+#[test]
+fn empty_or_partial_institution_cids_do_not_grant_own_account_reads() {
+    let mut ctx = account_reader();
+    let own = account_institution(&ctx.institution_cid_number, "中枢特区", "中枢市");
+    ctx.institution_cid_number = "fixture-federal".into();
+    assert!(!super::can_read_accounts(&ctx, &own));
+    ctx.institution_cid_number.clear();
+    assert!(!super::can_read_accounts(&ctx, &own));
+    assert!(!super::can_read_accounts(&ctx, &account_institution("", "中枢特区", "中枢市")));
+}
 
 #[test]
 fn actual_chain_account_dto_exposes_status_without_changing_account_name() {
