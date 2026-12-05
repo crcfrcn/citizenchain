@@ -16,6 +16,7 @@ abstract final class Language {
     GlobalWidgetsLocalizations.delegate,
   ];
   static const supportedLocales = AppStrings.supportedLocales;
+  static final menuLocales = List<Locale>.unmodifiable(menuTags.map(parseTag));
   static AppStrings of(BuildContext context) => AppStrings.of(context);
   static AppStrings forLocale(Locale locale) => lookupAppStrings(locale);
   static String get(

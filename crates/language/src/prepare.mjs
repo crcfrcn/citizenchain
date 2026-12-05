@@ -14,6 +14,7 @@ export function readCatalog({source=sourceRoot}={}){
   if(!/^[A-Za-z0-9_-]+\.arb$/u.test(file))throw Error('语言资源文件名无效');
   bundles[tag]=read(join(source,'locale',file));
  }
+ if(!Array.isArray(index.menu)||index.menu.length!==Object.keys(bundles).length||new Set(index.menu).size!==index.menu.length||index.menu.some(tag=>!Object.hasOwn(bundles,tag)))throw Error('语言菜单顺序声明无效');
  const base=bundles.en;
  for(const key of Object.keys(base).filter(key=>!key.startsWith('@'))){if(typeof base[key]!=='string')throw Error('英文源词条无效：'+key);}
  return {index,bundles};
@@ -97,6 +98,7 @@ export async function prepareLanguage({output,source=sourceRoot,flutterRoot,envi
  }
  writeFileSync(join(target,'lib/catalog.dart'),`// 来自共用声明和官方访问接口，只在本轮普通工程生成。
 import 'strings.dart';
+const List<String> menuTags = ${JSON.stringify(catalog.index.menu)};
 const Map<String,String> flagCountries = ${JSON.stringify(catalog.index.flagCountries,null,2)};
 String localizedMessage(AppStrings strings,String key,Map<String,Object?> values) {
   Object value(String name) { if(!values.containsKey(name)) throw ArgumentError('语言消息缺少参数：\$name'); return values[name] ?? ''; }

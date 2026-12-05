@@ -5,6 +5,23 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('菜单使用共享国家顺序，设备支持列表保持原有匹配用途', () {
+    final menu = Language.menuLocales
+        .map((locale) => locale.toLanguageTag())
+        .toList();
+    expect(menu.length, 116);
+    expect(
+      menu.toSet(),
+      Language.supportedLocales.map((locale) => locale.toLanguageTag()).toSet(),
+    );
+    expect(menu.take(5), ['zh', 'bo', 'ug', 'zh-HK', 'zh-TW']);
+    expect(menu.indexOf('en-CA'), lessThan(menu.indexOf('en-GB')));
+    expect(menu.indexOf('fr-CA'), menu.indexOf('en-CA') + 1);
+    expect(
+      Language.resolveDeviceLocales([const Locale('en', 'AU')]),
+      const Locale('en', 'AU'),
+    );
+  });
   test('116种地区语言覆盖82种语言，所有设置文案均有值', () {
     expect(Language.supportedLocales.length, 116);
     expect(
