@@ -378,3 +378,9 @@
 - field_key: offline_scope
   field_label_zh: 离线审阅范围
   field_value_zh: "绿色仅表示动作已登记、载荷完整可解析及账户约束匹配，不表示链上状态、费用或到账结果已验证。"
+
+- field_key: slot
+  field_label_zh: 绑定位置
+
+- field_key: backup_accounts
+  field_label_zh: 副账户 2、3

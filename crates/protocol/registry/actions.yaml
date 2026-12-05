@@ -1380,6 +1380,37 @@
     - new_account_id
     - expected_binding_revision
 
+- action_key: dual_rebind_cid_account_id
+  action_code: 0x0a0a
+  action_label_zh: 双签更换绑定账户
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: dual_rebind_cid_account_id
+  decoder: dual_rebind_cid_account_id
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - slot
+    - new_account_id
+    - expected_binding_revision
+
+- action_key: bind_backups
+  action_code: 0x0a0b
+  action_label_zh: 绑定两个副账户
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: bind_backups
+  decoder: bind_backups
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - backup_accounts
+    - expected_binding_revision
+
 - action_key: bind_clearing_bank
   action_code: 0x131e
   action_label_zh: 绑定清算行

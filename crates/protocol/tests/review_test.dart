@@ -40,6 +40,28 @@ void main() {
   );
   final service = QrReviewService(context: context);
   final account = '0x${'01' * 32}';
+  test('补绑二维码只授权明确列出的两个不同副账户', () {
+    final cid = utf8.encode('CN220-CTZN2-198805200-2026');
+    final expiry = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 300;
+    final expires = ByteData(8)..setUint64(0, expiry, Endian.little);
+    final bytes = Uint8List.fromList([
+      ...List.filled(32, 17), cid.length << 2, ...cid,
+      ...List.filled(32, 1), ...List.filled(32, 2), ...List.filled(32, 3),
+      1, ...List.filled(7, 0), ...expires.buffer.asUint8List(),
+    ]);
+    OfflineSignVerification verify(String signer, Uint8List payload) => service.verifyPayload(
+      SignReviewRequest(
+        action: QrActions.citizenOccupy, payloadBytes: payload,
+        signerAccountId: signer, expiresAt: expiry,
+      ),
+    );
+    expect(verify('0x${'02' * 32}', bytes).status, SignDecisionStatus.normal);
+    expect(verify('0x${'03' * 32}', bytes).status, SignDecisionStatus.normal);
+    expect(verify(account, bytes).status, SignDecisionStatus.reject);
+    expect(verify('0x${'04' * 32}', bytes).status, SignDecisionStatus.reject);
+    bytes.fillRange(33 + cid.length + 64, 33 + cid.length + 96, 2);
+    expect(verify('0x${'02' * 32}', bytes).status, SignDecisionStatus.reject);
+  });
   SignReviewRequest request({
     int action = 0x0400,
     Uint8List? payload,

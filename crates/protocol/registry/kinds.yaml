@@ -12,7 +12,6 @@
     - wire_key: u
       field_key: signer_public_key
       constraint: signer_public_key
-      empty_for_actions: [citizen_occupy, citizen_rebind]
     - wire_key: d
       field_key: review_payload
       constraint: b64u_bytes

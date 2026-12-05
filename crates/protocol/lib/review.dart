@@ -967,6 +967,12 @@ class PayloadDecoder {
       if (expectedAction == 'cid_rebind') {
         return _decodeCidRebind(raw);
       }
+      if (expectedAction == 'citizen_occupy') {
+        return _decodeBindingConsent(raw);
+      }
+      if (expectedAction == 'citizen_rebind') {
+        return _decodeRegistrarConsent(raw);
+      }
       if (expectedAction == 'switch_default_account') {
         final defaultAccountSwitch = _decodeSwitchDefaultAccount(raw);
         if (defaultAccountSwitch != null) {
@@ -1111,11 +1117,11 @@ class PayloadDecoder {
 
       // ── Identity(10) · 公民链上投票/参选身份注册 + 注册局占号/吊销 ── / ── Identity(10) · Vote on CitizenChain/Elegidate Identity Registration + Registry Account/Revocation ──
       if (palletIndex == PalletRegistry.identityPallet) {
-        if (callIndex == PalletRegistry.selfOccupyCidCall) {
-          return _decodeSelfOccupyCid(bytes);
+        if (callIndex == PalletRegistry.selfOccupyCidCall || callIndex == 11) {
+          return _decodeBindCall(bytes, existing: callIndex == 11);
         }
-        if (callIndex == PalletRegistry.selfRebindCidAccountIdCall) {
-          return _decodeSelfRebindCidAccountId(bytes);
+        if (callIndex == PalletRegistry.selfRebindCidAccountIdCall || callIndex == 10) {
+          return _decodeSelfRebindCidAccountId(bytes, dual: callIndex == 10);
         }
         if (callIndex == PalletRegistry.registerVotingIdentityCall) {
           return _decodeRegisterVotingIdentity(bytes);
@@ -4985,103 +4991,147 @@ class PayloadDecoder {
     );
   }
 
-  /// 自助占号只有一个规范 SCALE CID 参数，绑定账户取外层签名者。 / The self-service account has only one standard SCALE CID parameter, and the binding account takes the outer signer.
-  /// 只允许 CN 下的 CTZN/NATP 匿名类型；旧参数、尾字节及非规范长度均拒绝。 / Only CTZN/NATP anonymous types under CN are allowed; old parameters, tail bytes and non-standard lengths are rejected.
-  static DecodedPayload? _decodeSelfOccupyCid(Uint8List bytes) {
+  /// 主账户签署外层交易，两副账户签署完整绑定名单。 / The main account signs the transaction, and both backups sign the full binding.
+  static DecodedPayload? _decodeBindCall(Uint8List bytes, {required bool existing}) {
     final cid = _readCidNumber(bytes, 2);
-    if (cid == null ||
+    if (cid == null || !_isAnonymousCid(cid.$1) ||
         bytes[2] != (cid.$1.length << 2) ||
-        !_isStructuredInstitutionCid(cid.$1) ||
-        !RegExp(
-          r'^CN[0-9]{3}-(CTZN|NATP)[0-9]-[0-9]{9}-[0-9]{4,10}$',
-        ).hasMatch(cid.$1) ||
-        !_hasValidSigningTail(bytes, cid.$2)) {
-      return null;
-    }
-    // 与 Runtime 的四字符盈利码 M1 校验一致，拒绝仅外形正确的 CID。 / Consistent with the four-character profit code M1 check of Runtime, only the CID with the correct shape is rejected.
-    final parts = cid.$1.split('-');
-    final checksumInput =
-        '${parts[0]}${parts[1].substring(0, 4)}${parts[2]}${parts[3]}';
-    const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    var checksum = 0;
-    for (var i = 0; i < checksumInput.length; i++) {
-      checksum += (i + 1) * alphabet.indexOf(checksumInput[i]);
-    }
-    if (parts[1][4] != (checksum % 10).toString()) {
-      return null;
-    }
-    return DecodedPayload(
-      action: 'self_occupy_cid',
-      summary: _text("自助注册匿名身份：{arg0}", [(cid.$1).toString()]),
-      fields: {'cid_number': cid.$1},
-    );
-  }
-
-  /// 自助换绑授权必须携带原账户、目标账户和防重放字段，不能接受摘要或零槽模板。 / The self-service binding authorization must carry the original account, the target account and the anti-replay field, and cannot accept the summary or zero-slot template.
-  static DecodedPayload? _decodeCidRebind(Uint8List bytes) {
-    if (bytes.length < 32 + 1 + 1 + 64 + 8 || (bytes[32] & 3) != 0) {
-      return null;
-    }
-    final cid = _readCidNumber(bytes, 32);
-    if (cid == null || !_isAnonymousCid(cid.$1)) {
-      return null;
-    }
+        (!existing && !_validSelfOccupyChecksum(cid.$1))) { return null; }
     var offset = cid.$2;
-    if (offset + 72 != bytes.length) {
-      return null;
-    }
-    final current = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
-    offset += 32;
-    final target = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
-    offset += 32;
-    final revision = _readUnsignedU64(bytes, offset);
-    if (current == target || !_validRebindRevision(revision)) {
-      return null;
-    }
+    if (offset + 64 + 8 + (existing ? 8 : 0) > bytes.length) return null;
+    final first = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    final second = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
+    if (first == second) return null;
+    offset += 64;
+    final revision = existing ? _readUnsignedU64(bytes, offset) : BigInt.zero;
+    if (existing && !_validRebindRevision(revision)) return null;
+    if (existing) offset += 8;
+    final expiry = _readUnsignedU64(bytes, offset);
+    final end = _readProofs(bytes, offset + 8, 2);
+    if (expiry == BigInt.zero || end == null || !_hasValidSigningTail(bytes, end)) return null;
     return DecodedPayload(
-      action: 'cid_rebind',
-      summary: _text("授权公民号自助换绑：{arg0}", [(cid.$1).toString()]),
+      action: existing ? 'bind_backups' : 'self_occupy_cid',
+      summary: existing ? '绑定两个副账户' : '注册公民 CID',
       fields: {
-        'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
         'cid_number': cid.$1,
-        'current_account_id': current,
-        'new_account_id': target,
+        'backup_accounts': '$first / $second',
         'expected_binding_revision': revision.toString(),
+        'expires_at': expiry.toString(),
       },
     );
   }
 
-  /// call9 = CID + revision:u64 + `Vec<原账户签名>`，后接完整交易签名尾。 / Call9 = CID + revision:u64 + `Vec<original account signature>`, followed by the complete transaction signature end.
-  static DecodedPayload? _decodeSelfRebindCidAccountId(Uint8List bytes) {
-    if (bytes.length < 3 || (bytes[2] & 3) != 0) {
-      return null;
+  static int? _readProofs(Uint8List bytes, int offset, int count) {
+    for (var index = 0; index < count; index++) {
+      if (offset >= bytes.length) return null;
+      final (length, size) = _decodeCompactU32(bytes, offset);
+      if (size != 2 || (length != 64 && length != 5261)) return null;
+      offset += size + length;
+      if (offset > bytes.length) return null;
     }
-    final cid = _readCidNumber(bytes, 2);
-    if (cid == null || !_isAnonymousCid(cid.$1)) {
-      return null;
-    }
-    var offset = cid.$2;
-    if (offset + 8 >= bytes.length) {
-      return null;
-    }
-    final revision = _readUnsignedU64(bytes, offset);
-    if (!_validRebindRevision(revision)) {
-      return null;
-    }
-    offset += 8;
-    final (signatureLength, lengthSize) = _decodeCompactU32(bytes, offset);
-    if (signatureLength != 64 || lengthSize != 2) {
-      return null;
-    }
-    offset += lengthSize + signatureLength;
-    if (!_hasValidSigningTail(bytes, offset)) {
-      return null;
-    }
+    return offset;
+  }
+
+  static DecodedPayload? _decodeBindingConsent(Uint8List bytes) {
+    final cid = _readCidNumber(bytes, 32);
+    if (cid == null || !_isAnonymousCid(cid.$1) ||
+        bytes[32] != (cid.$1.length << 2)) { return null; }
+    final offset = cid.$2;
+    if (offset + 112 != bytes.length) return null;
+    final accounts = [for (var index = 0; index < 3; index++)
+      _bytesToLowerHex(bytes.sublist(offset + index * 32, offset + (index + 1) * 32))];
+    if (accounts.toSet().length != 3) return null;
+    final revision = _readUnsignedU64(bytes, offset + 96);
+    final expiry = _readUnsignedU64(bytes, offset + 104);
+    if (expiry == BigInt.zero || (revision != BigInt.zero && !_validRebindRevision(revision))) return null;
     return DecodedPayload(
-      action: 'self_rebind_cid_account_id',
-      summary: _text("提交公民号自助换绑：{arg0}", [(cid.$1).toString()]),
+      action: 'citizen_occupy',
+      summary: revision == BigInt.zero ? '注册公民 CID 钱包授权' : '绑定副账户授权',
+      fields: {
+        'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
+        'cid_number': cid.$1,
+        'account_id': accounts.first,
+        'backup_accounts': accounts.skip(1).join(' / '),
+        'expected_binding_revision': revision.toString(),
+        'expires_at': expiry.toString(),
+      },
+    );
+  }
+
+  static DecodedPayload? _decodeRegistrarConsent(Uint8List bytes) {
+    final cid = _readCidNumber(bytes, 32);
+    if (cid == null || !_isAnonymousCid(cid.$1) ||
+        bytes[32] != (cid.$1.length << 2)) { return null; }
+    final offset = cid.$2;
+    if (offset + 81 != bytes.length || bytes[offset] > 2) return null;
+    final current = _bytesToLowerHex(bytes.sublist(offset + 1, offset + 33));
+    final target = _bytesToLowerHex(bytes.sublist(offset + 33, offset + 65));
+    final revision = _readUnsignedU64(bytes, offset + 65);
+    final expiry = _readUnsignedU64(bytes, offset + 73);
+    if (current == target || !_validRebindRevision(revision) || expiry == BigInt.zero) return null;
+    return DecodedPayload(
+      action: 'citizen_rebind', summary: '注册局换绑钱包授权',
+      fields: {
+        'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
+        'cid_number': cid.$1,
+        'slot': '${bytes[offset] + 1}',
+        'current_account_id': current,
+        'new_account_id': target,
+        'expected_binding_revision': revision.toString(),
+        'expires_at': expiry.toString(),
+      },
+    );
+  }
+
+  static DecodedPayload? _decodeCidRebind(Uint8List bytes) {
+    if (bytes.length < 34 || (bytes.first != 1 && bytes.first != 2)) return null;
+    final cid = _readCidNumber(bytes, 33);
+    if (cid == null || !_isAnonymousCid(cid.$1) ||
+        bytes[33] != (cid.$1.length << 2)) { return null; }
+    var offset = cid.$2;
+    if (offset + 73 != bytes.length || bytes[offset] > 2) return null;
+    final slot = bytes[offset++];
+    final current = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    final target = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
+    final revision = _readUnsignedU64(bytes, offset + 64);
+    if (current == target || !_validRebindRevision(revision)) return null;
+    final dual = bytes.first == 2;
+    final review = {
+      'genesis_hash': _bytesToLowerHex(bytes.sublist(1, 33)),
+      'cid_number': cid.$1,
+      'slot': '${slot + 1}',
+      'current_account_id': current,
+      'new_account_id': target,
+      'expected_binding_revision': revision.toString(),
+    };
+    return DecodedPayload(
+      action: 'cid_rebind',
+      summary: dual ? '双签更换授权' : '自签更换授权',
+      fields: {...review, 'mode': dual ? 'dual' : 'self'},
+      reviewFields: review,
+    );
+  }
+
+  static DecodedPayload? _decodeSelfRebindCidAccountId(Uint8List bytes, {required bool dual}) {
+    final cid = _readCidNumber(bytes, 2);
+    if (cid == null || !_isAnonymousCid(cid.$1) ||
+        bytes[2] != (cid.$1.length << 2)) { return null; }
+    var offset = cid.$2;
+    if (offset + (dual ? 41 : 9) >= bytes.length || bytes[offset] > 2) return null;
+    final slot = bytes[offset++];
+    final target = dual ? _bytesToLowerHex(bytes.sublist(offset, offset + 32)) : null;
+    if (dual) offset += 32;
+    final revision = _readUnsignedU64(bytes, offset);
+    if (!_validRebindRevision(revision)) return null;
+    final end = _readProofs(bytes, offset + 8, 1);
+    if (end == null || !_hasValidSigningTail(bytes, end)) return null;
+    return DecodedPayload(
+      action: dual ? 'dual_rebind_cid_account_id' : 'self_rebind_cid_account_id',
+      summary: dual ? '提交双签更换' : '提交自签更换',
       fields: {
         'cid_number': cid.$1,
+        'slot': '${slot + 1}',
+        'new_account_id': ?target,
         'expected_binding_revision': revision.toString(),
       },
     );
@@ -5090,6 +5140,18 @@ class PayloadDecoder {
   static bool _isAnonymousCid(String value) =>
       _isStructuredInstitutionCid(value) &&
       RegExp(r'^CN[0-9]{3}-(CTZN|NATP)[0-9]-').hasMatch(value);
+
+  // 保留自助注册的四字符机构码校验位检查。 / Preserve the checksum check for self-registration.
+  static bool _validSelfOccupyChecksum(String cid) {
+    final parts = cid.split('-');
+    final input = '${parts[0]}${parts[1].substring(0, 4)}${parts[2]}${parts[3]}';
+    const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    var checksum = 0;
+    for (var index = 0; index < input.length; index++) {
+      checksum += (index + 1) * alphabet.indexOf(input[index]);
+    }
+    return parts[1][4] == (checksum % 10).toString();
+  }
 
   static BigInt _readUnsignedU64(Uint8List bytes, int offset) {
     var value = BigInt.zero;
@@ -5154,11 +5216,21 @@ class PayloadDecoder {
     final cidNumber = cidRead.$1;
     offset = cidRead.$2;
 
-    if (offset + 32 > bytes.length) {
+    if (offset + (isRebind ? 33 : 96) > bytes.length) {
       return null;
     }
+    final slot = isRebind ? bytes[offset++] : 0;
+    if (slot > 2) return null;
     final accountId = bytes.sublist(offset, offset + 32);
     offset += 32;
+    final backups = !isRebind
+        ? [_bytesToLowerHex(bytes.sublist(offset, offset + 32)),
+           _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64))]
+        : const <String>[];
+    if (!isRebind) {
+      if ({_bytesToLowerHex(accountId), ...backups}.length != 3) return null;
+      offset += 64;
+    }
 
     var expectedBindingRevision = 0;
     if (isRebind) {
@@ -5181,16 +5253,8 @@ class PayloadDecoder {
     offset += 8;
 
     // occupy_signature / new_account_signature:BoundedVec = Compact(len=64) ++ 64 字节。 / occupy_signature / new_account_signature:BoundedVec = Compact(len=64) ++ 64 bytes.
-    final (signatureLen, signatureLenSize) = _decodeCompactU32(bytes, offset);
-    if (signatureLenSize == 0 || signatureLen != 64) {
-      return null;
-    }
-    offset += signatureLenSize;
-    if (offset + signatureLen > bytes.length) {
-      return null;
-    }
-    offset += signatureLen;
-    if (!_hasCallDataEnd(bytes, offset)) {
+    final end = _readProofs(bytes, offset, isRebind ? 1 : 3);
+    if (end == null || !_hasCallDataEnd(bytes, end)) {
       return null;
     }
 
@@ -5206,6 +5270,8 @@ class PayloadDecoder {
         'actor_role_code': roleRead.$1,
         'cid_number': cidNumber,
         accountField: accountHex,
+        if (isRebind) 'slot': '${slot + 1}',
+        if (!isRebind) 'backup_accounts': backups.join(' / '),
         'expected_binding_revision': expectedBindingRevision.toString(),
         'expires_at': expiresAt.toString(),
       },
@@ -7321,9 +7387,7 @@ class QrReviewService {
   }) {
     final body = request;
     // 审阅页也核对所选账户，避免直到确认签名才发现错账户。 / Check the selected account during review, before confirmation.
-    if (accountId != null &&
-        !QrActions.isSelfAccountDomainAction(body.action) &&
-        accountId != body.signerAccountId) {
+    if (accountId != null && accountId != body.signerAccountId) {
       return OfflineSignVerification(
         decoded: null,
         status: SignDecisionStatus.reject,
@@ -7385,75 +7449,13 @@ class QrReviewService {
       );
     }
 
-    // 注册局首次绑定/换绑域签名：严格解析完整授权模板，外层 e 必须等于模板 / The first binding/rebinding domain signature of the registry: strictly parse the complete authorization template, and the outer layer e must be equal to the template.
-    // expires_at；账户槽只能由当前所选账户原位替换。 / expires_at; the account slot can only be replaced by the currently selected account in place.
-    if (QrActions.isSelfAccountDomainAction(body.action)) {
-      final isOccupy = body.action == QrActions.citizenOccupy;
-      final authorization = isOccupy
-          ? PayloadDecoder.readCidOccupyAuthorizationTemplate(body.payloadBytes)
-          : PayloadDecoder.readCidRebindAuthorizationTemplate(
-              body.payloadBytes,
-            );
-      if (authorization == null) {
-        return OfflineSignVerification(
-          decoded: null,
-          status: SignDecisionStatus.reject,
-          actionLabel: qrActionLabel,
-          rejectReason: context.formatText("占号/换绑签名载荷无法解码，已拒绝签名"),
-        );
-      }
-      if (!ReviewContext.isGenesisHash(authorization.genesisHash)) {
-        return OfflineSignVerification(
-          decoded: null,
-          status: SignDecisionStatus.reject,
-          actionLabel: qrActionLabel,
-          rejectReason: context.formatText("签名载荷创世哈希格式无效，已拒绝签名"),
-        );
-      }
-      if (request.expiresAt != authorization.expiresAt) {
-        return OfflineSignVerification(
-          decoded: null,
-          status: SignDecisionStatus.reject,
-          actionLabel: qrActionLabel,
-          rejectReason: context.formatText("二维码过期时间与授权载荷不一致，已拒绝签名"),
-        );
-      }
-      final fields = <String, String>{
-        'genesis_hash': authorization.genesisHash,
-        'cid_number': authorization.cidNumber,
-        if (authorization.currentAccountId != null)
-          'current_account_id': authorization.currentAccountId!,
-        'expected_binding_revision': authorization.expectedBindingRevision
-            .toString(),
-        'expires_at': authorization.expiresAt.toString(),
-      };
-      final decodedDomain = DecodedPayload(
-        action: isOccupy ? 'citizen_occupy' : 'citizen_rebind',
-        summary: isOccupy
-            ? context.formatText("注册局首次绑定,把 CID {arg0} 绑定到你的账户", [
-                (authorization.cidNumber).toString(),
-              ])
-            : context.formatText("注册局换绑,把 CID {arg0} 绑定到你的新账户", [
-                (authorization.cidNumber).toString(),
-              ]),
-        fields: fields,
-        reviewFields: fields,
-      );
-      for (final fieldKey in decodedDomain.reviewFields.keys) {
-        if (!GeneratedQrActionRegistry.hasFieldLabel(fieldKey)) {
-          return OfflineSignVerification(
-            decoded: decodedDomain,
-            status: SignDecisionStatus.reject,
-            actionLabel: qrActionLabel,
-            rejectReason: context.formatText("签名字段缺少中文名称，已拒绝签名"),
-          );
-        }
-      }
+    if (QrActions.isSelfAccountDomainAction(body.action) &&
+        !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(body.signerAccountId)) {
       return OfflineSignVerification(
-        decoded: decodedDomain,
-        status: SignDecisionStatus.normal,
+        decoded: null,
+        status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        network: context.networkByGenesis(authorization.genesisHash),
+        rejectReason: '钱包绑定请求必须指定签名账户',
       );
     }
 
@@ -7544,7 +7546,10 @@ class QrReviewService {
 
     // 自助换绑不携带链上期限；二维码会话仍由parseRequest与签名前复核到期时间。 / Self-service binding does not carry an on-chain period; the QR code session is still reviewed by parseRequest and the expiration time before signing.
     if (body.action == QrActions.cidRebind &&
-        decoded.fields['current_account_id'] != body.signerAccountId) {
+        (decoded.fields['mode'] == 'dual'
+            ? decoded.fields['current_account_id'] == body.signerAccountId ||
+                decoded.fields['new_account_id'] == body.signerAccountId
+            : decoded.fields['current_account_id'] != body.signerAccountId)) {
       return OfflineSignVerification(
         decoded: decoded,
         status: SignDecisionStatus.reject,
@@ -7553,6 +7558,23 @@ class QrReviewService {
       );
     }
 
+    if (QrActions.isSelfAccountDomainAction(body.action)) {
+      final expiry = BigInt.tryParse(decoded.fields['expires_at'] ?? '');
+      final signerAllowed = body.action == QrActions.citizenOccupy
+          ? [
+              if (decoded.fields['expected_binding_revision'] == '0')
+                decoded.fields['account_id'],
+              ...?decoded.fields['backup_accounts']?.split(' / '),
+            ]
+              .contains(body.signerAccountId)
+          : decoded.fields['new_account_id'] == body.signerAccountId;
+      if (!signerAllowed || expiry == null ||
+          expiry <= BigInt.from(DateTime.now().millisecondsSinceEpoch ~/ 1000) ||
+          !ReviewContext.isGenesisHash(decoded.fields['genesis_hash'])) {
+        return OfflineSignVerification(decoded: decoded, status: SignDecisionStatus.reject,
+          actionLabel: qrActionLabel, rejectReason: '绑定签名账户、链或授权有效期不符');
+      }
+    }
     if (QrActions.isChainAction(body.action)) {
       final signingContext = PayloadDecoder.readSigningPayloadContext(
         body.payloadBytes,
@@ -7786,8 +7808,7 @@ Uint8List qrSigningBytes(
     throw const FormatException('签名账户格式无效');
   }
   final action = request.action, payload = request.payloadBytes;
-  if (!QrActions.isSelfAccountDomainAction(action) &&
-      accountId != request.signerAccountId) {
+  if (accountId != request.signerAccountId) {
     throw const FormatException('签名请求指定的账户与所选账户不一致');
   }
   if (action == QrActions.login) {
@@ -7814,18 +7835,7 @@ Uint8List qrSigningBytes(
     return message(0x11, payload);
   }
   if (QrActions.isSelfAccountDomainAction(action)) {
-    final account = Uint8List.fromList([
-      for (var i = 2; i < 66; i += 2)
-        int.parse(accountId.substring(i, i + 2), radix: 16),
-    ]);
-    final template = action == QrActions.citizenOccupy
-        ? PayloadDecoder.readCidOccupyAuthorizationTemplate(payload)
-        : PayloadDecoder.readCidRebindAuthorizationTemplate(payload);
-    final exact = template?.materialize(account);
-    if (exact == null) {
-      throw const FormatException('占号/换绑授权模板无效');
-    }
-    return message(action == QrActions.citizenOccupy ? 0x12 : 0x1f, exact);
+    return message(action == QrActions.citizenOccupy ? 0x12 : 0x1f, payload);
   }
   if (action == QrActions.onchinaConfirm) {
     return message(0x20, payload);
