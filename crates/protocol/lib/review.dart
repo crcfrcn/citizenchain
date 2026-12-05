@@ -1752,7 +1752,7 @@ class PayloadDecoder {
       'action_type': action.$1,
       'account_id': account.$1,
       'challenge_id': challenge.$1,
-      if (membershipLevel != null) 'membership_level': membershipLevel,
+      'membership_level': ?membershipLevel,
       'expires_at': expiresAt.toString(),
     };
     return DecodedPayload(
@@ -1991,7 +1991,7 @@ class PayloadDecoder {
       fields: {
         ...fields,
         'amount_raw': amount.toString(),
-        if (destination != null) 'destination_genesis_hash': destination,
+        'destination_genesis_hash': ?destination,
       },
       reviewFields: fields,
     );
@@ -2324,8 +2324,8 @@ class PayloadDecoder {
         (_truncateAddress(beneficiary)).toString(),
       ]),
       fields: <String, String>{
-        if (actorCidNumber != null) 'actor_cid_number': actorCidNumber,
-        if (proposerRoleCode != null) 'proposer_role_code': proposerRoleCode,
+        'actor_cid_number': ?actorCidNumber,
+        'proposer_role_code': ?proposerRoleCode,
         if (actorCidNumber != null) 'institution_account_id': fundingAccount,
         if (actorCidNumber == null) 'personal_account_id': fundingAccount,
         'operation_fee_payer_description': actorCidNumber == null
@@ -2392,7 +2392,7 @@ class PayloadDecoder {
       fields: {
         'proposal_id': proposalId.toString(),
         'ticket_claim': claim == 0 ? 'personal' : 'institution_role',
-        if (voterRoleCode != null) 'voter_role_code': voterRoleCode,
+        'voter_role_code': ?voterRoleCode,
         'approve': approve.toString(),
       },
     );
@@ -6351,7 +6351,7 @@ class PayloadDecoder {
       'version_tag': version.$1,
       'source_sha': sourceSha,
       'artifact_sha256': artifactSha,
-      if (configSha != null) 'config_sha256': configSha,
+      'config_sha256': ?configSha,
       'previous_deployment_id': previous.$1,
       'expires_at': expiresAt.toString(),
       'nonce': _bytesToLowerHex(nonce),
