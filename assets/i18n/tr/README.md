@@ -48,6 +48,8 @@ CitizenChain, vatandaşlık, dijital para birimi ve kamu yönetimine odaklanan a
 
 China Chain'in yerel para birimi, şu anda yuan cinsinden görüntülenen ve fen (1/100 yuan) cinsinden hesaplanan **GMB**'dir. Oluşturma, vatandaş, tam düğüm, il rezerv bankası ve çözüm çıkarma gibi yollar sırasıyla anlaşmaya tabidir; sistem, düzenleme ayrıntıları ve yönetim eşikleri [Beyaz kitap](../../../CitizenChainWhitepaper.md)'de bulunabilir. Diğer ulusal zincirler kendi para birimlerini ve sistemlerini kendi ulusal kurallarına göre belirliyorlar.
 
+Her ulusal CitizenChain’in yerel ihraç mekanizmaları yalnızca kendi ülkesinin yerel para birimini çıkarır; kullanıcı tanımlı token ihracı sunmaz. Yabancı para birimlerinin zincirler arası temsilleri ve LP payları protokol muhasebesi olarak korunur. Ulusal para biriminin dış zincirlerde ihracı ve sözleşme yoluyla token ihracı kısıtlamaları ayrıca tasarlanacaktır.
+
 <a id="start"></a>
 
 ## Başlama: indir, senkronize et, iş seç
@@ -232,7 +234,7 @@ citizenchain/
 │   ├── governance/             # Anahtar yönetimi yükseltin, yok edin ve doğrulayın
 │   └── issuance/               # Çeşitli dağıtım modülleri
 ├── onchina/                    # Platform Host ve Kurum İş Modülü
-├── assets/                     # benioku/açıklama resimleri ve simgeler/ürün simgeleri
+├── assets/                     # readme/ açıklama görselleri ve icons/ ürün simgeleri
 ├── chains/                     # Her ülke için zincir düzenleme belgeleri
 ├── crates/                     # Bu depo bileşenleri paylaşır
 └── scripts/                    # Derleme, çalışma zamanı teslimatı ve kurumsal platform kaynak derleme

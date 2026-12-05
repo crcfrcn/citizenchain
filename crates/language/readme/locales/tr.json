@@ -813,7 +813,9 @@
     "项目背景": "Proje Arka Planı",
     "项目首页与主要入口": "Proje ana sayfası ve ana giriş",
     "验证签名、业务资格和链上规则，决定实际执行结果": "Gerçek yürütme sonucunu belirlemek için imzaları, iş kimlik bilgilerini ve zincir içi kuralları doğrulayın",
-    "默认示例": "Varsayılan örnek"
+    "默认示例": "Varsayılan örnek",
+    "每条国家公民链的原生发行业务仅发行本国原生货币，不提供用户自定义代币发行。跨链外来货币映射和 LP 份额继续作为协议记账；向外部链发行本国货币及合约发币限制另行设计。": "Her ulusal CitizenChain’in yerel ihraç mekanizmaları yalnızca kendi ülkesinin yerel para birimini çıkarır; kullanıcı tanımlı token ihracı sunmaz. Yabancı para birimlerinin zincirler arası temsilleri ve LP payları protokol muhasebesi olarak korunur. Ulusal para biriminin dış zincirlerde ihracı ve sözleşme yoluyla token ihracı kısıtlamaları ayrıca tasarlanacaktır.",
+    "readme/ 说明配图与 icons/ 产品图标": "readme/ açıklama görselleri ve icons/ ürün simgeleri"
   },
   "terminologyCorrections": [
     "GMB is displayed in yuan and accounted in fen (1/100 yuan); the unit is not a reward point."

@@ -459,7 +459,6 @@
   "reviewProvinceCode": "ئۆلكە كودى",
   "reviewProvinceName": "ئۆلكە ئىسمى",
   "reviewReason": "سەۋەبى",
-  "reviewSourceAccount": "مەنبە ھېساباتى",
   "reviewSystem": "سىستېما",
   "reviewTheSigningRequestHas": "ئىمزا تەلىپىنىڭ ۋاقتى توشتى",
   "reviewSigningAccount": "ئىمزا ھېساباتى",
@@ -761,10 +760,8 @@
   "walletThePrivateKeyIs": "شەخسىي ئاچقۇچ Citizen Wallet بار ئىمزا قويۇش ئۈسكۈنىسىدە ساقلىنىدۇ. Citizen Wallet بىلەن QR كودنى سىكانىرلاپ، ئىمزا قويۇڭ.",
   "reviewProposeRuntimeUpgrade": "ئىجرا ۋاقتىنى يېڭىلاشنى ئوتتۇرىغا قويۇڭ",
   "reviewNonce": "بىر قېتىم ئىشلىتىلىدىغان تاسادىپىي سان",
-  "reviewAssetPrecision": "مۈلۈكنىڭ ئونلۇق خانە سانى",
   "reviewSigningAdministratorWallet": "ئىمزا قويغۇچى باشقۇرغۇچىنىڭ ھەميانى",
   "proposeTransferringFees": "يىغىلغان ھەقلەرنى يۆتكەش تەكلىپىنى بېرىڭ",
-  "reviewProposeRegulatoryUnfreezeOf": "نازارەت ئورگىنى مۈلۈككە قويغان توڭلىتىشنى بىكار قىلىش تەكلىپىنى بېرىڭ",
   "reviewSwapExactInputAmount": "تۆلەيدىغان سوممىنى بېكىتىپ ئالماشتۇرۇش",
   "reviewSwapExactOutputAmount": "تاپشۇرۇۋالىدىغان سوممىنى بېكىتىپ ئالماشتۇرۇش"
 }

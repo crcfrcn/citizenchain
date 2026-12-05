@@ -201,20 +201,10 @@
   field_label_zh: 操作省份
 - field_key: after_hash
   field_label_zh: 变更后哈希
-- field_key: amount_raw
-  field_label_zh: 资产数量(raw)
 - field_key: article_count
   field_label_zh: 条数
-- field_key: asset_class
-  field_label_zh: 资产类型
 - field_key: asset_description
   field_label_zh: 资产说明
-- field_key: asset_id
-  field_label_zh: 资产编号
-- field_key: asset_name
-  field_label_zh: 资产名称
-- field_key: asset_symbol
-  field_label_zh: 资产符号
 - field_key: bank_cid_number
   field_label_zh: 清算行CID
 - field_key: before_hash
@@ -227,12 +217,8 @@
   field_label_zh: 章数
 - field_key: citizen_sex
   field_label_zh: 公民性别
-- field_key: decimals
-  field_label_zh: 资产精度
 - field_key: effective_at
   field_label_zh: 生效时间戳
-- field_key: execution_account_id
-  field_label_zh: 资产执行账户
 - field_key: execution_fee_payer_description
   field_label_zh: 执行费付款说明
   field_value_zh: "{actor_cid_number} 的链上费用账户"
@@ -241,14 +227,10 @@
 - field_key: fee_payer_description
   field_label_zh: 费用付款说明
   field_value_zh: "{actor_cid_number} 的链上费用账户"
-- field_key: sender_account_id
-  field_label_zh: 来源账户
 - field_key: houses
   field_label_zh: 表决院
 - field_key: identity_level
   field_label_zh: 身份类型
-- field_key: initial_supply_raw
-  field_label_zh: 初始供应量(raw)
 - field_key: institution_account_id
   field_label_zh: 机构账户
 - field_key: law_id
@@ -264,8 +246,6 @@
   field_value_zh: "{actor_cid_number} 的链上费用账户"
 - field_key: personal_account_id
   field_label_zh: 个人多签账户
-- field_key: reason_hash
-  field_label_zh: 监管文书哈希
 - field_key: scope_code
   field_label_zh: 行政区代码
 - field_key: target

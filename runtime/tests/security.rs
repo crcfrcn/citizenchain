@@ -1,150 +1,129 @@
-//! 未开放资产业务必须失败且保持完整Runtime状态不变，防止回调产生假成功。 / Unopened asset business must fail and keep the complete Runtime status unchanged to prevent the callback from producing fake success.
+//! 验证用户资产模块退役、协议资产隔离与同账户兑换安全。 / Verify user-token retirement, protocol-asset isolation and same-account exchange security.
 use super::*;
-use onchainissue::{execution, monitor, proposal::*, types::AssetClass};
+use codec::DecodeAll;
 
 #[test]
-fn every_unimplemented_asset_execution_and_callback_fails_without_side_effects() {
+fn retired_pallet_23_is_absent_and_cannot_decode_calls() {
+    use codec::DecodeAll;
+    assert!(!Runtime::metadata_ir().pallets.iter().any(|p| p.index == 23));
+    for call in [0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15] {
+        let mut bytes = vec![23, call];
+        bytes.extend_from_slice(&[0u8; 256]);
+        assert!(RuntimeCall::decode_all(&mut bytes.as_slice()).is_err());
+    }
+}
+
+#[test]
+fn token_retirement_cleans_only_its_state_and_permissions_and_is_idempotent() {
+    use crate::migrations::{add_key, prefix, storage_key, RetireUserTokenIssuance};
+    use codec::Encode;
+    use frame_support::traits::{
+        fungibles::{Create, Inspect, Mutate},
+        StorageVersion,
+    };
     new_test_ext().execute_with(|| {
-        let account = AccountId::new([42; 32]);
-        let cid = b"fixture-asset-owner".to_vec();
-        let denied = onchainissue::Error::<Runtime>::NotImplemented;
-        assert_noop!(
-            execution::execute_issue::<Runtime>(IssueProposal {
-                actor_cid_number: cid.clone(),
-                execution_account_id: account.clone(),
-                class: AssetClass::Plain,
-                name: b"Example".to_vec(),
-                symbol: b"EX".to_vec(),
-                description: Vec::new(),
-                decimals: 8,
-                initial_supply: 100u128,
-            }),
-            denied
-        );
-        assert_noop!(
-            execution::execute_mint::<Runtime>(MintProposal {
-                actor_cid_number: cid.clone(),
-                asset_id: 7,
-                to_account_id: account.clone(),
-                amount: 1u128,
-            }),
-            onchainissue::Error::<Runtime>::NotImplemented
-        );
-        assert_noop!(
-            execution::execute_burn::<Runtime>(BurnProposal {
-                actor_cid_number: cid.clone(),
-                asset_id: 7,
-                from_account_id: account.clone(),
-                amount: 1u128,
-            }),
-            onchainissue::Error::<Runtime>::NotImplemented
-        );
-        assert_noop!(
-            execution::execute_transfer::<Runtime>(TransferProposal {
-                actor_cid_number: cid.clone(),
-                asset_id: 7,
-                from_account_id: account.clone(),
-                to_account_id: AccountId::new([43; 32]),
-                amount: 1u128,
-            }),
-            onchainissue::Error::<Runtime>::NotImplemented
-        );
-        assert_noop!(
-            execution::execute_close::<Runtime>(CloseProposal {
-                actor_cid_number: cid.clone(),
-                asset_id: 7,
-            }),
-            onchainissue::Error::<Runtime>::NotImplemented
-        );
-        let freeze = MonitorFreezeProposal {
-            actor_cid_number: cid.clone(),
-            asset_id: 7,
-            account_id: account.clone(),
-            reason_hash: [5; 32],
+        let owner = AccountId::new([51; 32]);
+        let _ = Balances::deposit_creating(&owner, 10_000);
+        assert_ok!(<Assets as Create<AccountId>>::create(
+            7,
+            owner.clone(),
+            true,
+            1
+        ));
+        assert_ok!(<Assets as Mutate<AccountId>>::mint_into(7, &owner, 100));
+        assert_ok!(<PoolAssets as Create<AccountId>>::create(
+            9,
+            owner.clone(),
+            true,
+            1
+        ));
+        assert_ok!(<PoolAssets as Mutate<AccountId>>::mint_into(9, &owner, 50));
+        let origin = sp_core::H256::repeat_byte(71);
+        crosschain::ForeignAssets::<Runtime>::insert(origin, 7);
+        let balance = Balances::free_balance(&owner);
+        let issuance = Balances::total_issuance();
+        let cid = test_cid_number(COUNTRY_CB[0].cid_number.as_bytes());
+        let role: publicentity::RoleCodeOf =
+            primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+                .to_vec()
+                .try_into()
+                .unwrap();
+        let permission = |tag: &[u8], action| entitybase::RoleBusinessPermission {
+            role_subject: entitybase::RoleSubject {
+                cid_number: cid.clone(),
+                role_code: role.clone(),
+            },
+            business_action_id: entitybase::BusinessActionId {
+                module_tag: tag.to_vec().try_into().unwrap(),
+                action_code: action,
+            },
+            operation: entitybase::RolePermissionOperation::Propose,
         };
-        assert_noop!(
-            monitor::execute_monitor_freeze::<Runtime>(freeze.clone()),
-            onchainissue::Error::<Runtime>::NotImplemented
-        );
-        assert_noop!(
-            monitor::execute_monitor_unfreeze::<Runtime>(freeze),
-            onchainissue::Error::<Runtime>::NotImplemented
-        );
-        assert_noop!(
-            monitor::execute_monitor_confiscate::<Runtime>(MonitorConfiscateProposal {
-                actor_cid_number: cid.clone(),
-                asset_id: 7,
-                account_id: account.clone(),
-                amount: 1u128,
-                reason_hash: [5; 32],
-            }),
-            onchainissue::Error::<Runtime>::NotImplemented
-        );
-        assert_noop!(
-            monitor::execute_monitor_force_transfer::<Runtime>(MonitorForceTransferProposal {
-                actor_cid_number: cid.clone(),
-                asset_id: 7,
-                from_account_id: account,
-                to_account_id: AccountId::new([43; 32]),
-                amount: 1u128,
-                reason_hash: [5; 32],
-            }),
-            onchainissue::Error::<Runtime>::NotImplemented
-        );
-        assert_noop!(
-            monitor::execute_monitor_force_close::<Runtime>(MonitorForceCloseProposal {
-                actor_cid_number: cid,
-                asset_id: 7,
-                reason_hash: [5; 32],
-            }),
-            onchainissue::Error::<Runtime>::NotImplemented
-        );
-        for action in [
-            ACTION_ONCHAIN_ASSET_ISSUE,
-            ACTION_ONCHAIN_ASSET_MINT,
-            ACTION_ONCHAIN_ASSET_BURN,
-            ACTION_ONCHAIN_ASSET_CLOSE,
-            ACTION_ONCHAIN_ASSET_TRANSFER,
-            *b"BAD!",
+        let retained = permission(b"multisig", 0);
+        let permissions: publicentity::RolePermissionsOf<Runtime> =
+            vec![retained.clone(), permission(b"onc-iss", 0)]
+                .try_into()
+                .unwrap();
+        for pallet in [
+            b"PublicManage".as_slice(),
+            b"PrivateManage".as_slice(),
+            b"PublicEntity".as_slice(),
+            b"PrivateEntity".as_slice(),
         ] {
-            assert_noop!(
-                execution::dispatch_internal_callback::<Runtime>(action, &[]),
-                onchainissue::Error::<Runtime>::NotImplemented
+            let mut key = storage_key(pallet, b"InstitutionRolePermissions", &cid);
+            add_key(&mut key, &role);
+            sp_io::storage::set(&key, &permissions.encode());
+        }
+        for pallet in [b"OnchainIssuance".as_slice(), b"OnchainIssue".as_slice()] {
+            sp_io::storage::set(
+                &prefix(pallet, b"Blacklist"),
+                &vec![b"sample".to_vec()].encode(),
+            );
+            sp_io::storage::set(&prefix(pallet, b"NextAssetId"), &1u32.encode());
+            sp_io::storage::set(
+                &prefix(pallet, b":__STORAGE_VERSION__:"),
+                &StorageVersion::new(0).encode(),
             );
         }
-        for action in [
-            ACTION_ONCHAIN_ASSET_MONITOR_FREEZE,
-            ACTION_ONCHAIN_ASSET_MONITOR_UNFREEZE,
-            ACTION_ONCHAIN_ASSET_MONITOR_CONFISCATE,
-            ACTION_ONCHAIN_ASSET_MONITOR_FORCE_TRANSFER,
-            ACTION_ONCHAIN_ASSET_MONITOR_FORCE_CLOSE,
-            *b"BAD!",
-        ] {
-            assert_noop!(
-                monitor::dispatch_joint_callback::<Runtime>(action, &[255]),
-                onchainissue::Error::<Runtime>::NotImplemented
-            );
+        assert_ok!(RetireUserTokenIssuance::migrate());
+        for pallet in [b"OnchainIssuance".as_slice(), b"OnchainIssue".as_slice()] {
+            let base = sp_io::hashing::twox_128(pallet);
+            assert!(!sp_io::storage::next_key(&base).is_some_and(|key| key.starts_with(&base)));
         }
-        let before = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        monitor::process_force_close_schedule_on_finalize::<Runtime>(System::block_number());
-        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), before);
+        for pallet in [
+            b"PublicManage".as_slice(),
+            b"PrivateManage".as_slice(),
+            b"PublicEntity".as_slice(),
+            b"PrivateEntity".as_slice(),
+        ] {
+            let mut key = storage_key(pallet, b"InstitutionRolePermissions", &cid);
+            add_key(&mut key, &role);
+            let bytes = sp_io::storage::get(&key).unwrap();
+            let value =
+                publicentity::RolePermissionsOf::<Runtime>::decode_all(&mut &bytes[..]).unwrap();
+            assert_eq!(value.as_slice(), &[retained.clone()]);
+        }
+        assert_eq!(Balances::free_balance(&owner), balance);
+        assert_eq!(Balances::total_issuance(), issuance);
+        assert_eq!(<Assets as Inspect<AccountId>>::balance(7, &owner), 100);
+        assert_eq!(<PoolAssets as Inspect<AccountId>>::balance(9, &owner), 50);
+        assert_eq!(crosschain::ForeignAssets::<Runtime>::get(origin), Some(7));
+        let after = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        assert_ok!(RetireUserTokenIssuance::migrate());
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), after);
     });
 }
 
 #[test]
-fn asset_identifier_exhaustion_is_atomic_and_successful_allocations_are_monotonic() {
+fn token_retirement_rejects_unexpected_business_state_without_partial_cleanup() {
+    use crate::migrations::{prefix, RetireUserTokenIssuance};
+    use codec::Encode;
     new_test_ext().execute_with(|| {
-        onchainissue::NextAssetId::<Runtime>::put(u32::MAX);
+        sp_io::storage::set(&prefix(b"OnchainIssuance", b"NextAssetId"), &1u32.encode());
+        sp_io::storage::set(&prefix(b"OnchainIssue", b"AssetMetas"), &[1, 2, 3]);
         let before = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        assert!(matches!(
-            execution::allocate_asset_id::<Runtime>(),
-            Err(onchainissue::Error::<Runtime>::AssetIdOverflow)
-        ));
+        assert!(RetireUserTokenIssuance::migrate().is_err());
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), before);
-        onchainissue::NextAssetId::<Runtime>::put(41);
-        assert!(matches!(execution::allocate_asset_id::<Runtime>(), Ok(41)));
-        assert!(matches!(execution::allocate_asset_id::<Runtime>(), Ok(42)));
-        assert_eq!(onchainissue::NextAssetId::<Runtime>::get(), 43);
     });
 }
 

@@ -640,7 +640,6 @@
   "reviewReason": "ເຫດຜົນ",
   "reviewRecipient": "ຜູ້ຮັບເງິນ",
   "reviewNodePort": "ຜອດ Node",
-  "reviewSourceAccount": "ບັນຊີແຫຼ່ງ",
   "reviewSystem": "ລະບົບ",
   "reviewConsoleTaskId": "Console ID ໜ້າວຽກ",
   "reviewAmountToSend": "ຈໍານວນທີ່ຈະສົ່ງ",
@@ -775,7 +774,6 @@
   "reviewSwitchClearingBank": "ປ່ຽນທະນາຄານເກັບກູ້",
   "reviewRenameCreatorTier": "ປ່ຽນຊື່ລະດັບຜູ້ສ້າງ",
   "reviewMaximumInputAmount": "ປະລິມານການປ້ອນຂໍ້ມູນສູງສຸດ",
-  "reviewAssetAmountBaseUnits": "ຈຳນວນຊັບສິນ (ຫົວໜ່ວຍພື້ນຖານ)",
   "reviewDestinationNationalChain": "ລະບົບຕ່ອງໂສ້ແຫ່ງຊາດປາຍທາງ",
   "reviewPaymentAsset": "ຊັບສິນການຈ່າຍເງິນ",
   "reviewInstitutionAccount": "ບັນຊີສະຖາບັນ",
@@ -806,9 +804,7 @@
   "reviewOnChainFeeAccount": "ບັນຊີຄ່າທຳນຽມໃນລະບົບຕ່ອງໂສ້ຂອງ {arg0}",
   "walletPettyWalletBalanceOff": "ຍອດເງິນໃນກະເປົາເງິນນ້ອຍ (ທະນາຄານເກັບກູ້ນອກລະບົບຕ່ອງໂສ້)",
   "reviewNonce": "ຕົວເລກແບບສຸ່ມໃຊ້ຄັ້ງດຽວ",
-  "reviewAssetPrecision": "ຈຳນວນຕຳແໜ່ງທົດສະນິຍົມຂອງຊັບສິນ",
   "reviewSigningAdministratorWallet": "ກະເປົາເງິນຂອງຜູ້ດູແລທີ່ເຊັນ",
   "proposeTransferringFees": "ສະເໜີໂອນຄ່າທຳນຽມທີ່ເກັບໄດ້",
-  "reviewProposeRegulatoryUnfreezeOf": "ສະເໜີຍົກເລີກການອາຍັດຊັບສິນໂດຍອົງການກຳກັບ",
   "reviewSwapExactOutputAmount": "ແລກປ່ຽນໂດຍກຳນົດຈຳນວນທີ່ຮັບ"
 }

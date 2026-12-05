@@ -42,7 +42,6 @@ members = [
 
     "runtime/issuance/citizenissue", # 发行-公民发行模块 pallet / Distribution - Citizen Distribution Module pallet
     "runtime/issuance/fullnodeissue",        # 发行-全节点发行模块 pallet / Distribution - Full Node Distribution Module pallet
-    "runtime/issuance/onchainissue",         # 发行-链上发行代币(Plain FT, 链上资产发行) pallet / Issuance - On-chain issuance of tokens (Plain FT, on-chain asset issuance) pallet
     "runtime/issuance/resolutionissue",        # 发行-决议发行完整流程模块 pallet / Release-Resolution to issue the complete process module pallet
     "runtime/issuance/prbbankissue",   # 发行-省储行利息模块 pallet / Issuance - Provincial Reserve Bank Interest Module pallet
     "runtime/misc/identity",    # 其他-链上公民身份模块 pallet / Other-on-chain citizenship module pallet

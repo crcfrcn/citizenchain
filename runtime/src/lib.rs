@@ -565,14 +565,7 @@ mod runtime {
     #[runtime::pallet_index(19)]
     pub type Offchain = offchain::pallet;
 
-    // 链上发行代币(Plain FT, 链上资产发行):用户(CID 机构 + personal 个人多签账户)发行 GMB 之外的代币。 / On-chain issuance of tokens (Plain FT, on-chain asset issuance): users (CID institutions + personal multi-signing accounts) issue tokens outside GMB.
-    // 唯一外壳入口,内核挂 pallet_assets;pallet_assets 原生 extrinsic 由 BaseCallFilter 屏蔽。 / The only shell entrance, the kernel hangs pallet_assets; pallet_assets native extrinsic is shielded by BaseCallFilter.
-    // 当前为空壳(发行业务未实装),OnchainIssue 自身 propose_* 也在 RuntimeCallFilter 中 reject。 / It is currently an empty shell (the distribution business is not installed), and OnchainIssue itself proposes_* is also rejected in RuntimeCallFilter.
-    #[runtime::pallet_index(23)]
-    pub type OnchainIssue = onchainissue;
-
-    // pallet_assets 内核:多资产基础设施,所有原生 extrinsic 在 RuntimeCallFilter 中 reject。 / pallet_assets kernel: multi-asset infrastructure, all native extrinsic reject in RuntimeCallFilter.
-    // 业务调用一律经由 OnchainIssue::propose_* → InternalVote/JointVote callback → 内部 root 调用。 / Business calls are all called through OnchainIssue::propose_* → InternalVote/JointVote callback → internal root.
+    // 23号永久退役，不复用。多资产内核仅保留跨链映射能力。 / Index 23 is retired permanently; retain the foreign-currency ledger.
     #[runtime::pallet_index(24)]
     pub type Assets = pallet_assets;
 

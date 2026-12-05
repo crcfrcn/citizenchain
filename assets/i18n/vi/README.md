@@ -48,6 +48,8 @@ Dựa trên quan niệm “công dân xây dựng đất nước và công dân 
 
 Đồng nội tệ của China Chain là **GMB**, hiện được hiển thị bằng đơn vị yuan và được tính bằng fen (1/100 đơn vị yuan). Các đường dẫn như tạo, công dân, nút đầy đủ, ngân hàng dự trữ cấp tỉnh và phát hành nghị quyết tương ứng được điều chỉnh bởi thỏa thuận; hệ thống, chi tiết phát hành và ngưỡng quản trị có thể được tìm thấy trong sách trắng [Báo cáo chuyên sâu](../../../CitizenChainWhitepaper.md). Các chuỗi quốc gia khác đặt tiền tệ và hệ thống của riêng họ theo quy định quốc gia của riêng họ.
 
+Cơ chế phát hành gốc của mỗi CitizenChain quốc gia chỉ phát hành đồng tiền gốc của quốc gia đó, không cung cấp chức năng phát hành token do người dùng tự định nghĩa. Biểu diễn tiền tệ nước ngoài và phần sở hữu LP tiếp tục được dùng để hạch toán giao thức. Việc phát hành tiền quốc gia trên chuỗi bên ngoài và giới hạn phát hành token qua hợp đồng sẽ được thiết kế riêng.
+
 <a id="start"></a>
 
 ## Bắt đầu: tải xuống, đồng bộ hóa, chọn doanh nghiệp
@@ -232,7 +234,7 @@ citizenchain/
 │   ├── governance/             # Nâng cấp, hủy và xác minh quản lý khóa
 │   └── issuance/               # Các mô-đun phân phối khác nhau
 ├── onchina/                    # Máy chủ nền tảng và mô-đun kinh doanh của tổ chức
-├── assets/                     # readme/hình ảnh mô tả và biểu tượng/biểu tượng sản phẩm
+├── assets/                     # readme/ hình minh họa và icons/ biểu tượng sản phẩm
 ├── chains/                     # Văn bản quy định dây chuyền của mỗi nước
 ├── crates/                     # Các thành phần được chia sẻ trong kho này
 └── scripts/                    # Xây dựng, phân phối thời gian chạy và tập hợp tài nguyên nền tảng tổ chức

@@ -30,7 +30,6 @@ pub const MODULE_RESOLUTION_ISSUANCE: &[u8] = b"res-iss";
 pub const MODULE_RESOLUTION_DESTROY: &[u8] = b"res-dst";
 pub const MODULE_GRANDPA_KEY_CHANGE: &[u8] = b"gra-key";
 pub const MODULE_MULTISIG: &[u8] = b"multisig";
-pub const MODULE_ONCHAIN_ISSUANCE: &[u8] = b"onc-iss";
 pub const MODULE_OFFCHAIN: &[u8] = b"offchain";
 pub const MODULE_LEGISLATION_YUAN: &[u8] = b"leg-yuan";
 pub const MODULE_SQUARE_SUBSCRIPTION: &[u8] = b"sqr-sub";
@@ -54,16 +53,6 @@ pub const ACTION_GRANDPA_KEY_ROTATION: u32 = 1;
 pub const ACTION_MULTISIG_TRANSFER: u32 = 0;
 pub const ACTION_SAFETY_FUND_TRANSFER: u32 = 1;
 pub const ACTION_FEE_SWEEP_TO_MAIN: u32 = 2;
-pub const ACTION_ONCHAIN_ASSET_ISSUE: u32 = 0;
-pub const ACTION_ONCHAIN_ASSET_MINT: u32 = 1;
-pub const ACTION_ONCHAIN_ASSET_BURN: u32 = 2;
-pub const ACTION_ONCHAIN_ASSET_CLOSE: u32 = 3;
-pub const ACTION_ONCHAIN_ASSET_TRANSFER: u32 = 4;
-pub const ACTION_MONITOR_FREEZE: u32 = 10;
-pub const ACTION_MONITOR_UNFREEZE: u32 = 11;
-pub const ACTION_MONITOR_CONFISCATE: u32 = 12;
-pub const ACTION_MONITOR_FORCE_TRANSFER: u32 = 13;
-pub const ACTION_MONITOR_FORCE_CLOSE: u32 = 14;
 pub const ACTION_OFFCHAIN_SUBMIT_BATCH: u32 = 34;
 pub const ACTION_OFFCHAIN_PROPOSE_FEE_RATE: u32 = 40;
 pub const ACTION_OFFCHAIN_REGISTER_BANK: u32 = 50;
@@ -231,17 +220,6 @@ pub fn fixed_role_permission_specs(
                     ACTION_MULTISIG_TRANSFER,
                     ACTION_SAFETY_FUND_TRANSFER,
                     ACTION_FEE_SWEEP_TO_MAIN,
-                ],
-            );
-            push_actions_both(
-                &mut out,
-                MODULE_ONCHAIN_ISSUANCE,
-                &[
-                    ACTION_MONITOR_FREEZE,
-                    ACTION_MONITOR_UNFREEZE,
-                    ACTION_MONITOR_CONFISCATE,
-                    ACTION_MONITOR_FORCE_TRANSFER,
-                    ACTION_MONITOR_FORCE_CLOSE,
                 ],
             );
         }

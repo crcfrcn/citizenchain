@@ -405,8 +405,8 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "df8bf2cb721f07a16cf341b1dd1ab617b4f7a8f3a4344f670a807b7a1fbec97d",
-        "Dart动作登记表必须匹配现行审阅合同及CID补绑和双签换绑"
+        "5629b4a919f4f430e8e14f50dc5916cdd164ca196dd464d1a3a09e37fd64def1",
+        "Dart动作登记表必须保留现行动作并移除退役的23号动作"
     );
 }
 
@@ -671,4 +671,13 @@ fn exchange_review_actions_preserve_upstream_coordinates() {
         0x1c00, 0x1c01, 0x1c03, 0x1d00, 0x1d01, 0x1d02, 0x1d05, 0x2500
     ]
     .contains(&row.action_code)));
+}
+
+#[test]
+fn retired_pallet_23_has_no_signable_action_registration() {
+    let entries = actions().expect("active actions parse");
+    assert!(entries.iter().all(|action| action.action_code >> 8 != 23));
+    for action_code in [0x1700, 0x1701, 0x1702, 0x1703, 0x1704, 0x170a, 0x170b, 0x170c, 0x170d, 0x170e] {
+        assert!(entries.iter().all(|action| action.action_code != action_code));
+    }
 }

@@ -3662,46 +3662,6 @@
   "@reviewInstitutionalRoleElectionVote": {
     "description": "机构岗位互选投票"
   },
-  "reviewProposeIssuingOnChain": "Propose issuing on-chain asset",
-  "@reviewProposeIssuingOnChain": {
-    "description": "创建链上资产提案"
-  },
-  "reviewProposeMintingOnChain": "Propose minting on-chain asset",
-  "@reviewProposeMintingOnChain": {
-    "description": "链上资产增发提案"
-  },
-  "reviewProposeBurningOnChain": "Propose burning on-chain asset",
-  "@reviewProposeBurningOnChain": {
-    "description": "链上资产销毁提案"
-  },
-  "reviewProposeClosingOnChain": "Propose closing on-chain asset",
-  "@reviewProposeClosingOnChain": {
-    "description": "关闭链上资产提案"
-  },
-  "reviewProposeTransferringOnChain": "Propose transferring on-chain asset",
-  "@reviewProposeTransferringOnChain": {
-    "description": "链上资产划转提案"
-  },
-  "reviewProposeRegulatoryFreezeOf": "Propose regulatory freeze of asset holdings",
-  "@reviewProposeRegulatoryFreezeOf": {
-    "description": "监管冻结资产持仓提案"
-  },
-  "reviewProposeRegulatoryUnfreezeOf": "Propose regulatory unfreeze of asset holdings",
-  "@reviewProposeRegulatoryUnfreezeOf": {
-    "description": "监管解冻资产持仓提案"
-  },
-  "reviewProposeRegulatoryAssetConfiscation": "Propose regulatory asset confiscation",
-  "@reviewProposeRegulatoryAssetConfiscation": {
-    "description": "监管扣押资产提案"
-  },
-  "reviewProposeRegulatoryForcedAsset": "Propose regulatory forced asset transfer",
-  "@reviewProposeRegulatoryForcedAsset": {
-    "description": "监管强制划转资产提案"
-  },
-  "reviewProposeRegulatoryAssetClosure": "Propose regulatory asset closure",
-  "@reviewProposeRegulatoryAssetClosure": {
-    "description": "监管封禁资产提案"
-  },
   "reviewProposeAmendingALaw": "Propose amending a law",
   "@reviewProposeAmendingALaw": {
     "description": "发起修法"
@@ -3930,10 +3890,6 @@
   "@reviewMinimumOutputAmount": {
     "description": "最少到账数量"
   },
-  "reviewAssetAmountBaseUnits": "Asset amount (base units)",
-  "@reviewAssetAmountBaseUnits": {
-    "description": "资产数量(raw)"
-  },
   "reviewVoteChoice": "Vote choice",
   "@reviewVoteChoice": {
     "description": "投票意见"
@@ -3950,29 +3906,13 @@
   "@reviewPaymentAssetContract": {
     "description": "付款资产合约"
   },
-  "reviewAssetType": "Asset type",
-  "@reviewAssetType": {
-    "description": "资产类型"
-  },
   "reviewAssetDescription": "Asset description",
   "@reviewAssetDescription": {
     "description": "资产说明"
   },
-  "reviewAssetId": "Asset ID",
-  "@reviewAssetId": {
-    "description": "资产编号"
-  },
-  "reviewAssetName": "Asset name",
-  "@reviewAssetName": {
-    "description": "资产名称"
-  },
   "reviewAssetOriginChainGenesis": "Asset origin chain genesis hash",
   "@reviewAssetOriginChainGenesis": {
     "description": "资产发行链创世哈希"
-  },
-  "reviewAssetSymbol": "Asset symbol",
-  "@reviewAssetSymbol": {
-    "description": "资产符号"
   },
   "reviewClearingBankCid": "Clearing bank CID",
   "@reviewClearingBankCid": {
@@ -4074,10 +4014,6 @@
   "@reviewPreviousDefaultAccount": {
     "description": "原默认账户"
   },
-  "reviewAssetPrecision": "Asset decimal places",
-  "@reviewAssetPrecision": {
-    "description": "资产精度"
-  },
   "reviewNodeCategory": "Node category",
   "@reviewNodeCategory": {
     "description": "节点类别"
@@ -4093,10 +4029,6 @@
   "reviewEligibleVoterCount": "Eligible voter count",
   "@reviewEligibleVoterCount": {
     "description": "合格选民数"
-  },
-  "reviewAssetExecutionAccount": "Asset execution account",
-  "@reviewAssetExecutionAccount": {
-    "description": "资产执行账户"
   },
   "reviewExecutingNationalChain": "Executing national chain",
   "@reviewExecutingNationalChain": {
@@ -4169,10 +4101,6 @@
   "reviewIdentityType": "Identity type",
   "@reviewIdentityType": {
     "description": "身份类型"
-  },
-  "reviewInitialSupplyBaseUnits": "Initial supply (base units)",
-  "@reviewInitialSupplyBaseUnits": {
-    "description": "初始供应量(raw)"
   },
   "reviewInitialGovernanceThreshold": "Initial governance threshold",
   "@reviewInitialGovernanceThreshold": {
@@ -4334,10 +4262,6 @@
   "@reviewReason": {
     "description": "原因"
   },
-  "reviewRegulatoryDocumentHash": "Regulatory document hash",
-  "@reviewRegulatoryDocumentHash": {
-    "description": "监管文书哈希"
-  },
   "reviewRecipient": "Recipient",
   "@reviewRecipient": {
     "description": "收款方"
@@ -4369,10 +4293,6 @@
   "reviewAdministrativeAreaCode": "Administrative area code",
   "@reviewAdministrativeAreaCode": {
     "description": "行政区代码"
-  },
-  "reviewSourceAccount": "Source account",
-  "@reviewSourceAccount": {
-    "description": "来源账户"
   },
   "reviewTargetServerIpAddress": "Target server IP address",
   "@reviewTargetServerIpAddress": {

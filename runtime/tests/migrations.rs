@@ -1997,7 +1997,7 @@ fn first_party_prefix_move_keeps_storage_version_and_voting_engine() {
         sp_io::storage::set(&prefix(b"Grandpa", b"CurrentSetId"), &12u64.encode());
 
         let (expected, moved) = expected_renamed_storage();
-        assert_eq!(moved, 34);
+        assert_eq!(moved, 32);
         crate::migrations::RenamePallets::on_runtime_upgrade();
         assert_eq!(top_storage(), expected);
         assert_eq!(VotingEngine::next_proposal_id(), 7);

@@ -678,14 +678,12 @@
   "reviewProposerRoleCode": "အဆိုပြုသူ အခန်းကဏ္ဍကုဒ်",
   "reviewMlsPublicKey": "MLS အများသူငှာသော့",
   "reviewReason": "အကြောင်းပြချက်",
-  "reviewRegulatoryDocumentHash": "စည်းမျဉ်းစည်းကမ်းစာရွက်စာတမ်း hash",
   "reviewRecipient": "လက်ခံသူ",
   "reviewStablecoinRecipientAddress": "Stablecoin လက်ခံသူလိပ်စာ",
   "reviewPlaceOfResidence": "နေထိုင်ရာနေရာ",
   "reviewNodeDomain": "Node ဒိုမိန်း",
   "reviewNodePort": "Node ဆိပ်ကမ်း",
   "reviewAdministrativeAreaCode": "အုပ်ချုပ်ရေးနယ်မြေကုဒ်",
-  "reviewSourceAccount": "အရင်းအမြစ်အကောင့်",
   "reviewTargetServerIpAddress": "ပစ်မှတ်ဆာဗာ IP လိပ်စာ",
   "reviewSigningPublicKey": "အများသူငှာသော့ကို လက်မှတ်ထိုးခြင်း။",
   "reviewRuntimeSpecVersion": "Runtime spec ဗားရှင်း",
@@ -808,7 +806,6 @@
   "reviewAdministratorCount": "စီမံခန့်ခွဲသူ အရေအတွက်",
   "reviewMaximumInputAmount": "အများဆုံးထည့်သွင်းမှုပမာဏ",
   "reviewExactOutputAmount": "အထွက်ပမာဏအတိအကျ",
-  "reviewAssetAmountBaseUnits": "ပိုင်ဆိုင်မှုပမာဏ (အခြေခံယူနစ်)",
   "reviewItemCount": "ပစ္စည်းအရေအတွက်",
   "reviewInstitutionAccount": "အင်စတီကျူးရှင်းအကောင့်",
   "reviewLawLevel": "ဥပဒေအဆင့်",
@@ -838,8 +835,6 @@
   "reviewAuthorizeCitizenserveCloudflareRelease": "CitizenServe Cloudflare ထွက်ရှိမှုကို ခွင့်ပြုပါ။",
   "reviewOnChainFeeAccount": "{arg0} ၏ ကွင်းဆက်ကြေးအကောင့်",
   "reviewNonce": "တစ်ကြိမ်သုံး ကျပန်းနံပါတ်",
-  "reviewAssetPrecision": "ပိုင်ဆိုင်မှု၏ ဒဿမနေရာ အရေအတွက်",
   "reviewSigningAdministratorWallet": "လက်မှတ်ရေးထိုးသည့် စီမံခန့်ခွဲသူ၏ ပိုက်ဆံအိတ်",
-  "proposeTransferringFees": "ကောက်ခံထားသော အခကြေးငွေကို လွှဲပြောင်းရန် အဆိုပြုပါ",
-  "reviewProposeRegulatoryUnfreezeOf": "ကိုင်ဆောင်ထားသော ပိုင်ဆိုင်မှုများအပေါ် ကြီးကြပ်ရေးအဖွဲ့က သတ်မှတ်ထားသော ပိတ်ပင်မှုကို ရုပ်သိမ်းရန် အဆိုပြုပါ"
+  "proposeTransferringFees": "ကောက်ခံထားသော အခကြေးငွေကို လွှဲပြောင်းရန် အဆိုပြုပါ"
 }

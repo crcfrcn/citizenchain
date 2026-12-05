@@ -10969,27 +10969,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "onchainissue"
-version = "1.0.0"
-dependencies = [
- "engingcore",
- "entitybase",
- "frame-benchmarking",
- "frame-support",
- "frame-system",
- "internalvote",
- "jointvote",
- "pallet-assets",
- "pallet-balances",
- "parity-scale-codec",
- "primitives",
- "scale-info",
- "sp-io",
- "sp-runtime",
- "sp-std",
-]
-
-[[package]]
 name = "onchina"
 version = "1.0.0"
 dependencies = [
@@ -16438,7 +16417,6 @@ dependencies = [
  "multisig",
  "offchain",
  "onchain",
- "onchainissue",
  "pallet-asset-conversion",
  "pallet-assets",
  "pallet-balances",
@@ -16455,6 +16433,7 @@ dependencies = [
  "privateentity",
  "publicentity",
  "resolutionissue",
+ "sc-chain-spec",
  "sc-client-db",
  "sc-executor",
  "scale-info",

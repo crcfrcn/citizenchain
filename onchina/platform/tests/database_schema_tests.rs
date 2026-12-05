@@ -2,6 +2,357 @@
 
 use super::*;
 
+// 四版发布结构金标固定在测试中，防止后续只修改初始建表而遗漏原库。 / Freeze the published base columns so later changes cannot silently alter only fresh databases.
+const VERSION_FOUR_COLUMNS: &[&str] = &[
+    "account|account_id:text:false:-,account_name:text:true:-,cid_number:text:true:-,city_code:text:false:-,created_at:timestamp with time zone:true:-,province_code:text:true:-",
+    "assertion|account_id:text:true:-,assertion_id:text:true:-,binding_revision:text:true:-,expires_at:timestamp with time zone:true:-,institution_cid:text:true:-,person_cid:text:true:-,role_code:text:true:-",
+    "attachment|cid_number:text:true:-,city_code:text:false:-,doc_type:text:true:-,file_name:text:true:-,file_path:text:true:-,file_size:bigint:true:0,province_code:text:true:-,row_id:bigint:true:nextval('attachment_row_id_seq'::regclass),uploaded_at:timestamp with time zone:true:-,uploader_account:text:true:-",
+    "audit|action_kind:text:true:-,actor_account:text:false:-,city_code:text:false:-,created_at:timestamp with time zone:true:now(),detail_json:jsonb:true:-,province_code:text:true:-,row_id:bigint:true:nextval('audit_row_id_seq'::regclass),target_cid:text:false:-",
+    "binding|binding_id:text:true:-,bound_account:text:true:-,bound_at:timestamp with time zone:true:-,candidate_id:text:true:-,institution_cid:text:true:-,institution_code:text:true:-,state_code:text:true:-",
+    "ceremony|account_id:text:true:-,binding_revision:text:true:-,ceremony_id:text:true:-,expires_at:timestamp with time zone:true:-,institution_cid:text:true:-,person_cid:text:true:-,record_kind:text:true:-,role_code:text:true:-,state_data:jsonb:true:-",
+    "challenge|payload_json:jsonb:true:-",
+    "citizen|account_id:text:false:-,archive_hash:text:false:-,binding_block:bigint:false:-,binding_hash:text:false:-,binding_revision:bigint:true:0,birth_city:text:true:''::text,birth_date:text:true:''::text,birth_province:text:true:''::text,birth_town:text:true:''::text,block_number:bigint:false:-,cid_number:text:true:-,citizen_sex:text:true:''::text,citizen_status:text:true:-,city_code:text:true:-,created_at:timestamp with time zone:true:now(),creator_account:text:true:-,family_name:text:true:''::text,given_name:text:true:''::text,onchain_at:timestamp with time zone:false:-,passport_no:text:true:''::text,province_code:text:true:-,row_id:bigint:false:-,status_at:bigint:false:-,town_code:text:true:''::text,tx_hash:text:false:-,updated_at:timestamp with time zone:true:now(),updater_account:text:false:-,valid_from:text:true:''::text,valid_until:text:true:''::text,voting_eligible:boolean:true:-",
+    "credential|account_id:text:true:-,binding_revision:text:true:-,created_at:timestamp with time zone:true:now(),credential_id:text:true:-,passkey_data:jsonb:true:-,person_cid:text:true:-",
+    "document|cid_number:text:true:-,city_code:text:true:-,document_type:text:true:-,file_hash:text:true:-,file_name:text:true:-,file_path:text:true:-,file_size:bigint:true:0,province_code:text:true:-,row_id:bigint:true:nextval('document_row_id_seq'::regclass),uploaded_at:timestamp with time zone:true:now(),uploader_account:text:true:-",
+    "enrollment|payload_json:jsonb:true:-",
+    "government|cid_number:text:true:-,city_code:text:false:-,institution_code:text:true:-,province_code:text:true:-,source_kind:text:true:'CHAIN'::text,town_code:text:false:-",
+    "grant|payload_json:jsonb:true:-",
+    "identity|cid_number:text:true:-,city_code:text:false:-,created_at:timestamp with time zone:true:now(),province_code:text:true:-,record_kind:text:true:-",
+    "login|payload_json:jsonb:true:-",
+    "operation|actor_role:text:true:-,authorization_until:bigint:true:-,cid_number:text:true:-,citizen_account:text:true:-,expires_at:timestamp with time zone:true:-,identity_level:text:true:-,identity_version:bigint:true:-,institution_code:text:true:-,operation_id:text:true:-,payload_hex:text:true:-,registrar_account:text:true:-,signed_at:timestamp with time zone:false:-",
+    "passport|cid_number:text:true:-,city_code:text:true:-,created_at:timestamp with time zone:true:now(),passport_no:text:true:-,province_code:text:true:-",
+    "photo|created_at:timestamp with time zone:true:now(),file_data:bytea:true:-,file_name:text:true:-,file_path:text:true:-,institution_cid:text:false:-,mime_type:text:true:-,uploader_account:text:true:-",
+    "projection|account_count:bigint:true:0,block_hash:text:true:''::text,block_number:bigint:false:-,genesis_hash:text:true:-,item_count:bigint:true:0,projection_key:text:true:-,state_code:text:true:-,synced_at:timestamp with time zone:true:now()",
+    "recycle|deleted_at:timestamp with time zone:true:now(),passport_no:text:true:-,pool_id:text:true:-,released_at:timestamp with time zone:true:now(),source_cid:text:true:''::text,used_at:timestamp with time zone:false:-,used_cid:text:false:-",
+    "result|challenge_id:text:true:-,payload_json:jsonb:true:-",
+    "sequence|last_value:bigint:true:-,seq_key:text:true:-",
+    "session|payload_json:jsonb:true:-,token_hash:text:true:-",
+    "signing|account_id:text:true:-,call_data:text:true:-,checked_at:timestamp with time zone:false:-,consumed_at:timestamp with time zone:false:-,context_json:jsonb:true:-,created_at:timestamp with time zone:true:now(),expires_at:timestamp with time zone:true:-,nonce_value:bigint:true:-,processing_token:text:false:-,processing_until:timestamp with time zone:false:-,request_id:text:true:-,sign_purpose:text:true:-,signing_hash:text:true:-",
+    "subject|chain_status:text:false:-,cid_number:text:true:-,city_code:text:false:-,created_at:timestamp with time zone:true:-,creator_account:text:false:-,education_type:text:false:-,family_name:text:false:-,full_name:text:false:-,given_name:text:false:-,institution_code:text:false:-,legal_personality:boolean:false:-,parent_cid:text:false:-,partnership_kind:text:false:-,private_type:text:false:-,profit_kind:text:false:-,province_code:text:true:-,record_kind:text:true:-,representative_account:text:false:-,representative_cid:text:false:-,short_name:text:false:-,source_type:text:false:-,state_code:text:false:-,subject_kind:text:false:-,town_code:text:false:-,updated_at:timestamp with time zone:true:-,updater_account:text:false:-",
+    "transaction|amount_fen:bigint:true:-,block_number:bigint:true:-,block_timestamp:timestamp with time zone:false:-,created_at:timestamp with time zone:true:now(),event_index:smallint:true:-,extrinsic_index:smallint:false:-,fee_fen:bigint:false:-,recipient_account:text:false:-,row_id:bigint:true:nextval('transaction_row_id_seq'::regclass),sender_account:text:false:-,tx_type:text:true:-",
+];
+
+// 仅创建测试专属空schema或固定四版现场，清理由既有IsolatedTestDb负责。 / Create an isolated empty or version-four schema and reuse the existing cleanup owner.
+fn schema_fixture(base: bool) -> IsolatedTestDb {
+    let config: postgres::Config = std::env::var("ONCHINA_TEST_DATABASE_URL").unwrap().parse().unwrap();
+    validate_test_database(&config).unwrap();
+    let schema = format!("onchina_{}", uuid::Uuid::new_v4().as_simple());
+    let mut admin = config.connect(postgres::NoTls).unwrap();
+    admin.batch_execute(&format!("CREATE SCHEMA {schema}")).unwrap();
+    let mut sandbox = IsolatedTestDb { db: Db::empty_for_route_test(), config, schema };
+    let mut scoped = sandbox.config.clone();
+    scoped.options(&format!("-c search_path={}", sandbox.schema));
+    let mut conn = scoped.connect(postgres::NoTls).unwrap();
+    if base {
+        let mut tx = conn.transaction().unwrap();
+        Db::init_base_schema(&mut tx).unwrap();
+        Db::set_schema_version(&mut tx, 4).unwrap();
+        tx.commit().unwrap();
+        let columns: Vec<String> = conn.query("SELECT c.relname || '|' || string_agg(
+            a.attname || ':' || format_type(a.atttypid,a.atttypmod) || ':' || a.attnotnull::text || ':' ||
+            COALESCE(pg_get_expr(d.adbin,d.adrelid),'-'), ',' ORDER BY a.attname)
+            FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid
+            LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
+            WHERE c.relnamespace=current_schema()::regnamespace AND c.relkind IN ('r','p')
+              AND NOT c.relispartition AND a.attnum>0 AND NOT a.attisdropped
+            GROUP BY c.relname ORDER BY c.relname", &[]).unwrap().into_iter().map(|row|row.get(0)).collect();
+        assert_eq!(columns, VERSION_FOUR_COLUMNS.iter().map(|value| value.to_string()).collect::<Vec<_>>(), "初始建表必须保持四版发布结构");
+    }
+    sandbox.db.clients = Arc::new(vec![Mutex::new(conn)]);
+    sandbox
+}
+
+fn prepare_name_columns(db: &Db) {
+    db.with_client(|conn| {
+        conn.batch_execute("INSERT INTO subject(cid_number,record_kind,province_code,full_name,short_name,created_at,updated_at) VALUES
+            ('synthetic-public','PUBLIC','AH','保留机构全称','机构简称',now(),now()),
+            ('synthetic-private','PRIVATE','GZ','保留私权全称',NULL,now(),now()),
+            ('synthetic-citizen','CITIZEN','AH','保留人员姓名',NULL,now(),now());
+            INSERT INTO sequence(seq_key,last_value) VALUES('synthetic',9);
+            INSERT INTO account(cid_number,province_code,account_name,created_at)
+                VALUES('synthetic-public','AH','保留账户名称',now());")
+            .map_err(|e| e.to_string())
+    }).unwrap();
+}
+
+// 比较新库与原库更新后的完整字段、默认值、约束、索引和分区；不比较物理OID。 / Compare columns, defaults, constraints, indexes and partitions across fresh and updated databases without physical OIDs.
+fn schema_definition(conn: &mut postgres::Client) -> Vec<String> {
+    let schema: String = conn.query_one("SELECT current_schema()", &[]).unwrap().get(0);
+    conn.query("SELECT jsonb_build_object(
+        'table',c.relname,'kind',c.relkind::text,'partition',pg_get_expr(c.relpartbound,c.oid),
+        'key',pg_get_partkeydef(c.oid),
+        'columns',(SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),
+            'required',a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum)
+            FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+            WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped),
+        'constraints',(SELECT jsonb_agg(pg_get_constraintdef(k.oid) ORDER BY k.conname)
+            FROM pg_constraint k WHERE k.conrelid=c.oid),
+        'indexes',(SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY x.relname)
+            FROM pg_index i JOIN pg_class x ON x.oid=i.indexrelid WHERE i.indrelid=c.oid)
+        ) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace
+          AND c.relkind IN ('r','p') ORDER BY c.relname", &[]).unwrap().into_iter().map(|row| {
+            let value: serde_json::Value = row.get(0);
+            value.to_string().replace(&schema,"$schema")
+        }).collect()
+}
+
+fn original_rows(conn: &mut postgres::Client) -> Vec<(String, Vec<serde_json::Value>)> {
+    conn.query("SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace
+        AND relkind IN ('r','p') AND NOT relispartition ORDER BY relname", &[]).unwrap()
+        .into_iter().map(|row| {
+            let name: String = row.get(0);
+            let sql: String = conn.query_one(
+                "SELECT format('SELECT to_jsonb(t) - ARRAY[''full_name_zh'',''short_name_zh'',''full_name_en'',''short_name_en''] FROM %I.%I t ORDER BY 1',current_schema(),$1::text)",
+                &[&name],
+            ).unwrap().get(0);
+            let rows = conn.query(&sql, &[]).unwrap().into_iter().map(|r| r.get(0)).collect();
+            (name, rows)
+        }).collect()
+}
+
+fn original_objects(conn: &mut postgres::Client) -> Vec<(i64, i64)> {
+    conn.query(
+        "SELECT oid::bigint,relfilenode::bigint FROM pg_class
+        WHERE relnamespace=current_schema()::regnamespace ORDER BY oid",
+        &[],
+    )
+    .unwrap()
+    .into_iter()
+    .map(|row| (row.get(0), row.get(1)))
+    .collect()
+}
+
+#[test]
+#[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+fn institution_names_complete_in_place_and_reopen_read_only() {
+    let sandbox = schema_fixture(true);
+    prepare_name_columns(&sandbox.db);
+    sandbox.db.with_client(|conn| {
+        let rows = original_rows(conn);
+        let objects = original_objects(conn);
+        // 模块入口只核验，不能代替宿主改库。 / Module checks cannot change the schema in place of the host.
+        assert!(Db::schema_ready(conn).is_err());
+        assert_eq!(original_rows(conn), rows);
+        assert_eq!(original_objects(conn), objects);
+        Db::init_current_schema(conn)?;
+        assert!(Db::schema_ready(conn)?);
+        assert_eq!(original_rows(conn), rows);
+        assert_eq!(original_objects(conn), objects, "禁止重建原表、分区或索引");
+        let definitions = conn.query_one("SELECT
+            (SELECT count(*) FROM pg_partition_tree('subject'::regclass) WHERE isleaf),
+            count(*) FILTER (WHERE a.atttypid='text'::regtype AND NOT a.attnotnull AND NOT a.atthasdef)
+            FROM pg_partition_tree('subject'::regclass) t JOIN pg_attribute a ON a.attrelid=t.relid
+            WHERE a.attnum>0 AND NOT a.attisdropped
+              AND a.attname IN ('full_name_zh','short_name_zh','full_name_en','short_name_en')", &[])
+            .map_err(|e| e.to_string())?;
+        assert_eq!(definitions.get::<_,i64>(0), 43);
+        assert_eq!(definitions.get::<_,i64>(1), 44 * 4);
+        let values: i64 = conn.query_one("SELECT count(*) FROM subject WHERE
+            full_name_zh IS NOT NULL OR short_name_zh IS NOT NULL
+            OR full_name_en IS NOT NULL OR short_name_en IS NOT NULL", &[])
+            .map_err(|e| e.to_string())?.get(0);
+        assert_eq!(values, 0, "新增列不得猜测或回填名称");
+        conn.batch_execute("BEGIN READ ONLY").map_err(|e| e.to_string())?;
+        Db::init_current_schema(conn)?;
+        conn.batch_execute("COMMIT").map_err(|e| e.to_string())?;
+        Ok(())
+    }).unwrap();
+    let mut config = sandbox.config.clone();
+    config.options(&format!("-c search_path={}", sandbox.schema));
+    let mut reopened = config.connect(postgres::NoTls).unwrap();
+    reopened.batch_execute("BEGIN READ ONLY").unwrap();
+    assert!(Db::schema_ready(&mut reopened).unwrap());
+    Db::init_current_schema(&mut reopened).unwrap();
+    reopened.batch_execute("COMMIT").unwrap();
+}
+
+#[test]
+#[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+fn concurrent_hosts_recheck_schema_under_lock() {
+    for base in [false, true] {
+        let sandbox = schema_fixture(base);
+        if base { prepare_name_columns(&sandbox.db); }
+        let mut config = sandbox.config.clone();
+        config.options(&format!("-c search_path={}", sandbox.schema));
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let workers: Vec<_> = (0..2).map(|_| {
+            let config = config.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let mut conn = config.connect(postgres::NoTls).unwrap();
+                assert_eq!(Db::schema_state(&mut conn, SCHEMA_CHANGES).unwrap(), base.then_some(4));
+                barrier.wait();
+                Db::update_schema(&mut conn, SCHEMA_CHANGES).unwrap();
+                assert!(Db::schema_ready(&mut conn).unwrap());
+            })
+        }).collect();
+        for worker in workers { worker.join().unwrap(); }
+        if base {
+            sandbox.db.with_client(|conn| {
+                let value: i64 = conn.query_one("SELECT last_value FROM sequence WHERE seq_key='synthetic'", &[])
+                    .map_err(|e| e.to_string())?.get(0);
+                assert_eq!(value, 9);
+                Ok(())
+            }).unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+fn institution_name_columns_and_format_roll_back_together() {
+    let sandbox = schema_fixture(true);
+    prepare_name_columns(&sandbox.db);
+    sandbox.db.with_client(|conn| {
+        let rows = original_rows(conn);
+        let objects = original_objects(conn);
+        let trigger = format!("namefailure{}", uuid::Uuid::new_v4().as_simple());
+        // 仅对本测试schema的COMMENT注入失败，验证已执行ALTER也会整体回滚。 / Fail only this test schema's COMMENT to verify the preceding ALTER rolls back too.
+        conn.batch_execute(&format!("CREATE FUNCTION failnames() RETURNS event_trigger LANGUAGE plpgsql AS $$
+            BEGIN IF current_schema() = '{}' THEN RAISE EXCEPTION 'synthetic format write failure'; END IF; END $$;
+            CREATE EVENT TRIGGER {trigger} ON ddl_command_start WHEN TAG IN ('COMMENT') EXECUTE FUNCTION failnames();", sandbox.schema))
+            .map_err(|e| e.to_string())?;
+        let result = Db::init_current_schema(conn);
+        conn.batch_execute(&format!("DROP EVENT TRIGGER {trigger}; DROP FUNCTION failnames();"))
+            .map_err(|e| e.to_string())?;
+        assert!(result.unwrap_err().contains("synthetic format write failure"));
+        assert_eq!(Db::schema_state(conn, SCHEMA_CHANGES)?, Some(4));
+        assert_eq!(original_rows(conn), rows);
+        assert_eq!(original_objects(conn), objects);
+        let count: i64 = conn.query_one("SELECT count(*) FROM pg_attribute
+            WHERE attrelid='subject'::regclass AND attnum>0 AND NOT attisdropped
+              AND attname IN ('full_name_zh','short_name_zh','full_name_en','short_name_en')", &[])
+            .map_err(|e| e.to_string())?.get(0);
+        assert_eq!(count, 0);
+        Db::init_current_schema(conn)?;
+        assert!(Db::schema_ready(conn)?);
+        Ok(())
+    }).unwrap();
+}
+
+#[test]
+#[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+fn partial_institution_name_source_is_rejected_without_changes() {
+    let sandbox = schema_fixture(true);
+    prepare_name_columns(&sandbox.db);
+    sandbox
+        .db
+        .with_client(|conn| {
+            // 维持204列但混入错误类型的目标列，不能仅凭版本和总数补库。 / Keep 204 columns but add a target column with the wrong type; version and totals alone must not permit completion.
+            conn.batch_execute(
+                "ALTER TABLE subject ADD COLUMN full_name_zh BIGINT, DROP COLUMN short_name",
+            )
+            .map_err(|e| e.to_string())?;
+            let rows = original_rows(conn);
+            let objects = original_objects(conn);
+            assert!(Db::init_current_schema(conn).is_err());
+            assert_eq!(original_rows(conn), rows);
+            assert_eq!(original_objects(conn), objects);
+            let format: String = conn
+                .query_one(
+                    "SELECT obj_description(current_schema()::regnamespace,'pg_namespace')",
+                    &[],
+                )
+                .map_err(|e| e.to_string())?
+                .get(0);
+            assert_eq!(format, "onchina:4");
+            Ok(())
+        })
+        .unwrap();
+}
+
+// 下一版与跨版都走正式通用执行器；合成变更仅存在于隔离用例。 / Synthetic future versions use the production executor only inside isolated tests.
+#[test]
+#[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+fn fresh_base_and_current_databases_share_all_pending_changes() {
+    let mut changes = SCHEMA_CHANGES.to_vec();
+    let current = *schema_target(SCHEMA_CHANGES);
+    changes.push(SchemaChange {
+        target: SchemaVersion { version: current.version + 1, ..current },
+        sql: "ALTER TABLE subject RENAME COLUMN full_name TO display_name",
+    });
+    changes.push(SchemaChange {
+        target: SchemaVersion { version: current.version + 2, columns: current.columns + 1, ..current },
+        sql: "ALTER TABLE subject ADD COLUMN alternate_name TEXT",
+    });
+    let empty = schema_fixture(false);
+    let previous = schema_fixture(true);
+    let installed = IsolatedTestDb::new();
+    prepare_name_columns(&previous.db);
+    prepare_name_columns(&installed.db);
+    let mut definitions = Vec::new();
+    for sandbox in [&empty, &previous, &installed] {
+        sandbox.db.with_client(|conn| {
+            let existing = !original_rows(conn).iter().all(|(_, rows)| rows.is_empty());
+            let objects = original_objects(conn);
+            Db::update_schema(conn, &changes)?;
+            assert_eq!(Db::schema_state(conn, &changes)?, Some(current.version + 2));
+            definitions.push(schema_definition(conn));
+            if existing {
+                assert_eq!(original_objects(conn), objects);
+                let value: String = conn.query_one("SELECT display_name FROM subject WHERE cid_number='synthetic-public'", &[])
+                    .map_err(|e| e.to_string())?.get(0);
+                assert_eq!(value, "保留机构全称");
+                let counter: i64 = conn.query_one("SELECT last_value FROM sequence WHERE seq_key='synthetic'", &[])
+                    .map_err(|e| e.to_string())?.get(0);
+                assert_eq!(counter, 9);
+            }
+            conn.batch_execute("BEGIN READ ONLY").map_err(|e| e.to_string())?;
+            Db::update_schema(conn, &changes)?;
+            conn.batch_execute("COMMIT").map_err(|e| e.to_string())?;
+            Ok(())
+        }).unwrap();
+    }
+    assert_eq!(definitions[0], definitions[1]);
+    assert_eq!(definitions[0], definitions[2]);
+}
+
+#[test]
+#[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+fn missing_change_rolls_back_both_base_creation_and_existing_updates() {
+    let mut changes = SCHEMA_CHANGES.to_vec();
+    let current = *schema_target(SCHEMA_CHANGES);
+    changes.push(SchemaChange {
+        target: SchemaVersion { version: current.version + 2, columns: current.columns + 1, ..current },
+        sql: "ALTER TABLE subject ADD COLUMN alternate_name TEXT",
+    });
+    for base in [false, true] {
+        let sandbox = schema_fixture(base);
+        if base { prepare_name_columns(&sandbox.db); }
+        sandbox.db.with_client(|conn| {
+            let rows = original_rows(conn);
+            let objects = original_objects(conn);
+            assert!(Db::update_schema(conn, &changes).unwrap_err().contains("sequence is incomplete"));
+            assert_eq!(Db::schema_state(conn, &changes)?, base.then_some(4));
+            assert_eq!(original_rows(conn), rows);
+            assert_eq!(original_objects(conn), objects);
+            Ok(())
+        }).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+fn incorrect_target_rolls_back_every_pending_field_change() {
+    let mut changes = SCHEMA_CHANGES.to_vec();
+    let current = *schema_target(SCHEMA_CHANGES);
+    changes.push(SchemaChange {
+        target: SchemaVersion { version: current.version + 1, columns: current.columns + 2, ..current },
+        sql: "ALTER TABLE subject ADD COLUMN alternate_name TEXT",
+    });
+    let sandbox = schema_fixture(true);
+    prepare_name_columns(&sandbox.db);
+    sandbox.db.with_client(|conn| {
+        let rows = original_rows(conn);
+        let objects = original_objects(conn);
+        assert!(Db::update_schema(conn, &changes).unwrap_err().contains("change is incomplete"));
+        assert_eq!(Db::schema_state(conn, &changes)?, Some(4));
+        assert_eq!(original_rows(conn), rows);
+        assert_eq!(original_objects(conn), objects);
+        Ok(())
+    }).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn archive_paths_preserve_spaces_quotes_and_owned_configuration_is_idempotent() {

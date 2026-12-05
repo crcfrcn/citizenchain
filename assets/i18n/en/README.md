@@ -48,6 +48,8 @@ Based on the concept of "citizens build the country and citizens govern the coun
 
 The native currency of China CitizenChain is **GMB**, displayed in yuan and calculated in fen (1/100 yuan). Genesis, citizen, full-node, provincial reserve bank and resolution-based issuance are governed by their respective protocol rules. See the [Whitepaper](../../../CitizenChainWhitepaper.md) for monetary policy, issuance details and governance thresholds. Other national chains set their own currencies and institutions under their national rules.
 
+Each national CitizenChain issues only its own native currency through its native issuance mechanisms; user-defined token issuance is not provided. Foreign-currency representations and LP shares remain protocol accounting. Issuance of the national currency on external chains and restrictions on contract-based token issuance will be designed separately.
+
 <a id="start"></a>
 
 ## Get started: download, sync, select business
@@ -232,7 +234,7 @@ citizenchain/
 │   ├── governance/             # Upgrade, destroy and verify key management
 │   └── issuance/               # Various distribution modules
 ├── onchina/                    # Platform host and institutional business module
-├── assets/                     # readme/ description pictures and icons/ product icons
+├── assets/                     # readme/ illustrations and icons/ product icons
 ├── chains/                     # Chain regulations documents of each country
 ├── crates/                     # Shared components in this repository
 └── scripts/                    # Build, runtime delivery and organization platform resource assembly

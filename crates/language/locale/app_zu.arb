@@ -674,7 +674,6 @@
   "reviewPlaceOfResidence": "Indawo yokuhlala",
   "reviewNodeDomain": "Isizinda se-Node",
   "reviewAdministrativeAreaCode": "Ikhodi yendawo yokuphatha",
-  "reviewSourceAccount": "I-akhawunti yomthombo",
   "reviewSigningPublicKey": "Isayina ukhiye osesidlangalaleni",
   "reviewStorageReceiptId": "I-ID yerisidi yesitoreji",
   "reviewSetOfTiers": "Isethi yama-tiers",
@@ -769,7 +768,6 @@
   "reviewProposesTransferringTo": "{arg0} iphakamisa ukudlulisela {arg1} {arg2} kuya ku-{arg3}",
   "reviewProposeClosingTheAccount": "Phakamisa ukuvala i-akhawunti {arg0} {arg1} bese udlulisela ibhalansi yayo kokuthi {arg2}",
   "reviewAuthorizeLocalAccessTo": "Gunyaza ukufinyelela kwasendaweni endimeni ethi {arg0}",
-  "reviewProposeClosingOnChain": "Phakamisa ukuvala kwempahla ye-on-chain",
   "memoFeeNotice": "Ukwengeza imemo kubiza imali engu-1.00 yuan.",
   "walletThisPasswordIsUsed": "Le phasiwedi isetshenziselwa ukukhiqiza ama-akhawunti esikhwama semali. Amaphasiwedi ahlukene akhiqiza ama-akhawunti ahlukene. Gcina iphasiwedi endaweni ephephile. Ngaphandle kwayo ngeke ukwazi ukubuyisela isikhwama semali.",
   "reviewSwitchDefaultAccount": "Shintsha i-akhawunti ezenzakalelayo",
@@ -806,10 +804,8 @@
   "reviewJointRoleVote": "Ivoti lendima elihlanganyelwe",
   "reviewBaseUnitsUsingDecimals": "{arg0} {arg1} ({arg2} amayunithi esisekelo, kusetshenziswa {arg3} amadesimali asuka kurejista yendawo)",
   "walletPettyWalletBalanceOff": "Ibhalansi ye-wallet encane (i-off-chain clearing bank)",
-  "reviewAssetPrecision": "Inani lezindawo zedesimali zempahla",
   "reviewSigningAdministratorWallet": "Isikhwama semali somlawuli osayinayo",
   "proposeTransferringFees": "Phakamisa ukudlulisa izimali ezikhokhisiwe",
-  "reviewProposeRegulatoryUnfreezeOf": "Phakamisa ukususwa kokuvinjelwa kwezimpahla okubekwe umlawuli",
   "reviewSwapExactInputAmount": "Shintsha ngenani elimisiwe elizokhokhwa",
   "reviewSwapExactOutputAmount": "Shintsha ngenani elimisiwe elizotholwa"
 }

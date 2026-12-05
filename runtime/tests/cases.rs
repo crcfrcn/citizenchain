@@ -171,7 +171,6 @@ fn first_party_metadata_keeps_registered_indices_and_signed_calls() {
             (20, "InternalVote"),
             (21, "JointVote"),
             (22, "ElectionVote"),
-            (23, "OnchainIssue"),
             (24, "Assets"),
             (25, "Legislation"),
             (26, "LegislationVote"),
@@ -1814,31 +1813,6 @@ fn runtime_fee_router_covers_free_onchain_vote_institution_and_reject_paths() {
             );
         assert_eq!(unauthorized, primitives::fee_policy::FeeRoute::Reject);
 
-        let issuance_placeholder =
-            RuntimeCall::OnchainIssue(onchainissue::pallet::Call::propose_mint {
-                actor_cid_number: COUNTRY_CB[0]
-                    .cid_number
-                    .as_bytes()
-                    .to_vec()
-                    .try_into()
-                    .expect("NRC CID fits"),
-                actor_role_code: primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-                    .to_vec()
-                    .try_into()
-                    .expect("committee role fits"),
-                asset_id: 1,
-                to_account_id: AccountId::new([6u8; 32]),
-                amount: 100,
-            });
-        let issuance_placeholder_kind = <RuntimeFeeRouter as CallFeeRoute<
-            AccountId,
-            RuntimeCall,
-            Balance,
-        >>::fee_route(&nrc_admin, &issuance_placeholder);
-        assert_eq!(
-            issuance_placeholder_kind,
-            primitives::fee_policy::FeeRoute::Reject
-        );
 
         let clearing_bank = &primitives::cid::country::country_ch::COUNTRY_CH[0];
         fixture_fixed_role_wallets(
@@ -2214,23 +2188,6 @@ fn runtime_call_filter_blocks_disabled_and_low_level_calls() {
             });
         assert!(RuntimeCallFilter::contains(&allowed_onchain_transfer));
 
-        let disabled_issuance =
-            RuntimeCall::OnchainIssue(onchainissue::pallet::Call::propose_mint {
-                actor_cid_number: COUNTRY_CB[0]
-                    .cid_number
-                    .as_bytes()
-                    .to_vec()
-                    .try_into()
-                    .expect("NRC CID fits"),
-                actor_role_code: primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-                    .to_vec()
-                    .try_into()
-                    .expect("committee role fits"),
-                asset_id: 1,
-                to_account_id: AccountId::new([6u8; 32]),
-                amount: 100,
-            });
-        assert!(!RuntimeCallFilter::contains(&disabled_issuance));
     });
 }
 
@@ -3134,115 +3091,6 @@ fn nrc_member_authorization_requires_current_person_binding_and_assignment() {
 // origin 处以 `is_institution_admin` 鉴权;该授权属性的回归覆盖在 publicentity/privateentity / Origin is authorized by `is_institution_admin`; the regression testing of this authorization attribute covers publicentity/privateentity
 // 的 `close_requires_matching_actor_cid_and_an_institution_admin` 等 pallet 级用例。原 / `close_requires_matching_actor_cid_and_an_institution_admin` and other pallet-level use cases. Basic
 // 注册局审批凭证验签(`RuntimeCidInstitutionVerifier`)连同 OnChina 平台签名钥已整体删除。 / The registry approval certificate signature verification (`RuntimeCidInstitutionVerifier`) and the OnChina platform signature key have been deleted as a whole.
-#[test]
-fn onchain_issuance_rejects_admin_without_an_authorized_business_role() {
-    new_test_ext().execute_with(|| {
-        let nrc = &COUNTRY_CB[0];
-        let actor_cid_number: engingcore::types::CidNumber = nrc
-            .cid_number
-            .as_bytes()
-            .to_vec()
-            .try_into()
-            .expect("NRC CID fits runtime bound");
-        let admin = AccountId::new(fixture_seat_wallets(nrc.cid_number)[0]);
-        let main_account = AccountId::new(nrc.main_account);
-        // 通用资产发行不是 NRC 委员固定权限；即使账户属于 NRC 且执行账户匹配， / The issuance of general assets is not the fixed authority of the NRC committee; even if the account belongs to NRC and the execution account matching,
-        // 也必须先存在业务模块允许的岗位权限，不能退化为“管理员即可发行”。 / There must also be position permissions allowed by the business module first, and cannot be degraded to "administrators can issue".
-        let committee_role: engingcore::types::RoleCode =
-            primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-                .to_vec()
-                .try_into()
-                .expect("committee role fits");
-
-        assert_noop!(
-            OnchainIssue::propose_issue(
-                RuntimeOrigin::signed(admin.clone()),
-                actor_cid_number.clone(),
-                committee_role.clone(),
-                AccountId::new([250u8; 32]),
-                onchainissue::types::AssetClass::Plain,
-                b"Institution Asset".to_vec().try_into().expect("name fits"),
-                b"IAS".to_vec().try_into().expect("symbol fits"),
-                b"plain asset"
-                    .to_vec()
-                    .try_into()
-                    .expect("description fits"),
-                2,
-                1_000,
-            ),
-            onchainissue::Error::<Runtime>::ProposeOriginNotAllowed
-        );
-
-        assert_noop!(
-            OnchainIssue::propose_issue(
-                RuntimeOrigin::signed(admin),
-                actor_cid_number,
-                committee_role,
-                main_account,
-                onchainissue::types::AssetClass::Plain,
-                b"Institution Asset".to_vec().try_into().expect("name fits"),
-                b"IAS".to_vec().try_into().expect("symbol fits"),
-                b"plain asset"
-                    .to_vec()
-                    .try_into()
-                    .expect("description fits"),
-                2,
-                1_000,
-            ),
-            onchainissue::Error::<Runtime>::ProposeOriginNotAllowed
-        );
-    });
-}
-
-#[test]
-fn onchain_issuance_rejects_non_admin_and_non_nrc_monitor_actor() {
-    new_test_ext().execute_with(|| {
-        let nrc_cid: engingcore::types::CidNumber = COUNTRY_CB[0]
-            .cid_number
-            .as_bytes()
-            .to_vec()
-            .try_into()
-            .expect("NRC CID fits runtime bound");
-        let committee_role: engingcore::types::RoleCode =
-            primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-                .to_vec()
-                .try_into()
-                .expect("committee role fits");
-        assert_noop!(
-            OnchainIssue::propose_mint(
-                RuntimeOrigin::signed(AccountId::new([250u8; 32])),
-                nrc_cid,
-                committee_role,
-                1,
-                AccountId::new([1u8; 32]),
-                1,
-            ),
-            onchainissue::Error::<Runtime>::ProposeOriginNotAllowed
-        );
-
-        let prc = &COUNTRY_CB[1];
-        let prc_cid: engingcore::types::CidNumber = prc
-            .cid_number
-            .as_bytes()
-            .to_vec()
-            .try_into()
-            .expect("PRC CID fits runtime bound");
-        assert_noop!(
-            OnchainIssue::propose_monitor_freeze(
-                RuntimeOrigin::signed(AccountId::new(fixture_seat_wallets(prc.cid_number)[0])),
-                prc_cid,
-                primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-                    .to_vec()
-                    .try_into()
-                    .expect("committee role fits"),
-                1,
-                AccountId::new([1u8; 32]),
-                [7u8; 32],
-            ),
-            onchainissue::Error::<Runtime>::InvalidInstitutionContext
-        );
-    });
-}
 #[test]
 fn city_registry_main_account_can_receive_before_qualifying_and_spend_afterwards() {
     use entitybase::InstitutionMultisigQuery;

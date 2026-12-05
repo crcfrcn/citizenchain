@@ -48,6 +48,8 @@ Berdasarkan konsep "warga negara membangun negara dan warga negara mengatur nega
 
 Mata uang lokal China Chain adalah **GMB**, yang saat ini ditampilkan dalam yuan dan dihitung dalam fen (1/100 yuan). Jalur seperti penciptaan, warga negara, simpul penuh, bank cadangan provinsi dan penerbitan resolusi diatur oleh perjanjian masing-masing; sistem, detail penerbitan, dan ambang batas tata kelola dapat ditemukan di buku putih [Kertas putih](../../../CitizenChainWhitepaper.md). Jaringan nasional lainnya menetapkan mata uang dan sistem mereka sendiri berdasarkan aturan nasional mereka sendiri.
 
+Mekanisme penerbitan native setiap CitizenChain nasional hanya menerbitkan mata uang native negaranya sendiri, tanpa penerbitan token buatan pengguna. Representasi mata uang asing dan bagian LP tetap menjadi pencatatan protokol. Penerbitan mata uang nasional pada chain eksternal dan pembatasan penerbitan token melalui kontrak akan dirancang terpisah.
+
 <a id="start"></a>
 
 ## Memulai: unduh, sinkronkan, pilih bisnis
@@ -232,7 +234,7 @@ citizenchain/
 │   ├── governance/             # Tingkatkan, hancurkan, dan verifikasi manajemen kunci
 │   └── issuance/               # Berbagai modul distribusi
 ├── onchina/                    # Host platform dan modul bisnis institusional
-├── assets/                     # readme/deskripsi gambar dan ikon/ikon produk
+├── assets/                     # readme/ ilustrasi dan icons/ ikon produk
 ├── chains/                     # Dokumen peraturan rantai masing-masing negara
 ├── crates/                     # Komponen bersama di gudang ini
 └── scripts/                    # Pembuatan, pengiriman runtime, dan perakitan sumber daya platform organisasi

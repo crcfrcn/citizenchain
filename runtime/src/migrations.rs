@@ -762,6 +762,151 @@ const PURGE: u8 = (TABLES.len() * 2) as u8;
 const END: u8 = PURGE + (ADMIN_TABLES.len() * 2) as u8;
 const ACTIVE_PROPOSALS: &[u8] = b"ActiveProposalsBySubject";
 
+/// 退役23号用户资产模块；只清理已核验的未启用状态和专用权限。 / Retire index 23, validating unused state before removing its data and permissions.
+pub struct RetireUserTokenIssuance;
+const USER_TOKEN_RETIRED: &[u8] = b":citizenchain:user-token-retired:v1";
+const RETIRED_ASSET_TAG: &[u8] = b"onc-iss";
+
+fn remove_retired_asset_permissions(permissions: &mut publicentity::RolePermissionsOf<Runtime>) {
+    permissions.retain(|permission| {
+        permission.business_action_id.module_tag.as_slice() != RETIRED_ASSET_TAG
+    });
+}
+
+impl RetireUserTokenIssuance {
+    pub(crate) fn migrate() -> Result<Weight, DispatchError> {
+        with_transaction(|| match Self::prepare_and_apply() {
+            Ok(weight) => TransactionOutcome::Commit(Ok(weight)),
+            Err(error) => TransactionOutcome::Rollback(Err(error)),
+        })
+    }
+
+    fn prepare_and_apply() -> Result<Weight, DispatchError> {
+        let db = RocksDbWeight::get();
+        if sp_io::storage::exists(USER_TOKEN_RETIRED) {
+            let done = get::<u8>(USER_TOKEN_RETIRED)?;
+            frame_support::ensure!(done == 1, invalid());
+            return Ok(db.reads(3));
+        }
+        let maximum = crate::configs::RuntimeBlockWeights::get().max_block;
+        let budget = Weight::from_parts(maximum.ref_time() / 4, maximum.proof_size() / 4);
+        let mut used = db
+            .reads_writes(13, 1)
+            .saturating_add(Weight::from_parts(0, 8_192));
+        let mut removals = Vec::new();
+        let mut updates = Vec::new();
+        let mut rows = 0usize;
+        // The historical names are decoding-only migration inputs, never active pallets.
+        for name in [b"OnchainIssuance".as_slice(), b"OnchainIssue".as_slice()] {
+            let base = sp_io::hashing::twox_128(name);
+            frame_support::ensure!(!sp_io::storage::exists(&base), invalid());
+            let mut key = sp_io::storage::next_key(&base).filter(|key| key.starts_with(&base));
+            while let Some(source) = key {
+                rows += 1;
+                frame_support::ensure!(rows <= 4096, invalid());
+                let length = sp_io::storage::read(&source, &mut [], 0).ok_or_else(invalid)?;
+                used =
+                    used.saturating_add(db.reads_writes(4, 1))
+                        .saturating_add(Weight::from_parts(
+                            0,
+                            u64::from(length) * 2 + source.len() as u64 * 2 + 1_024,
+                        ));
+                frame_support::ensure!(
+                    length <= 65_536 && !used.any_gt(budget),
+                    DispatchError::Other("user-token retirement budget exceeded")
+                );
+                if source == prefix(name, b"Blacklist") {
+                    let words: Vec<Vec<u8>> = get(&source)?;
+                    frame_support::ensure!(
+                        words.len() <= 256 && words.iter().all(|word| word.len() <= 32),
+                        invalid()
+                    );
+                } else if source == prefix(name, b"NextAssetId") {
+                    frame_support::ensure!(
+                        get::<u32>(&source)? == 1,
+                        DispatchError::Other("retired asset identifier indicates prior use")
+                    );
+                } else if source == prefix(name, b":__STORAGE_VERSION__:") {
+                    frame_support::ensure!(
+                        get::<StorageVersion>(&source)? == StorageVersion::new(0),
+                        DispatchError::Other("retired asset storage version unsupported")
+                    );
+                } else {
+                    // Unexpected user-asset data requires an explicit migration, never a silent wipe.
+                    return Err(DispatchError::Other(
+                        "retired user-token pallet has unexpected business state",
+                    ));
+                }
+                key = sp_io::storage::next_key(&source).filter(|key| key.starts_with(&base));
+                removals.push(source);
+            }
+        }
+        // 旧固定权限目录仅向NRC委员岗位授予该模块权限；精确读取四个迁移命名空间，避免扫描全国机构。 / The retired fixed capability belonged only to the NRC committee role; read its exact keys instead of scanning all institutions.
+        let cid: Cid = primitives::cid::country::country_cb::COUNTRY_CB[0]
+            .cid_number
+            .as_bytes()
+            .to_vec()
+            .try_into()
+            .map_err(|_| invalid())?;
+        let role: RoleCode = primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+            .to_vec()
+            .try_into()
+            .map_err(|_| invalid())?;
+        for name in [
+            b"PublicManage".as_slice(),
+            b"PrivateManage".as_slice(),
+            b"PublicEntity".as_slice(),
+            b"PrivateEntity".as_slice(),
+        ] {
+            let mut key = storage_key(name, b"InstitutionRolePermissions", &cid);
+            add_key(&mut key, &role);
+            used = used.saturating_add(db.reads(1));
+            if !sp_io::storage::exists(&key) {
+                continue;
+            }
+            let length = sp_io::storage::read(&key, &mut [], 0).ok_or_else(invalid)?;
+            used = used
+                .saturating_add(db.reads_writes(3, 1))
+                .saturating_add(Weight::from_parts(
+                    0,
+                    u64::from(length) * 2 + key.len() as u64 * 2 + 1_024,
+                ));
+            frame_support::ensure!(
+                length <= 65_536 && !used.any_gt(budget),
+                DispatchError::Other("user-token retirement budget exceeded")
+            );
+            let mut permissions: publicentity::RolePermissionsOf<Runtime> = get(&key)
+                .map_err(|_| DispatchError::Other("retired permission encoding invalid"))?;
+            frame_support::ensure!(
+                permissions
+                    .iter()
+                    .all(|permission| permission.role_subject.cid_number == cid
+                        && permission.role_subject.role_code == role),
+                DispatchError::Other("retired permission subject mismatch")
+            );
+            let old = permissions.len();
+            remove_retired_asset_permissions(&mut permissions);
+            if permissions.len() != old {
+                updates.push((key, permissions.encode()));
+            }
+        }
+        for key in removals {
+            sp_io::storage::clear(&key);
+        }
+        for (key, value) in updates {
+            sp_io::storage::set(&key, &value);
+        }
+        unhashed::put(USER_TOKEN_RETIRED, &1u8);
+        Ok(used)
+    }
+}
+
+impl OnRuntimeUpgrade for RetireUserTokenIssuance {
+    fn on_runtime_upgrade() -> Weight {
+        Self::migrate().expect("retired user-token state or permissions require review")
+    }
+}
+
 /// 对齐 FRAME 初始化规则：显式版本沿模块声明，无版本声明时框架写入 0。 / Align FRAME initialization rules: the explicit version is declared along the module, and the framework is written to 0 when there is no version declaration.
 trait InitializedVersion {
     fn initialized(self) -> StorageVersion;
@@ -781,7 +926,7 @@ impl InitializedVersion for frame_support::traits::NoStorageVersionSet {
 
 /// 当前第一方 pallet 的前缀由各自的运行时注册名生成，旧名只用于原链读取。 / The prefix of the current first-party pallet is generated by their respective runtime registration names, and the old name is only used for the original chain reading.
 /// 本轮唯一前缀搬迁清单；外部核验者复用相同来源、目标和存储版本合同。 / This round of unique prefix relocation list; external verifications reuse the same source, target and storage version contracts.
-pub fn renamed_pallets() -> [(&'static str, &'static str, StorageVersion); 17] {
+pub fn renamed_pallets() -> [(&'static str, &'static str, StorageVersion); 16] {
     macro_rules! renamed {
         ($old:literal, $pallet:ty) => {
             (
@@ -805,7 +950,6 @@ pub fn renamed_pallets() -> [(&'static str, &'static str, StorageVersion); 17] {
         renamed!("MultisigTransfer", crate::Multisig),
         renamed!("GenesisPallet", crate::Genesis),
         renamed!("OffchainTransaction", crate::Offchain),
-        renamed!("OnchainIssuance", crate::OnchainIssue),
         renamed!("LegislationYuan", crate::Legislation),
         renamed!("CitizenElection", crate::Election),
         renamed!("AddressRegistry", crate::Address),
@@ -1522,13 +1666,14 @@ fn convert(
         }
         b"InstitutionRolePermissions" => {
             let (cid, code): (Cid, RoleCode) = two_keys(suffix)?;
-            let permissions: publicentity::RolePermissionsOf<Runtime> = get(source)?;
+            let mut permissions: publicentity::RolePermissionsOf<Runtime> = get(source)?;
             frame_support::ensure!(
                 permissions.iter().all(|p| {
                     p.role_subject.cid_number == cid && p.role_subject.role_code == code
                 }),
                 invalid()
             );
+            remove_retired_asset_permissions(&mut permissions);
             permissions.encode()
         }
         b"InstitutionGovernanceThresholds" => {

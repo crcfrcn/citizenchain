@@ -607,7 +607,6 @@
   "reviewActingProvince": "ខេត្តសម្ដែង",
   "reviewLocalAddressNumber": "លេខអាសយដ្ឋានក្នុងស្រុក",
   "reviewAddressNameCode": "លេខកូដឈ្មោះអាស័យដ្ឋាន",
-  "reviewAssetId": "លេខសម្គាល់ទ្រព្យសម្បត្តិ",
   "reviewClearingBankCid": "ធនាគារបោសសម្អាត CID",
   "reviewDateOfBirth": "ថ្ងៃខែឆ្នាំកំណើត",
   "reviewCid": "CID",
@@ -678,7 +677,6 @@
   "reviewCurrentLinkedAccount": "គណនីភ្ជាប់បច្ចុប្បន្ន",
   "reviewPreviousDefaultAccount": "គណនីលំនាំដើមពីមុន",
   "reviewEligibleVoterCount": "ចំនួនអ្នកបោះឆ្នោតដែលមានសិទ្ធិ",
-  "reviewAssetExecutionAccount": "គណនីប្រតិបត្តិទ្រព្យសកម្ម",
   "reviewExecutiveInstitutionCid": "ស្ថាប័នប្រតិបត្តិ CID",
   "reviewExpectedPrice": "តម្លៃរំពឹងទុក",
   "reviewFullInstitutionNameIn281": "ឈ្មោះស្ថាប័នពេញជាភាសាអង់គ្លេស",
@@ -768,10 +766,8 @@
   "reviewOnChainFeeAccount": "គណនីថ្លៃសេវាតាមខ្សែសង្វាក់ {arg0}",
   "walletRefreshFailedShowingThe": "ការធ្វើឱ្យស្រស់ឡើងវិញបានបរាជ័យ។ បង្ហាញសមតុល្យដែលគេស្គាល់ចុងក្រោយ។",
   "reviewNonce": "លេខចៃដន្យប្រើតែម្តង",
-  "reviewAssetPrecision": "ចំនួនខ្ទង់ទសភាគនៃទ្រព្យសកម្ម",
   "reviewSigningAdministratorWallet": "កាបូបរបស់អ្នកគ្រប់គ្រងដែលចុះហត្ថលេខា",
   "proposeTransferringFees": "ស្នើផ្ទេរប្រាក់ថ្លៃសេវាដែលបានប្រមូល",
-  "reviewProposeRegulatoryUnfreezeOf": "ស្នើឱ្យដកការបង្កកទ្រព្យសកម្មដែលកាន់កាប់ដោយអាជ្ញាធរនិយ័តកម្ម",
   "reviewSwapExactInputAmount": "ប្តូរជាមួយចំនួនទឹកប្រាក់ត្រូវបង់ថេរ",
   "reviewSwapExactOutputAmount": "ប្តូរជាមួយចំនួនទឹកប្រាក់ត្រូវទទួលថេរ"
 }

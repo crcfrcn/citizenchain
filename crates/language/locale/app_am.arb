@@ -740,10 +740,8 @@
   "submitSafetyFundTransfer": "የደህንነት ፈንድ የማስተላለፊያ ፕሮፖዛል ያስገቡ",
   "walletDeleteTheOrderRecord": "የትዕዛዙን መዝገብ ከዚህ መሣሪያ ይሰርዙ። ይህ ከዚህ በፊት የተላከውን ክፍያ አይሽርም፣ አገልግሎቱ ክፍያውን ማስኬዱንም አያቆምም።",
   "reviewGreenIndicatesThatThe": "አረንጓዴ ቀለም እርምጃው መመዝገቡን፣ ሙሉ የፊርማ ውሂቡ መተንተን መቻሉን እና መለያው መስፈርቶቹን ማሟላቱን ያሳያል። የሰንሰለቱ ሁኔታ፣ ክፍያዎችና ሰፈራ አልተረጋገጡም።",
-  "reviewAssetPrecision": "የንብረቱ አስርዮሽ ቦታዎች",
   "reviewSigningAdministratorWallet": "የሚፈርመው አስተዳዳሪ ዋሌት",
   "proposeTransferringFees": "ክፍያዎችን ለማስተላለፍ ሐሳብ ያቅርቡ",
-  "reviewProposeRegulatoryUnfreezeOf": "በቁጥጥር ባለሥልጣን የታገዱት ንብረቶች እገዳ እንዲነሳ ሐሳብ ያቅርቡ",
   "reviewSwapExactInputAmount": "የሚከፈለውን መጠን በመወሰን ምንዛሬ ይቀይሩ",
   "reviewSwapExactOutputAmount": "የሚቀበሉትን መጠን በመወሰን ምንዛሬ ይቀይሩ"
 }

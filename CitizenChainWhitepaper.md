@@ -74,7 +74,7 @@
   [5.7.2. 全节点发行](#572全节点发行)
   [5.7.3. 公民发行](#573公民发行)
   [5.7.4. 决议发行](#574决议发行)
-  [5.7.5. 链上发行](#575链上发行)
+  [5.7.5. 国家货币发行边界](#575国家货币发行边界)
   [5.8. 交易模组](#58交易模组)
   [5.8.1. 链上交易](#581链上交易)
   [5.8.2. 链下交易](#582链下交易)
@@ -599,9 +599,11 @@ crcfrcn/
 * 决议发行子模块统一负责提案创建、联合投票结果接收、发行执行、执行幂等与暂停维护；<br><span class="whitepaper-en">The resolutionissue module is uniformly responsible for proposal creation, receiving joint voting results, issuance execution, execution idempotency, and pause-based maintenance.</span>
 * 发行模组根据决议发行提案铸造新公民币，所铸造的新币只能进入链上允许收款账户集合；提案收款账户、金额合计、限额、ED、暂停状态和防重放校验全部通过后才能执行。<br><span class="whitepaper-en">The issuance module group mints new GMB according to the resolution issuance proposal, and the newly minted coins may enter only the on-chain allowed recipient set. Execution requires recipient, total amount, cap, ED, pause-state, and anti-replay checks to all pass.</span>
 
-### 5.7.5.链上发行<br><span class="whitepaper-heading-en">5.7.5. onchainissue</span>
+### 5.7.5.国家货币发行边界<br><span class="whitepaper-heading-en">5.7.5. Scope of National Currency Issuance</span>
 
-* onchainissue 用于组织公民币以外用户代币的元数据和治理提案框架，底层资产能力复用官方 pallet_assets。当前对外业务调用尚未开放。<br><span class="whitepaper-en">onchainissue organizes metadata and governance-proposal frameworks for user tokens other than GMB, reusing the official pallet_assets for underlying asset capabilities. Its external business calls are not currently enabled.</span>
+* 每个国家独立运行自己的公民链，链级原生发行业务只发行本国原生货币，例如中国公民链发行公民币（GMB）。公民链不再提供用户自定义代币的原生发行、增发、关闭及专用监管业务。<br><span class="whitepaper-en">Each country independently operates its own CitizenChain. Native chain-level issuance creates only that country's native currency, such as GMB on China CitizenChain. CitizenChain no longer provides native issuance, additional minting, closure or dedicated regulatory operations for user-defined tokens.</span>
+* 本国原生货币的创世发行、公民发行、全节点发行、省储行质押利息及决议发行等机制继续按本国协议执行。跨链外来国家货币映射、资金池LP份额及同钱包兑换保留，作为相应协议的资产表示与记账，不属于用户自定义代币发行。<br><span class="whitepaper-en">Genesis issuance, citizen issuance, full-node issuance, provincial reserve bank staking interest and resolution-based issuance of the national native currency continue under national protocol rules. Foreign national currency representations, liquidity-pool LP shares and same-wallet exchange remain as protocol asset representations and accounting, separate from user-defined token issuance.</span>
+* 各国原生货币未来向Ethereum、Solana等外部链发行，由独立的对外发行及跨链机制设计和实现。本次移除原生用户代币发行模块，不代表外部链发行已经实现；合约发币限制另行设计，现有合约执行能力保持。<br><span class="whitepaper-en">Future issuance of national currencies on external chains such as Ethereum and Solana requires separately designed external-issuance and cross-chain mechanisms. Removing the native user-token issuance module does not implement external-chain issuance. Restrictions on contract-based token issuance are designed separately; existing contract execution remains available.</span>
 
 ## 5.8.交易模组<br><span class="whitepaper-heading-en">5.8. transaction</span>
 

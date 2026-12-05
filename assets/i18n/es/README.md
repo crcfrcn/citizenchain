@@ -48,6 +48,8 @@ Basado en el concepto de "los ciudadanos construyen el país y los ciudadanos go
 
 La moneda local de China Chain es **GMB**, que actualmente se muestra en yuanes y se calcula en fen (1/100 de yuan). Rutas como creación, ciudadano, nodo completo, banco de reserva provincial y emisión de resolución se rigen por el acuerdo respectivamente; El sistema, los detalles de emisión y los umbrales de gobernanza se pueden encontrar en el documento técnico [Libro blanco](../../../CitizenChainWhitepaper.md). Otras cadenas nacionales establecen sus propias monedas y sistemas de acuerdo con sus propias reglas nacionales.
 
+Los mecanismos de emisión nativa de cada CitizenChain nacional solo emiten la moneda nativa del país; no ofrecen emisión de tokens definidos por usuarios. Las representaciones de monedas extranjeras y las participaciones LP se mantienen como contabilidad del protocolo. La emisión en cadenas externas y las restricciones a la emisión de tokens mediante contratos se diseñarán por separado.
+
 <a id="start"></a>
 
 ## Comience: descargue, sincronice, seleccione negocios
@@ -232,7 +234,7 @@ citizenchain/
 │   ├── governance/             # Actualizar, destruir y verificar la gestión de claves
 │   └── issuance/               # Varios módulos de distribución.
 ├── onchina/                    # Host de plataforma y módulo de negocio institucional
-├── assets/                     # Léame/ descripción imágenes e íconos/ íconos de producto
+├── assets/                     # readme/ ilustraciones e icons/ iconos del producto
 ├── chains/                     # Documentos de normativa de cadena de cada país.
 ├── crates/                     # Componentes compartidos en este almacén.
 └── scripts/                    # Construcción, entrega en tiempo de ejecución y ensamblaje de recursos de plataforma de organización

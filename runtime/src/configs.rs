@@ -103,6 +103,7 @@ parameter_types! {
 
 /// 现有链上的固定委员岗位权限由 Runtime 升级补齐。 / The authority of the fixed committee position on the existing chain is supplemented by Runtime upgrade.
 type SingleBlockMigrations = (
+    crate::migrations::RetireUserTokenIssuance,
     crate::migrations::RenamePallets,
     crate::migrations::Institutions,
     AddPrcFeeSweepPermissions,
@@ -531,18 +532,8 @@ impl Contains<RuntimeCall> for RuntimeCallFilter {
             // Balances 只作为底层余额账本和内部 Currency 能力保留。 / Balances is only reserved as the underlying balance ledger and internal Currency capacity.
             // 外部单账户链上转账唯一入口是 Onchain::transfer_with_remark。 / The only entrance for external single account on-chain transfer is Onchain::transfer_with_remark.
             RuntimeCall::Balances(_) => false,
-            // 链上资产发行 铁律:pallet_assets 内核所有原生 extrinsic 一律 reject。 / On-chain asset issuance Iron rule: all native extrinsic of the pallet_assets kernel are rejected.
-            // 业务调用必须经由 OnchainIssue::propose_* → InternalVote/JointVote callback → 内部 root 调用。 / Business calls must be called through OnchainIssue::propose_* → InternalVote/JointVote callback → internal root.
-            // 任何外部 extrinsic 直接打到 pallet_assets 全部不入块, / Any external extrinsic directly to pallet_assets is not included in the block,
-            // 这是用户代币治理唯一入口铁律的链端兜底。 / This on-chain safeguard enforces the single permitted entry point for user-token governance.
+            // 外部资产管理调用保持关闭；国家货币映射仅由跨链协议操作。 / External asset management remains closed; only the cross-chain protocol manages currency representations.
             RuntimeCall::Assets(_) => false,
-            // 未启用模块:onchainissue(链上资产发行 用户代币,当前为空壳)与 / Module not enabled: onchainissue (on-chain asset issuance user token, currently empty shell) and
-            // offchain-transaction(链下清算行,业务未启用)一律 reject 直接外部调用。 / Offchain-transaction (off-chain clearing line, business is not enabled) all reject direct external calls.
-            // offchain-transaction 的开户、充值、提现、换行、批次、费率和节点登记 / Offchain-transaction account opening, top-up, cash withdrawal, line change, batch, rate and node registration
-            // 全部保持整体禁用；任何单个调用均不得因 origin 或参数不同绕过本过滤器。 / All of them are disabled as a whole; no single call may bypass this filter due to different origin or parameters.
-            // 后续启用必须另行确认完整业务规则、岗位权限和指定投票引擎，并通过 / Subsequent activation must confirm the complete business rules, job permissions and designated voting engines separately, and pass
-            // runtime 升级删除对应分支；不能只解除过滤就宣称业务可用。 / Runtime upgrades and deletes the corresponding branch; you can't just release the filter and claim that the service is available.
-            RuntimeCall::OnchainIssue(_) => false,
             RuntimeCall::Offchain(_) => false,
 
             // ── 放行:逐 pallet 显式列出,不设 `_` 通配分支 ── / ── Release: explicitly listed by pallet, without `_` universal branch ──
@@ -1297,11 +1288,6 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 electionvote::pallet::Call::cast_popular_vote { .. }
                 | electionvote::pallet::Call::cast_mutual_vote { .. },
             ) => signer_vote_route(who),
-            // onchainissue 当前 10 个公开 call 都是明确的业务占位，授权后直接 / Onchainissue The current 10 public calls are all clear business positions, and directly after authorization
-            // `Ok(())`，尚未创建投票或执行资产逻辑。未实装前统一拒绝，禁止形成 / `Ok(())`, voting or execution asset logic has not been created yet. It is rejected uniformly before it is installed, and it is forbidden to form
-            // “扣了机构操作费但没有业务结果”的假交易。 / A fake transaction of "deducting the operating fee of the institution but no business results".
-            RuntimeCall::OnchainIssue(_) => FeeRoute::Reject,
-
             // FRAME call enum 为元数据稳定性生成 `__Ignore` 隐藏分支；每个业务 pallet / FRAME call enum generates `__Ignore` hidden branch for metadata stability; each business pallet
             // 仅把未显式列出的内部 call 归为 Reject。外层 RuntimeCall 不设通配分支， / Only internal calls that are not explicitly listed are classified as Reject. The outer layer RuntimeCall does not have a universal branch,
             // 因此新增 pallet 仍会触发编译期 non-exhaustive 错误。 / Therefore, adding pallet will still trigger non-exhaustive errors during the compilation period.
@@ -3260,21 +3246,9 @@ impl engingcore::CitizenIdentityReader<AccountId> for RuntimeCitizenIdentityRead
         }
     }
 }
-// pallet_assets 内核接入(链上资产发行 第八节)+ OnchainIssue 外壳配置 / pallet_assets Kernel Access (On-chain Asset Issuance Section 8) + OnchainIssue Shell Configuration
-//
-// pallet_assets 是用户代币的内核 storage / 资产记账实现, / pallet_assets is the kernel storage / asset accounting implementation of user tokens,
-// **所有原生 extrinsic 在 RuntimeCallFilter 中 reject**。 / **All native extrinsic reject in RuntimeCallFilter**.
-// 业务调用必须经由 OnchainIssue::propose_* → InternalVote/JointVote callback → / Business calls must go through OnchainIssue::propose_* → InternalVote/JointVote callback →
-// onchainissue 内部以 Root 调用 pallet_assets 的内核 API。 / Onchainissue internally calls the kernel API of pallet_assets with Root.
-//
-// pallet_assets 的 deposit 系列常量统一为 0，仅保留底层资产记账能力。 / The deposit series constant of pallet_assets is unified to 0, and only the bottom asset accounting ability is retained.
-// 当前 OnchainIssue 对外调用仍由 RuntimeCallFilter 拒绝；后续业务实装时， / At present, OnchainIssue external calls are still rejected by RuntimeCallFilter; when the subsequent business is installed,
-// 费用类型必须进入统一 FeeRoute，实际链上执行费必须复用统一执行收费接口， / The fee type must enter the unified FeeRoute, and the actual on-chain execution fee must be reused the unified execution charging interface.
-// 不得恢复专用创建费、押金收费或其它旁路。 / Special creation fees, deposit fees or other bypasses shall not be restored.
-
+// 跨链国家货币映射的多资产内核，外部原生资产管理调用保持关闭。 / Multi-asset ledger for national-currency representations; external asset management remains disabled.
 parameter_types! {
     /// 资产 metadata 字符串字段长度上限(name / symbol / description), / Asset metadata string field length limit (name / symbol / description),
-    /// 与 onchainissue::Config::MaxAssetNameLen 等参数对齐。 / Align with parameters such as onchainissue::Config::MaxAssetNameLen.
     pub const AssetsStringLimit: u32 = 64;
     /// 单批 destroy 时一次清理的账户/审批上限。 / The upper limit of the account/approval cleared at the time of a single batch of destroy.
     pub const AssetsRemoveItemsLimit: u32 = 1000;
@@ -3291,7 +3265,7 @@ impl pallet_assets::Config for Runtime {
     type Currency = Balances;
     /// 外部 extrinsic 全部被 RuntimeCallFilter reject,这里 origin 设啥不影响实际入口。 / External extrinsic are all rejected by RuntimeCallFilter, and the origin setting here does not affect the actual entrance.
     /// CreateOrigin 接 EnsureSigned 仅为满足 trait Success=AccountId 约束; / CreateOrigin connects to EnsureSigned only to meet the trait Success=AccountId constraint;
-    /// ForceOrigin 接 EnsureRoot(Success=())。OnchainIssue 内部经 fungibles trait / ForceOrigin connects to EnsureRoot(Success=()). OnchainIssue internal through fungibles trait
+    /// 跨链协议通过 fungibles trait 操作内核；Root 为底层管理来源。 / The cross-chain protocol uses fungibles traits; Root remains the underlying administrative origin.
     /// (Create / Mutate)直接调内核 API,不走 extrinsic origin 路径。 / (Create / Mutate) Directly tune the kernel API without taking the extrinsic origin path.
     type CreateOrigin =
         frame_support::traits::AsEnsureOriginWithArg<frame_system::EnsureSigned<AccountId>>;
@@ -3404,34 +3378,6 @@ impl pallet_asset_conversion::Config for Runtime {
     type BenchmarkHelper = pallet_asset_conversion::NativeOrWithIdFactory<u32>;
 }
 
-
-parameter_types! {
-    pub const OnchainAssetMaxNameLen: u32 = 64;
-    pub const OnchainAssetMaxSymbolLen: u32 = 16;
-    pub const OnchainAssetMaxDescriptionLen: u32 = 256;
-    pub const OnchainAssetMaxBlacklistWordLen: u32 = 32;
-    pub const OnchainAssetMaxBlacklistEntries: u32 = 256;
-    pub const OnchainAssetReasonHashLen: u32 = 32;
-    pub const OnchainAssetMaxScheduledPerBlock: u32 = 64;
-}
-
-impl onchainissue::pallet::Config for Runtime {
-    type RuntimeEvent = RuntimeEvent;
-    type Currency = Balances;
-    /// pallet_assets 内核类型绑定。onchainissue 通过该类型调内核 create / mint_into 等内部 API, / pallet_assets kernel type binding. Onchainissue through this type tone the kernel create / mint_into and other internal APIs,
-    /// 不走原生 extrinsic(已被 RuntimeCallFilter 拦截)。 / Do not go native extrinsic (intercepted by RuntimeCallFilter).
-    type Assets = Assets;
-    type InstitutionQuery = RuntimeInstitutionQuery;
-    type InstitutionRoleAuthorization = RuntimeInstitutionRoleAuthorization;
-    type MaxAssetNameLen = OnchainAssetMaxNameLen;
-    type MaxAssetSymbolLen = OnchainAssetMaxSymbolLen;
-    type MaxAssetDescriptionLen = OnchainAssetMaxDescriptionLen;
-    type MaxBlacklistWordLen = OnchainAssetMaxBlacklistWordLen;
-    type MaxBlacklistEntries = OnchainAssetMaxBlacklistEntries;
-    type ReasonHashLen = OnchainAssetReasonHashLen;
-    type MaxScheduledPerBlock = OnchainAssetMaxScheduledPerBlock;
-    type WeightInfo = onchainissue::weights::ZeroWeight;
-}
 
 parameter_types! {
     /// 零存储押金，不增设任何收费或退款规则。 / Zero storage deposit, no additional charges or refund rules.

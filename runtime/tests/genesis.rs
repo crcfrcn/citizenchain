@@ -426,3 +426,110 @@ fn genesis_contains_frozen_citizen_identity_binding() {
         .cid_number;
     assert_eq!(binding[2], json!(frg_cid_number.as_bytes()));
 }
+
+fn frozen_document() -> serde_json::Value {
+    serde_json::from_slice(::genesis::config::frozen_chain_spec()).unwrap()
+}
+
+fn frozen_code(document: &serde_json::Value) -> Vec<u8> {
+    let encoded = document["genesis"]["runtimeGenesis"]["code"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("0x")
+        .unwrap();
+    encoded
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+fn frozen_document_storage(document: &serde_json::Value) -> sp_core::storage::Storage {
+    use sc_chain_spec::ChainSpec;
+    sc_chain_spec::GenericChainSpec::<sc_chain_spec::NoExtension>::from_json_bytes(
+        serde_json::to_vec(document).unwrap(),
+    )
+    .unwrap()
+    .as_storage_builder()
+    .build_storage()
+    .unwrap()
+}
+
+#[test]
+fn removing_redundant_user_token_patch_preserves_actual_frozen_genesis_root_and_hash() {
+    use codec::DecodeAll;
+    use sp_runtime::traits::Header as _;
+    let current = frozen_document();
+    assert!(current["genesis"]["runtimeGenesis"]["patch"]
+        .get("onchainIssuance")
+        .is_none());
+    let code = frozen_code(&current);
+    let defaults = sc_chain_spec::GenesisConfigBuilderRuntimeCaller::<()>::new(&code)
+        .get_default_config()
+        .unwrap();
+    let mut explicit = current.clone();
+    explicit["genesis"]["runtimeGenesis"]["patch"]["onchainIssuance"] =
+        defaults["onchainIssuance"].clone();
+    let new_storage = frozen_document_storage(&current);
+    let old_storage = frozen_document_storage(&explicit);
+    assert_eq!(new_storage.top, old_storage.top);
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::builder().build();
+    let state_version = sc_chain_spec::resolve_state_version_from_wasm::<
+        _,
+        sp_runtime::traits::BlakeTwo256,
+    >(&new_storage, &executor)
+    .unwrap();
+    let root = sp_io::TestExternalities::new_with_code_and_state(&code, new_storage, state_version)
+        .execute_with(|| sp_io::storage::root(state_version));
+    assert_eq!(root, primitives::genesis::GENESIS_STATE_ROOT);
+    let encoded = current["lightSyncState"]["finalizedBlockHeader"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("0x");
+    let header_bytes: Vec<u8> = encoded
+        .as_bytes()
+        .chunks_exact(2)
+        .map(|pair| u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect();
+    let header = sp_runtime::generic::Header::<u32, sp_runtime::traits::BlakeTwo256>::decode_all(
+        &mut &header_bytes[..],
+    )
+    .unwrap();
+    assert_eq!(*header.number(), 0);
+    assert_eq!(header.state_root().as_bytes(), root.as_slice());
+    assert_eq!(header.hash().as_bytes(), &primitives::genesis::GENESIS_HASH);
+    assert_eq!(
+        current["properties"]["genesisHash"],
+        format!("{:?}", header.hash())
+    );
+}
+
+#[test]
+fn user_token_retirement_accepts_real_frozen_storage_without_touching_currency_ledgers() {
+    use crate::migrations::RetireUserTokenIssuance;
+    let document = frozen_document();
+    let code = frozen_code(&document);
+    let storage = frozen_document_storage(&document);
+    let ledger_keys: Vec<_> = storage
+        .top
+        .iter()
+        .filter(|(key, _)| {
+            [
+                b"Balances".as_slice(),
+                b"Assets".as_slice(),
+                b"PoolAssets".as_slice(),
+                b"CrossChain".as_slice(),
+            ]
+            .iter()
+            .any(|pallet| key.starts_with(&sp_io::hashing::twox_128(pallet)))
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    sp_io::TestExternalities::new_with_code(&code, storage).execute_with(|| {
+        let weight = RetireUserTokenIssuance::migrate().unwrap();
+        assert!(!weight.any_gt(crate::configs::RuntimeBlockWeights::get().max_block));
+        for (key, value) in &ledger_keys {
+            assert_eq!(sp_io::storage::get(key).unwrap().as_ref(), value.as_slice());
+        }
+    });
+}

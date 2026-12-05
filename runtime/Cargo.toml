@@ -72,7 +72,6 @@ frame-system-benchmarking = { optional = true, workspace = true }
 prbbankissue = { path = "issuance/prbbankissue", default-features = false }
 fullnodeissue = { path = "issuance/fullnodeissue", default-features = false }
 citizenissue = { path = "issuance/citizenissue", default-features = false }
-onchainissue = { path = "issuance/onchainissue", default-features = false }
 identity = { path = "misc/identity", default-features = false }
 difficulty = { path = "misc/difficulty", default-features = false }
 address = { path = "misc/address", default-features = false }
@@ -128,7 +127,6 @@ std = [
 	"prbbankissue/std",
 	"fullnodeissue/std",
 	"citizenissue/std",
-	"onchainissue/std",
 	"identity/std",
 	"difficulty/std",
 	"address/std",
@@ -197,7 +195,6 @@ runtime-benchmarks = [
 	"prbbankissue/runtime-benchmarks",
 	"fullnodeissue/runtime-benchmarks",
 	"citizenissue/runtime-benchmarks",
-	"onchainissue/runtime-benchmarks",
 	"identity/runtime-benchmarks",
 	"difficulty/runtime-benchmarks",
 	"address/runtime-benchmarks",
@@ -241,7 +238,6 @@ try-runtime = [
 	"prbbankissue/try-runtime",
 	"fullnodeissue/try-runtime",
 	"citizenissue/try-runtime",
-	"onchainissue/try-runtime",
 	"identity/try-runtime",
 	"difficulty/try-runtime",
 	"address/try-runtime",
@@ -286,6 +282,8 @@ on-chain-release-build = ["metadata-hash", "sp-api/disable-logging"]
 
 
 [dev-dependencies]
+# 冻结链规等价性测试复用现有SDK真实WASM创世构建器。 / Frozen genesis equivalence uses the pinned SDK WASM builder.
+sc-chain-spec = { workspace = true }
 ed25519-dalek = "2.2.0"
 # 全量离线排演使用锁定 SDK 的真实 Wasm 执行器和 FRAME 存储计量后端。 / Full offline rehearsal uses the real Wasm actuator of pinned SDK and FRAME storage measurement back-end.
 sc-client-db = { workspace = true }

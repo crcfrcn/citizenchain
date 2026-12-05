@@ -813,6 +813,8 @@
     "项目背景": "Project background",
     "项目首页与主要入口": "Project homepage and main entrance",
     "验证签名、业务资格和链上规则，决定实际执行结果": "Verify signatures, business qualifications and on-chain rules to determine actual execution results",
-    "默认示例": "Default example"
+    "默认示例": "Default example",
+    "每条国家公民链的原生发行业务仅发行本国原生货币，不提供用户自定义代币发行。跨链外来货币映射和 LP 份额继续作为协议记账；向外部链发行本国货币及合约发币限制另行设计。": "Each national CitizenChain issues only its own native currency through its native issuance mechanisms; user-defined token issuance is not provided. Foreign-currency representations and LP shares remain protocol accounting. Issuance of the national currency on external chains and restrictions on contract-based token issuance will be designed separately.",
+    "readme/ 说明配图与 icons/ 产品图标": "readme/ illustrations and icons/ product icons"
   }
 }

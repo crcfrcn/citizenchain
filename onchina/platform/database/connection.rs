@@ -34,8 +34,46 @@ pub(crate) fn postgres_error_text(err: &postgres::Error) -> String {
     parts.join("; ")
 }
 
-// PostgreSQL原生schema注释只记录格式版本；不是业务数据副本。 / PostgreSQL native schema comments only record the format version; not copies of business data.
-const SCHEMA_FORMAT: &str = "onchina:5";
+// 初始结构固定为已发布四版；今后字段变更只追加到此清单，新库和原库共用。 / Freeze the published version-four base; append field changes here for both new and existing databases.
+#[derive(Clone, Copy)]
+struct SchemaVersion {
+    version: u32,
+    tables: i64,
+    columns: i64,
+}
+
+#[derive(Clone, Copy)]
+struct SchemaChange {
+    target: SchemaVersion,
+    sql: &'static str,
+}
+
+const SCHEMA_BASE: SchemaVersion = SchemaVersion {
+    version: 4,
+    tables: 26,
+    columns: 204,
+};
+const SCHEMA_CHANGES: &[SchemaChange] = &[
+    SchemaChange {
+        target: SchemaVersion {
+            version: 5,
+            tables: 26,
+            columns: 208,
+        },
+        sql: "ALTER TABLE subject
+            ADD COLUMN full_name_zh TEXT,
+            ADD COLUMN short_name_zh TEXT,
+            ADD COLUMN full_name_en TEXT,
+            ADD COLUMN short_name_en TEXT",
+    },
+];
+
+fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {
+    changes
+        .last()
+        .map(|change| &change.target)
+        .unwrap_or(&SCHEMA_BASE)
+}
 
 #[derive(Clone)]
 pub struct Db {
@@ -126,38 +164,99 @@ impl Db {
         })
     }
 
-    /// 既有库只读核验，禁止在旧库旁创建新表或补修损坏结构。 / The existing library has read-only verification, and it is forbidden to create a new table or repair the damaged structure next to the old library.
-    // 用户指定的机构六字段为唯一例外：subject及其分区使用四个标准语言后缀列；其它列仍按两词规则核验。
-    fn schema_ready(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
-        let row=conn.query_one("SELECT obj_description(n.oid,'pg_namespace'),
+    /// 只读检查版本及所属结构；未知版本和损坏结构不自动处理。 / Inspect the recorded version and its shape without modifying unknown or damaged schemas.
+    fn inspect_schema(conn: &mut impl postgres::GenericClient) -> Result<postgres::Row, String> {
+        conn.query_one("SELECT obj_description(n.oid,'pg_namespace'),
             (SELECT count(*) FROM pg_catalog.pg_class c WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND NOT c.relispartition),
             (SELECT count(*) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND NOT c.relispartition AND a.attnum>0 AND NOT a.attisdropped),
             NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped AND (c.relname !~ '^[a-z]+$' OR (a.attname !~ '^[a-z]+_[a-z]+$' AND NOT (a.attname IN ('full_name_zh','short_name_zh','full_name_en','short_name_en') AND (c.relname='subject' OR EXISTS(SELECT 1 FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class p ON p.oid=i.inhparent WHERE i.inhrelid=c.oid AND p.relnamespace=n.oid AND p.relname='subject')))))),
             (SELECT count(*) FROM pg_catalog.pg_class c WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p','v','m','f','S'))
-            FROM pg_catalog.pg_namespace n WHERE n.nspname=current_schema()", &[]).map_err(|e| format!("inspect onchina schema failed: {e}"))?;
+            FROM pg_catalog.pg_namespace n WHERE n.nspname=current_schema()", &[]).map_err(|e| format!("inspect onchina schema failed: {e}"))
+    }
+
+    fn schema_matches(row: &postgres::Row, target: &SchemaVersion) -> bool {
+        row.get::<_, i64>(1) == target.tables
+            && row.get::<_, i64>(2) == target.columns
+            && row.get::<_, bool>(3)
+    }
+
+    fn schema_state(
+        conn: &mut impl postgres::GenericClient,
+        changes: &[SchemaChange],
+    ) -> Result<Option<u32>, String> {
+        let row = Self::inspect_schema(conn)?;
         let format: Option<String> = row.get(0);
-        let tables: i64 = row.get(1);
-        let columns: i64 = row.get(2);
-        let names: bool = row.get(3);
         let objects: i64 = row.get(4);
-        // 新建命名空间或PostgreSQL官方空public空间，才允许第一次初始化。 / Create a new namespace or PostgreSQL official empty public space to allow the first initialization.
         if objects == 0 && matches!(format.as_deref(), None | Some("standard public schema")) {
-            return Ok(false);
+            return Ok(None);
         }
-        if format.as_deref() == Some(SCHEMA_FORMAT) && tables == 26 && columns == 208 && names {
-            return Ok(true);
+        for target in std::iter::once(&SCHEMA_BASE).chain(changes.iter().map(|change| &change.target)) {
+            if format.as_deref() == Some(format!("onchina:{}", target.version).as_str())
+                && Self::schema_matches(&row, target)
+            {
+                return Ok(Some(target.version));
+            }
         }
         Err("onchina database format mismatch; explicit data operation required".into())
     }
 
+    // 模块只核验最终结构，所有原位更新均由宿主统一执行。 / Modules only inspect the final schema; the host owns all in-place changes.
+    fn schema_ready(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
+        match Self::schema_state(conn, SCHEMA_CHANGES)? {
+            None => Ok(false),
+            Some(version) if version == schema_target(SCHEMA_CHANGES).version => Ok(true),
+            Some(_) => Err("onchina database format mismatch; host must update schema".into()),
+        }
+    }
+
     fn init_current_schema(conn: &mut postgres::Client) -> Result<(), String> {
-        if Self::schema_ready(conn)? {
+        Self::update_schema(conn, SCHEMA_CHANGES)
+    }
+
+    /// 新库先建固定初始结构，原库从已记录版本续跑；全部变更和最终标记同事务提交。 / New databases start from the fixed base and existing databases resume from their recorded version; commit all changes and the final marker together.
+    fn update_schema(conn: &mut postgres::Client, changes: &[SchemaChange]) -> Result<(), String> {
+        let target = schema_target(changes);
+        if Self::schema_state(conn, changes)? == Some(target.version) {
             return Ok(());
         }
-        let mut tx = conn
-            .transaction()
-            .map_err(|e| format!("begin schema initialization failed: {e}"))?;
+        let mut tx = conn.transaction().map_err(|e| e.to_string())?;
+        // 命名空间锁覆盖空库及已有库；锁后重读，避免并发宿主重复建表或更新。 / A namespace-scoped transaction lock covers both empty and existing schemas; recheck after locking.
+        tx.query_one("SELECT pg_advisory_xact_lock(current_schema()::regnamespace::oid::bigint)", &[])
+            .map_err(|e| format!("lock onchina schema failed: {}", postgres_error_text(&e)))?;
+        let mut version = match Self::schema_state(&mut tx, changes)? {
+            Some(version) if version == target.version => return tx.commit().map_err(|e| e.to_string()),
+            Some(version) => version,
+            None => {
+                Self::init_base_schema(&mut tx)?;
+                if !Self::schema_matches(&Self::inspect_schema(&mut tx)?, &SCHEMA_BASE) {
+                    return Err("onchina base schema initialization incomplete".into());
+                }
+                SCHEMA_BASE.version
+            }
+        };
+        for change in changes {
+            if change.target.version <= version {
+                continue;
+            }
+            if version.checked_add(1) != Some(change.target.version) {
+                return Err("onchina schema change sequence is incomplete".into());
+            }
+            tx.batch_execute(change.sql)
+                .map_err(|e| format!("update onchina schema failed: {}", postgres_error_text(&e)))?;
+            if !Self::schema_matches(&Self::inspect_schema(&mut tx)?, &change.target) {
+                return Err("onchina schema change is incomplete".into());
+            }
+            version = change.target.version;
+        }
+        Self::set_schema_version(&mut tx, version)?;
+        if Self::schema_state(&mut tx, changes)? != Some(target.version) {
+            return Err("onchina schema initialization incomplete".into());
+        }
+        tx.commit().map_err(|e| format!("commit onchina schema failed: {e}"))
+    }
 
+    /// 固定的四版建表入口；后续字段不得在此单独增改。 / Fixed version-four base; subsequent field changes belong in SCHEMA_CHANGES.
+    fn init_base_schema(tx: &mut postgres::Transaction<'_>) -> Result<(), String> {
         tx.batch_execute(
             "CREATE TABLE IF NOT EXISTS operation (
                 operation_id TEXT PRIMARY KEY,
@@ -328,23 +427,24 @@ impl Db {
              );",
         )
         .map_err(|err| format!("init core schema failed: {}", postgres_error_text(&err)))?;
-        Self::init_subject_partition_schema(&mut tx)?;
+        Self::init_subject_partition_schema(tx)?;
         tx.batch_execute(crate::institutions::SCHEMA)
             .map_err(|err| format!("init legal representative photos failed: {err}"))?;
 
-        let comment: String = tx
+        Ok(())
+    }
+
+    fn set_schema_version(conn: &mut impl postgres::GenericClient, version: u32) -> Result<(), String> {
+        let comment: String = conn
             .query_one(
                 "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)",
-                &[&SCHEMA_FORMAT],
+                &[&format!("onchina:{version}")],
             )
             .map_err(|e| e.to_string())?
             .get(0);
-        tx.batch_execute(&comment).map_err(|e| e.to_string())?;
-        if !Self::schema_ready(&mut tx)? {
-            return Err("onchina schema initialization incomplete".into());
-        }
-        tx.commit()
-            .map_err(|e| format!("commit schema initialization failed: {e}"))
+        conn.batch_execute(&comment)
+            .map_err(|e| format!("write onchina schema format failed: {}", postgres_error_text(&e)))?;
+        Ok(())
     }
 
     fn init_subject_partition_schema(
@@ -364,11 +464,6 @@ impl Db {
                 record_kind TEXT NOT NULL CHECK (record_kind IN ('CITIZEN', 'PUBLIC', 'PRIVATE')),
                 full_name TEXT,
                 short_name TEXT,
-                full_name_zh TEXT,
-                short_name_zh TEXT,
-                full_name_en TEXT,
-                short_name_en TEXT,
-
                 state_code TEXT CHECK (state_code IN ('ACTIVE', 'REVOKED')),
                 chain_status TEXT CHECK (chain_status IN ('ACTIVE_ON_CHAIN', 'REVOKED_ON_CHAIN')),
                 subject_kind TEXT,

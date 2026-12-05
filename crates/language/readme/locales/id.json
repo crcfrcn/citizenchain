@@ -813,7 +813,9 @@
     "项目背景": "Latar belakang proyek",
     "项目首页与主要入口": "Beranda proyek dan pintu masuk utama",
     "验证签名、业务资格和链上规则，决定实际执行结果": "Verifikasi tanda tangan, kualifikasi bisnis, dan aturan on-chain untuk menentukan hasil eksekusi sebenarnya",
-    "默认示例": "Contoh bawaan"
+    "默认示例": "Contoh bawaan",
+    "每条国家公民链的原生发行业务仅发行本国原生货币，不提供用户自定义代币发行。跨链外来货币映射和 LP 份额继续作为协议记账；向外部链发行本国货币及合约发币限制另行设计。": "Mekanisme penerbitan native setiap CitizenChain nasional hanya menerbitkan mata uang native negaranya sendiri, tanpa penerbitan token buatan pengguna. Representasi mata uang asing dan bagian LP tetap menjadi pencatatan protokol. Penerbitan mata uang nasional pada chain eksternal dan pembatasan penerbitan token melalui kontrak akan dirancang terpisah.",
+    "readme/ 说明配图与 icons/ 产品图标": "readme/ ilustrasi dan icons/ ikon produk"
   },
   "terminologyCorrections": [
     "GMB is displayed in yuan and accounted in fen (1/100 yuan); the unit is not a reward point."
