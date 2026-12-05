@@ -234,4 +234,5 @@ pub fn export(directory: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
+#[path = "../tests.rs"]
 mod tests;
