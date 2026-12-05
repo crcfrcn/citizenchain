@@ -159,8 +159,10 @@ jobs:
             const {data: old}=await github.rest.repos.getReleaseByTag({...repo,tag});
             await github.rest.repos.deleteRelease({...repo,release_id:old.id});
           }catch(error){if(error.status!==404)throw error;}
-          try {await github.rest.git.deleteRef({...repo,ref:'tags/'+tag});}
-          catch(error){if(error.status!==404)throw error;}
+          try {
+            await github.rest.git.getRef({...repo,ref:'tags/'+tag});
+            await github.rest.git.deleteRef({...repo,ref:'tags/'+tag});
+          }catch(error){if(error.status!==404)throw error;}
           const {data: release}=await create();
           try {
             for(const {asset,data} of inputs){
