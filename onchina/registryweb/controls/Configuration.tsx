@@ -3,7 +3,7 @@
 import { IdentityCidInput } from '@gmb/onchina-platform/controls/IdentityCidInput';
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Spin, Typography } from 'antd';
+import { Alert, Button, Checkbox, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Spin, Typography } from 'antd';
 import { useChainSign } from '@gmb/onchina-platform/qr/useChainSign';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { ApiError } from '@gmb/onchina-platform/http';
@@ -164,12 +164,16 @@ export function InstitutionConfigurationPanel({ auth, cidNumber, canWrite, onSub
       .catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure)); });
     return () => { cancelled = true; };
   }, [auth.accessToken, auth.accountId, auth.institutionCidNumber, cidNumber, revision]);
-  return <><InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite}/><Card title="首次岗位治理配置">
-    <Typography.Paragraph>岗位与任职请使用对应治理页面</Typography.Paragraph>
-    {error && <Alert type="error" message="岗位链状态读取失败" description={error} action={<Button onClick={() => setRevision(r => r + 1)}>重试</Button>}/>}
-    {!snapshot && !error && <Spin tip="读取岗位配置"><div style={{ minHeight: 40 }}/></Spin>}
-    <Button disabled={!canWrite || !snapshot?.registrationRoles?.length || snapshot.governanceThreshold !== null} onClick={() => setOpen(true)}>首次治理配置</Button>
+  return <>
+    <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite} layout="governance"
+      initialConfiguration={{
+        disabled: !canWrite || !snapshot?.registrationRoles?.length || snapshot.governanceThreshold !== null,
+        loading: !snapshot && !error,
+        onClick: () => setOpen(true),
+      }}>
+      {error && <Alert type="error" message="岗位链状态读取失败" description={error} action={<Button onClick={() => setRevision(r => r + 1)}>重试</Button>}/>}
+    </InstitutionFundsPanel>
     {open && <InstitutionConfigurationModal key={`${auth.accessToken}|${auth.personCid}|${auth.bindingRevision}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCode}|${cidNumber}`} auth={auth} cidNumber={cidNumber} open
       onClose={() => setOpen(false)} onSubmitted={() => { setRevision(r => r + 1); onSubmitted(); }}/>}
-  </Card></>;
+  </>;
 }

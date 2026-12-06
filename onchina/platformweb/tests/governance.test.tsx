@@ -236,9 +236,19 @@ describe('治理独立页面真实DOM交互', () => {
         try {
             expect(document.body.textContent).not.toContain('机构资金治理');
             await c.click('机构治理');
-            expect(document.body.textContent).toContain('机构资金治理');
-            expect(c.button('转账').disabled).toBe(false);
-            expect(document.body.textContent).not.toContain('新建账户');
+            for (const label of ['机构资金治理', '刷新资金状态', '提案列表', '新建账户']) {
+                expect(document.body.textContent).not.toContain(label);
+            }
+            const transfer = c.button('转账');
+            expect(transfer.disabled).toBe(false);
+            expect(transfer.querySelector('svg')).not.toBeNull();
+            expect(transfer.style.width).toBe(transfer.style.height);
+            expect(transfer.style.borderRadius).toBe('12px');
+            const card = transfer.closest('.ant-card')!;
+            expect(c.button('手续费划转').closest('.ant-card')).toBe(card);
+            expect([...card.querySelector('thead tr')!.querySelectorAll('th')].map(cell => cell.textContent)).toEqual(
+                ['提案编号', '类型', '金额', '状态', '表决', '操作'],
+            );
         }finally{await c.dispose();}
     });
     browserTest('普通转账排除费用和基金，质押及清算不可选；任意已登记自定义账户可选',async()=>{
@@ -298,9 +308,18 @@ describe('治理独立页面真实DOM交互', () => {
     });
     browserTest('资金提案显示真实执行状态，冻结投票资格不依赖当前发起资金提案权限',async()=>{
         const proposal={proposalId:'340282366920938463463374607431768211455',kind:'transfer',status:0,stage:0,endBlock:100,sourceAccountId:signer,beneficiaryAccountId:signer,amountFen:'900719925474099301',remark:'',yes:1,no:0,threshold:2,voteRoles:[{roleCode:'FROZEN',canVote:true,voted:null}]};
-        const c=await mount({view:'funds',funds:{...fundsModel,canTransfer:false,canSweep:false},fundsProposals:[proposal,{...proposal,proposalId:'2',status:3,voteRoles:[]},{...proposal,proposalId:'3',status:4,voteRoles:[]}]});
+        const c=await mount({view:'generic',funds:{...fundsModel,canTransfer:false,canSweep:false},fundsProposals:[proposal,{...proposal,proposalId:'2',status:3,voteRoles:[]},{...proposal,proposalId:'3',status:4,voteRoles:[]}]});
         try {
+            await c.click('机构治理');
             expect(c.button('转账').disabled).toBe(true);expect(document.body.textContent).toContain('9007199254740993.01');
+            const details = c.button('详情');
+            expect(details.closest('td')?.cellIndex).toBe(5);
+            expect(details.getAttribute('aria-expanded')).toBe('false');
+            await c.click('详情');
+            expect(details.getAttribute('aria-expanded')).toBe('true');
+            expect(document.querySelector('.ant-table-expanded-row')?.textContent).toContain('付款账户');
+            await c.click('详情');
+            expect(details.getAttribute('aria-expanded')).toBe('false');
             expect(document.body.textContent).toContain('已执行');expect(document.body.textContent).toContain('执行失败');
             await c.click('FROZEN同意');
             const request=c.fetcher.mock.calls.find(([p])=>String(p).endsWith('/funds/vote/prepare'))!;

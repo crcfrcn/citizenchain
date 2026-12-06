@@ -1,6 +1,7 @@
 // 组合本机构账户查询及自定义账户新增和关闭提案界面。 / Combine the agency's account inquiry and custom account to add and close the proposal interface.
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { BankOutlined, RetweetOutlined, SettingOutlined, SwapOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Descriptions, Input, Modal, Select, Space, Table, Typography } from 'antd';
 import type { AdminAuth } from '../authentication/types';
 import { getOwnInstitution } from '../institutions/governance';
@@ -128,14 +129,23 @@ function fundsAmount(value: string) {
   return (BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0'))).toString();
 }
 const fundKinds = new Set(['safety_fund', 'he', 'federal_citizen_security_fund']);
-type FundsPanelProps = { auth: AdminAuth; cidNumber: string; canWrite?: boolean };
+type FundsPanelProps = {
+  auth: AdminAuth;
+  cidNumber: string;
+  canWrite?: boolean;
+  layout?: 'governance';
+  initialConfiguration?: { disabled: boolean; loading: boolean; onClick: () => void };
+  children?: ReactNode;
+};
 type FundsDialog = { kind: FundsKind; source: string; title: string };
 type PendingFunds = { requestId: string; accountId: string; signature: string };
 
 export function InstitutionFundsPanel(props: FundsPanelProps) {
   return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.bindingRevision}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
 }
-function FundsPanel({ auth, cidNumber, canWrite = true }: FundsPanelProps) {
+function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfiguration, children }: FundsPanelProps) {
+  const isGovernance = layout === 'governance';
+  const [expandedProposalIds, setExpandedProposalIds] = useState<string[]>([]);
   const [model, setModel] = useState<FundsState | null>(null), [error, setError] = useState('');
   const [proposals, setProposals] = useState<FundsProposal[]>([]), [pageError, setPageError] = useState('');
   const [cursor, setCursor] = useState<string | null>(null), [pageAt, setPageAt] = useState('');
@@ -235,19 +245,55 @@ function FundsPanel({ auth, cidNumber, canWrite = true }: FundsPanelProps) {
   const first = ordinary.find(account => account.accountKind === 'main' || account.accountKind === 'named');
   const funds = model?.accounts.filter(account => fundKinds.has(account.accountKind)) ?? [];
   const stateLabel = (status: number) => ({ 0: '投票中', 1: '已通过', 2: '已否决', 3: '已执行', 4: '执行失败' }[status] ?? `状态 ${status}`);
-  return <Card title="机构资金治理" extra={<Button disabled={busy} onClick={reload}>刷新资金状态</Button>}>
-    {error && <Alert type="error" message="机构资金状态读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>}
-    <Space wrap style={{ marginBottom: 16, marginTop: error ? 12 : 0 }}>
-      <Button disabled={locked || !own || !model?.canTransfer || !first?.accountId} onClick={() => open({ kind: 'transfer', source: first?.accountId ?? '', title: '转账' })}>转账</Button>
-      <Button disabled={locked || !own || !model?.canSweep || !fee?.accountId || !main?.accountId} onClick={() => open({ kind: 'sweep', source: fee?.accountId ?? '', title: '手续费划转' })}>手续费划转</Button>
-      {funds.map(account => <Button key={account.accountId ?? account.accountName} disabled={locked || !own || !(account.accountKind === 'safety_fund' ? model?.canSafety : model?.canTransfer)}
-        onClick={() => open({ kind: 'fund', source: account.accountId ?? '', title: `${account.accountName}转账` })}>{account.accountName}转账</Button>)}
+  const actionButton = (label: string, icon: ReactNode, disabled: boolean, onClick: () => void, loading = false) => (
+    <Button
+      disabled={disabled}
+      loading={loading}
+      onClick={onClick}
+      style={isGovernance ? {
+        width: 88, height: 88, borderRadius: 12, padding: 6, whiteSpace: 'normal',
+        flexDirection: 'column', lineHeight: 1.25, overflowWrap: 'anywhere',
+      } : undefined}
+    >
+      {isGovernance && <span aria-hidden="true" style={{ fontSize: 22 }}>{icon}</span>}
+      <span>{label}</span>
+    </Button>
+  );
+  const actions = (
+    <Space wrap size={isGovernance ? 12 : undefined} style={isGovernance ? undefined : { marginBottom: 16, marginTop: error ? 12 : 0 }}>
+      {actionButton('转账', <SwapOutlined/>, locked || !own || !model?.canTransfer || !first?.accountId,
+        () => open({ kind: 'transfer', source: first?.accountId ?? '', title: '转账' }))}
+      {actionButton('手续费划转', <RetweetOutlined/>, locked || !own || !model?.canSweep || !fee?.accountId || !main?.accountId,
+        () => open({ kind: 'sweep', source: fee?.accountId ?? '', title: '手续费划转' }))}
+      {initialConfiguration && actionButton('首次治理配置', <SettingOutlined/>, initialConfiguration.disabled,
+        initialConfiguration.onClick, initialConfiguration.loading)}
+      {funds.map(account => <Fragment key={account.accountId ?? account.accountName}>
+        {actionButton(`${account.accountName}转账`, <BankOutlined/>,
+          locked || !own || !(account.accountKind === 'safety_fund' ? model?.canSafety : model?.canTransfer),
+          () => open({ kind: 'fund', source: account.accountId ?? '', title: `${account.accountName}转账` }))}
+      </Fragment>)}
     </Space>
+  );
+  const toggleProposalDetails = (proposalId: string) => {
+    setExpandedProposalIds(ids => ids.includes(proposalId)
+      ? ids.filter(id => id !== proposalId) : [...ids, proposalId]);
+  };
+
+  return <Card
+    title={isGovernance ? actions : '机构资金治理'}
+    extra={isGovernance ? undefined : <Button disabled={busy} onClick={reload}>刷新资金状态</Button>}
+    styles={isGovernance ? { header: { paddingBlock: 16 }, title: { whiteSpace: 'normal', overflow: 'visible' } } : undefined}
+  >
+    {children}
+    {error && <Alert type="error" message="机构资金状态读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>}
+    {!isGovernance && actions}
     {model && !model.sweepMaxPercent && <Typography.Paragraph type="secondary">当前Runtime尚未提供通用手续费划转能力。</Typography.Paragraph>}
     {receipt && <Typography.Paragraph role="status">{receipt}</Typography.Paragraph>}
     {pending && <Alert type="warning" message="原交易结果尚未确认" description="继续恢复原请求，不重新认证或签名。" action={<Button loading={busy} onClick={() => void resume()}>恢复原交易</Button>}/>}
     {pageError && <Alert type="error" message="资金提案读取失败" description={pageError} action={<Button onClick={reload}>重试</Button>}/>}
-    <Table<FundsProposal> rowKey="proposalId" loading={pageBusy} pagination={false} dataSource={proposals} expandable={{expandedRowRender: row => <Descriptions size="small" column={1} bordered items={[
+    <Table<FundsProposal> rowKey="proposalId" loading={pageBusy} pagination={false} dataSource={proposals} expandable={{
+      ...(isGovernance ? { showExpandColumn: false, expandedRowKeys: expandedProposalIds } : {}),
+      expandedRowRender: row => <Descriptions size="small" column={1} bordered items={[
       {key:'source',label:'付款账户',children:tryEncodeCc58(row.sourceAccountId)},
       {key:'target',label:'收款账户',children:tryEncodeCc58(row.beneficiaryAccountId)},
       {key:'end',label:'投票截止区块',children:row.endBlock},
@@ -258,7 +304,10 @@ function FundsPanel({ auth, cidNumber, canWrite = true }: FundsPanelProps) {
       { title: '金额', render: (_, row) => fundsMoney(row.amountFen) },
       { title: '状态', render: (_, row) => stateLabel(row.status) },
       { title: '表决', render: (_, row) => `赞成 ${row.yes}／反对 ${row.no}；阈值 ${row.threshold ?? '—'}` },
-      { title: '操作', render: (_, row) => <Space wrap>{row.voteRoles.filter(role => role.canVote).map(role => <Space key={role.roleCode}>
+      { title: '操作', render: (_, row) => <Space wrap>
+        {isGovernance && <Button size="small" aria-expanded={expandedProposalIds.includes(row.proposalId)}
+          onClick={() => toggleProposalDetails(row.proposalId)}>详情</Button>}
+        {row.voteRoles.filter(role => role.canVote).map(role => <Space key={role.roleCode}>
         <Button disabled={locked || !own} onClick={() => void signedOperation(signal => prepareFundsVote(auth, cidNumber, { proposalId: row.proposalId, roleCode: role.roleCode, approve: true }, signal))}>{role.roleCode} 同意</Button>
         <Button disabled={locked || !own} onClick={() => void signedOperation(signal => prepareFundsVote(auth, cidNumber, { proposalId: row.proposalId, roleCode: role.roleCode, approve: false }, signal))}>{role.roleCode} 反对</Button>
       </Space>)}</Space> },

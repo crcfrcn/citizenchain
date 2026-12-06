@@ -1,6 +1,6 @@
 import {deepEqual, ok} from 'node:assert/strict'; import {execFileSync} from 'node:child_process';
 import {X509Certificate} from 'node:crypto'; import {cpSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
-import {request} from 'node:https'; import {homedir} from 'node:os'; import {join, resolve, sep} from 'node:path'; import {fileURLToPath} from 'node:url';
+import {request} from 'node:https'; import {homedir} from 'node:os'; import {join, resolve, sep} from 'node:path';
 import {zstdDecompressSync} from 'node:zlib'; import {product,chainId} from './config.mjs';
 const root = resolve(import.meta.dirname, '..'), name = product.id, {SKIP_WASM_BUILD: _skip, ...env} = process.env;
 const genesis = '0x' + readFileSync(join(root, 'runtime/primitives/src/genesis.rs'), 'utf8').match(/GENESIS_HASH:[^=]+=\s*hex_literal::hex!\("([a-f0-9]{64})"\)/u)[1];
@@ -66,7 +66,7 @@ export function readRuntimeWasmVersion(bytes) {
   ok(data[0] % 4 === 0 && data[1 + spec] % 4 === 0 && data[offset + 12] === 0);
   return {specName: data.toString('utf8', 1, 1 + spec), specVersion: data.readUInt32LE(offset + 4), transactionVersion: data.readUInt32LE(offset + 13)};
 }
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const action = process.argv[2], fixture = action === 'fixture', work = resolve(env.CITIZENCHAIN_WORK_DIR), cargo = join(work, 'cargo-target');
   ok((fixture || action === 'build') && work.startsWith(join(root, 'target/build') + sep));
   const base = fixture ? null : JSON.parse(env.CITIZENCHAIN_RUNTIME_BASE), target = base && {specName: name, specVersion: base.specVersion + 1, transactionVersion: base.transactionVersion + 1};

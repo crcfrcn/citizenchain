@@ -317,7 +317,7 @@ describe('机构详情非管理员治理入口', () => {
       }
       expect(official).not.toContain('管理员列表');
       expect(official).not.toContain('治理管理员集合');
-      expect(official).toContain('岗位与任职请使用对应治理页面');
+      for (const label of ['机构资金治理', '刷新资金状态', '首次岗位治理配置', '岗位与任职请使用对应治理页面']) expect(official).not.toContain(label);
       expect(official).not.toContain('注册局直接登记管理员');
       expect(official).not.toContain('管理员集合');
       expect(official).toContain('首次治理配置');
@@ -586,7 +586,7 @@ describe('第5步通用页面与原投票语义', () => {
 });
 
 
-(process.env.ONCHINA_TEST_DOM ? it : it.skip)('首次岗位配置保留岗位和阈值表单，不再提供管理员钱包表单',async()=>{
+(process.env.ONCHINA_TEST_DOM ? it : it.skip)('治理操作区打开首次配置的岗位和阈值表单',async()=>{
   vi.resetModules();
   const {createRequire}=await import('node:module');
   const {JSDOM}=createRequire(import.meta.url)(process.env.ONCHINA_TEST_DOM!);
@@ -597,19 +597,35 @@ describe('第5步通用页面与原投票语义', () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
   vi.doMock('@gmb/onchina-platform/qr/useChainSign',()=>({useChainSign:()=>({signChain:vi.fn(),chainSignModal:null}),submitChainSign:vi.fn()}));
   const React=await import('react');const {createRoot}=await import('react-dom/client');
-  const {InstitutionConfigurationModal}=await import('../controls/Configuration');
+  const {InstitutionConfigurationPanel}=await import('../controls/Configuration');
   const state={...registrationState(),governanceThreshold:null};
-  const fetcher=vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({code:0,data:state})));
+  const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async path => {
+    const url=String(path);
+    const data=url.endsWith('/governance') ? state
+      : url.endsWith('/funds') ? { accounts:[], canTransfer:false, canSweep:false, sweepMaxPercent:25 }
+      : url.endsWith('/funds/proposals') ? { items:[], nextCursor:null, blockHash:'0x01' }
+      : null;
+    if (!data) throw new Error(`Unexpected request: ${url}`);
+    return new Response(JSON.stringify({code:0,data}));
+  });
   const root=createRoot(document.getElementById('wallet-root')!);
-  const props={auth:{accessToken:'wallet-form',accountId:regAccount(8),institutionCidNumber:'ZS001-FRG07-249474503-2026'} as never,cidNumber:regCid,open:true,onClose:vi.fn(),onSubmitted:vi.fn()};
+  const props={auth:{accessToken:'wallet-form',accountId:regAccount(8),institutionCidNumber:'ZS001-FRG07-249474503-2026'} as never,cidNumber:regCid,canWrite:true,onSubmitted:vi.fn()};
   try{
-    await React.act(async()=>{root.render(React.createElement(InstitutionConfigurationModal,props));await new Promise(r=>setTimeout(r,30));});
+    await React.act(async()=>{root.render(React.createElement(InstitutionConfigurationPanel,props));});
+    await React.act(async()=>{await new Promise(r=>setTimeout(r,30));});
+    const buttons=[...document.querySelectorAll<HTMLButtonElement>('.ant-card-head button')];
+    expect(buttons.map(button=>(button.textContent??'').replace(/\s/g,''))).toEqual(['转账','手续费划转','首次治理配置']);
+    const configuration=buttons[2];
+    expect(configuration.disabled).toBe(false);
+    expect(configuration.querySelector('svg')).not.toBeNull();
+    await React.act(async()=>{configuration.click();});
+    await React.act(async()=>{await new Promise(r=>setTimeout(r,30));});
     expect(document.querySelector('[aria-label="管理员账户1"]')).toBeNull();
     expect(document.querySelector('[aria-label="新管理员钱包"]')).toBeNull();
     expect(document.querySelector('[aria-label="初始治理阈值"]')).not.toBeNull();
     expect(document.body.textContent).toContain('添加动态岗位');
     expect(document.body.textContent).not.toContain('新增机构管理员');
-    expect(fetcher.mock.calls.every(([path])=>String(path).endsWith('/governance'))).toBe(true);
+    expect(fetcher.mock.calls.every(([,init])=>init?.method!=='POST')).toBe(true);
   }finally{await React.act(async()=>root.unmount());fetcher.mockRestore();dom.window.close();vi.unstubAllGlobals();vi.doUnmock('@gmb/onchina-platform/qr/useChainSign');}
 },15000);
 
