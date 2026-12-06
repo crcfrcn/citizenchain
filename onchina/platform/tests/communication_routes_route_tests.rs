@@ -162,19 +162,25 @@ async fn host_forwards_over_real_https_and_restart_replaces_only_module_software
         .await
         .unwrap();
     assert_eq!(response.headers()["x-module-version"], "1.0.1");
-    let asset = restarted
-        .oneshot(
-            axum::http::Request::builder()
-                .uri("/modules/example/module.js")
-                .body(axum::body::Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(asset.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(asset.into_body(), 4096).await.unwrap();
-    let header = std::str::from_utf8(&bytes).unwrap().lines().next().unwrap();
-    assert!(header.contains("1.0.1"));
+    use sha2::{Digest, Sha256};
+    let published = fixture.catalog.assets().pop().unwrap();
+    for (filename, url) in [("module.js", published.script), ("module.css", published.stylesheet)] {
+        let asset = restarted
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(url.as_str())
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(asset.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(asset.into_body(), 4096).await.unwrap();
+        assert_eq!(url, format!("/modules/example/{filename}?v={}", hex::encode(Sha256::digest(&bytes))));
+        let header = std::str::from_utf8(&bytes).unwrap().lines().next().unwrap();
+        assert!(header.contains("1.0.1"));
+    }
     fixture.catalog.stop_all().unwrap();
     let unplugged = host(Arc::new(modules::ModuleCatalog::new(None)));
     let missing = unplugged

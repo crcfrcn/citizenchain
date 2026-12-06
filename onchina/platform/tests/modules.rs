@@ -260,17 +260,13 @@ fn identifiers_reject_paths() {
     }
 }
 
-/// 首次随包初始化必须完整校验并原子提交；已有活动目录不能被新版本覆盖。 / The first package initialization must be fully checked and submitted atomically; the existing active directory cannot be overwritten by the new version.
 #[cfg(unix)]
-#[test]
-fn bundled_modules_initialize_once_and_failed_copy_leaves_no_active_root() {
+fn write_module_fixture(package: &Path, version: &str, script: &str, stylesheet: &str) {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().canonicalize().unwrap().join(format!("onchina-bundle-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&root).unwrap();
-    let bundle = root.join("bundle");
-    let package = bundle.join("fixture");
+
     std::fs::create_dir_all(package.join("frontend")).unwrap();
     let mut description = test_support::fixture_description();
+    description.version = version.into();
     description.capabilities.clear();
     description.workspaces.clear();
     let executable = package.join("onchina-fixture");
@@ -285,11 +281,25 @@ fn bundled_modules_initialize_once_and_failed_copy_leaves_no_active_root() {
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
     let header = format!(
         "/*onchina:{}*/\n",
-        serde_json::json!({"id":"fixture","version":"1.0.0","interface_version":model::MODULE_INTERFACE_VERSION})
+        serde_json::json!({"id":"fixture","version":version,"interface_version":model::MODULE_INTERFACE_VERSION})
     );
-    for name in ["module.js", "module.css"] {
-        std::fs::write(package.join("frontend").join(name), &header).unwrap();
+    for (name, content) in [("module.js", script), ("module.css", stylesheet)] {
+        std::fs::write(package.join("frontend").join(name), format!("{header}{content}")).unwrap();
     }
+}
+
+/// 首次随包初始化必须完整校验并原子提交；已有活动目录不能被新版本覆盖。 / The first package initialization must be fully checked and submitted atomically; the existing active directory cannot be overwritten by the new version.
+#[cfg(unix)]
+#[test]
+fn bundled_modules_initialize_once_and_failed_copy_leaves_no_active_root() {
+    let root = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("onchina-bundle-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&root).unwrap();
+    let bundle = root.join("bundle");
+    let package = bundle.join("fixture");
+    write_module_fixture(&package, "1.0.0", "", "");
     let active = root.join("active");
     initialize_modules(&active, Some(&bundle)).unwrap();
     assert!(active.join("fixture/onchina-fixture").is_file());
@@ -319,6 +329,57 @@ fn bundled_modules_initialize_once_and_failed_copy_leaves_no_active_root() {
     assert!(initialize_modules(&root.join("other"), Some(&root.join("linked"))).is_err());
     assert!(initialize_modules(&root.join("linked/nested"), Some(&bundle)).is_err());
     assert!(!bundle.join("nested").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn module_selection_prefers_the_bundle_on_ties_and_hashes_the_served_files() {
+    let root = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("onchina-bundle-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&root).unwrap();
+    let active = root.join("active");
+    let bundle = root.join("bundle");
+    let installed = active.join("fixture");
+    let packaged = bundle.join("fixture");
+    write_module_fixture(&installed, "1.0.0", "// installed", "/* installed */");
+    write_module_fixture(&packaged, "1.0.0", "// bundled", "/* installed */");
+    let old = ModuleCatalog::prepare_one(&installed).unwrap();
+    let read_selected = || {
+        module_sources(&active, Some(&bundle)).unwrap()
+            .remove(std::ffi::OsStr::new("fixture")).unwrap().prepare().unwrap()
+    };
+    let selected = read_selected();
+    assert_eq!(selected.executable, packaged.join("onchina-fixture"));
+    assert_eq!(selected.frontend.directory, packaged.join("frontend"));
+    let asset = |module: &PreparedModule| {
+        module_asset(&module.description, &module.frontend.script_hash, &module.frontend.stylesheet_hash)
+    };
+    let old_assets = asset(&old);
+    let bundle_assets = asset(&selected);
+    assert_eq!(bundle_assets.version, "1.0.0");
+    assert_ne!(old_assets.script, bundle_assets.script);
+    assert_eq!(old_assets.stylesheet, bundle_assets.stylesheet);
+    let content = std::fs::read(selected.frontend.directory.join("module.js")).unwrap();
+    assert_eq!(bundle_assets.script, format!("/modules/fixture/module.js?v={}", hex::encode(Sha256::digest(content))));
+
+    write_module_fixture(&packaged, "1.0.0", "// bundled", "/* bundled */");
+    let updated = asset(&read_selected());
+    assert_eq!(updated.script, bundle_assets.script);
+    assert_ne!(updated.stylesheet, bundle_assets.stylesheet);
+
+    write_module_fixture(&installed, "1.10.0", "// newer install", "");
+    write_module_fixture(&packaged, "1.9.0", "// older bundle", "");
+    assert_eq!(read_selected().frontend.directory, installed.join("frontend"));
+
+    write_module_fixture(&packaged, "2.0.0", "// newer bundle", "");
+    assert_eq!(read_selected().frontend.directory, packaged.join("frontend"));
+
+    // A broken candidate must not hide a complete independent module.
+    std::fs::remove_file(packaged.join("frontend/module.css")).unwrap();
+    assert_eq!(read_selected().frontend.directory, installed.join("frontend"));
     std::fs::remove_dir_all(root).unwrap();
 }
 

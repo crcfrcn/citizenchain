@@ -181,7 +181,7 @@ impl HttpsFixture {
         for name in ["module.js", "module.css"] {
             std::fs::write(frontend.join(name), &marker).unwrap();
         }
-        verify_frontend(&frontend, &description).unwrap();
+        let frontend = verify_frontend(&frontend, &description).unwrap();
         self.catalog = Arc::new(ModuleCatalog::new(None));
         self.catalog
             .remotes

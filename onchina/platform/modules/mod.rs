@@ -16,6 +16,7 @@ use model::{
     WorkspaceKind, WorkspaceSection,
 };
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read,
@@ -101,10 +102,36 @@ impl Drop for ModuleProcess {
         }
     }
 }
+struct Frontend {
+    directory: PathBuf,
+    script_hash: String,
+    stylesheet_hash: String,
+}
+
+fn module_asset(
+    description: &ModuleDescription,
+    script_revision: &str,
+    stylesheet_revision: &str,
+) -> ModuleAsset {
+    ModuleAsset {
+        script: format!("/modules/{}/module.js?v={script_revision}", description.id),
+        stylesheet: format!(
+            "/modules/{}/module.css?v={stylesheet_revision}",
+            description.id
+        ),
+        institution_codes: description.workspaces.keys().cloned().collect(),
+        workspace: description.frontend_workspace.clone(),
+        id: description.id.clone(),
+        version: description.version.clone(),
+        interface_version: description.interface_version,
+        exports: description.frontend_exports.clone(),
+    }
+}
+
 struct PreparedModule {
     description: ModuleDescription,
     executable: PathBuf,
-    frontend: PathBuf,
+    frontend: Frontend,
 }
 const MODULE_CONCURRENCY: usize = 4;
 const WORKSPACE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -112,7 +139,7 @@ struct RemoteModule {
     description: ModuleDescription,
     client: reqwest::Client,
     endpoint: String,
-    frontend: PathBuf,
+    frontend: Frontend,
     child: Mutex<ModuleProcess>,
 }
 impl RemoteModule {
@@ -208,19 +235,30 @@ impl ModuleCatalog {
             .unwrap_or_default()
     }
     pub(crate) fn assets(&self) -> Vec<ModuleAsset> {
-        self.descriptions()
-            .into_iter()
-            .map(|m| ModuleAsset {
-                script: format!("/modules/{}/module.js?v={}", m.id, m.version),
-                stylesheet: format!("/modules/{}/module.css?v={}", m.id, m.version),
-                institution_codes: m.workspaces.keys().cloned().collect(),
-                workspace: m.frontend_workspace,
-                id: m.id,
-                version: m.version,
-                interface_version: m.interface_version,
-                exports: m.frontend_exports,
+        // A local module's health endpoint describes itself; only the host serves assets.
+        if let Some(description) = &self.local_description {
+            return vec![module_asset(
+                description,
+                &description.version,
+                &description.version,
+            )];
+        }
+        self.remotes
+            .lock()
+            .map(|remotes| {
+                remotes
+                    .iter()
+                    .filter(|module| module.available())
+                    .map(|module| {
+                        module_asset(
+                            &module.description,
+                            &module.frontend.script_hash,
+                            &module.frontend.stylesheet_hash,
+                        )
+                    })
+                    .collect()
             })
-            .collect()
+            .unwrap_or_default()
     }
     pub fn routes(&self) -> Vec<(String, RouteDescription)> {
         self.descriptions()
@@ -237,7 +275,7 @@ impl ModuleCatalog {
             .map(|list| {
                 list.iter()
                     .filter(|m| m.available())
-                    .map(|m| (m.description.id.clone(), m.frontend.clone()))
+                    .map(|m| (m.description.id.clone(), m.frontend.directory.clone()))
                     .collect()
             })
             .unwrap_or_default()
@@ -327,42 +365,33 @@ impl ModuleCatalog {
         ]);
         let mut descriptions = tokio::task::JoinSet::new();
         let permits = Arc::new(tokio::sync::Semaphore::new(MODULE_CONCURRENCY));
-        for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
-            let path = entry.map_err(|e| e.to_string())?.path();
+        for (id, sources) in module_sources(&directory, bundle.as_deref())? {
             let permits = permits.clone();
             descriptions.spawn(async move {
                 let permit = permits.acquire_owned().await.map_err(|e| e.to_string())?;
-                // 同步说明读取放入有界阻塞任务，不能占住HTTPS执行线程。 / Synchronization instructions read and put into bounded blocking tasks, and cannot occupy the HTTPS execution thread.
-                let result = tokio::task::spawn_blocking(move || {
+                // Keep synchronous module inspection off the HTTPS executor.
+                tokio::task::spawn_blocking(move || {
                     let _permit = permit;
-                    let result = Self::prepare_one(&path);
-                    (path, result)
+                    (id, sources.prepare())
                 })
                 .await
-                .map_err(|e| e.to_string())?;
-                Ok::<_, String>(result)
+                .map_err(|e| e.to_string())
             });
         }
         let mut ordered = BTreeMap::new();
         while let Some(result) = descriptions.join_next().await {
             match result {
-                Ok(Ok((path, result))) => {
-                    ordered.insert(path, result);
+                Ok(Ok((id, Some(prepared)))) => {
+                    ordered.insert(id, prepared);
                 }
+                Ok(Ok((_, None))) => {}
                 Ok(Err(error)) => tracing::error!(%error, "module description task failed"),
                 Err(error) => tracing::error!(%error, "module description task failed"),
             }
         }
         let mut pending = tokio::task::JoinSet::new();
         // 归属校验按实际目录稳定排序；耗时就绪等待独立并行，不串行累加120秒。 / Attribution check is sorted stably according to the actual directory; time-consuming and ready to wait for independent parallel, not serial accumulation for 120 seconds.
-        for (path, result) in ordered {
-            let prepared = match result {
-                Ok(prepared) => prepared,
-                Err(error) => {
-                    tracing::error!(module = %path.display(), %error, "module not loaded");
-                    continue;
-                }
-            };
+        for prepared in ordered.into_values() {
             let keys = route_keys(&prepared.description.routes)?;
             if !occupied.is_disjoint(&keys)
                 || prepared
@@ -376,7 +405,7 @@ impl ModuleCatalog {
                     .iter()
                     .any(|v| actions.contains(v))
             {
-                tracing::error!(module = %path.display(), "module route or ownership conflict");
+                tracing::error!(module = %prepared.executable.display(), "module route or ownership conflict");
                 continue;
             }
             occupied.extend(keys);
@@ -428,8 +457,7 @@ impl ModuleCatalog {
         if description.id != id {
             return Err("module directory and description mismatch".into());
         }
-        let frontend = directory.join("frontend");
-        verify_frontend(&frontend, &description)?;
+        let frontend = verify_frontend(&directory.join("frontend"), &description)?;
         Ok(PreparedModule {
             description,
             executable,
@@ -537,10 +565,99 @@ impl ModuleCatalog {
     }
 }
 
-/// 随包来源只用于首次初始化；已有活动根是唯一运行来源，不补包或覆盖独立版本。 / The package source is only used for initial initialization; the existing active root is the only running source and does not supplement the package or overwrite the independent version.
+#[derive(Default)]
+struct ModuleSources {
+    installed: Option<PathBuf>,
+    bundled: Option<PathBuf>,
+}
+
+impl ModuleSources {
+    fn prepare(self) -> Option<PreparedModule> {
+        let prepare = |path: PathBuf| match ModuleCatalog::prepare_one(&path) {
+            Ok(module) => Some(module),
+            Err(error) => {
+                tracing::error!(module = %path.display(), %error, "module candidate rejected");
+                None
+            }
+        };
+        let installed = self.installed.and_then(prepare);
+        let bundled = self.bundled.and_then(prepare);
+        match (installed, bundled) {
+            (Some(installed), Some(bundled)) => {
+                if compare_module_versions(
+                    &installed.description.version,
+                    &bundled.description.version,
+                )
+                .is_gt()
+                {
+                    Some(installed)
+                } else {
+                    Some(bundled)
+                }
+            }
+            (installed, bundled) => installed.or(bundled),
+        }
+    }
+}
+
+fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
+    // Descriptions allow decimal components of any length. Compare numerically
+    // without overflowing or letting leading zeroes influence the result.
+    fn components(version: &str) -> impl Iterator<Item = (usize, &str)> {
+        version.split('.').map(|part| {
+            let digits = part.trim_start_matches('0');
+            (digits.len(), digits)
+        })
+    }
+    components(left).cmp(components(right))
+}
+
+fn module_sources(
+    directory: &Path,
+    bundle: Option<&Path>,
+) -> Result<BTreeMap<std::ffi::OsString, ModuleSources>, String> {
+    let mut sources = BTreeMap::<_, ModuleSources>::new();
+    for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        sources.entry(entry.file_name()).or_default().installed = Some(entry.path());
+    }
+    if let Some(bundle) = bundle {
+        let bundle = separate_module_bundle(directory, bundle)?;
+        for entry in std::fs::read_dir(bundle).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            sources.entry(entry.file_name()).or_default().bundled = Some(entry.path());
+        }
+    }
+    Ok(sources)
+}
+
+fn separate_module_bundle(directory: &Path, bundle: &Path) -> Result<PathBuf, String> {
+    let metadata = std::fs::symlink_metadata(bundle).map_err(|e| e.to_string())?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err("bundle must be a separate actual directory".into());
+    }
+    let actual_directory = if directory.exists() {
+        directory.canonicalize().map_err(|e| e.to_string())?
+    } else {
+        let parent = directory.parent().ok_or("module parent missing")?;
+        parent
+            .canonicalize()
+            .map_err(|e| e.to_string())?
+            .join(directory.file_name().ok_or("module root name missing")?)
+    };
+    let bundle = bundle.canonicalize().map_err(|e| e.to_string())?;
+    if actual_directory.starts_with(&bundle) || bundle.starts_with(&actual_directory) {
+        return Err("bundle and activity roots overlap through their actual parents".into());
+    }
+    Ok(bundle)
+}
+
+/// Seed the independent module directory on first start without overwriting it.
 fn initialize_modules(directory: &Path, bundle: Option<&Path>) -> Result<(), String> {
     // 检查实际模块目录及祖先，不能只检查国家根目录。 / Check the actual module directory and ancestors, not just its national root.
-    let _activity = if directory.exists() { Some(private::Directory::open(directory, false)?) } else {
+    let _activity = if directory.exists() {
+        Some(private::Directory::open(directory, false)?)
+    } else {
         let parent = directory.parent().ok_or("module parent missing")?;
         Some(private::Directory::open(parent, true)?)
     };
@@ -557,22 +674,10 @@ fn initialize_modules(directory: &Path, bundle: Option<&Path>) -> Result<(), Str
     let Some(bundle) = bundle else {
         return Ok(());
     };
-    let metadata = std::fs::symlink_metadata(bundle).map_err(|e| e.to_string())?;
-    if !metadata.is_dir()
-        || metadata.file_type().is_symlink()
-        || directory.starts_with(bundle)
-        || bundle.starts_with(directory)
-    {
-        return Err("bundle must be a separate actual directory".into());
-    }
-    let parent = directory.parent().ok_or("module root parent missing")?;
-    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let bundle = separate_module_bundle(directory, bundle)?;
+    let parent = directory.parent().ok_or("module parent missing")?;
     let parent = parent.canonicalize().map_err(|e| e.to_string())?;
     let actual_target = parent.join(directory.file_name().ok_or("module root name missing")?);
-    let bundle = bundle.canonicalize().map_err(|e| e.to_string())?;
-    if actual_target.starts_with(&bundle) || bundle.starts_with(&actual_target) {
-        return Err("bundle and activity roots overlap through their actual parents".into());
-    }
     let lock = parent.join(format!(
         ".{}-initializing",
         directory
@@ -814,12 +919,12 @@ fn read_description(path: &Path) -> Result<ModuleDescription, String> {
     }
     serde_json::from_slice(&bytes).map_err(|e| format!("invalid module description: {e}"))
 }
-fn verify_frontend(directory: &Path, module: &ModuleDescription) -> Result<(), String> {
+fn verify_frontend(directory: &Path, module: &ModuleDescription) -> Result<Frontend, String> {
     let metadata = std::fs::symlink_metadata(directory).map_err(|e| e.to_string())?;
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err("module frontend must be an actual directory".into());
     }
-    for name in ["module.js", "module.css"] {
+    let verify_asset = |name: &str| -> Result<String, String> {
         let script = directory.join(name);
         let metadata = std::fs::symlink_metadata(&script).map_err(|e| e.to_string())?;
         if !metadata.is_file() || metadata.file_type().is_symlink() {
@@ -844,8 +949,13 @@ fn verify_frontend(directory: &Path, module: &ModuleDescription) -> Result<(), S
         {
             return Err("module backend/frontend versions mismatch".into());
         }
-    }
-    Ok(())
+        Ok(hex::encode(Sha256::digest(text.as_bytes())))
+    };
+    Ok(Frontend {
+        directory: directory.to_owned(),
+        script_hash: verify_asset("module.js")?,
+        stylesheet_hash: verify_asset("module.css")?,
+    })
 }
 pub(crate) async fn forward_request(
     state: &AppState,

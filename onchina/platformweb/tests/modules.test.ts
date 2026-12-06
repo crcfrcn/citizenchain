@@ -45,14 +45,22 @@ describe('模块前端装载与重启边界', () => {
     return { loader, fetcher, elements, views, dispose: () => { fetcher.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); } };
   }
 
-  it('一次启动只装载一次，返回模块原组件并保留原会话请求方式', async () => {
-    const context = await fixture([asset('example')]);
+  it('页面启动读取最新模块清单并加载内容哈希地址，同一页面只加载一次', async () => {
+    const example = {
+      ...asset('example'),
+      script: `/modules/example/module.js?v=${'a'.repeat(64)}`,
+      stylesheet: `/modules/example/module.css?v=${'b'.repeat(64)}`,
+    };
+    const context = await fixture([example]);
     try {
       await context.loader.initializeModules();
       await context.loader.initializeModules();
       expect(context.fetcher).toHaveBeenCalledTimes(1);
-      expect(context.fetcher.mock.calls[0][0]).toBe('/api/health');
-      expect(context.elements.map(element => element.tag)).toEqual(['link', 'script']);
+      expect(context.fetcher).toHaveBeenCalledWith('/api/health', expect.objectContaining({ cache: 'no-store' }));
+      expect(context.elements.map(element => element.href ?? element.src)).toEqual([
+        'https://onchina.crcfrcn.com' + example.stylesheet,
+        'https://onchina.crcfrcn.com' + example.script,
+      ]);
       expect(context.loader.moduleView('example', 'Workspace')).toBe(context.views.example);
       expect(() => context.loader.moduleView('missing', 'Workspace')).toThrow('未装载');
     } finally { context.dispose(); }
@@ -262,8 +270,8 @@ describe('当前会话的密钥状态与工作台首屏', () => {
 });
 
 
-describe('宿主本人密钥工具', () => {
-  (process.env.ONCHINA_TEST_DOM ? it : it.skip)('密钥入口不依赖名单，首次设置和后续更新沿用同一认证流程', async () => {
+describe('宿主登录后顶部入口', () => {
+  (process.env.ONCHINA_TEST_DOM ? it : it.skip)('登录后进入工作台，顶部不显示本人密钥设置', async () => {
     vi.resetModules();
     const { createRequire } = await import('node:module');
     const { JSDOM } = createRequire(import.meta.url)(process.env.ONCHINA_TEST_DOM!);
@@ -293,11 +301,8 @@ describe('宿主本人密钥工具', () => {
       expect(document.body.textContent).toContain('业务工作台');
       expect(document.body.textContent).not.toContain('管理员列表');
       expect(fetcher).not.toHaveBeenCalled();
-      const key = document.querySelector('[aria-label="本人密钥设置"]') as HTMLButtonElement;
-      expect(key).not.toBeNull();
-      await React.act(async () => key.click());
-      expect(register).toHaveBeenCalledTimes(1); expect(register).toHaveBeenCalledWith(auth);
-      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('[aria-label="本人密钥设置"]')).toBeNull();
+      expect(register).not.toHaveBeenCalled();
     } finally {
       await React.act(async () => root.unmount()); register.mockRestore(); fetcher.mockRestore();
       vi.doUnmock('../workspace/modules'); vi.doUnmock('../authentication/LoginView'); vi.doUnmock('../controls/notice');

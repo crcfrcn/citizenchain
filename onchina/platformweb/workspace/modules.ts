@@ -137,7 +137,7 @@ export function initializeModules(): Promise<void> {
   initialization = (async () => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), MODULE_LOAD_TIMEOUT_MS);
-    const health = await request<{ modules: (HealthModuleAsset | ModuleAsset)[] }>('/api/health', { signal: controller.signal })
+    const health = await request<{ modules: (HealthModuleAsset | ModuleAsset)[] }>('/api/health', { signal: controller.signal, cache: 'no-store' })
       .finally(() => clearTimeout(timer));
     if (!Array.isArray(health.modules)) throw new Error('平台未返回模块声明');
     assets = health.modules.map(asset => {
