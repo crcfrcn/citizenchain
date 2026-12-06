@@ -399,6 +399,61 @@
         "institutions::get_governance_state"
       ],
       "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/institutions/{cid_number}/funds",
+      "methods": [
+        "get"
+      ],
+      "handlers": [
+        "institutions::get_funds"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/institutions/{cid_number}/funds/quote",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "institutions::quote_funds"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/institutions/{cid_number}/funds/prepare",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "institutions::prepare_funds"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/institutions/{cid_number}/funds/proposals",
+      "methods": [
+        "get"
+      ],
+      "handlers": [
+        "institutions::get_funds_proposals"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/institutions/{cid_number}/funds/vote/prepare",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "institutions::prepare_funds_vote"
+      ],
+      "owner": "platform"
     }
   ],
   "adminMiddleware": [

@@ -342,5 +342,51 @@
       "expected_base": "10500",
       "expected_fee": "11"
     }
+  ],
+  "institution_registrations": [
+    {
+      "call_index": 12,
+      "expected_byte_length": 285,
+      "expected_call_data_hex": "0x1e0c684c4e3030312d43474f56302d3934343830353136352d3230323648e59088e68890e69cbae69e84e585a8e7a7b030e59088e68890e69cbae69e8460e59088e68890e69cbae69e84e4b8ade69687e585a8e7a7b060e59088e68890e69cbae69e84e4b8ade69687e7ae80e7a7b07c53796e74686574696320496e737469747574696f6e2046756c6c204e616d653c53796e74686574696320496e73742e00000ce69d8e0ce6988e68434e3232302d43545a4e322d3139383830353230302d323032360868434e3232302d43545a4e322d3139383830353230302d3230323668434e3935312d43545a4e312d3533393539383433352d32303236685a533030312d46524730372d3234393437343530332d3230323618524348414952",
+      "fields": {
+        "actor_cid_number": "ZS001-FRG07-249474503-2026",
+        "actor_role_code": "RCHAIR",
+        "cid_number": "LN001-CGOV0-944805165-2026",
+        "full_name": "合成机构全称",
+        "full_name_en": "Synthetic Institution Full Name",
+        "full_name_zh": "合成机构中文全称",
+        "governance_members": "CN220-CTZN2-198805200-2026、CN951-CTZN1-539598435-2026",
+        "representative_family_name": "李",
+        "representative_given_name": "明",
+        "representative_person_cid": "CN220-CTZN2-198805200-2026",
+        "short_name": "合成机构",
+        "short_name_en": "Synthetic Inst.",
+        "short_name_zh": "合成机构中文简称"
+      },
+      "name": "register_public_institution",
+      "pallet_index": 30
+    },
+    {
+      "call_index": 12,
+      "expected_byte_length": 285,
+      "expected_call_data_hex": "0x1f0c684c4e3030312d43434f52302d3934343830353136352d3230323648e59088e68890e69cbae69e84e585a8e7a7b030e59088e68890e69cbae69e8460e59088e68890e69cbae69e84e4b8ade69687e585a8e7a7b060e59088e68890e69cbae69e84e4b8ade69687e7ae80e7a7b07c53796e74686574696320496e737469747574696f6e2046756c6c204e616d653c53796e74686574696320496e73742e00000ce69d8e0ce6988e68434e3232302d43545a4e322d3139383830353230302d323032360868434e3232302d43545a4e322d3139383830353230302d3230323668434e3935312d43545a4e312d3533393539383433352d32303236685a533030312d46524730372d3234393437343530332d3230323618524348414952",
+      "fields": {
+        "actor_cid_number": "ZS001-FRG07-249474503-2026",
+        "actor_role_code": "RCHAIR",
+        "cid_number": "LN001-CCOR0-944805165-2026",
+        "full_name": "合成机构全称",
+        "full_name_en": "Synthetic Institution Full Name",
+        "full_name_zh": "合成机构中文全称",
+        "governance_members": "CN220-CTZN2-198805200-2026、CN951-CTZN1-539598435-2026",
+        "representative_family_name": "李",
+        "representative_given_name": "明",
+        "representative_person_cid": "CN220-CTZN2-198805200-2026",
+        "short_name": "合成机构",
+        "short_name_en": "Synthetic Inst.",
+        "short_name_zh": "合成机构中文简称"
+      },
+      "name": "register_private_institution",
+      "pallet_index": 31
+    }
   ]
 }

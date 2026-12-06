@@ -45,6 +45,35 @@ pub fn delete_session_best_effort(state: &AppState, request_id: &str, reason: &s
     }
 }
 
+fn funds_purpose(purpose: &str) -> bool {
+    matches!(purpose, crate::institutions::PURPOSE_FUNDS_TRANSFER
+        | crate::institutions::PURPOSE_FUNDS_SWEEP
+        | crate::institutions::PURPOSE_FUNDS_FUND
+        | crate::institutions::PURPOSE_FUNDS_VOTE)
+}
+
+// 资金交易完成后保留原会话回执；丢失响应的重试只能读取，不再提交或执行投影。
+fn funds_receipt(session: &ChainSignSession, ctx: &AdminAuthContext, input: &ChainSubmitInput)
+    -> Result<ChainSubmitOutput, axum::response::Response>
+{
+    if !funds_purpose(&session.purpose) || session.consumed_at.is_none() {
+        return Err(api_error(StatusCode::CONFLICT, 1005, "冷签会话已被消费"));
+    }
+    if session.context["origin_person_cid"].as_str() != Some(ctx.person_cid.as_str())
+        || session.context["origin_institution_cid"].as_str() != Some(ctx.institution_cid_number.as_str())
+        || !same_account_id(&input.account_id, &session.account_id)
+    {
+        return Err(api_error(StatusCode::FORBIDDEN, 1003, "回执不属于当前人员和机构"));
+    }
+    let finalized = stored_finalized_submit(session)
+        .ok_or_else(|| api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "原交易回执损坏，禁止重提"))?;
+    Ok(ChainSubmitOutput {
+        purpose: session.purpose.clone(),
+        cid_number: session.context["cid_number"].as_str().unwrap_or_default().to_owned(),
+        tx_hash: finalized.tx_hash, block_number: Some(finalized.block_number), citizen: None,
+    })
+}
+
 fn stored_submission_attempt(
     session: &ChainSignSession,
 ) -> Option<chain_submit::SubmissionAttempt> {
@@ -294,6 +323,11 @@ async fn recheck_business_submit_authorization(
         ));
     }
     if builtin_purposes().contains(&session.purpose.as_str()) && state.modules.local.is_none() {
+        if matches!(session.purpose.as_str(), crate::institutions::PURPOSE_FUNDS_TRANSFER
+            | crate::institutions::PURPOSE_FUNDS_SWEEP | crate::institutions::PURPOSE_FUNDS_FUND
+            | crate::institutions::PURPOSE_FUNDS_VOTE) {
+            return crate::institutions::recheck_funds(ctx, session).await;
+        }
         let (matches_call, action) = match session.purpose.as_str() {
             crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE => (
                 matches!(session.call_data.get(1), Some(8) | Some(11)),
@@ -375,6 +409,12 @@ pub(crate) async fn submit_chain_sign(
         return api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, "module unavailable");
     }
     if session.consumed_at.is_some() {
+        if funds_purpose(&session.purpose) {
+            return match funds_receipt(&session, &ctx, &input) {
+                Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
+                Err(response) => response,
+            };
+        }
         delete_session_best_effort(&state, &session.request_id, "consumed residue");
         return api_error(StatusCode::CONFLICT, 1005, "冷签会话已被消费");
     }
@@ -611,7 +651,7 @@ pub(crate) async fn submit_chain_sign(
                 "chain submit rejected before submission",
             );
             let detail = format!("链交易提交失败: {err}");
-            return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, detail.as_str());
+            return api_error(StatusCode::UNPROCESSABLE_ENTITY, if funds_purpose(&session.purpose) { 2005 } else { 2004 }, detail.as_str());
         }
     };
     finish_finalized_session(
@@ -680,7 +720,9 @@ async fn finish_finalized_session(
         Err(response) => return response,
     };
     // 已完成事务后才清理短期会话；清理失败也不会再次执行投影。 / The short-term session will not be cleaned up until the transaction is completed; if the cleaning fails, the projection will not be executed again.
-    delete_session_best_effort(state, &session.request_id, "completed");
+    if !funds_purpose(&session.purpose) {
+        delete_session_best_effort(state, &session.request_id, "completed");
+    }
     if let Some(citizen) = &citizen_output {
         crate::audit_runtime::append_audit_log(
             state,
@@ -750,6 +792,10 @@ pub fn commit_projection(
 
 pub(crate) fn builtin_purposes() -> Vec<&'static str> {
     vec![
+        crate::institutions::PURPOSE_FUNDS_TRANSFER,
+        crate::institutions::PURPOSE_FUNDS_SWEEP,
+        crate::institutions::PURPOSE_FUNDS_FUND,
+        crate::institutions::PURPOSE_FUNDS_VOTE,
         crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE,
         crate::institutions::PURPOSE_INSTITUTION_ADD_ACCOUNT,
         crate::institutions::PURPOSE_INSTITUTION_CLOSE_ACCOUNT,
@@ -856,6 +902,11 @@ fn validate_institution_write(call: &[u8]) -> Result<Option<(Vec<u8>, Vec<u8>)>,
     }
     let payload = call.get(2..).ok_or("机构调用损坏")?;
     let claim = match call.get(1) {
+        Some(12) => {
+            let (_, _, actor, role): (Vec<u8>, entitybase::institution_governance::NewInstitutionRegistration, Vec<u8>, Vec<u8>) =
+                DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构登记调用损坏")?;
+            Some((actor, role))
+        }
         Some(11) => {
             let (cid, action, role, _): (
                 Vec<u8>,

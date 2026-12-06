@@ -132,8 +132,12 @@ export interface InstitutionListRow {
   partnershipKind?: PartnershipKind | null;
   hasLegalPersonality?: boolean | null;
   parentCidNumber?: string | null;
-  accountCount: number;
-  createdAt: string;
+  registrarCidNumber?: string | null;
+  registrarName?: string | null;
+  hasLocalRecord?: boolean;
+  canManageRegistration?: boolean;
+  accountCount?: number;
+  createdAt?: string;
   /** 创建该机构的登录管理员姓；未命中时为空。 / Create the login administrator's surname of the institution; empty when not hit. */
   creatorFamilyName?: string | null;
   /** 创建该机构的登录管理员名；未命中时为空。 / Create the login administrator name of the institution; empty when it is not hit. */
@@ -147,6 +151,7 @@ export interface PageResult<T> {
   page_size: number;
   next_cursor?: string | null;
   has_more: boolean;
+  chain_unavailable?: boolean;
   /** 确定性目录版本。普通分页接口没有该字段。 / Determinity directory version. The ordinary paging interface does not have this field. */
   manifest_version?: string | null;
   /** 确定性目录状态。普通分页接口没有该字段。 / Determinity directory status. The ordinary paging interface does not have this field. */
@@ -185,6 +190,10 @@ export interface LegalRepresentativePhoto {
 // ─── 请求 DTO ───────────────────────────────────────────────── / ─── Request DTO ────────────────────────────────────────
 
 export interface CreateInstitutionInput {
+  representativeFamilyName?: string;
+  representativeGivenName?: string;
+  representativePersonCid?: string;
+  governanceMembers?: string[];
   subjectProperty: string;
   p1?: string;
   provinceName?: string;
@@ -217,6 +226,10 @@ export interface CreateInstitutionInput {
 }
 
 export interface InstitutionCreatePayload {
+  representativeFamilyName?: string;
+  representativeGivenName?: string;
+  representativePersonCid?: string;
+  governanceMembers?: string[];
   subjectProperty: string;
   p1: string | null;
   provinceName: string | null;
@@ -248,6 +261,10 @@ function nullableTrim(value?: string | null): string | null {
  */
 export function buildInstitutionCreatePayload(input: CreateInstitutionInput): InstitutionCreatePayload {
   return {
+    representativeFamilyName: input.representativeFamilyName?.trim(),
+    representativeGivenName: input.representativeGivenName?.trim(),
+    representativePersonCid: input.representativePersonCid?.trim(),
+    governanceMembers: input.governanceMembers?.map((cid) => cid.trim()),
     subjectProperty: input.subjectProperty.trim(),
     p1: nullableTrim(input.p1),
     provinceName: nullableTrim(input.provinceName),
@@ -289,13 +306,6 @@ export interface UpdateInstitutionInput {
   shortNameEn?: string | null;
   /** 所属法人 cid_number(仅 F;传空串后端会拒) / Affiliated legal person cid_number (only F; the back-end of the empty string will be rejected) */
   parentCidNumber?: string;
-  familyName?: string;
-  givenName?: string;
-  representativeCid?: string;
-  photoPath?: string;
-  photoName?: string;
-  photoMime?: string;
-  photoSize?: number;
 }
 
 /** 法人机构搜索结果项(非法人新增弹窗 + F 详情页"所属法人"选择器用) / Legal person search results item (unincorporated new pop-up window + F for "legal person" selector on the detail page) */

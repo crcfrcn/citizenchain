@@ -6,7 +6,6 @@ import { QrcodeOutlined } from '@ant-design/icons';
 import { Button, Card, Layout, Typography } from 'antd';
 import { AuthProvider } from "../authentication/Context";
 import { useAuth } from "../authentication/useAuth";
-import { usePasskeyRegistration } from "../authentication/usePasskey";
 import { writeStoredAuth, clearStoredAuth } from "../authentication/storage";
 import type { AdminAuth } from "../authentication/types";
 import { adminLogout, checkAdminAuth } from "../authentication/api";
@@ -26,7 +25,6 @@ function resolveHeaderAdminIdentity(auth: AdminAuth | null): { shortName: string
 
 function AppInner() {
   const { auth, setAuth, capabilities } = useAuth();
-  const { busy: passkeyBusy, register: registerPasskey } = usePasskeyRegistration();
   const authRef = useRef(auth);
   authRef.current = auth;
   const requestedModule = new URLSearchParams(window.location.search).get('module');
@@ -182,7 +180,6 @@ function AppInner() {
                 {`${headerAdminIdentity.familyName}${headerAdminIdentity.givenName}` || '暂未设置'}
               </span>
             </Typography.Text>
-            <Button size="small" loading={passkeyBusy} onClick={() => void registerPasskey()} aria-label="本人密钥设置">密钥</Button>
             <Button
               size="small"
               danger

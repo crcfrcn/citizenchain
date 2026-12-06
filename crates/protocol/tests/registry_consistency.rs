@@ -20,6 +20,7 @@ const DECODER_ONLY_FIELDS: &[&str] = &[
     "birth_date",
     "executive_cid_number",
     "legislature_cid_number",
+    "parent_cid_number",
     "personal_account_id",
     "spec_version",
     "transaction_version",
@@ -405,7 +406,7 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "5629b4a919f4f430e8e14f50dc5916cdd164ca196dd464d1a3a09e37fd64def1",
+        "c3239e30e0c97027f2a0288f966058986588d4250ac6adf748cb0bc6f44a26cd",
         "Dart动作登记表必须保留现行动作并移除退役的23号动作"
     );
 }
@@ -478,6 +479,7 @@ fn institution_registry_uses_entity_names_and_preserves_coordinates() {
             (8, "propose_institution_governance"),
             (9, "register_institution_roles"),
             (11, "propose_institution_policy"),
+            (12, "register_institution"),
         ]
         .map(|(call, name)| ((index << 8) | call, name));
         assert_eq!(actual, expected);

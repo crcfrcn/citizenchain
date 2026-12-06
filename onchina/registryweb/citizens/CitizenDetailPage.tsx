@@ -74,6 +74,12 @@ type IdentityChoice = {
   editing: boolean;
 };
 
+type BindingSlot = 0 | 1 | 2;
+
+function bindingLabel(slot: BindingSlot) {
+  return slot === 0 ? '主账户' : slot === 1 ? '第一个副账户' : '第二个副账户';
+}
+
 function aborted(error: unknown) {
   return error instanceof DOMException && error.name === 'AbortError';
 }
@@ -180,6 +186,7 @@ function CitizenDetailContent({
   currentRef.current = current;
   const [editOpen, setEditOpen] = useState(false);
   const [prepareLoading, setPrepareLoading] = useState(false);
+  const [signingWallets, setSigningWallets] = useState<FinalizedCitizenBinding | null>(null);
   const [completeLoading, setCompleteLoading] = useState(false);
   const [prepared, setPrepared] = useState<PrepareCitizenOnchainResult | null>(null);
   const [documents, setDocuments] = useState<CitizenDocument[]>([]);
@@ -193,7 +200,8 @@ function CitizenDetailContent({
     '请新钱包本人用公民钱包 / 公民App 扫码换绑',
   );
   const [rebinding, setRebinding] = useState(false);
-  const [rebindOpen, setRebindOpen] = useState(false);
+  const [rebindSlot, setRebindSlot] = useState<BindingSlot | null>(null);
+  const [rebindAddress, setRebindAddress] = useState('');
 
   const ageYears = useMemo(() => calculateAgeYears(current.citizenBirthDate), [current.citizenBirthDate]);
   const canPushOnchain =
@@ -212,9 +220,12 @@ function CitizenDetailContent({
   const identityValue = actualIdentity === 'candidate' ? 'candidate'
     : actualIdentity === 'voting' ? editingIdentity ? selectedIdentity ?? 'voting' : 'voting' : selectedIdentity;
   const changingIdentity = actualIdentity === 'voting' && !editingIdentity;
-  const busy = prepareLoading || completeLoading || chainSubmitting || rebinding || !!prepared;
+  const busy = prepareLoading || completeLoading || chainSubmitting || rebinding || !!prepared || !!signingWallets;
   const bindingReady = !!binding && !bindingLoading && !bindingError && binding.bindingActive
     && binding.cidStatus === 'ACTIVE' && !!binding.accountId;
+  const boundAccounts: [string | null, string | null, string | null] = bindingReady
+    ? [binding.accountId ?? null, binding.backups?.[0] ?? null, binding.backups?.[1] ?? null]
+    : [null, null, null];
   const identityEditable = bindingReady && canPushOnchain && !busy
     && (actualIdentity === null || editingIdentity);
   const canSignIdentity = bindingReady && canPushOnchain && !busy
@@ -281,21 +292,26 @@ function CitizenDetailContent({
     return () => { alive.current = false; bindingSequence.current++; };
   }, [loadFinalizedBinding]);
 
-  const prepareOnchainSignature = async () => {
-    if (!canSignIdentity || !selectedIdentity) return;
+  const prepareOnchainSignature = async (signer?: string) => {
+    if (!selectedIdentity || (signer ? !signingWallets || prepareLoading : !canSignIdentity)) return;
     const target = selectedIdentity;
     let requested = false;
     setPrepareLoading(true);
     setPrepared(null);
     try {
       // 准备前重读：别人可能已经登记或升级，不能用旧选择生成重复授权。 / Reread before preparation: Others may have registered or upgraded, and duplicate authorization cannot be generated with the old selection.
-      const next = await loadFinalizedBinding();
+      const next = signingWallets ?? await loadFinalizedBinding();
       if (!next.bindingActive || !next.accountId) throw new Error('公民当前没有有效绑定钱包，不能生成身份授权');
       if (next.candidateIdentity || next.votingIdentity && target !== 'candidate') {
         throw new Error('链上身份已变化，请按当前身份重新操作');
       }
+      if (!signer && next.backups) {
+        setSigningWallets(next);
+        return;
+      }
+      setSigningWallets(null);
       requested = true;
-      const output = await prepareCitizenOnchainSignature(auth, currentRef.current.cidNumber, next.accountId, target);
+      const output = await prepareCitizenOnchainSignature(auth, currentRef.current.cidNumber, signer ?? next.accountId, target);
       if (!alive.current) return;
       setPrepared(output);
       notice.success('公民钱包签名二维码已生成');
@@ -378,32 +394,8 @@ function CitizenDetailContent({
     }
   };
 
-  const rebindWallet = async () => {
-    if (!canWrite || !current.accountId || rebinding || chainSubmitting || prepareLoading || completeLoading) return;
-    let slot = 0;
-    let newAddress = '';
-    const confirmed = await new Promise<boolean>((resolve) => {
-      Modal.confirm({
-        title: '选择更换的绑定账户',
-        content: <Space direction="vertical" style={{ width: '100%' }}>
-          <Select defaultValue={0} onChange={(value) => { slot = value; }} options={[
-            { value: 0, label: '1. 主账户' },
-            { value: 1, label: '2. 副账户' },
-            { value: 2, label: '3. 副账户' },
-          ]} />
-          <Input placeholder="新地址" onChange={(event) => { newAddress = event.target.value.trim(); }} />
-        </Space>,
-        onOk: () => {
-          if (!newAddress) {
-            notice.error('请输入新钱包地址');
-            return Promise.reject();
-          }
-          resolve(true);
-        },
-        onCancel: () => resolve(false),
-      });
-    });
-    if (!confirmed) return;
+  const rebindWallet = async (slot: BindingSlot, newAddress: string) => {
+    if (!canWrite || !bindingReady || !boundAccounts[slot] || busy || !newAddress) return;
     setRebinding(true);
     try {
       // 段1:发起换绑,返回给新钱包的域签名 QR。 / Paragraph 1: Initiate a rebinding and return the domain signature QR to the new wallet.
@@ -528,14 +520,14 @@ function CitizenDetailContent({
             </Descriptions.Item>
           </Descriptions>
           <Descriptions className="citizen-details" column={1} size="small" bordered style={{ minWidth: 0 }} styles={{ label: { ...detailCell, width: 120, minWidth: 120, maxWidth: 120 }, content: { ...detailCell, overflow: 'hidden' } }}>
-            <Descriptions.Item label="绑定钱包账户">
+            {([0, 1, 2] as const).map(slot => <Descriptions.Item key={slot} label={slot === 0 ? '主账户' : '副账户'}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', height: 20 }}>
-                <div style={{ flex: 1, minWidth: 0 }}><DetailValue value={current.accountId ? encodeCc58(current.accountId) : '-'} /></div>
-                {canWrite && <Button type="link" style={textAction} aria-busy={rebinding}
-                  disabled={rebinding || !current.accountId || prepareLoading || completeLoading || chainSubmitting}
-                  onClick={() => setRebindOpen(true)}>更换</Button>}
+                <div style={{ flex: 1, minWidth: 0 }}><DetailValue value={boundAccounts[slot] ? encodeCc58(boundAccounts[slot]) : '-'} /></div>
+                {canWrite && <Button type="link" style={textAction} aria-busy={rebinding} aria-label={`更换${bindingLabel(slot)}`}
+                  disabled={!bindingReady || !boundAccounts[slot] || busy}
+                  onClick={() => { setRebindAddress(''); setRebindSlot(slot); }}>更换</Button>}
               </div>
-            </Descriptions.Item>
+            </Descriptions.Item>)}
             <Descriptions.Item label="身份上链">
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', height: 20 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -573,8 +565,6 @@ function CitizenDetailContent({
             <Descriptions.Item label="选举权利"><DetailValue value={current.votingEligible ? '有' : '无'} /></Descriptions.Item>
             <Descriptions.Item label="公民状态">{statusTag(current.citizenStatus)}</Descriptions.Item>
             <Descriptions.Item label="投票身份状态"><DetailValue value={statusText(current.identityStatus)} /></Descriptions.Item>
-            <Descriptions.Item label="档案哈希"><DetailValue value={current.archiveHash} /></Descriptions.Item>
-            <Descriptions.Item label="链上交易"><DetailValue value={current.onchainTxHash} /></Descriptions.Item>
           </Descriptions>
         </div>
         {bindingError && <Space style={{ marginTop: 8 }}><Typography.Text type="danger">链上身份读取失败</Typography.Text><Button type="link" style={textAction} onClick={() => { void loadFinalizedBinding().catch(() => {}); }}>重试</Button></Space>}
@@ -685,19 +675,48 @@ function CitizenDetailContent({
       />
 
       <Modal
-        title="确认更换绑定钱包账户"
-        open={rebindOpen}
-        onCancel={() => setRebindOpen(false)}
+        title={rebindSlot === null ? '确认更换账户' : `确认更换${bindingLabel(rebindSlot)}`}
+        open={rebindSlot !== null}
+        onCancel={() => { setRebindSlot(null); setRebindAddress(''); }}
         okText="确认更换"
         cancelText="取消"
-        okButtonProps={{ disabled: !current.accountId || rebinding }}
-        onOk={() => { setRebindOpen(false); void rebindWallet(); }}
+        okButtonProps={{ disabled: rebindSlot === null || !bindingReady || !boundAccounts[rebindSlot] || busy || !rebindAddress.trim() }}
+        onOk={() => {
+          if (rebindSlot === null) return;
+          // 目标位置由所点击行固定，后续签名与提交不再允许另选位置。 / The clicked row fixes the slot for signing and submission.
+          const slot = rebindSlot;
+          const address = rebindAddress.trim();
+          setRebindSlot(null);
+          setRebindAddress('');
+          void rebindWallet(slot, address);
+        }}
       >
-        <Typography.Paragraph>确认更换该身份CID号的绑定钱包账户？</Typography.Paragraph>
+        <Typography.Paragraph>仅更换{rebindSlot === null ? '' : bindingLabel(rebindSlot)}，另外两个账户保持不变。</Typography.Paragraph>
         <Typography.Paragraph>身份CID号：<IdentityCidText value={current.cidNumber} /></Typography.Paragraph>
-        <Typography.Paragraph style={{ overflowWrap: 'anywhere' }}>当前绑定钱包：{current.accountId ? encodeCc58(current.accountId) : '-'}</Typography.Paragraph>
+        <Typography.Paragraph style={{ overflowWrap: 'anywhere' }}>当前账户：{rebindSlot !== null && boundAccounts[rebindSlot] ? encodeCc58(boundAccounts[rebindSlot]) : '-'}</Typography.Paragraph>
+        <Typography.Paragraph><label htmlFor="citizen-rebind-address">新钱包地址</label></Typography.Paragraph>
+        <Input id="citizen-rebind-address" value={rebindAddress} placeholder="新地址" onChange={event => setRebindAddress(event.target.value)} />
         <Typography.Paragraph>确认后由新钱包签名，并由当前管理员验证密钥、冷签提交。</Typography.Paragraph>
       </Modal>
+
+      {signingWallets && <Modal
+        title="选择签名钱包"
+        open
+        footer={null}
+        onCancel={() => setSigningWallets(null)}
+      >
+        <Space direction="vertical" size="middle">
+          {([0, 1, 2] as const).map(slot => {
+            const account = slot === 0 ? signingWallets.accountId : signingWallets.backups?.[slot - 1];
+            return account && (
+              <Button key={slot} aria-label={bindingLabel(slot)} onClick={() => void prepareOnchainSignature(account)}
+                style={{ whiteSpace: 'normal', height: 'auto', overflowWrap: 'anywhere' }}>
+                {bindingLabel(slot)} · {encodeCc58(account)}
+              </Button>
+            );
+          })}
+        </Space>
+      </Modal>}
 
       <CitizenSignatureModal
         title={prepared?.actionLabelZh ?? '公民签名确认'}

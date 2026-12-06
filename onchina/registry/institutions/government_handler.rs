@@ -39,6 +39,22 @@ pub(crate) async fn list_official_institutions(
     headers: HeaderMap,
     axum::extract::Query(query): axum::extract::Query<ListOfficialInstitutionQuery>,
 ) -> impl IntoResponse {
+    if query.institution_code.is_none() && query.town_name.is_none() {
+        return super::super::registration::list_institutions_inner(
+            state,
+            headers,
+            super::super::registration::ListInstitutionQuery {
+                category: Some("GOV_INSTITUTION".into()),
+                private_type: None,
+                province_name: query.province_name,
+                city_name: query.city_name,
+                q: query.q,
+                cursor: query.cursor,
+                page_size: query.page_size,
+            },
+            false,
+        ).await.into_response();
+    }
     let ctx = match require_admin_any(&state, &headers) {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -142,5 +158,5 @@ pub(crate) async fn list_official_institutions(
         town_code,
         offset,
         page_size,
-    )
+    ).into_response()
 }

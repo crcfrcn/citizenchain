@@ -191,6 +191,11 @@ pub(crate) async fn upload_document(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    if crate::authorization::rules::ensure_registry_admin(&ctx).is_ok() {
+        if let Err(response) = crate::chain_runtime::require_institution_registrar(&ctx, &cid_number, None).await {
+            return response;
+        }
+    }
     let Some((inst, _)) = (match state.db.get_institution_with_accounts(&cid_number) {
         Ok(v) => v,
         Err(err) => {
@@ -421,6 +426,11 @@ pub(crate) async fn delete_document(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    if crate::authorization::rules::ensure_registry_admin(&ctx).is_ok() {
+        if let Err(response) = crate::chain_runtime::require_institution_registrar(&ctx, &cid_number, None).await {
+            return response;
+        }
+    }
     let Some((inst, _)) = (match state.db.get_institution_with_accounts(&cid_number) {
         Ok(v) => v,
         Err(err) => {

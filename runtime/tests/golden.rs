@@ -102,7 +102,23 @@ fn institution_call(name: &str) -> RuntimeCall {
     };
     macro_rules! build {
         ($module:ident, $variant:ident) => {{
-            let call = if name.starts_with("update_") {
+            let call = if matches!(name, "register_public_institution" | "register_private_institution") {
+                $module::Call::<Runtime>::register_institution {
+                    cid_number: base.as_bytes().to_vec().try_into().unwrap(),
+                    registration: entitybase::institution_governance::NewInstitutionRegistration {
+                        names: INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec()),
+                        town_code: vec![], parent_cid: None,
+                        representative: entitybase::LegalRepresentative {
+                            family_name: "李".as_bytes().to_vec(),
+                            given_name: "明".as_bytes().to_vec(),
+                            person_cid: PEOPLE[0].as_bytes().to_vec(),
+                        },
+                        governance_members: PEOPLE.map(|cid| cid.as_bytes().to_vec()).to_vec(),
+                    },
+                    actor_cid_number: b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap(),
+                    actor_role_code: b"RCHAIR".to_vec().try_into().unwrap(),
+                }
+            } else if name.starts_with("update_") {
                 $module::Call::<Runtime>::update_institution_info {
                     cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
                     full_name: INSTITUTION_NAMES[0].1.as_bytes().to_vec().try_into().unwrap(),
@@ -201,7 +217,9 @@ fn call_for(name: &str) -> RuntimeCall {
                 _ => pallet_utility::Call::force_batch { calls },
             })
         }
-        "update_public_institution_info"
+        "register_public_institution"
+        | "register_private_institution"
+        | "update_public_institution_info"
         | "update_private_institution_info"
         | "propose_public_institution_governance"
         | "register_public_institution_roles"
@@ -229,8 +247,23 @@ fn encode_calls(value: &mut Value) {
             fields.insert("actor_role_code".into(), json!("RCHAIR"));
             json!({"name": name, "pallet_index": pallet, "call_index": 6, "fields": fields})
         }).collect());
+    value["institution_registrations"] = Value::Array(
+        [("register_public_institution", 30), ("register_private_institution", 31)]
+            .into_iter().map(|(name, pallet)| {
+                let mut fields: serde_json::Map<String, Value> = INSTITUTION_NAMES.into_iter()
+                    .map(|(key, value)| (key.into(), json!(value))).collect();
+                fields.insert("cid_number".into(), json!(if pallet == 30 { "LN001-CGOV0-944805165-2026" } else { "LN001-CCOR0-944805165-2026" }));
+                fields.insert("actor_cid_number".into(), json!("ZS001-FRG07-249474503-2026"));
+                fields.insert("actor_role_code".into(), json!("RCHAIR"));
+                fields.insert("representative_family_name".into(), json!("李"));
+                fields.insert("representative_given_name".into(), json!("明"));
+                fields.insert("representative_person_cid".into(), json!(PEOPLE[0]));
+                fields.insert("governance_members".into(), json!(PEOPLE.join("、")));
+                json!({"name": name, "pallet_index": pallet, "call_index": 12, "fields": fields})
+            }).collect()
+    );
     let mut names = std::collections::BTreeSet::new();
-    for group in ["cases", "institution_extensions", "institution_names"] {
+    for group in ["cases", "institution_extensions", "institution_names", "institution_registrations"] {
         for row in value[group].as_array_mut().unwrap() {
             assert!(names.insert(row["name"].as_str().unwrap().to_owned()));
             let bytes = call_for(row["name"].as_str().unwrap()).encode();
@@ -519,6 +552,43 @@ fn exchange_call_golden_contracts() {
                 .unwrap()
                 .encode(),
             raw
+        );
+    }
+}
+
+#[test]
+fn direct_institution_registration_weights_cover_benchmarks_and_fit_normal_dispatch() {
+    use frame_support::{dispatch::GetDispatchInfo, weights::Weight};
+
+    let fixture: Value = serde_json::from_str(include_str!("institution-registration-weights.json"))
+        .expect("valid registration benchmark fixture");
+    let number = |value: &Value, field: &str| {
+        value[field].as_u64().expect("numeric benchmark field")
+    };
+    let db = <Runtime as frame_system::Config>::DbWeight::get();
+    let blocks = crate::configs::RuntimeBlockWeights::get();
+    for (pallet, action) in [
+        ("publicentity", "register_public_institution"),
+        ("privateentity", "register_private_institution"),
+    ] {
+        let call = call_for(action);
+        let dispatch = call.get_dispatch_info();
+        let bounds = &fixture[pallet]["charged"];
+        let expected = Weight::from_parts(number(bounds, "ref_time_ps"), number(bounds, "proof_bytes"))
+            .saturating_add(db.reads_writes(number(bounds, "reads"), number(bounds, "writes")));
+
+        let profiles = fixture[pallet]["profiles"].as_array().expect("benchmark profiles");
+        assert_eq!(profiles.len(), 3, "FRG, CREG and branch profiles for {pallet}");
+        for sample in profiles {
+            assert!(number(bounds, "ref_time_ps") >= number(sample, "ref_time_ps"));
+            assert!(number(bounds, "proof_bytes") >= number(sample, "estimated_proof_bytes"));
+            assert!(number(bounds, "reads") >= number(sample, "reads"));
+            assert!(number(bounds, "writes") >= number(sample, "writes"));
+        }
+        assert_eq!(dispatch.call_weight, expected, "{action}");
+        assert!(
+            dispatch.total_weight().all_lte(blocks.get(dispatch.class).max_extrinsic.expect("normal limit")),
+            "{action} must fit the normal dispatch class"
         );
     }
 }

@@ -1,6 +1,6 @@
 //! 读取可信公民链Runtime、机构和治理状态，提供强类型链数据适配。 / Read the trusted CitizenChain Runtime, institution and governance status to provide strong type chain data adaptation.
 
-use codec::{Decode, DecodeAll};
+use codec::{Decode, DecodeAll, Encode};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, hash::Hasher, sync::OnceLock};
 use subxt::backend::legacy::LegacyRpcMethods;
@@ -537,6 +537,7 @@ pub(crate) const PERSONAL_MULTISIG_LOGIN_UNSUPPORTED: &str =
 
 /// 授权查询的所有数据均固定在同一个最终块。 / All the data of the authorized query is fixed in the same final block.
 pub(crate) struct FinalizedChainView {
+    pub(crate) rpc: LegacyRpcMethods<PolkadotConfig>,
     pub(crate) client: OnlineClient<PolkadotConfig>,
     pub(crate) block_hash: subxt::utils::H256,
     pub(crate) block_number: u32,
@@ -612,6 +613,7 @@ impl FinalizedChainView {
             .number;
         pin_state_metadata(&client, &rpc, block_hash).await?;
         Ok(Self {
+            rpc,
             client,
             block_hash,
             block_number,
@@ -917,6 +919,145 @@ pub async fn institution_lookup_at(
         });
     }
     Ok(institution)
+}
+
+const INSTITUTION_REGISTRAR_STORAGE: &str = "InstitutionRegistrarByCid";
+
+pub async fn institution_registrar_at(
+    cid: &str,
+    block_hash: Option<[u8; 32]>,
+) -> Result<Option<String>, String> {
+    let view = FinalizedChainView::connect_at(block_hash).await?;
+    let storage = view.storage();
+    let mut registrar = None;
+    for index in [30, 31] {
+        let metadata = view.client.metadata();
+        let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
+        if pallet.storage().and_then(|storage| storage.entry_by_name(INSTITUTION_REGISTRAR_STORAGE)).is_none() {
+            continue;
+        }
+        let key = dynamic::storage(
+            pallet.name(),
+            INSTITUTION_REGISTRAR_STORAGE,
+            vec![dynamic::Value::from_bytes(cid.as_bytes())],
+        );
+        if let Some(value) = storage.fetch(&key).await.map_err(|error| error.to_string())? {
+            let decoded = Vec::<u8>::decode_all(&mut value.encoded())
+                .map_err(|error| error.to_string())?;
+            let decoded = String::from_utf8(decoded).map_err(|error| error.to_string())?;
+            if registrar.replace(decoded).is_some() {
+                return Err("institution registrar exists in both namespaces".into());
+            }
+        }
+    }
+    Ok(registrar)
+}
+
+pub async fn require_institution_registrar(
+    ctx: &crate::authentication::login::AdminAuthContext,
+    cid: &str,
+    block_hash: Option<[u8; 32]>,
+) -> Result<(), axum::response::Response> {
+    let registrar = institution_registrar_at(cid, block_hash).await.map_err(|error| {
+        tracing::warn!(%error, "institution registrar lookup failed");
+        crate::api_error(axum::http::StatusCode::BAD_GATEWAY, 5002, "登记注册局链上查询失败")
+    })?;
+    if registrar.as_deref() != Some(ctx.institution_cid_number.as_str()) {
+        return Err(crate::api_error(axum::http::StatusCode::FORBIDDEN, 1003, "只有登记注册局可以办理该机构"));
+    }
+    Ok(())
+}
+
+/// Public registry directory snapshot. No representative, wallet or local archive fields.
+#[derive(Clone)]
+pub struct InstitutionDirectoryEntry {
+    pub cid: String,
+    pub code: String,
+    pub is_private: bool,
+    pub names: [String; 6],
+    pub registrar: Option<String>,
+}
+
+fn directory_cid_key(key: &[u8]) -> Result<String, String> {
+    let mut suffix = key.get(48..).ok_or("institution directory key too short")?;
+    let bytes = Vec::<u8>::decode_all(&mut suffix).map_err(|error| error.to_string())?;
+    String::from_utf8(bytes).map_err(|error| error.to_string())
+}
+
+pub async fn institution_registration_available(index: u8) -> Result<bool, String> {
+    let view = FinalizedChainView::connect().await?;
+    let metadata = view.client.metadata();
+    let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
+    Ok(pallet.call_variant_by_index(12).is_some_and(|call| call.name == "register_institution"))
+}
+
+pub async fn read_finalized_registration_accounts(
+    cid: &str, code: &[u8; 4], block_hash: [u8; 32],
+) -> Result<Vec<OnChainInstitutionAccount>, String> {
+    let view = FinalizedChainView::connect_at(Some(block_hash)).await?;
+    institution_accounts_lookup_at(code, cid, &view).await
+}
+
+/// Exact CID lookup uses the live finalized record independently of the name index.
+pub async fn read_institution_directory_entry(cid: &str) -> Result<Option<InstitutionDirectoryEntry>, String> {
+    let view = FinalizedChainView::connect().await?;
+    let metadata = view.client.metadata();
+    let storage = view.storage();
+    let registrar = institution_registrar_at(cid, Some(view.block_hash.0)).await?;
+    let mut found = None;
+    for index in [30, 31] {
+        let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
+        let query = dynamic::storage(pallet.name(), "Institutions", vec![dynamic::Value::from_bytes(cid.as_bytes())]);
+        if let Some(value) = storage.fetch(&query).await.map_err(|error| error.to_string())? {
+            let raw = RawInstitutionInfo::decode_all(&mut value.encoded()).map_err(|error| error.to_string())?;
+            if found.is_some() { return Err("institution exists in both namespaces".into()); }
+            found = Some(directory_entry(cid.to_owned(), index == 31, raw, registrar.clone()));
+        }
+    }
+    Ok(found)
+}
+
+fn directory_entry(cid: String, is_private: bool, info: RawInstitutionInfo, registrar: Option<String>) -> InstitutionDirectoryEntry {
+    let names = [info.full_name, info.short_name, info.full_name_zh,
+                 info.short_name_zh, info.full_name_en, info.short_name_en]
+        .map(|name| String::from_utf8_lossy(&name).into_owned());
+    InstitutionDirectoryEntry {
+        cid, names, is_private, registrar,
+        code: String::from_utf8_lossy(&info.institution_code).trim_end_matches(char::from(0)).to_owned(),
+    }
+}
+
+pub async fn read_institution_directory() -> Result<Vec<InstitutionDirectoryEntry>, String> {
+    let view = FinalizedChainView::connect().await?;
+    let storage = view.storage();
+    let mut directory = Vec::new();
+    for index in [30, 31] {
+        let metadata = view.client.metadata();
+        let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
+        let mut registrars = std::collections::HashMap::new();
+        if pallet.storage().and_then(|storage| storage.entry_by_name(INSTITUTION_REGISTRAR_STORAGE)).is_some() {
+            let query = dynamic::storage(pallet.name(), INSTITUTION_REGISTRAR_STORAGE, Vec::<dynamic::Value>::new());
+            let mut entries = storage.iter(query).await.map_err(|error| error.to_string())?;
+            while let Some(entry) = entries.next().await {
+                let entry = entry.map_err(|error| error.to_string())?;
+                let cid = directory_cid_key(&entry.key_bytes)?;
+                let registrar = Vec::<u8>::decode_all(&mut entry.value.encoded())
+                    .map_err(|error| error.to_string())?;
+                registrars.insert(cid, String::from_utf8(registrar).map_err(|error| error.to_string())?);
+            }
+        }
+        let query = dynamic::storage(pallet.name(), "Institutions", Vec::<dynamic::Value>::new());
+        let mut entries = storage.iter(query).await.map_err(|error| error.to_string())?;
+        while let Some(entry) = entries.next().await {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let cid = directory_cid_key(&entry.key_bytes)?;
+            let info = RawInstitutionInfo::decode_all(&mut entry.value.encoded())
+                .map_err(|error| error.to_string())?;
+            let registrar = registrars.remove(&cid);
+            directory.push(directory_entry(cid, index == 31, info, registrar));
+        }
+    }
+    Ok(directory)
 }
 
 /// 全量遍历链上 `PublicEntity::Institutions`(部署验收对账用), / `PublicEntity::Institutions` (for deployment, acceptance and reconciliation) on the full traversal chain,
@@ -1432,3 +1573,146 @@ pub(crate) fn role_scope(
 #[cfg(test)]
 #[path = "../tests/chain_runtime.rs"]
 mod tests;
+
+// 资金治理读取始终固定finalized；仅解释所属模块公开的SCALE存储，不保存影子资金账。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FundsVoteRole {
+    pub role_code: String,
+    pub can_vote: bool,
+    pub voted: Option<bool>,
+}
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FundsProposal {
+    pub proposal_id: String,
+    pub kind: String,
+    pub status: u8,
+    pub stage: u8,
+    pub end_block: u32,
+    pub source_account_id: String,
+    pub beneficiary_account_id: String,
+    pub amount_fen: String,
+    pub remark: String,
+    pub yes: u32,
+    pub no: u32,
+    pub threshold: Option<u32>,
+    pub vote_roles: Vec<FundsVoteRole>,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FundsPage {
+    pub items: Vec<FundsProposal>,
+    pub next_cursor: Option<String>,
+    pub block_hash: String,
+}
+
+async fn funds_value<T: DecodeAll>(view: &FinalizedChainView, pallet: &str, item: &str, keys: Vec<dynamic::Value>) -> Result<Option<T>, String> {
+    view.storage().fetch(&dynamic::storage(pallet, item, keys)).await.map_err(|e| e.to_string())?
+        .map(|value| T::decode_all(&mut value.encoded()).map_err(|e| format!("decode {pallet}.{item}: {e}"))).transpose()
+}
+// 实际Runtime公开存储getter只提供类型，不在链下调用其存储实现。
+async fn funds_runtime<K, T: DecodeAll>(view: &FinalizedChainView, pallet: &str, item: &str, keys: Vec<dynamic::Value>, _getter: fn(K) -> Option<T>) -> Result<Option<T>, String> {
+    funds_value(view, pallet, item, keys).await
+}
+async fn funds_runtime_value<K, T: DecodeAll>(view: &FinalizedChainView, pallet: &str, item: &str, keys: Vec<dynamic::Value>, _getter: fn(K) -> T) -> Result<Option<T>, String> {
+    funds_value(view, pallet, item, keys).await
+}
+fn funds_hex(account: &runtime::AccountId) -> String { format!("0x{}", hex::encode(<runtime::AccountId as AsRef<[u8]>>::as_ref(account))) }
+
+pub(crate) async fn funds_balances(view: &FinalizedChainView, accounts: &[[u8; 32]]) -> Result<BTreeMap<String, u128>, String> {
+    let mut balances = BTreeMap::new();
+    for account in accounts {
+        let info = funds_runtime_value::<runtime::AccountId, _>(view, "System", "Account", vec![dynamic::Value::from_bytes(account)], runtime::System::account).await?;
+        balances.insert(format!("0x{}", hex::encode(account)), info.map(|value| value.data.free).unwrap_or(0));
+    }
+    Ok(balances)
+}
+
+pub(crate) fn funds_limits(view: &FinalizedChainView) -> Result<(u128, Option<u128>), String> {
+    let constants = view.client.constants();
+    let ed = constants.at(&dynamic::constant("Balances", "ExistentialDeposit")).map_err(|e| e.to_string())?;
+    let ed = u128::decode_all(&mut ed.encoded()).map_err(|e| e.to_string())?;
+    let pallet = view.storage().pallet_name(17)?;
+    let percent = constants.at(&dynamic::constant(pallet, "FeeSweepMaxPercent")).ok()
+        .map(|value| u128::decode_all(&mut value.encoded()).map_err(|e| e.to_string())).transpose()?;
+    Ok((ed, percent))
+}
+
+pub(crate) async fn funds_proposal(view: &FinalizedChainView, cid: &str, id: u128, person: &str) -> Result<Option<FundsProposal>, String> {
+    let keys = || vec![dynamic::Value::u128(id)];
+    let Some(meta) = funds_runtime::<u128, _>(view, "VotingEngine", "Proposals", keys(), runtime::VotingEngine::proposals).await? else { return Ok(None); };
+    if meta.kind != 0 || meta.actor_cid_number.as_ref().map(|value| value.as_slice()) != Some(cid.as_bytes()) { return Ok(None); }
+    let owner = funds_runtime::<u128, _>(view, "VotingEngine", "ProposalOwner", keys(), runtime::VotingEngine::proposal_owner).await?;
+    if owner.as_ref().map(|value| value.as_slice()) != Some(b"multisig".as_slice()) { return Ok(None); }
+    let Some(data) = funds_runtime::<u128, _>(view, "VotingEngine", "ProposalData", keys(), runtime::VotingEngine::proposal_data).await? else { return Ok(None); };
+    let pallet = view.storage().pallet_name(17)?;
+    let (kind, source, target, amount, remark) = if data.as_slice() == b"multisig:sweep" {
+        let Some(action) = funds_runtime::<u128, _>(view, &pallet, "SweepProposalActions", keys(), runtime::Multisig::funds_sweep_action).await? else {
+            // 引擎已开始清理否决或终态失败提案时，不把正常清理误报为全页损坏。
+            if matches!(meta.status, 2 | 4) { return Ok(None); }
+            return Err("划转动作缺失".into());
+        };
+        if action.actor_cid_number.as_slice() != cid.as_bytes() { return Err("划转机构与提案不一致".into()); }
+        let code = primitives::cid::code::institution_code_from_cid_number(cid).ok_or("机构CID无效")?;
+        let accounts = institution_accounts_lookup_at(&code, cid, view).await?;
+        let main = accounts.iter().find(|account| account.account_name == primitives::account_derive::RESERVED_NAME_MAIN).ok_or("主账户缺失")?;
+        ("sweep", funds_hex(&action.institution_account_id), format!("0x{}", hex::encode(main.account_id)), action.amount, String::new())
+    } else if data.as_slice() == b"multisig:safety" {
+        let Some(action) = funds_runtime::<u128, _>(view, &pallet, "SafetyFundProposalActions", keys(), runtime::Multisig::funds_safety_action).await? else {
+            if matches!(meta.status, 2 | 4) { return Ok(None); }
+            return Err("基金动作缺失".into());
+        };
+        if action.actor_cid_number.as_slice() != cid.as_bytes() { return Err("基金机构与提案不一致".into()); }
+        ("fund", funds_hex(&action.institution_account_id), funds_hex(&action.beneficiary_account_id), action.amount, String::from_utf8_lossy(&action.remark).into_owned())
+    } else if let Some(bytes) = data.as_slice().strip_prefix(b"multisig") {
+        // Multisig::TransferAction的公开字段序，金额和地址均保留原字节精度。
+        let (actor, source, target, amount, remark, _): (Option<Vec<u8>>, [u8; 32], [u8; 32], u128, Vec<u8>, [u8; 32]) =
+            DecodeAll::decode_all(&mut &bytes[..]).map_err(|e| format!("转账动作损坏: {e}"))?;
+        if actor.as_deref() != Some(cid.as_bytes()) { return Err("资金动作机构与提案不一致".into()); }
+        ("transfer", format!("0x{}", hex::encode(source)), format!("0x{}", hex::encode(target)), amount, String::from_utf8_lossy(&remark).into_owned())
+    } else { return Ok(None); };
+    if meta.execution_account_id.as_ref().map(funds_hex).as_deref() != Some(source.as_str()) { return Err("资金账户与提案不一致".into()); }
+    let vote_pallet = view.storage().pallet_name(20)?;
+    let tally = funds_runtime_value::<u128, _>(view, &vote_pallet, "InternalTally", keys(), runtime::InternalVote::internal_tally).await?;
+    let threshold = funds_value::<u32>(view, &vote_pallet, "InternalThresholdSnapshot", keys()).await?;
+    let plan = funds_runtime::<u128, _>(view, "VotingEngine", "ProposalVotePlans", keys(), runtime::VotingEngine::proposal_vote_plan).await?;
+    let mut vote_roles = Vec::new();
+    if let Some(plan) = plan {
+        for subject in plan.voter_subjects {
+            let entitybase::AuthorizationSubject::Institution(role) = subject else { continue; };
+            if role.cid_number.as_slice() != cid.as_bytes() { return Err("冻结票据机构不一致".into()); }
+            let role_value = || dynamic::Value::named_composite([
+                ("cid_number", dynamic::Value::from_bytes(&role.cid_number)),
+                ("role_code", dynamic::Value::from_bytes(&role.role_code)),
+            ]);
+            let voters = funds_value::<Vec<Vec<u8>>>(view, "VotingEngine", "RoleVoters", vec![dynamic::Value::u128(id), role_value()]).await?;
+            let eligible = voters.is_some_and(|values| values.iter().any(|value| value == person.as_bytes()));
+            let ticket = dynamic::Value::unnamed_variant("Institution", [dynamic::Value::named_composite([
+                ("role_subject", role_value()), ("person_cid", dynamic::Value::from_bytes(person.as_bytes()))
+            ])]);
+            let voted = if eligible { funds_value::<bool>(view, &vote_pallet, "InternalVotesByTicket", vec![dynamic::Value::u128(id), ticket]).await? } else { None };
+            vote_roles.push(FundsVoteRole { role_code: String::from_utf8(role.role_code.to_vec()).map_err(|e| e.to_string())?,
+                can_vote: eligible && voted.is_none() && meta.status == 0 && meta.stage == 0 && view.block_number <= meta.end, voted });
+        }
+    }
+    Ok(Some(FundsProposal { proposal_id: id.to_string(), kind: kind.into(), status: meta.status, stage: meta.stage, end_block: meta.end,
+        source_account_id: source, beneficiary_account_id: target, amount_fen: amount.to_string(), remark,
+        yes: tally.as_ref().map(|value| value.yes).unwrap_or(0), no: tally.as_ref().map(|value| value.no).unwrap_or(0), threshold, vote_roles }))
+}
+
+pub(crate) async fn funds_page(view: &FinalizedChainView, cid: &str, person: &str, cursor: Option<&str>) -> Result<FundsPage, String> {
+    let prefix = twox64_concat_storage_map_key(b"VotingEngine", b"ProposalsByCid", &cid.as_bytes().to_vec().encode());
+    let start = cursor.map(|value| hex::decode(value.strip_prefix("0x").ok_or("分页游标无效")?).map_err(|e| e.to_string())).transpose()?;
+    if start.as_ref().is_some_and(|value| !value.starts_with(&prefix) || value.len() > 1024) { return Err("分页游标不属于当前机构".into()); }
+    let keys = view.rpc.state_get_keys_paged(&prefix, 41, start.as_deref(), Some(view.block_hash)).await.map_err(|e| e.to_string())?;
+    let has_more = keys.len() > 40;
+    let mut items = Vec::new();
+    for key in keys.iter().take(40) {
+        let tail = key.get(key.len().checked_sub(16).ok_or("提案索引键损坏")?..).ok_or("提案编号缺失")?;
+        let id = u128::decode_all(&mut &tail[..]).map_err(|e| e.to_string())?;
+        if let Some(proposal) = funds_proposal(view, cid, id, person).await? { items.push(proposal); }
+    }
+    items.sort_by(|left, right| right.proposal_id.parse::<u128>().unwrap_or(0).cmp(&left.proposal_id.parse::<u128>().unwrap_or(0)));
+    Ok(FundsPage { items, next_cursor: if has_more { keys.get(39).map(|key| format!("0x{}", hex::encode(key))) } else { None }, block_hash: format!("0x{}", hex::encode(view.block_hash.0)) })
+}

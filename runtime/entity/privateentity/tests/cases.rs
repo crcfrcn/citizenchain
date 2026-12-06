@@ -173,7 +173,7 @@ fn private_legal_representative_role_is_unique_and_allows_zero_or_one_assignment
             1
         );
 
-        assert_ok!(PrivateEntity::apply_institution_governance_result(
+        assert_noop!(PrivateEntity::apply_institution_governance_result(
             entitybase::InstitutionGovernanceResult {
                 institution_code: code,
                 cid_number: cid_number.to_vec(),
@@ -185,11 +185,11 @@ fn private_legal_representative_role_is_unique_and_allows_zero_or_one_assignment
                 }],
                 legal_representative_change: Some(InstitutionLegalRepresentativeChange::Clear),
                 result_source_ref: b"proposal-54".to_vec(),
-            }
-        ));
+            }), Error::<Test>::EmptyLegalRepresentativeCidNumber
+        );
         let institution =
             pallet::Institutions::<Test>::get(&cid_number).expect("private institution remains");
-        assert!(institution.legal_representative.is_none());
+        assert!(institution.legal_representative.is_some());
     });
 }
 
@@ -400,6 +400,7 @@ fn update_and_add_account_keep_cid_as_the_target_key() {
             ]),
         ));
 
+        pallet::InstitutionRegistrarByCid::<Test>::insert(&cid_number, pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap());
         assert_ok!(PrivateEntity::update_institution_info(
             RuntimeOrigin::signed(registrar()),
             cid_number.clone(),
@@ -1328,6 +1329,7 @@ fn common_threshold_rejects_disjoint_electorates_without_partial_roles() {
 fn first_registration_rejects_empty_chain_rights_and_rolls_back_incomplete_governance() {
     new_test_ext().execute_with(|| {
         let (cid, _) = policy_fixture("policy-registration");
+        pallet::InstitutionRegistrarByCid::<Test>::insert(&cid, pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap());
         let codes = pallet::InstitutionRoles::<Test>::iter_prefix(&cid)
             .map(|(code, _)| code)
             .collect::<Vec<_>>();
@@ -1494,5 +1496,39 @@ fn policy_rejects_oversized_changes_and_permission_sets_without_writes() {
             Error::<Test>::TooManyRolePermissions
         );
         assert_eq!(PrivateEntity::registration_state_hash(&cid).unwrap(), state);
+    });
+}
+
+#[test]
+fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_governance() {
+    new_test_ext().execute_with(|| {
+        let cid = generated_cid("direct-registry-private", "SFLP");
+        let actor = pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap();
+        let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
+        let first = fixture_person(&admin(1), "CTZN").to_vec();
+        let second = fixture_person(&admin(2), "CTZN").to_vec();
+        let mut payload = entitybase::institution_governance::NewInstitutionRegistration {
+            names: core::array::from_fn(|_| b"Registered institution".to_vec()),
+            town_code: vec![], parent_cid: None,
+            representative: entitybase::LegalRepresentative {
+                family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(), person_cid: first.clone(),
+            },
+            governance_members: vec![first.clone(), first],
+        };
+        let proposal_before = VotingEngine::next_proposal_id();
+        let result = PrivateEntity::register_institution(
+            RuntimeOrigin::signed(registrar()), cid.clone(), payload.clone(), actor.clone(), role.clone(),
+        );
+        assert!(result.is_err());
+        assert!(!pallet::Institutions::<Test>::contains_key(&cid));
+        assert!(!pallet::InstitutionRegistrarByCid::<Test>::contains_key(&cid));
+        assert!(pallet::InstitutionAccounts::<Test>::iter_prefix(&cid).next().is_none());
+        payload.governance_members[1] = second;
+        assert_ok!(PrivateEntity::register_institution(
+            RuntimeOrigin::signed(registrar()), cid.clone(), payload, actor.clone(), role,
+        ));
+        assert_eq!(pallet::InstitutionRegistrarByCid::<Test>::get(&cid), Some(actor));
+        assert_eq!(pallet::InstitutionGovernanceThresholds::<Test>::get(&cid), Some(2));
+        assert_eq!(VotingEngine::next_proposal_id(), proposal_before);
     });
 }

@@ -1196,6 +1196,11 @@ class PayloadDecoder {
             entityLabel: entityLabel,
           );
         }
+        if (callIndex == 12) {
+          final action = isPublic ? 'register_public_institution' : 'register_private_institution';
+          if (expectedAction != null && expectedAction != action) return null;
+          return _decodeInstitutionRegistration(bytes, action);
+        }
         if (callIndex == PalletRegistry.registerInstitutionRolesCall) {
           final registrationAction = isPublic
               ? 'register_public_institution_roles'
@@ -2690,6 +2695,69 @@ class PayloadDecoder {
   // 公权机构模块30或私权机构模块31的资料更新调用，调用索引为6。 SCALE顺序：机构CID、机构全称、机构简称、操作人CID和操作人岗位码。
   // PublicEntity(30) / PrivateEntity(31) / update_institution_info(6)
   // SCALE: cid_number + full_name + short_name + full_name_zh + short_name_zh + full_name_en + short_name_en + actor_cid_number + actor_role_code。
+  static DecodedPayload? _decodeInstitutionRegistration(
+    Uint8List bytes,
+    String action,
+  ) {
+    final cid = _readCidNumber(bytes, 2);
+    if (cid == null) return null;
+    var offset = cid.$2;
+    final fields = <String, String>{'cid_number': cid.$1};
+    for (final key in [
+      'full_name', 'short_name', 'full_name_zh', 'short_name_zh',
+      'full_name_en', 'short_name_en',
+    ]) {
+      final value = _readInstitutionName(bytes, offset);
+      if (value == null || value.$1.trim().isEmpty) return null;
+      fields[key] = value.$1;
+      offset = value.$2;
+    }
+    final town = _readBoundedUtf8(bytes, offset);
+    if (town == null || town.$2 >= bytes.length) return null;
+    fields['town_code'] = town.$1;
+    offset = town.$2;
+    final parentTag = bytes[offset++];
+    if (parentTag == 1) {
+      final parent = _readCidNumber(bytes, offset);
+      if (parent == null) return null;
+      fields['parent_cid_number'] = parent.$1;
+      offset = parent.$2;
+    } else if (parentTag != 0) {
+      return null;
+    }
+    for (final key in ['representative_family_name', 'representative_given_name']) {
+      final value = _readInstitutionName(bytes, offset);
+      if (value == null || value.$1.trim().isEmpty) return null;
+      fields[key] = value.$1;
+      offset = value.$2;
+    }
+    final representative = _readCidNumber(bytes, offset);
+    if (representative == null) return null;
+    fields['representative_person_cid'] = representative.$1;
+    offset = representative.$2;
+    final (count, size) = _decodeCompactU32(bytes, offset);
+    if (size == 0 || (count != 0 && count != 2)) return null;
+    offset += size;
+    final members = <String>[];
+    for (var index = 0; index < count; index++) {
+      final member = _readCidNumber(bytes, offset);
+      if (member == null || members.contains(member.$1)) return null;
+      members.add(member.$1);
+      offset = member.$2;
+    }
+    fields['governance_members'] = members.join('、');
+    final actor = _readCidNumber(bytes, offset);
+    if (actor == null) return null;
+    final role = _readRoleCode(bytes, actor.$2);
+    if (role == null || !_hasValidSigningTail(bytes, role.$2)) return null;
+    fields['actor_cid_number'] = actor.$1;
+    fields['actor_role_code'] = role.$1;
+    fields['fee_payer_description'] = _reviewValue('fee_payer_description', {
+      'actor_cid_number': actor.$1,
+    });
+    return DecodedPayload(action: action, summary: fields['full_name']!, fields: fields);
+  }
+
   static DecodedPayload? _decodeUpdateInstitutionInfo(
     Uint8List bytes, {
     required String action,
@@ -4362,7 +4430,9 @@ class PayloadDecoder {
     offset += 16;
 
     final (signatureLen, signatureLenSize) = _decodeCompactU32(bytes, offset);
-    if (signatureLenSize == 0 || signatureLen != 64) {
+    final registrationEnvelope =
+        action == 'register_voting_identity' && signatureLen == 5261;
+    if (signatureLenSize == 0 || (signatureLen != 64 && !registrationEnvelope)) {
       return null;
     }
     offset += signatureLenSize;
@@ -4445,7 +4515,9 @@ class PayloadDecoder {
     offset += 16;
 
     final (signatureLen, signatureLenSize) = _decodeCompactU32(bytes, offset);
-    if (signatureLenSize == 0 || signatureLen != 64) {
+    final registrationEnvelope =
+        action == 'upgrade_to_candidate_identity' && signatureLen == 5261;
+    if (signatureLenSize == 0 || (signatureLen != 64 && !registrationEnvelope)) {
       return null;
     }
     offset += signatureLenSize;

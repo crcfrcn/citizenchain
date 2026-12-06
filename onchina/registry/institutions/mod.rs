@@ -9,3 +9,5 @@ pub(crate) mod registration;
 
 #[path = "roles.rs"]
 pub(crate) mod roles;
+
+pub(crate) mod directory;

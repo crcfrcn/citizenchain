@@ -91,16 +91,6 @@ pub fn citizen_region_names(
         .unwrap_or((None, None, None))
 }
 
-fn stable_institution_cursor_id(cid_number: &str) -> i64 {
-    cid_number
-        .as_bytes()
-        .iter()
-        .fold(0i64, |acc, byte| {
-            acc.wrapping_mul(131).wrapping_add(*byte as i64)
-        })
-        .wrapping_abs()
-}
-
 fn institution_row_from_record(
     inst: &crate::institutions::Institution,
     account_count: usize,
@@ -129,6 +119,7 @@ fn institution_row_from_record(
         partnership_kind: inst.partnership_kind.clone(),
         has_legal_personality: inst.has_legal_personality,
         parent_cid_number: inst.parent_cid_number.clone(),
+        registrar_cid_number: None,
         account_count,
         created_at: inst.created_at,
         creator_family_name,
@@ -197,13 +188,14 @@ fn institution_row_from_pg_row(
         creator_account_id: row.get(13),
         created_at: row.get(14),
     };
-    let item = institution_row_from_record(
+    let mut item = institution_row_from_record(
         &inst,
         usize::try_from(account_count_i64).unwrap_or(0),
         creator_family_name,
         creator_given_name,
         creator_institution_code,
     );
+    item.registrar_cid_number = row.try_get("registrar_cid").ok().flatten();
     Ok(item)
 }
 

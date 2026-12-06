@@ -328,3 +328,26 @@ pub fn registry_role_in_scope(
         )
         && number::cid_scope_codes(actor).is_ok_and(|scope| scope == (province, city))
 }
+
+
+/// An unincorporated branch inherits the registered legal parent's geographic limits.
+pub fn institution_parent_covers(parent: &[u8], branch: &[u8]) -> bool {
+    use crate::cid::{code, number};
+    let Ok(parts) = number::parse_cid_number_parts_bytes(parent) else { return false; };
+    let Ok(parent_scope) = number::cid_scope_codes(parent) else { return false; };
+    let Ok(branch_scope) = number::cid_scope_codes(branch) else { return false; };
+    if code::is_education_institution_code(&parts.institution) {
+        return parent_scope == branch_scope;
+    }
+    if code::is_private_legal_code(&parts.institution) {
+        return true;
+    }
+    if !code::is_public_legal_code(&parts.institution) {
+        return false;
+    }
+    match code::admin_level(&parts.institution) {
+        Some(code::AdminLevel::National) => true,
+        Some(code::AdminLevel::Province) => parent_scope.0 == branch_scope.0,
+        _ => parent_scope == branch_scope,
+    }
+}

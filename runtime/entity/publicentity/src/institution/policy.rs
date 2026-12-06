@@ -13,7 +13,7 @@ use engingcore::InternalVoteEngine as _;
 use entitybase::{
     business_action::{
         is_ordinary_institution, ACTION_INSTITUTION_CLOSE, ACTION_INSTITUTION_GOVERNANCE,
-        ACTION_MULTISIG_TRANSFER, MODULE_MULTISIG,
+        ACTION_MULTISIG_TRANSFER, ACTION_FEE_SWEEP_TO_MAIN, MODULE_MULTISIG,
     },
     institution_governance::{MAX_POLICY_PERMISSIONS, MAX_POLICY_ROLES},
     InstitutionCapabilityPolicy as _, InstitutionPolicyAction, InstitutionPolicyProposal,
@@ -85,10 +85,11 @@ impl<T: Config> Pallet<T> {
             (crate::MODULE_TAG, ACTION_INSTITUTION_GOVERNANCE),
             (crate::MODULE_TAG, ACTION_INSTITUTION_CLOSE),
             (MODULE_MULTISIG, ACTION_MULTISIG_TRANSFER),
+            (MODULE_MULTISIG, ACTION_FEE_SWEEP_TO_MAIN),
         ];
-        let mut proposers = [false; 3];
-        let mut voters = [0u32; 3];
-        let mut configured = [true, false, false];
+        let mut proposers = [false; 4];
+        let mut voters = [0u32; 4];
+        let mut configured = [true, false, false, false];
         let mut role_count = 0u32;
         let mut permission_count = 0u32;
         let mut assignment_count = 0u32;

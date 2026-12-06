@@ -106,6 +106,7 @@ type SingleBlockMigrations = (
     crate::migrations::RetireUserTokenIssuance,
     crate::migrations::RenamePallets,
     crate::migrations::Institutions,
+    crate::migrations::genesis_registry::GenesisRegistry,
     AddPrcFeeSweepPermissions,
     crate::migrations::GrandpaKeys,
     crate::migrations::EvmBackfill,
@@ -1022,6 +1023,12 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
 
             // 注册局任职人员用现绑钱包签名，交易费由本次行权机构的费用账户支付。 / The staff of the registry shall sign with the cash wallet, and the transaction fee shall be paid by the fee account of the authority.
             RuntimeCall::PublicEntity(
+                publicentity::pallet::Call::register_institution { actor_cid_number, actor_role_code, .. },
+            ) => institution_onchain_route(who, actor_cid_number.as_slice(), actor_role_code.as_slice()),
+            RuntimeCall::PrivateEntity(
+                privateentity::pallet::Call::register_institution { actor_cid_number, actor_role_code, .. },
+            ) => institution_onchain_route(who, actor_cid_number.as_slice(), actor_role_code.as_slice()),
+            RuntimeCall::PublicEntity(
                 publicentity::pallet::Call::update_institution_info { actor_cid_number, actor_role_code, .. }
                 | publicentity::pallet::Call::register_institution_roles { actor_cid_number, actor_role_code, .. },
             ) | RuntimeCall::PrivateEntity(
@@ -1484,18 +1491,24 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
         // 7. 清算行【清算账户】：装用户 L2 存款准备金。只准扫码清算扣款与用户提现； / 7. The clearing bank's clearing account holds reserves for users' L2 deposits. Permit only QR settlement deductions and user withdrawals;
         //    管理员经 multisig-transfer / 关闭 / 机构注资一律拒绝，堵死挪用池子。 / The administrator refused to be multisig-transfer / closed / institutional injection, and blocked the embezzlement pool.
         //    清算行主账户不命中此谓词，仍走普通账户放行（银行自有营运资金照常可动）。 / The main account of the clearing bank does not hit this predicate, and it is still released through the ordinary account (the bank's own working capital can be moved as usual).
-        if is_clearing_account(source) {
-            return matches!(
-                action,
-                primitives::institution_asset::InstitutionAssetAction::L2ClearingDebit
-                    | primitives::institution_asset::InstitutionAssetAction::L3WithdrawOut
-            );
+        // 复用原清算账户反查；所有私权费用账户只允许归集，不增加一次存储扫描。
+        if let Some(account) = privateentity::AccountRegisteredCid::<Runtime>::get(source) {
+            if account.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_FEE {
+                return matches!(action, primitives::institution_asset::InstitutionAssetAction::OffchainFeeSweepExecute);
+            }
+            if account.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_CLEARING {
+                return matches!(action, primitives::institution_asset::InstitutionAssetAction::L2ClearingDebit
+                    | primitives::institution_asset::InstitutionAssetAction::L3WithdrawOut);
+            }
         }
 
         // 8. 联邦公民安全基金（FSC 专属）：只允许经 FSC 内部投票的多签转账支出。 / 8. Federal citizen safety fund (FSC exclusive): Only multi-sign transfer expenses voted within FSC are allowed.
         //    该基金由联邦安全局的 LR + 局长两岗经内部投票（2/2 严格过半）复用通用多签 / The fund is reused by the LR + director of the Federal Security Agency through internal voting (2/2 strictly more than half) to reuse the general multi-sign.
         //    转账动作从中转出；其余资金动作（注资/关闭/费用归集等）一律拒绝，杜绝旁路挪用。 / The transfer action is transferred out of the middle; the rest of the fund actions (capital injection/closure/cost collection, etc.) are all rejected to eliminate bypass misappropriation.
         if let Some(account) = publicentity::AccountRegisteredCid::<Runtime>::get(source) {
+            if account.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_FEE {
+                return matches!(action, primitives::institution_asset::InstitutionAssetAction::OffchainFeeSweepExecute);
+            }
             if account.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_FCSF {
                 return matches!(
                     action,
@@ -1827,6 +1840,28 @@ impl identity::BenchmarkHelper<AccountId, identity::pallet::SignatureOf<Runtime>
             .try_into()
             .expect("sr25519 signature must fit the runtime signature bound")
     }
+
+    fn registration_wallet(seed: u8) -> AccountId {
+        let public = mldsa::public_key(&[seed; 32]);
+        let account = AccountId::new(mldsa::account_id(&public));
+        mldsa::PqPublicKey::<Runtime>::insert(&account, public);
+        account
+    }
+
+    fn registration_sign(
+        seed: u8,
+        message: &[u8],
+        envelope: bool,
+    ) -> identity::pallet::SignatureOf<Runtime> {
+        let (public, signature) = mldsa::sign_with_public(&[seed; 32], message)
+            .expect("benchmark ML-DSA signature");
+        let bytes = if envelope {
+            mldsa::encode_pq_signature(&public, &signature)
+        } else {
+            signature.0.to_vec()
+        };
+        bytes.try_into().expect("registration signature fits")
+    }
 }
 
 // 机构自定义账户关闭由签名账户提交明确 CID 与岗位码；业务 pallet 通过统一岗位授权 / The institutional custom account is closed by the signature account to submit a clear CID and job code; business pallet through unified post authorization
@@ -1860,6 +1895,12 @@ impl entitybase::InstitutionCapabilityPolicy for RuntimeInstitutionCapabilityPol
             (false, true) => privateentity::MODULE_TAG,
             _ => return false,
         };
+        // 所有真实机构均可配置手续费划转；能力开放不改写任何岗位权限或任职。
+        if business_action_id.module_tag.as_slice() == entitybase::business_action::MODULE_MULTISIG
+            && business_action_id.action_code == entitybase::business_action::ACTION_FEE_SWEEP_TO_MAIN
+        {
+            return true;
+        }
         if entitybase::fixed_institution_capability_allows(
             parts.institution,
             cid_number,
@@ -2047,6 +2088,19 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
         )
     }
 
+    fn verify_registration_signature(
+        account_id: &AccountId,
+        payload: &[u8],
+        signature: &identity::pallet::SignatureOf<Runtime>,
+    ) -> bool {
+        verify_cid_binding_signature(
+            account_id,
+            payload,
+            signature,
+            primitives::sign::OP_SIGN_CITIZEN_IDENTITY,
+        )
+    }
+
     fn verify_rebind_signature(
         account_id: &AccountId,
         payload: &[u8],
@@ -2119,6 +2173,44 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
             signature,
             primitives::sign::OP_SIGN_CID_REGISTRAR_REBIND,
         )
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_registration_authority() -> Option<(
+        AccountId,
+        identity::CidNumberBound,
+        identity::RoleCodeBound,
+        identity::AreaCodeBound,
+        identity::AreaCodeBound,
+    )> {
+        let registry = direct_registration_benchmark_registry(true);
+        let cid: publicentity::pallet::CidNumberOf<Runtime> = registry.cid.try_into().ok()?;
+        let role: publicentity::institution::role::RoleCodeOf = registry.role.try_into().ok()?;
+        publicentity::pallet::InstitutionRolePermissions::<Runtime>::mutate(
+            &cid,
+            &role,
+            |permissions| {
+                let mut voting = permissions.first()?.clone();
+                voting.business_action_id = entitybase::BusinessActionId {
+                    module_tag: entitybase::business_action::MODULE_CITIZEN_IDENTITY
+                        .to_vec()
+                        .try_into()
+                        .ok()?,
+                    action_code: 0,
+                };
+                let mut candidate = voting.clone();
+                candidate.business_action_id.action_code = 1;
+                *permissions = alloc::vec![voting, candidate].try_into().ok()?;
+                Some(())
+            },
+        )?;
+        Some((
+            registry.caller,
+            cid,
+            role,
+            registry.province.try_into().ok()?,
+            registry.city.try_into().ok()?,
+        ))
     }
 
     #[cfg(feature = "runtime-benchmarks")]
@@ -3482,6 +3574,134 @@ impl pallet_revive::Config for Runtime {
 }
 
 #[cfg(feature = "runtime-benchmarks")]
+fn direct_registration_benchmark_registry(
+    city_registry: bool,
+) -> publicentity::benchmarks::Registry<AccountId> {
+    use engingcore::CitizenIdentityReader as _;
+    use entitybase::{
+        InstitutionAssignment, InstitutionAssignmentSource, InstitutionAssignmentStatus,
+        InstitutionRole, InstitutionRoleStatus, RoleBusinessPermission,
+    };
+    use publicentity::pallet::{
+        InstitutionRoleAssignments, InstitutionRolePermissions, InstitutionRoles, Institutions,
+        UsedRoleCodes,
+    };
+
+    let province = *b"GZ";
+    let city = *b"018";
+    let number = if city_registry {
+        primitives::cid::generator::generate_cid_number(
+            primitives::cid::generator::GenerateCidNumberInput {
+                public_key: "direct-registration-benchmark-city-registry",
+                p1: "0",
+                province_code: "GZ",
+                province_name: "贵州省",
+                city_code: "018",
+                city_name: "基准市",
+                year: 2026,
+                institution: "CREG",
+            },
+        )
+        .unwrap()
+    } else {
+        primitives::governance_skeleton::federal_registry_institution()
+            .cid_number
+            .into()
+    };
+    let city_cid: publicentity::pallet::CidNumberOf<Runtime> =
+        number.into_bytes().try_into().unwrap();
+    let role: publicentity::institution::role::RoleCodeOf = if city_registry {
+        entitybase::institution_role::generate_registration_role_code(
+            publicentity::MODULE_TAG,
+            &city_cid,
+            1,
+            b"direct-registration-benchmark",
+        )
+    } else {
+        primitives::governance_skeleton::province_commissioner_role_code(province)
+    }
+    .try_into()
+    .unwrap();
+    let inst_name: publicentity::pallet::AccountNameOf<Runtime> =
+        b"Benchmark City Registry".to_vec().try_into().unwrap();
+    Institutions::<Runtime>::insert(
+        &city_cid,
+        publicentity::InstitutionInfo {
+            full_name: inst_name.clone(),
+            short_name: inst_name.clone(),
+            full_name_zh: inst_name.clone(),
+            short_name_zh: inst_name.clone(),
+            full_name_en: inst_name.clone(),
+            short_name_en: inst_name,
+            town_code: Default::default(),
+            legal_representative: None,
+            institution_code: if city_registry { *b"CREG" } else { *b"FRG\0" },
+            created_at: 1,
+        },
+    );
+    let size = if city_registry {
+        MaxSnapshotVoters::get()
+    } else {
+        1
+    };
+    let caller = frame_benchmarking::account("direct-registration-city-registrar", size - 1, 0);
+    let assignments: publicentity::institution::role::RoleAssignmentsOf<Runtime> =
+        (0..size).map(|index| {
+            let wallet = frame_benchmarking::account("direct-registration-city-registrar", index, 0);
+            RuntimeCitizenIdentityReader::benchmark_seed_identity(&wallet, &engingcore::PopulationScope::Country);
+            let person_cid = RuntimeCitizenIdentityReader::person_cid(&wallet).unwrap();
+            InstitutionAssignment {
+                cid_number: city_cid.clone(), person_cid: person_cid.to_vec().try_into().unwrap(),
+                role_code: role.clone(), term_start: 0, term_end: 0,
+                assignment_source: InstitutionAssignmentSource::Registry,
+                assignment_source_ref: alloc::vec![b'r'; entitybase::institution_role::ASSIGNMENT_SOURCE_REF_MAX_BYTES as usize].try_into().unwrap(),
+                assignment_status: InstitutionAssignmentStatus::Active,
+            }
+        }).collect::<Vec<_>>().try_into().unwrap();
+    InstitutionRoles::<Runtime>::insert(
+        &city_cid,
+        &role,
+        InstitutionRole {
+            cid_number: city_cid.clone(),
+            role_code: role.clone(),
+            role_name: b"Registration".to_vec().try_into().unwrap(),
+            term_required: false,
+            role_status: InstitutionRoleStatus::Active,
+            seats: size,
+        },
+    );
+    InstitutionRoleAssignments::<Runtime>::insert(&city_cid, &role, assignments);
+    let permissions: publicentity::institution::role::RolePermissionsOf<Runtime> =
+        alloc::vec![RoleBusinessPermission {
+            role_subject: entitybase::RoleSubject {
+                cid_number: city_cid.clone(),
+                role_code: role.clone()
+            },
+            business_action_id: entitybase::BusinessActionId {
+                module_tag: entitybase::business_action::MODULE_INSTITUTION_REGISTRATION
+                    .to_vec()
+                    .try_into()
+                    .unwrap(),
+                action_code: entitybase::business_action::ACTION_REGISTER_INSTITUTION,
+            },
+            operation: RolePermissionOperation::Propose,
+        }]
+        .try_into()
+        .unwrap();
+    InstitutionRolePermissions::<Runtime>::insert(&city_cid, &role, permissions);
+    UsedRoleCodes::<Runtime>::insert(&city_cid, &role, true);
+    ::genesis::Phase::<Runtime>::put(::genesis::pallet::ChainPhase::Operation);
+
+    publicentity::benchmarks::Registry {
+        caller,
+        cid: city_cid.to_vec(),
+        role: role.to_vec(),
+        province: province.to_vec(),
+        city: city.to_vec(),
+    }
+}
+
+#[cfg(feature = "runtime-benchmarks")]
 impl publicentity::benchmarks::BenchmarkSetup for Runtime {
     fn registry() -> publicentity::benchmarks::Registry<AccountId> {
         let a=<RuntimeAddressAuthority as address::AddressUpdateAuthority<AccountId>>::benchmark_authority(1).expect("机构基准必须取得真实注册局权限");
@@ -3493,6 +3713,14 @@ impl publicentity::benchmarks::BenchmarkSetup for Runtime {
             city: a.city_code,
         }
     }
+    fn federal_registry_for_direct_registration() -> publicentity::benchmarks::Registry<AccountId> {
+        direct_registration_benchmark_registry(false)
+    }
+
+    fn city_registry_for_direct_registration() -> publicentity::benchmarks::Registry<AccountId> {
+        direct_registration_benchmark_registry(true)
+    }
+
 }
 
 #[cfg(feature = "runtime-benchmarks")]
@@ -3507,6 +3735,22 @@ impl privateentity::benchmarks::BenchmarkSetup for Runtime {
             city: a.city_code,
         }
     }
+    fn federal_registry_for_direct_registration() -> privateentity::benchmarks::Registry<AccountId> {
+        let registry = direct_registration_benchmark_registry(false);
+        privateentity::benchmarks::Registry {
+            caller: registry.caller, cid: registry.cid, role: registry.role,
+            province: registry.province, city: registry.city,
+        }
+    }
+
+    fn city_registry_for_direct_registration() -> privateentity::benchmarks::Registry<AccountId> {
+        let registry = direct_registration_benchmark_registry(true);
+        privateentity::benchmarks::Registry {
+            caller: registry.caller, cid: registry.cid, role: registry.role,
+            province: registry.province, city: registry.city,
+        }
+    }
+
 }
 
 #[cfg(feature = "runtime-benchmarks")]

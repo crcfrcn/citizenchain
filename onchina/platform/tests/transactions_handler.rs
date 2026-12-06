@@ -329,3 +329,29 @@ fn policy_write_uses_exact_cid_role_and_rejects_empty_or_trailing_payloads() {
     action.threshold = Some(0);
     assert!(validate_institution_write(&encode(&action)).is_err());
 }
+
+#[test]
+fn funds_completed_receipt_is_read_only_and_bound_to_original_person_and_institution() {
+    let ctx=AdminAuthContext {binding_revision:"1".into(),person_cid:crate::testing::person_cid(),role_code:"TREASURY".into(),account_id:format!("0x{}","11".repeat(32)),institution_cid_number:"institution".into(),institution_code:"SFLP".into(),admin_level:None,family_name:String::new(),given_name:String::new(),scope_province_name:None,scope_city_name:None,scope_town_name:None,short_name:None};
+    let mut session=chain_session_with_context(serde_json::json!({
+        "origin_person_cid":ctx.person_cid,"origin_institution_cid":"institution","cid_number":"institution",
+        "finalized_tx_hash":format!("0x{}","aa".repeat(32)),"finalized_block_number":99,"finalized_block_hash":format!("0x{}","bb".repeat(32))
+    }));
+    session.purpose=crate::institutions::PURPOSE_FUNDS_TRANSFER.into();
+    let input=ChainSubmitInput {request_id:session.request_id.clone(),account_id:session.account_id.clone(),signature:"original".into()};
+    assert!(funds_receipt(&session,&ctx,&input).is_err());
+    session.consumed_at=Some(Utc::now());
+    let receipt=funds_receipt(&session,&ctx,&input).unwrap();
+    assert_eq!(receipt.tx_hash,format!("0x{}","aa".repeat(32))); assert_eq!(receipt.block_number,Some(99));
+    for _ in 0..2 { assert!(funds_receipt(&session,&ctx,&input).is_ok()); }
+    let mut other=ctx.clone();other.institution_cid_number="other".into();assert!(funds_receipt(&session,&other,&input).is_err());
+    other=ctx.clone();other.person_cid="other".into();assert!(funds_receipt(&session,&other,&input).is_err());
+    session.context["finalized_tx_hash"]=serde_json::json!("damaged");assert!(funds_receipt(&session,&ctx,&input).is_err());
+}
+#[test]
+fn only_the_four_funds_purposes_use_the_receipt_recovery_path() {
+    for purpose in [crate::institutions::PURPOSE_FUNDS_TRANSFER,crate::institutions::PURPOSE_FUNDS_FUND,crate::institutions::PURPOSE_FUNDS_SWEEP,crate::institutions::PURPOSE_FUNDS_VOTE] {
+        assert!(funds_purpose(purpose));assert!(builtin_purposes().contains(&purpose));
+    }
+    assert!(!funds_purpose("INSTITUTION_ACCOUNT_CREATE")); assert!(!funds_purpose("unknown"));
+}

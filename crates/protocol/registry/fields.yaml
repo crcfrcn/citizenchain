@@ -57,6 +57,16 @@
   field_label_zh: 机构英文全称
 - field_key: short_name_en
   field_label_zh: 机构英文简称
+- field_key: representative_family_name
+  field_label_zh: 法定代表人姓
+- field_key: representative_given_name
+  field_label_zh: 法定代表人名
+- field_key: representative_person_cid
+  field_label_zh: 法定代表人身份CID号
+- field_key: parent_cid_number
+  field_label_zh: 所属法人身份CID号
+- field_key: governance_members
+  field_label_zh: 初始治理人员
 - field_key: city_code
   field_label_zh: 市级代码
 - field_key: citizen_status

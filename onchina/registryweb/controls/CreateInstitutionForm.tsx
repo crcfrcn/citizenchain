@@ -13,7 +13,7 @@ import { IdentityCidInput } from '@gmb/onchina-platform/controls/IdentityCidInpu
 //       搜索范围由后端按地域规则预过滤(分校→本市学校本部;公权→本市市级/本省省级/国家级) / The search scope is pre-filtered by the back-end according to geographical rules (branch school → school headquarters in the city; public power → municipal level/provincial provincial level/national level)
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { AutoComplete, Button, Col, Form, Input, Modal, Row, Select, Spin, Typography } from 'antd';
+import { AutoComplete, Button, Col, Form, Input, Modal, Row, Select, Spin } from 'antd';
 import { DeleteOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { listCidTowns, type CidCityItem, type CidTownItem } from '@gmb/onchina-platform/codes/api';
@@ -43,10 +43,14 @@ import {
 import { notice } from '@gmb/onchina-platform/controls/notice';
 import { submitChainSign, useChainSign } from '@gmb/onchina-platform/qr/useChainSign';
 
-// 第 6 步新原子创建业务接入前保持关闭；不得用旧 call 5 临时放开。 / Step 6 Keep the new atom closed before creating service access; do not use the old call 5 to temporarily release.
-const INSTITUTION_CREATION_ENABLED = false;
 
 interface FormValues {
+  representativeFamilyName: string;
+  representativeGivenName: string;
+  representativePersonCid: string;
+  firstGovernanceMember?: string;
+  secondGovernanceMember?: string;
+
   subjectProperty: string;
   p1: string;
   provinceName: string;
@@ -453,10 +457,6 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   // ── 提交 ───────────────────────────────────────────────── / ── Submit ──────────────────────────────────────────
 
   const onSubmit = async (values: FormValues) => {
-    if (!INSTITUTION_CREATION_ENABLED) {
-      notice.warning('机构创建业务模块尚未接入，当前不能提交');
-      return;
-    }
     if (collectNameInModal && fullNameAvailable !== true) {
       notice.warning('请先点击搜索图标检查机构全称是否可用');
       return;
@@ -481,6 +481,12 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     setSubmitting(true);
     try {
       const result = await createInstitution(auth, {
+        representativeFamilyName: values.representativeFamilyName.trim(),
+        representativeGivenName: values.representativeGivenName.trim(),
+        representativePersonCid: values.representativePersonCid.trim(),
+        governanceMembers: ['F'].includes(values.subjectProperty)
+          ? []
+          : [values.firstGovernanceMember ?? '', values.secondGovernanceMember ?? ''],
         subjectProperty: values.subjectProperty.trim(),
         p1: values.p1?.trim(),
         provinceName: values.provinceName.trim(),
@@ -523,9 +529,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       onCreated(result);
     } catch (err) {
       const raw = err instanceof Error ? err.message : '创建机构失败';
-      if (raw.includes('本省') && raw.includes('未在线')) {
-        notice.error('本省登录管理员未在线,请联系联邦注册局机构管理员登录后重试');
-      } else if (raw.includes('已被使用') || raw.includes('同名机构')) {
+      if (raw.includes('已被使用') || raw.includes('同名机构')) {
         notice.error('该市已存在同全称机构，请更换全称');
         setFullNameAvailable(false);
       } else {
@@ -556,18 +560,13 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
           key="submit"
           type="primary"
           loading={submitting}
-          disabled={!INSTITUTION_CREATION_ENABLED}
-          title="机构创建业务模块尚未接入"
           onClick={() => form.submit()}
         >
-          创建入口已关闭
+          确认登记
         </Button>,
       ]}
       destroyOnClose
     >
-      <Typography.Text type="danger" style={{ display: 'block', marginBottom: 16 }}>
-        机构创建业务模块尚未接入；必须能原子提交 LR、初始治理岗位、权限、任职和投票规则后才会开放。
-      </Typography.Text>
       <Form form={form} layout="vertical" onFinish={onSubmit}>
         {/* 短选项字段双列排布压低弹窗高度；所属法人内容长，保持整行。 / The short option field is arranged in double columns to lower the height of the pop-up window; the content of the legal person to which it belongs is long and the whole line is maintained. */}
         <Row gutter={16}>
@@ -610,12 +609,12 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         </Row>
         <Row gutter={16}>
           <Col span={12}>
-            <Form.Item label="省" name="provinceName" rules={[{ required: true }]}>
+            <Form.Item label="所在省" name="provinceName" rules={[{ required: true }]}>
               <Input disabled />
             </Form.Item>
           </Col>
           <Col span={12}>
-            <Form.Item label="市" name="cityName" rules={[{ required: true, message: '请选择市' }]}>
+            <Form.Item label="所在市" name="cityName" rules={[{ required: true, message: '请选择所在市' }]}>
               <Select
                 loading={citiesLoading}
                 disabled={lockedCityName !== null}
@@ -675,6 +674,17 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
             </Col>
           )}
         </Row>
+        <Row gutter={16}>
+          <Col span={8}><Form.Item label="法定代表人姓" name="representativeFamilyName" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item></Col>
+          <Col span={8}><Form.Item label="法定代表人名" name="representativeGivenName" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item></Col>
+          <Col span={8}><Form.Item label="法定代表人身份CID号" name="representativePersonCid" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item></Col>
+        </Row>
+        {currentSubjectProperty !== 'F' && (
+          <Row gutter={16}>
+            <Col span={12}><Form.Item label="初始治理人员身份CID号" name="firstGovernanceMember" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item></Col>
+            <Col span={12}><Form.Item label="第二名初始治理人员身份CID号" name="secondGovernanceMember" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item></Col>
+          </Row>
+        )}
         {collectNameInModal && (
           <Row gutter={16}>
             <Col span={12}>

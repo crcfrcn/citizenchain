@@ -75,6 +75,13 @@ pub struct LegalRepresentative<AccountName, CidNumber> {
     pub person_cid: CidNumber,
 }
 
+/// 代表人姓名须是非空、规范的 UTF-8 文本。 / Representative names must be nonblank, normalized UTF-8 text.
+pub fn valid_legal_representative_name(raw: &[u8]) -> bool {
+    core::str::from_utf8(raw).is_ok_and(|name| {
+        !name.is_empty() && name.trim() == name && !name.chars().any(char::is_control)
+    })
+}
+
 /// 机构信息(链上最小集)。 / Institutional information (the smallest set on the chain).
 ///
 /// 链上只保存全国可见的机构身份事实:`cid_number` 作 storage key 已编码省/市/机构码/法人/盈利; / Only the national visible institutional identity facts are saved on the chain: `cid_number` as the storage key has been coded province/city/institution code/legal person/profit;

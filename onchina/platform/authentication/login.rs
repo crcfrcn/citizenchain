@@ -16,9 +16,9 @@ mod signature;
 const LOGIN_SIGN_REQUEST_TTL_SECONDS: i64 = 300;
 
 pub(crate) use guards::{
-    admin_session, bearer_token, validate_current_assignment, validate_selected_permission,
+    admin_session, bearer_token, validate_current_assignment,
 };
-pub use guards::{require_admin_any, require_admin_session};
+pub use guards::{require_admin_any, require_admin_session, validate_selected_permission};
 pub(crate) use handler::{
     admin_auth_check, admin_auth_confirm_node_binding, admin_logout,
     require_admin_session_middleware,

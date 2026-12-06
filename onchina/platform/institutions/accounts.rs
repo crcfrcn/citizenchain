@@ -377,7 +377,7 @@ pub(crate) async fn detail_accounts(code: &str, cid: &str) -> Result<Vec<ChainAc
 
 /// 列表和所有机构详情共用一次批量余额查询；不把 RPC 失败伪装成零余额。 / The list and all institutional details share a batch balance query; do not disguise RPC failure as zero balance.
 async fn chain_account_rows(accounts: &[OnChainInstitutionAccount]) -> Vec<ChainAccountRow> {
-    let mut rows = accounts.iter().map(chain_account_row).collect::<Vec<_>>();
+    let mut rows = sorted_account_rows(accounts);
     let account_ids = rows
         .iter()
         .filter_map(|row| row.account_id.clone())
@@ -389,6 +389,20 @@ async fn chain_account_rows(accounts: &[OnChainInstitutionAccount]) -> Vec<Chain
         }
     }
     rows
+}
+
+/// 共用链端类别顺序：主账户、费用账户、其它协议账户、自定义账户；不使用存储哈希遍历顺序。 / Use protocol kind order, followed by named accounts, rather than storage hash order.
+fn sorted_account_rows(accounts: &[OnChainInstitutionAccount]) -> Vec<ChainAccountRow> {
+    let mut ordered = accounts.iter().collect::<Vec<_>>();
+    ordered.sort_by(|left, right| {
+        let left_kind = account_derive::institution_protocol_kind_by_name(&left.account_name);
+        let right_kind = account_derive::institution_protocol_kind_by_name(&right.account_name);
+        (left_kind.is_none(), left_kind)
+            .cmp(&(right_kind.is_none(), right_kind))
+            .then_with(|| left.account_name.cmp(&right.account_name))
+            .then_with(|| left.account_id.cmp(&right.account_id))
+    });
+    ordered.into_iter().map(chain_account_row).collect()
 }
 
 fn attach_account_balances(
@@ -459,4 +473,224 @@ pub(crate) fn reserved_account_names() -> [String; 6] {
 pub(crate) fn derive_account_bytes(cid_number: &str, account_name: &str) -> Option<[u8; 32]> {
     account_derive::institution_kind_by_name(cid_number.as_bytes(), account_name.as_bytes())
         .map(|kind| kind.derive(CC58_FORMAT))
+}
+
+// 机构资金治理复用原签名会话；本地不保存余额、提案或第二套财务账。
+pub(crate) const PURPOSE_FUNDS_TRANSFER: &str = "INSTITUTION_FUNDS_TRANSFER";
+pub(crate) const PURPOSE_FUNDS_SWEEP: &str = "INSTITUTION_FUNDS_SWEEP";
+pub(crate) const PURPOSE_FUNDS_FUND: &str = "INSTITUTION_FUNDS_FUND";
+pub(crate) const PURPOSE_FUNDS_VOTE: &str = "INSTITUTION_FUNDS_VOTE";
+#[derive(Debug, Clone, serde::Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct FundsInput {
+    pub kind: String,
+    pub source_account_id: String,
+    pub beneficiary_account_id: Option<String>,
+    pub amount_fen: String,
+    #[serde(default)]
+    pub remark: String,
+}
+#[derive(Debug, Clone, serde::Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct FundsVoteInput {
+    pub proposal_id: String,
+    pub role_code: String,
+    pub approve: bool,
+}
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct FundsPageQuery { pub cursor: Option<String>, pub at: Option<String> }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FundsState {
+    cid_number: String,
+    accounts: Vec<ChainAccountRow>,
+    can_transfer: bool,
+    can_sweep: bool,
+    can_safety: bool,
+    minimum_balance_fen: String,
+    sweep_max_percent: Option<String>,
+    block_hash: String,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FundsQuote {
+    fee_fen: String,
+    source_balance_fen: String,
+    fee_balance_fen: String,
+    minimum_balance_fen: String,
+    maximum_sweep_fen: Option<String>,
+    beneficiary_account_id: String,
+    block_hash: String,
+}
+fn funds_error(message: impl AsRef<str>) -> axum::response::Response {
+    api_error(StatusCode::BAD_REQUEST, 1001, message.as_ref())
+}
+fn funds_read_error(message: impl AsRef<str>) -> axum::response::Response {
+    tracing::warn!(error = message.as_ref(), "institution funds read failed");
+    api_error(StatusCode::BAD_GATEWAY, 5002, "机构资金链状态读取失败，请重试")
+}
+fn funds_id(value: &str) -> Result<u128, axum::response::Response> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) || value.len() > 1 && value.starts_with('0') {
+        return Err(funds_error("金额或提案编号须为规范十进制整数"));
+    }
+    value.parse().map_err(|_| funds_error("金额或提案编号超出范围"))
+}
+fn funds_account(value: &str) -> Result<[u8; 32], axum::response::Response> {
+    crate::authentication::login::parse_account_id_bytes(value.trim()).ok_or_else(|| funds_error("账户地址无效"))
+}
+pub(crate) fn ordinary_funds_kind(kind: &str) -> bool { matches!(kind, "main" | "named") }
+pub(crate) fn dedicated_fund_kind(kind: &str) -> bool { matches!(kind, "safety_fund" | "he" | "federal_citizen_security_fund") }
+fn funds_action(kind: &str, account_kind: &str) -> Option<u32> {
+    match kind {
+        "transfer" if ordinary_funds_kind(account_kind) => Some(0),
+        "fund" if dedicated_fund_kind(account_kind) => Some(if account_kind == "safety_fund" { 1 } else { 0 }),
+        "sweep" if account_kind == "fee" => Some(2),
+        _ => None,
+    }
+}
+fn funds_reader(state: &AppState, headers: &HeaderMap, cid: &str) -> Result<AdminAuthContext, axum::response::Response> {
+    let ctx = require_admin_any(state, headers)?;
+    let inst = state.db.get_institution_with_accounts(cid).map_err(funds_read_error)?
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, 1004, "机构不存在"))?.0;
+    if !can_read_accounts(&ctx, &inst) { return Err(api_error(StatusCode::FORBIDDEN, 1003, "机构不在可见范围")); }
+    Ok(ctx)
+}
+async fn funds_permission(ctx: &AdminAuthContext, snapshot: &super::roles::RegistrationSnapshot, action_code: u32) -> Result<bool, String> {
+    if ctx.institution_cid_number.as_bytes() != snapshot.cid_number { return Ok(false); }
+    let identity = crate::chain_runtime::identity_from_binding_parts(&ctx.institution_code, Some(&ctx.institution_cid_number))?;
+    let action = entitybase::BusinessActionId { module_tag: b"multisig".to_vec(), action_code };
+    Ok(super::fetch_authorized_roles_at(&identity, &ctx.account_id, &action, snapshot.block_hash).await?
+        .iter().any(|assignment| assignment.role_code == ctx.role_code && assignment.person_cid == ctx.person_cid))
+}
+async fn funds_accounts(view: &crate::chain_runtime::FinalizedChainView, cid: &str) -> Result<Vec<ChainAccountRow>, String> {
+    let code = primitives::cid::code::institution_code_from_cid_number(cid).ok_or("机构CID无效")?;
+    let accounts = crate::chain_runtime::institution_accounts_lookup_at(&code, cid, view).await?;
+    let balances = crate::chain_runtime::funds_balances(view, &accounts.iter().map(|account| account.account_id).collect::<Vec<_>>()).await?;
+    let mut rows = sorted_account_rows(&accounts);
+    for row in &mut rows { row.balance_fen = row.account_id.as_ref().and_then(|account| balances.get(account)).map(u128::to_string); }
+    Ok(rows)
+}
+pub(crate) async fn get_funds(State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>) -> axum::response::Response {
+    let result = async {
+        let ctx = funds_reader(&state, &headers, &cid)?;
+        let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(funds_read_error)?;
+        let snapshot = super::roles::registration_snapshot_at(&cid, &view).await.map_err(funds_read_error)?;
+        let accounts = funds_accounts(&view, &cid).await.map_err(funds_read_error)?;
+        let (minimum, percent) = crate::chain_runtime::funds_limits(&view).map_err(funds_read_error)?;
+        Ok::<_, axum::response::Response>(FundsState { cid_number: cid, accounts,
+            can_transfer: funds_permission(&ctx, &snapshot, 0).await.map_err(funds_read_error)?,
+            can_sweep: percent.is_some() && funds_permission(&ctx, &snapshot, 2).await.map_err(funds_read_error)?,
+            can_safety: funds_permission(&ctx, &snapshot, 1).await.map_err(funds_read_error)?,
+            minimum_balance_fen: minimum.to_string(), sweep_max_percent: percent.map(|value| value.to_string()), block_hash: format!("0x{}", hex::encode(view.block_hash.0)) })
+    }.await;
+    match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
+}
+
+async fn funds_call(ctx: &AdminAuthContext, cid: &str, input: &FundsInput) -> Result<(super::ChainCall, FundsQuote), axum::response::Response> {
+    if ctx.institution_cid_number != cid { return Err(api_error(StatusCode::FORBIDDEN, 1003, "资金提案只能由本机构当前岗位发起")); }
+    let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(funds_read_error)?;
+    let snapshot = super::roles::registration_snapshot_at(cid, &view).await.map_err(funds_read_error)?;
+    let accounts = funds_accounts(&view, cid).await.map_err(funds_read_error)?;
+    let source = funds_account(&input.source_account_id)?;
+    let source_hex = format!("0x{}", hex::encode(source));
+    let row = accounts.iter().find(|account| account.account_id.as_deref() == Some(source_hex.as_str())).ok_or_else(|| funds_error("付款账户已注销或不属于本机构"))?;
+    let main = accounts.iter().find(|account| account.account_kind == "main").and_then(|account| account.account_id.as_deref()).ok_or_else(|| funds_error("本机构主账户缺失"))?;
+    let fee_row = accounts.iter().find(|account| account.account_kind == "fee").ok_or_else(|| funds_error("本机构费用账户缺失"))?;
+    let action = funds_action(&input.kind, row.account_kind)
+        .ok_or_else(|| funds_error("此账户不允许用于所选资金操作"))?;
+    if !funds_permission(ctx, &snapshot, action).await.map_err(funds_read_error)? { return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前岗位没有该资金业务的发起权限")); }
+    let amount = funds_id(&input.amount_fen)?;
+    if amount == 0 { return Err(funds_error("金额须大于零")); }
+    let target = if input.kind == "sweep" {
+        if !input.remark.is_empty() { return Err(funds_error("手续费划转不接受备注")); }
+        let expected = funds_account(main)?;
+        if input.beneficiary_account_id.as_ref().is_some_and(|value| funds_account(value).ok() != Some(expected)) { return Err(funds_error("手续费只能划转至本机构主账户")); }
+        expected
+    } else { funds_account(input.beneficiary_account_id.as_deref().ok_or_else(|| funds_error("请输入收款账户"))?)? };
+    if source == target { return Err(funds_error("付款与收款账户不能相同")); }
+    let (minimum, percent) = crate::chain_runtime::funds_limits(&view).map_err(funds_read_error)?;
+    if amount < minimum && input.kind != "sweep" { return Err(funds_error("转账金额低于链上最低金额")); }
+    let fee = primitives::fee_policy::calculate_onchain_fee(amount).saturating_add(if input.remark.is_empty() { 0 } else { primitives::fee_policy::FLAT_FEE });
+    let source_balance = row.balance_fen.as_ref().and_then(|value| value.parse::<u128>().ok()).ok_or_else(|| funds_read_error("余额缺失"))?;
+    let fee_balance = fee_row.balance_fen.as_ref().and_then(|value| value.parse::<u128>().ok()).ok_or_else(|| funds_read_error("费用余额缺失"))?;
+    let maximum_sweep = if input.kind == "sweep" {
+        let percent = percent.ok_or_else(|| funds_error("当前Runtime尚未支持通用手续费划转"))?;
+        if percent > 100 { return Err(funds_read_error("划转比例无效")); }
+        let cap = source_balance.saturating_sub(minimum).saturating_mul(percent).saturating_div(100);
+        if amount > cap { return Err(funds_error("金额超过链上手续费划转上限")); }
+        Some(cap.to_string())
+    } else { None };
+    if input.kind == "sweep" {
+        let needed = amount.checked_add(fee).and_then(|value| value.checked_add(minimum)).ok_or_else(|| funds_error("金额溢出"))?;
+        if source_balance < needed { return Err(funds_error("费用账户余额不足，须保留链上最低余额")); }
+    } else {
+        if amount.checked_add(minimum).is_none_or(|needed| source_balance < needed) { return Err(funds_error("付款账户余额不足，须保留链上最低余额")); }
+        if fee.checked_add(minimum).is_none_or(|needed| fee_balance < needed) { return Err(funds_error("本机构费用账户余额不足")); }
+    }
+    let call = if input.kind == "sweep" { super::encode_funds_sweep(cid.as_bytes(), ctx.role_code.as_bytes(), source, amount) }
+        else { super::encode_funds_transfer(cid.as_bytes(), ctx.role_code.as_bytes(), source, target, amount, input.remark.as_bytes(), action == 1) };
+    use codec::DecodeAll;
+    runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).map_err(|_| funds_error("金额、备注或调用参数超过链上限制"))?;
+    Ok((call, FundsQuote { fee_fen: fee.to_string(), source_balance_fen: source_balance.to_string(), fee_balance_fen: fee_balance.to_string(), minimum_balance_fen: minimum.to_string(), maximum_sweep_fen: maximum_sweep,
+        beneficiary_account_id: format!("0x{}", hex::encode(target)), block_hash: format!("0x{}", hex::encode(view.block_hash.0)) }))
+}
+pub(crate) async fn quote_funds(State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>, Json(input): Json<FundsInput>) -> axum::response::Response {
+    let result = async { let ctx = funds_reader(&state, &headers, &cid)?; funds_call(&ctx, &cid, &input).await.map(|(_, quote)| quote) }.await;
+    match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
+}
+pub(crate) async fn prepare_funds(State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>, Json(input): Json<FundsInput>) -> axum::response::Response {
+    let result = async {
+        let ctx = funds_reader(&state, &headers, &cid)?;
+        let (call, _) = funds_call(&ctx, &cid, &input).await?;
+        let proof = crate::authentication::passkey::require_passkey_assertion(&state, &headers, &ctx.account_id)?;
+        let purpose = match input.kind.as_str() { "sweep" => PURPOSE_FUNDS_SWEEP, "fund" => PURPOSE_FUNDS_FUND, _ => PURPOSE_FUNDS_TRANSFER };
+        build_chain_sign_output(&state, InstitutionChainSignRequest { account_id: &ctx.account_id, cid_number: &cid, purpose,
+            call_data: call.call_data, chain_action: call.action, context: serde_json::json!({"cid_number":cid,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":ctx.role_code,"funds_request":input}) }, &proof).await
+    }.await;
+    match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
+}
+pub(crate) async fn get_funds_proposals(State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>, axum::extract::Query(query): axum::extract::Query<FundsPageQuery>) -> axum::response::Response {
+    let result = async {
+        let ctx = funds_reader(&state, &headers, &cid)?;
+        let at = query.at.as_ref().map(|value| crate::chain_submit::parse_hex32(value).ok_or_else(|| funds_error("最终块哈希无效"))).transpose()?;
+        let view = crate::chain_runtime::FinalizedChainView::connect_at(at).await.map_err(funds_read_error)?;
+        crate::chain_runtime::funds_page(&view, &cid, &ctx.person_cid, query.cursor.as_deref()).await.map_err(funds_read_error)
+    }.await;
+    match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
+}
+async fn funds_vote_call(ctx: &AdminAuthContext, cid: &str, input: &FundsVoteInput) -> Result<super::ChainCall, axum::response::Response> {
+    if ctx.institution_cid_number != cid { return Err(api_error(StatusCode::FORBIDDEN, 1003, "请先选择该机构的任职岗位")); }
+    let id = funds_id(&input.proposal_id)?;
+    let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(funds_read_error)?;
+    let proposal = crate::chain_runtime::funds_proposal(&view, cid, id, &ctx.person_cid).await.map_err(funds_read_error)?.ok_or_else(|| funds_error("资金提案不存在或已清理"))?;
+    if !proposal.vote_roles.iter().any(|role| role.role_code == input.role_code && role.can_vote) { return Err(api_error(StatusCode::FORBIDDEN, 1003, "没有原提案的有效冻结票据或已投票")); }
+    let identity = crate::chain_identity::read_citizen_identity_at(&ctx.person_cid, Some(view.block_hash.0)).await.map_err(funds_read_error)?;
+    let signer = funds_account(&ctx.account_id)?;
+    if identity.active_binding().is_none() || !(0..3).any(|slot| identity.account_at_slot(slot) == Some(signer)) { return Err(api_error(StatusCode::CONFLICT, 1005, "投票人员当前绑定已变化")); }
+    Ok(super::encode_funds_vote(id, input.role_code.as_bytes(), input.approve))
+}
+pub(crate) async fn prepare_funds_vote(State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>, Json(input): Json<FundsVoteInput>) -> axum::response::Response {
+    let result = async {
+        let ctx = funds_reader(&state, &headers, &cid)?;
+        let call = funds_vote_call(&ctx, &cid, &input).await?;
+        let proof = crate::authentication::passkey::require_passkey_assertion(&state, &headers, &ctx.account_id)?;
+        build_chain_sign_output(&state, InstitutionChainSignRequest { account_id: &ctx.account_id, cid_number: &cid, purpose: PURPOSE_FUNDS_VOTE,
+            call_data: call.call_data, chain_action: call.action, context: serde_json::json!({"cid_number":cid,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":ctx.role_code,"funds_vote":input}) }, &proof).await
+    }.await;
+    match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
+}
+pub(crate) async fn recheck_funds(ctx: &AdminAuthContext, session: &crate::transactions::session::ChainSignSession) -> Result<(), axum::response::Response> {
+    let cid = session.context["cid_number"].as_str().ok_or_else(|| funds_error("资金会话缺少机构CID"))?;
+    let call = if session.purpose == PURPOSE_FUNDS_VOTE {
+        let input: FundsVoteInput = serde_json::from_value(session.context["funds_vote"].clone()).map_err(|_| funds_error("资金投票会话损坏"))?;
+        funds_vote_call(ctx, cid, &input).await?
+    } else {
+        let input: FundsInput = serde_json::from_value(session.context["funds_request"].clone()).map_err(|_| funds_error("资金会话损坏"))?;
+        let expected = match input.kind.as_str() { "transfer" => PURPOSE_FUNDS_TRANSFER, "sweep" => PURPOSE_FUNDS_SWEEP, "fund" => PURPOSE_FUNDS_FUND, _ => return Err(funds_error("资金用途无效")) };
+        if expected != session.purpose { return Err(funds_error("资金会话用途不一致")); }
+        funds_call(ctx, cid, &input).await?.0
+    };
+    if call.call_data != session.call_data { return Err(api_error(StatusCode::CONFLICT, 1005, "原资金调用或岗位已变化，请重新核对")); }
+    Ok(())
 }

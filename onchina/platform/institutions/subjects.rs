@@ -14,11 +14,7 @@ use crate::authentication::login::require_admin_any;
 use crate::authentication::operation_auth::AdminActionType;
 use crate::authorization::get_visible_scope;
 use crate::institutions::{
-    resolve_legal_representative_scope_for_institution,
-    validate_legal_representative_required,
-};
-use crate::institutions::{
-    InstitutionDetailOutput, LegalRepresentative, ParentInstitutionRow, UpdateInstitutionInput,
+    InstitutionDetailOutput, ParentInstitutionRow, UpdateInstitutionInput,
 };
 use crate::*;
 
@@ -263,6 +259,9 @@ pub(crate) async fn update_institution(
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    if let Err(resp) = crate::chain_runtime::require_institution_registrar(&ctx, &cid_number, None).await {
+        return resp;
+    }
     if let Err(resp) = require_admin_security_grant(
         &state,
         &headers,
@@ -273,7 +272,7 @@ pub(crate) async fn update_institution(
     ) {
         return resp;
     }
-    let Some((mut existing, _accounts)) = (match state.db.get_institution_with_accounts(&cid_number)
+    let Some((existing, _accounts)) = (match state.db.get_institution_with_accounts(&cid_number)
     {
         Ok(v) => v,
         Err(err) => {
@@ -310,6 +309,7 @@ pub(crate) async fn update_institution(
             }
         }
     }
+    let mut parent_cid_number = None;
     if input.parent_cid_number.is_some() {
         let raw = input
             .parent_cid_number
@@ -366,77 +366,13 @@ pub(crate) async fn update_institution(
                 "非法人盈利属性必须继承所属法人,该机构盈利属性与新所属法人不一致",
             );
         }
-        existing.parent_cid_number = Some(raw);
+        parent_cid_number = Some(raw);
     }
-    let legal_rep = match validate_legal_representative_required(
-        input.family_name.as_deref(),
-        input.given_name.as_deref(),
-        input.representative_cid.as_deref(),
-        input.photo_path.as_deref(),
-        input.photo_name.as_deref(),
-        input.photo_mime.as_deref(),
-        input.photo_size,
-    ) {
-        Ok(v) => v,
-        Err(e) => return service_error_to_response(e),
-    };
-    let parent_for_legal_representative_scope = match existing.parent_cid_number.as_deref() {
-        Some(parent_cid) if !parent_cid.trim().is_empty() => {
-            match state.db.get_institution_with_accounts(parent_cid) {
-                Ok(v) => v.map(|(parent, _)| parent),
-                Err(err) => {
-                    let message = format!("query parent institution failed: {err}");
-                    return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, message.as_str());
-                }
-            }
-        }
-        _ => None,
-    };
-    let legal_representative_scope = resolve_legal_representative_scope_for_institution(
-        &existing,
-        parent_for_legal_representative_scope.as_ref(),
-    );
-    let representative_account = match state.db.legal_representative_account_in_scope(
-        legal_rep.cid_number.as_str(),
-        &legal_representative_scope,
-    ) {
-        Ok(Some(account)) => account,
-        Ok(None) => {
-            return api_error(
-                StatusCode::BAD_REQUEST,
-                1001,
-                legal_representative_scope.legal_representative_error_message(),
-            );
-        }
-        Err(err) => {
-            let message = format!("query legal representative failed: {err}");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, message.as_str());
-        }
-    };
-    existing.legal_representative = Some(LegalRepresentative {
-        family_name: legal_rep.family_name,
-        given_name: legal_rep.given_name,
-        cid_number: legal_rep.cid_number,
-        account_id: Some(representative_account),
-    });
-    existing.photo_path = Some(legal_rep.photo_path);
-    existing.photo_name = Some(legal_rep.photo_name);
-    existing.photo_mime = Some(legal_rep.photo_mime);
-    existing.photo_size = Some(legal_rep.photo_size);
-    existing = match state
-        .db
-        .save_institution_with_photo(existing, ctx.account_id.clone())
-    {
+    let existing = match state.db.update_institution_parent(&existing, parent_cid_number.as_deref()) {
         Ok(Some(inst)) => inst,
-        Ok(None) => {
-            return api_error(
-                StatusCode::BAD_REQUEST,
-                1001,
-                "证件照不存在、已过期或不属于本次办理，请重新上传",
-            )
-        }
+        Ok(None) => return api_error(StatusCode::CONFLICT, 1005, "机构资料已变化，请重新读取后再保存"),
         Err(err) => {
-            tracing::error!(error = %err, "save institution and photo failed");
+            tracing::error!(error = %err, "save institution information failed");
             return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, "机构资料保存失败");
         }
     };
@@ -451,9 +387,6 @@ pub(crate) async fn update_institution(
             "newFullName": existing.full_name.clone().unwrap_or_default(),
             "oldParentCidNumber": old_parent_cid_number,
             "parentCidNumber": existing.parent_cid_number.clone().unwrap_or_default(),
-            "familyName": existing.legal_representative.as_ref().map(|value| value.family_name.clone()).unwrap_or_default(),
-            "givenName": existing.legal_representative.as_ref().map(|value| value.given_name.clone()).unwrap_or_default(),
-            "representativeCid": existing.legal_representative.as_ref().map(|value| value.cid_number.clone()).unwrap_or_default(),
         }),
     );
     Json(ApiResponse {

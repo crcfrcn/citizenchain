@@ -104,7 +104,7 @@ fn public_requests_never_accept_an_actor_role() {
     );
     check!(
         PrepareCitizenRebindInput,
-        serde_json::json!({"cidNumber":"cid"})
+        serde_json::json!({"cidNumber":"cid","slot":0,"newAccountId":"wallet"})
     );
     check!(PrepareCitizenRevokeInput, serde_json::json!({}));
 }

@@ -11,6 +11,7 @@ import { ProposeMenu } from "../laws/ProposeMenu";
 import { ProposalProgressView } from "../laws/ProposalProgressView";
 import { castRepresentativeVote } from "./api";
 import { submitChainSign, useChainSign } from "@gmb/onchina-platform/qr/useChainSign";
+import { InstitutionFundsPanel } from '@gmb/onchina-platform/accounts/AccountManageSection';
 
 // 立法与表决操作端页面壳(Phase 2B)。立法机构管理员登录后的入口: / Legislative and voting operation terminal page shell (Phase 2B). The entrance after the administrator of the legislature logs in:
 // 顶部院身份 + 立法角色,下方按能力位分区(本级法律 / 发起提案 / 表决与进度)占位,2C–2F 逐块接入。 / The top court identity + legislative role, and the lower one is occupied by capacity (law at this level / initiating proposals / voting and progress), and 2C–2F block-by-block access.
@@ -142,6 +143,7 @@ export function LegislationView({ auth }: Props) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <InstitutionFundsPanel auth={auth} cidNumber={auth.institutionCidNumber}/>
       <Card
         style={glassCardStyle}
         headStyle={glassCardHeadStyle}

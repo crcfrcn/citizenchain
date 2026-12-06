@@ -13,6 +13,7 @@ import { buildInstitutionConfiguration, dateFromDay, dayFromDate, getGovernanceS
   type GovernanceState, type InstitutionGovernanceAssignmentTargetInput, type InstitutionGovernanceRoleMutationInput,
   type InstitutionRegistrationInput } from '@gmb/onchina-platform/institutions/governance';
 import { runInstitutionRegistration, readRegistrationReceipt, saveRegistrationReceipt, type PendingInstitutionRegistration } from './registration';
+import { InstitutionFundsPanel } from '@gmb/onchina-platform/accounts/AccountManageSection';
 
 type Role = { name: string; term: boolean; seats?:number; permissions: string[]; assignments: InstitutionGovernanceAssignmentTargetInput[] };
 
@@ -163,12 +164,12 @@ export function InstitutionConfigurationPanel({ auth, cidNumber, canWrite, onSub
       .catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure)); });
     return () => { cancelled = true; };
   }, [auth.accessToken, auth.accountId, auth.institutionCidNumber, cidNumber, revision]);
-  return <Card title="首次岗位治理配置">
+  return <><InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite}/><Card title="首次岗位治理配置">
     <Typography.Paragraph>岗位与任职请使用对应治理页面</Typography.Paragraph>
     {error && <Alert type="error" message="岗位链状态读取失败" description={error} action={<Button onClick={() => setRevision(r => r + 1)}>重试</Button>}/>}
     {!snapshot && !error && <Spin tip="读取岗位配置"><div style={{ minHeight: 40 }}/></Spin>}
     <Button disabled={!canWrite || !snapshot?.registrationRoles?.length || snapshot.governanceThreshold !== null} onClick={() => setOpen(true)}>首次治理配置</Button>
     {open && <InstitutionConfigurationModal key={`${auth.accessToken}|${auth.personCid}|${auth.bindingRevision}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCode}|${cidNumber}`} auth={auth} cidNumber={cidNumber} open
       onClose={() => setOpen(false)} onSubmitted={() => { setRevision(r => r + 1); onSubmitted(); }}/>}
-  </Card>;
+  </Card></>;
 }

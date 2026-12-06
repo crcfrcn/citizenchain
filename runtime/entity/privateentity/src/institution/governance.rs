@@ -3,7 +3,7 @@
 extern crate alloc;
 
 use alloc::{collections::BTreeMap, vec::Vec};
-use entitybase::{ChainPhaseCheck as _, RegistryAuthority as _};
+use entitybase::RegistryAuthority as _;
 use entitybase::{
     InstitutionAssignment, InstitutionAssignmentSource, InstitutionAssignmentStatus,
     InstitutionCapabilityPolicy as _, InstitutionGovernanceResult,
@@ -459,9 +459,11 @@ impl<T: Config> Pallet<T> {
                         given_name,
                         person_cid,
                     } => {
-                        if T::ChainPhase::is_operation() {
-                            ensure!(!family_name.is_empty() && !given_name.is_empty(), Error::<T>::EmptyLegalRepresentativeName);
-                        }
+                        ensure!(
+                            entitybase::valid_legal_representative_name(&family_name)
+                                && entitybase::valid_legal_representative_name(&given_name),
+                            Error::<T>::EmptyLegalRepresentativeName
+                        );
                         ensure!(Self::has_person_binding(&person_cid), Error::<T>::InvalidAssignmentPerson);
                         let family_name: AccountNameOf<T> = family_name
                             .try_into()
@@ -478,8 +480,11 @@ impl<T: Config> Pallet<T> {
                             person_cid,
                         ))
                     }
-                    // 解除法定代表人只清空 InstitutionInfo 三字段，不影响 LR 岗位本身。 / The release of the legal representative only emptys the three fields of InstitutionInfo, which does not affect the LR position itself.
                     InstitutionLegalRepresentativeChange::Clear => {
+                        ensure!(
+                            institution.legal_representative.is_none(),
+                            Error::<T>::EmptyLegalRepresentativeCidNumber
+                        );
                         Ok(LegalRepresentativeTarget::<T>::Clear)
                     }
                 }
@@ -658,7 +663,7 @@ impl<T: Config> Pallet<T> {
             r,
             p,
             a,
-        )
+        ).saturating_add(T::DbWeight::get().reads(1))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -672,6 +677,11 @@ impl<T: Config> Pallet<T> {
         initial_threshold: Option<u32>,
     ) -> DispatchResult {
         let institution = Institutions::<T>::get(&cid).ok_or(Error::<T>::InstitutionNotFound)?;
+        ensure!(
+            crate::pallet::InstitutionRegistrarByCid::<T>::get(&cid)
+                .is_some_and(|registered| registered.as_slice() == actor_cid.as_slice()),
+            Error::<T>::RegistryAuthorityDenied
+        );
         Self::ensure_lifecycle_institution_code(&institution.institution_code)?;
         ensure!(
             T::RegistryAuthority::can_register_institution_origin(

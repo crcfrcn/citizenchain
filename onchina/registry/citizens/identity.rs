@@ -13,9 +13,10 @@ use axum::{
 };
 use chrono::{Datelike, Duration, NaiveDate, Utc};
 use codec::{Compact, Encode};
+use onchina::authentication::login::verify_admin_signature_bytes;
 use onchina::authorization::rules::ensure_registry_admin;
+use onchina::chain_identity::FinalizedCitizenIdentity;
 use serde::{Deserialize, Serialize};
-use sp_core::{sr25519, Pair};
 use uuid::Uuid;
 
 use crate::citizens::admin_entry::{
@@ -106,6 +107,7 @@ pub(crate) struct FinalizedCitizenBindingOutput {
     pub(crate) cid_status: String,
     pub(crate) binding_active: bool,
     pub(crate) account_id: Option<String>,
+    pub(crate) backups: Option<[String; 2]>,
     pub(crate) binding_revision: Option<u64>,
     pub(crate) voting_identity: bool,
     pub(crate) candidate_identity: bool,
@@ -145,11 +147,16 @@ pub(crate) async fn finalized_citizen_binding(
     if snapshot.is_unoccupied() {
         return api_error(StatusCode::NOT_FOUND, 1004, "链上 CID 不存在");
     }
-    // Revoked 记录可在链上保留最后账户映射供审计，但接口中的 account_id 只表达 / The Revevoked record can keep the last account mapping on the chain for audit, but the account_id in the interface only expresses
+    // Revoked 记录可在链上保留最后账户映射供审计，但接口中的 account_id/backups 只表达 / Revoked records may retain account mappings for audit; account_id/backups only represent
     // 当前有效控制钱包；吊销后必须为空，禁止把旧账户继续展示成当前授权。 / The current effective control of the wallet; it must be empty after revocation, and it is forbidden to continue to display the old account as the current authorization.
     let active_binding = snapshot.active_binding();
     let binding_active = active_binding.is_some();
     let account_id = active_binding.map(|(account_id, _)| format!("0x{}", hex::encode(account_id)));
+    let backups = if binding_active {
+        snapshot.backups.map(|accounts| accounts.map(|account| format!("0x{}", hex::encode(account))))
+    } else {
+        None
+    };
     Json(ApiResponse {
         code: 0,
         message: "ok".to_string(),
@@ -158,6 +165,7 @@ pub(crate) async fn finalized_citizen_binding(
             cid_status: snapshot.cid_status.as_str().to_string(),
             binding_active,
             account_id,
+            backups,
             binding_revision: snapshot.binding_revision,
             voting_identity: snapshot.voting.is_some(),
             candidate_identity: snapshot.candidate.is_some(),
@@ -215,11 +223,12 @@ pub(crate) async fn prepare_citizen_onchain_signature(
     if let Err(resp) = ensure_record_in_admin_scope(&ctx, &record) {
         return resp;
     }
-    if let Err(resp) = ensure_account_available(&state, &record, &citizen_account) {
-        return resp;
-    }
+    let main_account = match identity_payload_account(&snapshot, &citizen_account) {
+        Ok(account) => account,
+        Err(resp) => return resp,
+    };
     let payload =
-        match build_citizen_identity_payload(&record, &citizen_account, input.identity_level) {
+        match build_citizen_identity_payload(&record, &main_account, input.identity_level) {
             Ok(v) => v,
             Err(resp) => return resp,
         };
@@ -323,14 +332,6 @@ pub(crate) async fn complete_citizen_onchain_signature(
     if let Err(resp) = ensure_record_in_admin_scope(&ctx, &record) {
         return resp;
     }
-    if let Err(resp) = ensure_account_available(&state, &record, &citizen_account) {
-        return resp;
-    }
-    let payload =
-        match build_citizen_identity_payload(&record, &citizen_account, input.identity_level) {
-            Ok(v) => v,
-            Err(resp) => return resp,
-        };
     let sign_response = match onchina::qr::parse_sign_response(input.sign_response.as_str()) {
         Ok(v) => v,
         Err(err) => {
@@ -364,7 +365,6 @@ pub(crate) async fn complete_citizen_onchain_signature(
         || operation.cid_number != cid_number
         || operation.citizen_account_id != citizen_account.account_id
         || operation.identity_level != input.identity_level.as_str()
-        || operation.payload_hex != hex::encode(&payload.payload_bytes)
     {
         return api_error(
             StatusCode::FORBIDDEN,
@@ -392,6 +392,24 @@ pub(crate) async fn complete_citizen_onchain_signature(
         Ok(value) => value,
         Err(resp) => return resp,
     };
+    let main_account = match identity_payload_account(&snapshot, &citizen_account) {
+        Ok(account) => account,
+        Err(resp) => return resp,
+    };
+    let payload =
+        match build_citizen_identity_payload(&record, &main_account, input.identity_level) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+    if operation.payload_hex != hex::encode(&payload.payload_bytes)
+        || operation.expected_identity_version != snapshot.identity_version
+    {
+        return api_error(
+            StatusCode::CONFLICT,
+            1005,
+            "公民绑定或身份资料已变化，请重新生成签名二维码",
+        );
+    }
     let authorization_bytes = build_citizen_identity_authorization_bytes(
         &snapshot.genesis_hash,
         &payload.payload_bytes,
@@ -409,6 +427,11 @@ pub(crate) async fn complete_citizen_onchain_signature(
             "公民钱包签名校验失败",
         );
     }
+    // QR_V1 的响应解析已限定 sr25519 或 ML-DSA 公钥信封格式。
+    let signature_bytes = match hex::decode(citizen_signature.trim_start_matches("0x")) {
+        Ok(bytes) => bytes,
+        Err(_) => return api_error(StatusCode::BAD_REQUEST, 1001, "公民签名格式错误"),
+    };
     match state.db.consume_citizen_onchain_operation(operation_id) {
         Ok(true) => {}
         Ok(false) => return api_error(StatusCode::CONFLICT, 2003, "公民签名操作已消费或已过期"),
@@ -423,10 +446,6 @@ pub(crate) async fn complete_citizen_onchain_signature(
     }
 
     let actor_cid_number = ctx.institution_cid_number.clone();
-    let signature_bytes = match parse_signature_bytes(citizen_signature.as_str()) {
-        Some(v) => v,
-        None => return api_error(StatusCode::BAD_REQUEST, 1001, "公民签名格式错误"),
-    };
     let call = encode_citizen_identity_call(
         payload.identity_level,
         &actor_cid_number,
@@ -712,39 +731,26 @@ pub(crate) fn ensure_record_in_admin_scope(
     Ok(())
 }
 
-fn ensure_account_available(
-    state: &AppState,
-    record: &CitizenRecord,
-    citizen_account: &ResolvedCitizenAccount,
-) -> Result<(), axum::response::Response> {
-    if let Some(existing) = record.account_id.as_deref() {
-        if !same_account_id(existing, citizen_account.account_id.as_str()) {
-            return Err(api_error(
-                StatusCode::CONFLICT,
-                1005,
-                "该公民已绑定其他链账户",
-            ));
-        }
-    }
-    match state
-        .db
-        .find_citizen_by_account_id(citizen_account.account_id.as_str())
-    {
-        Ok(Some(existing)) if existing.cid_number != record.cid_number => Err(api_error(
+fn identity_payload_account(
+    snapshot: &FinalizedCitizenIdentity,
+    signer: &ResolvedCitizenAccount,
+) -> Result<ResolvedCitizenAccount, axum::response::Response> {
+    let conflict = || {
+        api_error(
             StatusCode::CONFLICT,
             1005,
-            "该链账户已绑定其他公民档案",
-        )),
-        Ok(_) => Ok(()),
-        Err(err) => {
-            tracing::error!(error = %err, "query citizen account duplicate failed");
-            Err(api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                1004,
-                "链账户查重失败",
-            ))
-        }
+            "签名钱包已不在该公民当前绑定中，请重新选择钱包",
+        )
+    };
+    let (main, _) = snapshot.active_binding().ok_or_else(conflict)?;
+    let signer_account = parse_account_id_bytes(&signer.account_id).ok_or_else(conflict)?;
+    if !(0..3).any(|slot| snapshot.account_at_slot(slot) == Some(signer_account)) {
+        return Err(conflict());
     }
+    // 业务载荷与首次发行仍使用主账户，二维码指向实际签名账户。
+    Ok(ResolvedCitizenAccount {
+        account_id: format!("0x{}", hex::encode(main)),
+    })
 }
 
 fn build_voting_identity_payload(
@@ -905,22 +911,9 @@ fn verify_citizen_identity_signature(
     payload: &[u8],
     signature_hex: &str,
 ) -> bool {
-    let Some(account_id_bytes) = parse_account_id_bytes(citizen_account_id) else {
-        return false;
-    };
-    let Some(signature) = parse_signature_bytes(signature_hex) else {
-        return false;
-    };
     let message =
         primitives::sign::signing_message(primitives::sign::OP_SIGN_CITIZEN_IDENTITY, payload);
-    let public = sr25519::Public::from_raw(account_id_bytes);
-    let signature = sr25519::Signature::from_raw(signature);
-    sr25519::Pair::verify(&signature, message, &public)
-}
-
-fn parse_signature_bytes(signature_hex: &str) -> Option<[u8; 64]> {
-    let raw = hex::decode(signature_hex.trim_start_matches("0x")).ok()?;
-    raw.try_into().ok()
+    verify_admin_signature_bytes(citizen_account_id, &message, signature_hex)
 }
 
 pub(crate) fn active_registry_cid_number(
@@ -956,7 +949,7 @@ fn encode_citizen_identity_call(
     payload_bytes: &[u8],
     expected_identity_version: u64,
     authorization_expires_at: u64,
-    citizen_signature: &[u8; 64],
+    citizen_signature: &[u8],
 ) -> Vec<u8> {
     let mut out = Vec::new();
     out.push(CITIZEN_IDENTITY_PALLET_INDEX);

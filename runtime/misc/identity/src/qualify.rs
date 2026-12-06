@@ -2,7 +2,6 @@
 
 use crate::{CidNumberBound, CityRegistryProgress, Config, Pallet, QualifiedCityCount};
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
-use frame_support::{traits::Get, weights::Weight};
 use primitives::cid::number::parse_cid_number_parts_bytes;
 use scale_info::TypeInfo;
 
@@ -38,9 +37,4 @@ impl<T: Config> Pallet<T> {
             }
         });
     }
-}
-
-/// 按登记恰好达标的最坏路径预留两次读取和两次写入。 / Reserve two readings and two writings according to the worst path that the registration just meets the standard.
-pub(crate) fn weight<T: Config>() -> Weight {
-    Weight::from_parts(10_000_000, 6_000).saturating_add(T::DbWeight::get().reads_writes(2, 2))
 }

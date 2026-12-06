@@ -21,114 +21,147 @@ pub(crate) async fn admin_list_citizens(
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let (scope_province_code, scope_city_code) =
-        match resolve_citizen_query_scope(&auth_ctx, &query) {
-            Ok(v) => v,
-            Err(resp) => return resp,
-        };
-
-    let keyword = query.keyword.unwrap_or_default();
-    let page_size = query.page_size.or(query.limit).unwrap_or(50).clamp(1, 100);
-    if query.offset.unwrap_or(0) > 0 {
-        return api_error(
-            StatusCode::BAD_REQUEST,
-            1001,
-            "offset pagination is not supported",
-        );
+    let (province, city, town) = match citizen_query_scope(&auth_ctx) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
+    let cid = query.cid_number.as_deref().unwrap_or_default().trim();
+    if !cid.is_empty()
+        && (onchina::codes::validate_cid_number_format(cid).is_err()
+            || !matches!(cid.split('-').nth(1).and_then(|part| part.get(..4)), Some("CTZN" | "NATP")))
+    {
+        return api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号");
     }
-    let page = match state.db.list_citizens_page(
-        keyword.as_str(),
-        scope_province_code.as_deref(),
-        scope_city_code.as_deref(),
-        query.cursor.as_deref(),
-        page_size,
-    ) {
-        Ok(v) => v,
-        Err(e) if e == "invalid page cursor" => {
+    let size = query.page_size.or(query.limit).unwrap_or(50).clamp(1, 100);
+    if query.offset.unwrap_or(0) > 0 || (!cid.is_empty() && query.cursor.is_some()) {
+        return api_error(StatusCode::BAD_REQUEST, 1001, "invalid pagination");
+    }
+
+    let db = state.db.clone();
+    let local_cid = cid.to_owned();
+    let local = tokio::task::spawn_blocking(move || {
+        db.list_citizens_page(
+            &local_cid,
+            province,
+            city,
+            town,
+            query.cursor.as_deref(),
+            if local_cid.is_empty() { size } else { 1 },
+        )
+    });
+    let chain = async {
+        if cid.is_empty() {
+            return None;
+        }
+        Some(onchina::chain_identity::read_finalized_citizen_identity(cid).await)
+    };
+    let (chain, page) = tokio::join!(chain, local);
+    let page = match page.map_err(|error| error.to_string()).and_then(|result| result) {
+        Ok(page) => page,
+        Err(error) if error == "invalid page cursor" => {
             return api_error(StatusCode::BAD_REQUEST, 1001, "invalid page cursor");
         }
-        Err(e) => {
-            tracing::warn!(error = %e, "admin_list_citizens failed");
-            return api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                1004,
-                "citizen query failed",
-            );
+        Err(error) => {
+            tracing::warn!(%error, "admin_list_citizens failed");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "citizen query failed");
         }
     };
+
+    let mut lookup = None;
+    let mut chain_unavailable = false;
+    let mut registrars = std::collections::HashMap::new();
+    match chain {
+        Some(Ok(snapshot)) => {
+            let registrar = match snapshot.registrar_cid_number.as_deref() {
+                Some(bytes) if !bytes.is_empty() && bytes != b"SELF" => {
+                    let registrar = String::from_utf8_lossy(bytes);
+                    let name = match onchina::chain_identity::finalized_registrar_name(
+                        &registrar, snapshot.finalized_block_hash,
+                    ).await {
+                        Ok(name) => name,
+                        Err(error) => {
+                            tracing::warn!(%error, "resolve citizen registrar name failed");
+                            registrar.into_owned()
+                        }
+                    };
+                    Some(name)
+                }
+                _ => None,
+            };
+            registrars.insert(cid.to_owned(), registrar);
+            lookup = Some(serde_json::json!({
+                "cidNumber": cid,
+                "status": snapshot.cid_status.as_str(),
+                "identityLevel": if snapshot.cid_status != onchina::chain_identity::FinalizedCidStatus::Active {
+                    None
+                } else if snapshot.candidate.is_some() {
+                    Some("CANDIDATE")
+                } else if snapshot.voting.is_some() {
+                    Some("VOTING")
+                } else {
+                    None
+                }
+            }));
+        }
+        Some(Err(error)) => {
+            tracing::warn!(%error, "read citizen CID failed");
+            chain_unavailable = true;
+        }
+        None if !page.items.is_empty() => {
+            let cids = page.items.iter().map(|row| row.cid_number.as_str()).collect::<Vec<_>>();
+            match onchina::chain_identity::read_finalized_cid_registrars(&cids).await {
+                Ok(names) => registrars = names,
+                Err(error) => {
+                    tracing::warn!(%error, "read citizen registrars failed");
+                    chain_unavailable = true;
+                }
+            }
+        }
+        None => {}
+    }
 
     Json(ApiResponse {
         code: 0,
         message: "ok".to_string(),
-        data: page,
-    })
-    .into_response()
+        data: serde_json::json!({
+            "items": page.items,
+            "pageSize": page.page_size,
+            "nextCursor": page.next_cursor,
+            "hasMore": page.has_more,
+            "registrars": registrars,
+            "chainLookup": lookup,
+            "chainUnavailable": chain_unavailable,
+        }),
+    }).into_response()
 }
 
-fn resolve_citizen_query_scope(
-    auth_ctx: &onchina::authentication::login::AdminAuthContext,
-    query: &CitizensQuery,
-) -> Result<(Option<String>, Option<String>), axum::response::Response> {
-    onchina::authorization::rules::ensure_registry_admin(auth_ctx)?;
-    let scope = onchina::authorization::get_visible_scope(auth_ctx);
+type CitizenQueryScope = (Option<&'static str>, Option<&'static str>, Option<&'static str>);
+
+fn citizen_query_scope(
+    ctx: &onchina::authentication::login::AdminAuthContext,
+) -> Result<CitizenQueryScope, axum::response::Response> {
+    onchina::authorization::rules::ensure_registry_admin(ctx)?;
+    let scope = onchina::authorization::get_visible_scope(ctx);
     if !scope.can_write {
-        return Err(api_error(
-            StatusCode::FORBIDDEN,
-            1003,
-            "当前登录无公民办理权限",
-        ));
+        return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无公民办理权限"));
     }
-    let province_name = query
-        .province_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string)
-        .or_else(|| scope.locked_province_name.clone())
-        .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "province_name is required"))?;
-    let city_name = query
-        .city_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string)
-        .or_else(|| scope.locked_city_name.clone())
-        .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "city_name is required"))?;
-    if !scope.includes_province(province_name.as_str()) {
-        return Err(api_error(
-            StatusCode::FORBIDDEN,
-            1003,
-            "province_name out of current admin scope",
-        ));
+    if scope.nationwide {
+        return Ok((None, None, None));
     }
-    if !scope.includes_city(city_name.as_str()) {
-        return Err(api_error(
-            StatusCode::FORBIDDEN,
-            1003,
-            "city_name out of current admin scope",
-        ));
-    }
-    let Some(province) = onchina::codes::china::provinces()
-        .iter()
-        .find(|p| p.province_name == province_name)
-    else {
-        return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            1001,
-            "unknown province_name",
-        ));
+    let invalid_scope = || api_error(StatusCode::FORBIDDEN, 1003, "当前岗位辖区无效");
+    let province = scope.locked_province_name.as_deref().ok_or_else(invalid_scope)?;
+    let province_code = onchina::codes::china::province_code_by_name(province)
+        .ok_or_else(invalid_scope)?;
+    let Some(city) = scope.locked_city_name.as_deref() else {
+        return Ok((Some(province_code), None, None));
     };
-    let Some(city) = province.cities.iter().find(|c| c.city_name == city_name) else {
-        return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            1001,
-            "unknown city_name",
-        ));
-    };
-    Ok((
-        Some(province.province_code.to_string()),
-        Some(city.city_code.to_string()),
-    ))
+    let city_code = onchina::codes::china::city_code_by_name(province, city)
+        .ok_or_else(invalid_scope)?;
+    let town_code = scope.locked_town_name.as_deref()
+        .map(|town| onchina::codes::china::town_code_by_name(province, city, town)
+            .ok_or_else(invalid_scope))
+        .transpose()?;
+    Ok((Some(province_code), Some(city_code), town_code))
 }
 
 #[derive(Debug, serde::Deserialize)]

@@ -22,6 +22,8 @@ use sp_runtime::DispatchError;
 
 use crate::{AccountId, BlockNumber, PrivateEntity, PublicEntity, Runtime};
 
+pub(crate) mod genesis_registry;
+
 pub(crate) const PROGRESS: &[u8] = b":citizenchain:entity-migration:progress:v1";
 pub(crate) const RESULT: &[u8] = b":citizenchain:entity-migration:result:v1";
 const VERSION: u16 = 1;

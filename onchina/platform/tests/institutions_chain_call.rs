@@ -150,3 +150,23 @@ fn policy_calls_and_configure_decode_with_actual_runtime_fields() {
         );
     }
 }
+
+#[test]
+fn funds_calls_decode_with_exact_existing_runtime_arguments_and_no_tail() {
+    let source=[41;32]; let target=[42;32];
+    for safety in [false,true] {
+        let call=encode_funds_transfer(b"institution",b"TREASURY",source,target,u128::MAX,b"memo",safety);
+        let decoded=runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
+        assert_eq!(decoded.encode(),call.call_data);
+        assert!(matches!(decoded,runtime::RuntimeCall::Multisig(_)));
+        assert_eq!(call.call_data[..2],[17,u8::from(safety)]);
+        let args=&call.call_data[2..];
+        let prefix=if safety {(b"institution".to_vec(),b"TREASURY".to_vec()).encode()}else{(Some(b"institution".to_vec()),Some(b"TREASURY".to_vec())).encode()};
+        assert_eq!(args,[prefix,(source,target,u128::MAX,b"memo".to_vec()).encode()].concat());
+    }
+    for call in [encode_funds_sweep(b"institution",b"TREASURY",source,123),encode_funds_vote(u128::MAX,b"FROZEN",false)] {
+        let decoded=runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
+        assert_eq!(decoded.encode(),call.call_data);
+        let mut tail=call.call_data;tail.push(0);assert!(runtime::RuntimeCall::decode_all(&mut tail.as_slice()).is_err());
+    }
+}

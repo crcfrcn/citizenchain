@@ -126,7 +126,7 @@ pub struct InstitutionPolicyProposal {
 
 /// 法定代表人公开信息目标变更。 / The objective of the legal representative's disclosure of information has been changed.
 ///
-/// 姓、名和人员 CID 一起设置或清空，并与法定代表人岗位任职一致。 / The surname, first name and personnel CID shall be set or emptied together, and shall be consistent with the position of the legal representative.
+/// 姓、名和人员 CID 一起登记或更换，并与法定代表人岗位任职一致。 / Names and person CID are recorded or replaced together and match the representative appointment.
 #[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
 pub enum InstitutionLegalRepresentativeChange {
     /// 任命或更换法定代表人，完整公开人员字段必须同时写入。 / When appointing or replacing a legal representative, the full public personnel field must be written at the same time.
@@ -135,7 +135,7 @@ pub enum InstitutionLegalRepresentativeChange {
         given_name: Vec<u8>,
         person_cid: Vec<u8>,
     },
-    /// 解除当前法定代表人，完整公开人员字段必须同时清空。 / To remove the current legal representative, the complete public personnel field must be emptied at the same time.
+    /// 保留原编码以解码历史调用；当前有法定代表人时必须整体更换。 / Retained for historical decoding; an appointed representative must be replaced atomically.
     Clear,
 }
 
@@ -224,4 +224,15 @@ impl InstitutionGovernanceResultHandler for () {
             "InstitutionGovernanceResultHandlerNotConfigured",
         ))
     }
+}
+
+
+/// A registration officer directly registers an institution with its initial configuration.
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct NewInstitutionRegistration {
+    pub names: [Vec<u8>; 6],
+    pub town_code: Vec<u8>,
+    pub parent_cid: Option<Vec<u8>>,
+    pub representative: crate::LegalRepresentative<Vec<u8>, Vec<u8>>,
+    pub governance_members: Vec<Vec<u8>>,
 }

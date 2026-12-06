@@ -198,7 +198,7 @@ pub(crate) async fn validate_current_assignment(
 }
 
 /// 本地资料写入也要有当前岗位的对应业务发起权限；不因“已登录”授予写权。 / Local data writing also requires the corresponding business initiation authority of the current position; the writing authority is not granted because it has been "logged in".
-pub(crate) async fn validate_selected_permission(
+pub async fn validate_selected_permission(
     _state: &AppState,
     ctx: &AdminAuthContext,
     module: Option<&[u8]>,

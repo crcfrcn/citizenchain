@@ -271,3 +271,13 @@ async fn account_errors_keep_real_binding_and_authentication_semantics_without_r
         assert!(!body["traceId"].as_str().unwrap().is_empty());
     }
 }
+
+#[test]
+fn funds_routes_remain_platform_owned_and_use_the_original_submit_endpoint() {
+    let routes=platform_routes();
+    let funds=routes.iter().filter(|r|r.description.path.contains("/funds")).collect::<Vec<_>>();
+    assert_eq!(funds.len(),5);
+    assert!(funds.iter().all(|r|r.description.group=="admin"));
+    assert_eq!(funds.iter().filter(|r|r.description.methods==["GET"]).count(),2);
+    assert!(!routes.iter().any(|r|r.description.path=="/api/institutions/{cid_number}/funds/submit"));
+}

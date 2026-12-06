@@ -37,6 +37,11 @@ pub(crate) fn do_update_institution_info<T: pallet::Config>(
     }
 
     let info = Institutions::<T>::get(&cid_number).ok_or(Error::<T>::InstitutionNotFound)?;
+    ensure!(
+        crate::pallet::InstitutionRegistrarByCid::<T>::get(&cid_number)
+            .is_some_and(|registered| registered.as_slice() == actor_cid_number.as_slice()),
+        Error::<T>::RegistryAuthorityDenied
+    );
     // 授权唯一真源:签名人须任职有登记权限的注册局岗位。 / The sole authorization source: the signer must hold a registrar role with registration permission.
     ensure!(
         T::RegistryAuthority::can_register_institution_origin(

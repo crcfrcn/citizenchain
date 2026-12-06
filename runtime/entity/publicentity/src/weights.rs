@@ -25,6 +25,7 @@ pub trait WeightInfo {
     /// No legacy initialization path exists. This is a safety envelope, not a new benchmark.
 
 
+    fn register_institution() -> Weight;
     fn update_institution_info() -> Weight;
     fn register_institution_roles(n: u32, r: u32, p: u32, a: u32) -> Weight;
     fn add_institution_account() -> Weight;
@@ -36,6 +37,12 @@ pub trait WeightInfo {
 }
 pub struct SubstrateWeight<T>(PhantomData<T>);
 impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
+    /// Measured direct registration envelope for FRG, CREG and a subordinate branch.
+    /// See `runtime/tests/institution-registration-weights.json` for the profiles.
+    fn register_institution() -> Weight {
+        Weight::from_parts(24_000_000_000, 1_088_222)
+            .saturating_add(T::DbWeight::get().reads_writes(31, 18))
+    }
 	/// Storage: `PublicManage::Institutions` (r:2 w:1)
 	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
 	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
@@ -454,6 +461,12 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	}
 }
 impl WeightInfo for () {
+    /// Measured direct registration envelope for FRG, CREG and a subordinate branch.
+    /// See `runtime/tests/institution-registration-weights.json` for the profiles.
+    fn register_institution() -> Weight {
+        Weight::from_parts(24_000_000_000, 1_088_222)
+            .saturating_add(RocksDbWeight::get().reads_writes(31, 18))
+    }
 	/// Storage: `PublicManage::Institutions` (r:2 w:1)
 	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
 	/// Storage: `PrivateManage::Institutions` (r:1 w:0)

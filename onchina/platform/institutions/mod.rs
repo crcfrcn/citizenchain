@@ -23,10 +23,13 @@ mod unincorporated_org;
 
 pub use accounts::ChainAccountRow;
 pub(crate) use accounts::{
+    get_funds, quote_funds, prepare_funds, get_funds_proposals, prepare_funds_vote, recheck_funds,
+    PURPOSE_FUNDS_TRANSFER, PURPOSE_FUNDS_SWEEP, PURPOSE_FUNDS_FUND, PURPOSE_FUNDS_VOTE,
     create_account, delete_account, detail_accounts, list_accounts, reserved_account_names,
     PURPOSE_INSTITUTION_ADD_ACCOUNT, PURPOSE_INSTITUTION_CLOSE_ACCOUNT,
 };
 pub use chain_call::{
+    encode_funds_transfer, encode_funds_sweep, encode_funds_vote,
     chain_action_code, encode_propose_add_institution_account, encode_propose_close_institution,
     encode_propose_institution_governance, encode_propose_institution_policy,
     encode_register_institution_roles, ChainCall, ProposeAddInstitutionAccountArgs,

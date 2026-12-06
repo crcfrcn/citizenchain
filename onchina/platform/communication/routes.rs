@@ -124,6 +124,11 @@ fn platform_routes() -> Vec<modules::model::ModuleRoute> {
             &["GET"],
             get(institutions::list_accounts),
         ),
+        modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds", &["GET"], get(institutions::get_funds)),
+        modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/quote", &["POST"], post(institutions::quote_funds)),
+        modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/prepare", &["POST"], post(institutions::prepare_funds)),
+        modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/proposals", &["GET"], get(institutions::get_funds_proposals)),
+        modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/vote/prepare", &["POST"], post(institutions::prepare_funds_vote)),
         modules::model::ModuleRoute::new(
             "admin",
             "/api/institutions/{cid_number}/account/{account_name}",

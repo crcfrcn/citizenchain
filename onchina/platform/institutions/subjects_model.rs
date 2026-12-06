@@ -173,11 +173,8 @@ pub const VALID_DOC_TYPES: &[&str] =
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
-// serde 创建 DTO:字段是前端 JSON API 契约,7 个私权创建 handler 反序列化后按分支消费; / Serde creates DTO: The field is a front-end JSON API contract, and 7 private rights create handler deserialize and consume by branch;
-// subject_property 为第 6 步原子创建业务预留(当前接口固定关闭),非死代码。 / subject_property creates a business reservation for step 6 atoms (the current interface is fixedly closed), non-dead code.
-#[allow(dead_code)]
 pub struct CreateInstitutionInput {
-    /// 主体属性(G/F/S)。仅保留给第 6 步新原子创建业务的资料录入，当前接口固定关闭。 / Main attribute (G/F/S). Only keep the data entry for the new atom to create business in step 6, and the current interface is fixedly closed.
+    /// 机构主体属性，按登记类型及所属法人核验。 / Institution subject property, validated against the kind and parent.
     pub subject_property: String,
     pub p1: Option<String>,
     pub province_name: Option<String>,
@@ -206,6 +203,15 @@ pub struct CreateInstitutionInput {
     /// 合伙类型。private_type=PARTNERSHIP 时必传,其它类型不接收。 / Partnership type. private_type=PARTNERSHIP must be transmitted, and other types will not be accepted.
     #[serde(default)]
     pub partnership_kind: Option<String>,
+    #[serde(default)]
+    pub representative_family_name: String,
+    #[serde(default)]
+    pub representative_given_name: String,
+    #[serde(default)]
+    pub representative_person_cid: String,
+    #[serde(default)]
+    pub governance_members: Vec<String>,
+
 }
 
 /// 机构详情页提交的可编辑字段。私权类型由身份 ID 机构码决定,创建后不允许改。 / Editable fields submitted on the details page of the institution. The type of private rights is determined by the identity ID institution code, and it is not allowed to be changed after creation.
@@ -225,21 +231,6 @@ pub struct UpdateInstitutionInput {
     /// 所属法人 cid_number(仅 F 可设置;S/G 传值会被拒) / Affiliated legal person cid_number (only F can be set; S/G value transmission will be rejected)
     #[serde(default)]
     pub parent_cid_number: Option<String>,
-    /// 法定代表人姓、名、CID 与证件照资料在机构编辑保存时必填。 / The surname, first name, CID and ID photo materials of the legal representative are required when editing and saving by the institution.
-    #[serde(default)]
-    pub family_name: Option<String>,
-    #[serde(default)]
-    pub given_name: Option<String>,
-    #[serde(default)]
-    pub representative_cid: Option<String>,
-    #[serde(default)]
-    pub photo_path: Option<String>,
-    #[serde(default)]
-    pub photo_name: Option<String>,
-    #[serde(default)]
-    pub photo_mime: Option<String>,
-    #[serde(default)]
-    pub photo_size: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -290,17 +281,20 @@ impl InstitutionListFilter {
     pub fn sql_clause(&self) -> &'static str {
         match self {
             Self::Private => {
-                "AND s.category = 'PRIVATE_INSTITUTION' AND s.private_type IS NOT NULL"
+                "AND s.subject_kind = 'PRIVATE_INSTITUTION' AND s.private_type IS NOT NULL"
             }
             Self::Gov => {
-                "AND ((s.category = 'GOV_INSTITUTION'
-                       AND s.institution_code NOT IN ('NED', 'CEDU', 'GUN', 'SUN', 'GSCH', 'SFSC'))
+                "AND ((s.subject_kind = 'GOV_INSTITUTION'
+                       AND s.institution_code <> 'CREG'
+                       AND s.education_type IS NULL
+                       AND s.institution_code NOT IN ('NED', 'CEDU', 'GUN', 'SUN', 'JUN', 'GSCH', 'SFSC', 'JSCH'))
                       OR (s.institution_code IN ('SFGT', 'SFGP', 'UNIN')
-                          AND s.institution_code NOT IN ('NED', 'CEDU', 'GUN', 'SUN', 'GSCH', 'SFSC')
-                          AND par.category = 'GOV_INSTITUTION')))"
+                          AND s.institution_code NOT IN ('NED', 'CEDU', 'GUN', 'SUN', 'JUN', 'GSCH', 'SFSC', 'JSCH')
+                          AND par.subject_kind = 'GOV_INSTITUTION')))"
             }
             Self::Education => {
-                "AND s.institution_code IN ('GUN', 'SUN', 'GSCH', 'SFSC')"
+                "AND (s.institution_code IN ('NED', 'CEDU', 'GUN', 'SUN', 'JUN', 'GSCH', 'SFSC', 'JSCH')
+                       OR s.education_type IS NOT NULL)"
             }
         }
     }
@@ -337,6 +331,8 @@ pub struct InstitutionListRow {
     pub has_legal_personality: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_cid_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub registrar_cid_number: Option<String>,
     pub account_count: usize,
     pub created_at: DateTime<Utc>,
     /// 创建该机构的登录管理员姓；与管理员记录字段同名，不保存合并姓名。 / Create the login administrator surname of the institution; the same name as the administrator record field, and the merged name is not saved.

@@ -897,9 +897,10 @@ pub(crate) trait CitizenWrites {
     fn allocate_citizen_id_conn(conn: &mut impl postgres::GenericClient) -> Result<i64, String>;
     fn list_citizens_page(
         &self,
-        keyword: &str,
+        cid_number: &str,
         province_code: Option<&str>,
         city_code: Option<&str>,
+        town_code: Option<&str>,
         cursor: Option<&str>,
         page_size: usize,
     ) -> Result<PageResult<CitizenRow>, String>;
@@ -1137,17 +1138,18 @@ impl CitizenWrites for Db {
 
     fn list_citizens_page(
         &self,
-        keyword: &str,
+        cid_number: &str,
         province_code: Option<&str>,
         city_code: Option<&str>,
+        town_code: Option<&str>,
         cursor: Option<&str>,
         page_size: usize,
     ) -> Result<PageResult<CitizenRow>, String> {
-        let keyword = keyword.trim();
         let cursor = decode_db_page_cursor(cursor)?;
-        let keyword = keyword.to_string();
+        let cid_number = cid_number.to_owned();
         let province_code = province_code.map(str::to_string);
         let city_code = city_code.map(str::to_string);
+        let town_code = town_code.map(str::to_string);
         self.with_client(move |conn| {
             let cursor_created_at = cursor.map(|c| c.created_at);
             let cursor_id = cursor.map(|c| c.id).unwrap_or(i64::MAX);
@@ -1173,16 +1175,8 @@ impl CitizenWrites for Db {
                               AND s.record_kind = 'CITIZEN'
                              WHERE ($1::text IS NULL OR c.province_code = $1)
                                AND ($2::text IS NULL OR c.city_code = $2)
-                               AND (
-                                    $3::text = ''
-                                    OR
-                                    c.cid_number = $3
-                                    OR c.passport_no = $3
-                                    OR c.family_name || c.given_name = $3
-                                    OR c.family_name = $3
-                                    OR c.given_name = $3
-                                    OR c.account_id = $3
-                               )
+                               AND ($7::text IS NULL OR c.town_code = $7)
+                               AND ($3::text = '' OR c.cid_number = $3)
                                AND (
                                     $4::timestamptz IS NULL
                                     OR c.created_at < $4
@@ -1193,10 +1187,11 @@ impl CitizenWrites for Db {
                     &[
                         &province_code,
                         &city_code,
-                        &keyword,
+                        &cid_number,
                         &cursor_created_at,
                         &cursor_id,
                         &fetch_limit,
+                        &town_code,
                     ],
                 )
                 .map_err(|e| format!("query citizens failed: {e}"))?;

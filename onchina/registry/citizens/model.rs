@@ -101,9 +101,7 @@ fn parse_passport_date(value: &str) -> Option<NaiveDate> {
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CitizensQuery {
-    pub(crate) keyword: Option<String>,
-    pub(crate) province_name: Option<String>,
-    pub(crate) city_name: Option<String>,
+    pub(crate) cid_number: Option<String>,
     pub(crate) cursor: Option<String>,
     pub(crate) page_size: Option<usize>,
     pub(crate) limit: Option<usize>,

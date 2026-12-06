@@ -1,0 +1,122 @@
+{
+  "hardware": "Apple M5 Pro, 48 GiB, macOS 27.0",
+  "executor": "FRAME compiled Wasm, isolated externalities, MaxEncodedLen proof estimation",
+  "production_runtime_writes": false,
+  "baseline_repetitions": 30,
+  "baseline_wasm_sha256": {
+    "registration": "3ffa1bdf1a8ca2a9260c2895727f5c0c211d4170e375f448918eedeb68053e6b",
+    "branch": "75a8a2e09a0dbca9e2295e5055a01fce78b4c6f559bf147d74c3d2154d01e0e6"
+  },
+  "bounded_input_repetitions": 10,
+  "bounded_input_wasm_sha256": "e995e9fb387fa44955ace40d53befce11eb11a8d910d5b587570b62163958edd",
+  "publicentity": {
+    "profiles": [
+      {
+        "scenario": "federal",
+        "ref_time_ps": 5224000000,
+        "measured_proof_bytes": 2203,
+        "estimated_proof_bytes": 1088222,
+        "reads": 31,
+        "writes": 18,
+        "bounded_input_run": {
+          "ref_time_ps": 3929000000,
+          "measured_proof_bytes": 2203,
+          "estimated_proof_bytes": 1088222,
+          "reads": 31,
+          "writes": 18
+        }
+      },
+      {
+        "scenario": "city",
+        "ref_time_ps": 21585000000,
+        "measured_proof_bytes": 466761,
+        "estimated_proof_bytes": 1088222,
+        "reads": 31,
+        "writes": 18,
+        "bounded_input_run": {
+          "ref_time_ps": 20912000000,
+          "measured_proof_bytes": 466761,
+          "estimated_proof_bytes": 1088222,
+          "reads": 31,
+          "writes": 18
+        }
+      },
+      {
+        "scenario": "branch",
+        "ref_time_ps": 18734000000,
+        "measured_proof_bytes": 462767,
+        "estimated_proof_bytes": 544606,
+        "reads": 24,
+        "writes": 12,
+        "bounded_input_run": {
+          "ref_time_ps": 18692000000,
+          "measured_proof_bytes": 462767,
+          "estimated_proof_bytes": 544606,
+          "reads": 24,
+          "writes": 12
+        }
+      }
+    ],
+    "charged": {
+      "ref_time_ps": 24000000000,
+      "proof_bytes": 1088222,
+      "reads": 31,
+      "writes": 18
+    }
+  },
+  "privateentity": {
+    "profiles": [
+      {
+        "scenario": "federal",
+        "ref_time_ps": 5255000000,
+        "measured_proof_bytes": 2129,
+        "estimated_proof_bytes": 544606,
+        "reads": 35,
+        "writes": 19,
+        "bounded_input_run": {
+          "ref_time_ps": 3796000000,
+          "measured_proof_bytes": 2129,
+          "estimated_proof_bytes": 544606,
+          "reads": 35,
+          "writes": 19
+        }
+      },
+      {
+        "scenario": "city",
+        "ref_time_ps": 21959000000,
+        "measured_proof_bytes": 466677,
+        "estimated_proof_bytes": 544606,
+        "reads": 35,
+        "writes": 19,
+        "bounded_input_run": {
+          "ref_time_ps": 20493000000,
+          "measured_proof_bytes": 466677,
+          "estimated_proof_bytes": 544606,
+          "reads": 35,
+          "writes": 19
+        }
+      },
+      {
+        "scenario": "branch",
+        "ref_time_ps": 19821000000,
+        "measured_proof_bytes": 462813,
+        "estimated_proof_bytes": 544606,
+        "reads": 27,
+        "writes": 13,
+        "bounded_input_run": {
+          "ref_time_ps": 18559000000,
+          "measured_proof_bytes": 462813,
+          "estimated_proof_bytes": 544606,
+          "reads": 27,
+          "writes": 13
+        }
+      }
+    ],
+    "charged": {
+      "ref_time_ps": 25000000000,
+      "proof_bytes": 544606,
+      "reads": 35,
+      "writes": 19
+    }
+  }
+}

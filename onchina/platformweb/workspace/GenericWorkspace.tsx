@@ -8,7 +8,7 @@ import { InstitutionDetailNavLayout } from './DetailLayout';
 
 import { Empty } from 'antd';
 import type { AdminAuth } from '../authentication/types';
-import { AccountManageSection } from '../accounts/AccountManageSection';
+import { AccountManageSection, InstitutionFundsPanel } from '../accounts/AccountManageSection';
 import { moduleEntries, moduleView, resolveModuleLanding } from './modules';
 import { OwnInstitutionInfoPanel } from '../institutions/InfoPanel';
 import { WorkspaceShell } from './WorkspaceShell';
@@ -27,6 +27,7 @@ function GenericOperations({ auth, requestedModule }: GenericWorkspaceProps) {
   });
   return <InstitutionDetailNavLayout initialActiveKey={requestedModule ? `module:${requestedModule}` : 'accounts'} items={[
     {key:'accounts',label:'账户管理',content:<AccountManageSection auth={auth}/>},
+    {key:'governance',label:'机构治理',content:<InstitutionFundsPanel auth={auth} cidNumber={auth.institutionCidNumber}/>},
     {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={auth.institutionCidNumber}/>},
     {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber}/>},
     {key:'representative',label:'法定代表人',content:<RepresentativeView auth={auth} cidNumber={auth.institutionCidNumber}/>},

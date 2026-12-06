@@ -129,6 +129,31 @@ pub struct ChainCall {
     pub call_data: Vec<u8>,
 }
 
+/// 复用Multisig原调用及原内部投票ABI，不新增钱包签名动作。
+pub fn encode_funds_transfer(cid: &[u8], role: &[u8], source: [u8; 32], target: [u8; 32], amount: u128, remark: &[u8], safety: bool) -> ChainCall {
+    let index = u8::from(safety);
+    let mut call_data = vec![17, index];
+    if safety { call_data.extend(cid.to_vec().encode()); call_data.extend(role.to_vec().encode()); }
+    else { call_data.extend(Some(cid.to_vec()).encode()); call_data.extend(Some(role.to_vec()).encode()); }
+    call_data.extend((source, target, amount, remark.to_vec()).encode());
+    ChainCall { action: chain_action_code(17, index), call_data }
+}
+
+pub fn encode_funds_sweep(cid: &[u8], role: &[u8], source: [u8; 32], amount: u128) -> ChainCall {
+    let mut call_data = vec![17, 2];
+    call_data.extend((cid.to_vec(), role.to_vec(), source, amount).encode());
+    ChainCall { action: chain_action_code(17, 2), call_data }
+}
+
+pub fn encode_funds_vote(proposal_id: u128, role: &[u8], approve: bool) -> ChainCall {
+    let mut call_data = vec![20, 0];
+    call_data.extend(proposal_id.encode());
+    // InternalVoteTicketClaim::InstitutionRole，Personal分支编号0。
+    call_data.push(1);
+    call_data.extend((role.to_vec(), approve).encode());
+    ChainCall { action: chain_action_code(20, 0), call_data }
+}
+
 /// 编码机构内部治理提案调用。字段顺序与 runtime call index 8 完全一致。 / Call for the internal governance proposal of the coding agency. The order of fields is exactly the same as that of runtime call index 8.
 pub fn encode_propose_institution_governance(args: &ProposeInstitutionGovernanceArgs) -> ChainCall {
     let pallet_index = if args.is_private {

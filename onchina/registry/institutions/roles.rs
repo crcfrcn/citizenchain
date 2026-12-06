@@ -46,6 +46,7 @@ pub(crate) async fn prepare_register_institution_roles(
         let ctx=require_admin_any(&state,&headers)?;authorization::rules::ensure_registry_admin(&ctx)?;
         if input.actor_role_code!=ctx.role_code {return Err(api_error(StatusCode::FORBIDDEN,1003,"办理岗位与所选会话不一致"));}
         let snapshot=fetch_registration_snapshot(&input.cid_number).await.map_err(read_error)?;
+        super::directory::require_registrar(&ctx, &input.cid_number, Some(snapshot.block_hash)).await?;
         let hash=hex::decode(input.expected_state_hash.strip_prefix("0x").ok_or_else(||input_error("登记状态哈希无效".into()))?).map_err(|_|input_error("登记状态哈希无效".into()))?;
         if hash.as_slice()!=snapshot.state_hash() {return Err(api_error(StatusCode::CONFLICT,1007,"岗位登记状态已变化，请重新审阅"));}
         let actor=chain_runtime::identity_from_binding_parts(&ctx.institution_code,Some(&ctx.institution_cid_number)).map_err(read_error)?;

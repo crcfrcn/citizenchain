@@ -6,6 +6,7 @@ import { Alert, Button, Card, Input, Modal, Select, Space, Table, Typography } f
 import { GovernanceReview, GovernanceStatus, useGovernanceState, type GovernanceDraft, type GovernanceViewProps } from './GovernanceReview';
 import { assignmentSummary, dateFromDay, dayFromDate, governanceProposers, validateAssignments, type GovernanceRole, type GovernanceState, type InstitutionGovernanceAssignmentTargetInput } from './governance';
 import { notice } from '../controls/notice';
+import { usePasskeyRegistration } from '../authentication/usePasskey';
 import { CID_MODAL_Z_INDEX } from '../controls/modalStack';
 export type AssignmentRow = {
     personCid: string;
@@ -39,6 +40,14 @@ export function AssignmentsView(props: GovernanceViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
     return <AssignmentsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.bindingRevision}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
 }
+function AssignmentPasskeyButton() {
+    const { registered, busy, register } = usePasskeyRegistration();
+    if (registered === null) return null;
+    return <Button size="small" loading={busy} onClick={() => void register()}>
+      {registered ? '更新' : '未设置'}
+    </Button>;
+}
+
 function AssignmentsPanel(props: GovernanceViewProps) {
     const { state, error, loading, reload } = useGovernanceState(props);
     const [roleCode, setRoleCode] = useState<string>();
@@ -70,6 +79,9 @@ function AssignmentsPanel(props: GovernanceViewProps) {
             { title: '任期结束', render: (_, a) => role?.termRequired ? dateFromDay(a.termEnd) || '-' : '无任期' },
             { title: '状态', render: (_, a) => a.effective ? '有效' : a.active ? '未生效或已到期' : '已结束' },
             { title: '任职来源', dataIndex: 'sourceLabel' },
+            { title: '操作', render: (_, a) => state.cidNumber === props.auth.institutionCidNumber
+                    && role?.roleCode === props.auth.roleCode
+                    && a.personCid === props.auth.personCid ? <AssignmentPasskeyButton/> : null },
         ]}/>
     <Modal cancelText="取消" title={`调整${role?.roleName ?? ''}任职`} open={edit} onCancel={() => setEdit(false)} onOk={confirm} okText="核对变更" width={800} zIndex={CID_MODAL_Z_INDEX.business}>
       <Alert type="info" message="提交完整目标任职集合；任职人员必须具有有效identity绑定。日期按UTC日序提交。"/>

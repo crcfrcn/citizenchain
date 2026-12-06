@@ -8,9 +8,14 @@ fn city_registration_counts_first_identity_once_for_the_actual_registry() {
         let registry = cid(CITY_REGISTRY_CID);
         let voting_cid = citizen_cid_number("city-voting");
         let candidate_cid = citizen_cid_number("city-candidate");
-        // 占号与正式登记由不同机构办理，累计只归正式登记方。 / The occupation number and official registration are handled by different institutions, and the cumulative one only belongs to the official registration party.
         occupy_tag_as("city-voting", 1);
         occupy_tag_as("city-candidate", 2);
+        for number in [&voting_cid, &candidate_cid] {
+            CidRegistry::<Test>::mutate(cid(number), |record| {
+                record.as_mut().expect("occupied CID").registrar_cid_number =
+                    cid(SELF_OCCUPY_REGISTRAR);
+            });
+        }
         assert_eq!(CityRegistryProgress::<Test>::get(&registry).registered, 0);
 
         let register = |signature| {
@@ -28,7 +33,33 @@ fn city_registration_counts_first_identity_once_for_the_actual_registry() {
             register(Default::default()),
             Error::<Test>::InvalidCitizenSignature
         );
+        assert_eq!(
+            CidRegistry::<Test>::get(cid(&voting_cid)).expect("record").registrar_cid_number,
+            cid(SELF_OCCUPY_REGISTRAR)
+        );
         assert_ok!(register(valid_signature()));
+        assert_eq!(
+            CidRegistry::<Test>::get(cid(&voting_cid)).expect("record").registrar_cid_number,
+            registry
+        );
+        assert_noop!(
+            Identity::revoke_cid(
+                RuntimeOrigin::signed(100),
+                registrar_cid_number(),
+                registrar_role_code(),
+                cid(&voting_cid),
+            ),
+            Error::<Test>::UnauthorizedRegistrar
+        );
+        assert_noop!(
+            Identity::revoke_identity(
+                RuntimeOrigin::signed(100),
+                registrar_cid_number(),
+                registrar_role_code(),
+                cid(&voting_cid),
+            ),
+            Error::<Test>::UnauthorizedRegistrar
+        );
         assert_noop!(
             register(valid_signature()),
             Error::<Test>::VotingIdentityAlreadyExists
@@ -48,6 +79,10 @@ fn city_registration_counts_first_identity_once_for_the_actual_registry() {
         assert_ok!(candidate(1, &voting_cid));
         assert_eq!(CityRegistryProgress::<Test>::get(&registry).registered, 1);
         assert_ok!(candidate(2, &candidate_cid));
+        assert_eq!(
+            CidRegistry::<Test>::get(cid(&candidate_cid)).expect("record").registrar_cid_number,
+            registry
+        );
         assert_eq!(CityRegistryProgress::<Test>::get(&registry).registered, 2);
         assert_eq!(
             CityRegistryProgress::<Test>::get(registrar_cid_number()).registered,

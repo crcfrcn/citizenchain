@@ -247,58 +247,131 @@ fn register<T: Config>(
     .expect("benchmark voting identity registration must succeed");
 }
 
+fn setup_three_wallet_registration<T: Config>(
+    tag: u32,
+) -> (Authority<T::AccountId>, VotingIdentityPayload<T::AccountId>) {
+    let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
+    PopulationReadyDate::<T>::put(today);
+    let authority = T::CitizenIdentityAuthority::benchmark_registration_authority()
+        .expect("registration benchmark requires a fully staffed city registrar");
+    let cid = citizen_cid(tag);
+    let registrar = CidNumberBound::truncate_from(SELF_OCCUPY_REGISTRAR.to_vec());
+    let [main, first, second] = [21, 22, 23].map(T::BenchmarkHelper::registration_wallet);
+    seed_occupied::<T>(&registrar, &cid, &main);
+    CidByAccountId::<T>::insert(&first, &cid);
+    CidByAccountId::<T>::insert(&second, &cid);
+    BackupAccountsByCid::<T>::insert(&cid, [first, second]);
+    crate::CityRegistryProgress::<T>::mutate(&authority.1, |progress| progress.registered = 1_000);
+    let payload = voting_payload::<T>(
+        main, cid, authority.3.clone(), authority.4.clone(), b"GZ01801", today, 20991231,
+    );
+    (authority, payload)
+}
+
+fn registration_signature<T: Config>(
+    cid: &CidNumberBound,
+    payload: &(impl Encode + Clone),
+    envelope: bool,
+) -> (u64, u64, crate::pallet::SignatureOf<T>) {
+    let version = VotingEligibilityVersionCount::<T>::get(cid);
+    let expires = <T::TimeProvider as frame_support::traits::UnixTime>::now()
+        .as_secs().saturating_add(MAX_CID_AUTHORIZATION_LIFETIME_SECS);
+    let authorization = CitizenIdentityAuthorization {
+        genesis_hash: genesis_hash::<T>(),
+        payload: payload.clone(),
+        expected_identity_version: version,
+        expires_at: expires,
+    };
+    let message = primitives::sign::signing_message(
+        primitives::sign::OP_SIGN_CITIZEN_IDENTITY, &authorization.encode(),
+    );
+    // The third registered wallet signs. Raw ML-DSA runs the verifier against all three keys.
+    let signature = T::BenchmarkHelper::registration_sign(23, &message, envelope);
+    (version, expires, signature)
+}
+
+fn registration_candidate<T: Config>(
+    voting: VotingIdentityPayload<T::AccountId>,
+) -> CandidateIdentityPayload<T::AccountId> {
+    let mut payload = candidate_payload::<T>(voting);
+    payload.family_name = FamilyName::truncate_from(alloc::vec![b'a'; crate::PERSON_NAME_MAX_BYTES as usize]);
+    payload.given_name = GivenName::truncate_from(alloc::vec![b'b'; crate::PERSON_NAME_MAX_BYTES as usize]);
+    payload
+}
+
 #[benchmarks]
 mod benchmarks {
     use super::*;
 
     #[benchmark]
     fn register_voting_identity() {
-        let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        PopulationReadyDate::<T>::put(today);
-        let (authority, payload, signer) = setup_registration::<T>(1, today, 20991231);
-        let cid_number = payload.cid_number.clone();
-        let (expected_identity_version, expires_at, signature) =
-            identity_signature::<T>(&signer, &payload.cid_number, &payload);
+        let (authority, payload) = setup_three_wallet_registration::<T>(1);
+        let cid = payload.cid_number.clone();
+        let (version, expires, signature) = registration_signature::<T>(&cid, &payload, false);
 
         #[extrinsic_call]
-        _(
-            RawOrigin::Signed(authority.0),
-            authority.1,
-            authority.2,
-            payload,
-            expected_identity_version,
-            expires_at,
-            signature,
-        );
+        _(RawOrigin::Signed(authority.0), authority.1, authority.2, payload, version, expires, signature);
 
-        assert!(VotingIdentityByCid::<T>::contains_key(cid_number));
+        assert!(VotingIdentityByCid::<T>::contains_key(cid));
+    }
+
+    #[benchmark(extra)]
+    fn register_voting_identity_envelope() {
+        let (authority, payload) = setup_three_wallet_registration::<T>(1);
+        let cid = payload.cid_number.clone();
+        let (version, expires, signature) = registration_signature::<T>(&cid, &payload, true);
+
+        #[extrinsic_call]
+        register_voting_identity(RawOrigin::Signed(authority.0), authority.1, authority.2, payload, version, expires, signature);
+
+        assert!(VotingIdentityByCid::<T>::contains_key(cid));
     }
 
     #[benchmark]
     fn upgrade_to_candidate_identity() {
-        let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        PopulationReadyDate::<T>::put(today);
-        let (authority, voting, signer) = setup_registration::<T>(2, today, 20991231);
-        register::<T>(&authority, voting.clone(), &signer);
-        let payload = candidate_payload::<T>(voting);
-        let cid_number = payload.voting.cid_number.clone();
-        let (expected_identity_version, expires_at, signature) =
-            identity_signature::<T>(&signer, &payload.voting.cid_number, &payload);
+        let (authority, voting) = setup_three_wallet_registration::<T>(2);
+        let payload = registration_candidate::<T>(voting);
+        let cid = payload.voting.cid_number.clone();
+        let (version, expires, signature) = registration_signature::<T>(&cid, &payload, false);
 
         #[extrinsic_call]
-        _(
-            RawOrigin::Signed(authority.0),
-            authority.1,
-            authority.2,
-            payload,
-            expected_identity_version,
-            expires_at,
-            signature,
-        );
+        _(RawOrigin::Signed(authority.0), authority.1, authority.2, payload, version, expires, signature);
 
-        assert!(crate::pallet::CandidateIdentityByCid::<T>::contains_key(
-            cid_number
-        ));
+        assert!(crate::pallet::CandidateIdentityByCid::<T>::contains_key(cid));
+    }
+
+    #[benchmark(extra)]
+    fn upgrade_to_candidate_identity_envelope() {
+        let (authority, voting) = setup_three_wallet_registration::<T>(2);
+        let payload = registration_candidate::<T>(voting);
+        let cid = payload.voting.cid_number.clone();
+        let (version, expires, signature) = registration_signature::<T>(&cid, &payload, true);
+
+        #[extrinsic_call]
+        upgrade_to_candidate_identity(RawOrigin::Signed(authority.0), authority.1, authority.2, payload, version, expires, signature);
+
+        assert!(crate::pallet::CandidateIdentityByCid::<T>::contains_key(cid));
+    }
+
+    #[benchmark(extra)]
+    fn upgrade_to_candidate_identity_existing_vote() {
+        let (authority, voting) = setup_three_wallet_registration::<T>(3);
+        let cid = voting.cid_number.clone();
+        let mut previous = voting.clone();
+        previous.residence_town_code = b"GZ01802".to_vec().try_into().expect("previous town fits");
+        let (version, expires, signature) = registration_signature::<T>(&cid, &previous, false);
+        Pallet::<T>::register_voting_identity(
+            RawOrigin::Signed(authority.0.clone()).into(),
+            authority.1.clone(), authority.2.clone(), previous, version, expires, signature,
+        ).expect("benchmark prior voting identity must succeed");
+
+        let payload = registration_candidate::<T>(voting);
+        let (version, expires, signature) = registration_signature::<T>(&cid, &payload, false);
+
+        #[extrinsic_call]
+        upgrade_to_candidate_identity(RawOrigin::Signed(authority.0), authority.1, authority.2, payload, version, expires, signature);
+
+        assert!(crate::pallet::CandidateIdentityByCid::<T>::contains_key(cid));
     }
 
     #[benchmark]

@@ -62,7 +62,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
   const account = (byte: string) => '0x' + byte.repeat(32);
   async function mount(options: {
     identity?: Level; failedBinding?: boolean; inactiveBinding?: boolean;
-    initialFailure?: boolean; delayedFirst?: boolean; stableRevision?: boolean;
+    initialFailure?: boolean; delayedFirst?: boolean; stableRevision?: boolean; missingBackups?: boolean;
     canWrite?: boolean; underAge?: boolean; rejectAdmin?: boolean; conflictAt?: 'prepare' | 'complete';
   } = {}) {
     vi.resetModules();
@@ -84,7 +84,14 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const walletSign = vi.fn(async () => ({ accountId: account('55'), signature: 'fixture-wallet-signature' }));
     let actual: Level = options.identity ?? 'none';
     let preparedLevel: 'voting' | 'candidate' | undefined;
-    const submit = vi.fn(async () => { if (preparedLevel) actual = preparedLevel; return { txHash: 'fixture-transaction' }; });
+    const wallets = [account('22'), account('66'), account('77')];
+    let rebind: { slot: number; newAccountId: string } | null = null;
+    let rebound = false;
+    const submit = vi.fn(async () => {
+      if (preparedLevel) actual = preparedLevel;
+      if (rebind) { wallets[rebind.slot] = rebind.newAccountId; rebound = true; }
+      return { txHash: 'fixture-transaction' };
+    });
     const error = vi.fn();
     vi.doMock('@gmb/onchina-platform/authentication/passkeyClient', () => ({ assertPasskey: assertion, PASSKEY_ASSERTION_HEADER: 'x-passkey-assertion' }));
     vi.doMock('@gmb/onchina-platform/qr/useChainSign', () => ({ useChainSign: (title: string) => ({ signChain: title.startsWith('请新钱包') ? walletSign : adminSign, chainSignModal: null }), submitChainSign: submit }));
@@ -98,7 +105,8 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     let release!: (level: Level) => void;
     const response = (data: unknown) => new Response(JSON.stringify({ code: 0, data }));
     const binding = (cid: string, level: Level) => ({ cidNumber: cid, cidStatus: 'ACTIVE',
-      bindingActive: !(reads > 1 && options.inactiveBinding), accountId: reads === 1 || options.stableRevision ? account('22') : account('33'),
+      bindingActive: !(reads > 1 && options.inactiveBinding), accountId: rebound ? wallets[0] : reads === 1 || options.stableRevision ? account('22') : account('33'),
+      backups: options.missingBackups ? null : [wallets[1], wallets[2]],
       bindingRevision: options.stableRevision ? 1 : reads, votingIdentity: level !== 'none', candidateIdentity: level === 'candidate',
       finalizedBlockNumber: reads, finalizedBlockHash: 'fixture-block', genesisHash: 'fixture-genesis' });
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
@@ -120,7 +128,10 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         if (options.conflictAt === 'complete') { actual = 'candidate'; return new Response(JSON.stringify({ code: 1005, message: '已是竞选身份，不能再次更换或签名' }), { status: 409 }); }
         return response({ requestId: 'fixture-admin-request', identitySignRequest: 'fixture-admin-code' });
       }
-      if (path.endsWith('/rebind/prepare')) return response({ requestId: 'fixture-rebind-request', walletSignRequest: 'fixture-new-wallet-code' });
+      if (path.endsWith('/rebind/prepare')) {
+        rebind = JSON.parse(String(init?.body));
+        return response({ requestId: 'fixture-rebind-request', walletSignRequest: 'fixture-new-wallet-code' });
+      }
       if (path.endsWith('/rebind/submit')) return response({ requestId: 'fixture-rebind-admin', signRequest: 'fixture-rebind-admin-code' });
       throw new Error('unexpected request: ' + path);
     });
@@ -133,9 +144,25 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const render = (cid = citizen.cidNumber) => React.act(async () => root.render(React.createElement(CitizenDetailPage, { auth: auth as never, citizen: { ...citizen, cidNumber: cid } as never, canWrite: options.canWrite !== false, onBack: vi.fn(), onUpdated })));
     const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
     await render(); await flush();
-    const row = (label: string) => [...document.querySelectorAll('.ant-descriptions-item-label')].find(node => node.textContent === label)!.closest('tr')!;
-    const button = (text: string, label?: string) => [...(label ? row(label) : document).querySelectorAll('button')].find(node => node.textContent?.replace(/\s/g, '') === text) as HTMLButtonElement | undefined;
-    const click = async (text: string, label?: string) => { expect(button(text, label), text).toBeTruthy(); await React.act(async () => button(text, label)!.click()); await flush(); };
+    const row = (label: string, index = 0) => [...document.querySelectorAll('.ant-descriptions-item-label')].filter(node => node.textContent === label)[index]!.closest('tr')!;
+    const button = (text: string, label?: string, index = 0) => [...(label ? row(label, index) : document).querySelectorAll('button')].find(node => node.textContent?.replace(/\s/g, '') === text) as HTMLButtonElement | undefined;
+    const click = async (text: string, label?: string, index = 0) => { expect(button(text, label, index), text).toBeTruthy(); await React.act(async () => button(text, label, index)!.click()); await flush(); };
+    const signIdentity = async (wallet: '主账户' | '第一个副账户' | '第二个副账户' = '主账户') => {
+      await click('签名', '身份上链');
+      const option = document.querySelector<HTMLButtonElement>(`[role="dialog"] button[aria-label="${wallet}"]`);
+      if (option) {
+        await React.act(async () => option.click());
+        await flush();
+      }
+    };
+    const enterAddress = async (value: string) => {
+      const input = document.querySelector<HTMLInputElement>('#citizen-rebind-address')!;
+      await React.act(async () => {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      });
+      await flush();
+    };
     const openSelect = async () => {
       await React.act(async () => row('身份上链').querySelector('.ant-select-selector')!.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
       await flush();
@@ -149,18 +176,27 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const input = () => row('身份上链').querySelector('input') as HTMLInputElement;
     const writes = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
     const action = () => row('身份上链').querySelector('button') as HTMLButtonElement;
-    return { assertion, adminSign, walletSign, submit, fetcher, error, button, click, row, input, action, writes, choose, openSelect, flush, render, onUpdated,
-      setIdentity: (level: Level) => { actual = level; }, release: (level: Level) => release(level),
+    return { assertion, adminSign, walletSign, submit, fetcher, error, button, click, enterAddress, row, input, action, writes, choose, signIdentity, openSelect, flush, render, onUpdated,
+      setIdentity: (level: Level) => { actual = level; },
+      changeSecondBackup: (signer: string) => { wallets[2] = signer; }, release: (level: Level) => release(level),
       dispose: async () => {
         await React.act(async () => root.unmount()); fetcher.mockRestore();
         for (const path of ['@gmb/onchina-platform/authentication/passkeyClient', '@gmb/onchina-platform/qr/useChainSign', '@gmb/onchina-platform/controls/notice', '../citizens/EditCitizenModal', '@gmb/onchina-platform/qr/CitizenSignatureModal']) vi.doUnmock(path);
         vi.unstubAllGlobals(); dom.window.close(); vi.resetModules();
       } };
   }
-  browserTest('身份行紧接绑定账户，120px名称列和原入口保留，未上链默认空选禁签', async () => {
+  browserTest('主副账户三行顺序固定，删除两行哈希展示且保留原尺寸和身份入口', async () => {
     const c = await mount();
     try {
-      expect(c.row('绑定钱包账户').nextElementSibling).toBe(c.row('身份上链'));
+      expect(c.row('主账户').nextElementSibling).toBe(c.row('副账户', 0));
+      expect(c.row('副账户', 0).nextElementSibling).toBe(c.row('副账户', 1));
+      expect(c.row('副账户', 1).nextElementSibling).toBe(c.row('身份上链'));
+      const { encodeCc58 } = await import('@gmb/onchina-platform/codes/cc58');
+      for (const [label, index, byte] of [['主账户', 0, '22'], ['副账户', 0, '66'], ['副账户', 1, '77']] as const) {
+        expect(c.row(label, index).textContent).toContain(encodeCc58(account(byte)));
+      }
+      expect(document.body.textContent).not.toContain('档案哈希');
+      expect(document.body.textContent).not.toContain('链上交易');
       expect(document.querySelectorAll('.ant-descriptions table')).toHaveLength(2);
       for (const label of document.querySelectorAll<HTMLElement>('.ant-descriptions-item-label')) expect(label.style.width).toBe('120px');
       // 检查布局合同；jsdom不进行像素排版，不将DOM样式断言冒充实屏测量。 / Check the layout contract; jsdom does not carry out pixel typesetting, and does not measure the DOM style assertions to fill the screen.
@@ -172,12 +208,12 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       const select = c.row('身份上链').querySelector<HTMLElement>('.ant-select')!;
       expect(select.style.height).toBe('20px'); expect(select.style.width).toBe('100px');
       expect(select.className).toContain('ant-select-borderless');
-      for (const label of ['绑定钱包账户', '身份上链']) {
-        const action = c.row(label).querySelector<HTMLButtonElement>('button')!;
+      for (const [label, index] of [['主账户', 0], ['副账户', 0], ['副账户', 1], ['身份上链', 0]] as const) {
+        const action = c.row(label, index).querySelector<HTMLButtonElement>('button')!;
         expect(action.style.height).toBe('20px'); expect(action.style.padding).toBe('0px');
         expect(action.style.borderWidth).toBe('0px'); expect(action.querySelector('svg')).toBeNull();
       }
-      const address = c.row('绑定钱包账户').querySelector<HTMLElement>('[title]')!;
+      const address = c.row('主账户').querySelector<HTMLElement>('[title]')!;
       expect(address.title).toBe(address.textContent);
       expect(address.style.whiteSpace).toBe('nowrap'); expect(address.style.textOverflow).toBe('ellipsis');
 
@@ -192,23 +228,44 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       expect(c.writes()).toHaveLength(0);
     } finally { await c.dispose(); }
   }, 15000);
-  browserTest('钱包更换仍弹确认，取消不触发认证或写入', async () => {
-    const c = await mount({ identity: 'voting' });
-    try {
-      await c.click('更换', '绑定钱包账户');
-      expect(document.body.textContent).toContain('确认更换绑定钱包账户');
-      await c.click('取消');
-      expect(c.writes()).toHaveLength(0); expect(c.assertion).not.toHaveBeenCalled(); expect(c.walletSign).not.toHaveBeenCalled();
-    } finally { await c.dispose(); }
-  }, 15000);
-  browserTest('钱包更换保留一次Passkey、新钱包和管理员签名，不受竞选身份锁定影响', async () => {
+  for (const [slot, label, index, name] of [[0, '主账户', 0, '主账户'], [1, '副账户', 0, '第一个副账户'], [2, '副账户', 1, '第二个副账户']] as const) {
+    browserTest(`${name}更换取消不触发认证或写入`, async () => {
+      const c = await mount({ identity: 'voting' });
+      try {
+        await c.click('更换', label, index);
+        expect(document.body.textContent).toContain(`确认更换${name}`);
+        expect(document.querySelector('.ant-modal .ant-select')).toBeNull();
+        expect(c.button('确认更换')!.disabled).toBe(true);
+        await c.enterAddress(account('55')); await c.click('取消');
+        expect(c.writes()).toHaveLength(0); expect(c.assertion).not.toHaveBeenCalled(); expect(c.walletSign).not.toHaveBeenCalled();
+        expect(c.adminSign).not.toHaveBeenCalled(); expect(c.submit).not.toHaveBeenCalled();
+      } finally { await c.dispose(); }
+    }, 15000);
+    browserTest(`${name}更换只提交对应位置，另外两账户不变并重读链上结果`, async () => {
     const c = await mount({ identity: 'candidate' });
     try {
-      await c.click('更换', '绑定钱包账户'); await c.click('确认更换');
+      await c.click('更换', label, index); await c.enterAddress(account('55')); await c.click('确认更换');
       expect(c.assertion).toHaveBeenCalledTimes(1); expect(c.walletSign).toHaveBeenCalledTimes(1); expect(c.adminSign).toHaveBeenCalledTimes(1); expect(c.submit).toHaveBeenCalledTimes(1);
       expect(c.writes().map(([url]) => url)).toEqual(['/api/admin/citizens/rebind/prepare', '/api/admin/citizens/rebind/submit']);
-      expect(JSON.parse(String(c.writes()[0][1]?.body))).toEqual({ cidNumber: 'fixture-citizen' });
+      expect(JSON.parse(String(c.writes()[0][1]?.body))).toEqual({ cidNumber: 'fixture-citizen', slot, newAccountId: account('55') });
+      const { encodeCc58 } = await import('@gmb/onchina-platform/codes/cc58');
+      for (const [position, rowLabel, rowIndex, byte] of [[0, '主账户', 0, '22'], [1, '副账户', 0, '66'], [2, '副账户', 1, '77']] as const) {
+        expect(c.row(rowLabel, rowIndex).textContent).toContain(encodeCc58(account(position === slot ? '55' : byte)));
+      }
+      expect(c.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/binding'))).toHaveLength(2);
       expect(c.action().disabled).toBe(true); expect(c.input().disabled).toBe(true);
+    } finally { await c.dispose(); }
+    }, 15000);
+  }
+  browserTest('未绑定副账户显示空值且不能更换，不复制主账户充当副账户', async () => {
+    const c = await mount({ missingBackups: true });
+    try {
+      expect(c.button('更换', '主账户')!.disabled).toBe(false);
+      for (const index of [0, 1]) {
+        expect(c.row('副账户', index).querySelector('[title]')!.textContent).toBe('-');
+        expect(c.button('更换', '副账户', index)!.disabled).toBe(true);
+      }
+      expect(c.writes()).toHaveLength(0);
     } finally { await c.dispose(); }
   }, 15000);
   for (const target of ['投票身份', '竞选身份'] as const) {
@@ -217,7 +274,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       try {
         await c.choose(target);
         expect(c.action().disabled).toBe(false); expect(c.action().style.color).toBe('rgb(22, 119, 255)');
-        await c.click('签名', '身份上链');
+        await c.signIdentity();
         const level = target === '投票身份' ? 'voting' : 'candidate';
         expect(JSON.parse(String(c.writes()[0][1]?.body))).toEqual({ accountId: account('22'), identityLevel: level });
         expect(c.assertion).not.toHaveBeenCalled(); expect(c.action().disabled).toBe(true);
@@ -234,6 +291,29 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       } finally { await c.dispose(); }
     }, 15000);
   }
+  for (const [label, signer] of [['第一个副账户', account('66')], ['第二个副账户', account('77')]] as const) {
+    browserTest(`${label}可签名，准备和回签均提交所选账户`, async () => {
+      const c = await mount();
+      try {
+        await c.choose('竞选身份');
+        await c.signIdentity(label);
+        expect(JSON.parse(String(c.writes()[0][1]?.body))).toEqual({ accountId: signer, identityLevel: 'candidate' });
+        await c.click('模拟公民回签');
+        expect(JSON.parse(String(c.writes()[1][1]?.body)).accountId).toBe(signer);
+        expect(c.submit).toHaveBeenCalledTimes(1);
+      } finally { await c.dispose(); }
+    }, 15000);
+  }
+  browserTest('自行换绑后重新读取副账户，无需公民档案投影', async () => {
+    const c = await mount();
+    try {
+      await c.choose('投票身份');
+      const newBackup = account('99');
+      c.changeSecondBackup(newBackup);
+      await c.signIdentity('第二个副账户');
+      expect(JSON.parse(String(c.writes()[0][1]?.body)).accountId).toBe(newBackup);
+    } finally { await c.dispose(); }
+  }, 15000);
   browserTest('投票身份红更换只解锁，选竞选后才蓝签名，完成后永久锁定该控件', async () => {
     const c = await mount({ identity: 'voting', stableRevision: true });
     try {
@@ -248,11 +328,11 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       const option = document.querySelector('.ant-select-item-option[title="竞选身份"]') as HTMLElement;
       const React = await import('react'); await React.act(async () => option.click()); await c.flush();
       expect(c.action().disabled).toBe(false);
-      await c.click('签名', '身份上链'); await c.click('模拟公民回签');
+      await c.signIdentity(); await c.click('模拟公民回签');
       expect(c.row('身份上链').textContent).toContain('竞选身份');
       expect(c.input().disabled).toBe(true); expect(c.action().disabled).toBe(true);
       expect(c.row('绑定版本').textContent).toContain('1');
-      const count = c.writes().length; await c.click('签名', '身份上链');
+      const count = c.writes().length; await c.signIdentity();
       expect(c.writes()).toHaveLength(count); expect(c.assertion).toHaveBeenCalledTimes(1);
     } finally { await c.dispose(); }
   }, 15000);
@@ -262,14 +342,14 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       expect(c.row('身份上链').textContent).toContain('竞选身份');
       expect(c.input().disabled).toBe(true); expect(c.action().disabled).toBe(true);
       expect(c.action().textContent).toContain('签名');
-      await c.click('签名', '身份上链');
+      await c.signIdentity();
       expect(c.writes()).toHaveLength(0); expect(c.assertion).not.toHaveBeenCalled();
     } finally { await c.dispose(); }
   }, 15000);
   browserTest('取消公民授权不变更投票身份，保持可重试的竞选草稿', async () => {
     const c = await mount({ identity: 'voting' });
     try {
-      await c.click('更换', '身份上链'); await c.choose('竞选身份'); await c.click('签名', '身份上链'); await c.click('取消公民授权');
+      await c.click('更换', '身份上链'); await c.choose('竞选身份'); await c.signIdentity(); await c.click('取消公民授权');
       expect(c.input().disabled).toBe(false); expect(c.action().disabled).toBe(false);
       expect(c.assertion).not.toHaveBeenCalled(); expect(c.submit).not.toHaveBeenCalled();
       await c.render('next-citizen'); await c.flush();
@@ -279,7 +359,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
   browserTest('管理员取消冷签不伪造竞选上链完成', async () => {
     const c = await mount({ identity: 'voting', rejectAdmin: true });
     try {
-      await c.click('更换', '身份上链'); await c.choose('竞选身份'); await c.click('签名', '身份上链'); await c.click('模拟公民回签');
+      await c.click('更换', '身份上链'); await c.choose('竞选身份'); await c.signIdentity(); await c.click('模拟公民回签');
       expect(c.submit).not.toHaveBeenCalled(); expect(c.error).toHaveBeenCalledTimes(1);
       expect(c.input().disabled).toBe(false); expect(c.action().disabled).toBe(false);
     } finally { await c.dispose(); }
@@ -288,7 +368,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     browserTest(`签名前最新绑定${options.failedBinding ? '读取失败' : '失效'}不能回退旧账户生成二维码`, async () => {
       const c = await mount(options);
       try {
-        await c.choose('投票身份'); await c.click('签名', '身份上链');
+        await c.choose('投票身份'); await c.signIdentity();
         expect(c.writes()).toHaveLength(0); expect(c.assertion).not.toHaveBeenCalled(); expect(c.error).toHaveBeenCalledTimes(1);
         expect(c.action().disabled).toBe(true);
       } finally { await c.dispose(); }
@@ -319,7 +399,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
   browserTest('并发已升级竞选时签名前刷新直接锁定，不发旧投票登记请求', async () => {
     const c = await mount();
     try {
-      await c.choose('投票身份'); c.setIdentity('candidate'); await c.click('签名', '身份上链');
+      await c.choose('投票身份'); c.setIdentity('candidate'); await c.signIdentity();
       expect(c.writes()).toHaveLength(0); expect(c.assertion).not.toHaveBeenCalled();
       expect(c.row('身份上链').textContent).toContain('竞选身份'); expect(c.input().disabled).toBe(true); expect(c.action().disabled).toBe(true);
     } finally { await c.dispose(); }
@@ -328,7 +408,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     browserTest(`${phase}期间他人先完成竞选升级时，冲突后重读并锁定选择和签名`, async () => {
       const c = await mount({ identity: 'voting', conflictAt: phase });
       try {
-        await c.click('更换', '身份上链'); await c.choose('竞选身份'); await c.click('签名', '身份上链');
+        await c.click('更换', '身份上链'); await c.choose('竞选身份'); await c.signIdentity();
         if (phase === 'complete') await c.click('模拟公民回签');
         expect(c.row('身份上链').textContent).toContain('竞选身份');
         expect(c.input().disabled).toBe(true); expect(c.action().disabled).toBe(true);

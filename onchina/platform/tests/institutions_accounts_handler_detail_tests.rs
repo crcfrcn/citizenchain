@@ -146,3 +146,81 @@ fn missing_display_balances_do_not_fabricate_zero_or_change_account_status() {
     assert!(rows[0].balance_fen.is_none());
     assert_eq!(rows[0].chain_status, "ACTIVE_ON_CHAIN");
 }
+
+#[test]
+fn account_lists_put_main_and_fee_first_independent_of_storage_order() {
+    let mut accounts = ["业务B", "费用账户", "业务A", "主账户"]
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| crate::chain_runtime::OnChainInstitutionAccount {
+            cid_number: b"GZ018-SFGYR-201206100-2026".to_vec(),
+            account_name: name.as_bytes().to_vec(),
+            account_id: [index as u8; 32],
+        })
+        .collect::<Vec<_>>();
+    let expected = ["主账户", "费用账户", "业务A", "业务B"];
+    let mut rows = super::sorted_account_rows(&accounts);
+    assert_eq!(
+        rows.iter().map(|row| row.account_name.as_str()).collect::<Vec<_>>(),
+        expected,
+    );
+    // 排序只改变展示，账户地址、余额、关闭权限及原链读集合保持关联。 / Sorting preserves each account's address, balance and permissions without changing chain input.
+    let balances = accounts.iter().enumerate().map(|(index, account)| {
+        (format!("0x{}", hex::encode(account.account_id)), Some(index.to_string()))
+    }).collect();
+    super::attach_account_balances(&mut rows, &balances);
+    for row in &rows {
+        let index = accounts.iter()
+            .position(|account| account.account_name == row.account_name.as_bytes())
+            .expect("sorted row must retain its original account");
+        let address = format!("0x{}", hex::encode(accounts[index].account_id));
+        let balance = index.to_string();
+        assert_eq!(row.account_id.as_deref(), Some(address.as_str()));
+        assert_eq!(row.balance_fen.as_deref(), Some(balance.as_str()));
+        assert_eq!(row.can_close, row.account_name.starts_with("业务"));
+        assert_eq!(row.chain_status, "ACTIVE_ON_CHAIN");
+    }
+    assert_eq!(accounts[0].account_name, "业务B".as_bytes());
+    accounts.reverse();
+    assert_eq!(
+        super::sorted_account_rows(&accounts).iter()
+            .map(|row| row.account_name.as_str()).collect::<Vec<_>>(),
+        expected,
+    );
+}
+
+#[test]
+fn account_order_keeps_protocol_accounts_before_named_and_does_not_invent_missing_accounts() {
+    let accounts = ["业务B", "清算账户", "费用账户", "业务A"].map(|name| {
+        crate::chain_runtime::OnChainInstitutionAccount {
+            cid_number: b"GZ018-SFGF-201206100-2026".to_vec(),
+            account_name: name.as_bytes().to_vec(),
+            account_id: [0x11; 32],
+        }
+    });
+    let rows = super::sorted_account_rows(&accounts);
+    assert_eq!(
+        rows.iter().map(|row| row.account_name.as_str()).collect::<Vec<_>>(),
+        ["费用账户", "清算账户", "业务A", "业务B"],
+    );
+    assert!(rows.iter().all(|row| row.balance_fen.is_none()));
+    assert!(super::sorted_account_rows(&[]).is_empty());
+}
+
+#[test]
+fn funds_operations_never_treat_fee_fund_stake_or_clearing_as_ordinary_sources() {
+    for kind in ["main","named"] {assert_eq!(super::funds_action("transfer",kind),Some(0));}
+    for kind in ["fee","stake","clearing","safety_fund","he","federal_citizen_security_fund","unknown"] {assert_eq!(super::funds_action("transfer",kind),None, "{kind}");}
+    assert_eq!(super::funds_action("sweep","fee"),Some(2));
+    assert_eq!(super::funds_action("fund","safety_fund"),Some(1));
+    assert_eq!(super::funds_action("fund","he"),Some(0));
+    assert_eq!(super::funds_action("fund","federal_citizen_security_fund"),Some(0));
+    for kind in ["main","named","stake","clearing"] {assert_eq!(super::funds_action("sweep",kind),None);assert_eq!(super::funds_action("fund",kind),None);}
+}
+#[test]
+fn funds_decimal_identifiers_preserve_u128_and_reject_noncanonical_values() {
+    assert_eq!(super::funds_id(&u128::MAX.to_string()).unwrap(),u128::MAX);
+    for invalid in ["","01","+1","-1"," 1","1.0","340282366920938463463374607431768211456"] {assert!(super::funds_id(invalid).is_err(),"{invalid}");}
+    assert_eq!(super::funds_account(&format!("0x{}","ab".repeat(32))).unwrap(),[0xab;32]);
+    assert!(super::funds_account("bad-address").is_err());
+}

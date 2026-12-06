@@ -63,3 +63,28 @@ it('立法提案准备等待一次Passkey，保留请求且失败不重试', asy
     }
   });
 });
+
+
+
+describe('机构资金治理沿用原岗位权限',()=>{
+  const browserTest=process.env.ONCHINA_TEST_DOM?it:it.skip;
+  browserTest('立法页面的发起立法权限不会开启资金转账或手续费划转',async()=>{
+    const {createRequire}=await import('node:module');const {JSDOM}=createRequire(import.meta.url)(process.env.ONCHINA_TEST_DOM!);
+    const dom=new JSDOM('<div id="funds-legislation"></div>',{url:'https://onchina.example.invalid/',pretendToBeVisual:true});
+    const style=dom.window.getComputedStyle.bind(dom.window);dom.window.getComputedStyle=(element:Element)=>style(element);
+    for(const key of ['window','document','navigator','sessionStorage','HTMLElement','HTMLBodyElement','Element','ShadowRoot','SVGElement','getComputedStyle'])vi.stubGlobal(key,dom.window[key]);
+    dom.window.matchMedia=()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){},dispatchEvent(){return false;}});vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+    const React=await import('react'),{createRoot}=await import('react-dom/client'),{LegislationView}=await import('../proposals/LegislationView');
+    const cid='fixture-legislative-institution';
+    const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(path)=>new Response(JSON.stringify({code:0,data:String(path).endsWith('/funds')?{cidNumber:cid,accounts:[],canTransfer:false,canSweep:false,canSafety:false,minimumBalanceFen:'1',sweepMaxPercent:'80',blockHash:'0x01'}:String(path).includes('/funds/proposals')?{items:[],nextCursor:null,blockHash:'0x01'}:[]})));
+    const root=createRoot(document.getElementById('funds-legislation')!);
+    try {
+      const auth={accessToken:'fixture',accountId:'0x'+'11'.repeat(32),institutionCidNumber:cid,institutionCode:'NPC',roleCode:'REPRESENTATIVE',personCid:'fixture-person',bindingRevision:'1',capabilities:{canProposeLegislation:true}} as never;
+      await React.act(async()=>{root.render(React.createElement(LegislationView,{auth}));await new Promise(r=>setTimeout(r,35));});
+      await React.act(async()=>{await new Promise(r=>setTimeout(r,35));});
+      for(const label of ['转账','手续费划转'])expect([...document.querySelectorAll<HTMLButtonElement>('button')].find(button=>(button.textContent??'').replace(/\s/g,'')===label)?.disabled).toBe(true);
+      expect(fetcher.mock.calls.some(([path])=>String(path).endsWith('/funds'))).toBe(true);
+      expect(fetcher.mock.calls.every(([path])=>!String(path).endsWith('/prepare'))).toBe(true);
+    }finally{await React.act(async()=>root.unmount());fetcher.mockRestore();dom.window.close();vi.unstubAllGlobals();}
+  });
+});

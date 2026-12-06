@@ -268,6 +268,8 @@ pub(crate) async fn project_private_institution_by_cid(
     cid_number: &str,
     scope: &NodeScope,
 ) -> Result<bool, String> {
+    let registrar = onchina::chain_runtime::institution_registrar_at(cid_number, None).await?;
+    let Some(registrar) = registrar else { return Ok(false); };
     let Some(oci) = institution_lookup(cid_number).await? else {
         return Ok(false);
     };
@@ -280,6 +282,10 @@ pub(crate) async fn project_private_institution_by_cid(
             .transaction()
             .map_err(|e| format!("begin institution projection failed: {e}"))?;
         onchina::authentication::repo::lock_node_binding_conn(&mut tx)?;
+        let binding = onchina::authentication::repo::get_active_node_binding_conn(&mut tx)?;
+        if !binding.is_some_and(|binding| binding.institution_cid_number == registrar) {
+            return Ok(false);
+        }
         let changed = apply_institution_projection_conn(&mut tx, &chain, scope)?;
         tx.commit()
             .map_err(|e| format!("commit institution projection failed: {e}"))?;
@@ -290,7 +296,7 @@ pub(crate) async fn project_private_institution_by_cid(
 /// 网络读取与数据库写入分离；所有实体都读取同一个 finalized 区块。 / Network reading is separated from database writing; all entities read the same finalized block.
 pub(crate) struct ProjectionBatch {
     citizens: Vec<ChainCitizen>,
-    institutions: Vec<ChainInstitution>,
+    institutions: Vec<(ChainInstitution, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -381,7 +387,9 @@ pub(crate) async fn prepare_projection_batch(
         if let Some(detail) = institution_lookup_at(cid, Some(block_hash)).await? {
             let institution = chain_institution_from_lookup(cid, detail)?;
             if institution.is_private {
-                batch.institutions.push(institution);
+                if let Some(registrar) = onchina::chain_runtime::institution_registrar_at(cid, Some(block_hash)).await? {
+                    batch.institutions.push((institution, registrar));
+                }
             }
         }
     }
@@ -473,7 +481,12 @@ pub(crate) fn commit_projection_batch(
         let current = read_projection_cursor_conn(&mut tx, &key, genesis)?.map(|(number, _)| number);
         if current != previous || !valid_projection_advance(previous, block_number) { return Err("entity projection cursor changed or noncontiguous".to_string()); }
         for citizen in &batch.citizens { apply_citizen_projection_conn(&mut tx, citizen, &binding.scope)?; }
-        for institution in &batch.institutions { apply_institution_projection_conn(&mut tx, institution, &binding.scope)?; }
+        for (institution, registrar) in &batch.institutions {
+            if active.as_ref().is_some_and(|active| active.institution_cid_number == *registrar) {
+                let scope = NodeScope { province_code: institution.province_code.clone(), city_code: institution.city_code.clone() };
+                apply_institution_projection_conn(&mut tx, institution, &scope)?;
+            }
+        }
         tx.execute("INSERT INTO projection(projection_key,genesis_hash,block_hash,block_number,item_count,account_count,state_code,synced_at) VALUES($1,$2,$3,$4,$5,0,'OK',now()) ON CONFLICT(projection_key) DO UPDATE SET genesis_hash=EXCLUDED.genesis_hash,block_hash=EXCLUDED.block_hash,block_number=EXCLUDED.block_number,item_count=EXCLUDED.item_count,state_code='OK',synced_at=now()",
             &[&key, &genesis, &block_hash, &block_number, &i64::try_from(batch.citizens.len()+batch.institutions.len()).map_err(|_| "entity count exceeds i64")?])
             .map_err(|e| format!("save entity projection cursor failed: {e}"))?;

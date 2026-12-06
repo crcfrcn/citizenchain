@@ -61,6 +61,7 @@ fn purposes() -> Vec<String> {
         citizens::occupy::PURPOSE_CITIZEN_REVOKE.into(),
         citizens::occupy::PURPOSE_CITIZEN_IDENTITY_PUSH.into(),
         institutions::roles::PURPOSE_INSTITUTION_REGISTER_ROLES.into(),
+        institutions::registration::PURPOSE.into(),
     ]
 }
 fn actions() -> Vec<String> {
@@ -311,6 +312,7 @@ impl ModuleBusiness for Module {
         ]
     }
     fn spawn_workers(&self, state: &AppState) {
+        tokio::spawn(institutions::directory::sync());
         tokio::spawn(crate::projection::entity_projection_worker(
             state.db.clone(),
         ));
@@ -341,6 +343,12 @@ impl ModuleBusiness for Module {
         if session.purpose == crate::institutions::roles::PURPOSE_INSTITUTION_REGISTER_ROLES {
             return crate::institutions::roles::recheck_registration(state, ctx, session).await;
         }
+        if session.purpose == institutions::registration::PURPOSE {
+            return authentication::login::validate_selected_permission(
+                state, ctx, Some(entitybase::business_action::MODULE_INSTITUTION_REGISTRATION),
+                Some(entitybase::business_action::ACTION_REGISTER_INSTITUTION),
+            ).await;
+        }
         citizens::authorization::recheck_submit(state, ctx, session).await
     }
     fn validate_submit_context(
@@ -368,6 +376,9 @@ impl ModuleBusiness for Module {
         finalized: &onchina::chain_submit::FinalizedChainSubmit,
         snapshot: Option<&onchina::chain_identity::FinalizedCitizenIdentity>,
     ) -> Result<Option<serde_json::Value>, axum::response::Response> {
+        if session.purpose == institutions::registration::PURPOSE {
+            return institutions::registration::commit_registration(db, session, lease, finalized).await;
+        }
         citizens::admin_entry::commit_module_projection(db, session, lease, finalized, snapshot)
             .await
     }

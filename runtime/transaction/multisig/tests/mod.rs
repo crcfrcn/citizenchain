@@ -4,7 +4,7 @@
 
 use super::*;
 use engingcore::types::{
-    code_bytes, institution_code_from_cid_number, InstitutionCode, FRG, NJD, PRC,
+    code_bytes, institution_code_from_cid_number, InstitutionCode, FRG, NJD, PRB, PRC,
 };
 use engingcore::InstitutionRoleProvider as _;
 use engingcore::{STATUS_EXECUTED, STATUS_REJECTED, STATUS_VOTING};

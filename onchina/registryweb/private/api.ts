@@ -59,7 +59,7 @@ export async function createInstitution(
   const payload = buildInstitutionCreatePayload(input);
   return adminRequest<CreateInstitutionOutput>(`/api/private/${routeSegment}`, auth, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }),
     body: JSON.stringify(payload),
   });
 }

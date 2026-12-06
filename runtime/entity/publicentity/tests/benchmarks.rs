@@ -28,6 +28,14 @@ pub struct Registry<AccountId> {
 }
 pub trait BenchmarkSetup: Config {
     fn registry() -> Registry<Self::AccountId>;
+
+    fn federal_registry_for_direct_registration() -> Registry<Self::AccountId> {
+        Self::registry()
+    }
+
+    fn city_registry_for_direct_registration() -> Registry<Self::AccountId> {
+        Self::registry()
+    }
 }
 struct FixturePerson<AccountId> {
     account_id: AccountId,
@@ -468,6 +476,10 @@ fn registration_fixture<T: BenchmarkSetup>(
         }
         work
     };
+    InstitutionRegistrarByCid::<T>::insert(
+        &f.cid,
+        CidNumberOf::<T>::try_from(f.registry.cid.clone()).expect("benchmark registry CID fits"),
+    );
     RegistrationFixture {
         registry: f.registry,
         cid: f.cid,
@@ -687,6 +699,138 @@ pub fn policy_fixture<T: BenchmarkSetup>() -> (
     )
 }
 
+fn direct_registration_fixture<T: Config>(
+    registry: Registry<T::AccountId>,
+    branch: bool,
+) -> (
+    Registry<T::AccountId>,
+    CidNumberOf<T>,
+    entitybase::institution_governance::NewInstitutionRegistration,
+) {
+    frame_system::Pallet::<T>::set_block_number(1u32.into());
+    let representative = fixture_person::<T>(account("registration-representative", 0, 0));
+    let first = fixture_person::<T>(account("registration-member", 1, 0));
+    let second = fixture_person::<T>(account("registration-member", 2, 0));
+    let cid: CidNumberOf<T> = primitives::cid::generator::generate_cid_number(
+        primitives::cid::generator::GenerateCidNumberInput {
+            public_key: "benchmark-direct-registration",
+            p1: if branch { "0" } else { "0" },
+            province_code: core::str::from_utf8(&registry.province).unwrap(),
+            province_name: "基准省",
+            city_code: core::str::from_utf8(&registry.city).unwrap(),
+            city_name: "基准市",
+            year: 2026,
+            institution: if branch { "UNIN" } else { "TGOV" },
+        },
+    )
+    .unwrap()
+    .into_bytes()
+    .try_into()
+    .unwrap();
+    let max = T::MaxAccountNameLength::get() as usize;
+    let registration = entitybase::institution_governance::NewInstitutionRegistration {
+        names: core::array::from_fn(|index| vec![b'a' + index as u8; max]),
+        town_code: if branch { Vec::new() } else { vec![b'T'; max] },
+        parent_cid: branch.then(|| direct_registration_parent::<T>(&registry, "CGOV")),
+        representative: entitybase::LegalRepresentative {
+            family_name: vec![b'f'; max],
+            given_name: vec![b'g'; max],
+            person_cid: representative.cid_number.to_vec(),
+        },
+        governance_members: if branch {
+            Vec::new()
+        } else {
+            vec![first.cid_number.to_vec(), second.cid_number.to_vec()]
+        },
+    };
+    (registry, cid, registration)
+}
+
+fn direct_registration_parent<T: Config>(
+    registry: &Registry<T::AccountId>,
+    institution: &str,
+) -> Vec<u8> {
+    let parent: CidNumberOf<T> = primitives::cid::generator::generate_cid_number(
+        primitives::cid::generator::GenerateCidNumberInput {
+            public_key: "benchmark-direct-registration-legal-parent",
+            p1: "0",
+            province_code: core::str::from_utf8(&registry.province).unwrap(),
+            province_name: "基准省",
+            city_code: core::str::from_utf8(&registry.city).unwrap(),
+            city_name: "基准市",
+            year: 2026,
+            institution,
+        },
+    )
+    .unwrap()
+    .into_bytes()
+    .try_into()
+    .unwrap();
+    let institution_code = primitives::cid::code::institution_code_from_str(institution).unwrap();
+    let name: AccountNameOf<T> = b"Benchmark legal parent".to_vec().try_into().unwrap();
+    Institutions::<T>::insert(
+        &parent,
+        crate::InstitutionInfo {
+            full_name: name.clone(),
+            short_name: name.clone(),
+            full_name_zh: name.clone(),
+            short_name_zh: name.clone(),
+            full_name_en: name.clone(),
+            short_name_en: name,
+            town_code: Default::default(),
+            legal_representative: None,
+            institution_code,
+            created_at: 1u32.into(),
+        },
+    );
+    let main = primitives::account_derive::RESERVED_NAME_MAIN;
+    let account_name: AccountNameOf<T> = main.to_vec().try_into().unwrap();
+    let (account_id, _) = Pallet::<T>::derive_institution_account(&parent, main).unwrap();
+    InstitutionAccounts::<T>::insert(
+        &parent,
+        &account_name,
+        InstitutionAccountInfo {
+            account_id: account_id.clone(),
+            initial_balance: 0u32.into(),
+            created_at: 1u32.into(),
+        },
+    );
+    AccountRegisteredCid::<T>::insert(
+        &account_id,
+        RegisteredInstitution {
+            cid_number: parent.clone(),
+            account_name,
+        },
+    );
+    parent.into_inner()
+}
+
+fn verify_direct_registration<T: Config>(
+    cid: &CidNumberOf<T>,
+    expected_actor: &CidNumberOf<T>,
+    person_cid: &[u8],
+    branch: bool,
+) {
+    assert_eq!(
+        InstitutionRegistrarByCid::<T>::get(cid).as_ref(),
+        Some(expected_actor)
+    );
+    let registered = Institutions::<T>::get(cid).unwrap();
+    assert_eq!(
+        registered
+            .legal_representative
+            .unwrap()
+            .person_cid
+            .as_slice(),
+        person_cid
+    );
+    assert_eq!(
+        InstitutionGovernanceThresholds::<T>::get(cid),
+        if branch { None } else { Some(2) }
+    );
+    assert_eq!(InstitutionAccounts::<T>::iter_prefix(cid).count(), 2);
+}
+
 #[benchmarks(where T:BenchmarkSetup)]
 mod benchmarks {
     use super::*;
@@ -760,6 +904,10 @@ mod benchmarks {
     #[benchmark]
     fn update_institution_info() {
         let f = prepare::<T>();
+        InstitutionRegistrarByCid::<T>::insert(
+            &f.cid,
+            CidNumberOf::<T>::try_from(f.registry.cid.clone()).expect("benchmark registry CID fits"),
+        );
         let name: AccountNameOf<T> = vec![b'n'; T::MaxAccountNameLength::get() as usize]
             .try_into()
             .unwrap();
@@ -778,6 +926,45 @@ mod benchmarks {
         );
         assert_eq!(Institutions::<T>::get(f.cid).unwrap().full_name, name);
     }
+    /// Measure the complete call with maximum-length names, three distinct bound people,
+    /// and the largest protocol account set for a directly registered legal institution.
+    #[benchmark]
+    fn register_institution() {
+        let (registry, cid, registration) = direct_registration_fixture::<T>(T::federal_registry_for_direct_registration(), false);
+        let actor: CidNumberOf<T> = registry.cid.try_into().unwrap();
+        let role: crate::institution::role::RoleCodeOf = registry.role.try_into().unwrap();
+        let expected_actor = actor.clone();
+        let person_cid = registration.representative.person_cid.clone();
+        #[extrinsic_call]
+        _(RawOrigin::Signed(registry.caller), cid.clone(), registration, actor, role);
+        verify_direct_registration::<T>(&cid, &expected_actor, &person_cid, false);
+    }
+    /// Exercise the real CREG authorization path with the maximum assignment roster.
+    #[benchmark(extra)]
+    fn register_institution_city() {
+        let (registry, cid, registration) = direct_registration_fixture::<T>(T::city_registry_for_direct_registration(), false);
+        let actor: CidNumberOf<T> = registry.cid.try_into().unwrap();
+        let role: crate::institution::role::RoleCodeOf = registry.role.try_into().unwrap();
+        let expected_actor = actor.clone();
+        let person_cid = registration.representative.person_cid.clone();
+        #[extrinsic_call]
+        register_institution(RawOrigin::Signed(registry.caller), cid.clone(), registration, actor, role);
+        verify_direct_registration::<T>(&cid, &expected_actor, &person_cid, false);
+    }
+
+    /// Branch registration exercises the parent's cross-entity account lookup.
+    #[benchmark(extra)]
+    fn register_institution_branch() {
+        let (registry, cid, registration) = direct_registration_fixture::<T>(T::city_registry_for_direct_registration(), true);
+        let actor: CidNumberOf<T> = registry.cid.try_into().unwrap();
+        let role: crate::institution::role::RoleCodeOf = registry.role.try_into().unwrap();
+        let expected_actor = actor.clone();
+        let person_cid = registration.representative.person_cid.clone();
+        #[extrinsic_call]
+        register_institution(RawOrigin::Signed(registry.caller), cid.clone(), registration, actor, role);
+        verify_direct_registration::<T>(&cid, &expected_actor, &person_cid, true);
+    }
+
     #[benchmark]
     fn register_institution_roles(
         n: Linear<2, 1989>,

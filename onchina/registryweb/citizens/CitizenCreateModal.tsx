@@ -49,7 +49,7 @@ export function CitizenCreateModal({
     '注册局管理员冷签占号交易',
   );
 
-  const scopeReady = Boolean(auth && provinceName && cityName);
+  const scopeReady = Boolean(auth && provinceName);
 
   const onSubmit = async (values: FormValues) => {
     if (!auth) {
@@ -57,7 +57,7 @@ export function CitizenCreateModal({
       return;
     }
     if (!scopeReady) {
-      notice.error('当前登录缺少办理城市');
+      notice.error('当前登录缺少办理省份');
       return;
     }
     const payload: CreateCitizenInput = {
@@ -130,7 +130,7 @@ export function CitizenCreateModal({
             type="warning"
             showIcon
             style={{ marginBottom: 16 }}
-            message="请先选择办理城市后再占号"
+            message="当前登录缺少办理省份"
           />
         )}
         <Alert
@@ -165,9 +165,9 @@ export function CitizenCreateModal({
             <Form.Item label="居住省">
               <Input readOnly value={provinceName ?? ''} />
             </Form.Item>
-            <Form.Item label="居住市">
-              <Input readOnly value={cityName ?? ''} />
-            </Form.Item>
+            {cityName && <Form.Item label="居住市">
+              <Input readOnly value={cityName} />
+            </Form.Item>}
           </div>
         </Form>
       </Modal>

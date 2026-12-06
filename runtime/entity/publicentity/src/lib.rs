@@ -14,6 +14,7 @@ pub mod benchmarks;
 pub mod close;
 pub mod creg;
 mod frg;
+mod registration;
 pub mod institution;
 pub mod traits;
 pub mod weights;
@@ -181,6 +182,12 @@ pub mod pallet {
     #[pallet::getter(fn institution_of)]
     pub type Institutions<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, InstitutionInfoOf<T>, OptionQuery>;
+
+    /// 机构登记归属，由成功登记交易写入。 / Registry ownership established by a successful registration.
+    #[pallet::storage]
+    pub type InstitutionRegistrarByCid<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberOf<T>, CidNumberOf<T>, OptionQuery>;
+
 
     /// 机构治理所用阈值，建立投票时冻结。 / The threshold used in institutional governance is frozen when voting is established.
     #[pallet::storage]
@@ -394,6 +401,11 @@ pub mod pallet {
             cid_number: CidNumberOf<T>,
             permission_changes: u32,
             threshold: u32,
+        },
+        InstitutionRegistered {
+            cid_number: CidNumberOf<T>,
+            registrar_cid_number: CidNumberOf<T>,
+            submitter: T::AccountId,
         },
     }
 
@@ -636,13 +648,28 @@ pub mod pallet {
         // call_index = 0 永久保留空位,不复用 / call_index = 0 Permanently keep the empty space and do not reuse
 
         // call_index = 5 永久关闭旧普通机构直写创建入口；恢复创建时必须使用新的 / call_index = 5 Permanently close the direct writing creation entrance of the old ordinary institution; a new one must be used when restoring creation.
-        // VotePlan 业务入口和真实 proposal_id，不复用旧载荷。 / VotePlan business entrance and real proposal_id, do not reuse the old payload.
+        // 新登记使用 call 12，保留旧调用索引。 / Direct registration uses call 12 and preserves the old call index.
+
+        /// 注册局专员直接登记机构，初始化状态在同一笔交易提交。 / A registry officer directly registers the institution and its initial state.
+        #[pallet::call_index(12)]
+        #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution())]
+        #[frame_support::transactional]
+        pub fn register_institution(
+            origin: OriginFor<T>,
+            cid_number: CidNumberOf<T>,
+            registration: entitybase::institution_governance::NewInstitutionRegistration,
+            actor_cid_number: CidNumberOf<T>,
+            actor_role_code: super::institution::role::RoleCodeOf,
+        ) -> DispatchResult {
+            let registrar = ensure_signed(origin)?;
+            Self::register_new_institution(registrar, cid_number, registration, actor_cid_number, actor_role_code)
+        }
 
         /// 注册局更新机构全称/简称(链是机构信息唯一真源)。 / The full name/abbreviated name of the registry update agency (the chain is the only true source of institutional information).
         /// 机构码/CID/省市码物理编码在 CID 里,不可改故不作为参数。 / The physical code of the institution code/CID/provincial code is in CID and cannot be changed, so it is not used as a parameter.
         // 原机构钱包轮换调用 10 已退役。 / The original institutional wallet rotation call 10 has been retired.
         #[pallet::call_index(6)]
-        #[pallet::weight(<T as pallet::Config>::WeightInfo::update_institution_info())]
+        #[pallet::weight(<T as pallet::Config>::WeightInfo::update_institution_info().saturating_add(T::DbWeight::get().reads(1)))]
         #[allow(clippy::too_many_arguments)]
         pub fn update_institution_info(
             origin: OriginFor<T>,

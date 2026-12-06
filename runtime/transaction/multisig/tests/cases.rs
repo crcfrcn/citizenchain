@@ -1058,3 +1058,35 @@ fn fee_respects_minimum_on_small_amount() {
         assert_eq!(Balances::free_balance(&dest), 1);
     });
 }
+
+#[test]
+fn ordinary_institution_fee_sweep_uses_its_own_main_and_frozen_votes() {
+    new_test_ext().execute_with(|| {
+        let main = institution_account_id();
+        let pairs = institution_pairs(3);
+        insert_active_institution_account(&main, pairs.iter().map(|p|p.0.clone()).collect::<Vec<_>>().try_into().unwrap());
+        let _ = Balances::deposit_creating(&main, 10_000);
+        let role: RoleCode = test_role_code(PRIVATE_CODE).to_vec().try_into().unwrap();
+        assert_noop!(Multisig::propose_sweep_to_main(RuntimeOrigin::signed(pairs[0].0.clone()), test_cid_number(), role.clone(), nrc_fee_account(), 100), Error::<Test>::InvalidInstitution);
+        assert_ok!(Multisig::propose_sweep_to_main(RuntimeOrigin::signed(pairs[0].0.clone()), test_cid_number(), role, institution_fee_account(), 100));
+        let id = last_proposal_id();
+        assert_eq!(VotingEngine::proposals(id).unwrap().status, STATUS_VOTING);
+        assert_eq!(Balances::free_balance(&main),10_000);
+        assert_ok!(cast_transfer_votes_n(&pairs[1..],1,id));
+        assert_eq!(VotingEngine::proposals(id).unwrap().status, STATUS_EXECUTED);
+        assert_eq!(Balances::free_balance(&main),10_100);
+        assert_eq!(Balances::free_balance(institution_fee_account()),9_890);
+        assert_eq!(Balances::free_balance(nrc_fee_account()),10_000);
+    });
+}
+#[test]
+fn ordinary_sweep_rejects_missing_or_foreign_main_without_creating_proposal() {
+    new_test_ext().execute_with(|| {
+        let main = institution_account_id();
+        let pairs = institution_pairs(2);
+        insert_active_institution_account(&main, pairs.iter().map(|p|p.0.clone()).collect::<Vec<_>>().try_into().unwrap());
+        INSTITUTION_NAMED_ACCOUNTS.with(|m| {m.borrow_mut().remove(&(test_cid_number().to_vec(),RESERVED_NAME_MAIN.to_vec()));});
+        assert_noop!(Multisig::propose_sweep_to_main(RuntimeOrigin::signed(pairs[0].0.clone()),test_cid_number(),test_role_code(PRIVATE_CODE).to_vec().try_into().unwrap(),institution_fee_account(),100),Error::<Test>::InvalidInstitution);
+        assert_eq!(Balances::free_balance(institution_fee_account()),10_000);
+    });
+}

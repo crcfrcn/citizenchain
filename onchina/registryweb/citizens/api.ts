@@ -141,22 +141,28 @@ export interface LegalRepresentativeCitizenSearchContext {
   parentCidNumber?: string;
 }
 
+export type CitizenChainLookup = {
+  cidNumber: string;
+  status: 'MISSING' | 'ACTIVE' | 'REVOKED';
+  identityLevel: 'VOTING' | 'CANDIDATE' | null;
+};
+
+type CitizenPage = PageResult<CitizenRow> & {
+  registrars: Record<string, string | null>;
+  chainLookup: CitizenChainLookup | null;
+  chainUnavailable: boolean;
+};
+
 export async function listCitizens(
   auth: AdminAuth,
-  keyword: string,
-  provinceName: string,
-  cityName: string,
+  cidNumber: string,
   cursor?: string | null,
   pageSize = 50,
-): Promise<PageResult<CitizenRow>> {
-  const params = new URLSearchParams({
-    keyword,
-    provinceName: provinceName,
-    cityName: cityName,
-    pageSize: String(pageSize),
-  });
+): Promise<CitizenPage> {
+  const params = new URLSearchParams({ pageSize: String(pageSize) });
+  if (cidNumber) params.set('cidNumber', cidNumber);
   if (cursor) params.set('cursor', cursor);
-  return request<PageResult<CitizenRow>>(`/api/admin/citizens?${params.toString()}`, {
+  return request<CitizenPage>(`/api/admin/citizens?${params.toString()}`, {
     headers: adminHeaders(auth),
   });
 }
@@ -259,6 +265,7 @@ export type FinalizedCitizenBinding = {
   cidStatus: 'ACTIVE' | 'REVOKED';
   bindingActive: boolean;
   accountId?: string | null;
+  backups: [string, string] | null;
   bindingRevision?: number | null;
   votingIdentity: boolean;
   candidateIdentity: boolean;

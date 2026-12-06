@@ -5,15 +5,12 @@ import { RolesView } from '@gmb/onchina-platform/institutions/RolesView';
 import { AssignmentsView } from '@gmb/onchina-platform/institutions/AssignmentsView';
 import { RepresentativeView } from '@gmb/onchina-platform/institutions/RepresentativeView';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Col, Descriptions, Row, Space, Tag, Typography } from 'antd';
-import { EDUCATION_TYPE_LABEL } from '@gmb/onchina-platform/institutions/labels';
-import { useInstitutionCodeLabels } from '@gmb/onchina-platform/institutions/institutionLabels';
+import { Button, Card, Space, Tag, Typography } from 'antd';
 import { type InstitutionDetail, getInstitution } from './api';
 import { type AdminAuth } from '@gmb/onchina-platform/authentication/types';
-import { LegalRepresentativePhoto } from '@gmb/onchina-platform/institutions/Photo';
 import { AccountList } from '@gmb/onchina-platform/accounts/AccountList';
 import { notice } from '@gmb/onchina-platform/controls/notice';
-import { PrivateDetailLayout } from '../private/PrivateDetailLayout';
+import { PrivateDetailLayout, InstitutionInfoTable } from '../private/PrivateDetailLayout';
 import { DocsLibrary } from '@gmb/onchina-platform/documents/Library';
 import { institutionDetailCacheKey, readCachedInstitutionDetail, writeCachedInstitutionDetail } from '@gmb/onchina-platform/codes/cache';
 import { InstitutionDetailNavLayout } from '@gmb/onchina-platform/workspace/DetailLayout';
@@ -39,12 +36,7 @@ interface Props {
   initialActiveKey?: string;
 }
 
-const SUBJECT_STATUS_LABEL: Record<string, string> = {
-  ACTIVE: '正常',
-  REVOKED: '已注销',
-};
-
-
+const SUBJECT_STATUS_LABEL: Record<string, string> = { ACTIVE: '正常', REVOKED: '已注销' };
 
 export const GovDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, onBack, backLabel, loadDetail, initialActiveKey }) => {
   const detailCacheKey = institutionDetailCacheKey(auth, cidNumber);
@@ -81,11 +73,6 @@ export const GovDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, onBa
 
   const inst = detail?.institution;
   const accounts = detail?.accounts || [];
-  const institutionLabels = useInstitutionCodeLabels();
-  const administrativeArea = inst
-    ? [inst.provinceName, inst.cityName, inst.townName].filter(Boolean).join('/') || '-'
-    : '-';
-
   const renderOfficialDetail = () => {
     if (!inst || !detail || inst.category === 'PRIVATE_INSTITUTION') return null;
 
@@ -97,53 +84,7 @@ export const GovDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, onBa
           </span>
         }
       >
-        <Row gutter={24}>
-          <Col xs={24} md={24}>
-            <Descriptions column={1} size="small">
-              <Descriptions.Item label="身份CID号">
-                <Typography.Text style={{ fontSize: 12, wordBreak: 'break-all' }}>
-                  <IdentityCidText value={inst.cidNumber} />
-                </Typography.Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="全称">{inst.fullName || '-'}</Descriptions.Item>
-              <Descriptions.Item label="简称">{inst.shortName || inst.fullName || '-'}</Descriptions.Item>
-              <Descriptions.Item label="行政区">{administrativeArea}</Descriptions.Item>
-              <Descriptions.Item label="机构类型">
-                {institutionLabels[inst.institutionCode] || inst.institutionCode}
-              </Descriptions.Item>
-              {inst.educationType && (
-                <Descriptions.Item label="教育分类">
-                  {EDUCATION_TYPE_LABEL[inst.educationType] || inst.educationType}
-                </Descriptions.Item>
-              )}
-              <Descriptions.Item label="状态">
-                <Tag color={inst.status === 'ACTIVE' ? 'green' : 'red'}>
-                  {SUBJECT_STATUS_LABEL[inst.status] || inst.status}
-                </Tag>
-              </Descriptions.Item>
-              <Descriptions.Item label="法定代表人姓名">
-                {inst.legalRepresentative
-                  ? `${inst.legalRepresentative.family_name}${inst.legalRepresentative.given_name}`
-                  : <span style={{ color: '#999' }}>(未填写)</span>}
-              </Descriptions.Item>
-              <Descriptions.Item label="法定代表人身份CID号">
-                {inst.legalRepresentative?.cid_number ? (
-                  <Typography.Text style={{ fontSize: 12, wordBreak: 'break-all' }}>
-                    <IdentityCidText value={inst.legalRepresentative.cid_number} />
-                  </Typography.Text>
-                ) : (
-                  <span style={{ color: '#999' }}>(未填写)</span>
-                )}
-              </Descriptions.Item>
-              <Descriptions.Item label="法定代表人证件照">
-                <LegalRepresentativePhoto auth={auth} path={inst.photoPath} name={inst.photoName} />
-              </Descriptions.Item>
-              <Descriptions.Item label="创建时间">
-                {new Date(inst.createdAt).toLocaleString('zh-CN')}
-              </Descriptions.Item>
-            </Descriptions>
-          </Col>
-        </Row>
+        <InstitutionInfoTable detail={detail} />
       </Card>
     );
 
@@ -183,7 +124,7 @@ export const GovDetailPage: React.FC<Props> = ({ auth, cidNumber, canWrite, onBa
               : []),
             {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={canWrite}/>},
             {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={canWrite}/>},
-            {key:'representative',label:'法定代表人',content:<RepresentativeView auth={auth} cidNumber={inst.cidNumber} canWrite={canWrite}/>},
+            {key:'representative',label:'法定代表人',content:<RepresentativeView auth={auth} cidNumber={inst.cidNumber} canWrite={canWrite} institution={inst}/>},
             { key: 'accounts', label: '账户列表', badge: accounts.length, content: accountListSection },
             {
               key: 'documents',

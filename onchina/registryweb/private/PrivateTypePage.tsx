@@ -38,7 +38,7 @@ export interface PrivateTypePageProps {
     cursor?: string | null;
     pageSize?: number;
   }) => Promise<PageResult<InstitutionListRow>>;
-  onSelectInstitution: (cidNumber: string) => void;
+  onSelectInstitution: (cidNumber: string, canManage: boolean) => void;
 }
 
 export const PrivateTypePage: React.FC<PrivateTypePageProps> = ({
@@ -68,7 +68,7 @@ export const PrivateTypePage: React.FC<PrivateTypePageProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <IdentityCidInput
             value={searchInput}
-            placeholder="请输入机构全称、简称或身份CID号"
+            placeholder="请输入机构名称或身份CID号查询"
             allowClear
             style={{ width: 360, maxWidth: '42vw' }}
             onChange={(e) => {
@@ -78,13 +78,7 @@ export const PrivateTypePage: React.FC<PrivateTypePageProps> = ({
             }}
             onPressEnter={onSubmitSearch}
             suffix={
-              <span
-                style={{ cursor: 'pointer', color: '#1890ff' }}
-                onClick={onSubmitSearch}
-                title="搜索"
-              >
-                <SearchOutlined />
-              </span>
+              <Button type="text" aria-label="搜索" onClick={onSubmitSearch} icon={<SearchOutlined />} />
             }
           />
           {canWrite && (
@@ -109,15 +103,15 @@ export const PrivateTypePage: React.FC<PrivateTypePageProps> = ({
       <PrivateCreateModal
         auth={auth}
         open={createOpen}
-        lockedProvinceName={provinceName}
-        lockedCityName={cityName}
+        lockedProvinceName={provinceName || null}
+        lockedCityName={cityName || null}
         privateType={privateType}
         createInstitution={createInstitution}
         onCancel={() => setCreateOpen(false)}
         onCreated={(result) => {
           setCreateOpen(false);
           setRefreshKey((k) => k + 1);
-          if (result?.cidNumber) onSelectInstitution(result.cidNumber);
+          if (result?.cidNumber) onSelectInstitution(result.cidNumber, true);
         }}
       />
     </>

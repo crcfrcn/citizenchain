@@ -162,6 +162,14 @@ impl BenchmarkHelper<u64, pallet::SignatureOf<Test>> for TestBenchmarkHelper {
             .try_into()
             .expect("sr25519 signature fits")
     }
+
+    fn registration_wallet(seed: u8) -> u64 {
+        u64::from(seed)
+    }
+
+    fn registration_sign(_seed: u8, _message: &[u8], _envelope: bool) -> pallet::SignatureOf<Test> {
+        b"valid".to_vec().try_into().expect("test signature fits")
+    }
 }
 
 pub struct RecordAccountRegistration;

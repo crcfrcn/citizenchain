@@ -187,6 +187,24 @@ pub(crate) async fn resolve_operation_role(
             "公民CID号未有效绑定或已吊销，不能办理",
         ));
     }
+    let registered_by = snapshot.registrar_cid_number.as_deref();
+    let own_registry = Some(ctx.institution_cid_number.as_bytes());
+    match operation {
+        CitizenOperation::RegisterVotingIdentity | CitizenOperation::UpgradeCandidateIdentity
+            if registered_by != own_registry && registered_by != Some(b"SELF".as_slice()) =>
+        {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 已归属其他注册局"));
+        }
+        CitizenOperation::UpgradeCandidateIdentity
+            if registered_by == Some(b"SELF".as_slice()) && snapshot.voting.is_some() =>
+        {
+            return Err(api_error(StatusCode::CONFLICT, 1005, "该 CID 的历史办理注册局尚未核实"));
+        }
+        CitizenOperation::RevokeIdentity if registered_by != own_registry => {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "只有归属注册局可以吊销该 CID"));
+        }
+        _ => {}
+    }
     // prepare、complete和首次实际提交均复用该快照，不增加额外RPC；finalized恢复沿用原路径。 / Prepare, complete and the first actual submission reuse the snapshot without adding additional RPC; finalized recovery follows the original path.
     ensure_identity_transition(
         operation,

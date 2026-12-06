@@ -1,12 +1,38 @@
 // 展示机构岗位并提供创建、改名和删除治理入口。 / Display institutional positions and provide entrances to create, change names and delete governance.
 
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Steps, Table, Typography } from 'antd';
 import { GovernanceReview, GovernanceStatus, useGovernanceState, type GovernanceDraft, type GovernanceViewProps } from './GovernanceReview';
 import { AssignmentEditor, assignmentRows, type AssignmentRow } from './AssignmentsView';
 import { assignmentSummary, governanceProposers, permissionLabel, dateFromDay, type GovernancePermission, type GovernanceRole } from './governance';
 import { notice } from '../controls/notice';
 import { CID_MODAL_Z_INDEX } from '../controls/modalStack';
+
+function PermissionSummary({ role, onMore }: { role: GovernanceRole; onMore: () => void }) {
+    const container = useRef<HTMLDivElement>(null);
+    const text = useRef<HTMLSpanElement>(null);
+    const [overflow, setOverflow] = useState(false);
+    const summary = role.permissions.map(permissionLabel).join('；') || '无业务权限';
+    useLayoutEffect(() => {
+        let active = true;
+        const measure = () => {
+            if (active && container.current && text.current)
+                setOverflow(text.current.scrollWidth > container.current.clientWidth);
+        };
+        measure();
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+        if (container.current) observer?.observe(container.current);
+        window.addEventListener('resize', measure);
+        void document.fonts?.ready.then(measure);
+        return () => { active = false; observer?.disconnect(); window.removeEventListener('resize', measure); };
+    }, [summary]);
+    return <div ref={container} className="permission-summary" style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minWidth: 0 }}>
+      <span ref={text} className="permission-summary-text" style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: '20px' }}>{summary}</span>
+      {overflow && <Button type="link" aria-label={`查看${role.roleName}全部权限`} onClick={onMore}
+        style={{ color: '#1677ff', padding: 0, height: 20, lineHeight: '20px', flexShrink: 0 }}>更多</Button>}
+    </div>;
+}
+
 export function RolesView(props: GovernanceViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
     return <RolesPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.bindingRevision}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
@@ -28,6 +54,7 @@ function RolesPanel(props: GovernanceViewProps) {
     const [thresholdEditing, setThresholdEditing] = useState(false);
     const [threshold, setThreshold] = useState<number>();
     const [draft, setDraft] = useState<GovernanceDraft | null>(null);
+    const [permissionDetails, setPermissionDetails] = useState<GovernanceRole | null>(null);
     if (!state)
         return <GovernanceStatus loading={loading} error={error} reload={reload}/>;
     const writable = props.canWrite !== false && governanceProposers(props.auth, state).length > 0;
@@ -72,15 +99,22 @@ function RolesPanel(props: GovernanceViewProps) {
         } catch (error) { notice.error(error, '岗位校验失败'); }
     };
     return <section>
-    <Space style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}><Typography.Title level={4}>岗位管理</Typography.Title><Space><Button onClick={reload}>刷新</Button>{state.policyAvailable && <Button disabled={!writable} onClick={() => { setThreshold(state.governanceThreshold ?? undefined); setThresholdEditing(true); }}>治理阈值</Button>}<Button type="primary" disabled={!writable} onClick={() => { setName(''); setTerm(false); setSeats(undefined); setPermissions([]); setAssignments([]); setStep(0); setCreating(true); }}>新增岗位</Button></Space></Space>
+    <Space style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}><Typography.Title level={4}>岗位管理</Typography.Title><Space><Button onClick={() => { setPermissionDetails(null); reload(); }}>刷新</Button>{state.policyAvailable && <Button disabled={!writable} onClick={() => { setThreshold(state.governanceThreshold ?? undefined); setThresholdEditing(true); }}>治理阈值</Button>}<Button type="primary" disabled={!writable} onClick={() => { setName(''); setTerm(false); setSeats(undefined); setPermissions([]); setAssignments([]); setStep(0); setCreating(true); }}>新增岗位</Button></Space></Space>
     <Input.Search aria-label="搜索岗位名称" placeholder="搜索岗位名称" value={query} onChange={e => setQuery(e.target.value)} style={{ maxWidth: 360, marginBottom: 16 }}/>
-    <Table rowKey="roleCode" pagination={false} dataSource={state.roles.filter(r => r.roleName.includes(query))} columns={[
-            { title: '岗位名称', dataIndex: 'roleName' }, { title: '席位容量', dataIndex: 'seats' }, { title: '岗位类型', render: (_, r) => r.fixed ? '固定岗位' : '自定义' },
-            { title: '权限摘要', render: (_, r) => r.permissions.map(permissionLabel).join('；') || '无业务权限' },
-            { title: '有效任职', render: (_, r) => `${r.assignments.filter(a => a.effective).length} 人` },
-            { title: '任期规则', render: (_, r) => r.termRequired ? '有任期' : '无任期' },
-            { title: '操作', render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{writable && state.policyAvailable && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button><Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button></>}{writable && r.active && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
+    <Table rowKey="roleCode" pagination={false} tableLayout="fixed" scroll={{ x: 960 }} dataSource={state.roles.filter(r => r.roleName.includes(query))} columns={[
+            { title: '岗位名称', dataIndex: 'roleName', width: 160 }, { title: '席位容量', dataIndex: 'seats', width: 88 }, { title: '岗位类型', width: 100, render: (_, r) => r.fixed ? '固定岗位' : '自定义' },
+            { title: '权限摘要', render: (_, r) => <PermissionSummary role={r} onMore={() => setPermissionDetails(r)}/> },
+            { title: '有效任职', width: 88, render: (_, r) => `${r.assignments.filter(a => a.effective).length} 人` },
+            { title: '任期规则', width: 100, render: (_, r) => r.termRequired ? '有任期' : '无任期' },
+            { title: '操作', width: 200, render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{writable && state.policyAvailable && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button><Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button></>}{writable && r.active && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
         ]}/>
+    <Modal title="全部权限" open={!!permissionDetails} onCancel={() => setPermissionDetails(null)} zIndex={CID_MODAL_Z_INDEX.business}
+      footer={<Button onClick={() => setPermissionDetails(null)}>关闭</Button>}>
+      <Typography.Text strong>{permissionDetails?.roleName}</Typography.Text>
+      {permissionDetails?.permissions.length ? <ol style={{ marginTop: 16, paddingLeft: 24 }}>
+        {permissionDetails.permissions.map((permission, index) => <li key={index} style={{ padding: '4px 0', overflowWrap: 'anywhere' }}>{permissionLabel(permission)}</li>)}
+      </ol> : <p>无业务权限</p>}
+    </Modal>
     <Alert type="info" message="固定岗位受制度规则保护；普通岗位属性、原生权限和共同阈值按当前链能力开放。"/>
     <Modal cancelText="取消" title="创建岗位" open={creating} onCancel={() => setCreating(false)} width={820} zIndex={CID_MODAL_Z_INDEX.business} footer={<Space><Button onClick={() => setCreating(false)}>取消</Button><Button disabled={step === 0} onClick={() => setStep(step - 1)}>上一步</Button>{step < 2 ? <Button onClick={() => {
                     if (step === 0 && !name.trim()) {

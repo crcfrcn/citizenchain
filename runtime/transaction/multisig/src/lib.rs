@@ -18,7 +18,7 @@ use primitives::fee_policy::OnchainFeeCharger;
 use engingcore::{
     types::{
         institution_code_from_cid_number, AuthorizationSubject, BusinessActionId, CidNumber,
-        InstitutionCode, RoleCode, RoleSubject, VotePlanOf, VotingEngineKind, NRC, PMUL, PRB, PRC,
+        InstitutionCode, RoleCode, RoleSubject, VotePlanOf, VotingEngineKind, NRC, PMUL,
     },
     InternalVoteResultCallback, ProposalExecutionOutcome, PROPOSAL_KIND_INTERNAL, STAGE_INTERNAL,
     STATUS_PASSED,
@@ -164,11 +164,19 @@ pub mod pallet {
     #[pallet::pallet]
     pub struct Pallet<T>(_);
 
+    #[pallet::extra_constants]
+    impl<T: Config> Pallet<T> {
+        /// 公开现有划转比例，客户端不再复制私有常量。
+        #[pallet::constant_name(FeeSweepMaxPercent)]
+        fn fee_sweep_max_percent() -> u128 { FEE_SWEEP_MAX_PERCENT }
+    }
+
     // 活跃提案数限制已移至 engingcore::active_proposal_limit 全局管控。 / The limit of the number of active proposals has been moved to engingcore::active_proposal_limit global control.
     // 提案业务数据和元数据已统一存储到 engingcore（ProposalData / ProposalMeta）。 / Proposal business data and metadata have been stored in engingcore (ProposalData / ProposalMeta).
 
     /// 安全基金转账提案动作存储。 / Safety fund transfer proposal action storage.
     #[pallet::storage]
+    #[pallet::getter(fn funds_safety_action)]
     pub type SafetyFundProposalActions<T: Config> = StorageMap<
         _,
         Blake2_128Concat,
@@ -177,8 +185,9 @@ pub mod pallet {
         OptionQuery,
     >;
 
-    /// 手续费划转提案动作存储（国家储委会、省储委会和省储行共用）。 / Handling fee transfer proposal action storage (shared by the National Reserve Board, the Provincial Reserve Bank and the Provincial Reserve Bank).
+    /// 所有机构共用手续费划转动作存储。
     #[pallet::storage]
+    #[pallet::getter(fn funds_sweep_action)]
     pub type SweepProposalActions<T: Config> =
         StorageMap<_, Blake2_128Concat, u128, SweepAction<T::AccountId, BalanceOf<T>>, OptionQuery>;
 
@@ -560,7 +569,7 @@ pub mod pallet {
         }
 
         #[pallet::call_index(2)]
-        #[pallet::weight(<T as Config>::WeightInfo::propose_sweep_to_main())]
+        #[pallet::weight(Pallet::<T>::sweep_weight(&actor_cid_number))]
         pub fn propose_sweep_to_main(
             origin: OriginFor<T>,
             actor_cid_number: CidNumber,
@@ -629,39 +638,26 @@ pub mod pallet {
     }
 
     impl<T: Config> Pallet<T> {
-        /// 普通机构的额外选民读取和绑定校验由本调用显式预留。 / Additional voter reading and binding verification of ordinary institutions are explicitly reserved by this call.
+        /// 机构资金提案按实际冻结岗位和人员计入读取预算，不按机构类别遗漏快照成本。
         pub fn transfer_weight(cid: &Option<CidNumber>) -> frame_support::weights::Weight {
+            let base = <T as Config>::WeightInfo::propose_transfer();
+            cid.as_ref().map_or(base, |cid| Self::funds_weight(cid, entitybase::business_action::ACTION_MULTISIG_TRANSFER, base))
+        }
+
+        pub fn sweep_weight(cid: &CidNumber) -> frame_support::weights::Weight {
+            Self::funds_weight(cid, entitybase::business_action::ACTION_FEE_SWEEP_TO_MAIN,
+                <T as Config>::WeightInfo::propose_sweep_to_main())
+        }
+
+        fn funds_weight(cid: &CidNumber, action_code: u32, base: frame_support::weights::Weight) -> frame_support::weights::Weight {
             use engingcore::InstitutionRoleProvider as _;
             use entitybase::InstitutionRoleAuthorizationQuery as _;
-            let base = <T as Config>::WeightInfo::propose_transfer();
-            let Some(cid) = cid else {
-                return base;
-            };
-            let Ok(parts) = primitives::cid::number::parse_cid_number_parts_bytes(cid) else {
-                return base;
-            };
-            if !entitybase::business_action::is_ordinary_institution(parts.institution, cid) {
-                return base;
-            }
-            let action = entitybase::BusinessActionId {
-                module_tag: crate::MODULE_TAG.to_vec(),
-                action_code: entitybase::business_action::ACTION_MULTISIG_TRANSFER,
-            };
+            let action = entitybase::BusinessActionId { module_tag: crate::MODULE_TAG.to_vec(), action_code };
             let roles = T::InstitutionRoleAuthorization::role_subjects_with_permission(
-                cid,
-                &action,
-                entitybase::RolePermissionOperation::Vote,
-            );
-            let persons = roles.iter().fold(0u32, |n, role| {
-                n.saturating_add(
-                    T::InstitutionRoleProvider::active_persons_for_role(cid, &role.role_code).len()
-                        as u32,
-                )
-            });
-            base.saturating_add(<T as Config>::WeightInfo::institution_snapshot(
-                roles.len() as u32,
-                persons,
-            ))
+                cid, &action, entitybase::RolePermissionOperation::Vote);
+            let persons = roles.iter().fold(0u32, |n, role| n.saturating_add(
+                T::InstitutionRoleProvider::active_persons_for_role(cid, &role.role_code).len() as u32));
+            base.saturating_add(<T as Config>::WeightInfo::institution_snapshot(roles.len() as u32, persons))
         }
 
         fn decode_institution_account(raw: &[u8; 32]) -> Result<T::AccountId, Error<T>> {
@@ -825,13 +821,18 @@ pub mod pallet {
 
         /// 判断治理机构码类型用于 sweep 提案。 / Judging the code type of the governance agency is used for the sweep proposal.
         ///
-        /// 只允许国家储委会、省储委会和省储行将本机构费用划回主账户。 / Only the National Reserve Commission, the Provincial Reserve Bank and the Provincial Reserve Bank are allowed to transfer the institutional fees back to the main account.
+        /// 所有真实登记机构均可将本机构费用划回主账户；不以机构码白名单代替账户归属。
         fn resolve_sweep_org(cid_number: &CidNumber) -> Result<InstitutionCode, Error<T>> {
+            use entitybase::InstitutionMultisigQuery;
             let text = core::str::from_utf8(cid_number.as_slice())
                 .map_err(|_| Error::<T>::InvalidInstitution)?;
             let code =
                 institution_code_from_cid_number(text).ok_or(Error::<T>::InvalidInstitution)?;
-            ensure!(matches!(code, NRC | PRC | PRB), Error::<T>::InvalidInstitution);
+            let fee = Self::resolve_fee_account(cid_number).map_err(|_| Error::<T>::FeeAccountMissing)?;
+            let main = Self::resolve_main_account(cid_number).map_err(|_| Error::<T>::InvalidInstitution)?;
+            ensure!(fee != main
+                && <T as Config>::InstitutionQuery::account_belongs_to(cid_number, &fee)
+                && <T as Config>::InstitutionQuery::account_belongs_to(cid_number, &main), Error::<T>::InvalidInstitution);
             Ok(code)
         }
 

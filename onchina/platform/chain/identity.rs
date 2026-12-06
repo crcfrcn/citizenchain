@@ -242,6 +242,79 @@ pub(crate) async fn read_active_cid_number_by_account_id_at(
 }
 
 /// 读取最新 finalized CID 身份快照。 / Read the latest finalized CID identity snapshot.
+async fn read_cid_record(
+    storage: &crate::chain_runtime::ChainStorage,
+    cid_number: &str,
+) -> Result<Option<RawCidRecord>, String> {
+    Ok(match storage
+        .fetch(&dynamic::storage(storage.pallet_name(10)?, "CidRegistry", vec![dynamic::Value::from_bytes(cid_number.as_bytes())]))
+        .await
+        .map_err(|e| format!("fetch CidRegistry {cid_number} failed: {e}"))?
+    {
+        Some(value) => Some(decode_all::<RawCidRecord>(
+            value.encoded(),
+            &format!("CidRegistry {cid_number}"),
+        )?),
+        None => None,
+    })
+}
+
+pub async fn read_finalized_cid_registrars(
+    cid_numbers: &[&str],
+) -> Result<std::collections::HashMap<String, Option<String>>, String> {
+    let view = crate::chain_runtime::FinalizedChainView::connect().await?;
+    let storage = view.storage();
+    let mut names = std::collections::HashMap::new();
+    let mut registrars = std::collections::HashMap::new();
+    for cid in cid_numbers {
+        let record = read_cid_record(&storage, cid).await?;
+        let registrar = match record {
+            Some(record) if !record.registrar_cid_number.is_empty()
+                && record.registrar_cid_number != b"SELF" =>
+            {
+                let registrar = String::from_utf8(record.registrar_cid_number)
+                    .map_err(|e| format!("invalid registrar CID: {e}"))?;
+                let name = if let Some(name) = names.get(&registrar) {
+                    String::clone(name)
+                } else {
+                    let name = match finalized_registrar_name(&registrar, view.block_hash.0).await {
+                        Ok(name) => name,
+                        Err(error) => {
+                            tracing::warn!(%error, "resolve citizen registrar name failed");
+                            registrar.clone()
+                        }
+                    };
+                    names.insert(registrar, name.clone());
+                    name
+                };
+                Some(name)
+            }
+            _ => None,
+        };
+        registrars.insert((*cid).to_owned(), registrar);
+    }
+    Ok(registrars)
+}
+
+pub async fn finalized_registrar_name(cid: &str, block_hash: [u8; 32]) -> Result<String, String> {
+    let Some(inst) = crate::chain_runtime::institution_lookup_at(cid, Some(block_hash)).await? else {
+        return Ok(cid.to_owned());
+    };
+    if crate::chain_runtime::is_tier1_registry(
+        std::str::from_utf8(&inst.institution_code).unwrap_or_default(),
+    ) {
+        return Ok("联邦注册局".to_owned());
+    }
+    for name in [inst.full_name_zh, inst.full_name] {
+        if let Ok(name) = String::from_utf8(name) {
+            if !name.is_empty() {
+                return Ok(name);
+            }
+        }
+    }
+    Ok(cid.to_owned())
+}
+
 pub async fn read_finalized_citizen_identity(
     cid_number: &str,
 ) -> Result<FinalizedCitizenIdentity, String> {
@@ -287,17 +360,7 @@ pub async fn read_citizen_identity_at(
     // 非创世 finalized 区块必须存在时间戳，否则授权有效期无法安全判定。 / The non-Genesis finalized block must have a timestamp, otherwise the validity of the authorization cannot be safely determined.
     let chain_now_millis = finalized_chain_now_millis(finalized_header.number, chain_now_millis)?;
 
-    let cid_record = match storage
-        .fetch(&dynamic::storage(storage.pallet_name(10)?, "CidRegistry", cid_key()))
-        .await
-        .map_err(|e| format!("fetch CidRegistry {cid_number} failed: {e}"))?
-    {
-        Some(value) => Some(decode_all::<RawCidRecord>(
-            value.encoded(),
-            &format!("CidRegistry {cid_number}"),
-        )?),
-        None => None,
-    };
+    let cid_record = read_cid_record(&storage, cid_number).await?;
     let account_id = match storage
         .fetch(&dynamic::storage(storage.pallet_name(10)?, "AccountIdByCid", cid_key()))
         .await

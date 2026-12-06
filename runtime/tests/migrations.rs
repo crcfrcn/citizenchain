@@ -3333,3 +3333,299 @@ fn names_wasm_replays_finalized_state() {
         std::fs::write(path,serde_json::to_vec(&serde_json::json!({"genesis":snapshot["genesis"],"source_at":snapshot["at"],"simulated_block":format!("{parent:?}"),"metadata":format!("0x{}",hex::encode(metadata.as_slice())),"rows":rows})).unwrap()).unwrap();
     }
 }
+
+/// Replay exactly one isolated upgrade block and force a late conflict in another fork.
+#[test]
+#[ignore = "requires an independently captured complete finalized state and candidate Wasm"]
+fn genesis_registry_replays_one_upgrade_block_atomically() {
+    use crate::migrations::genesis_registry::{RESULT as REGISTRY_RESULT, catalogue};
+    use pallet_revive::evm::runtime::EthExtra;
+    use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
+    use sp_runtime::{
+        StateVersion, Storage,
+        traits::Header as _,
+    };
+    use sp_state_machine::{Backend, OverlayedChanges, StateMachine};
+    use std::{borrow::Cow, collections::BTreeMap, time::Instant};
+
+    let snapshot: Value = serde_json::from_slice(
+        &std::fs::read(std::env::var_os("CITIZENCHAIN_FULL_SNAPSHOT").unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(snapshot["genesis"], GENESIS);
+    assert!(snapshot["children"].as_array().unwrap().is_empty());
+    let bytes =
+        |value: &Value| hex::decode(value.as_str().unwrap().trim_start_matches("0x")).unwrap();
+    let rows = snapshot["rows"].as_array().unwrap();
+    assert!(rows.len() > 500_000);
+    let original: BTreeMap<_, _> = rows
+        .iter()
+        .map(|row| (bytes(&row[0]), bytes(&row[1])))
+        .collect();
+    assert_eq!(rows.len(), original.len());
+    let layout =
+        StateVersion::try_from(snapshot["version"]["stateVersion"].as_u64().unwrap() as u8)
+            .unwrap();
+    let backend =
+        sc_client_db::BenchmarkingState::<BlakeTwo256>::new(Storage::default(), None, true, true)
+            .unwrap();
+    let (root, transaction) = backend.storage_root(
+        original
+            .iter()
+            .map(|(key, value)| (key.as_slice(), Some(value.as_slice()))),
+        layout,
+    );
+    backend
+        .commit(root, transaction, Vec::new(), Vec::new())
+        .unwrap();
+    assert_eq!(root.as_bytes(), bytes(&snapshot["header"]["stateRoot"]));
+
+    let public_map = prefix(b"PublicEntity", b"InstitutionRegistrarByCid");
+    let private_map = prefix(b"PrivateEntity", b"InstitutionRegistrarByCid");
+    let mut expected = BTreeMap::new();
+    let frg = test_cid_number(
+        primitives::governance_skeleton::federal_registry_institution()
+            .cid_number
+            .as_bytes(),
+    );
+    for (public, bytes) in catalogue() {
+        let cid = test_cid_number(bytes);
+        let pallet: &[u8] = if public {
+            b"PublicEntity"
+        } else {
+            b"PrivateEntity"
+        };
+        let key = storage_key(pallet, b"Institutions", &cid);
+        let mut raw = original
+            .get(&key)
+            .expect("frozen genesis record must still exist")
+            .as_slice();
+        let row = entitybase::InstitutionInfo::<
+            BlockNumber,
+            publicentity::AccountNameOf<Runtime>,
+            publicentity::CidNumberOf<Runtime>,
+        >::decode_all(&mut raw)
+        .unwrap();
+        assert_eq!(row.created_at, 0);
+        let key = storage_key(pallet, b"InstitutionRegistrarByCid", &cid);
+        assert!(!original.contains_key(&key));
+        assert!(expected.insert(key, frg.encode()).is_none());
+    }
+    assert_eq!(expected.len(), 49_594);
+
+    let wasm = std::fs::read(std::env::var_os("CITIZENCHAIN_REPLAY_WASM").unwrap()).unwrap();
+    let fetcher = WrappedRuntimeCode(Cow::Borrowed(&wasm));
+    let code = RuntimeCode {
+        code_fetcher: &fetcher,
+        heap_pages: None,
+        hash: sp_io::hashing::blake2_256(&wasm).to_vec(),
+    };
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::builder().build();
+    let invoke = |overlay: &mut OverlayedChanges<BlakeTwo256>, method: &str, data: &[u8]| {
+        StateMachine::new(
+            &backend,
+            overlay,
+            &executor,
+            method,
+            data,
+            &mut Default::default(),
+            &code,
+            CallContext::Offchain,
+        )
+        .execute()
+    };
+    let mut scratch = OverlayedChanges::<BlakeTwo256>::default();
+    let version = sp_version::RuntimeVersion::decode_all(
+        &mut invoke(&mut scratch, "Core_version", &[])
+            .unwrap()
+            .as_slice(),
+    )
+    .unwrap();
+    assert_eq!(version.state_version(), layout);
+    let mut setup = OverlayedChanges::<BlakeTwo256>::default();
+    setup.set_storage(b":code".to_vec(), Some(wasm.clone()));
+    // Rehearsal-only: force the real Executive upgrade path without advancing the
+    // repository's release version, and fund one synthetic signed remark.
+    setup.set_storage(prefix(b"System", b"LastRuntimeUpgrade").to_vec(), None);
+    let child = [0x5c; 32];
+    let signer = AccountId::new(mldsa::account_id(&mldsa::public_key(&child)));
+    let signer_key = frame_system::Account::<Runtime>::hashed_key_for(&signer);
+    assert!(!original.contains_key(&signer_key));
+    let mut account =
+        frame_system::AccountInfo::<Nonce, pallet_balances::AccountData<Balance>>::default();
+    account.providers = 1;
+    account.data.free = 1_000_000;
+    setup.set_storage(signer_key, Some(account.encode()));
+    let issuance_key = prefix(b"Balances", b"TotalIssuance").to_vec();
+    let issuance = u128::decode_all(&mut original[&issuance_key].as_slice()).unwrap() + 1_000_000;
+    setup.set_storage(issuance_key, Some(issuance.encode()));
+    let changes = setup.drain_storage_changes(&backend, layout).unwrap();
+    backend
+        .commit(
+            changes.transaction_storage_root,
+            changes.transaction,
+            changes.main_storage_changes,
+            changes.child_storage_changes,
+        )
+        .unwrap();
+
+    let block = u32::from_str_radix(
+        snapshot["header"]["number"]
+            .as_str()
+            .unwrap()
+            .trim_start_matches("0x"),
+        16,
+    )
+    .unwrap()
+        + 1;
+    let header = Header::new(
+        block,
+        Default::default(),
+        Default::default(),
+        Hash::from_slice(&bytes(&snapshot["at"])),
+        Default::default(),
+    );
+    backend.reset_read_write_count();
+    backend.recorder().unwrap().reset();
+    let mut overlay = OverlayedChanges::<BlakeTwo256>::default();
+    let started = Instant::now();
+    invoke(&mut overlay, "Core_initialize_block", &header.encode()).unwrap();
+    let init_elapsed = started.elapsed();
+    let init_counts = backend.read_write_count();
+    let init_proof = backend.proof_size().unwrap();
+
+    let timestamp =
+        u64::decode_all(&mut original[&prefix(b"Timestamp", b"Now").to_vec()].as_slice()).unwrap();
+    let inherent: UncheckedExtrinsic = generic::UncheckedExtrinsic::new_bare(
+        RuntimeCall::Timestamp(pallet_timestamp::Call::set {
+            now: timestamp + 6_000,
+        }),
+    )
+    .into();
+    let apply = |overlay: &mut OverlayedChanges<BlakeTwo256>, encoded: &[u8]| {
+        sp_runtime::ApplyExtrinsicResult::decode_all(
+            &mut invoke(overlay, "BlockBuilder_apply_extrinsic", encoded)
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap()
+    };
+    assert_eq!(apply(&mut overlay, &inherent.encode()), Ok(Ok(())));
+    let mut checks: TxExtension = EthExtraImpl::get_eth_extension(0, 0);
+    (checks.11).0 = Default::default();
+    let implicit = sp_io::TestExternalities::default().execute_with(|| {
+        frame_system::BlockHash::<Runtime>::insert(
+            0,
+            Hash::from_slice(&bytes(&snapshot["genesis"])),
+        );
+        let mut implicit =
+            sp_runtime::traits::TransactionExtension::<RuntimeCall>::implicit(&checks).unwrap();
+        implicit.3 = version.spec_version;
+        implicit.4 = version.transaction_version;
+        implicit
+    });
+    let call = RuntimeCall::System(frame_system::Call::remark {
+        remark: b"genesis-registry-atomic-replay".to_vec(),
+    });
+    let signed = mldsa::sign_transaction(
+        &child,
+        &(call.clone(), checks.clone(), implicit).encode(),
+        false,
+        &checks.encode(),
+        &call.encode(),
+    )
+    .unwrap();
+    assert_eq!(apply(&mut overlay, &signed), Ok(Ok(())));
+    let finalized = Header::decode_all(
+        &mut invoke(&mut overlay, "BlockBuilder_finalize_block", &[])
+            .unwrap()
+            .as_slice(),
+    )
+    .unwrap();
+    let changes = overlay.drain_storage_changes(&backend, layout).unwrap();
+    let proof = backend.proof_size().unwrap();
+    let elapsed = started.elapsed();
+    let consumed_key = frame_system::BlockWeight::<Runtime>::hashed_key();
+    let used = changes
+        .main_storage_changes
+        .iter()
+        .find(|(key, _)| key.as_slice() == consumed_key.as_slice())
+        .and_then(|(_, value)| value.as_deref());
+    let charged = frame_system::ConsumedWeight::decode_all(&mut used.unwrap())
+        .unwrap()
+        .total();
+    let maximum = crate::configs::RuntimeBlockWeights::get().max_block;
+    eprintln!(
+        "registration upgrade block {block}: initialize {:?}, block {:?}, DB {:?}, initialize proof {}, block proof {}, charged {:?}, limit {:?}",
+        init_elapsed, elapsed, init_counts, init_proof, proof, charged, maximum
+    );
+    assert_eq!(changes.transaction_storage_root, *finalized.state_root());
+    let written: BTreeMap<_, _> = changes
+        .main_storage_changes
+        .iter()
+        .filter(|(key, _)| key.starts_with(&public_map) || key.starts_with(&private_map))
+        .map(|(key, value)| (key.clone(), value.clone().expect("registrar entry deleted")))
+        .collect();
+    assert_eq!(written, expected);
+    assert!(
+        changes
+            .main_storage_changes
+            .iter()
+            .any(|(key, val)| key == REGISTRY_RESULT && val.is_some())
+    );
+    // Replay the same upgrade without this migration to separate earlier pending Runtime
+    // migrations from its write set. The existing NRC asset retirement is one such change.
+    let mut control = OverlayedChanges::<BlakeTwo256>::default();
+    control.set_storage(REGISTRY_RESULT.to_vec(), Some((49_593u32, 1u32, &frg).encode()));
+    invoke(&mut control, "Core_initialize_block", &header.encode()).unwrap();
+    let mut preexisting_permission_updates = Vec::new();
+    for (key, value) in &changes.main_storage_changes {
+        if value.as_ref() == original.get(key) {
+            continue;
+        }
+        for pallet in [b"PublicEntity".as_slice(), b"PrivateEntity".as_slice()] {
+            for storage in [
+                b"Institutions".as_slice(),
+                b"InstitutionRoles".as_slice(),
+                b"InstitutionRoleAssignments".as_slice(),
+            ] {
+                assert!(!key.starts_with(&prefix(pallet, storage)), "original institution or appointment bytes were modified");
+            }
+            if key.starts_with(&prefix(pallet, b"InstitutionRolePermissions")) {
+                let without_registry = control.storage(key).unwrap_or_else(|| original.get(key).map(Vec::as_slice));
+                assert_eq!(value.as_deref(), without_registry, "genesis registry assignment modified role permissions");
+                preexisting_permission_updates.push(hex::encode(key));
+            }
+        }
+    }
+    eprintln!(
+        "exact registry writes {}, total overlay keys {}, role permission updates from other existing upgrade hooks {:?}",
+        written.len(), changes.main_storage_changes.len(), preexisting_permission_updates,
+    );
+
+    let private_cid = catalogue().find(|(public, _)| !public).unwrap().1;
+    let conflict_key = storage_key(
+        b"PrivateEntity",
+        b"InstitutionRegistrarByCid",
+        &test_cid_number(private_cid),
+    );
+    let conflicting_value = test_cid_number(b"NX013-CREGN-937676656-2026").encode();
+    let mut failed = OverlayedChanges::<BlakeTwo256>::default();
+    failed.set_storage(conflict_key.clone(), Some(conflicting_value.clone()));
+    assert!(invoke(&mut failed, "Core_initialize_block", &header.encode()).is_err());
+    assert_eq!(
+        failed.storage(&conflict_key),
+        Some(Some(conflicting_value.as_slice()))
+    );
+    assert!(
+        failed
+            .changes()
+            .all(|(key, _)| !key.starts_with(&public_map))
+    );
+    assert_eq!(failed.storage(REGISTRY_RESULT), None);
+    assert!(backend.storage(REGISTRY_RESULT).unwrap().is_none());
+    eprintln!("late conflict: all registry writes rolled back");
+    assert!(charged.all_lte(maximum));
+    assert!(u64::from(proof) <= charged.proof_size());
+    assert!(u64::from(proof) <= maximum.proof_size());
+}

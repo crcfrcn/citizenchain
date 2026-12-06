@@ -485,7 +485,7 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
                 Op::Propose
             ));
         }
-        for action_code in [1, 2] {
+        for action_code in [1] {
             assert!(!RuntimeInstitutionCapabilityPolicy::allows(
                 &cid,
                 &entitybase::BusinessActionId {
@@ -620,11 +620,34 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
                 RuntimeOrigin::signed(wallets[0].clone()),
                 cid.clone(),
                 invalid,
-                gov,
+                gov.clone(),
                 PrivateEntity::registration_state_hash(&cid).unwrap()
             ),
             privateentity::Error::<Runtime>::InstitutionCapabilityDenied
         );
+        let sweep = entitybase::InstitutionPolicyAction {
+            permission_changes: vec![entitybase::RolePermissionChange {
+                role_code: treasury.to_vec(), permissions: specifications(MODULE_MULTISIG, 2),
+            }], threshold: None,
+        };
+        let mut invalid_sweep = sweep.clone();
+        invalid_sweep.permission_changes[0].permissions.retain(|spec| spec.operation == Op::Propose);
+        assert_noop!(PrivateEntity::propose_institution_policy(RuntimeOrigin::signed(wallets[0].clone()), cid.clone(), invalid_sweep, gov.clone(), PrivateEntity::registration_state_hash(&cid).unwrap()),privateentity::Error::<Runtime>::InvalidThreshold);
+        assert_ok!(PrivateEntity::propose_institution_policy(RuntimeOrigin::signed(wallets[0].clone()), cid.clone(), sweep, gov.clone(), PrivateEntity::registration_state_hash(&cid).unwrap()));
+        let sweep_policy_id=VotingEngine::next_proposal_id()-1;
+        for wallet in wallets.iter().skip(1) {
+            assert_ok!(InternalVote::cast(RuntimeOrigin::signed(wallet.clone()),sweep_policy_id,internalvote::InternalVoteTicketClaim::InstitutionRole(gov.clone()),true));
+        }
+        <VotingEngine as Hooks<u32>>::on_initialize(2);
+        assert_eq!(VotingEngine::proposals(sweep_policy_id).unwrap().status,engingcore::STATUS_EXECUTED);
+        assert_ok!(Multisig::propose_sweep_to_main(RuntimeOrigin::signed(wallets[0].clone()),cid.clone(),treasury.clone(),fee.clone(),100));
+        let sweep_id=VotingEngine::next_proposal_id()-1;
+        assert_eq!(internalvote::InternalThresholdSnapshot::<Runtime>::get(sweep_id),Some(3));
+        for wallet in wallets.iter().skip(1) {assert_ok!(InternalVote::cast(RuntimeOrigin::signed(wallet.clone()),sweep_id,internalvote::InternalVoteTicketClaim::InstitutionRole(treasury.clone()),true));}
+        <VotingEngine as Hooks<u32>>::on_initialize(3);
+        assert_eq!(VotingEngine::proposals(sweep_id).unwrap().status,engingcore::STATUS_EXECUTED);
+        assert_eq!(Balances::free_balance(&main),9600);
+        assert_eq!(Balances::free_balance(&fee),880);
     });
 }
 
@@ -2493,6 +2516,106 @@ fn runtime_citizen_identity_frg_province_admin_registers_voting_identity() {
 }
 
 #[test]
+fn registration_accepts_all_three_wallets_and_rewards_the_main_account() {
+    use codec::Encode;
+
+    for candidate in [false, true] {
+        for slot in 0..3 {
+            new_test_ext().execute_with(|| {
+                let (_, registrar, actor_cid, actor_role) = setup_frg_citizen_identity_admin(b"HU");
+                let main_pair = sr25519::Pair::from_seed(&[51; 32]);
+                let backup_pair = sr25519::Pair::from_seed(&[52; 32]);
+                let pq_seed = [53; 32];
+                let main = AccountId::new(main_pair.public().0);
+                let backup = AccountId::new(backup_pair.public().0);
+                let pq = AccountId::new(mldsa::account_id(&mldsa::public_key(&pq_seed)));
+                let cid = test_cid_number(&real_cid_number("IDENTITY-THREE-WALLETS", "CTZN", "1"));
+                let accounts = [main.clone(), backup.clone(), pq.clone()];
+                let expires_at = cid_authorization_expires_at();
+                let binding = identity::CidOccupyAuthorization {
+                    genesis_hash: System::block_hash(0),
+                    cid_number: cid.clone(),
+                    accounts: accounts.clone(),
+                    expected_binding_revision: 0,
+                    expires_at,
+                };
+                let sign = |message: &[u8], index| -> identity::SignatureOf<Runtime> {
+                    let bytes = match index {
+                        0 => main_pair.sign(message).0.to_vec(),
+                        1 => backup_pair.sign(message).0.to_vec(),
+                        _ => {
+                            let (public, signature) = mldsa::sign_with_public(&pq_seed, message).unwrap();
+                            mldsa::encode_pq_signature(&public, &signature)
+                        }
+                    };
+                    bytes.try_into().expect("bounded signature")
+                };
+                let message = primitives::sign::signing_message(
+                    primitives::sign::OP_SIGN_CID_OCCUPY, &binding.encode(),
+                );
+                assert_ok!(Identity::occupy_cid(
+                    RuntimeOrigin::signed(registrar.clone()), actor_cid.clone(), actor_role.clone(),
+                    cid.clone(), accounts, expires_at, [sign(&message, 0), sign(&message, 1), sign(&message, 2)],
+                ));
+                assert!(!mldsa::PqPublicKey::<Runtime>::contains_key(&pq));
+
+                let voting = build_voting_identity_payload(main.clone(), &cid, b"HU", b"4301", b"4301001");
+                let sign_registration = |payload: Vec<u8>| {
+                    let authorization = [
+                        System::block_hash(0).encode(),
+                        payload,
+                        0u64.encode(),
+                        expires_at.encode(),
+                    ].concat();
+                    let message = primitives::sign::signing_message(
+                        primitives::sign::OP_SIGN_CITIZEN_IDENTITY, &authorization,
+                    );
+                    sign(&message, slot)
+                };
+                if candidate {
+                    let payload = identity::CandidateIdentityPayload {
+                        voting,
+                        birth_province_code: test_area_code(b"HU"),
+                        birth_city_code: test_area_code(b"4301"),
+                        birth_town_code: test_area_code(b"4301001"),
+                        family_name: b"Runtime".to_vec().try_into().unwrap(),
+                        given_name: b"Citizen".to_vec().try_into().unwrap(),
+                        citizen_sex: identity::CitizenSex::Male,
+                        birth_date: 20000101,
+                    };
+                    let signature = sign_registration(payload.encode());
+                    assert_ok!(Identity::upgrade_to_candidate_identity(
+                        RuntimeOrigin::signed(registrar), actor_cid, actor_role, payload,
+                        0, expires_at, signature,
+                    ));
+                } else {
+                    let signature = sign_registration(voting.encode());
+                    if slot == 1 {
+                        // The same signed request becomes invalid once its signer leaves the binding.
+                        identity::CidByAccountId::<Runtime>::remove(&backup);
+                        assert_noop!(
+                            Identity::register_voting_identity(
+                                RuntimeOrigin::signed(registrar.clone()), actor_cid.clone(),
+                                actor_role.clone(), voting.clone(), 0, expires_at, signature.clone(),
+                            ),
+                            identity::Error::<Runtime>::InvalidCitizenSignature
+                        );
+                        identity::CidByAccountId::<Runtime>::insert(&backup, &cid);
+                    }
+                    assert_ok!(Identity::register_voting_identity(
+                        RuntimeOrigin::signed(registrar), actor_cid, actor_role, voting,
+                        0, expires_at, signature,
+                    ));
+                }
+                assert!(citizenissue::PendingAccountRewarded::<Runtime>::contains_key(&main));
+                assert!(!citizenissue::PendingAccountRewarded::<Runtime>::contains_key(&backup));
+                assert!(!citizenissue::PendingAccountRewarded::<Runtime>::contains_key(&pq));
+            });
+        }
+    }
+}
+
+#[test]
 fn runtime_citizen_identity_frg_admin_cannot_register_other_province() {
     new_test_ext().execute_with(|| {
         let (_, registrar, actor_cid_number, actor_role_code) =
@@ -3115,7 +3238,8 @@ fn city_registry_main_account_can_receive_before_qualifying_and_spend_afterwards
             Default::default(),
         ));
         assert_eq!(Balances::free_balance(&main), before + amount);
-        assert!(RuntimeInstitutionAsset::can_spend(&fee, action));
+        assert!(!RuntimeInstitutionAsset::can_spend(&fee, action));
+        assert!(RuntimeInstitutionAsset::can_spend(&fee, InstitutionAssetAction::OffchainFeeSweepExecute));
         assert_noop!(
             Multisig::propose_transfer(
                 RuntimeOrigin::signed(payer.clone()),
@@ -5738,5 +5862,42 @@ fn crosschain_fee_api_reuses_native_transfer_policy_and_execution_timing() {
         assert!(CrossChain::quote_fee(local,0).is_err());
         assert_eq!(Balances::free_balance(&who),before);
         assert!(!System::events().iter().any(|e|matches!(e.event,RuntimeEvent::Onchain(onchain::pallet::Event::FeePaid{..}))));
+    });
+}
+
+#[test]
+fn all_registered_fee_accounts_only_allow_sweep_and_protected_accounts_stay_locked() {
+    use primitives::institution_asset::{InstitutionAssetAction as A, InstitutionAsset};
+    use primitives::account_derive::{RESERVED_NAME_FEE, RESERVED_NAME_CLEARING};
+    new_test_ext().execute_with(|| {
+        let cid = test_cid_number(&real_cid_number("funds-protection", "SFLP", "0"));
+        for (name, byte) in [(RESERVED_NAME_FEE,71u8),(RESERVED_NAME_CLEARING,72)] {
+            let account = AccountId::new([byte;32]);
+            privateentity::AccountRegisteredCid::<Runtime>::insert(&account,privateentity::RegisteredInstitution {cid_number:cid.clone(),account_name:name.to_vec().try_into().unwrap()});
+            assert!(!RuntimeInstitutionAsset::can_spend(&account,A::MultisigTransferExecute));
+            assert!(!RuntimeInstitutionAsset::can_spend(&account,A::MultisigCloseExecute));
+            assert_eq!(RuntimeInstitutionAsset::can_spend(&account,A::OffchainFeeSweepExecute),name==RESERVED_NAME_FEE);
+        }
+        let account = AccountId::new([73;32]);
+        publicentity::AccountRegisteredCid::<Runtime>::insert(&account,publicentity::RegisteredInstitution {cid_number:cid,account_name:RESERVED_NAME_FEE.to_vec().try_into().unwrap()});
+        assert!(!RuntimeInstitutionAsset::can_spend(&account,A::MultisigTransferExecute));
+        assert!(RuntimeInstitutionAsset::can_spend(&account,A::OffchainFeeSweepExecute));
+        let stake=AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].stake_account);
+        assert!(!RuntimeInstitutionAsset::can_spend(&stake,A::MultisigTransferExecute));
+        assert!(!RuntimeInstitutionAsset::can_spend(&stake,A::OffchainFeeSweepExecute));
+    });
+}
+
+#[test]
+fn every_real_institution_can_configure_sweep_without_receiving_new_role_permissions() {
+    use entitybase::{InstitutionCapabilityPolicy,RolePermissionOperation as Op};
+    new_test_ext().execute_with(|| {
+        let before=sp_io::storage::root(sp_runtime::StateVersion::V1);
+        let action=entitybase::BusinessActionId {module_tag:b"multisig".to_vec(),action_code:2};
+        let cids=publicentity::Institutions::<Runtime>::iter_keys().map(|cid|cid.to_vec()).chain(privateentity::Institutions::<Runtime>::iter_keys().map(|cid|cid.to_vec())).collect::<Vec<_>>();
+        assert!(!cids.is_empty());
+        for cid in cids {for op in [Op::Propose,Op::Vote] {assert!(RuntimeInstitutionCapabilityPolicy::allows(&cid,&action,op),"{}",String::from_utf8_lossy(&cid));}}
+        assert!(!RuntimeInstitutionCapabilityPolicy::allows(b"not-an-institution",&action,Op::Propose));
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1),before);
     });
 }

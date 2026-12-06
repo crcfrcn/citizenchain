@@ -54,3 +54,41 @@ export async function deleteAccount(
     },
   );
 }
+
+export type FundsKind = 'transfer' | 'sweep' | 'fund';
+export type FundsInput = { kind: FundsKind; sourceAccountId: string; beneficiaryAccountId?: string; amountFen: string; remark: string };
+export type FundsState = {
+  cidNumber: string; accounts: InstitutionAccount[]; canTransfer: boolean; canSweep: boolean; canSafety: boolean;
+  minimumBalanceFen: string; sweepMaxPercent: string | null; blockHash: string;
+};
+export type FundsQuote = {
+  feeFen: string; sourceBalanceFen: string; feeBalanceFen: string; minimumBalanceFen: string;
+  maximumSweepFen: string | null; beneficiaryAccountId: string; blockHash: string;
+};
+export type FundsVote = { proposalId: string; roleCode: string; approve: boolean };
+export type FundsProposal = {
+  proposalId: string; kind: string; status: number; stage: number; endBlock: number;
+  sourceAccountId: string; beneficiaryAccountId: string; amountFen: string; remark: string;
+  yes: number; no: number; threshold: number | null;
+  voteRoles: { roleCode: string; canVote: boolean; voted: boolean | null }[];
+};
+export type FundsPage = { items: FundsProposal[]; nextCursor: string | null; blockHash: string };
+export const getFunds = (auth: AdminAuth, cid: string) => adminRequest<FundsState>(`/api/institutions/${encodeURIComponent(cid)}/funds`, auth);
+export const quoteFunds = (auth: AdminAuth, cid: string, input: FundsInput) => adminRequest<FundsQuote>(`/api/institutions/${encodeURIComponent(cid)}/funds/quote`, auth,
+  { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+export async function prepareFunds(auth: AdminAuth, cid: string, input: FundsInput, signal?: AbortSignal): Promise<PrepareInstitutionChainOutput> {
+  const { passkeySubmitHeaders } = await import('../authentication/security');
+  const headers = await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }); signal?.throwIfAborted();
+  return adminRequest(`/api/institutions/${encodeURIComponent(cid)}/funds/prepare`, auth,
+    { method: 'POST', headers, signal, body: JSON.stringify(input) });
+}
+export function listFundsProposals(auth: AdminAuth, cid: string, cursor?: string | null, at?: string) {
+  const query = new URLSearchParams(); if (cursor) query.set('cursor', cursor); if (at) query.set('at', at);
+  return adminRequest<FundsPage>(`/api/institutions/${encodeURIComponent(cid)}/funds/proposals${query.size ? '?' + query : ''}`, auth);
+}
+export async function prepareFundsVote(auth: AdminAuth, cid: string, input: FundsVote, signal?: AbortSignal): Promise<PrepareInstitutionChainOutput> {
+  const { passkeySubmitHeaders } = await import('../authentication/security');
+  const headers = await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }); signal?.throwIfAborted();
+  return adminRequest(`/api/institutions/${encodeURIComponent(cid)}/funds/vote/prepare`, auth,
+    { method: 'POST', headers, signal, body: JSON.stringify(input) });
+}

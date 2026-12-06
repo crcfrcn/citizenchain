@@ -138,7 +138,7 @@ pub enum CidRecordStatus {
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
 pub struct CidRecord<BlockNumber> {
-    /// 执行登记的注册局机构 CID；管理员账户只存在于外层签名 origin。 / The registry of the executive registry CID; the administrator account only exists in the outer signature origin.
+    /// 首次成功办理占号或身份登记的注册局机构 CID；自助占号尚未归属时为 SELF。 / Registry CID of the first successful number or identity registration, or SELF while unassigned.
     pub registrar_cid_number: CidNumberBound,
     pub commitment: [u8; 32],
     pub residence_province_code: AreaCodeBound,
@@ -428,6 +428,9 @@ pub struct VotingEligibilityVersion<BlockNumber> {
 pub trait BenchmarkHelper<AccountId, Signature> {
     fn signer() -> (sp_core::sr25519::Public, AccountId);
     fn sign(signer: &sp_core::sr25519::Public, message: &[u8]) -> Signature;
+
+    fn registration_wallet(seed: u8) -> AccountId;
+    fn registration_sign(seed: u8, message: &[u8], envelope: bool) -> Signature;
 }
 
 pub trait CitizenIdentityAuthority<AccountId, Signature> {
@@ -446,6 +449,14 @@ pub trait CitizenIdentityAuthority<AccountId, Signature> {
         payload: &[u8],
         signature: &Signature,
     ) -> bool;
+
+    fn verify_registration_signature(
+        account_id: &AccountId,
+        payload: &[u8],
+        signature: &Signature,
+    ) -> bool {
+        Self::verify_citizen_signature(account_id, payload, signature)
+    }
 
     /// 校验当前绑定账户对匿名 CID 自助换绑的授权签名(op_tag `OP_SIGN_CID_REBIND`); / Verify the authorization signature of the current binding account for anonymous CID self-service binding (op_tag `OP_SIGN_CID_REBIND`);
     /// 与 `verify_citizen_signature` 同 sr25519 校验、不同签名域(域分离防重放)。 / Check with `verify_citizen_signature` and sr25519, different signature domains (domain separation to prevent replay).
@@ -480,6 +491,18 @@ pub trait CitizenIdentityAuthority<AccountId, Signature> {
         payload: &[u8],
         signature: &Signature,
     ) -> bool;
+
+    /// 为三钱包登记权重基准准备满员市注册局。
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_registration_authority() -> Option<(
+        AccountId,
+        CidNumberBound,
+        RoleCodeBound,
+        AreaCodeBound,
+        AreaCodeBound,
+    )> {
+        Self::benchmark_authority()
+    }
 
     /// 为 FRAME benchmark 返回一组真实注册局岗位授权主体。 / Return a group of authorized subjects for real registry positions for FRAME benchmark.
     ///
@@ -1016,11 +1039,7 @@ pub mod pallet {
     #[pallet::call]
     impl<T: Config> Pallet<T> {
         #[pallet::call_index(0)]
-        #[pallet::weight(
-            T::WeightInfo::register_voting_identity()
-                .saturating_add(T::OnVotingIdentityRegistered::on_voting_identity_registered_weight())
-                .saturating_add(qualify::weight::<T>())
-        )]
+        #[pallet::weight(T::WeightInfo::register_voting_identity())]
         pub fn register_voting_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1046,7 +1065,8 @@ pub mod pallet {
                 expected_identity_version,
                 expires_at,
             )?;
-            Self::ensure_citizen_signature(
+            Self::ensure_registration_signature(
+                &payload.cid_number,
                 &payload.account_id,
                 &Self::citizen_identity_authorization(
                     payload.clone(),
@@ -1056,7 +1076,7 @@ pub mod pallet {
                 .encode(),
                 &citizen_signature,
             )?;
-            Self::ensure_cid_occupied_active(&payload.cid_number)?;
+            let mut record = Self::cid_for_registrar(&payload.cid_number, &actor_cid_number, true)?;
             ensure!(
                 !VotingIdentityByCid::<T>::contains_key(&payload.cid_number),
                 Error::<T>::VotingIdentityAlreadyExists
@@ -1066,6 +1086,10 @@ pub mod pallet {
 
             let identity = Self::identity_from_payload(&payload);
             Self::replace_voting_identity(payload.cid_number.clone(), identity, None)?;
+            if record.registrar_cid_number.as_slice() == SELF_OCCUPY_REGISTRAR {
+                record.registrar_cid_number = actor_cid_number.clone();
+                CidRegistry::<T>::insert(&payload.cid_number, record);
+            }
             T::OnVotingIdentityRegistered::on_voting_identity_registered(
                 &payload.account_id,
                 &payload.cid_number,
@@ -1079,11 +1103,7 @@ pub mod pallet {
         }
 
         #[pallet::call_index(1)]
-        #[pallet::weight(
-            <T as Config>::WeightInfo::upgrade_to_candidate_identity()
-                .saturating_add(T::OnVotingIdentityRegistered::on_voting_identity_registered_weight())
-                .saturating_add(qualify::weight::<T>())
-        )]
+        #[pallet::weight(<T as Config>::WeightInfo::upgrade_to_candidate_identity())]
         pub fn upgrade_to_candidate_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1109,7 +1129,8 @@ pub mod pallet {
                 expected_identity_version,
                 expires_at,
             )?;
-            Self::ensure_citizen_signature(
+            Self::ensure_registration_signature(
+                &payload.voting.cid_number,
                 &payload.voting.account_id,
                 &Self::citizen_identity_authorization(
                     payload.clone(),
@@ -1119,7 +1140,7 @@ pub mod pallet {
                 .encode(),
                 &citizen_signature,
             )?;
-            Self::ensure_cid_occupied_active(&payload.voting.cid_number)?;
+            let mut record = Self::cid_for_registrar(&payload.voting.cid_number, &actor_cid_number, true)?;
             // 账户已在占号阶段绑定(占即绑);升级只做纯升级,校验现有绑定不重绑。 / The account has been bound in the account-occupying stage (occupying is binding); the upgrade is only for pure upgrade, and the verification of the existing binding is not re-binding.
             Self::ensure_current_account_id_binding(
                 &payload.voting.cid_number,
@@ -1129,11 +1150,19 @@ pub mod pallet {
             Self::ensure_candidate_locked_immutable(&payload.voting.cid_number, &payload)?;
 
             let old = VotingIdentityByCid::<T>::get(&payload.voting.cid_number);
+            ensure!(
+                old.is_none() || record.registrar_cid_number.as_slice() != SELF_OCCUPY_REGISTRAR,
+                Error::<T>::UnauthorizedRegistrar
+            );
             // 竞选身份可作为公民首次上链(第 3 条:不强制先投票)。首次即建投票身份时, / Campaign status can be on the chain for the first time as a citizen (Article 3: Voting first is not compulsory). When the voting identity is established for the first time,
             // 与投票身份首次登记同权,触发一次性公民认证发行;已有投票身份的升级不再触发。 / It has the same right as the first registration of voting status, which triggers the issuance of one-time citizen authentication; the upgrade of already voting status will no longer be triggered.
             let is_first_onchain_identity = old.is_none();
             let identity = Self::identity_from_payload(&payload.voting);
             Self::replace_voting_identity(payload.voting.cid_number.clone(), identity, old)?;
+            if record.registrar_cid_number.as_slice() == SELF_OCCUPY_REGISTRAR {
+                record.registrar_cid_number = actor_cid_number.clone();
+                CidRegistry::<T>::insert(&payload.voting.cid_number, record);
+            }
             if is_first_onchain_identity {
                 T::OnVotingIdentityRegistered::on_voting_identity_registered(
                     &payload.voting.account_id,
@@ -1200,7 +1229,7 @@ pub mod pallet {
                 .encode(),
                 &citizen_signature,
             )?;
-            Self::ensure_cid_occupied_active(&payload.cid_number)?;
+            Self::cid_for_registrar(&payload.cid_number, &actor_cid_number, false)?;
             Self::ensure_current_account_id_binding(&payload.cid_number, &payload.account_id)?;
 
             let old = VotingIdentityByCid::<T>::get(&payload.cid_number)
@@ -1251,7 +1280,7 @@ pub mod pallet {
                 .encode(),
                 &citizen_signature,
             )?;
-            Self::ensure_cid_occupied_active(&payload.voting.cid_number)?;
+            Self::cid_for_registrar(&payload.voting.cid_number, &actor_cid_number, false)?;
             Self::ensure_current_account_id_binding(
                 &payload.voting.cid_number,
                 &payload.voting.account_id,
@@ -1295,7 +1324,7 @@ pub mod pallet {
             ensure!(!cid_number.is_empty(), Error::<T>::EmptyCidNumber);
             // 重复吊销必须在任何身份、人口或 revision 写入前拒绝，避免已撤销 / Repeated revocation must be rejected before any identity, population or revision is written to avoid revocation.
             // CID 再次推进绑定轮次。 / CID promotes the binding round again.
-            Self::ensure_cid_occupied_active(&cid_number)?;
+            Self::cid_for_registrar(&cid_number, &actor_cid_number, false)?;
             let account = AccountIdByCid::<T>::get(&cid_number).ok_or(Error::<T>::CidNotFound)?;
             let old = VotingIdentityByCid::<T>::get(&cid_number)
                 .ok_or(Error::<T>::VotingIdentityNotFound)?;
@@ -1548,11 +1577,7 @@ pub mod pallet {
             cid_number: CidNumberBound,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
-            let rec = CidRegistry::<T>::get(&cid_number).ok_or(Error::<T>::CidNotOccupied)?;
-            ensure!(
-                rec.status == CidRecordStatus::Active,
-                Error::<T>::CidAlreadyRevoked
-            );
+            Self::cid_for_registrar(&cid_number, &actor_cid_number, false)?;
             // 居住地作用域取自投票身份(占号阶段已去地域,CidRecord 不再存居住地)。 / The territory of the place of residence is taken from the voting identity (the occupation stage has gone, and CidRecord no longer has a place of residence).
             let authorized = match VotingIdentityByCid::<T>::get(&cid_number) {
                 Some(identity) => T::CitizenIdentityAuthority::can_manage_voting_identity(
@@ -1640,6 +1665,22 @@ pub mod pallet {
                 }
             });
             BindingRevisionByCid::<T>::insert(cid_number, binding_revision);
+        }
+
+        /// A self-issued CID may acquire a registry only when an identity is first registered.
+        fn cid_for_registrar(
+            cid_number: &CidNumberBound,
+            registrar: &CidNumberBound,
+            may_claim: bool,
+        ) -> Result<CidRecord<BlockNumberFor<T>>, DispatchError> {
+            let record = CidRegistry::<T>::get(cid_number).ok_or(Error::<T>::CidNotOccupied)?;
+            ensure!(record.status == CidRecordStatus::Active, Error::<T>::CidAlreadyRevoked);
+            ensure!(
+                record.registrar_cid_number == *registrar
+                    || (may_claim && record.registrar_cid_number.as_slice() == SELF_OCCUPY_REGISTRAR),
+                Error::<T>::UnauthorizedRegistrar
+            );
+            Ok(record)
         }
 
         /// 占号核心:链上原子「验格式+查重+登记」。 / Occupy number core: on-chain atom "check format + check weight + register".
@@ -1808,6 +1849,27 @@ pub mod pallet {
         ) -> DispatchResult {
             Self::ensure_cid_authorization_window(expires_at)?;
             Self::ensure_expected_identity_version(cid_number, expected_identity_version)
+        }
+
+        fn ensure_registration_signature(
+            cid_number: &CidNumberBound,
+            main_account: &T::AccountId,
+            payload: &[u8],
+            signature: &SignatureOf<T>,
+        ) -> DispatchResult {
+            let verify = |account: &T::AccountId| {
+                T::CitizenIdentityAuthority::verify_registration_signature(account, payload, signature)
+            };
+            if verify(main_account) {
+                return Ok(());
+            }
+            ensure!(
+                Self::binding_accounts(cid_number).is_some_and(|[_, first, second]|
+                    verify(&first) || verify(&second)
+                ),
+                Error::<T>::InvalidCitizenSignature
+            );
+            Ok(())
         }
 
         fn ensure_citizen_signature(

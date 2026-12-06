@@ -72,6 +72,45 @@ impl Db {
         self.with_client(move |conn| Self::get_institution_with_accounts_conn(conn, &cid_number))
     }
 
+    /// 机构信息只更新所属法人；不回写旧快照中的名称、法代或照片。 / Update only the parent without writing back names, representatives or photos from a stale snapshot.
+    pub(crate) fn update_institution_parent(
+        &self,
+        expected: &crate::institutions::Institution,
+        parent_cid_number: Option<&str>,
+    ) -> Result<Option<crate::institutions::Institution>, String> {
+        let expected = expected.clone();
+        let parent = parent_cid_number.map(str::to_string);
+        self.with_client(move |conn| {
+            let mut tx = conn.transaction().map_err(|e| e.to_string())?;
+            crate::authentication::repo::lock_node_binding_conn(&mut tx)?;
+            // 保存期间锁定目标，只比较所属法人校验依赖的身份、地域、属性和原父级。 / Lock the target and retain the identity, locality, profit and parent used by validation.
+            let row = tx.query_opt(
+                "SELECT cid_number FROM subject
+                 WHERE province_code = $1 AND cid_number = $2
+                   AND record_kind IN ('PUBLIC', 'PRIVATE') AND institution_code = $3
+                   AND profit_kind = $4 AND city_code = $5
+                   AND COALESCE(town_code, '') = $6
+                   AND parent_cid IS NOT DISTINCT FROM $7 AND state_code = $8
+                 FOR UPDATE",
+                &[&expected.province_code, &expected.cid_number, &expected.institution_code,
+                  &expected.p1, &expected.city_code, &expected.town_code,
+                  &expected.parent_cid_number, &expected.status],
+            ).map_err(|e| format!("lock institution information failed: {e}"))?;
+            if row.is_none() { return Ok(None); }
+            if let Some(parent) = parent {
+                tx.execute(
+                    "UPDATE subject SET parent_cid = $1, updated_at = now()
+                     WHERE province_code = $2 AND cid_number = $3",
+                    &[&parent, &expected.province_code, &expected.cid_number],
+                ).map_err(|e| format!("update institution parent failed: {e}"))?;
+            }
+            let stored = Self::get_institution_with_accounts_conn(&mut tx, &expected.cid_number)?
+                .map(|(institution, _)| institution);
+            tx.commit().map_err(|e| format!("commit institution information failed: {e}"))?;
+            Ok(stored)
+        })
+    }
+
     pub(crate) fn chain_public_institution_cid_by_code(
         &self,
         institution_code: &str,
@@ -185,31 +224,6 @@ impl Db {
         })
     }
 
-    pub(crate) fn legal_representative_account_in_scope(
-        &self,
-        cid_number: &str,
-        scope: &crate::institutions::LegalRepresentativeCitizenScope,
-    ) -> Result<Option<String>, String> {
-        let cid_number = cid_number.trim().to_string();
-        let province_code = scope.province_code().map(str::to_string);
-        let city_code = scope.city_code().map(str::to_string);
-        self.with_client(move |conn| {
-            let row = conn
-                .query_opt(
-                    "SELECT account_id FROM citizen
-                     WHERE cid_number = $1
-                       AND citizen_status = 'NORMAL'
-                       AND account_id IS NOT NULL
-                       AND ($2::text IS NULL OR province_code = $2)
-                       AND ($3::text IS NULL OR city_code = $3)
-                     LIMIT 1",
-                    &[&cid_number, &province_code, &city_code],
-                )
-                .map_err(|e| format!("query legal representative citizen failed: {e}"))?;
-            Ok(row.map(|value| value.get(0)))
-        })
-    }
-
     pub fn search_legal_representative_citizens_in_scope(
         &self,
         q: &str,
@@ -239,6 +253,33 @@ impl Db {
                 .map(|row| row.get::<_, String>(0))
                 .collect::<Vec<_>>())
         })
+    }
+
+    pub fn persist_registered_institution(
+        tx: &mut postgres::Transaction<'_>,
+        inst: &crate::institutions::Institution,
+        registrar: &str,
+        accounts: &[crate::chain_runtime::OnChainInstitutionAccount],
+    ) -> Result<(), String> {
+        Self::upsert_target_subject_rows(tx, inst)?;
+        tx.execute(
+            "UPDATE subject SET registrar_cid = $3 WHERE province_code = $1 AND cid_number = $2",
+            &[&inst.province_code, &inst.cid_number, &registrar],
+        ).map_err(|error| error.to_string())?;
+        for account in accounts {
+            if account.cid_number != inst.cid_number.as_bytes() {
+                return Err("confirmed institution account CID mismatch".into());
+            }
+            let account_name = std::str::from_utf8(&account.account_name).map_err(|error| error.to_string())?;
+            let account_id = format!("0x{}", hex::encode(account.account_id));
+            tx.execute(
+                "INSERT INTO account (cid_number, province_code, city_code, account_name, account_id, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (province_code, cid_number, account_name) DO UPDATE SET account_id = EXCLUDED.account_id",
+                &[&inst.cid_number, &inst.province_code, &inst.city_code, &account_name, &account_id, &inst.created_at],
+            ).map_err(|error| error.to_string())?;
+        }
+        Ok(())
     }
 
     pub(crate) fn upsert_target_subject_rows<C: postgres::GenericClient>(
@@ -645,35 +686,16 @@ impl Db {
         page_size: usize,
     ) -> Result<PageResult<crate::institutions::InstitutionListRow>, String> {
         let keyword = keyword.trim();
-        if keyword.is_empty() {
-            if matches!(
-                filter,
-                crate::institutions::InstitutionListFilter::Education
-            ) {
-                return self.list_education_committees_direct(province_code, city_code, page_size);
-            }
-            // 选定城市后,私权机构空关键字 = 浏览该市全部私权机构(城市级有界)。 / After selecting the city, the empty keyword of private rights institutions = browse all private rights institutions in the city (with boundaries at the city level).
-            // 省级(无城市)仍返回空,坚持精确搜索以防跨省全量扫描。 / The provincial level (no city) still returns to the air, insisting on precise search to prevent cross-provincial full scanning.
-            if matches!(filter, crate::institutions::InstitutionListFilter::Private) {
-                if let Some(city) = city_code {
-                    return self.list_private_institutions_by_city_direct(
-                        province_code,
-                        city,
-                        private_type,
-                        page_size,
-                    );
-                }
-            }
-            return Ok(PageResult {
-                items: Vec::new(),
-                page_size,
-                next_cursor: None,
-                has_more: false,
-                manifest_version: None,
-                catalog_status: None,
-            });
-        }
-        let cursor = decode_db_page_cursor(cursor)?;
+        let cursor = cursor.map(|cursor| {
+            let (time, cid) = if keyword.is_empty() {
+                let (time, cid) = cursor.split_once('|').ok_or("invalid page cursor")?;
+                (Some(time.parse::<DateTime<Utc>>().map_err(|_| "invalid page cursor")?), cid)
+            } else {
+                (None, cursor)
+            };
+            crate::codes::validate_cid_number_format(cid).map_err(|_| "invalid page cursor")?;
+            Ok::<_, &str>((time, cid.to_owned()))
+        }).transpose()?;
         let private_type = private_type
             .map(str::trim)
             .filter(|v| !v.is_empty())
@@ -682,7 +704,8 @@ impl Db {
         let city_code = city_code.map(str::to_string);
         let keyword = keyword.to_string();
         self.with_client(move |conn| {
-            let cursor_created_at = cursor.map(|c| c.created_at);
+            let cursor_created_at = cursor.as_ref().and_then(|c| c.0);
+            let cursor_row_id = cursor.as_ref().map(|c| c.1.as_str());
             let fetch_limit = i64::try_from(page_size.saturating_add(1))
                 .map_err(|_| "page_size too large".to_string())?;
             // 过滤子句来自 InstitutionListFilter 的静态字面量(教育=手动 JY 行, / The filter clause comes from the static literal of InstitutionListFilter (education = manual JY line,
@@ -695,9 +718,9 @@ impl Db {
 				                                    s.private_type, s.partnership_kind, s.legal_personality,
 				                                    s.parent_cid, s.creator_account, s.created_at,
 				                                    COALESCE(ac.account_count, 0),
-				                                    NULL::text, NULL::text, NULL::text, s.full_name, s.short_name,
+				                                    NULL::text, NULL::text, NULL::text, s.full_name AS full_name, s.short_name AS short_name,
 				                                    ''::text AS town_name, COALESCE(s.town_code, ''),
-				                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
+				                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en, s.registrar_cid
 		                             FROM subject s
 		                             LEFT JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
 		                             LEFT JOIN subject par ON par.cid_number = s.parent_cid
@@ -714,15 +737,22 @@ impl Db {
 	                               AND s.province_code = $1
 	                               AND ($2::text IS NULL OR s.city_code = $2)
 	                               AND (
-	                                    s.cid_number = $3
+	                                    $3 = '' OR s.cid_number = $3
 	                                    OR lower(COALESCE(s.full_name, '')) = lower($3)
 	                                    OR lower(COALESCE(s.short_name, '')) = lower($3)
+                                        OR lower(COALESCE(s.full_name_zh, '')) = lower($3)
+                                        OR lower(COALESCE(s.short_name_zh, '')) = lower($3)
+                                        OR lower(COALESCE(s.full_name_en, '')) = lower($3)
+                                        OR lower(COALESCE(s.short_name_en, '')) = lower($3)
 	                               )
 	                               AND (
-	                                    $4::timestamptz IS NULL
-	                                    OR s.created_at < $4
+	                                    $7::text IS NULL
+                                        OR ($3 = '' AND (s.created_at, s.cid_number COLLATE \"C\") < ($4::timestamptz, $7))
+                                        OR ($3 <> '' AND s.cid_number COLLATE \"C\" > $7)
 	                               )
-	                             ORDER BY s.created_at DESC, s.cid_number DESC
+	                             ORDER BY (CASE WHEN $3 = '' THEN s.created_at END) DESC,
+	                                      (CASE WHEN $3 = '' THEN s.cid_number END) COLLATE \"C\" DESC,
+	                                      s.cid_number COLLATE \"C\" ASC
 	                             LIMIT $5",
                 filter_clause = filter.sql_clause(),
             );
@@ -736,136 +766,23 @@ impl Db {
                         &cursor_created_at,
                         &fetch_limit,
                         &private_type,
+                        &cursor_row_id,
                     ],
                 )
                 .map_err(|e| format!("query subjects failed: {e}"))?;
-            let mut output = Vec::with_capacity(rows.len());
-            for row in rows {
-                // 列布局与 institution_row_from_pg_row 一致,统一走该 helper(含名字派生)。 / The column layout is consistent with institution_row_from_pg_row, and the helper (including name derivative) is unified.
-                let created_at: DateTime<Utc> = row.get(14);
-                let cid_number: String = row.get(0);
-                let item = institution_row_from_pg_row(&row)?;
-                let id = stable_institution_cursor_id(cid_number.as_str());
-                output.push((item, created_at, id));
-            }
-            Ok(page_from_rows(output, page_size))
+            let has_more = rows.len() > page_size;
+            let items = rows.iter().take(page_size)
+                .map(institution_row_from_pg_row)
+                .collect::<Result<Vec<_>, _>>()?;
+            let next_cursor = has_more.then(|| items.last()).flatten()
+                .map(|item| if keyword.is_empty() { format!("{}|{}", item.created_at.to_rfc3339(), item.cid_number) } else { item.cid_number.clone() });
+            Ok(PageResult {
+                items, page_size, next_cursor, has_more,
+                manifest_version: None, catalog_status: None,
+            })
         })
     }
 
-    fn list_education_committees_direct(
-        &self,
-        province_code: &str,
-        city_code: Option<&str>,
-        page_size: usize,
-    ) -> Result<PageResult<crate::institutions::InstitutionListRow>, String> {
-        let province_code = province_code.to_string();
-        let city_code = city_code.map(str::to_string);
-        self.with_client(move |conn| {
-            let city_type = crate::institutions::EDUCATION_TYPE_CITY_CITIZEN_EDU_COMMITTEE;
-            let limit = i64::try_from(page_size.saturating_add(1))
-                .map_err(|_| "page_size too large".to_string())?;
-            // 市详情只直接显示本市确定性市公民教育委员会; / The details of the city only directly show the city's determinative city citizen education committee;
-            // 国家公民教育委员会不跨市铺开,学校和 F+JY 分支机构仍走精确搜索。 / The National Civic Education Commission does not spread across cities, and schools and F+JY branches still search for precision.
-            let rows = conn
-                .query(
-                    "SELECT s.cid_number, s.full_name, s.subject_kind,
-                                    s.profit_kind, ''::text AS province_name,
-                                    ''::text AS city_name, s.province_code, s.city_code, s.institution_code,
-                                    s.private_type, s.partnership_kind, s.legal_personality,
-                                    s.parent_cid, s.creator_account, s.created_at,
-                                    COALESCE(ac.account_count, 0),
-                                    NULL::text, NULL::text, NULL::text, s.full_name, s.short_name,
-                                    ''::text AS town_name, COALESCE(s.town_code, ''),
-                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
-	                     FROM subject s
-	                     JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
-	                     LEFT JOIN (
-                        SELECT cid_number, COUNT(*)::BIGINT AS account_count
-                        FROM account
-                        GROUP BY cid_number
-                     ) ac ON ac.cid_number = s.cid_number
-                     WHERE s.record_kind = 'PUBLIC'
-		                       AND g.source_kind = 'CHAIN'
-		                       AND s.institution_code IN ('NED', 'CEDU', 'GUN', 'GSCH')
-	                       AND s.education_type = $3
-	                       AND s.province_code = $1
-	                       AND ($2::text IS NULL OR s.city_code = $2)
-	                     ORDER BY
-	                        s.province_code ASC,
-	                        s.city_code ASC NULLS FIRST,
-	                        s.cid_number ASC
-	                     LIMIT $4",
-                    &[&province_code, &city_code, &city_type, &limit],
-                )
-                .map_err(|e| format!("query direct education committees failed: {e}"))?;
-            let mut items = Vec::with_capacity(rows.len());
-            for row in rows {
-                items.push(institution_row_from_pg_row(&row)?);
-            }
-            Ok(offset_page_from_window(items, 0, page_size))
-        })
-    }
-
-    /// 选定城市后浏览该市全部私权机构(联邦 drill-in 已把该市链上私权机构投影进本地库)。 / After selecting the city, browse all the private rights institutions in the city (the federal drill-in has projected the private rights institutions on the city's chain into the local library).
-    ///
-    /// 城市级作用域有界,不触发跨省全量扫描;省级(无城市)仍坚持精确搜索(见 `list_institutions_exact`)。 / The city-level scope is bounded and does not trigger cross-provincial full-volume scanning; the provincial level (no cities) still insists on precise search (see `list_institutions_exact`).
-    /// `private_type` 存在时按业务类型再筛(如公益组织页只列 WELFARE)。 / When `private_type` exists, re-screen it according to the business type (for example, only WELFARE is listed on the public welfare organization page).
-    fn list_private_institutions_by_city_direct(
-        &self,
-        province_code: &str,
-        city_code: &str,
-        private_type: Option<&str>,
-        page_size: usize,
-    ) -> Result<PageResult<crate::institutions::InstitutionListRow>, String> {
-        let province_code = province_code.to_string();
-        let city_code = city_code.to_string();
-        let private_type = private_type
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_string);
-        self.with_client(move |conn| {
-            let limit = i64::try_from(page_size.saturating_add(1))
-                .map_err(|_| "page_size too large".to_string())?;
-            let rows = conn
-                .query(
-                    "SELECT s.cid_number, s.full_name, s.subject_kind,
-                                    s.profit_kind, ''::text AS province_name,
-                                    ''::text AS city_name, s.province_code, s.city_code, s.institution_code,
-                                    s.private_type, s.partnership_kind, s.legal_personality,
-                                    s.parent_cid, s.creator_account, s.created_at,
-                                    COALESCE(ac.account_count, 0),
-                                    NULL::text, NULL::text, NULL::text, s.full_name, s.short_name,
-                                    ''::text AS town_name, COALESCE(s.town_code, ''),
-                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
-	                     FROM subject s
-	                     LEFT JOIN (
-                        SELECT cid_number, COUNT(*)::BIGINT AS account_count
-                        FROM account
-                        GROUP BY cid_number
-                     ) ac ON ac.cid_number = s.cid_number
-                     WHERE s.record_kind = 'PRIVATE'
-	                       AND s.subject_kind = 'PRIVATE_INSTITUTION'
-	                       AND s.private_type IS NOT NULL
-	                       AND ($3::text IS NULL OR s.private_type = $3)
-	                       AND s.province_code = $1
-	                       AND s.city_code = $2
-	                     ORDER BY
-	                        s.city_code ASC NULLS FIRST,
-	                        s.cid_number ASC
-	                     LIMIT $4",
-                    &[&province_code, &city_code, &private_type, &limit],
-                )
-                .map_err(|e| format!("query private institutions by city failed: {e}"))?;
-            let mut items = Vec::with_capacity(rows.len());
-            for row in rows {
-                items.push(institution_row_from_pg_row(&row)?);
-            }
-            Ok(offset_page_from_window(items, 0, page_size))
-        })
-    }
-
-    // 公权目录查询显式携带省市镇、机构码和分页窗口，避免把权限范围藏入泛化对象。 / The public authority directory query explicitly carries provincial, municipal, institutional codes and paging windows to avoid hiding the scope of authority in the generalized object.
-    #[allow(clippy::too_many_arguments)]
     pub fn list_official_institutions_scope(
         &self,
         province_code: &str,

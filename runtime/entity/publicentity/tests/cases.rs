@@ -373,6 +373,7 @@ fn account_of(cid: &pallet::CidNumberOf<Test>, name: &[u8]) -> AccountId32 {
 fn update_info_and_add_account_keep_cid_as_only_entity_key() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov_with_custom("maintain-cid");
+        pallet::InstitutionRegistrarByCid::<Test>::insert(&cid, pallet::CidNumberOf::<Test>::try_from(b"REGISTRY-CID".to_vec()).unwrap());
         // 改名仍由注册局直写。 / The name change is still written directly by the registration bureau.
         assert_ok!(PublicEntity::update_institution_info(
             RuntimeOrigin::signed(creator_account_id()),
@@ -1240,6 +1241,7 @@ fn common_threshold_rejects_disjoint_electorates_without_partial_roles() {
 fn first_registration_rejects_empty_chain_rights_and_rolls_back_incomplete_governance() {
     new_test_ext().execute_with(|| {
         let (cid, _) = policy_fixture("policy-registration");
+        pallet::InstitutionRegistrarByCid::<Test>::insert(&cid, pallet::CidNumberOf::<Test>::try_from(b"REGISTRY-CID".to_vec()).unwrap());
         let codes = pallet::InstitutionRoles::<Test>::iter_prefix(&cid)
             .map(|(code, _)| code)
             .collect::<Vec<_>>();
@@ -1406,5 +1408,57 @@ fn policy_rejects_oversized_changes_and_permission_sets_without_writes() {
             Error::<Test>::TooManyRolePermissions
         );
         assert_eq!(PublicEntity::registration_state_hash(&cid).unwrap(), state);
+    });
+}
+
+#[test]
+fn direct_registration_initializes_without_vote_and_preserves_registrar_ownership() {
+    new_test_ext().execute_with(|| {
+        let cid = generated_cid("direct-registry", "CGOV");
+        let actor = pallet::CidNumberOf::<Test>::try_from(b"REGISTRY-CID".to_vec()).unwrap();
+        let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
+        let first = fixture_person(&admin(0), "CTZN").to_vec();
+        let second = fixture_person(&admin(1), "CTZN").to_vec();
+        let mut payload = entitybase::institution_governance::NewInstitutionRegistration {
+            names: core::array::from_fn(|_| b"Registered institution".to_vec()),
+            town_code: vec![], parent_cid: None,
+            representative: entitybase::LegalRepresentative {
+                family_name: b" ".to_vec(), given_name: b"Ming".to_vec(), person_cid: first.clone(),
+            },
+            governance_members: vec![first, second],
+        };
+        let proposal_before = VotingEngine::next_proposal_id();
+        assert_noop!(PublicEntity::register_institution(
+            RuntimeOrigin::signed(creator_account_id()), cid.clone(), payload.clone(), actor.clone(), role.clone(),
+        ), Error::<Test>::EmptyLegalRepresentativeName);
+        assert!(!pallet::InstitutionRegistrarByCid::<Test>::contains_key(&cid));
+        payload.representative.family_name = b"Li".to_vec();
+        let mut oversized = payload.clone();
+        oversized.representative.person_cid = vec![b'X'; 33];
+        assert_noop!(PublicEntity::register_institution(
+            RuntimeOrigin::signed(creator_account_id()), cid.clone(), oversized, actor.clone(), role.clone(),
+        ), Error::<Test>::InvalidAssignmentPerson);
+        let mut oversized = payload.clone();
+        oversized.governance_members[0] = vec![b'X'; 33];
+        assert_noop!(PublicEntity::register_institution(
+            RuntimeOrigin::signed(creator_account_id()), cid.clone(), oversized, actor.clone(), role.clone(),
+        ), Error::<Test>::InvalidAssignmentPerson);
+
+        assert_ok!(PublicEntity::register_institution(
+            RuntimeOrigin::signed(creator_account_id()), cid.clone(), payload, actor.clone(), role,
+        ));
+        assert_eq!(pallet::InstitutionRegistrarByCid::<Test>::get(&cid), Some(actor));
+        assert_eq!(VotingEngine::next_proposal_id(), proposal_before);
+        assert_eq!(pallet::InstitutionGovernanceThresholds::<Test>::get(&cid), Some(2));
+        assert!(pallet::Institutions::<Test>::get(&cid).unwrap().legal_representative.is_some());
+        pallet::InstitutionRegistrarByCid::<Test>::insert(
+            &cid, pallet::CidNumberOf::<Test>::try_from(b"OTHER-REGISTRY".to_vec()).unwrap(),
+        );
+        let name = full_name(b"Valid");
+        assert_noop!(PublicEntity::update_institution_info(
+            RuntimeOrigin::signed(creator_account_id()), cid.clone(),
+            name.clone(), name.clone(), name.clone(), name.clone(), name.clone(), name,
+            b"REGISTRY-CID".to_vec(), b"REGISTRY-ROLE".to_vec(),
+        ), Error::<Test>::RegistryAuthorityDenied);
     });
 }

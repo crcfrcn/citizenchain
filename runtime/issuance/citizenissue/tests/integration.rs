@@ -173,6 +173,14 @@ impl identity::BenchmarkHelper<u64, identity::pallet::SignatureOf<Test>>
             .try_into()
             .expect("sr25519 signature fits")
     }
+
+    fn registration_wallet(seed: u8) -> u64 {
+        u64::from(seed)
+    }
+
+    fn registration_sign(_seed: u8, _message: &[u8], _envelope: bool) -> identity::pallet::SignatureOf<Test> {
+        valid_signature()
+    }
 }
 
 impl identity::Config for Test {

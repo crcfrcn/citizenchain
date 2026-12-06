@@ -31,6 +31,37 @@
 
 机构不另建一套人员专用钱包名单。个人多签账户则独立按其成员账户及约定阈值运行。
 
+### 注册局直接登记
+
+公权与私权模块分别在调用索引 12 提供 `register_institution`。调用校验注册局的当前任职、登记权限和辖区，在单个存储事务中写入机构、协议账户、完整法定代表人及适用的初始治理配置，无需创建登记投票提案。
+
+`InstitutionRegistrarByCid` 单独记录机构 CID 与登记注册局 CID 的对应关系。所在地由机构 CID 解析。名称维护和注册局岗位登记读取该对应关系，只有归属注册局的有权经办人可以写入。现有 `InstitutionInfo` 字段编码保持一致。
+
+新登记和后续代表人更换必须同时校验并写入姓、名和人员 CID。已登记代表人的机构通过一次治理变更替换代表人。创世和其他存量记录缺少真实任命资料时，按核实的资料补录。
+
+#### 新增机构权重
+
+2026-12-06（美西）在 Apple M5 Pro、48 GiB、macOS 27.0 上用 FRAME 编译执行器实测。每种路径先跑 30 次，再用加入输入上限校验的 Wasm 复测 10 次。基准使用隔离状态和真实 Runtime 鉴权，市注册局岗位装满 1,989 个任职，签名人排在最后。公权法人用镇级机构，私权法人用含清算账户的股份公司，非法人分支包含对所属法人主账户的链上读取。
+
+| 登记路径 | 公权执行模型（ms） | 公权读 / 写 | 私权执行模型（ms） | 私权读 / 写 |
+| --- | ---: | ---: | ---: | ---: |
+| 联邦注册局 | 5.224 | 31 / 18 | 5.255 | 35 / 19 |
+| 市注册局满员岗位 | 21.585 | 31 / 18 | 21.959 | 35 / 19 |
+| 市注册局登记非法人分支 | 18.734 | 24 / 12 | 19.821 | 27 / 13 |
+
+按两轮 FRAME 输出的每项上限计费。执行时间取最高模型，增加 10% 后向上取整至毫秒。公权调用声明 24 ms、1,088,222 字节 PoV、31 读和 18 写。私权调用声明 25 ms、544,606 字节 PoV、35 读和 19 写。PoV 是 `MaxEncodedLen` 保守估算。两条满员市注册局路径实际记录的证明约为 467 KB，保守估算与实测分开保存。
+
+数据与 Wasm 摘要保存在 [机构登记权重夹具](runtime/tests/institution-registration-weights.json)。Runtime 测试核对两个调用的声明权重覆盖全部基准，并可纳入正常交易区块预算。以下命令复跑三种路径。若环境缺少 `solc`，并且只跑机构登记基准，可以设置 `SKIP_PALLET_REVIVE_FIXTURES=1` 跳过无关的 Revive 合约夹具。
+
+```sh
+CITIZENCHAIN_BUILD_RUNTIME_WASM=1 cargo build -p runtime --release --features runtime-benchmarks --locked
+frame-omni-bencher v1 benchmark pallet \
+  --runtime target/release/wbuild/runtime/runtime.compact.compressed.wasm \
+  --genesis-builder none --pallet publicentity,privateentity \
+  --extrinsic register_institution,register_institution_city,register_institution_branch \
+  --extra --steps 2 --repeat 30 --min-duration 0 --json-file registration-benchmark.json
+```
+
 ## 提案与集体决策
 
 Runtime支持提案生命周期、内部投票、联合表决、公投、普选、互选和立法相关的多阶段决策。

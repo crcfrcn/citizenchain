@@ -66,6 +66,10 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
             ADD COLUMN full_name_en TEXT,
             ADD COLUMN short_name_en TEXT",
     },
+    SchemaChange {
+        target: SchemaVersion { version: 6, tables: 26, columns: 209 },
+        sql: "ALTER TABLE subject ADD COLUMN registrar_cid TEXT",
+    },
 ];
 
 fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {

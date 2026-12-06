@@ -435,7 +435,7 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
                     (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                 &[],
             ).map_err(|e| e.to_string())?;
-            for (index,expected) in [26_i64,208,50,7,301].into_iter().enumerate() {
+            for (index,expected) in [26_i64,209,50,7,301].into_iter().enumerate() {
                 assert_eq!(counts.get::<_,i64>(index),expected);
             }
             for table in ["admin","member","replay","request","nonce","private"] {
