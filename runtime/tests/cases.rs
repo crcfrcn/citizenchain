@@ -296,7 +296,17 @@ fn entity_metadata_preserves_pallet_and_call_indices() {
         };
         let mut indices: Vec<_> = def.variants.iter().map(|variant| variant.index).collect();
         indices.sort_unstable();
-        assert_eq!(indices, [1, 6, 7, 8, 9, 11]);
+        assert_eq!(indices, [1, 6, 7, 8, 9, 11, 12]);
+        let registration = def
+            .variants
+            .iter()
+            .find(|variant| variant.index == 12)
+            .unwrap();
+        assert_eq!(registration.name, "register_institution");
+        assert_eq!(
+            registration.fields.iter().map(|field| field.name.unwrap()).collect::<Vec<_>>(),
+            ["cid_number", "registration", "actor_cid_number", "actor_role_code"]
+        );
         let policy = def
             .variants
             .iter()
@@ -3755,9 +3765,9 @@ fn national_member_body_first_composition_and_permanent_range_are_enforced() {
     });
 }
 
-/// 法定代表人治理必须支持整体任命/更换与整体解除，不能留下姓名、CID 或账户半字段。 / The governance of the legal representative must support the overall appointment/replacement and the overall cancellation, and cannot leave the name, CID or account half-field.
+/// 拒绝单独解除现任法定代表人，保留三项公开资料及对应任职。 / Reject clearing an incumbent representative and preserve all public identity fields and the appointment.
 #[test]
-fn institution_governance_can_clear_legal_representative_atomically() {
+fn institution_governance_rejects_clearing_legal_representative_atomically() {
     new_test_ext().execute_with(|| {
         let cid_number = COUNTRY_CB[0].cid_number.as_bytes().to_vec();
         let institution_code =
@@ -3817,15 +3827,32 @@ fn institution_governance_can_clear_legal_representative_atomically() {
             .expect("legal representative should be stored");
         assert_eq!(stored_representative.person_cid, person_cid);
 
-        assert_ok!(
+        let legal_role: publicentity::RoleCodeOf =
+            primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE
+                .to_vec()
+                .try_into()
+                .unwrap();
+        let original_assignments =
+            publicentity::InstitutionRoleAssignments::<Runtime>::get(&cid, &legal_role);
+        assert_eq!(original_assignments.len(), 1);
+        assert_eq!(original_assignments[0].person_cid, person_cid);
+        assert_noop!(
             publicentity::Pallet::<Runtime>::apply_institution_governance_result(result(
                 Some(entitybase::InstitutionLegalRepresentativeChange::Clear),
                 vec![],
-            ))
+            )),
+            publicentity::Error::<Runtime>::EmptyLegalRepresentativeCidNumber
         );
-        let cleared = publicentity::Institutions::<Runtime>::get(&cid)
-            .expect("genesis institution still exists");
-        assert!(cleared.legal_representative.is_none());
+        assert_eq!(
+            publicentity::Institutions::<Runtime>::get(&cid)
+                .expect("genesis institution still exists")
+                .legal_representative,
+            Some(stored_representative)
+        );
+        assert_eq!(
+            publicentity::InstitutionRoleAssignments::<Runtime>::get(&cid, &legal_role),
+            original_assignments
+        );
 
         let second_account = AccountId::new(fixture_seat_wallets(COUNTRY_CB[0].cid_number)[1]);
         let second_assignment = entitybase::InstitutionAssignmentTarget {
@@ -4770,6 +4797,14 @@ fn frg_registration_initializes_creg_people_and_capacity() {
                 Some(2),
             )
         };
+        assert_noop!(
+            send(targets.clone()),
+            publicentity::Error::<Runtime>::RegistryAuthorityDenied
+        );
+        publicentity::InstitutionRegistrarByCid::<Runtime>::insert(
+            &target,
+            test_cid_number(actor.as_slice()),
+        );
         assert_noop!(
             send(vec![targets[0].clone(), targets[0].clone()]),
             publicentity::Error::<Runtime>::DuplicateAssignment
