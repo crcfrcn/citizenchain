@@ -594,7 +594,13 @@ fn boot_and_finality_roles_require_both_sdk_canonical_settings() {
 fn explicit_finality_pruning_is_rejected_before_opening_the_ledger() {
     use sc_cli::CliConfiguration;
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let cli = crate::cli::Cli::parse_archive_from(["node", "--tmp"]).unwrap();
+    let directory = MappingAuditDirectory::new();
+    let cli = crate::cli::Cli::parse_archive_from([
+        std::ffi::OsStr::new("node"),
+        std::ffi::OsStr::new("--base-path"),
+        directory.0.as_os_str(),
+    ])
+    .unwrap();
     let mut config = cli.run.create_configuration(&cli, runtime.handle().clone()).unwrap();
     config.role = sc_service::Role::Authority;
     config.state_pruning = Some(sc_service::PruningMode::blocks_pruning(512));
