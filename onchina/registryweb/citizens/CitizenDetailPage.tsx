@@ -709,9 +709,9 @@ function CitizenDetailContent({
           {([0, 1, 2] as const).map(slot => {
             const account = slot === 0 ? signingWallets.accountId : signingWallets.backups?.[slot - 1];
             return account && (
-              <Button key={slot} aria-label={bindingLabel(slot)} onClick={() => void prepareOnchainSignature(account)}
+              <Button key={slot} onClick={() => void prepareOnchainSignature(account)}
                 style={{ whiteSpace: 'normal', height: 'auto', overflowWrap: 'anywhere' }}>
-                {bindingLabel(slot)} · {encodeCc58(account)}
+                {encodeCc58(account)}
               </Button>
             );
           })}

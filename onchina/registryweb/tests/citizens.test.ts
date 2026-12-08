@@ -147,9 +147,9 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const row = (label: string, index = 0) => [...document.querySelectorAll('.ant-descriptions-item-label')].filter(node => node.textContent === label)[index]!.closest('tr')!;
     const button = (text: string, label?: string, index = 0) => [...(label ? row(label, index) : document).querySelectorAll('button')].find(node => node.textContent?.replace(/\s/g, '') === text) as HTMLButtonElement | undefined;
     const click = async (text: string, label?: string, index = 0) => { expect(button(text, label, index), text).toBeTruthy(); await React.act(async () => button(text, label, index)!.click()); await flush(); };
-    const signIdentity = async (wallet: '主账户' | '第一个副账户' | '第二个副账户' = '主账户') => {
+    const signIdentity = async (slot: 0 | 1 | 2 = 0) => {
       await click('签名', '身份上链');
-      const option = document.querySelector<HTMLButtonElement>(`[role="dialog"] button[aria-label="${wallet}"]`);
+      const option = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .ant-modal-body button')[slot];
       if (option) {
         await React.act(async () => option.click());
         await flush();
@@ -291,12 +291,26 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       } finally { await c.dispose(); }
     }, 15000);
   }
-  for (const [label, signer] of [['第一个副账户', account('66')], ['第二个副账户', account('77')]] as const) {
-    browserTest(`${label}可签名，准备和回签均提交所选账户`, async () => {
+  browserTest('签名钱包选项只显示三个钱包地址', async () => {
+    const c = await mount({ stableRevision: true });
+    try {
+      await c.choose('投票身份');
+      await c.click('签名', '身份上链');
+      const { encodeCc58 } = await import('@gmb/onchina-platform/codes/cc58');
+      const buttons = [...document.querySelectorAll('[role="dialog"] .ant-modal-body button')];
+      expect(buttons.map(button => button.textContent)).toEqual(
+        ['22', '66', '77'].map(byte => encodeCc58(account(byte))),
+      );
+      expect(c.writes()).toHaveLength(0);
+    } finally { await c.dispose(); }
+  }, 15000);
+
+  for (const [slot, signer] of [[1, account('66')], [2, account('77')]] as const) {
+    browserTest(`位置${slot}的钱包可签名，准备和回签均提交所选账户`, async () => {
       const c = await mount();
       try {
         await c.choose('竞选身份');
-        await c.signIdentity(label);
+        await c.signIdentity(slot);
         expect(JSON.parse(String(c.writes()[0][1]?.body))).toEqual({ accountId: signer, identityLevel: 'candidate' });
         await c.click('模拟公民回签');
         expect(JSON.parse(String(c.writes()[1][1]?.body)).accountId).toBe(signer);
@@ -310,7 +324,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       await c.choose('投票身份');
       const newBackup = account('99');
       c.changeSecondBackup(newBackup);
-      await c.signIdentity('第二个副账户');
+      await c.signIdentity(2);
       expect(JSON.parse(String(c.writes()[0][1]?.body)).accountId).toBe(newBackup);
     } finally { await c.dispose(); }
   }, 15000);

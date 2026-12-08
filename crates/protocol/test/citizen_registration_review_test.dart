@@ -26,56 +26,112 @@ void main() {
     networkByGenesis: noNetwork,
     encodeAddress: unusedAddress,
   );
+  final service = QrReviewService(context: context);
+  final genesis = List<int>.filled(32, 0x11);
+  final signer = hex(List<int>.filled(32, 0x33));
+  OfflineSignVerification review(
+    int action,
+    List<int> bytes, {
+    String? activeAccount,
+  }) => service.verifyPayload(
+    SignReviewRequest(
+      action: action,
+      payloadBytes: Uint8List.fromList(bytes),
+      signerAccountId: signer,
+      expiresAt: 1800000000,
+    ),
+    accountId: activeAccount ?? signer,
+  );
   for (final candidate in [false, true]) {
     final action = candidate
         ? 'upgrade_to_candidate_identity'
         : 'register_voting_identity';
-    test('$action reviews both sr25519 and ML-DSA registration signatures', () {
-      final prefix = [
-        10,
-        if (candidate) 1 else 0,
-        ...text('ZS001-FRG07-249474503-2026'),
-        ...text('REGISTRAR'),
-        ...text('CTZN-430100-0001'),
-        ...List<int>.filled(32, 0x22),
-        ...u32(20260630),
-        ...u32(20360630),
-        0,
+    final identity = [
+      ...text('CTZN-430100-0001'),
+      ...List<int>.filled(32, 0x22),
+      ...u32(20260630),
+      ...u32(20360630),
+      0,
+      ...text('43'),
+      ...text('0100'),
+      ...text('001'),
+      if (candidate) ...[
         ...text('43'),
         ...text('0100'),
-        ...text('001'),
-        if (candidate) ...[
-          ...text('43'),
-          ...text('0100'),
-          ...text('002'),
-          ...text('测'),
-          ...text('试公民'),
-          1,
-          ...u32(20000101),
-        ],
-        ...List<int>.filled(8, 0),
-        ...u32(1800000000),
-        ...u32(0),
+        ...text('002'),
+        ...text('测'),
+        ...text('试公民'),
+        1,
+        ...u32(20000101),
+      ],
+      ...List<int>.filled(8, 0),
+      ...u32(1800000000),
+      ...u32(0),
+    ];
+    test('$action citizen QR passes review with a different bound signer', () {
+      final authorization = [...genesis, ...identity];
+      final result = review(QrActions.citizenIdentity, authorization);
+      expect(result.canSign, isTrue, reason: result.rejectReason);
+      expect(
+        result.decoded?.action,
+        candidate ? 'citizen_candidate_identity' : 'citizen_identity',
+      );
+      expect(
+        result.decoded?.reviewFields['authorization_expires_at'],
+        isNotEmpty,
+      );
+      expect(
+        review(
+          QrActions.citizenIdentity,
+          authorization,
+          activeAccount: hex(List<int>.filled(32, 0x44)),
+        ).canSign,
+        isFalse,
+      );
+    });
+
+    test('$action admin QR reviews sr25519 and ML-DSA envelopes', () {
+      final callAction = candidate
+          ? QrActions.upgradeToCandidateIdentity
+          : QrActions.registerVotingIdentity;
+      final otherCallAction = candidate
+          ? QrActions.registerVotingIdentity
+          : QrActions.upgradeToCandidateIdentity;
+      final tail = [
+        0,
+        4,
+        0,
+        0,
+        ...u32(12),
+        ...u32(11),
+        ...genesis,
+        ...genesis,
+        0,
       ];
       for (final size in [64, 5261]) {
         final call = [
-          ...prefix,
+          10,
+          candidate ? 1 : 0,
+          ...text('ZS001-FRG07-249474503-2026'),
+          ...text('REGISTRAR'),
+          ...identity,
           ...compact(size),
           ...List<int>.filled(size, 0xaa),
         ];
-        final decoded = PayloadDecoder.decode(
-          hex(call),
-          expectedAction: action,
-          context: context,
-        );
-        expect(decoded?.fields['citizen_signature_len'], '$size');
+        final full = [...call, ...tail];
+        final reviewed = review(callAction, full);
+        expect(reviewed.canSign, isTrue, reason: reviewed.rejectReason);
+        expect(reviewed.decoded?.action, action);
+        expect(reviewed.decoded?.fields['citizen_signature_len'], '$size');
         expect(
-          PayloadDecoder.decode(
-            hex(call.sublist(0, call.length - 1)),
-            expectedAction: action,
-            context: context,
-          ),
-          isNull,
+          reviewed.decoded?.reviewFields['authorization_expires_at'],
+          isNotEmpty,
+        );
+        expect(review(otherCallAction, full).canSign, isFalse);
+        expect(review(callAction, call).canSign, isFalse);
+        expect(
+          review(callAction, [...call.take(call.length - 1), ...tail]).canSign,
+          isFalse,
         );
       }
     });

@@ -117,7 +117,7 @@ export const GovListTable: React.FC<Props> = ({
         align: 'center',
         render: (v: string) => statusTag(v, SUBJECT_STATUS_LABEL),
       },
-      { title: '注册局', dataIndex: 'registrarName', width: 170, render: (name, row) =>
+      { title: '注册局', dataIndex: 'registrarName', width: 170, align: 'center', render: (name, row) =>
         <>{name ?? '未记录'}{row.hasLocalRecord === false && <div>本局无档案</div>}</> },
       { title: '账户数', dataIndex: 'accountCount', width: 90, align: 'center' },
     ];

@@ -81,6 +81,8 @@
   field_label_zh: MLS公钥
 - field_key: expires_at
   field_label_zh: 过期时间
+- field_key: authorization_expires_at
+  field_label_zh: 授权有效期至
 - field_key: product_id
   field_label_zh: 发布产品
 - field_key: platform

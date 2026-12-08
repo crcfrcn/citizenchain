@@ -339,6 +339,7 @@ class GeneratedQrActionRegistry {
     'asset': '付款资产合约',
     'asset_description': '资产说明',
     'asset_origin': '资产发行链创世哈希',
+    'authorization_expires_at': '授权有效期至',
     'backup_accounts': '副账户 2、3',
     'bank_cid_number': '清算行CID',
     'batch_id': '删除批次',

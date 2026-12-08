@@ -105,7 +105,7 @@ export const EducationListTable: React.FC<Props> = ({
         ),
       },
       { title: '省/市', render: (_v, r) => `${r.provinceName}/${r.cityName}`, width: 160, align: 'center' },
-      { title: '注册局', dataIndex: 'registrarName', width: 170, render: (name, row) =>
+      { title: '注册局', dataIndex: 'registrarName', width: 170, align: 'center', render: (name, row) =>
         <>{name ?? '未记录'}{row.hasLocalRecord === false && <div>本局无档案</div>}</> },
       { title: '账户数', dataIndex: 'accountCount', width: 90, align: 'center' },
     ],

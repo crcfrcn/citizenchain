@@ -1,7 +1,7 @@
 // 展示机构岗位并提供创建、改名和删除治理入口。 / Display institutional positions and provide entrances to create, change names and delete governance.
 
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Steps, Table, Typography } from 'antd';
+import { Button, Checkbox, Form, Input, InputNumber, Modal, Select, Space, Steps, Table, Typography } from 'antd';
 import { GovernanceReview, GovernanceStatus, useGovernanceState, type GovernanceDraft, type GovernanceViewProps } from './GovernanceReview';
 import { AssignmentEditor, assignmentRows, type AssignmentRow } from './AssignmentsView';
 import { assignmentSummary, governanceProposers, permissionLabel, dateFromDay, type GovernancePermission, type GovernanceRole } from './governance';
@@ -115,7 +115,6 @@ function RolesPanel(props: GovernanceViewProps) {
         {permissionDetails.permissions.map((permission, index) => <li key={index} style={{ padding: '4px 0', overflowWrap: 'anywhere' }}>{permissionLabel(permission)}</li>)}
       </ol> : <p>无业务权限</p>}
     </Modal>
-    <Alert type="info" message="固定岗位受制度规则保护；普通岗位属性、原生权限和共同阈值按当前链能力开放。"/>
     <Modal cancelText="取消" title="创建岗位" open={creating} onCancel={() => setCreating(false)} width={820} zIndex={CID_MODAL_Z_INDEX.business} footer={<Space><Button onClick={() => setCreating(false)}>取消</Button><Button disabled={step === 0} onClick={() => setStep(step - 1)}>上一步</Button>{step < 2 ? <Button onClick={() => {
                     if (step === 0 && !name.trim()) {
                         notice.error(new Error('请填写岗位名称'));

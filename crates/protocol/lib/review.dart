@@ -4360,7 +4360,7 @@ class PayloadDecoder {
         fields: <String, String>{...candidate.fields, ...authorizationFields},
         reviewFields: <String, String>{
           ...candidate.reviewFields,
-          '授权有效期至': _formatUnixSeconds(expiresAt),
+          'authorization_expires_at': _formatUnixSeconds(expiresAt),
         },
       );
     }
@@ -4374,7 +4374,7 @@ class PayloadDecoder {
       fields: <String, String>{...payload.fields, ...authorizationFields},
       reviewFields: <String, String>{
         ...payload.reviewFields,
-        '授权有效期至': _formatUnixSeconds(expiresAt),
+        'authorization_expires_at': _formatUnixSeconds(expiresAt),
       },
     );
   }
@@ -4459,7 +4459,7 @@ class PayloadDecoder {
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
         ...payload.reviewFields,
-        '授权有效期至': _formatUnixSeconds(expiresAt),
+        'authorization_expires_at': _formatUnixSeconds(expiresAt),
       },
     );
   }
@@ -4544,7 +4544,7 @@ class PayloadDecoder {
         'actor_cid_number': actorRead.$1,
         'actor_role_code': roleRead.$1,
         ...payload.reviewFields,
-        '授权有效期至': _formatUnixSeconds(expiresAt),
+        'authorization_expires_at': _formatUnixSeconds(expiresAt),
       },
     );
   }
@@ -7323,19 +7323,6 @@ class QrReviewService {
       }
     }
 
-    final decodedName = GeneratedQrActionRegistry.actionLabelForKey(
-      decoded.action,
-    );
-    if (decodedName == null) {
-      return OfflineSignVerification(
-        decoded: decoded,
-        status: SignDecisionStatus.reject,
-        actionLabel: qrActionLabel,
-        rejectReason: context.formatText("签名动作缺少中文名称，已拒绝签名"),
-      );
-    }
-
-    final decodedActionLabel = context.formatText(decodedName);
     final decodedAction = QrActions.fromDecodedAction(decoded.action);
     if (decodedAction == 0) {
       return OfflineSignVerification(
@@ -7365,7 +7352,7 @@ class QrReviewService {
       return OfflineSignVerification(
         decoded: decoded,
         status: SignDecisionStatus.reject,
-        actionLabel: decodedActionLabel,
+        actionLabel: qrActionLabel,
         rejectReason: context.formatText("签名字段缺少中文名称，已拒绝签名"),
       );
     }
@@ -7373,7 +7360,7 @@ class QrReviewService {
     return OfflineSignVerification(
       decoded: decoded,
       status: SignDecisionStatus.normal,
-      actionLabel: decodedActionLabel,
+      actionLabel: qrActionLabel,
       network: network,
       recipientNetwork: decoded.action == 'crosschain_send'
           ? context.networkByGenesis(decoded.fields['destination_genesis_hash'])
