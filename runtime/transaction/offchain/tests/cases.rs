@@ -1252,8 +1252,8 @@ mod batch {
     // 金标向量。 / ─── golden vectors ────────────────────────────
     //
     // 目的:锁定 `PaymentIntent` 的 SCALE 编码布局 + signing_hash 算法,使 / Purpose: Pinned SCALE coding layout of `PaymentIntent` + signing_hash algorithm, so that
-    // citizenapp `offchain/lib/data.dart::NodePaymentIntent` 端的编码/哈希必须逐 / The encoding and hash of citizenapp offchain/lib/data.dart::NodePaymentIntent must match
-    // 字节一致。citizenapp 端 `offchain/test/payment_test.dart` 写入 / byte for byte. The citizenapp tests in offchain/test/payment_test.dart contain
+    // citizenapp `wallet/lib/payment.dart::NodePaymentIntent` 端的编码/哈希必须逐 / The encoding and hash of citizenapp wallet/lib/payment.dart::NodePaymentIntent must match
+    // 字节一致。citizenapp 端 `wallet/test/payment_test.dart` 写入 / byte for byte. The citizenapp tests in wallet/test/payment_test.dart contain
     // **相同的 fixture + 相同的期望 hex**,任一端实现漂移 → 两端 CI 同时红。 / **The same fixture + the same expectation hex**, drift at any end → CI at both ends is red at the same time.
     //
     // 布局(变长,payer_bank_cid/recipient_bank_cid = Compact(len)||bytes CID): / Layout (length, payer_bank_cid/recipient_bank_cid = Compact(len)||bytes CID):
@@ -1286,7 +1286,7 @@ mod batch {
     #[test]
     fn golden_fixture1_simple_same_bank() {
         // 同行:payer_account_id/recipient_account_id 绑同一清算行 CID。signing_hash 是跨语言字节锁, / Peer: payer_account_id/recipient_account_id is tied to the same clearing line CID. signing_hash is a cross-language byte lock,
-        // Dart `offchain/test/payment_test.dart` 用同一 CID fixture + 同一期望 hex。 / Dart offchain/test/payment_test.dart uses the same CID fixture and expected hex.
+        // Dart `wallet/test/payment_test.dart` 用同一 CID fixture + 同一期望 hex。 / Dart wallet/test/payment_test.dart uses the same CID fixture and expected hex.
         let intent = PaymentIntent::<AccountId32, u32> {
             tx_id: H256::zero(),
             payer_account_id: acc(1),

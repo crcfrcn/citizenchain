@@ -1452,38 +1452,10 @@ class PayloadDecoder {
         '0x5ce9b56b9d1812a7cf29841e21756f09ca7d223b',
       ],
       [
-        'USDC',
-        'base',
-        '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',
-        '6',
-        '0x5ce9b56b9d1812a7cf29841e21756f09ca7d223b',
-      ],
-      [
-        'USDC',
-        'bnb',
-        '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d',
-        '18',
-        '0x5ce9b56b9d1812a7cf29841e21756f09ca7d223b',
-      ],
-      [
         'USDT',
         'ethereum',
         '0xdac17f958d2ee523a2206206994597c13d831ec7',
         '6',
-        '0x5ce9b56b9d1812a7cf29841e21756f09ca7d223b',
-      ],
-      [
-        'USDT',
-        'base',
-        '0xfde4c96c8593536e31f229ea8f37b2ada2699bb2',
-        '6',
-        '0x5ce9b56b9d1812a7cf29841e21756f09ca7d223b',
-      ],
-      [
-        'USDT',
-        'bnb',
-        '0x55d398326f99059ff775485246999027b3197955',
-        '18',
         '0x5ce9b56b9d1812a7cf29841e21756f09ca7d223b',
       ],
     ];
