@@ -1468,6 +1468,23 @@
     }
   },
   "uiIdentity": "identity",
+  "identityIntroduction": "Identity introduction",
+  "identityResident": "Resident",
+  "identityVisitor": "Visitor",
+  "identityAccountBinding": "Account binding",
+  "identityBackupAccount": "Backup account",
+  "identityBindAction": "Bind",
+  "identityReplaceAction": "Replace",
+  "identityResidenceDistrict": "Residential constituency",
+  "identityValidity": "Identity validity",
+  "identityCitizenName": "Citizen name",
+  "identitySex": "Sex",
+  "identityAnonymous": "Anonymous",
+  "identityVoting": "Voting",
+  "identityResidentDescription": "Users who register a resident CID manage their identity through a linked wallet account. This identity remains anonymous permanently and cannot be upgraded to voting or candidate citizen status.",
+  "identityAnonymousCitizenDescription": "Users who register a citizen CID manage their identity through a linked wallet account. They can apply in person at an identity registration office to upgrade to voting or candidate citizen status.",
+  "identityVotingCitizenDescription": "Voting citizens must register their residential constituency. Their constituency, identity status, and identity validity period must be recorded on-chain. They can vote when they meet the identity, constituency, and proposal voting eligibility rules.",
+  "identityCandidateCitizenDescription": "In addition to meeting the voting citizen requirements, candidate citizens must register their name, sex, date of birth, and place of birth and have them recorded on-chain. They can vote or run for public office when eligible.",
   "@uiIdentity": {
     "description": "身份"
   },
@@ -7059,6 +7076,8 @@
     }
   },
   "walletAccountQr": "Show account code",
+  "walletPrivateKeyCode": "Private key code",
+  "walletPrivateKeyCodeWarning": "Keep your private key strictly confidential. If it is lost or disclosed, you will lose control of the account.",
   "walletAccountIdentifier": "Account identifier",
   "walletComputerLabel": "(for computers)",
   "walletHumanLabel": "(for people)",
