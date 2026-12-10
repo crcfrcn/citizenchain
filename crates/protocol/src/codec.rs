@@ -344,11 +344,20 @@ fn validate_body(kind: &QrKindEntry, body: &Map<String, Value>) -> Result<(), Co
                     )));
                 }
             }
-            QrFieldConstraint::AccountId => {
+            QrFieldConstraint::ChainId => {
+                if value.as_str().is_none_or(|text| {
+                    text.is_empty() || text.len() > 128 || !text.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                    })
+                }) {
+                    return Err(schema_error(format!("{field_path} 链 ID 格式无效")));
+                }
+            }
+            QrFieldConstraint::Hash32 | QrFieldConstraint::AccountId => {
                 let text = value
                     .as_str()
                     .ok_or_else(|| schema_error(format!("{field_path} 必须为字符串")))?;
-                if !is_account_id(text) {
+                if !is_hex32(text) {
                     return Err(schema_error(format!(
                         "{field_path} 必须为小写 0x 加 64 位十六进制"
                     )));
@@ -412,7 +421,7 @@ fn validate_b64u(
     Ok(())
 }
 
-fn is_account_id(value: &str) -> bool {
+fn is_hex32(value: &str) -> bool {
     value.len() == 66
         && value.starts_with("0x")
         && value[2..]

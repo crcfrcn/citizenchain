@@ -129,13 +129,23 @@ export const QR_BODY_SCHEMA = [
       },
       {
         "allowed_ints": [],
-        "constraint": "account_id",
+        "constraint": "chain_id",
         "empty_for_action_codes": [],
         "exact_bytes": null,
-        "field_key": "account_id",
+        "field_key": "chain_id",
         "min_bytes": null,
         "required": true,
-        "wire_key": "n"
+        "wire_key": "chain_id"
+      },
+      {
+        "allowed_ints": [],
+        "constraint": "hash32",
+        "empty_for_action_codes": [],
+        "exact_bytes": null,
+        "field_key": "genesis_hash",
+        "min_bytes": null,
+        "required": true,
+        "wire_key": "genesis_hash"
       }
     ],
     "kind_code": 3,
@@ -302,7 +312,8 @@ function validateField(value: unknown, field: (typeof QR_BODY_SCHEMA)[number]['f
     if (spec.min_bytes !== null && length < spec.min_bytes) throw new Error(`b.${key} 字节长度不足`);
   }
   if (spec.constraint === 'cid_number' && (typeof value !== 'string' || !/^[A-Za-z0-9-]{1,32}$/.test(value))) throw new Error(`b.${key} CID 格式错误`);
-  if (spec.constraint === 'account_id' && (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/.test(value))) throw new Error(`b.${key} account_id 格式错误`);
+  if (spec.constraint === 'chain_id' && (typeof value !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(value))) throw new Error(`b.${key} 链 ID 格式无效`);
+  if ((spec.constraint === 'hash32' || spec.constraint === 'account_id') && (typeof value !== 'string' || !/^0x[0-9a-f]{64}$/.test(value))) throw new Error(`b.${key} 必须为小写 0x 加 64 位十六进制`);
   if (spec.constraint === 'text_nonempty' && (typeof value !== 'string' || value.length === 0)) throw new Error(`b.${key} 必须为非空字符串`);
   if (spec.constraint === 'text' && typeof value !== 'string') throw new Error(`b.${key} 必须为字符串`);
 }

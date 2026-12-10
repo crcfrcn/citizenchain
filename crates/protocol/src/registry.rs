@@ -101,6 +101,8 @@ pub enum QrFieldConstraint {
     SignerPublicKey,
     B64uBytes,
     CidNumber,
+    ChainId,
+    Hash32,
     AccountId,
     TextNonempty,
     Text,

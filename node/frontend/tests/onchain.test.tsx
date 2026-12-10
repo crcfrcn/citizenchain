@@ -634,10 +634,11 @@ describe('提交成功后的表单输入', () => {
 });
 
 describe('账户二维码沿用唯一协议夹具', () => {
-  it.each([accountCode, userContact])('k=$k解析为同一公民链CC58账户', (fixture) => {
-    expect(parseAddressQr(JSON.stringify(fixture)).cc58Address).toBe(accountIdToCc58(fixture.b.n));
+  it('账户码填入 CC58 地址', () => {
+    expect(parseAddressQr(JSON.stringify(accountCode)).cc58Address).toBe(accountIdToCc58(accountCode.b.n));
   });
-  it('账户输入框拒绝收款码、损坏账户码和普通文本', () => {
+  it('账户输入框拒绝用户码、收款码、损坏账户码和普通文本', () => {
+    expect(() => parseAddressQr(JSON.stringify(userContact))).toThrow();
     expect(() => parseAddressQr(JSON.stringify(userTransfer))).toThrow();
     expect(() => parseAddressQr('{"p":"QR_V1","k":5,"b":{"n":"0x00"}}')).toThrow();
     expect(() => parseAddressQr('普通文本')).toThrow();

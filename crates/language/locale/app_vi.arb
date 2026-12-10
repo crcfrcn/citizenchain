@@ -1289,7 +1289,6 @@
   "正常更换由有权限的委员发起，同时验证旧、新密钥的签名证明，无须内部投票。": "Một thành viên được ủy quyền khởi động vòng quay bình thường với các bằng chứng được ký bởi cả khóa cũ và khóa mới. Không yêu cầu phiếu bầu nội bộ.",
   "正常更换（单个委员）": "Xoay bình thường (một thành viên)",
   "正常更换：单个委员 + 旧/新私钥签名": "Xoay bình thường: một thành viên + chữ ký khóa cũ/mới",
-  "此地址框只接受用户码或账户码": "Trường địa chỉ này chỉ chấp nhận mã người dùng hoặc tài khoản",
   "永久质押账户": "Tài khoản đặt cược vĩnh viễn",
   "永久质押金额": "Tiền cược vĩnh viễn",
   "永久质押金额说明": "Về các cọc cố định",

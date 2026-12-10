@@ -561,7 +561,7 @@ fn generated_qr_body_validators_are_current() {
     assert_eq!(
         generated_sha256(&export_qr_bodies_dart().expect("Dart body schema 必须可生成"))
             .expect("Dart body 原消费者金标摘要"),
-        "e63f2a5eac08d3cc8569baa126933ae6591055947dd63824bae85aa4c3c395e7",
+        "dde2b3c5b12c6af134390441bd3dfb0bd5f84dddeda2a4cc6fdc10f3299c46f6",
         "Dart body 与原消费者完整字节不一致"
     );
     let cases = [

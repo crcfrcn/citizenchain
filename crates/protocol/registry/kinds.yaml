@@ -54,9 +54,12 @@
     - wire_key: c
       field_key: cid_number
       constraint: cid_number
-    - wire_key: n
-      field_key: account_id
-      constraint: account_id
+    - wire_key: chain_id
+      field_key: chain_id
+      constraint: chain_id
+    - wire_key: genesis_hash
+      field_key: genesis_hash
+      constraint: hash32
 
 - kind_key: user_transfer
   kind_code: 4

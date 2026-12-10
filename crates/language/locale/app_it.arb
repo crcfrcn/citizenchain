@@ -1378,7 +1378,6 @@
   "正常更换由有权限的委员发起，同时验证旧、新密钥的签名证明，无须内部投票。": "Un membro autorizzato avvia la rotazione normale con prove firmate sia dalle chiavi vecchie che da quelle nuove. Non è richiesta alcuna votazione interna.",
   "正常更换（单个委员）": "Rotazione normale (un membro)",
   "正常更换：单个委员 + 旧/新私钥签名": "Rotazione normale: un membro + vecchie/nuove firme delle chiavi",
-  "此地址框只接受用户码或账户码": "Questo campo di indirizzo accetta solo codici utente o account",
   "永久质押账户": "Account di scommessa permanente",
   "永久质押金额": "Riserva permanente",
   "永久质押金额说明": "Informazioni sulle stazioni permanenti",

@@ -1613,7 +1613,6 @@
   "正常更换由有权限的委员发起，同时验证旧、新密钥的签名证明，无须内部投票。": "Ein autorisiertes Mitglied führt eine normale Rotation mit Beweisen durch, die von sowohl alten als auch neuen Schlüsseln unterzeichnet sind. Keine interne Abstimmung ist erforderlich.",
   "正常更换（单个委员）": "Normale Rotation (ein Mitglied)",
   "正常更换：单个委员 + 旧/新私钥签名": "Normale Rotation: ein Mitglied + alte/neue Schlüsselsignaturen",
-  "此地址框只接受用户码或账户码": "Dieses Adressfeld akzeptiert nur Benutzer- oder Kontocode",
   "永久质押账户": "Permanentes Staking-Konto",
   "永久质押金额": "Permanenter Einsatz",
   "永久质押金额说明": "Über dauerhafte Stützen",

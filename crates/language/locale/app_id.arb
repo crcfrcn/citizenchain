@@ -1364,7 +1364,6 @@
   "正常更换由有权限的委员发起，同时验证旧、新密钥的签名证明，无须内部投票。": "Anggota yang berwenang memulai rotasi normal dengan bukti yang ditandatangani oleh kunci lama dan baru. Tidak diperlukan pemungutan suara internal.",
   "正常更换（单个委员）": "Rotasi normal (satu anggota)",
   "正常更换：单个委员 + 旧/新私钥签名": "Rotasi normal: satu anggota + tanda kunci lama/baru",
-  "此地址框只接受用户码或账户码": "Bidang alamat ini hanya menerima kode pengguna atau akun",
   "永久质押账户": "Akun taruhan permanen",
   "永久质押金额": "Taruhan permanen",
   "永久质押金额说明": "Tentang tarikan tetap",

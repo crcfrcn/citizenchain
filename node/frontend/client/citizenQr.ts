@@ -41,10 +41,11 @@ export interface SignResponseBody {
   current_account_signature?: string;
 }
 
-/** 用户码 body:身份主键 + 其当前绑定账户。不含昵称与 CC58(见 spec 第 6 节)。 / User code body: identity primary key + its current binding account. Nickname and CC58 are not included (see section 6 of spec). */
+/** 公民 App 用户 CID 及其身份登记链。 */
 export interface UserContactBody {
   cid_number: string;
-  account_id: string;
+  chain_id: string;
+  genesis_hash: string;
 }
 
 /** 收款码 body:收款账户 + 金额币种备注 + 收款方清算行 CID。不含收款人姓名。 / Collection code body: collection account + amount currency note + recipient's clearing bank CID. The name of the recipient is not included. */
@@ -150,7 +151,8 @@ function parseSignResponseBody(b: Record<string, unknown>): SignResponseBody {
 function parseUserContactBody(b: Record<string, unknown>): UserContactBody {
   return {
     cid_number: b['c'] as string,
-    account_id: b['n'] as string,
+    chain_id: b['chain_id'] as string,
+    genesis_hash: b['genesis_hash'] as string,
   };
 }
 

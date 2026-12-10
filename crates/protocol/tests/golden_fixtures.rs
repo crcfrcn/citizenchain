@@ -175,7 +175,7 @@ fn fixture_envelopes_respect_fixed_and_temporary_shape() {
 
 /// body 键集必须精确等于 spec 规定的单字母集合。 / The body key set must be exactly equal to the single letter set specified by spec.
 #[test]
-fn fixture_bodies_use_exact_single_letter_keys() {
+fn fixture_bodies_use_exact_wire_keys() {
     expect_keys(
         &load("sign_request.json")["b"],
         &["a", "g", "u", "d"],
@@ -188,7 +188,7 @@ fn fixture_bodies_use_exact_single_letter_keys() {
     );
     expect_keys(
         &load("user_contact.json")["b"],
-        &["c", "n"],
+        &["c", "chain_id", "genesis_hash"],
         "user_contact.b",
     );
     expect_keys(
@@ -234,13 +234,12 @@ fn fixtures_contain_no_legacy_long_field_names() {
 /// 所有携带 `n` 的码型,其 `account_id` 必须是规范小写 `0x` + 64 hex。 / All code types carrying `n`, their `account_id` must be standardized lowercase `0x` + 64 hex.
 #[test]
 fn fixture_account_ids_are_canonical() {
-    for name in [
-        "user_contact.json",
-        "user_transfer.json",
-        "account_id_code.json",
-    ] {
+    for name in ["user_transfer.json", "account_id_code.json"] {
         expect_account_id(&load(name)["b"], "n", name);
     }
+    let contact = load("user_contact.json");
+    assert_eq!(contact["b"]["chain_id"], "citizenchain-cn");
+    expect_account_id(&contact["b"], "genesis_hash", "user_contact.json");
 }
 
 /// 签名请求 fixture 的动作码必须在 registry 在册。 / Every signing-request fixture's action code must be registered in the registry.

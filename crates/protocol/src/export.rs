@@ -134,6 +134,11 @@ class GeneratedQrBodySchema {{
         if (value is! String || !RegExp(r'^[A-Za-z0-9-]{{1,32}}$').hasMatch(value)) {{
           throw FormatException('b.$key 必须为 1 到 32 位字母数字与连字符');
         }}
+      case 'chain_id':
+        if (value is! String || !RegExp(r'^[A-Za-z0-9_.-]{{1,128}}$').hasMatch(value)) {{
+          throw FormatException('b.$key 链 ID 格式无效');
+        }}
+      case 'hash32':
       case 'account_id':
         if (value is! String || !RegExp(r'^0x[0-9a-f]{{64}}$').hasMatch(value)) {{
           throw FormatException('b.$key 必须为小写 0x 加 64 位十六进制');
@@ -246,7 +251,8 @@ function validateField(value: unknown, field: (typeof QR_BODY_SCHEMA)[number]['f
     if (spec.min_bytes !== null && length < spec.min_bytes) throw new Error(`b.${{key}} 字节长度不足`);
   }}
   if (spec.constraint === 'cid_number' && (typeof value !== 'string' || !/^[A-Za-z0-9-]{{1,32}}$/.test(value))) throw new Error(`b.${{key}} CID 格式错误`);
-  if (spec.constraint === 'account_id' && (typeof value !== 'string' || !/^0x[0-9a-f]{{64}}$/.test(value))) throw new Error(`b.${{key}} account_id 格式错误`);
+  if (spec.constraint === 'chain_id' && (typeof value !== 'string' || !/^[A-Za-z0-9_.-]{{1,128}}$/.test(value))) throw new Error(`b.${{key}} 链 ID 格式无效`);
+  if ((spec.constraint === 'hash32' || spec.constraint === 'account_id') && (typeof value !== 'string' || !/^0x[0-9a-f]{{64}}$/.test(value))) throw new Error(`b.${{key}} 必须为小写 0x 加 64 位十六进制`);
   if (spec.constraint === 'text_nonempty' && (typeof value !== 'string' || value.length === 0)) throw new Error(`b.${{key}} 必须为非空字符串`);
   if (spec.constraint === 'text' && typeof value !== 'string') throw new Error(`b.${{key}} 必须为字符串`);
 }}

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LoginSignRequest {
     pub(crate) challenge_id: String,
-    /// 用户码确定的唯一目标账户；签名请求创建后禁止再由响应方改写。 / The user code determines the sole target account; the responder must not change it after signing-request creation.
+    /// 账户码确定唯一目标账户；签名请求创建后禁止再由响应方改写。 / The account code determines the sole target account; the responder must not change it after signing-request creation.
     pub(crate) account_id: String,
     pub(crate) challenge_text: String,
     pub(crate) challenge_token: String,

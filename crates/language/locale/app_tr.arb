@@ -1359,7 +1359,6 @@
   "正常更换由有权限的委员发起，同时验证旧、新密钥的签名证明，无须内部投票。": "Yetkili bir üye, hem eski hem de yeni anahtarlar tarafından imzalanmış kanıtlarla normal dönüşümü başlatır. İç oylama gerekmez.",
   "正常更换（单个委员）": "Normal dönüş (bir üye)",
   "正常更换：单个委员 + 旧/新私钥签名": "Normal dönüş: bir üye + eski/yeni anahtarlar",
-  "此地址框只接受用户码或账户码": "Bu adres alanı yalnızca kullanıcı veya hesap kodlarını kabul eder",
   "永久质押账户": "Kalıcı bahis hesabı",
   "永久质押金额": "Kalıcı bahis",
   "永久质押金额说明": "Kalıcı çubuklar hakkında",
