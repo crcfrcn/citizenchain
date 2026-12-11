@@ -30,6 +30,9 @@ pub const MODULE_RESOLUTION_ISSUANCE: &[u8] = b"res-iss";
 pub const MODULE_RESOLUTION_DESTROY: &[u8] = b"res-dst";
 pub const MODULE_GRANDPA_KEY_CHANGE: &[u8] = b"gra-key";
 pub const MODULE_MULTISIG: &[u8] = b"multisig";
+pub const MODULE_CITIZENPAY: &[u8] = b"citizenpay";
+/// 可授予机构岗位的公民付操作权限。
+pub const ACTION_CITIZENPAY_OPERATE: u32 = 0;
 pub const MODULE_OFFCHAIN: &[u8] = b"offchain";
 pub const MODULE_LEGISLATION_YUAN: &[u8] = b"leg-yuan";
 /// 第 7 步接入投票前先冻结公民身份业务标签，禁止复用为其它业务。 / Freeze the citizen-identity business tag before voting integration in step 7; do not reuse it for other business operations.

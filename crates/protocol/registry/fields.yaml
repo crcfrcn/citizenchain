@@ -371,3 +371,7 @@
   field_label_zh: 公民付合约编号
 - field_key: citizenpay_party
   field_label_zh: 终止方
+- field_key: citizenpay_recipient_kind
+  field_label_zh: 收款主体类型
+- field_key: recipient_cid_number
+  field_label_zh: 收款 CID

@@ -6,6 +6,18 @@ use scale_info::TypeInfo;
 
 pub type AgreementId = [u8; 32];
 pub type AuthorizationId = [u8; 32];
+pub type RecipientCid = BoundedVec<u8, ConstU32<32>>;
+
+/// 公民付资金收款主体。地址单独签署，并由 Runtime 核对。
+#[derive(
+    Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
+)]
+pub enum RecipientSubject {
+    #[codec(index = 0)]
+    Institution(RecipientCid),
+    #[codec(index = 1)]
+    Person(RecipientCid),
+}
 
 #[derive(
     Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
@@ -107,6 +119,7 @@ pub struct Agreement<AccountId> {
     pub next_attempt_block: Option<u64>,
     pub failures: u8,
     pub termination: Option<Termination>,
+    pub recipient_subject: RecipientSubject,
 }
 
 #[derive(
@@ -145,4 +158,7 @@ pub struct Payment<AccountId> {
     pub status: PaymentStatus,
     pub attempts: u8,
     pub block_number: u64,
+    pub recipient_subject: RecipientSubject,
+    /// 仅在付款原子提交成功时保存实际到账地址。
+    pub credited_account_id: Option<AccountId>,
 }

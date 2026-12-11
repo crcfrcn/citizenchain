@@ -327,6 +327,8 @@
   required_fields:
     - payer_account_id
     - recipient_account_id
+    - citizenpay_recipient_kind
+    - recipient_cid_number
     - amount_yuan
     - authorization_expires_at
 
@@ -343,6 +345,8 @@
   required_fields:
     - payer_account_id
     - recipient_account_id
+    - citizenpay_recipient_kind
+    - recipient_cid_number
     - amount_yuan
     - authorization_expires_at
     - citizenpay_interval

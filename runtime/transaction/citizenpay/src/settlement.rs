@@ -1,6 +1,9 @@
 //! 金额、费用及成功凭据在同一个 FRAME 存储事务中写入。
 
-use crate::{AccountPolicy, Config, Event, Failure, Pallet, Payment, PaymentStatus, Payments};
+use crate::{
+    AccountPolicy, Config, Event, Failure, Pallet, Payment, PaymentStatus, Payments,
+    PaymentsByRecipientSubject, PersonalRecipientsByAccount, RecipientSubject,
+};
 use frame_support::traits::{Currency, ExistenceRequirement};
 use primitives::fee_policy::{calculate_onchain_fee, OnchainFeeCharger};
 use sp_runtime::traits::SaturatedConversion;
@@ -11,10 +14,12 @@ impl<T: Config> Pallet<T> {
         period: u64,
         payer: &T::AccountId,
         recipient: &T::AccountId,
+        subject: &RecipientSubject,
         amount: u128,
         status: PaymentStatus,
         attempts: u8,
     ) {
+        PaymentsByRecipientSubject::<T>::insert(subject, (id, period), ());
         Payments::<T>::insert(
             id,
             period,
@@ -25,6 +30,9 @@ impl<T: Config> Pallet<T> {
                 status,
                 attempts,
                 block_number: frame_system::Pallet::<T>::block_number().saturated_into(),
+                recipient_subject: subject.clone(),
+                credited_account_id: matches!(status, PaymentStatus::Paid { .. })
+                    .then(|| recipient.clone()),
             },
         );
         Self::deposit_event(Event::PaymentUpdated {
@@ -39,6 +47,7 @@ impl<T: Config> Pallet<T> {
         period: u64,
         payer: &T::AccountId,
         recipient: &T::AccountId,
+        subject: &RecipientSubject,
         amount: u128,
         attempts: u8,
     ) -> Result<(), Failure> {
@@ -48,12 +57,18 @@ impl<T: Config> Pallet<T> {
             {
                 return sp_runtime::TransactionOutcome::Commit(Ok(()));
             }
-            let result = Self::transfer(payer, recipient, amount).map(|fee| {
+            let result = Self::transfer(payer, recipient, subject, amount).map(|fee| {
+                if let RecipientSubject::Person(cid) = subject {
+                    if !PersonalRecipientsByAccount::<T>::contains_key(recipient) {
+                        PersonalRecipientsByAccount::<T>::insert(recipient, cid);
+                    }
+                }
                 Self::write_payment(
                     id,
                     period,
                     payer,
                     recipient,
+                    subject,
                     amount,
                     PaymentStatus::Paid { fee },
                     attempts,
@@ -70,13 +85,19 @@ impl<T: Config> Pallet<T> {
     fn transfer(
         payer: &T::AccountId,
         recipient: &T::AccountId,
+        subject: &RecipientSubject,
         amount: u128,
     ) -> Result<u128, Failure> {
         if !T::AccountPolicy::ready() {
             return Err(Failure::Unavailable);
         }
-        if payer == recipient || !T::AccountPolicy::eligible_recipient(recipient) {
+        if payer == recipient || !T::AccountPolicy::eligible_recipient(subject, recipient) {
             return Err(Failure::RecipientIneligible);
+        }
+        if let RecipientSubject::Person(cid) = subject {
+            if PersonalRecipientsByAccount::<T>::get(recipient).is_some_and(|owner| owner != *cid) {
+                return Err(Failure::RecipientIneligible);
+            }
         }
         if !T::AccountPolicy::can_spend(payer) {
             return Err(Failure::PayerRestricted);

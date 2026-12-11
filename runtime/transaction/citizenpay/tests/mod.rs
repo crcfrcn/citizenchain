@@ -1,6 +1,6 @@
 //! 公民付的隔离 Runtime、账本及账户权限夹具。
 use crate as citizenpay;
-use crate::{AccountPolicy, InstitutionActor};
+use crate::{AccountPolicy, InstitutionActor, RecipientSubject};
 use frame_support::{
     construct_runtime, derive_impl,
     traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Get, Time},
@@ -46,8 +46,12 @@ impl AccountPolicy<u64> for Access {
     fn ready() -> bool {
         READY.with(Cell::get)
     }
-    fn eligible_recipient(account: &u64) -> bool {
-        *account == 2 && PAYEE.with(Cell::get)
+    fn eligible_recipient(subject: &RecipientSubject, account: &u64) -> bool {
+        PAYEE.with(Cell::get)
+            && match subject {
+                RecipientSubject::Institution(cid) => *account == 2 && cid.as_slice() == b"org",
+                RecipientSubject::Person(cid) => *account == 5 && cid.as_slice() == b"person",
+            }
     }
     fn can_manage(who: &u64, account: &u64, actor: Option<&InstitutionActor>) -> bool {
         match account {
@@ -63,8 +67,12 @@ impl AccountPolicy<u64> for Access {
         !matches!(account, 2 | 4)
     }
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_recipient() -> u64 {
-        2
+    fn benchmark_recipient() -> (RecipientSubject, u64) {
+        (institution(), 2)
+    }
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_personal_recipient() -> (RecipientSubject, u64) {
+        (person(), 5)
     }
 }
 pub struct Fees;
@@ -114,4 +122,12 @@ fn test_ext() -> sp_io::TestExternalities {
     });
     ext
 }
+fn institution() -> RecipientSubject {
+    RecipientSubject::Institution(b"org".to_vec().try_into().unwrap())
+}
+
+fn person() -> RecipientSubject {
+    RecipientSubject::Person(b"person".to_vec().try_into().unwrap())
+}
+
 mod cases;

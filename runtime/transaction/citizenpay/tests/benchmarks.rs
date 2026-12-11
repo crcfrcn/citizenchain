@@ -1,6 +1,7 @@
 //! 实测付款、签约、终止和区块续扣入口。
 use crate::{
     agreement_id, AccountPolicy, Agreements, Call, Config, Due, Interval, Pallet, Party, Payments,
+    RecipientSubject,
 };
 use frame_benchmarking::v2::*;
 use frame_support::traits::{Currency, Hooks, Time};
@@ -10,22 +11,27 @@ use frame_system::RawOrigin;
 mod benchmarks {
     use super::*;
 
-    fn parties<T: Config>() -> (T::AccountId, T::AccountId) {
+    fn parties<T: Config>(personal: bool) -> (T::AccountId, RecipientSubject, T::AccountId) {
         let payer = whitelisted_caller();
-        let recipient = T::AccountPolicy::benchmark_recipient();
+        let (subject, recipient) = if personal {
+            T::AccountPolicy::benchmark_personal_recipient()
+        } else {
+            T::AccountPolicy::benchmark_recipient()
+        };
         drop(T::Currency::make_free_balance_be(&payer, u128::MAX / 4));
-        (payer, recipient)
+        (payer, subject, recipient)
     }
 
     #[benchmark]
     fn pay_once() {
-        let (payer, recipient) = parties::<T>();
+        let (payer, subject, recipient) = parties::<T>(true);
         let signer = payer.clone();
         #[extrinsic_call]
         _(
             RawOrigin::Signed(signer),
             payer,
             recipient,
+            subject,
             1_000,
             [1; 32],
             T::Clock::now() + 1,
@@ -35,13 +41,14 @@ mod benchmarks {
 
     #[benchmark]
     fn start_recurring() {
-        let (payer, recipient) = parties::<T>();
+        let (payer, subject, recipient) = parties::<T>(true);
         let signer = payer.clone();
         #[extrinsic_call]
         _(
             RawOrigin::Signed(signer),
             payer,
             recipient,
+            subject,
             1_000,
             Interval::Monthly,
             [1; 32],
@@ -52,12 +59,13 @@ mod benchmarks {
 
     #[benchmark]
     fn terminate() {
-        let (payer, recipient) = parties::<T>();
+        let (payer, subject, recipient) = parties::<T>(false);
         let id = agreement_id(&payer, [1; 32]);
         Pallet::<T>::start_recurring(
             RawOrigin::Signed(payer.clone()).into(),
             payer.clone(),
             recipient.clone(),
+            subject,
             1_000,
             Interval::Yearly,
             [1; 32],
@@ -79,13 +87,14 @@ mod benchmarks {
 
     #[benchmark]
     fn process() {
-        let (payer, recipient) = parties::<T>();
+        let (payer, subject, recipient) = parties::<T>(true);
         let id = agreement_id(&payer, [1; 32]);
         let now = T::Clock::now();
         Pallet::<T>::start_recurring(
             RawOrigin::Signed(payer.clone()).into(),
             payer,
             recipient,
+            subject,
             1_000,
             Interval::Monthly,
             [1; 32],

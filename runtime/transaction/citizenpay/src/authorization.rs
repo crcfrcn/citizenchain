@@ -1,18 +1,23 @@
 //! 接入机构登记、岗位授权与资金用途规则。
 
-use crate::{Agreements, AuthorizationId, Config, Error, InstitutionActor, Payments};
+use crate::{
+    Agreements, AuthorizationId, Config, Error, InstitutionActor, Payments, RecipientSubject,
+};
 use codec::Encode;
 use frame_support::ensure;
 use sp_runtime::DispatchError;
 
 pub trait AccountPolicy<AccountId> {
     fn ready() -> bool;
-    fn eligible_recipient(account: &AccountId) -> bool;
+    fn eligible_recipient(subject: &RecipientSubject, account: &AccountId) -> bool;
     fn can_manage(who: &AccountId, account: &AccountId, actor: Option<&InstitutionActor>) -> bool;
     fn can_spend(account: &AccountId) -> bool;
 
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_recipient() -> AccountId;
+    fn benchmark_recipient() -> (RecipientSubject, AccountId);
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_personal_recipient() -> (RecipientSubject, AccountId);
 }
 
 pub fn agreement_id<AccountId: Encode>(
@@ -26,6 +31,7 @@ pub(crate) fn authorize<T: Config>(
     who: &T::AccountId,
     payer: &T::AccountId,
     recipient: &T::AccountId,
+    recipient_subject: &RecipientSubject,
     amount: u128,
     authorization_id: AuthorizationId,
     valid_until_ms: u64,
@@ -37,7 +43,7 @@ pub(crate) fn authorize<T: Config>(
     ensure!(amount > 0, Error::<T>::ZeroAmount);
     ensure!(valid_until_ms > now_ms, Error::<T>::AuthorizationExpired);
     ensure!(
-        T::AccountPolicy::eligible_recipient(recipient),
+        T::AccountPolicy::eligible_recipient(recipient_subject, recipient),
         Error::<T>::RecipientIneligible
     );
     ensure!(

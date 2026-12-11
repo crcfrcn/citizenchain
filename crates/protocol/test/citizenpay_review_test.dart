@@ -36,7 +36,7 @@ void main() {
         .join();
     for (final row in rows) {
       final payload = row['expected_call_data_hex'] as String;
-      final action = row['name'] as String;
+      final action = row['action'] as String;
       final decoded = PayloadDecoder.decode(
         payload + suffix,
         expectedAction: action,
@@ -44,7 +44,10 @@ void main() {
       );
       expect(decoded?.action, action);
       expect(decoded?.fields['payer_account_id'], '0x${'11' * 32}');
-      expect(decoded?.fields['recipient_account_id'], '0x${'22' * 32}');
+      expect(decoded?.fields['recipient_account_id'], row['recipient_account_id']);
+      if (action != 'citizenpay_terminate') {
+        expect(decoded?.fields['recipient_cid_number'], row['recipient_cid']);
+      }
       expect(
         PayloadDecoder.decode(
           payload + 'ff' + suffix,

@@ -422,6 +422,7 @@ impl Contains<RuntimeCall> for RuntimeCallFilter {
             RuntimeCall::System(_) | RuntimeCall::Timestamp(_) | RuntimeCall::Grandpa(_) => true,
             // 交易与发行。 / Transaction and issuance.
             RuntimeCall::Onchain(_)
+            | RuntimeCall::CitizenPay(_)
             | RuntimeCall::Multisig(_)
             | RuntimeCall::FullnodeIssue(_)
             | RuntimeCall::ResolutionIssue(_)
@@ -880,6 +881,12 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             RuntimeCall::Onchain(onchain::pallet::Call::transfer_with_remark {
                 amount, remark, ..
             }) => transfer_fee_route(who, primitives::fee_policy::calculate_transfer_fee(*amount, !remark.is_empty())),
+            RuntimeCall::CitizenPay(
+                citizenpay::Call::pay_once { payer_account_id, amount, .. }
+                | citizenpay::Call::start_recurring { payer_account_id, amount, .. },
+            ) => transfer_fee_route(payer_account_id, primitives::fee_policy::calculate_onchain_fee(*amount)),
+            RuntimeCall::CitizenPay(citizenpay::Call::terminate { .. }) => signer_onchain_route(who, 0),
+            RuntimeCall::CitizenPay(_) => FeeRoute::Reject,
             RuntimeCall::Utility(_) => {
                 let Some(calls) = transfer_batch(call) else { return FeeRoute::Reject; };
                 match calls.iter().try_fold(0u128, |sum, call| {
@@ -1302,6 +1309,10 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
             return false;
         }
 
+        if citizenpay::PersonalRecipientsByAccount::<Runtime>::contains_key(source) {
+            return false;
+        }
+
         // 固定公民付地址不能通过机构资金操作支出。
         if is_reserved_pay_account(source) || is_cb_pay_account(source) || is_citizenchain_pay_account(source) {
             return false;
@@ -1322,6 +1333,7 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
                 primitives::institution_asset::InstitutionAssetAction::InstitutionCreateFunding
                     | primitives::institution_asset::InstitutionAssetAction::MultisigTransferExecute
                     | primitives::institution_asset::InstitutionAssetAction::MultisigCloseExecute
+                    | primitives::institution_asset::InstitutionAssetAction::CitizenPayDebit
             );
         }
 
@@ -1373,6 +1385,9 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
 
 impl primitives::multisig::ReservedAccountGuard<AccountId> for RuntimeReservedAccountGuard {
     fn is_reserved(account: &AccountId) -> bool {
+        if citizenpay::PersonalRecipientsByAccount::<Runtime>::contains_key(account) {
+            return true;
+        }
         // 禁止占用省储行 stake_account（制度保留账户）。 / It is forbidden to occupy the Provincial Reserve Bank stake_account.
         if primitives::cid::country::country_ch::COUNTRY_CH
             .iter()
@@ -1736,6 +1751,11 @@ impl entitybase::InstitutionCapabilityPolicy for RuntimeInstitutionCapabilityPol
             (false, true) => privateentity::MODULE_TAG,
             _ => return false,
         };
+        if business_action_id.module_tag.as_slice() == entitybase::business_action::MODULE_CITIZENPAY
+            && business_action_id.action_code == entitybase::business_action::ACTION_CITIZENPAY_OPERATE
+        {
+            return operation == RolePermissionOperation::Propose;
+        }
         if entitybase::fixed_institution_capability_allows(
             parts.institution,
             cid_number,
@@ -2259,6 +2279,99 @@ impl entitybase::InstitutionMultisigQuery<AccountId> for RuntimeInstitutionQuery
         publicentity::Pallet::<Runtime>::account_exists(addr)
             ^ privateentity::Pallet::<Runtime>::account_exists(addr)
     }
+}
+
+/// 公民付沿用机构正反向索引和岗位权限，签名钱包与付款账户可以分离。
+pub struct RuntimeCitizenPayAccounts;
+
+impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
+    fn ready() -> bool {
+        !crate::migrations::Institutions::pending()
+    }
+
+    fn eligible_recipient(subject: &citizenpay::RecipientSubject, account: &AccountId) -> bool {
+        use entitybase::InstitutionMultisigQuery;
+        match subject {
+            citizenpay::RecipientSubject::Institution(cid) => {
+                institution_role_directory(cid).is_some()
+                    && RuntimeInstitutionQuery::lookup_cid(account).as_deref() == Some(cid.as_slice())
+                    && exact_institution_pay_account(cid).as_ref() == Some(account)
+            }
+            citizenpay::RecipientSubject::Person(cid) => {
+                primitives::account_derive::derive_personal_pay_account(cid, CC58Prefix::get())
+                    .is_some_and(|address| account == &AccountId::new(address))
+                    && identity::Pallet::<Runtime>::person_account(cid).is_some()
+                    && !identity::CidByAccountId::<Runtime>::contains_key(account)
+                    && !publicentity::AccountRegisteredCid::<Runtime>::contains_key(account)
+                    && !privateentity::AccountRegisteredCid::<Runtime>::contains_key(account)
+            }
+        }
+    }
+
+    fn can_manage(who: &AccountId, account: &AccountId, actor: Option<&citizenpay::InstitutionActor>) -> bool {
+        use entitybase::InstitutionMultisigQuery;
+
+        if citizenpay::PersonalRecipientsByAccount::<Runtime>::contains_key(account) {
+            return false;
+        }
+        match actor {
+            None => who == account
+                && !publicentity::AccountRegisteredCid::<Runtime>::contains_key(account)
+                && !privateentity::AccountRegisteredCid::<Runtime>::contains_key(account),
+            Some(actor) => {
+                let subject = entitybase::RoleSubject {
+                    cid_number: actor.cid.to_vec(),
+                    role_code: actor.role.to_vec(),
+                };
+                let action = entitybase::BusinessActionId {
+                    module_tag: entitybase::business_action::MODULE_CITIZENPAY.to_vec(),
+                    action_code: entitybase::business_action::ACTION_CITIZENPAY_OPERATE,
+                };
+                RuntimeInstitutionQuery::lookup_cid(account).as_deref() == Some(actor.cid.as_slice())
+                    && RuntimeInstitutionQuery::account_belongs_to(&actor.cid, account)
+                    && RuntimeInstitutionRoleAuthorization::is_authorized(
+                        who, &subject, &action, RolePermissionOperation::Propose,
+                    )
+            }
+        }
+    }
+
+    fn can_spend(account: &AccountId) -> bool {
+        use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
+        RuntimeInstitutionAsset::can_spend(account, InstitutionAssetAction::CitizenPayDebit)
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_recipient() -> (citizenpay::RecipientSubject, AccountId) {
+        let institution = &primitives::cid::country::country_cb::COUNTRY_CB[0];
+        let cid = institution.cid_number.as_bytes().to_vec().try_into().expect("benchmark NRC CID");
+        (citizenpay::RecipientSubject::Institution(cid), AccountId::new(institution.pay_account))
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_personal_recipient() -> (citizenpay::RecipientSubject, AccountId) {
+        let cid = primitives::cid::country::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER.as_bytes();
+        let address = primitives::account_derive::derive_personal_pay_account(cid, CC58Prefix::get())
+            .expect("benchmark citizen CID");
+        (citizenpay::RecipientSubject::Person(cid.to_vec().try_into().expect("benchmark CID")), AccountId::new(address))
+    }
+}
+
+parameter_types! {
+    pub CitizenPayMaintenanceBudget: Weight = {
+        let max = RuntimeBlockWeights::get().max_block;
+        Weight::from_parts(max.ref_time() / 32, max.proof_size() / 32)
+    };
+}
+
+impl citizenpay::Config for Runtime {
+    type Currency = Balances;
+    type Clock = crate::Timestamp;
+    type AccountPolicy = RuntimeCitizenPayAccounts;
+    type FeeCharger = onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
+    type WeightInfo = citizenpay::weights::SubstrateWeight<Runtime>;
+    type MaxWorkPerBlock = ConstU32<32>;
+    type MaintenanceBudget = CitizenPayMaintenanceBudget;
 }
 
 /// 机构存在性统一按 CID 查询；公权、私权只是存储分区，不形成第二身份。 / The existence of the institution is uniformly queried according to CID; public power and private power are only stored in the subdivision and do not form a second identity.

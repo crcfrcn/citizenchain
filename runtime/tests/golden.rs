@@ -595,3 +595,52 @@ fn direct_institution_registration_weights_cover_benchmarks_and_fit_normal_dispa
         );
     }
 }
+
+#[test]
+fn citizenpay_calls_match_shared_review_vectors() {
+    use citizenpay::{Call, InstitutionActor, Interval, Party, RecipientSubject};
+    let payer = AccountId::new([0x11; 32]);
+    let authorization = [0x33; 32];
+    let actor = Some(InstitutionActor {
+        cid: b"LN001-NRC0G-944805165-2026".to_vec().try_into().unwrap(),
+        role: b"RCHAIR".to_vec().try_into().unwrap(),
+    });
+    let fixture: Value = serde_json::from_str(include_str!("../primitives/tests/fixtures/call.json")).unwrap();
+    let rows = fixture["citizenpay"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for row in rows {
+        let cid = row["recipient_cid"].as_str().unwrap().as_bytes();
+        let raw_recipient = if row["recipient_kind"] == "person" {
+            primitives::account_derive::derive_personal_pay_account(cid, primitives::core_const::CC58_FORMAT).unwrap()
+        } else {
+            primitives::account_derive::AccountKind::InstitutionPay { cid_number: cid }
+                .derive(primitives::core_const::CC58_FORMAT)
+        };
+        let recipient = AccountId::new(raw_recipient);
+        let subject = if row["recipient_kind"] == "person" {
+            RecipientSubject::Person(cid.to_vec().try_into().unwrap())
+        } else {
+            RecipientSubject::Institution(cid.to_vec().try_into().unwrap())
+        };
+        let call = match row["call_index"].as_u64().unwrap() {
+            0 => Call::pay_once {
+                payer_account_id: payer.clone(), recipient_account_id: recipient, recipient_subject: subject, amount: 10_000,
+                authorization_id: authorization, valid_until_ms: 1_800_000_000_000, actor: None,
+            },
+            1 => Call::start_recurring {
+                payer_account_id: payer.clone(), recipient_account_id: recipient, recipient_subject: subject, amount: 10_000,
+                interval: Interval::Yearly, authorization_id: authorization, valid_until_ms: 1_800_000_000_000,
+                actor: if row["recipient_kind"] == "institution" { actor.clone() } else { None },
+            },
+            2 => Call::terminate {
+                agreement_id: citizenpay::agreement_id(&payer, authorization), payer_account_id: payer.clone(),
+                recipient_account_id: recipient, party: Party::Recipient, actor: actor.clone(),
+            },
+            _ => panic!("unexpected CitizenPay vector"),
+        };
+        let raw = RuntimeCall::CitizenPay(call).encode();
+        assert_eq!(&raw[..2], &[23, row["call_index"].as_u64().unwrap() as u8]);
+        assert_eq!(hex(&raw), row["expected_call_data_hex"]);
+        assert_eq!(RuntimeCall::decode_all(&mut raw.as_slice()).unwrap().encode(), raw);
+    }
+}

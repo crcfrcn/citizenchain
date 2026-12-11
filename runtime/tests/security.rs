@@ -219,3 +219,111 @@ fn exchange_rejects_unknown_assets_raw_asset_management_and_nested_entries() {
         assert!(RuntimeNativeFee::validate(&who, &swap).is_err());
     });
 }
+
+#[test]
+fn citizenpay_real_runtime_charges_first_period_and_retries_next() {
+    use citizenpay::{AccountPolicy, Interval, PaymentStatus, RecipientSubject};
+    use frame_support::traits::{fungible::Mutate, OnInitialize};
+    use primitives::cid::country::country_cb::COUNTRY_CB;
+    let payer = AccountId::new([0xb4; 32]);
+    let payee = AccountId::new(COUNTRY_CB[0].pay_account);
+    let subject = RecipientSubject::Institution(COUNTRY_CB[0].cid_number.as_bytes().to_vec().try_into().unwrap());
+    new_test_ext().execute_with(|| {
+        assert!(crate::configs::RuntimeCitizenPayAccounts::eligible_recipient(&subject, &payee));
+        let amount = 100_000;
+        let fee = primitives::fee_policy::calculate_onchain_fee(amount);
+        let now = 1_706_659_200_000;
+        Timestamp::set_timestamp(now);
+        let before = amount * 4;
+        Balances::set_balance(&payer, before);
+        let auth = [0x5a; 32];
+        let id = citizenpay::agreement_id(&payer, auth);
+        let old_payee = Balances::free_balance(&payee);
+        assert_ok!(CitizenPay::start_recurring(RuntimeOrigin::signed(payer.clone()),
+            payer.clone(), payee.clone(), subject, amount, Interval::Monthly, auth, now + 1, None));
+        assert_eq!(Balances::free_balance(&payer), before - amount - fee);
+        assert_eq!(Balances::free_balance(&payee), old_payee + amount + fee / 10);
+        assert_eq!(citizenpay::Payments::<Runtime>::get(id, 0).unwrap().status, PaymentStatus::Paid { fee });
+        let due = citizenpay::Agreements::<Runtime>::get(id).unwrap().next_attempt_ms;
+        Timestamp::set_timestamp(due);
+        Balances::set_balance(&payer, crate::EXISTENTIAL_DEPOSIT);
+        System::set_block_number(100);
+        CitizenPay::on_initialize(100);
+        assert!(matches!(citizenpay::Payments::<Runtime>::get(id, 1).unwrap().status,
+            PaymentStatus::Retrying { next_attempt_block: 101, .. }));
+        Balances::set_balance(&payer, before);
+        System::set_block_number(101);
+        CitizenPay::on_initialize(101);
+        CitizenPay::on_initialize(102);
+        assert_eq!(Balances::free_balance(&payer), before - amount - fee);
+        assert_eq!(Balances::free_balance(&payee), old_payee + (amount + fee / 10) * 2);
+        assert_eq!(citizenpay::Payments::<Runtime>::get(id, 1).unwrap().status, PaymentStatus::Paid { fee });
+    });
+}
+
+#[test]
+fn citizenpay_personal_receipts_keep_the_same_address_after_wallet_rebind() {
+    use citizenpay::{AccountPolicy, Interval, Party, RecipientSubject};
+    use frame_support::traits::{fungible::Mutate, OnInitialize};
+    use identity::{AccountIdByCid, CidByAccountId, CidRegistry};
+    let payer = AccountId::new([0xb4; 32]);
+    let resident_cid = b"CN220-NATP5-198805200-2026";
+    let citizen_cid = b"CN220-CTZN2-198805200-2026";
+    new_test_ext().execute_with(|| {
+        let citizen: identity::CidNumberBound = citizen_cid.to_vec().try_into().unwrap();
+        let resident: identity::CidNumberBound = resident_cid.to_vec().try_into().unwrap();
+        let citizen_wallet = AccountId::new([0xb6; 32]);
+        let resident_wallet = AccountId::new([0xb5; 32]);
+        for (cid, wallet) in [(&citizen, &citizen_wallet), (&resident, &resident_wallet)] {
+            CidRegistry::<Runtime>::insert(cid, identity::CidRecord {
+                registrar_cid_number: Default::default(),
+                commitment: [0; 32],
+                residence_province_code: Default::default(),
+                residence_city_code: Default::default(),
+                status: identity::CidRecordStatus::Active,
+                registered_at: 1,
+                revoked_at: None,
+            });
+            AccountIdByCid::<Runtime>::insert(cid, wallet);
+            CidByAccountId::<Runtime>::insert(wallet, cid);
+        }
+        let now = 1_706_659_200_000;
+        Timestamp::set_timestamp(now);
+        Balances::set_balance(&payer, 1_000_000);
+        for (index, (cid, linked_wallet)) in [(citizen, citizen_wallet), (resident, resident_wallet)].into_iter().enumerate() {
+            let subject = RecipientSubject::Person(cid.clone());
+            let payee = AccountId::new(primitives::account_derive::derive_personal_pay_account(&cid, primitives::core_const::CC58_FORMAT).unwrap());
+            let id = citizenpay::agreement_id(&payer, [index as u8; 32]);
+            assert!(!crate::configs::RuntimeCitizenPayAccounts::eligible_recipient(&subject, &linked_wallet));
+            assert_ok!(CitizenPay::start_recurring(RuntimeOrigin::signed(payer.clone()),
+                payer.clone(), payee.clone(), subject.clone(), 100_000, Interval::Yearly, [index as u8; 32], now + 10, None));
+            assert_eq!(citizenpay::PersonalRecipientsByAccount::<Runtime>::get(&payee), Some(cid.clone()));
+            assert!(citizenpay::AgreementsByRecipientSubject::<Runtime>::contains_key(&subject, id));
+            assert!(citizenpay::PaymentsByRecipientSubject::<Runtime>::contains_key(&subject, (id, 0)));
+            assert_eq!(Balances::free_balance(&payee), 100_000);
+            let new_wallet = AccountId::new([0xc1 + index as u8; 32]);
+            CidByAccountId::<Runtime>::remove(linked_wallet);
+            AccountIdByCid::<Runtime>::insert(&cid, &new_wallet);
+            CidByAccountId::<Runtime>::insert(&new_wallet, &cid);
+            let due = citizenpay::Agreements::<Runtime>::get(id).unwrap().next_attempt_ms;
+            Timestamp::set_timestamp(due);
+            System::set_block_number(100 + index as u32);
+            CitizenPay::on_initialize(100 + index as u32);
+            let receipt = citizenpay::Payments::<Runtime>::get(id, 1).unwrap();
+            assert_eq!(receipt.recipient_subject, subject);
+            assert_eq!(receipt.credited_account_id, Some(payee.clone()));
+            assert_eq!(Balances::free_balance(&payee), 200_000);
+            assert!(citizenpay::PaymentsByRecipientSubject::<Runtime>::contains_key(&subject, (id, 1)));
+            let once_auth = [0x10 + index as u8; 32];
+            let once_id = citizenpay::agreement_id(&payer, once_auth);
+            assert_ok!(CitizenPay::pay_once(RuntimeOrigin::signed(payer.clone()),
+                payer.clone(), payee.clone(), subject.clone(), 100_000, once_auth, due + 10, None));
+            assert_eq!(Balances::free_balance(&payee), 300_000);
+            assert!(citizenpay::PaymentsByRecipientSubject::<Runtime>::contains_key(&subject, (once_id, 0)));
+            assert!(!citizenpay::Agreements::<Runtime>::contains_key(once_id));
+            assert_noop!(CitizenPay::terminate(RuntimeOrigin::signed(new_wallet), id,
+                payer.clone(), payee, Party::Recipient, None), citizenpay::Error::<Runtime>::Unauthorized);
+            Timestamp::set_timestamp(now);
+        }
+    });
+}

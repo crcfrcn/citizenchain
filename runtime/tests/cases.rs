@@ -116,6 +116,7 @@ fn first_party_metadata_keeps_registered_indices_and_signed_calls() {
             (20, "InternalVote"),
             (21, "JointVote"),
             (22, "ElectionVote"),
+            (23, "CitizenPay"),
             (24, "Assets"),
             (25, "Legislation"),
             (26, "LegislationVote"),

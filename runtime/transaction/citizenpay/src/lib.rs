@@ -56,6 +56,19 @@ pub mod pallet {
     pub type AgreementsByRecipient<T: Config> =
         StorageDoubleMap<_, Blake2_128Concat, T::AccountId, Identity, AgreementId, ()>;
 
+    /// 首笔实际到账后保留固定地址归属，钱包换绑不改索引。
+    #[pallet::storage]
+    pub type PersonalRecipientsByAccount<T: Config> =
+        StorageMap<_, Blake2_128Concat, T::AccountId, RecipientCid>;
+
+    #[pallet::storage]
+    pub type AgreementsByRecipientSubject<T: Config> =
+        StorageDoubleMap<_, Blake2_128Concat, RecipientSubject, Identity, AgreementId, ()>;
+
+    #[pallet::storage]
+    pub type PaymentsByRecipientSubject<T: Config> =
+        StorageDoubleMap<_, Blake2_128Concat, RecipientSubject, Identity, (AgreementId, u64), ()>;
+
     #[pallet::storage]
     pub type Payments<T: Config> = StorageDoubleMap<
         _,
@@ -126,6 +139,7 @@ pub mod pallet {
             origin: OriginFor<T>,
             payer_account_id: T::AccountId,
             recipient_account_id: T::AccountId,
+            recipient_subject: RecipientSubject,
             amount: u128,
             authorization_id: AuthorizationId,
             valid_until_ms: u64,
@@ -136,14 +150,23 @@ pub mod pallet {
                 &who,
                 &payer_account_id,
                 &recipient_account_id,
+                &recipient_subject,
                 amount,
                 authorization_id,
                 valid_until_ms,
                 T::Clock::now(),
                 actor.as_ref(),
             )?;
-            Self::settle(id, 0, &payer_account_id, &recipient_account_id, amount, 1)
-                .map_err(Self::payment_error)?;
+            Self::settle(
+                id,
+                0,
+                &payer_account_id,
+                &recipient_account_id,
+                &recipient_subject,
+                amount,
+                1,
+            )
+            .map_err(Self::payment_error)?;
             Ok(())
         }
 
@@ -154,6 +177,7 @@ pub mod pallet {
             origin: OriginFor<T>,
             payer_account_id: T::AccountId,
             recipient_account_id: T::AccountId,
+            recipient_subject: RecipientSubject,
             amount: u128,
             interval: Interval,
             authorization_id: AuthorizationId,
@@ -166,6 +190,7 @@ pub mod pallet {
                 &who,
                 &payer_account_id,
                 &recipient_account_id,
+                &recipient_subject,
                 amount,
                 authorization_id,
                 valid_until_ms,
@@ -174,10 +199,19 @@ pub mod pallet {
             )?;
             let next = crate::schedule::period_time(now, interval, 1)
                 .ok_or(Error::<T>::ScheduleExhausted)?;
-            Self::settle(id, 0, &payer_account_id, &recipient_account_id, amount, 1)
-                .map_err(Self::payment_error)?;
+            Self::settle(
+                id,
+                0,
+                &payer_account_id,
+                &recipient_account_id,
+                &recipient_subject,
+                amount,
+                1,
+            )
+            .map_err(Self::payment_error)?;
             AgreementsByPayer::<T>::insert(&payer_account_id, id, ());
             AgreementsByRecipient::<T>::insert(&recipient_account_id, id, ());
+            AgreementsByRecipientSubject::<T>::insert(&recipient_subject, id, ());
             Agreements::<T>::insert(
                 id,
                 Agreement {
@@ -191,6 +225,7 @@ pub mod pallet {
                     next_attempt_block: None,
                     failures: 0,
                     termination: None,
+                    recipient_subject,
                 },
             );
             Due::<T>::insert(next.to_be_bytes(), id, ());
@@ -216,6 +251,14 @@ pub mod pallet {
                     && agreement.recipient_account_id == recipient_account_id,
                 Error::<T>::AccountMismatch
             );
+            ensure!(
+                party != Party::Recipient
+                    || matches!(
+                        agreement.recipient_subject,
+                        RecipientSubject::Institution(_)
+                    ),
+                Error::<T>::Unauthorized
+            );
             let account = match party {
                 Party::Payer => &payer_account_id,
                 Party::Recipient => &recipient_account_id,
@@ -234,6 +277,7 @@ pub mod pallet {
                     agreement.next_period,
                     &payer_account_id,
                     &recipient_account_id,
+                    &agreement.recipient_subject,
                     agreement.amount,
                     PaymentStatus::Cancelled,
                     agreement.failures,

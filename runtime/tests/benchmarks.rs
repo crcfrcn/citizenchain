@@ -41,6 +41,7 @@ frame_benchmarking::define_benchmarks!(
     [identity, Identity]
     [difficulty, Difficulty]
     [onchain, Onchain]
+    [citizenpay, CitizenPay]
     [crosschain, CrossChain]
     [address, Address]
     [legislation, Legislation]

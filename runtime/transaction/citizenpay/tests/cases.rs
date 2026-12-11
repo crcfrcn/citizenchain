@@ -17,6 +17,7 @@ fn start(id: u8, interval: Interval) -> [u8; 32] {
         RuntimeOrigin::signed(1),
         1,
         2,
+        institution(),
         1000,
         interval,
         [id; 32],
@@ -37,11 +38,29 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
     test_ext().execute_with(|| {
         let expiry = Clock::now() + 1;
         assert_noop!(
-            CitizenPay::pay_once(RuntimeOrigin::signed(1), 1, 1, 1000, [1; 32], expiry, None),
+            CitizenPay::pay_once(
+                RuntimeOrigin::signed(1),
+                1,
+                1,
+                institution(),
+                1000,
+                [1; 32],
+                expiry,
+                None
+            ),
             Error::<Test>::SelfPayment
         );
         assert_noop!(
-            CitizenPay::pay_once(RuntimeOrigin::signed(1), 1, 8, 1000, [1; 32], expiry, None),
+            CitizenPay::pay_once(
+                RuntimeOrigin::signed(1),
+                1,
+                8,
+                institution(),
+                1000,
+                [1; 32],
+                expiry,
+                None
+            ),
             Error::<Test>::RecipientIneligible
         );
         assert_noop!(
@@ -49,6 +68,7 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
                 RuntimeOrigin::signed(1),
                 3,
                 2,
+                institution(),
                 1000,
                 [1; 32],
                 expiry,
@@ -60,6 +80,7 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
             RuntimeOrigin::signed(9),
             3,
             2,
+            institution(),
             1000,
             [1; 32],
             expiry,
@@ -73,6 +94,7 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
                 RuntimeOrigin::signed(9),
                 3,
                 2,
+                institution(),
                 1000,
                 [1; 32],
                 expiry,
@@ -94,6 +116,7 @@ fn recurring_starts_only_after_payment_and_handles_two_calendar_periods() {
                 RuntimeOrigin::signed(1),
                 1,
                 2,
+                institution(),
                 10_000,
                 Interval::Monthly,
                 [2; 32],
@@ -201,5 +224,78 @@ fn account_scope_and_per_block_limit_are_enforced() {
         ));
         advance(4, due + 100 * 86_400_000);
         assert_eq!(Balances::free_balance(2), 4000);
+    });
+}
+
+#[test]
+fn personal_payments_pin_the_subject_and_index_only_actual_credit() {
+    use crate::{
+        AgreementsByRecipientSubject, PaymentsByRecipientSubject, PersonalRecipientsByAccount,
+    };
+    test_ext().execute_with(|| {
+        let now = Clock::now();
+        assert_noop!(
+            CitizenPay::pay_once(
+                RuntimeOrigin::signed(1),
+                1,
+                2,
+                person(),
+                1_000,
+                [7; 32],
+                now + 10,
+                None
+            ),
+            Error::<Test>::RecipientIneligible
+        );
+        assert_noop!(
+            CitizenPay::pay_once(
+                RuntimeOrigin::signed(1),
+                1,
+                5,
+                person(),
+                10_000,
+                [7; 32],
+                now + 10,
+                None
+            ),
+            Error::<Test>::InsufficientFunds
+        );
+        assert!(!PersonalRecipientsByAccount::<Test>::contains_key(5));
+        assert_ok!(CitizenPay::start_recurring(
+            RuntimeOrigin::signed(1),
+            1,
+            5,
+            person(),
+            1_000,
+            Interval::Monthly,
+            [7; 32],
+            now + 10,
+            None
+        ));
+        let id = agreement_id(&1u64, [7; 32]);
+        assert_eq!(
+            PersonalRecipientsByAccount::<Test>::get(5)
+                .unwrap()
+                .as_slice(),
+            b"person"
+        );
+        assert!(AgreementsByRecipientSubject::<Test>::contains_key(
+            person(),
+            id
+        ));
+        assert!(PaymentsByRecipientSubject::<Test>::contains_key(
+            person(),
+            (id, 0)
+        ));
+        assert_eq!(
+            Payments::<Test>::get(id, 0).unwrap().credited_account_id,
+            Some(5)
+        );
+        let due = Agreements::<Test>::get(id).unwrap().next_attempt_ms;
+        PAYEE.with(|eligible| eligible.set(false));
+        advance(2, due);
+        let failed = Payments::<Test>::get(id, 1).unwrap();
+        assert_eq!(failed.recipient_subject, person());
+        assert_eq!(failed.credited_account_id, None);
     });
 }

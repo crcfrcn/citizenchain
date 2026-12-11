@@ -2125,6 +2125,24 @@ class PayloadDecoder {
       fields['citizenpay_party'] = _text(party == 0 ? '付款方' : '收款方');
       if (party == 1) wallet = recipient;
     } else {
+      final kind = bytes[offset++];
+      if (kind > 1) return null;
+      final cid = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
+      if (cid == null ||
+          !RegExp(r'^[A-Z0-9]+(?:-[A-Z0-9]+){3}$').hasMatch(cid.$1)) {
+        return null;
+      }
+      if (kind == 1 &&
+          !RegExp(r'^[A-Z0-9]{5}-(CTZN|NATP)[0-9]-[0-9]{9}-[0-9]{4,10}$')
+              .hasMatch(cid.$1)) {
+        return null;
+      }
+      offset = cid.$2;
+      if (bytes.length < offset + 16 + (recurring ? 1 : 0) + 32 + 8 + 1) {
+        return null;
+      }
+      fields['citizenpay_recipient_kind'] = _text(kind == 1 ? '个人' : '机构');
+      fields['recipient_cid_number'] = cid.$1;
       final amount = _readU128Le(bytes, offset);
       if (amount <= BigInt.zero) return null;
       offset += 16;

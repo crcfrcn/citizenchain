@@ -150,6 +150,7 @@ impl<T: Config> Pallet<T> {
             period,
             &agreement.payer_account_id,
             &agreement.recipient_account_id,
+            &agreement.recipient_subject,
             agreement.amount,
             attempts,
         );
@@ -197,6 +198,7 @@ impl<T: Config> Pallet<T> {
             agreement.next_period,
             &agreement.payer_account_id,
             &agreement.recipient_account_id,
+            &agreement.recipient_subject,
             agreement.amount,
             status,
             attempts,

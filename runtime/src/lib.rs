@@ -562,6 +562,10 @@ mod runtime {
     #[runtime::pallet_index(19)]
     pub type Offchain = offchain::pallet;
 
+    // 公民付。历史交易按执行区块父 Runtime 元数据解码。
+    #[runtime::pallet_index(23)]
+    pub type CitizenPay = citizenpay;
+
     // 多资产内核用于跨链资产映射。 / The asset ledger supports cross-chain asset representations.
     #[runtime::pallet_index(24)]
     pub type Assets = pallet_assets;

@@ -1647,3 +1647,95 @@ fn names_layout_checks_full_finalized_cid_state() {
         "真实孤立账户仍须拒绝"
     );
 }
+
+#[test]
+#[ignore = "requires explicitly supplied WASM_FILE"]
+fn candidate_citizenpay_renews_without_a_payer_extrinsic() {
+    use codec::DecodeAll;
+    use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
+    use sp_runtime::{traits::{Dispatchable, Header as _}, BuildStorage};
+
+    let wasm = std::fs::read(std::env::var_os("WASM_FILE").expect("candidate WASM_FILE"))
+        .expect("candidate Wasm");
+    let patch = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
+    let genesis: runtime::RuntimeGenesisConfig = serde_json::from_value(patch).unwrap();
+    let mut state = sp_state_machine::BasicExternalities::new(genesis.build_storage().unwrap());
+    let payer = sp_runtime::AccountId32::new([0x51; 32]);
+    let recipient_cid = b"CN220-CTZN2-198805200-2026".as_slice();
+    let payee = sp_runtime::AccountId32::new(
+        primitives::account_derive::derive_personal_pay_account(recipient_cid, primitives::core_const::CC58_FORMAT)
+            .expect("personal CitizenPay account"),
+    );
+    let auth = [0x7cu8; 32];
+    let amount = 100_000u128;
+    let subject = (1u8, recipient_cid);
+    let cid: identity::CidNumberBound = recipient_cid.to_vec().try_into().unwrap();
+    let initial_wallet = sp_runtime::AccountId32::new([0x52; 32]);
+    let replacement_wallet = sp_runtime::AccountId32::new([0x54; 32]);
+    let anchor = 1_706_659_200_000u64;
+    let agreement_id = sp_io::hashing::blake2_256(&(b"citizenpay/v1", &payer, auth).encode());
+    state.execute_with(|| {
+        runtime::System::set_block_number(1);
+        runtime::Timestamp::set_timestamp(anchor);
+        if let Some(wallet) = identity::AccountIdByCid::<runtime::Runtime>::get(&cid) {
+            identity::CidByAccountId::<runtime::Runtime>::remove(wallet);
+        }
+        identity::CidRegistry::<runtime::Runtime>::insert(&cid, identity::CidRecord {
+            registrar_cid_number: Default::default(), commitment: [0; 32],
+            residence_province_code: Default::default(), residence_city_code: Default::default(),
+            status: identity::CidRecordStatus::Active, registered_at: 1, revoked_at: None,
+        });
+        identity::AccountIdByCid::<runtime::Runtime>::insert(&cid, &initial_wallet);
+        identity::CidByAccountId::<runtime::Runtime>::insert(&initial_wallet, &cid);
+        runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),
+            sp_runtime::MultiAddress::Id(payer.clone()), 1_000_000).unwrap();
+        let mut raw = vec![23, 1];
+        raw.extend((&payer, &payee, subject, amount, 0u8, auth, anchor + 1, Option::<u8>::None).encode());
+        runtime::RuntimeCall::decode_all(&mut raw.as_slice()).unwrap()
+            .dispatch(runtime::RuntimeOrigin::signed(payer.clone())).unwrap();
+        identity::CidByAccountId::<runtime::Runtime>::remove(&initial_wallet);
+        identity::AccountIdByCid::<runtime::Runtime>::insert(&cid, &replacement_wallet);
+        identity::CidByAccountId::<runtime::Runtime>::insert(&replacement_wallet, &cid);
+        runtime::Timestamp::set_timestamp(1_709_164_800_000);
+    });
+
+    let version = sp_storage::StateVersion::V1;
+    let backend: sp_state_machine::InMemoryBackend<sp_runtime::traits::BlakeTwo256> =
+        (state.into_storages(), version).into();
+    let fetcher = WrappedRuntimeCode(wasm.as_slice().into());
+    let code = RuntimeCode { code_fetcher: &fetcher, heap_pages: None, hash: sp_io::hashing::blake2_256(&wasm).to_vec() };
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let mut overlay = sp_state_machine::OverlayedChanges::default();
+    let mut context = sp_state_machine::BasicExternalities::new_empty();
+    let header = runtime::opaque::Header::new(2, Default::default(), Default::default(), Default::default(), Default::default());
+    sp_state_machine::StateMachine::new(
+        &backend, &mut overlay, &executor, "Core_initialize_block", &header.encode(),
+        context.extensions(), &code, CallContext::Onchain { import: false },
+    ).execute().expect("candidate initializes the scheduled CitizenPay block");
+    let changes = overlay.drain_storage_changes(&backend, version).unwrap();
+    let period = 1u64.encode();
+    let key = [
+        nodedesktop::storage::prefix(b"CitizenPay", b"Payments").as_slice(),
+        &sp_io::hashing::blake2_128(&agreement_id), &agreement_id,
+        &sp_io::hashing::twox_64(&period), &period,
+    ].concat();
+    let receipt = changes.main_storage_changes.iter().find_map(|(changed, value)| {
+        (changed == &key).then_some(value.as_deref()).flatten()
+    }).expect("validated payment receipt in block initialization");
+    let fee = primitives::fee_policy::calculate_onchain_fee(amount);
+    assert_eq!(receipt, (&payer, &payee, amount, 0u8, fee, 1u8, 2u64, subject, Some(&payee)).encode());
+    if let Some(path) = std::env::var_os("CITIZENPAY_TEST_RECEIPT") {
+        std::fs::write(path, receipt).expect("export isolated Wasm payment receipt");
+    }
+    if let Some(path) = std::env::var_os("CITIZENPAY_TEST_METADATA") {
+        let mut metadata_overlay = sp_state_machine::OverlayedChanges::default();
+        let response = sp_state_machine::StateMachine::new(
+            &backend, &mut metadata_overlay, &executor, "Metadata_metadata_at_version",
+            &15u32.encode(), context.extensions(), &code, CallContext::Onchain { import: false },
+        ).execute().expect("candidate Wasm returns Metadata V15");
+        let wasm = Option::<Vec<u8>>::decode_all(&mut response.as_slice()).unwrap().unwrap();
+        let native = runtime::Runtime::metadata_at_version(15).unwrap();
+        assert_eq!(wasm, native.as_slice());
+        std::fs::write(path, format!("0x{}\n", hex::encode(wasm))).expect("export candidate Wasm metadata");
+    }
+}

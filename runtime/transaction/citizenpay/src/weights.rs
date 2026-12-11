@@ -16,7 +16,7 @@ pub struct SubstrateWeight<T>(core::marker::PhantomData<T>);
 impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
     fn pay_once() -> Weight {
         Weight::from_parts(6_000_000_000, 85_000)
-            .saturating_add(T::DbWeight::get().reads_writes(32, 14))
+            .saturating_add(T::DbWeight::get().reads_writes(42, 17))
     }
     fn start_recurring() -> Weight {
         Self::pay_once()
@@ -31,7 +31,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
         Weight::from_parts(12_000_000, 12_000).saturating_add(T::DbWeight::get().reads(3))
     }
     fn process() -> Weight {
-        Weight::from_parts(7_000_000_000, 32_000)
-            .saturating_add(T::DbWeight::get().reads_writes(24, 15))
+        Weight::from_parts(8_000_000_000, 42_000)
+            .saturating_add(T::DbWeight::get().reads_writes(36, 18))
     }
 }
