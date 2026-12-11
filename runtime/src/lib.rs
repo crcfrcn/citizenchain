@@ -562,7 +562,7 @@ mod runtime {
     #[runtime::pallet_index(19)]
     pub type Offchain = offchain::pallet;
 
-    // 23号永久退役，不复用。多资产内核仅保留跨链映射能力。 / Index 23 is retired permanently; retain the foreign-currency ledger.
+    // 多资产内核用于跨链资产映射。 / The asset ledger supports cross-chain asset representations.
     #[runtime::pallet_index(24)]
     pub type Assets = pallet_assets;
 

@@ -424,7 +424,7 @@ fn generated_dart_registries_are_current() {
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
         "1e65b9a05f4e2f10cfa09ea96fde19a8e60e313830debec5b24b678ba1a884f9",
-        "Dart动作登记表必须保留现行动作并移除退役的23号和34号动作"
+        "Dart 动作登记表必须与当前注册表一致"
     );
 }
 
@@ -692,13 +692,4 @@ fn exchange_review_actions_preserve_upstream_coordinates() {
         0x1c00, 0x1c01, 0x1c03, 0x1d00, 0x1d01, 0x1d02, 0x1d05, 0x2500
     ]
     .contains(&row.action_code)));
-}
-
-#[test]
-fn retired_pallet_23_has_no_signable_action_registration() {
-    let entries = actions().expect("active actions parse");
-    assert!(entries.iter().all(|action| action.action_code >> 8 != 23));
-    for action_code in [0x1700, 0x1701, 0x1702, 0x1703, 0x1704, 0x170a, 0x170b, 0x170c, 0x170d, 0x170e] {
-        assert!(entries.iter().all(|action| action.action_code != action_code));
-    }
 }

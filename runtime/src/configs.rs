@@ -103,7 +103,6 @@ parameter_types! {
 
 /// 现有链上的固定委员岗位权限由 Runtime 升级补齐。 / The authority of the fixed committee position on the existing chain is supplemented by Runtime upgrade.
 type SingleBlockMigrations = (
-    crate::migrations::RetireUserTokenIssuance,
     crate::migrations::RenamePallets,
     crate::migrations::Institutions,
     crate::migrations::genesis_registry::GenesisRegistry,
