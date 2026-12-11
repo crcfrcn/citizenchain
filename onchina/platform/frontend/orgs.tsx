@@ -109,7 +109,7 @@ export interface InstitutionAccount {
   accountId: string | null;
   /** 链上已最终确认的 free 余额（分）；未读取到时不以零代替。 / The free balance (points) that has been finally confirmed on the chain; it is not replaced by zero when it is not read. */
   balanceFen?: string | null;
-  accountKind: 'main' | 'fee' | 'stake' | 'safety_fund' | 'he' | 'clearing' | 'federal_citizen_security_fund' | 'named';
+  accountKind: 'main' | 'pay' | 'stake' | 'safety_fund' | 'he' | 'clearing' | 'federal_citizen_security_fund' | 'named';
   canClose: boolean;
   canDelete: boolean;
   chainStatus: MultisigChainStatus;
