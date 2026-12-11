@@ -35,6 +35,13 @@ abstract final class Language {
     List<String> values,
   ) {
     return switch (message) {
+      "公民付按次付款" => strings.reviewCitizenPayOnce,
+      "公民付续费签约" => strings.reviewCitizenPayStart,
+      "终止公民付合约" => strings.reviewCitizenPayTerminate,
+      "付款方" => strings.reviewCitizenPayPayer,
+      "收款方" => strings.reviewCitizenPayRecipient,
+      "按月" => strings.reviewCitizenPayMonthly,
+      "按年" => strings.reviewCitizenPayYearly,
       "删除 {arg0} 位联系人" => strings.reviewRemoveContacts(values[0]),
       "支付 {arg0} {arg1}，充值到指定公民账户" => strings.reviewPayToTopUp(
         values[0],

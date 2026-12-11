@@ -1944,5 +1944,12 @@
   "保留全部主链历史，清理淘汰分叉。": "保留全部主鏈歷史，清理淘汰分叉。",
   "保留最近512个最终块的数据，减少存储占用。": "保留最近512個最終區塊的資料，減少儲存占用。",
   "已保存，重启节点后生效。": "已儲存，重新啟動節點後生效。",
-  "未运行": "未執行"
+  "未运行": "未執行",
+  "reviewCitizenPayOnce": "公民付單次付款",
+  "reviewCitizenPayStart": "公民付續費簽約",
+  "reviewCitizenPayTerminate": "終止公民付合約",
+  "reviewCitizenPayPayer": "付款方",
+  "reviewCitizenPayRecipient": "收款方",
+  "reviewCitizenPayMonthly": "按月",
+  "reviewCitizenPayYearly": "按年"
 }

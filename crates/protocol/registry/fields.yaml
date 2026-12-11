@@ -363,3 +363,11 @@
 
 - field_key: block_hash
   field_label_zh: 最终区块哈希
+- field_key: payer_account_id
+  field_label_zh: 付款账户
+- field_key: citizenpay_interval
+  field_label_zh: 付款周期
+- field_key: citizenpay_agreement_id
+  field_label_zh: 公民付合约编号
+- field_key: citizenpay_party
+  field_label_zh: 终止方

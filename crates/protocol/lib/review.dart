@@ -1003,6 +1003,11 @@ class PayloadDecoder {
       }
 
       // 坐标只来自公共注册表；新动作不增加协议字段或链状态读取。 / Coordinates come only from the registry; these actions add no protocol fields or chain-state reads.
+      if (const {'citizenpay_once', 'citizenpay_start', 'citizenpay_terminate'}
+          .contains(registeredAction)) {
+        return _decodeCitizenPay(bytes, registeredAction!);
+      }
+
       if (registeredAction == 'crosschain_send' ||
           registeredAction == 'transfer_foreign') {
         return _decodeNationalTransfer(bytes, registeredAction!);
@@ -2099,6 +2104,72 @@ class PayloadDecoder {
   // Onchain(4) / transfer_with_remark(0)
   // 格式：[0x04][0x00][beneficiary_account_id:AccountId32][amount:u128_le] / Format: [0x04][0x00][beneficiary_account_id:AccountId32][amount:u128_le]
   //      [remark:BoundedVec<u8>]
+  static DecodedPayload? _decodeCitizenPay(Uint8List bytes, String action) {
+    final terminating = action == 'citizenpay_terminate';
+    final recurring = action == 'citizenpay_start';
+    final minimum = terminating ? 100 : (recurring ? 124 : 123);
+    if (bytes.length < minimum) return null;
+    var offset = 2;
+    final fields = <String, String>{};
+    if (terminating) {
+      fields['citizenpay_agreement_id'] =
+          _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      offset += 32;
+    }
+    final payer = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    offset += 32;
+    final recipient = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    offset += 32;
+    if (payer == recipient) return null;
+    fields['payer_account_id'] = payer;
+    fields['recipient_account_id'] = recipient;
+    var wallet = payer;
+    if (terminating) {
+      final party = bytes[offset++];
+      if (party > 1) return null;
+      fields['citizenpay_party'] = _text(party == 0 ? '付款方' : '收款方');
+      if (party == 1) wallet = recipient;
+    } else {
+      final amount = _readU128Le(bytes, offset);
+      if (amount <= BigInt.zero) return null;
+      offset += 16;
+      fields['amount_yuan'] = '${_fenToYuan(amount)} $_unit';
+      if (recurring) {
+        final interval = bytes[offset++];
+        if (interval > 1) return null;
+        fields['citizenpay_interval'] = _text(interval == 0 ? '按月' : '按年');
+      }
+      offset += 32; // 唯一授权编号
+      final expires = _readU64Le(bytes, offset);
+      if (expires <= 0) return null;
+      offset += 8;
+      fields['authorization_expires_at'] = expires.toString();
+    }
+    final tag = bytes[offset++];
+    if (tag > 1) return null;
+    if (tag == 1) {
+      final cid = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
+      if (cid == null || cid.$1.isEmpty) return null;
+      final role = _readStrictBoundedUtf8(bytes, cid.$2, maxLength: 32);
+      if (role == null || role.$1.isEmpty) return null;
+      fields['actor_cid_number'] = cid.$1;
+      fields['actor_role_code'] = role.$1;
+      offset = role.$2;
+    }
+    if (!_hasValidSigningTail(bytes, offset)) return null;
+    final label = switch (action) {
+      'citizenpay_once' => '公民付按次付款',
+      'citizenpay_start' => '公民付续费签约',
+      _ => '终止公民付合约',
+    };
+    return DecodedPayload(
+      action: action,
+      summary: _text(label),
+      fields: {...fields, if (tag == 0) 'citizenpay_expected_signer': wallet},
+      reviewFields: fields,
+    );
+  }
+
   static DecodedPayload? _decodeTransferWithRemark(Uint8List bytes) {
     // 2 (pallet+call) + 32 (AccountId) + 16 (u128) + 至少 1 (Vec len) / 2 (pallet+call) + 32 (AccountId) + 16 (u128) + at least 1 (Vec len)
     if (bytes.length < 51) {
@@ -6728,6 +6799,18 @@ class QrReviewService {
       );
     }
 
+    if (decoded.action.startsWith('citizenpay_')) {
+      final expected = decoded.fields['citizenpay_expected_signer'];
+      if (network == null || (expected != null && expected != body.signerAccountId)) {
+        return OfflineSignVerification(
+          decoded: decoded,
+          status: SignDecisionStatus.reject,
+          actionLabel: qrActionLabel,
+          rejectReason: context.formatText("授权账户或期限与签名请求不符，已拒绝签名"),
+        );
+      }
+    }
+
     // 同钱包兑换到账不能转给别人；跨链同账户转账属于不同账本，允许。 / Same-wallet swaps cannot redirect proceeds; identical accounts across different ledgers are allowed.
     if (const {'swap_exact_in', 'swap_exact_out'}.contains(decoded.action) &&
         decoded.fields['recipient_account_id'] != body.signerAccountId) {
@@ -6828,7 +6911,8 @@ class QrReviewService {
           'swap_exact_out',
         }.contains(decoded.action))
           'account_id': body.signerAccountId,
-        if (decoded.action == 'self_occupy_cid')
+        if (decoded.action == 'self_occupy_cid' ||
+            decoded.action.startsWith('citizenpay_'))
           'account_id': body.signerAccountId,
         // call9的新账户来自交易origin，不能伪造为call参数或展示旧账户。 / The new account of call9 comes from the transaction origin and cannot be forged as a call parameter or display the old account.
         if (decoded.action == 'self_rebind_cid_account_id')

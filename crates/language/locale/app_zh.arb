@@ -2110,5 +2110,12 @@
   "保留全部主链历史，清理淘汰分叉。": "保留全部主链历史，清理淘汰分叉。",
   "保留最近512个最终块的数据，减少存储占用。": "保留最近512个最终块的数据，减少存储占用。",
   "已保存，重启节点后生效。": "已保存，重启节点后生效。",
-  "未运行": "未运行"
+  "未运行": "未运行",
+  "reviewCitizenPayOnce": "公民付按次付款",
+  "reviewCitizenPayStart": "公民付续费签约",
+  "reviewCitizenPayTerminate": "终止公民付合约",
+  "reviewCitizenPayPayer": "付款方",
+  "reviewCitizenPayRecipient": "收款方",
+  "reviewCitizenPayMonthly": "按月",
+  "reviewCitizenPayYearly": "按年"
 }

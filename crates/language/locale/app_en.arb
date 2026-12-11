@@ -7313,5 +7313,12 @@
   "保留全部主链历史，清理淘汰分叉。": "Keep all canonical history and discard abandoned forks.",
   "保留最近512个最终块的数据，减少存储占用。": "Keep data for the latest 512 finalized blocks to reduce disk usage.",
   "已保存，重启节点后生效。": "Saved. Takes effect when the node restarts.",
-  "未运行": "Not running"
+  "未运行": "Not running",
+  "reviewCitizenPayOnce": "Citizen Pay one-time payment",
+  "reviewCitizenPayStart": "Start Citizen Pay recurring payments",
+  "reviewCitizenPayTerminate": "End Citizen Pay agreement",
+  "reviewCitizenPayPayer": "Payer",
+  "reviewCitizenPayRecipient": "Recipient",
+  "reviewCitizenPayMonthly": "Monthly",
+  "reviewCitizenPayYearly": "Yearly"
 }
