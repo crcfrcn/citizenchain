@@ -166,6 +166,11 @@ impl<T: Config> Pallet<T> {
             institution_code: code,
             created_at: now,
         };
+        Self::update_name_index(
+            &cid,
+            [b""; 3],
+            [&info.full_name, &info.full_name_zh, &info.full_name_en],
+        )?;
         let reference = institution_governance::registration_reference(
             crate::MODULE_TAG,
             &(&cid, &actor, &role, &registration),

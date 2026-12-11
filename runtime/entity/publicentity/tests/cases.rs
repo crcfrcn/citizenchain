@@ -1444,10 +1444,46 @@ fn direct_registration_initializes_without_vote_and_preserves_registrar_ownershi
             RuntimeOrigin::signed(creator_account_id()), cid.clone(), oversized, actor.clone(), role.clone(),
         ), Error::<Test>::InvalidAssignmentPerson);
 
+        for member in &payload.governance_members {
+            let bound = engingcore::CidNumber::try_from(member.clone()).unwrap();
+            NON_CANDIDATES.with(|people| people.borrow_mut().insert(bound.clone()));
+            assert_noop!(
+                PublicEntity::register_institution(
+                    RuntimeOrigin::signed(creator_account_id()),
+                    cid.clone(),
+                    payload.clone(),
+                    actor.clone(),
+                    role.clone(),
+                ),
+                Error::<Test>::InvalidAssignmentPerson
+            );
+            NON_CANDIDATES.with(|people| people.borrow_mut().remove(&bound));
+        }
         assert_ok!(PublicEntity::register_institution(
-            RuntimeOrigin::signed(creator_account_id()), cid.clone(), payload, actor.clone(), role,
+            RuntimeOrigin::signed(creator_account_id()),
+            cid.clone(),
+            payload.clone(),
+            actor.clone(),
+            role.clone(),
         ));
-        assert_eq!(pallet::InstitutionRegistrarByCid::<Test>::get(&cid), Some(actor));
+        let duplicate = generated_cid("direct-registry-duplicate", "CGOV");
+        payload.names[0] = b"Different full name".to_vec();
+        payload.names[2] = b"Different Chinese full name".to_vec();
+        payload.names[4] = b"REGISTERED INSTITUTION".to_vec();
+        assert_noop!(
+            PublicEntity::register_institution(
+                RuntimeOrigin::signed(creator_account_id()),
+                duplicate,
+                payload,
+                actor.clone(),
+                role,
+            ),
+            Error::<Test>::InstitutionNameInUse
+        );
+        assert_eq!(
+            pallet::InstitutionRegistrarByCid::<Test>::get(&cid),
+            Some(actor)
+        );
         assert_eq!(VotingEngine::next_proposal_id(), proposal_before);
         assert_eq!(pallet::InstitutionGovernanceThresholds::<Test>::get(&cid), Some(2));
         assert!(pallet::Institutions::<Test>::get(&cid).unwrap().legal_representative.is_some());

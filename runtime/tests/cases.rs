@@ -913,6 +913,7 @@ fn fsc_genesis_governance_enables_fcsf_multisig_transfer() {
         ),
     )];
     sp_io::TestExternalities::new(cfg.build_storage().unwrap()).execute_with(|| {
+        fixture_candidate(&chengwei);
         let fsc = COUNTRY_ZF
             .iter()
             .find(|n| institution_code_from_cid_number(n.cid_number) == Some(FSC))
@@ -3668,7 +3669,7 @@ fn national_member_body_first_composition_and_permanent_range_are_enforced() {
                 assignments: accounts
                     .into_iter()
                     .map(|account_id| entitybase::InstitutionAssignmentTarget {
-                        person_cid: fixture_person(&account_id, "CTZN").to_vec(),
+                        person_cid: fixture_candidate(&account_id).to_vec(),
                         term_start: 0,
                         term_end: 0,
                         assignment_source: entitybase::InstitutionAssignmentSource::PopularElection,
@@ -3777,7 +3778,7 @@ fn institution_governance_rejects_clearing_legal_representative_atomically() {
             cid_number.clone().try_into().expect("CID fits");
         let representative_account_id =
             AccountId::new(fixture_seat_wallets(COUNTRY_CB[0].cid_number)[0]);
-        let person_cid = fixture_person(&representative_account_id, "CTZN");
+        let person_cid = fixture_candidate(&representative_account_id);
         fixture_public_role_people(
             &cid,
             primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER,
@@ -3802,7 +3803,7 @@ fn institution_governance_rejects_clearing_legal_representative_atomically() {
                 result_source_ref: b"legal-representative-governance".to_vec(),
             };
         let representative_assignment = entitybase::InstitutionAssignmentTarget {
-            person_cid: fixture_person(&representative_account_id.clone(), "CTZN").to_vec(),
+            person_cid: fixture_candidate(&representative_account_id.clone()).to_vec(),
             term_start: 0,
             term_end: 0,
             assignment_source: entitybase::InstitutionAssignmentSource::InstitutionGovernance,
@@ -3856,7 +3857,7 @@ fn institution_governance_rejects_clearing_legal_representative_atomically() {
 
         let second_account = AccountId::new(fixture_seat_wallets(COUNTRY_CB[0].cid_number)[1]);
         let second_assignment = entitybase::InstitutionAssignmentTarget {
-            person_cid: fixture_person(&second_account, "CTZN").to_vec(),
+            person_cid: fixture_candidate(&second_account).to_vec(),
             term_start: 0,
             term_end: 0,
             assignment_source: entitybase::InstitutionAssignmentSource::InstitutionGovernance,
@@ -3929,7 +3930,7 @@ fn national_singletons_without_member_ranges_can_be_composed_once() {
                         .iter()
                         .cloned()
                         .map(|account_id| entitybase::InstitutionAssignmentTarget {
-                            person_cid: fixture_person(&account_id, "CTZN").to_vec(),
+                            person_cid: fixture_candidate(&account_id).to_vec(),
                             term_start: 0,
                             term_end: 0,
                             assignment_source:
@@ -4321,7 +4322,7 @@ fn runtime_governance_result_router_enforces_fixed_role_seats() {
             let assignments = accounts
                 .into_iter()
                 .map(|account_id| entitybase::InstitutionAssignmentTarget {
-                    person_cid: fixture_person(&account_id, "CTZN").to_vec(),
+                    person_cid: fixture_candidate(&account_id).to_vec(),
                     term_start: 0,
                     term_end: 0,
                     assignment_source:
@@ -4715,6 +4716,8 @@ fn creg_business_requires_binding_permission_effective_assignment_and_local_scop
             operation: RolePermissionOperation::Propose,
         }).collect::<Vec<_>>().try_into().unwrap();
         publicentity::InstitutionRolePermissions::<Runtime>::insert(&cid, &role, permissions);
+        assert!(!allowed(), "没有竞选身份的人员不能使用公权岗位权限");
+        fixture_candidate(&who);
         assert!(allowed());
         for (province, city) in [(b"GZ".as_slice(), b"013".as_slice()), (b"NX".as_slice(), b"014".as_slice())] {
             assert!(!RuntimeCitizenIdentityAuthority::can_manage_voting_identity(&who, &cid, &role, province, city, identity::CitizenIdentityLevel::Voting, ACTION_REGISTER_VOTING_IDENTITY));
@@ -4777,7 +4780,7 @@ fn frg_registration_initializes_creg_people_and_capacity() {
         let targets = people
             .iter()
             .map(|wallet| entitybase::InstitutionAssignmentTarget {
-                person_cid: fixture_person(wallet, "CTZN").to_vec(),
+                person_cid: fixture_candidate(wallet).to_vec(),
                 term_start: 0,
                 term_end: 0,
                 assignment_source: entitybase::InstitutionAssignmentSource::Registry,

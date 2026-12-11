@@ -2,16 +2,20 @@
 
 use axum::{
     Json,
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
 
+use crate::citizens::chain_identity::{IdentityOperations, ensure_record_in_admin_scope};
 use crate::*;
+use entitybase::institution_name::{Field as NameField, Scope as NameScope};
 use onchina::authentication::login::{AdminAuthContext, require_admin_any};
 use onchina::authorization::get_visible_scope;
+use onchina::chain_runtime::InstitutionNameConflicts;
 use onchina::codes::china::{city_code_by_name, province_code_by_name};
 use onchina::institutions::{CreateInstitutionInput, InstitutionListFilter, InstitutionListRow};
+use primitives::cid::{code, number};
 
 pub(crate) async fn create_institution(
     State(state): State<AppState>,
@@ -53,6 +57,319 @@ fn registration_error(message: &str) -> Response {
     api_error(StatusCode::BAD_REQUEST, 1001, message)
 }
 
+async fn require_registration_permission(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<AdminAuthContext, Response> {
+    use entitybase::business_action::{
+        ACTION_REGISTER_INSTITUTION, MODULE_INSTITUTION_REGISTRATION,
+    };
+    let ctx = require_admin_any(state, headers)?;
+    onchina::authorization::rules::ensure_registry_admin(&ctx)?;
+    onchina::authentication::login::validate_selected_permission(
+        state,
+        &ctx,
+        Some(MODULE_INSTITUTION_REGISTRATION),
+        Some(ACTION_REGISTER_INSTITUTION),
+    )
+    .await?;
+    Ok(ctx)
+}
+
+fn registration_kind(
+    institution: &str,
+    parent: Option<&str>,
+) -> Result<(code::InstitutionCode, bool), Response> {
+    let institution = code::institution_code_from_str(institution.trim())
+        .filter(code::is_institution_code)
+        .ok_or_else(|| registration_error("机构类型无效"))?;
+    let is_private = if let Some(parent) = parent {
+        if institution != code::UNIN {
+            return Err(registration_error("该机构类型不接受所属法人"));
+        }
+        let parent_code = number::parse_cid_number_parts(parent)
+            .map_err(|_| registration_error("所属法人 CID 无效"))?
+            .institution;
+        let private = code::is_private_legal_code(&parent_code);
+        if !private && !code::is_public_legal_code(&parent_code) {
+            return Err(registration_error("所属法人类型无效"));
+        }
+        private
+    } else {
+        if institution == code::UNIN {
+            return Err(registration_error("请选择所属法人"));
+        }
+        code::is_private_legal_code(&institution) || matches!(&institution, b"SFGT" | b"SFGP")
+    };
+    Ok((institution, is_private))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RegistrationPersonQuery {
+    cid_number: String,
+    institution: String,
+    province_name: String,
+    city_name: String,
+    town_name: Option<String>,
+    parent_cid_number: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RegistrationPerson {
+    cid_number: String,
+    family_name: Option<String>,
+    given_name: Option<String>,
+}
+
+fn chain_read_error(error: String) -> Response {
+    tracing::warn!(%error, "institution registration chain read failed");
+    api_error(StatusCode::BAD_GATEWAY, 5002, "暂时无法核对链上登记资料")
+}
+
+fn name_from_bytes(bytes: &[u8]) -> Option<String> {
+    core::str::from_utf8(bytes)
+        .ok()
+        .map(str::trim)
+        .filter(|name| entitybase::valid_legal_representative_name(name.as_bytes()))
+        .map(str::to_owned)
+}
+
+async fn read_registration_person(
+    state: &AppState,
+    ctx: &AdminAuthContext,
+    cid: &str,
+    is_private: bool,
+    block_hash: Option<[u8; 32]>,
+) -> Result<RegistrationPerson, Response> {
+    let parts = number::parse_cid_number_parts(cid)
+        .map_err(|_| registration_error("请输入完整的人员身份CID号"))?;
+    if parts.institution != *b"CTZN" && !(is_private && parts.institution == *b"NATP") {
+        return Err(registration_error(if is_private {
+            "请输入公民或居民身份CID号"
+        } else {
+            "公权任职必须使用公民身份CID号"
+        }));
+    }
+    let identity = onchina::chain_identity::read_citizen_identity_at(cid, block_hash)
+        .await
+        .map_err(chain_read_error)?;
+    if identity.active_binding().is_none() {
+        return Err(registration_error("该CID不存在、已失效或未绑定钱包"));
+    }
+    let (mut family_name, mut given_name) =
+        identity
+            .candidate
+            .as_ref()
+            .map_or((None, None), |candidate| {
+                (
+                    name_from_bytes(&candidate.family_name),
+                    name_from_bytes(&candidate.given_name),
+                )
+            });
+    if !is_private {
+        if identity.candidate.is_none()
+            || !identity
+                .voting
+                .as_ref()
+                .is_some_and(|v| v.citizen_status == 0)
+        {
+            return Err(registration_error("该CID尚未登记有效的链上竞选身份"));
+        }
+        if family_name.is_none() || given_name.is_none() {
+            return Err(registration_error("该CID的链上竞选身份姓名不完整"));
+        }
+    } else if family_name.is_none() || given_name.is_none() {
+        let local = state.db.find_citizen_by_cid(cid).map_err(|error| {
+            tracing::warn!(%error, "registration person name lookup failed");
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, "人员档案查询失败")
+        })?;
+        if let Some(local) = local.filter(|record| {
+            record.citizen_status == CitizenStatus::Normal
+                && ensure_record_in_admin_scope(ctx, record).is_ok()
+        })
+        {
+            family_name = family_name.or_else(|| name_from_bytes(local.family_name.as_bytes()));
+            given_name = given_name.or_else(|| name_from_bytes(local.given_name.as_bytes()));
+        }
+    }
+    Ok(RegistrationPerson {
+        cid_number: cid.to_owned(),
+        family_name,
+        given_name,
+    })
+}
+
+pub(crate) async fn registration_person(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<RegistrationPersonQuery>,
+) -> Response {
+    let result = async {
+        let ctx = require_registration_permission(&state, &headers).await?;
+        let province = query.province_name.trim();
+        let city = query.city_name.trim();
+        precheck_institution_create_scope(
+            &ctx,
+            &serde_json::json!({
+                "provinceName": province, "cityName": city, "townName": query.town_name,
+            }),
+        )
+        .map_err(|_| api_error(StatusCode::FORBIDDEN, 1003, "机构所在地不在当前岗位辖区"))?;
+        city_code_by_name(province, city).ok_or_else(|| registration_error("所在市无效"))?;
+        let parent = query
+            .parent_cid_number
+            .as_deref()
+            .map(str::trim)
+            .filter(|cid| !cid.is_empty());
+        let (code, is_private) = registration_kind(&query.institution, parent)?;
+        let code_text =
+            code::institution_code_text(&code).ok_or_else(|| registration_error("机构类型无效"))?;
+        let target = onchina::codes::generator::generate_cid_number(
+            onchina::codes::generator::GenerateCidInput {
+                seed: "registration-person-lookup",
+                p1: if is_private { "1" } else { "0" },
+                province_name: province,
+                city_name: city,
+                institution: code_text,
+            },
+        )
+        .map_err(registration_error)?;
+        if !primitives::institution_constraints::registry_role_in_scope(
+            ctx.institution_cid_number.as_bytes(),
+            ctx.role_code.as_bytes(),
+            target.as_bytes(),
+            code,
+        ) || parent.is_some_and(|cid| {
+            !primitives::institution_constraints::institution_parent_covers(
+                cid.as_bytes(),
+                target.as_bytes(),
+            )
+        }) {
+            return Err(api_error(
+                StatusCode::FORBIDDEN,
+                1003,
+                "当前岗位不能登记该机构",
+            ));
+        }
+        read_registration_person(&state, &ctx, query.cid_number.trim(), is_private, None).await
+    }
+    .await;
+    match result {
+        Ok(data) => Json(ApiResponse {
+            code: 0,
+            message: "ok".into(),
+            data,
+        })
+        .into_response(),
+        Err(response) => response,
+    }
+}
+
+#[derive(Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum CheckNameField {
+    #[default]
+    FullName,
+    FullNameZh,
+    FullNameEn,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RegistrationNameQuery {
+    full_name: String,
+    subject_property: Option<String>,
+    city_name: Option<String>,
+    #[serde(default)]
+    field: CheckNameField,
+}
+
+fn name_label(field: NameField) -> &'static str {
+    match field {
+        NameField::Full => "机构全称",
+        NameField::Chinese => "中文全称",
+        NameField::English => "英文全称",
+    }
+}
+
+pub(crate) async fn check_registration_name(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<RegistrationNameQuery>,
+) -> Response {
+    let result = async {
+        let ctx = require_registration_permission(&state, &headers).await?;
+        let name = query.full_name.trim();
+        let field = match query.field {
+            CheckNameField::FullName => NameField::Full,
+            CheckNameField::FullNameZh => NameField::Chinese,
+            CheckNameField::FullNameEn => NameField::English,
+        };
+        if !entitybase::valid_legal_representative_name(name.as_bytes()) {
+            return Err(registration_error("请输入有效的机构名称"));
+        }
+        let scope = match query.subject_property.as_deref().map(str::trim) {
+            Some("G") => {
+                let visible = get_visible_scope(&ctx);
+                let province = visible
+                    .locked_province_name
+                    .as_deref()
+                    .ok_or_else(|| registration_error("缺少登记省份"))?;
+                let city = query
+                    .city_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| registration_error("请先选择所在市"))?;
+                if !visible.includes_city(city) {
+                    return Err(api_error(
+                        StatusCode::FORBIDDEN,
+                        1003,
+                        "机构所在地不在当前岗位辖区",
+                    ));
+                }
+                let province_code = onchina::codes::china::province_code_by_name(province)
+                    .and_then(|value| value.as_bytes().try_into().ok())
+                    .ok_or_else(|| registration_error("所在省无效"))?;
+                let city_code = city_code_by_name(province, city)
+                    .and_then(|value| value.as_bytes().try_into().ok())
+                    .ok_or_else(|| registration_error("所在市无效"))?;
+                NameScope::City(province_code, city_code)
+            }
+            Some("S" | "F") | None => NameScope::Nationwide,
+            _ => return Err(registration_error("机构主体属性无效")),
+        };
+        let (entries, available) = super::directory::lookup(name);
+        let conflicts =
+            onchina::chain_runtime::institution_name_conflicts_at(&[(field, name)], scope, None)
+                .await
+                .map_err(chain_read_error)?;
+        if let InstitutionNameConflicts::Checked(fields) = conflicts {
+            return Ok(fields.contains(&field));
+        }
+        let entries = if available {
+            entries
+        } else {
+            onchina::chain_runtime::read_institution_directory()
+                .await
+                .map_err(chain_read_error)?
+        };
+        Ok(super::directory::name_exists(&entries, field, name, scope))
+    }
+    .await;
+    match result {
+        Ok(exists) => Json(ApiResponse {
+            code: 0,
+            message: "ok".into(),
+            data: serde_json::json!({ "exists": exists }),
+        })
+        .into_response(),
+        Err(response) => response,
+    }
+}
+
 async fn prepare_registration(
     state: &AppState,
     headers: &HeaderMap,
@@ -60,25 +377,12 @@ async fn prepare_registration(
     allow_private: bool,
 ) -> Result<serde_json::Value, Response> {
     use codec::Encode;
-    use entitybase::business_action::{
-        ACTION_REGISTER_INSTITUTION, MODULE_INSTITUTION_REGISTRATION,
-    };
-    use onchina::authentication::{login, passkey};
+    use onchina::authentication::passkey;
     use onchina::codes::generator::{GenerateCidInput, generate_cid_number};
     use onchina::institutions::{
         InstitutionChainSignRequest, build_chain_sign_output, chain_action_code,
     };
-    use primitives::cid::{code, number};
-
-    let ctx = require_admin_any(state, headers)?;
-    onchina::authorization::rules::ensure_registry_admin(&ctx)?;
-    login::validate_selected_permission(
-        state,
-        &ctx,
-        Some(MODULE_INSTITUTION_REGISTRATION),
-        Some(ACTION_REGISTER_INSTITUTION),
-    )
-    .await?;
+    let ctx = require_registration_permission(state, headers).await?;
     let scope = get_visible_scope(&ctx);
     let province = scope
         .locked_province_name
@@ -96,9 +400,12 @@ async fn prepare_registration(
     .map_err(|_| api_error(StatusCode::FORBIDDEN, 1003, "机构所在地不在当前岗位辖区"))?;
     city_code_by_name(province, city).ok_or_else(|| registration_error("所在市无效"))?;
 
-    let code = code::institution_code_from_str(input.institution.trim())
-        .filter(code::is_institution_code)
-        .ok_or_else(|| registration_error("机构类型无效"))?;
+    let parent = input
+        .parent_cid_number
+        .as_deref()
+        .map(str::trim)
+        .filter(|cid| !cid.is_empty());
+    let (code, is_private) = registration_kind(&input.institution, parent)?;
     let code_text =
         code::institution_code_text(&code).ok_or_else(|| registration_error("机构类型无效"))?;
     let subject_property = onchina::institutions::Institution::subject_property_for_code(code_text)
@@ -106,28 +413,6 @@ async fn prepare_registration(
     if input.subject_property.trim() != subject_property {
         return Err(registration_error("机构主体属性与机构类型不一致"));
     }
-    let parent = input
-        .parent_cid_number
-        .as_deref()
-        .map(str::trim)
-        .filter(|cid| !cid.is_empty());
-    let is_private = if let Some(parent) = parent {
-        if code != code::UNIN {
-            return Err(registration_error("该机构类型不接受所属法人"));
-        }
-        let parent_code = number::parse_cid_number_parts(parent)
-            .map_err(|_| registration_error("所属法人 CID 无效"))?
-            .institution;
-        if !code::is_public_legal_code(&parent_code) && !code::is_private_legal_code(&parent_code) {
-            return Err(registration_error("所属法人类型无效"));
-        }
-        code::is_private_legal_code(&parent_code)
-    } else {
-        if code == code::UNIN {
-            return Err(registration_error("请选择所属法人"));
-        }
-        code::is_private_legal_code(&code) || matches!(&code, b"SFGT" | b"SFGP")
-    };
     if allow_private != input.private_type.is_some()
         || (allow_private && !is_private)
         || (!allow_private
@@ -147,8 +432,6 @@ async fn prepare_registration(
         input.short_name_en.as_deref(),
     ]
     .map(|name| name.unwrap_or_default().trim().as_bytes().to_vec());
-    let family_name = input.representative_family_name.trim().as_bytes().to_vec();
-    let given_name = input.representative_given_name.trim().as_bytes().to_vec();
     let person_cid = input.representative_person_cid.trim();
     if names
         .iter()
@@ -156,13 +439,6 @@ async fn prepare_registration(
     {
         return Err(registration_error("请填写完整的机构全称、简称和中英文名称"));
     }
-    if !entitybase::valid_legal_representative_name(&family_name)
-        || !entitybase::valid_legal_representative_name(&given_name)
-        || number::parse_cid_number_parts(person_cid).is_err()
-    {
-        return Err(registration_error("法定代表人的姓、名和身份CID号必须完整"));
-    }
-
     let full_name = input.full_name.as_deref().unwrap_or_default().trim();
     let seed = format!("{province}/{city}/{code_text}/{full_name}");
     let inherited_profit = parent
@@ -210,6 +486,80 @@ async fn prepare_registration(
                 .any(|member| number::parse_cid_number_parts(member).is_err()))
     {
         return Err(registration_error("请填写两名不同的初始治理人员身份CID号"));
+    }
+    let passkey = passkey::require_passkey_assertion(state, headers, &ctx.account_id)?;
+    let block_hash = onchina::chain_runtime::finalized_block_hash()
+        .await
+        .map_err(chain_read_error)?;
+    let person =
+        read_registration_person(state, &ctx, person_cid, is_private, Some(block_hash)).await?;
+    let family_name = person
+        .family_name
+        .or_else(|| is_private.then(|| input.representative_family_name.trim().to_owned()))
+        .unwrap_or_default()
+        .into_bytes();
+    let given_name = person
+        .given_name
+        .or_else(|| is_private.then(|| input.representative_given_name.trim().to_owned()))
+        .unwrap_or_default()
+        .into_bytes();
+    if !entitybase::valid_legal_representative_name(&family_name)
+        || !entitybase::valid_legal_representative_name(&given_name)
+    {
+        return Err(registration_error("法定代表人的姓和名必须完整"));
+    }
+    if ordinary {
+        tokio::try_join!(
+            read_registration_person(state, &ctx, members[0], is_private, Some(block_hash)),
+            read_registration_person(state, &ctx, members[1], is_private, Some(block_hash)),
+        )?;
+    }
+    let scope = NameScope::for_cid(cid.as_bytes()).map_err(registration_error)?;
+    let full_names = [
+        (NameField::Full, full_name),
+        (
+            NameField::Chinese,
+            input.full_name_zh.as_deref().unwrap_or_default().trim(),
+        ),
+        (
+            NameField::English,
+            input.full_name_en.as_deref().unwrap_or_default().trim(),
+        ),
+    ];
+    let conflict = match onchina::chain_runtime::institution_name_conflicts_at(
+        &full_names,
+        scope,
+        Some(block_hash),
+    )
+    .await
+    .map_err(chain_read_error)?
+    {
+        InstitutionNameConflicts::Checked(fields) => fields.first().copied(),
+        InstitutionNameConflicts::Building => {
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                1004,
+                "链上机构名称索引正在初始化，请稍后登记",
+            ));
+        }
+        InstitutionNameConflicts::Legacy => {
+            let directory = onchina::chain_runtime::read_institution_names_at(block_hash)
+                .await
+                .map_err(chain_read_error)?;
+            full_names
+                .into_iter()
+                .find(|(field, name)| {
+                    super::directory::name_exists(&directory, *field, name, scope)
+                })
+                .map(|(field, _)| field)
+        }
+    };
+    if let Some(field) = conflict {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            1007,
+            &format!("{}已被使用", name_label(field)),
+        ));
     }
     let town = input
         .town_name
@@ -269,9 +619,9 @@ async fn prepare_registration(
         )
             .encode(),
     );
-    let passkey = passkey::require_passkey_assertion(state, headers, &ctx.account_id)?;
     let context = serde_json::json!({
         "cid_number": cid, "private_type": input.private_type,
+        "actor_cid_number": ctx.institution_cid_number,
         "education_type": input.education_type, "partnership_kind": input.partnership_kind,
         "parent_cid": parent,
     });

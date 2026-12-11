@@ -3176,6 +3176,10 @@ impl engingcore::CitizenIdentityReader<AccountId> for RuntimeCitizenIdentityRead
         identity::Pallet::<Runtime>::person_account(person_cid)
     }
 
+    fn has_registered_candidate(cid: &engingcore::types::CidNumber) -> bool {
+        identity::Pallet::<Runtime>::has_registered_candidate(cid)
+    }
+
     fn citizen_subject(who: &AccountId) -> Option<identity::CitizenSubject<AccountId>> {
         <identity::Pallet<Runtime> as identity::CitizenIdentityProvider<AccountId>>::citizen_subject(
             who,
@@ -3703,6 +3707,12 @@ fn direct_registration_benchmark_registry(
 
 #[cfg(feature = "runtime-benchmarks")]
 impl publicentity::benchmarks::BenchmarkSetup for Runtime {
+    fn prepare_name_index() {
+        let ready = entitybase::institution_name::IndexProgress { cursor: None, ready: true };
+        publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
+        privateentity::InstitutionNameIndex::<Runtime>::put(ready);
+    }
+
     fn registry() -> publicentity::benchmarks::Registry<AccountId> {
         let a=<RuntimeAddressAuthority as address::AddressUpdateAuthority<AccountId>>::benchmark_authority(1).expect("机构基准必须取得真实注册局权限");
         publicentity::benchmarks::Registry {
@@ -3725,6 +3735,12 @@ impl publicentity::benchmarks::BenchmarkSetup for Runtime {
 
 #[cfg(feature = "runtime-benchmarks")]
 impl privateentity::benchmarks::BenchmarkSetup for Runtime {
+    fn prepare_name_index() {
+        let ready = entitybase::institution_name::IndexProgress { cursor: None, ready: true };
+        publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
+        privateentity::InstitutionNameIndex::<Runtime>::put(ready);
+    }
+
     fn registry() -> privateentity::benchmarks::Registry<AccountId> {
         let a=<RuntimeAddressAuthority as address::AddressUpdateAuthority<AccountId>>::benchmark_authority(1).expect("机构基准必须取得真实注册局权限");
         privateentity::benchmarks::Registry {

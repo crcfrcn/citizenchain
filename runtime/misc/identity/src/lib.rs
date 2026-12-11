@@ -2758,6 +2758,12 @@ pub mod pallet {
             })
         }
 
+        pub fn has_registered_candidate(cid: &CidNumberBound) -> bool {
+            VotingIdentityByCid::<T>::get(cid)
+                .is_some_and(|identity| identity.citizen_status == CitizenStatus::Normal)
+                && CandidateIdentityByCid::<T>::contains_key(cid)
+        }
+
         /// 返回投票引擎生成提案快照所需的同源人口数据。 / Return to the same-source population data required by the voting engine to generate a snapshot of the proposal.
         ///
         /// 本函数只读取 identity 自有的四级人口计数、资格 revision 和日期， / This function reads only the four levels of population counts, qualification revision, and date owned by identity,

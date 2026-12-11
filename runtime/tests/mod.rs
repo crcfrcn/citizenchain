@@ -234,12 +234,39 @@ fn fixture_person(wallet: &AccountId, kind: &str) -> identity::CidNumberBound {
     cid_number
 }
 
+fn fixture_candidate(wallet: &AccountId) -> identity::CidNumberBound {
+    let cid = fixture_person(wallet, "CTZN");
+    let now = System::block_number();
+    if !identity::VotingIdentityByCid::<Runtime>::contains_key(&cid) {
+        identity::VotingIdentityByCid::<Runtime>::insert(&cid, identity::VotingIdentity {
+            passport_valid_from: 19700101,
+            passport_valid_until: 29991231,
+            citizen_status: identity::CitizenStatus::Normal,
+            residence_province_code: Default::default(),
+            residence_city_code: Default::default(),
+            residence_town_code: Default::default(),
+            updated_at: now,
+        });
+    }
+    identity::CandidateIdentityByCid::<Runtime>::insert(&cid, identity::CandidateIdentity {
+        birth_province_code: Default::default(),
+        birth_city_code: Default::default(),
+        birth_town_code: Default::default(),
+        family_name: b"Fixture".to_vec().try_into().unwrap(),
+        given_name: b"Candidate".to_vec().try_into().unwrap(),
+        citizen_sex: identity::CitizenSex::Male,
+        birth_date: 20000101,
+        updated_at: now,
+    });
+    cid
+}
+
 fn fixture_public_role_people(cid: &publicentity::CidNumberOf<Runtime>, role: &[u8], wallets: &[AccountId]) {
     let role = publicentity::RoleCodeOf::try_from(role.to_vec()).unwrap();
     let rows: publicentity::institution::role::RoleAssignmentsOf<Runtime> = wallets.iter().map(|wallet| {
         entitybase::InstitutionAssignment {
             cid_number: cid.clone(),
-            person_cid: fixture_person(wallet, "CTZN"),
+            person_cid: fixture_candidate(wallet),
             role_code: role.clone(),
             term_start: 0,
             term_end: 0,
@@ -296,7 +323,7 @@ fn setup_frg_citizen_identity_admin(
             .to_vec()
             .try_into()
             .expect("account name fits");
-    let person_cid = fixture_person(&registrar, "CTZN");
+    let person_cid = fixture_candidate(&registrar);
     publicentity::AccountRegisteredCid::<Runtime>::insert(
         main_account.clone(),
         entitybase::RegisteredInstitution {

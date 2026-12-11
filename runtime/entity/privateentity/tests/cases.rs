@@ -1532,3 +1532,73 @@ fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_gove
         assert_eq!(VotingEngine::next_proposal_id(), proposal_before);
     });
 }
+
+#[test]
+fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
+    use entitybase::institution_name::{Field, Scope, conflict_keys};
+    use frame_support::{traits::{Get, Hooks}, weights::{RuntimeDbWeight, Weight}};
+
+    new_test_ext().execute_with(|| {
+        let first = generated_cid("legacy-first", "SFLP");
+        let second = generated_cid("legacy-second", "SFLP");
+        let actor =
+            pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap();
+        let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
+        let rep = fixture_person(&admin(1), "CTZN").to_vec();
+        let member = fixture_person(&admin(2), "CTZN").to_vec();
+        for (cid, name) in [
+            (first.clone(), b"First".as_slice()),
+            (second.clone(), b"Second".as_slice()),
+        ] {
+            let registration = entitybase::institution_governance::NewInstitutionRegistration {
+                names: core::array::from_fn(|_| name.to_vec()),
+                town_code: vec![],
+                parent_cid: None,
+                representative: entitybase::LegalRepresentative {
+                    family_name: b"Li".to_vec(),
+                    given_name: b"Ming".to_vec(),
+                    person_cid: rep.clone(),
+                },
+                governance_members: vec![rep.clone(), member.clone()],
+            };
+            assert_ok!(PrivateEntity::register_institution(
+                RuntimeOrigin::signed(registrar()),
+                cid,
+                registration,
+                actor.clone(),
+                role.clone(),
+            ));
+        }
+        pallet::Institutions::<Test>::mutate(&second, |record| {
+            record.as_mut().unwrap().full_name_en = b"FIRST".to_vec().try_into().unwrap();
+        });
+        let _ = pallet::InstitutionNameCounts::<Test>::clear(u32::MAX, None);
+        pallet::InstitutionNameIndex::<Test>::kill();
+        let db: RuntimeDbWeight = <Test as frame_system::Config>::DbWeight::get();
+        let one_row = Weight::from_parts(15_000_000, 36_864).saturating_add(db.reads_writes(9, 7));
+        PrivateEntity::on_idle(1, one_row);
+        let partial = pallet::InstitutionNameIndex::<Test>::get();
+        assert!(partial.cursor.is_some() && !partial.ready);
+        PrivateEntity::on_idle(2, Weight::from_parts(1_000_000_000, 1_000_000));
+        assert!(pallet::InstitutionNameIndex::<Test>::get().ready);
+        let key = conflict_keys(Field::English, "first", Scope::Nationwide)[0].unwrap();
+        assert_eq!(pallet::InstitutionNameCounts::<Test>::get(key), 2);
+
+        let replacements: [pallet::AccountNameOf<Test>; 6] =
+            core::array::from_fn(|_| b"Updated".to_vec().try_into().unwrap());
+        let [full, short, full_zh, short_zh, full_en, short_en] = replacements;
+        assert_ok!(PrivateEntity::update_institution_info(
+            RuntimeOrigin::signed(registrar()),
+            first,
+            full,
+            short,
+            full_zh,
+            short_zh,
+            full_en,
+            short_en,
+            actor.to_vec(),
+            role.to_vec(),
+        ));
+        assert_eq!(pallet::InstitutionNameCounts::<Test>::get(key), 1);
+    });
+}

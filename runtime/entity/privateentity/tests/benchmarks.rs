@@ -28,6 +28,13 @@ pub struct Registry<AccountId> {
 pub trait BenchmarkSetup: Config {
     fn registry() -> Registry<Self::AccountId>;
 
+    fn prepare_name_index() {
+        crate::InstitutionNameIndex::<Self>::put(entitybase::institution_name::IndexProgress {
+            cursor: None,
+            ready: true,
+        });
+    }
+
     fn federal_registry_for_direct_registration() -> Registry<Self::AccountId> {
         Self::registry()
     }
@@ -550,7 +557,7 @@ pub fn policy_fixture<T: BenchmarkSetup>() -> (
     )
 }
 
-fn direct_registration_fixture<T: Config>(
+fn direct_registration_fixture<T: BenchmarkSetup>(
     registry: Registry<T::AccountId>,
     branch: bool,
 ) -> (
@@ -558,6 +565,7 @@ fn direct_registration_fixture<T: Config>(
     CidNumberOf<T>,
     entitybase::institution_governance::NewInstitutionRegistration,
 ) {
+    T::prepare_name_index();
     frame_system::Pallet::<T>::set_block_number(1u32.into());
     let representative = fixture_person::<T>(account("registration-representative", 0, 0));
     let first = fixture_person::<T>(account("registration-member", 1, 0));
@@ -754,6 +762,7 @@ mod benchmarks {
 
     #[benchmark]
     fn update_institution_info() {
+        T::prepare_name_index();
         let f = prepare::<T>();
         InstitutionRegistrarByCid::<T>::insert(
             &f.cid,

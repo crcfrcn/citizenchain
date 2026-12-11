@@ -1028,6 +1028,10 @@ fn assert_founder_assignments(person: &identity::CidNumberBound, current: &Accou
     assert!(private
         .iter()
         .all(|row| row.assignment_source_ref.is_empty()));
+    assert!(public.iter().all(|row| !PublicEntity::is_active_assignment(
+        &row.cid_number, current, &row.role_code,
+    )));
+    fixture_candidate(current);
     for row in &public {
         assert!(PublicEntity::is_active_assignment(
             &row.cid_number,

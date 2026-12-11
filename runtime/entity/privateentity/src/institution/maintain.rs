@@ -54,6 +54,11 @@ pub(crate) fn do_update_institution_info<T: pallet::Config>(
         Error::<T>::RegistryAuthorityDenied
     );
 
+    Pallet::<T>::update_name_index(
+        &cid_number,
+        [&info.full_name, &info.full_name_zh, &info.full_name_en],
+        [&full_name, &full_name_zh, &full_name_en],
+    )?;
     Institutions::<T>::mutate(&cid_number, |maybe| {
         if let Some(info) = maybe {
             info.full_name = full_name.clone();

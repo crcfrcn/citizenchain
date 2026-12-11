@@ -200,6 +200,10 @@ impl engingcore::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReade
     fn person_account(cid: &engingcore::CidNumber) -> Option<AccountId32> {
         PEOPLE.with(|people| people.borrow().get(cid).cloned())
     }
+    fn has_registered_candidate(cid: &engingcore::CidNumber) -> bool {
+        Self::person_account(cid).is_some()
+            && NON_CANDIDATES.with(|people| !people.borrow().contains(cid))
+    }
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_seed_identity(who: &AccountId32, _: &engingcore::PopulationScope) {
         fixture_person(who, "CTZN");
@@ -645,12 +649,17 @@ pub fn insert_custom_account(cid_number: &pallet::CidNumberOf<Test>, name: &[u8]
 
 pub fn new_test_ext() -> sp_io::TestExternalities {
     PEOPLE.with(|people| people.borrow_mut().clear());
+    NON_CANDIDATES.with(|people| people.borrow_mut().clear());
     let storage = frame_system::GenesisConfig::<Test>::default()
         .build_storage()
         .expect("test storage should build");
     let mut ext: sp_io::TestExternalities = storage.into();
     ext.execute_with(|| {
         System::set_block_number(1);
+        pallet::InstitutionNameIndex::<Test>::put(entitybase::institution_name::IndexProgress {
+            cursor: None,
+            ready: true,
+        });
     });
     ext
 }
@@ -662,6 +671,8 @@ mod accounts;
 
 
 thread_local! {
+    static NON_CANDIDATES: core::cell::RefCell<std::collections::BTreeSet<engingcore::CidNumber>> =
+        const { core::cell::RefCell::new(std::collections::BTreeSet::new()) };
     static PEOPLE: core::cell::RefCell<std::collections::BTreeMap<engingcore::CidNumber, AccountId32>> =
         const { core::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }

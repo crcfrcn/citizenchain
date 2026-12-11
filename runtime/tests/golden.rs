@@ -574,8 +574,11 @@ fn direct_institution_registration_weights_cover_benchmarks_and_fit_normal_dispa
         let call = call_for(action);
         let dispatch = call.get_dispatch_info();
         let bounds = &fixture[pallet]["charged"];
+        let guard = &fixture["registration_guard_surcharge"][pallet];
         let expected = Weight::from_parts(number(bounds, "ref_time_ps"), number(bounds, "proof_bytes"))
-            .saturating_add(db.reads_writes(number(bounds, "reads"), number(bounds, "writes")));
+            .saturating_add(db.reads_writes(number(bounds, "reads"), number(bounds, "writes")))
+            .saturating_add(Weight::from_parts(number(guard, "ref_time_ps"), number(guard, "proof_bytes")))
+            .saturating_add(db.reads_writes(number(guard, "reads"), number(guard, "writes")));
 
         let profiles = fixture[pallet]["profiles"].as_array().expect("benchmark profiles");
         assert_eq!(profiles.len(), 3, "FRG, CREG and branch profiles for {pallet}");

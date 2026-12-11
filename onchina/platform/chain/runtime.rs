@@ -1028,16 +1028,44 @@ fn directory_entry(cid: String, is_private: bool, info: RawInstitutionInfo, regi
 }
 
 pub async fn read_institution_directory() -> Result<Vec<InstitutionDirectoryEntry>, String> {
-    let view = FinalizedChainView::connect().await?;
+    read_institution_directory_at(&FinalizedChainView::connect().await?, true).await
+}
+
+pub async fn read_institution_names_at(
+    block_hash: [u8; 32],
+) -> Result<Vec<InstitutionDirectoryEntry>, String> {
+    read_institution_directory_at(
+        &FinalizedChainView::connect_at(Some(block_hash)).await?,
+        false,
+    )
+    .await
+}
+
+async fn read_institution_directory_at(
+    view: &FinalizedChainView,
+    include_registrar: bool,
+) -> Result<Vec<InstitutionDirectoryEntry>, String> {
     let storage = view.storage();
     let mut directory = Vec::new();
     for index in [30, 31] {
         let metadata = view.client.metadata();
         let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
         let mut registrars = std::collections::HashMap::new();
-        if pallet.storage().and_then(|storage| storage.entry_by_name(INSTITUTION_REGISTRAR_STORAGE)).is_some() {
-            let query = dynamic::storage(pallet.name(), INSTITUTION_REGISTRAR_STORAGE, Vec::<dynamic::Value>::new());
-            let mut entries = storage.iter(query).await.map_err(|error| error.to_string())?;
+        if include_registrar
+            && pallet
+                .storage()
+                .and_then(|storage| storage.entry_by_name(INSTITUTION_REGISTRAR_STORAGE))
+                .is_some()
+        {
+            let query = dynamic::storage(
+                pallet.name(),
+                INSTITUTION_REGISTRAR_STORAGE,
+                Vec::<dynamic::Value>::new(),
+            );
+            let mut entries = storage
+                .iter(query)
+                .await
+                .map_err(|error| error.to_string())?;
             while let Some(entry) = entries.next().await {
                 let entry = entry.map_err(|error| error.to_string())?;
                 let cid = directory_cid_key(&entry.key_bytes)?;
@@ -1058,6 +1086,82 @@ pub async fn read_institution_directory() -> Result<Vec<InstitutionDirectoryEntr
         }
     }
     Ok(directory)
+}
+
+pub enum InstitutionNameConflicts {
+    Legacy,
+    Building,
+    Checked(Vec<entitybase::institution_name::Field>),
+}
+
+pub async fn institution_name_conflicts_at(
+    names: &[(entitybase::institution_name::Field, &str)],
+    scope: entitybase::institution_name::Scope,
+    block_hash: Option<[u8; 32]>,
+) -> Result<InstitutionNameConflicts, String> {
+    use entitybase::institution_name::{IndexProgress, conflict_keys};
+    let view = FinalizedChainView::connect_at(block_hash).await?;
+    let storage = view.storage();
+    let pallets = [storage.pallet_name(30)?, storage.pallet_name(31)?];
+    let metadata = view.client.metadata();
+    let mut all_ready = true;
+    for pallet in &pallets {
+        if metadata
+            .pallet_by_name(pallet)
+            .and_then(|pallet| pallet.storage())
+            .and_then(|storage| storage.entry_by_name("InstitutionNameIndex"))
+            .is_none()
+        {
+            return Ok(InstitutionNameConflicts::Legacy);
+        }
+        let address = dynamic::storage(
+            pallet.clone(),
+            "InstitutionNameIndex",
+            Vec::<dynamic::Value>::new(),
+        );
+        let progress = storage
+            .fetch(&address)
+            .await
+            .map_err(|error| error.to_string())?;
+        all_ready &= progress
+            .as_ref()
+            .map(|value| {
+                IndexProgress::<Vec<u8>>::decode_all(&mut value.encoded())
+                    .map(|progress| progress.ready)
+            })
+            .transpose()
+            .map_err(|error| error.to_string())?
+            .unwrap_or(false);
+    }
+    if !all_ready {
+        return Ok(InstitutionNameConflicts::Building);
+    }
+    let mut conflicts = Vec::new();
+    for &(field, name) in names {
+        'keys: for key in conflict_keys(field, name, scope).into_iter().flatten() {
+            for pallet in &pallets {
+                let address = dynamic::storage(
+                    pallet.clone(),
+                    "InstitutionNameCounts",
+                    vec![dynamic::Value::from_bytes(key)],
+                );
+                let exists = storage
+                    .fetch(&address)
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .as_ref()
+                    .map(|value| u32::decode_all(&mut value.encoded()).map(|count| count != 0))
+                    .transpose()
+                    .map_err(|error| error.to_string())?
+                    .unwrap_or(false);
+                if exists {
+                    conflicts.push(field);
+                    break 'keys;
+                }
+            }
+        }
+    }
+    Ok(InstitutionNameConflicts::Checked(conflicts))
 }
 
 /// 全量遍历链上 `PublicEntity::Institutions`(部署验收对账用), / `PublicEntity::Institutions` (for deployment, acceptance and reconciliation) on the full traversal chain,

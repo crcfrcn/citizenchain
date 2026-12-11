@@ -102,7 +102,13 @@ impl ModuleBusiness for Module {
                 "admin",
                 "/api/institutions/check-cid-full-name",
                 &["GET"],
-                get(onchina::institutions::check_full_name),
+                get(crate::institutions::registration::check_registration_name),
+            ),
+            modules::model::ModuleRoute::new(
+                "admin",
+                "/api/admin/institutions/registration/person",
+                &["GET"],
+                get(crate::institutions::registration::registration_person),
             ),
             modules::model::ModuleRoute::new(
                 "admin",

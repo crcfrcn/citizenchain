@@ -28,8 +28,15 @@
       "get"
     ],
     "handlers": [
-      "onchina::institutions::check_full_name"
+      "institutions::registration::check_registration_name"
     ],
+    "owner": "registry"
+  },
+  {
+    "group": "admin",
+    "path": "/api/admin/institutions/registration/person",
+    "methods": ["get"],
+    "handlers": ["institutions::registration::registration_person"],
     "owner": "registry"
   },
   {

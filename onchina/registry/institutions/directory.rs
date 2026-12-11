@@ -1,5 +1,6 @@
 //! 全国最终确认公开机构目录。机构档案始终由本节点数据库单独管理。
 
+use entitybase::institution_name::{Field, Scope};
 use onchina::chain_runtime::InstitutionDirectoryEntry;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{LazyLock, RwLock};
@@ -88,6 +89,19 @@ pub(crate) fn lookup(query: &str) -> (Vec<InstitutionDirectoryEntry>, bool) {
         return (Vec::new(), false);
     };
     (snapshot.directory.lookup(query), snapshot.available)
+}
+
+pub(crate) fn name_exists<'a>(
+    entries: impl IntoIterator<Item = &'a InstitutionDirectoryEntry>,
+    field: Field,
+    name: &str,
+    scope: Scope,
+) -> bool {
+    let name = field.normalize(name);
+    entries.into_iter().any(|entry| {
+        field.normalize(&entry.names[field.index()]) == name
+            && Scope::for_cid(entry.cid.as_bytes()).is_ok_and(|other| scope.conflicts_with(other))
+    })
 }
 
 pub(crate) fn enrich(row: &mut serde_json::Value, entry: &InstitutionDirectoryEntry) {
@@ -187,5 +201,54 @@ mod tests {
             Some("REGISTRY")
         );
         assert!(directory.lookup("测试机构").is_empty());
+    }
+
+    #[test]
+    fn registration_names_match_only_the_selected_field_and_scope() {
+        let cid = primitives::cid::generator::generate_cid_number(
+            primitives::cid::generator::GenerateCidNumberInput {
+                public_key: "registration-name-test",
+                p1: "0",
+                province_code: "GD",
+                province_name: "广东省",
+                city_code: "001",
+                city_name: "测试市",
+                year: 2026,
+                institution: "CGOV",
+            },
+        )
+        .unwrap();
+        let scope = Scope::for_cid(cid.as_bytes()).unwrap();
+        let entry = InstitutionDirectoryEntry {
+            cid,
+            code: "CGOV".into(),
+            is_private: false,
+            registrar: None,
+            names: [
+                "机构全称",
+                "简称",
+                "中文全称",
+                "中简",
+                "Example Full",
+                "Example",
+            ]
+            .map(str::to_owned),
+        };
+        let entries = [&entry];
+        assert!(name_exists(entries, Field::English, "eXamPle FULL", scope));
+        assert!(!name_exists(entries, Field::Chinese, "机构全称", scope));
+        assert!(!name_exists(entries, Field::English, "Example", scope));
+        assert!(name_exists(
+            entries,
+            Field::Chinese,
+            "中文全称",
+            Scope::Nationwide
+        ));
+        assert!(!name_exists(
+            entries,
+            Field::Chinese,
+            "中文全称",
+            Scope::City(*b"XX", *b"001")
+        ));
     }
 }

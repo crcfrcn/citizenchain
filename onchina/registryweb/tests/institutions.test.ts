@@ -711,6 +711,31 @@ describe('机构资金权限选项与原岗位边界',()=>{
 
 
 describe('机构直接登记请求', () => {
+  it('按名称字段查重，并按完整人员CID查询任职姓名', async () => {
+    const { checkFullName, lookupRegistrationPerson } = await import('../controls/institutionRegistrationApi');
+    const cid = regPerson(1);
+    const auth = { accessToken: 'fixture-session' } as never;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), 'https://registry.test');
+      const data = url.pathname.endsWith('/person')
+        ? { cidNumber: cid, familyName: '李', givenName: '明' }
+        : { exists: url.searchParams.get('field') === 'fullNameEn' };
+      return new Response(JSON.stringify({ code: 0, data }));
+    });
+    try {
+      await expect(checkFullName(auth, '示例', 'G', '贵阳市', 'fullNameZh')).resolves.toEqual({ exists: false });
+      await expect(checkFullName(auth, 'Example', 'S', undefined, 'fullNameEn')).resolves.toEqual({ exists: true });
+      await expect(lookupRegistrationPerson(auth, {
+        cidNumber: cid, institution: 'CGOV', provinceName: '贵州省', cityName: '贵阳市',
+      }, new AbortController().signal)).resolves.toEqual({ cidNumber: cid, familyName: '李', givenName: '明' });
+      const request = new URL(String(fetcher.mock.calls[2][0]), 'https://registry.test');
+      expect(request.searchParams.get('cidNumber')).toBe(cid);
+      expect(request.searchParams.get('institution')).toBe('CGOV');
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
   it('新增机构弹窗显示真实提交入口和所在地标签', () => {
     const form = readFileSync(join(process.cwd(), 'controls/CreateInstitutionForm.tsx'), 'utf8');
     expect(form).toContain('确认登记');

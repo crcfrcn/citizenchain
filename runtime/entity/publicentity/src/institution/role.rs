@@ -166,7 +166,16 @@ impl<T: Config> Pallet<T> {
 
         let mut assignment_keys = BTreeSet::new();
         for assignment in assignments.iter() {
-            ensure!(Self::has_person_binding(&assignment.person_cid), Error::<T>::InvalidAssignmentPerson);
+            let bootstrapped = expected_source == InstitutionAssignmentSource::Genesis
+                && Self::person_type_allowed(&assignment.person_cid)
+                && CidNumber::try_from(assignment.person_cid.to_vec())
+                    .ok()
+                    .and_then(|cid| T::CitizenIdentityReader::person_account(&cid))
+                    .is_some();
+            ensure!(
+                bootstrapped || Self::has_person_binding(&assignment.person_cid),
+                Error::<T>::InvalidAssignmentPerson
+            );
             ensure!(
                 assignment.cid_number == *cid_number,
                 Error::<T>::AssignmentCidMismatch
@@ -398,7 +407,12 @@ impl<T: Config> Pallet<T> {
         let Ok(person_cid) = CidNumber::try_from(raw.to_vec()) else {
             return false;
         };
-        Self::person_type_allowed(raw) && T::CitizenIdentityReader::person_account(&person_cid).is_some()
+        Self::has_candidate_identity(&person_cid)
+            && T::CitizenIdentityReader::person_account(&person_cid).is_some()
+    }
+
+    pub(crate) fn has_candidate_identity(cid: &CidNumber) -> bool {
+        Self::person_type_allowed(cid) && T::CitizenIdentityReader::has_registered_candidate(cid)
     }
 
     fn person_type_allowed(raw: &[u8]) -> bool {
@@ -412,7 +426,7 @@ impl<T: Config> InstitutionRoleQuery<T::AccountId> for Pallet<T> {
         let Some(person_cid) = T::CitizenIdentityReader::person_cid(who) else {
             return false;
         };
-        if !Self::person_type_allowed(&person_cid) {
+        if !Self::has_candidate_identity(&person_cid) {
             return false;
         }
         let Ok(cid) = CidNumberOf::<T>::try_from(raw_cid.to_vec()) else {
@@ -451,7 +465,7 @@ impl<T: Config> InstitutionRoleQuery<T::AccountId> for Pallet<T> {
         let Some(person_cid) = T::CitizenIdentityReader::person_cid(who) else {
             return Vec::new();
         };
-        if !Self::person_type_allowed(&person_cid) || !Institutions::<T>::contains_key(&cid) {
+        if !Self::has_candidate_identity(&person_cid) || !Institutions::<T>::contains_key(&cid) {
             return Vec::new();
         }
         InstitutionRoles::<T>::iter_prefix(&cid)
@@ -597,6 +611,9 @@ impl<T: Config> Pallet<T> {
             .into_iter()
             .filter(|a| Self::is_assignment_effective(&role, a))
             .map(|a| a.person_cid.into_inner())
+            .filter(|cid| {
+                CidNumber::try_from(cid.clone()).ok().is_some_and(|cid| Self::has_candidate_identity(&cid))
+            })
             .collect()
     }
 }

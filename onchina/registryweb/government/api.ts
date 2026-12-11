@@ -51,20 +51,7 @@ export async function listOfficialInstitutions(
   );
 }
 
-export async function checkFullName(
-  auth: AdminAuth,
-  fullName: string,
-  subjectProperty?: string,
-  cityName?: string,
-): Promise<{ exists: boolean }> {
-  const params = new URLSearchParams({ fullName: fullName });
-  if (subjectProperty) params.set('subjectProperty', subjectProperty);
-  if (cityName) params.set('cityName', cityName);
-  return adminRequest<{ exists: boolean }>(
-    `/api/institutions/check-cid-full-name?${params.toString()}`,
-    auth,
-  );
-}
+export { checkFullName } from '../controls/institutionRegistrationApi';
 
 // 创建公权机构只返回最终链交易签名请求；管理员使用签名钱包签名由表单统一处理一次。 / The creation of a public authority agency only returns the final chain transaction signature request; the administrator uses the signature wallet to sign and is processed once by the form.
 export async function createInstitution(

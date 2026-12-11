@@ -20,6 +20,11 @@ pub trait CitizenIdentityReader<AccountId> {
         None
     }
 
+    /// Checks the registered candidate profile independently of the wallet binding and voting window.
+    fn has_registered_candidate(_cid: &crate::types::CidNumber) -> bool {
+        false
+    }
+
     fn voting_subject(
         who: &AccountId,
         scope: &identity::PopulationScope,

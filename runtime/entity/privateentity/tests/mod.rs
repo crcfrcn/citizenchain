@@ -638,7 +638,13 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
     .assimilate_storage(&mut storage)
     .expect("测试余额必须写入创世");
     let mut ext: sp_io::TestExternalities = storage.into();
-    ext.execute_with(|| System::set_block_number(1));
+    ext.execute_with(|| {
+        System::set_block_number(1);
+        pallet::InstitutionNameIndex::<Test>::put(entitybase::institution_name::IndexProgress {
+            cursor: None,
+            ready: true,
+        });
+    });
     ext
 }
 

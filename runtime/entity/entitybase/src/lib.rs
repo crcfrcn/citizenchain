@@ -26,6 +26,7 @@ pub use primitives::multisig::{AccountValidator, ProtectedSourceChecker, Reserve
 
 pub mod business_action;
 pub mod institution_governance;
+pub mod institution_name;
 pub mod institution_role;
 pub use business_action::{
     fixed_institution_capability_allows, fixed_role_permission_specs, FixedRolePermissionSpec,
@@ -198,6 +199,14 @@ pub trait InstitutionMultisigQuery<AccountId> {
 pub trait InstitutionCidQuery<CidNumber> {
     /// CID 是否已存在。 / Whether CID already exists.
     fn cid_exists(cid_number: &CidNumber) -> bool;
+
+    fn institution_names_ready() -> bool {
+        true
+    }
+
+    fn institution_name_count(_key: &institution_name::NameKey) -> u32 {
+        0
+    }
 }
 
 /// 机构法定代表人查询接口。 / The query interface of the legal representative of the institution.

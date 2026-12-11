@@ -14,8 +14,9 @@ pub mod benchmarks;
 pub mod close;
 pub mod creg;
 mod frg;
-mod registration;
 pub mod institution;
+mod name_index;
+mod registration;
 pub mod traits;
 pub mod weights;
 
@@ -182,6 +183,14 @@ pub mod pallet {
     #[pallet::getter(fn institution_of)]
     pub type Institutions<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, InstitutionInfoOf<T>, OptionQuery>;
+
+    #[pallet::storage]
+    pub type InstitutionNameCounts<T: Config> =
+        StorageMap<_, Blake2_128Concat, entitybase::institution_name::NameKey, u32, ValueQuery>;
+
+    #[pallet::storage]
+    pub type InstitutionNameIndex<T: Config> =
+        StorageValue<_, entitybase::institution_name::IndexProgress<CidNumberOf<T>>, ValueQuery>;
 
     /// 机构登记归属，由成功登记交易写入。 / Registry ownership established by a successful registration.
     #[pallet::storage]
@@ -615,6 +624,8 @@ pub mod pallet {
         InstitutionPolicyDenied,
         /// 政策签名固定的原机构状态已变化，禁止重定向执行。 / The original institution state fixed by the policy signature has changed; execution must not be redirected.
         StalePolicyState,
+        InstitutionNameIndexBuilding,
+        InstitutionNameInUse,
     }
 
     /// 提案操作类型标记：存储在 ProposalData 的第一个字节。 / Proposal operation type tag: the first byte stored in ProposalData.
@@ -626,6 +637,13 @@ pub mod pallet {
     pub const ACTION_ADD_ACCOUNT: u8 = 4;
     /// 普通原生政策业务载荷，旧分支编码保持不变。 / Ordinary native policy business load, the old branch code remains unchanged.
     pub const ACTION_POLICY: u8 = 5;
+
+    #[pallet::hooks]
+    impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+        fn on_idle(_: BlockNumberFor<T>, remaining_weight: Weight) -> Weight {
+            Self::backfill_names(remaining_weight)
+        }
+    }
 
     #[pallet::extra_constants]
     impl<T: Config> Pallet<T> {
@@ -652,7 +670,9 @@ pub mod pallet {
 
         /// 注册局专员直接登记机构，初始化状态在同一笔交易提交。 / A registry officer directly registers the institution and its initial state.
         #[pallet::call_index(12)]
-        #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution())]
+        #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution()
+            .saturating_add(T::DbWeight::get().reads_writes(30, 6))
+            .saturating_add(Weight::from_parts(50_000_000, 80_000)))]
         #[frame_support::transactional]
         pub fn register_institution(
             origin: OriginFor<T>,
@@ -669,7 +689,10 @@ pub mod pallet {
         /// 机构码/CID/省市码物理编码在 CID 里,不可改故不作为参数。 / The physical code of the institution code/CID/provincial code is in CID and cannot be changed, so it is not used as a parameter.
         // 原机构钱包轮换调用 10 已退役。 / The original institutional wallet rotation call 10 has been retired.
         #[pallet::call_index(6)]
-        #[pallet::weight(<T as pallet::Config>::WeightInfo::update_institution_info().saturating_add(T::DbWeight::get().reads(1)))]
+        #[pallet::weight(<T as pallet::Config>::WeightInfo::update_institution_info()
+            .saturating_add(T::DbWeight::get().reads_writes(27, 12))
+            .saturating_add(Weight::from_parts(50_000_000, 80_000)))]
+        #[frame_support::transactional]
         #[allow(clippy::too_many_arguments)]
         pub fn update_institution_info(
             origin: OriginFor<T>,
@@ -1187,6 +1210,13 @@ impl<T: pallet::Config> traits::InstitutionCidQuery<pallet::CidNumberOf<T>> for 
     fn cid_exists(cid_number: &pallet::CidNumberOf<T>) -> bool {
         pallet::Institutions::<T>::contains_key(cid_number)
     }
+    fn institution_names_ready() -> bool {
+        pallet::InstitutionNameIndex::<T>::get().ready
+    }
+
+    fn institution_name_count(key: &entitybase::institution_name::NameKey) -> u32 {
+        pallet::InstitutionNameCounts::<T>::get(key)
+    }
 }
 
 impl<T: pallet::Config> traits::InstitutionLegalRepresentativeQuery<T::AccountId>
@@ -1196,6 +1226,9 @@ impl<T: pallet::Config> traits::InstitutionLegalRepresentativeQuery<T::AccountId
         let cid_number = pallet::CidNumberOf::<T>::try_from(cid_number.to_vec()).ok()?;
         let representative = pallet::Institutions::<T>::get(cid_number)?.legal_representative?;
         let person_cid = CidNumber::try_from(representative.person_cid.into_inner()).ok()?;
+        if !Self::has_candidate_identity(&person_cid) {
+            return None;
+        }
         T::CitizenIdentityReader::person_account(&person_cid)
     }
 
