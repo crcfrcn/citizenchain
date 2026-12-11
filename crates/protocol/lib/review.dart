@@ -1575,6 +1575,9 @@ class PayloadDecoder {
   /// 解码同一MLS公钥登记；当前CID绑定账户授权，签名域固定0x1C。 / Decode the same MLS public key registration; the current CID binding account authorization, and the signature domain is fixed 0x1C.
   /// 用户建档和换绑的设备证明签入登记链；普通设备登记过渡载荷仍可审阅。
   static DecodedPayload? _decodeMlsDeviceBind(Uint8List bytes) {
+    if (bytes.isNotEmpty && bytes.first == 1) {
+      return _decodeServiceUserLookup(bytes);
+    }
     final scoped = bytes.isNotEmpty && bytes.first == 0;
     var offset = scoped ? 1 : 0;
     final cid = _readCidNumber(bytes, offset);
@@ -1634,6 +1637,34 @@ class PayloadDecoder {
     return DecodedPayload(
       action: 'mls_device_bind',
       summary: _text("登记 {arg0} 的本机MLS公钥", [(cid.$1).toString()]),
+      fields: fields,
+      reviewFields: fields,
+    );
+  }
+
+  static DecodedPayload? _decodeServiceUserLookup(Uint8List bytes) {
+    final chain = _readStrictBoundedUtf8(bytes, 1, maxLength: 128);
+    if (chain == null || !RegExp(r'^[A-Za-z0-9_.-]{1,128}$').hasMatch(chain.$1) ||
+        chain.$2 + 32 > bytes.length) return null;
+    final genesisHash = _bytesToLowerHex(bytes.sublist(chain.$2, chain.$2 + 32));
+    final account = _readStrictBoundedUtf8(bytes, chain.$2 + 32, maxLength: 66);
+    if (account == null || !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(account.$1)) return null;
+    final service = _readStrictBoundedUtf8(bytes, account.$2, maxLength: 255);
+    if (service == null || service.$2 + 40 != bytes.length) return null;
+    final origin = Uri.tryParse(service.$1);
+    if (origin == null || origin.scheme != 'https' || !origin.hasAuthority || origin.origin != service.$1) return null;
+    final issuedAt = _readU64Le(bytes, service.$2);
+    if (issuedAt <= 0) return null;
+    final fields = <String, String>{
+      'chain_id': chain.$1,
+      'genesis_hash': genesisHash,
+      'account_id': account.$1,
+      'service_origin': service.$1,
+      'issued_at': issuedAt.toString(),
+    };
+    return DecodedPayload(
+      action: 'mls_device_bind',
+      summary: _text('找回公民 App 服务端账号'),
       fields: fields,
       reviewFields: fields,
     );
