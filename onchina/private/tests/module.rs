@@ -103,3 +103,20 @@ async fn real_owned_router_preserves_authentication_and_missing_api_status() {
     // 原内部模块未匹配路由返回空404；公共宿主另核验JSON错误。 / The original internal module does not match the route and returns an empty 404; the public host checks the JSON error separately.
     assert!(bytes.is_empty());
 }
+
+
+#[tokio::test]
+async fn retired_membership_routes_are_not_registered() {
+    use tower::ServiceExt;
+    let router = onchina::testing::router_for(std::sync::Arc::new(Module::default()));
+    for (method, path) in [
+        ("GET", "/api/membership/platform-prices"),
+        ("POST", "/api/membership/platform-prices/propose"),
+    ] {
+        let response = router.clone().oneshot(
+            axum::http::Request::builder().method(method).uri(path)
+                .body(axum::body::Body::empty()).unwrap()
+        ).await.unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::NOT_FOUND);
+    }
+}

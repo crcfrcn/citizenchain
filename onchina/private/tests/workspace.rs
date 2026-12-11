@@ -11,13 +11,10 @@ fn private_legal_institution_gets_own_private_workspace() {
         "SFGQ",
         Some("示例私权机构"),
         onchina::modules::capability::capabilities_for(&catalog, "SFGQ"),
-        vec!["platform_membership_price".to_string()],
+        Vec::new(),
     );
     assert_eq!(workspace.workspace_kind, WorkspaceKind::Private);
-    assert_eq!(
-        workspace.workspace_modules,
-        vec!["platform_membership_price".to_string()]
-    );
+    assert!(workspace.workspace_modules.is_empty());
 }
 
 #[test]
