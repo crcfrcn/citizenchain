@@ -86,7 +86,7 @@ impl OnchainFeeCharger<u64, u128> for Fees {
 pub struct Budget;
 impl Get<Weight> for Budget {
     fn get() -> Weight {
-        Weight::from_parts(5_000_000_000, 2_000_000)
+        Weight::from_parts(50_000_000_000, 2_000_000)
     }
 }
 impl crate::Config for Test {

@@ -10,27 +10,28 @@ pub trait WeightInfo {
     fn process() -> Weight;
 }
 
+// 候选 Wasm 本地实测（µs）：按次 4074、签约 3594、终止 551、续扣 2889。
+// 执行权重保留机构岗位、失败及队列分支余量，数据库开销单独计入。
 pub struct SubstrateWeight<T>(core::marker::PhantomData<T>);
 impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
     fn pay_once() -> Weight {
-        Weight::from_parts(280_000_000, 85_000)
+        Weight::from_parts(6_000_000_000, 85_000)
             .saturating_add(T::DbWeight::get().reads_writes(32, 14))
     }
     fn start_recurring() -> Weight {
         Self::pay_once()
-            .saturating_add(Weight::from_parts(65_000_000, 20_000))
+            .saturating_add(Weight::from_parts(1_000_000_000, 20_000))
             .saturating_add(T::DbWeight::get().writes(4))
     }
     fn terminate() -> Weight {
-        Weight::from_parts(125_000_000, 65_000)
+        Weight::from_parts(2_000_000_000, 65_000)
             .saturating_add(T::DbWeight::get().reads_writes(18, 6))
     }
     fn idle() -> Weight {
         Weight::from_parts(12_000_000, 12_000).saturating_add(T::DbWeight::get().reads(3))
     }
     fn process() -> Weight {
-        Self::start_recurring()
-            .saturating_add(Weight::from_parts(100_000_000, 24_000))
-            .saturating_add(T::DbWeight::get().reads_writes(8, 8))
+        Weight::from_parts(7_000_000_000, 32_000)
+            .saturating_add(T::DbWeight::get().reads_writes(24, 15))
     }
 }
