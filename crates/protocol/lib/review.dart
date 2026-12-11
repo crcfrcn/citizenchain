@@ -1573,21 +1573,31 @@ class PayloadDecoder {
   }
 
   /// 解码同一MLS公钥登记；当前CID绑定账户授权，签名域固定0x1C。 / Decode the same MLS public key registration; the current CID binding account authorization, and the signature domain is fixed 0x1C.
-  /// SCALE顺序：cid_number、binding_revision、account_id、public_key、issued_at。 / SCALE order: cid_number, binding_revision, account_id, public_key, issued_at.
+  /// 用户建档和换绑的设备证明签入登记链；普通设备登记过渡载荷仍可审阅。
   static DecodedPayload? _decodeMlsDeviceBind(Uint8List bytes) {
-    var offset = 0;
+    final scoped = bytes.isNotEmpty && bytes.first == 0;
+    var offset = scoped ? 1 : 0;
     final cid = _readCidNumber(bytes, offset);
     if (cid == null) {
       return null;
     }
     offset = cid.$2;
-    if (offset + 8 > bytes.length) {
-      return null;
-    }
-    final bindingRevision = _readU64Le(bytes, offset);
-    offset += 8;
-    if (bindingRevision <= 0) {
-      return null;
+    final fields = <String, String>{'cid_number': cid.$1};
+    if (scoped) {
+      final chain = _readStrictBoundedUtf8(bytes, offset, maxLength: 128);
+      if (chain == null ||
+          !RegExp(r'^[A-Za-z0-9_.-]{1,128}$').hasMatch(chain.$1) ||
+          chain.$2 + 32 > bytes.length) return null;
+      offset = chain.$2;
+      fields['chain_id'] = chain.$1;
+      fields['genesis_hash'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      offset += 32;
+    } else {
+      if (offset + 8 > bytes.length) return null;
+      final bindingRevision = _readU64Le(bytes, offset);
+      if (bindingRevision <= 0) return null;
+      fields['binding_revision'] = bindingRevision.toString();
+      offset += 8;
     }
 
     final account = _readStrictBoundedUtf8(bytes, offset, maxLength: 66);
@@ -1601,21 +1611,26 @@ class PayloadDecoder {
       return null;
     }
     offset = publicKey.$2;
-    if (offset + 8 != bytes.length) {
+    if (offset + 8 > bytes.length) {
       return null;
     }
     final issuedAt = _readU64Le(bytes, offset);
     if (issuedAt <= 0) {
       return null;
     }
+    offset += 8;
 
-    final fields = <String, String>{
-      'cid_number': cid.$1,
-      'binding_revision': bindingRevision.toString(),
+    fields.addAll({
       'account_id': account.$1,
       'public_key': publicKey.$1,
       'issued_at': issuedAt.toString(),
-    };
+    });
+    if (offset != bytes.length) {
+      if (!scoped || offset + 96 != bytes.length) return null;
+      fields['transaction_hash'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      fields['block_hash'] = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
+      fields['transaction_signer'] = _bytesToLowerHex(bytes.sublist(offset + 64));
+    }
     return DecodedPayload(
       action: 'mls_device_bind',
       summary: _text("登记 {arg0} 的本机MLS公钥", [(cid.$1).toString()]),
