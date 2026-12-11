@@ -261,9 +261,15 @@ macro_rules! db_tests {
         AND relkind IN ('r','p') AND NOT relispartition ORDER BY relname", &[]).unwrap()
                 .into_iter().map(|row| {
                     let name: String = row.get(0);
+                    // Compare the original subject columns across schema upgrades.
+                    let projection = if name == "subject" {
+                        "to_jsonb(t) - ARRAY['full_name_zh', 'short_name_zh', 'full_name_en', 'short_name_en', 'registrar_cid']"
+                    } else {
+                        "to_jsonb(t)"
+                    };
                     let sql: String = conn.query_one(
-                        "SELECT format('SELECT to_jsonb(t) - ARRAY[''full_name_zh'',''short_name_zh'',''full_name_en'',''short_name_en''] FROM %I.%I t ORDER BY 1',current_schema(),$1::text)",
-                        &[&name],
+                        "SELECT format('SELECT %s FROM %I.%I t ORDER BY 1', $2::text, current_schema(), $1::text)",
+                        &[&name, &projection],
                     ).unwrap().get(0);
                     let rows = conn.query(&sql, &[]).unwrap().into_iter().map(|r| r.get(0)).collect();
                     (name, rows)
@@ -303,15 +309,15 @@ macro_rules! db_tests {
             count(*) FILTER (WHERE a.atttypid='text'::regtype AND NOT a.attnotnull AND NOT a.atthasdef)
             FROM pg_partition_tree('subject'::regclass) t JOIN pg_attribute a ON a.attrelid=t.relid
             WHERE a.attnum>0 AND NOT a.attisdropped
-              AND a.attname IN ('full_name_zh','short_name_zh','full_name_en','short_name_en')", &[])
+              AND a.attname IN ('full_name_zh','short_name_zh','full_name_en','short_name_en','registrar_cid')", &[])
                     .map_err(|e| e.to_string())?;
                 assert_eq!(definitions.get::<_,i64>(0), 43);
-                assert_eq!(definitions.get::<_,i64>(1), 44 * 4);
+                assert_eq!(definitions.get::<_,i64>(1), 44 * 5);
                 let values: i64 = conn.query_one("SELECT count(*) FROM subject WHERE
             full_name_zh IS NOT NULL OR short_name_zh IS NOT NULL
-            OR full_name_en IS NOT NULL OR short_name_en IS NOT NULL", &[])
+            OR full_name_en IS NOT NULL OR short_name_en IS NOT NULL OR registrar_cid IS NOT NULL", &[])
                     .map_err(|e| e.to_string())?.get(0);
-                assert_eq!(values, 0, "新增列不得猜测或回填名称");
+                assert_eq!(values, 0, "迁移新增的名称和登记机关列应为空");
                 conn.batch_execute("BEGIN READ ONLY").map_err(|e| e.to_string())?;
                 Db::init_current_schema(conn)?;
                 conn.batch_execute("COMMIT").map_err(|e| e.to_string())?;
