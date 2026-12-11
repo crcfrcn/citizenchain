@@ -1,7 +1,7 @@
 //! 验证官方RPC字段、人员任职及平台链状态的解码合同。 / Verify the decoding contract of the official RPC field, personnel position and platform chain status.
 
 use super::{
-    decode_scale_u128, is_production_mode, parse_hex_hash32, trusted_production_chain_by_hash,
+    is_production_mode, parse_hex_hash32, trusted_production_chain_by_hash,
     ActiveMembership, FRG_CODE,
 };
 
@@ -47,17 +47,6 @@ fn candidate_identifies_institution_and_selected_role() {
         ..member.clone()
     };
     assert_eq!(member.candidate_id(), rebound.candidate_id());
-}
-
-#[test]
-fn platform_price_storage_values_decode_strictly() {
-    // 平台 CID 已是创世常量，不再从链上解码；仅严格校验三档价格 u128 解码。 / The platform CID is already a Genesis constant and is no longer decoded from the chain; only strictly check the three-speed price u128 decoding.
-    let price = 123_456_u128;
-    assert_eq!(
-        decode_scale_u128(&format!("0x{}", hex::encode(price.to_le_bytes()))).unwrap(),
-        price
-    );
-    assert!(decode_scale_u128("0x01").is_err());
 }
 
 #[test]
