@@ -702,7 +702,7 @@
   "reviewTheSigningAccountFormat": "Die ondertekenende rekeningformaat is ongeldig.",
   "reviewInvalidCcAccountOr": "Ongeldige CC58 rekening of formaatnommer.",
   "reviewTheSigningRequestDoes": "Die ondertekeningversoek stem nie ooreen met hierdie sessie nie.",
-  "reviewOnChainFeeAccount": "Aan-ketting fooi rekening van {arg0}",
+  "reviewOnChainPayAccount": "Aan-ketting fooi rekening van {arg0}",
   "walletPayWithMetamaskWallet": "Betaal met MetaMask beursie",
   "walletEnterTheTopUp": "Voer die aanvullingsbedrag in",
   "walletVerifyTheOriginalPayment": "Verifieer die oorspronklike betaling",
@@ -766,8 +766,6 @@
   "releaseToStopRecording": "Laat los om opname te stop",
   "tapToTakeA": "Tik om ''n foto te neem, of raak en hou om op te neem",
   "enterTheAmount": "Voer die bedrag in",
-  "submitFeeTransferProposal": "Dien fooi-oordragvoorstel in",
-  "feeTransfer": "{arg0} (fooi-oordrag)",
   "enterTheCodeOf": "Voer die kode in van ''n rol wat jy tans beklee wat oordragte kan voorstel",
   "submitTransferProposal": "Dien oordragvoorstel in",
   "safetyFund": "{arg0} (veiligheidsfonds)",
@@ -988,6 +986,5 @@
   "reviewRegisterPublicInstitutionRoles": "Registreer rolle en aanstellings van openbare instellings",
   "reviewForeignAssetIdOn": "Buitelandse bate-ID {arg0} op hierdie ketting (simbool en desimale onbekend)",
   "walletPettyWalletBalanceOff": "Klein beursie-saldo (af-ketting skoonmaakbank)",
-  "reviewNonce": "Eenmalige ewekansige getal",
-  "proposeTransferringFees": "Stel ’n oorplasing van fooie voor"
+  "reviewNonce": "Eenmalige ewekansige getal"
 }

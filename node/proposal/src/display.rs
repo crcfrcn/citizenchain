@@ -137,7 +137,6 @@ fn proposal_card_content(action: &ProposalAction) -> Option<ProposalCardContent>
                     Some(&detail.amount_fen),
                     Some(&detail.remark),
                 ),
-                TransferAction::Sweep(detail) => ("手续费划转", Some(&detail.amount_fen), None),
             },
         },
         ProposalAction::RuntimeUpgrade(_) => ("协议升级", None, None),

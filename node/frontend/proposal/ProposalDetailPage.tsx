@@ -138,7 +138,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
       )}
 
       <MultisigTransferProposalDetailSection info={info} heading={heading} />
-      {!info.transferDetail && !info.safetyFundDetail && !info.sweepDetail && !info.runtimeUpgradeDetail && (
+      {!info.transferDetail && !info.safetyFundDetail && !info.runtimeUpgradeDetail && (
         <div className="institution-info-section">{heading}</div>
       )}
 

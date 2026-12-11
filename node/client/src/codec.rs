@@ -655,7 +655,7 @@ pub fn transaction_activity(body:&[sp_runtime::OpaqueExtrinsic],raw:&[u8],metada
             }
         }else if matches!(pallet,"Onchain"|"OnchainTransaction"){
             if name=="TransferWithRemark"{special.push((event_index,index,field(event,"from_account_id").and_then(account).ok_or("查询付款账户缺失")?,field(event,"beneficiary_account_id").and_then(account).ok_or("查询收款账户缺失")?,field(event,"amount").and_then(Value::as_u128).ok_or("查询金额缺失")?));}
-            if name=="FeePaid"{paid.push((event_index,index,field(event,"account_id").and_then(account).ok_or("查询费用账户缺失")?,field(event,"fee").and_then(Value::as_u128).ok_or("查询费用缺失")?));}
+            if name=="FeePaid"{paid.push((event_index,index,field(event,"account_id").and_then(account).ok_or("查询手续费付款账户缺失")?,field(event,"fee").and_then(Value::as_u128).ok_or("查询费用缺失")?));}
         }
     }
     // 同一实际转账的专用事件与Balances事件只记一次；重复同额转账按出现次数分别保留。 / The special event and Balances event of the same actual transfer are only recorded once; repeated same-amount transfers are kept separately according to the number of occurrences.

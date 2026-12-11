@@ -955,7 +955,7 @@ fn chain_spec_with_accounts(
     for account in [
         Account::default().substrate_account(),
         Sr25519Keyring::Alice.to_account_id(),
-        // 仅用于原生收款的夹具，与所有矿工账户和费用账户分离。 / Native receive-only fixture, separate from every miner/fee account.
+        // 仅用于原生收款的夹具，与所有矿工账户和公民付账户分离。 / Native receive-only fixture, separate from every miner/Citizen Pay account.
         sp_runtime::AccountId32::new([0xa7; 32]),
     ] {
         genesis["balances"]["balances"]

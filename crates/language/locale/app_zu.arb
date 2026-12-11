@@ -805,7 +805,6 @@
   "reviewBaseUnitsUsingDecimals": "{arg0} {arg1} ({arg2} amayunithi esisekelo, kusetshenziswa {arg3} amadesimali asuka kurejista yendawo)",
   "walletPettyWalletBalanceOff": "Ibhalansi ye-wallet encane (i-off-chain clearing bank)",
   "reviewSigningAdministratorWallet": "Isikhwama semali somlawuli osayinayo",
-  "proposeTransferringFees": "Phakamisa ukudlulisa izimali ezikhokhisiwe",
   "reviewSwapExactInputAmount": "Shintsha ngenani elimisiwe elizokhokhwa",
   "reviewSwapExactOutputAmount": "Shintsha ngenani elimisiwe elizotholwa"
 }

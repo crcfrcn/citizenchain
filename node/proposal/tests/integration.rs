@@ -22,7 +22,6 @@ fn proposal_adapter_keeps_multisig_summary_and_detail_variants_together() {
     );
     let details = action.into_details();
     assert_eq!(details.transfer_detail.unwrap().proposal_id, 7);
-    assert!(details.sweep_detail.is_none());
     assert!(details.safety_fund_detail.is_none());
 }
 

@@ -734,7 +734,6 @@
   "signingResponseInvalid": "İmza cavabını oxumaq mümkün deyil",
   "signingReview": "İmza sorğusunu nəzərdən keçirin",
   "startTransfer": "Transferə başlayın",
-  "submitFeeTransferProposal": "Rüsum köçürmə təklifini təqdim edin",
   "walletConfirmAndSignPayment": "Ödənişi təsdiqləyin və imzalayın",
   "walletConfirmDeposit": "Depoziti təsdiqləyin",
   "walletEnterAValidDeposit": "Yuan ilə etibarlı depozit məbləği daxil edin",
@@ -808,7 +807,6 @@
   "reviewProposeInstitutionTransfer": "Qurumun vəsaitlərinin köçürülməsini təklif edin",
   "reviewProposeClosingTheAccount": "{arg0} hesabını {arg1} bağlamağı və balansını {arg2} hesabına köçürməyi təklif edin",
   "reviewAuthorizeLocalAccessTo": "{arg0} roluna yerli girişə icazə verin",
-  "reviewProposeSweepingFundsTo": "Əsas hesaba pul köçürməsini təklif edin",
   "reviewProposeSafetyFundTransfer": "Təhlükəsizlik fondunun köçürülməsini təklif edin",
   "walletDeleteTheOrderRecord": "Sifariş qeydini bu cihazdan silin. Bu, təqdim edilmiş ödənişi və ya xidmətin onun emalını ləğv etmir.",
   "reviewTheExecutingChainCharges": "İcra zənciri öz qaydalarına uyğun olaraq öz yerli valyutasında rüsum alır. Dəqiq tarif və məbləğ oflayn olaraq təsdiqlənməyib.",
@@ -869,7 +867,6 @@
   "walletPettyWalletBalanceOff": "Kiçik pul kisəsi balansı (zəncirdənkənar klirinq bankı)",
   "reviewNonce": "Birdəfəlik təsadüfi ədəd",
   "reviewSigningAdministratorWallet": "İmzalayan administratorun cüzdanı",
-  "proposeTransferringFees": "Rüsumların köçürülməsini təklif edin",
   "reviewSwapExactInputAmount": "Dəqiq ödəniş məbləği ilə mübadilə",
   "reviewSwapExactOutputAmount": "Dəqiq alınacaq məbləğlə mübadilə"
 }

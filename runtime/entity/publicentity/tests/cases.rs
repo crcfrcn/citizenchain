@@ -4,7 +4,7 @@ use super::*;
 use frame_support::traits::GetCallName;
 use frame_support::{assert_noop, assert_ok};
 
-use crate::{AccountKind, Error, RESERVED_NAME_FEE, RESERVED_NAME_MAIN};
+use crate::{AccountKind, Error, RESERVED_NAME_PAY, RESERVED_NAME_MAIN};
 
 const ACCOUNT_AMOUNT: Balance = 1_000;
 const REGISTRY_FUNDING_BALANCE: Balance = 100_000;
@@ -120,7 +120,7 @@ fn create_cgov_with_custom(tag: &str) -> pallet::CidNumberOf<Test> {
     ));
     assert_ok!(Balances::force_set_balance(
         RuntimeOrigin::root(),
-        account_of(&cid, RESERVED_NAME_FEE),
+        account_of(&cid, RESERVED_NAME_PAY),
         ACCOUNT_AMOUNT,
     ));
     cid
@@ -593,11 +593,11 @@ fn derive_account_distinguishes_protocol_and_custom_account_kinds() {
         let (_, main_kind) =
             PublicEntity::derive_institution_account(cid.as_slice(), RESERVED_NAME_MAIN).unwrap();
         let (_, fee_kind) =
-            PublicEntity::derive_institution_account(cid.as_slice(), RESERVED_NAME_FEE).unwrap();
+            PublicEntity::derive_institution_account(cid.as_slice(), RESERVED_NAME_PAY).unwrap();
         let (_, custom_kind) =
             PublicEntity::derive_institution_account(cid.as_slice(), CUSTOM_ACCOUNT_NAME).unwrap();
         assert!(matches!(main_kind, AccountKind::InstitutionMain { .. }));
-        assert!(matches!(fee_kind, AccountKind::InstitutionFee { .. }));
+        assert!(matches!(fee_kind, AccountKind::InstitutionPay { .. }));
         assert!(matches!(custom_kind, AccountKind::InstitutionNamed { .. }));
     });
 }
@@ -635,7 +635,7 @@ fn protocol_accounts_cannot_be_closed() {
         let cid = create_cgov_with_custom("close-protocol");
         for account_id in [
             account_of(&cid, RESERVED_NAME_MAIN),
-            account_of(&cid, RESERVED_NAME_FEE),
+            account_of(&cid, RESERVED_NAME_PAY),
         ] {
             assert_noop!(
                 propose_named_account_close(
@@ -655,7 +655,7 @@ fn approved_close_removes_only_custom_account() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov_with_custom("close-custom");
         let main = account_of(&cid, RESERVED_NAME_MAIN);
-        let fee = account_of(&cid, RESERVED_NAME_FEE);
+        let fee = account_of(&cid, RESERVED_NAME_PAY);
         let custom = account_of(&cid, CUSTOM_ACCOUNT_NAME);
         let beneficiary_account_id = beneficiary_account_id();
         let admin_balance_before = Balances::free_balance(admin(0));

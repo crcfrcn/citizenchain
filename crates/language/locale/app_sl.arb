@@ -618,7 +618,6 @@
   "reviewBurnBaseUnitsOf": "Zažgite {arg2} osnovne enote sredstva #{arg0} iz {arg1}",
   "reviewCloseAsset": "Zapri sredstvo #{arg0}",
   "reviewConfiscateBaseUnitsOf": "Zapleniti {arg1} osnovne enote sredstva #{arg0} ({arg2})",
-  "reviewInstitutionTransferFromThe": "Ustanova {arg0}: nakazilo {arg1} {arg2} z računa za honorarje",
   "reviewRegisterAnonymousIdentityDirectly": "Neposredno registrirajte anonimno identiteto: {arg0}",
   "reviewSubmitSelfServiceAccount": "Predložite ponovno vezavo samopostrežnega računa za CID {arg0}",
   "reviewSetAddressCatalogVersion": "Nastavite različico naslovnega kataloga {arg0}",
@@ -814,7 +813,6 @@
   "reviewProposesTransferringTo": "{arg0} predlaga prenos {arg1} {arg2} na {arg3}",
   "reviewProposeClosingTheAccount": "Predlagajte zaprtje računa {arg0} {arg1} in prenos njegovega stanja na {arg2}",
   "reviewAuthorizeLocalAccessTo": "Dovolite lokalni dostop do vloge {arg0}",
-  "reviewProposeSweepingFundsTo": "Predlagajte pometanje sredstev na glavni račun",
   "reviewProposeChangingPersonalMultisig": "Predlagajte zamenjavo osebnih multisig skrbnikov",
   "reviewProposeSafetyFundTransfer": "Predlagajte prenos varnostnega sklada",
   "reviewScheduledRotationOfInstitution": "Načrtovana rotacija ključev institucije {arg0} GRANDPA",
@@ -895,7 +893,6 @@
   "walletInsufficientBalanceAvailableGmb": "Nezadostno stanje. Na voljo: {arg0} GMB po rezervaciji eksistencialnega pologa {arg1} GMB.",
   "reviewNonce": "Naključno število za enkratno uporabo",
   "reviewSigningAdministratorWallet": "Denarnica skrbnika, ki podpisuje",
-  "proposeTransferringFees": "Predlagajte prenos zbranih provizij",
   "reviewSwapExactInputAmount": "Menjava s fiksnim zneskom za plačilo",
   "reviewSwapExactOutputAmount": "Menjava s fiksnim zneskom za prejem"
 }

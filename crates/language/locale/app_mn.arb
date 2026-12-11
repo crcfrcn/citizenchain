@@ -783,7 +783,6 @@
   "walletPettyWalletBalanceOff": "Жижиг түрийвчний үлдэгдэл (гинжин хэлхээнээс гадуурх клирингийн банк)",
   "reviewNonce": "Нэг удаа хэрэглэх санамсаргүй тоо",
   "reviewSigningAdministratorWallet": "Гарын үсэг зурж буй админы хэтэвч",
-  "proposeTransferringFees": "Хураасан төлбөрийг шилжүүлэх санал гаргах",
   "reviewSwapExactInputAmount": "Төлөх дүнг тогтоож солих",
   "reviewSwapExactOutputAmount": "Хүлээн авах дүнг тогтоож солих"
 }

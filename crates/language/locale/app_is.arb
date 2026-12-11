@@ -744,7 +744,6 @@
   "walletThisScannerAcceptsRecipient": "Þessi skanni tekur við heimilisföngum viðtakenda. Til að skanna undirskriftarbeiðni skaltu opna Spjall → Skanna QR kóða.",
   "walletWalletAccountsAreThe": "Veskisreikningar eru reikningarnir sem þú notar í CitizenApp. Haltu endurheimtarsetningunni þinni og lykilorði veskisins, ef það er stillt, öruggt. Ef þú tapar þeim er ekki hægt að endurheimta þau.",
   "startTransfer": "Hefja flutning",
-  "submitFeeTransferProposal": "Leggja fram tillögu um gjaldfærslu",
   "submitTransferProposal": "Leggja fram flutningstillögu",
   "yourDeviceDoesNot": "Tækið þitt styður ekki líffræðileg tölfræði eða aðgangskóða tækis, þannig að ekki er hægt að virkja tækislás.",
   "authenticationFailed": "Auðkenning mistókst: {arg0}",
@@ -804,7 +803,6 @@
   "reviewProposeRepealingLaw": "Leggja til að fella úr gildi lög #{arg0} ({arg1})",
   "reviewProposeClosingTheAccount": "Leggja til að loka {arg0} reikningnum {arg1} og færa stöðuna á {arg2}",
   "reviewAuthorizeLocalAccessTo": "Leyfa staðbundinn aðgang að {arg0} hlutverkinu",
-  "reviewProposeSweepingFundsTo": "Leggja til að sópa fé inn á aðalreikning",
   "reviewProposeChangingPersonalMultisig": "Leggja til að breyta persónulegum multisig stjórnendum",
   "reviewProposeSafetyFundTransfer": "Leggja til millifærslu öryggissjóðs",
   "walletThisPasswordIsUsed": "Þetta lykilorð er notað til að fá veskisreikninga. Mismunandi lykilorð leiða til mismunandi reikninga. Geymdu lykilorðið öruggt. Þú getur ekki endurheimt veskið án þess.",
@@ -842,7 +840,6 @@
   "reviewProposeRuntimeUpgrade": "Leggðu til uppfærslu á keyrslutíma",
   "reviewNonce": "Slembitala til eins skiptis",
   "reviewSigningAdministratorWallet": "Veski stjórnandans sem undirritar",
-  "proposeTransferringFees": "Leggja til millifærslu á innheimtu gjöldunum",
   "reviewSwapExactInputAmount": "Skipti með fastri upphæð til greiðslu",
   "reviewSwapExactOutputAmount": "Skipti með fastri upphæð til móttöku"
 }

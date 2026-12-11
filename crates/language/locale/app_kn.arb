@@ -648,7 +648,6 @@
   "reviewProposeRuntimeUpgrade": "ರನ್ಟೈಮ್ ಅಪ್ಗ್ರೇಡ್ ಅನ್ನು ಪ್ರಸ್ತಾಪಿಸಿ",
   "reviewDirectDeveloperRuntimeUpgrade": "ನೇರ ಡೆವಲಪರ್ ರನ್ಟೈಮ್ ಅಪ್ಗ್ರೇಡ್",
   "reviewScheduleRegularGrandpaKey": "ನಿಯಮಿತ GRANDPA ಕೀ ತಿರುಗುವಿಕೆಯನ್ನು ನಿಗದಿಪಡಿಸಿ",
-  "reviewProposeSweepingFundsTo": "ಮುಖ್ಯ ಖಾತೆಗೆ ಸ್ವೀಪಿಂಗ್ ಹಣವನ್ನು ಪ್ರಸ್ತಾಪಿಸಿ",
   "reviewLinkClearingBank": "ಲಿಂಕ್ ಕ್ಲಿಯರಿಂಗ್ ಬ್ಯಾಂಕ್",
   "reviewDepositToClearingBank": "ಕ್ಲಿಯರಿಂಗ್ ಬ್ಯಾಂಕ್‌ಗೆ ಠೇವಣಿ",
   "reviewWithdrawFromClearingBank": "ಕ್ಲಿಯರಿಂಗ್ ಬ್ಯಾಂಕ್‌ನಿಂದ ಹಿಂತೆಗೆದುಕೊಳ್ಳಿ",
@@ -827,7 +826,6 @@
   "startTransfer": "ವರ್ಗಾವಣೆಯನ್ನು ಪ್ರಾರಂಭಿಸಿ",
   "balanceYuan": "ಬ್ಯಾಲೆನ್ಸ್: {arg0} ಯುವಾನ್",
   "balanceYuan15": "{arg0}\nಬ್ಯಾಲೆನ್ಸ್: {arg1} ಯುವಾನ್",
-  "submitFeeTransferProposal": "ಶುಲ್ಕ ವರ್ಗಾವಣೆ ಪ್ರಸ್ತಾವನೆಯನ್ನು ಸಲ್ಲಿಸಿ",
   "proposeATransfer": "ವರ್ಗಾವಣೆಯನ್ನು ಪ್ರಸ್ತಾಪಿಸಿ",
   "submitTransferProposal": "ವರ್ಗಾವಣೆ ಪ್ರಸ್ತಾವನೆಯನ್ನು ಸಲ್ಲಿಸಿ",
   "commentDeleted": "ಕಾಮೆಂಟ್ ಅಳಿಸಲಾಗಿದೆ",
@@ -922,10 +920,9 @@
   "reviewClearingBankProposeSetting": "ಕ್ಲಿಯರಿಂಗ್ ಬ್ಯಾಂಕ್ {arg0}: ಆಫ್-ಚೈನ್ ಶುಲ್ಕ ದರವನ್ನು {arg1} ಬೇಸಿಸ್ ಪಾಯಿಂಟ್‌ಗಳಿಗೆ ಹೊಂದಿಸಲು ಪ್ರಸ್ತಾಪಿಸಿ",
   "reviewCancelTheSubscriptionAnd": "{arg0} ಚಂದಾದಾರಿಕೆಯನ್ನು ರದ್ದುಗೊಳಿಸಿ ಮತ್ತು ಭವಿಷ್ಯದ ಸ್ವಯಂಚಾಲಿತ ಶುಲ್ಕಗಳನ್ನು ನಿಲ್ಲಿಸಿ",
   "reviewRegisterPublicInstitutionRoles": "ಸಾರ್ವಜನಿಕ ಸಂಸ್ಥೆಯ ಪಾತ್ರಗಳು ಮತ್ತು ನೇಮಕಾತಿಗಳನ್ನು ನೋಂದಾಯಿಸಿ",
-  "reviewOnChainFeeAccount": "ಆನ್-ಚೈನ್ ಶುಲ್ಕ ಖಾತೆ {arg0}",
+  "reviewOnChainPayAccount": "ಆನ್-ಚೈನ್ ಶುಲ್ಕ ಖಾತೆ {arg0}",
   "reviewNonce": "ಒಮ್ಮೆ ಬಳಸುವ ಯಾದೃಚ್ಛಿಕ ಸಂಖ್ಯೆ",
   "reviewSigningAdministratorWallet": "ಸಹಿ ಮಾಡುವ ನಿರ್ವಾಹಕರ ವ್ಯಾಲೆಟ್",
-  "proposeTransferringFees": "ಸಂಗ್ರಹಿಸಿದ ಶುಲ್ಕವನ್ನು ವರ್ಗಾಯಿಸಲು ಪ್ರಸ್ತಾಪಿಸಿ",
   "reviewSwapExactInputAmount": "ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತವನ್ನು ನಿಗದಿಪಡಿಸಿ ವಿನಿಮಯ ಮಾಡಿ",
   "reviewSwapExactOutputAmount": "ಸ್ವೀಕರಿಸಬೇಕಾದ ಮೊತ್ತವನ್ನು ನಿಗದಿಪಡಿಸಿ ವಿನಿಮಯ ಮಾಡಿ"
 }

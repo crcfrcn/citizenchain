@@ -12,7 +12,7 @@ extern crate alloc;
 
 use alloc::{vec, vec::Vec};
 
-use primitives::account_derive::{RESERVED_NAME_FEE, RESERVED_NAME_MAIN};
+use primitives::account_derive::RESERVED_NAME_PAY;
 use primitives::cid::country::country_cb::{COUNTRY_CB, SAFETY_FUND_ACCOUNT};
 use primitives::fee_policy::OnchainFeeCharger;
 use engingcore::{
@@ -28,7 +28,6 @@ pub use pallet::*;
 /// 模块标识前缀，用于在 ProposalData 中区分不同业务模块，防止跨模块误解码。 / The module identification prefix is used to distinguish different business modules in ProposalData to prevent cross-module misunderstanding codes.
 pub const MODULE_TAG: &[u8] = b"multisig";
 const SAFETY_FUND_OWNER_DATA: &[u8] = b"multisig:safety";
-const SWEEP_OWNER_DATA: &[u8] = b"multisig:sweep";
 
 #[cfg(feature = "runtime-benchmarks")]
 #[path = "../tests/benchmarks.rs"]
@@ -73,25 +72,6 @@ pub struct SafetyFundAction<AccountId, Balance, MaxRemarkLen: Get<u32>> {
     /// 发起管理员 / Initiate the administrator
     pub proposer_account_id: AccountId,
 }
-
-/// 手续费划转动作：从机构手续费账户向机构主账户划转。 / Handling fee transfer action: transfer from the institutional handling fee account to the institution's main account.
-///
-/// `proposer_account_id` 字段与 transfer / safety_fund 两类动作对齐,便于 Executor 在 / The `proposer_account_id` field is aligned with the transfer / safety_fund two types of actions, which is convenient for the Executor in
-/// 投票通过 / 否决回调时统一识别提案发起人。 / When the vote is passed/rejected, the proposer is uniformly identified.
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, TypeInfo, MaxEncodedLen)]
-pub struct SweepAction<AccountId, Balance> {
-    /// 发起机构唯一 CID。 / The only CID of the initiating institution.
-    pub actor_cid_number: CidNumber,
-    /// 实际转出的机构费用账户。 / The actual transfer of the institution fee account.
-    pub institution_account_id: AccountId,
-    /// 划转金额 / Transfer amount
-    pub amount: Balance,
-    /// 发起管理员(Tx 1 中锁定) / Initiate the administrator (pinned in Tx 1)
-    pub proposer_account_id: AccountId,
-}
-
-/// 单次划转上限：可用余额的 80%。 / Single transfer limit: 80% of the available balance.
-const FEE_SWEEP_MAX_PERCENT: u128 = 80;
 
 fn decode_raw_account<T: frame_system::Config>(raw: &[u8; 32]) -> Option<T::AccountId> {
     T::AccountId::decode(&mut &raw[..]).ok()
@@ -164,13 +144,6 @@ pub mod pallet {
     #[pallet::pallet]
     pub struct Pallet<T>(_);
 
-    #[pallet::extra_constants]
-    impl<T: Config> Pallet<T> {
-        /// 公开现有划转比例，客户端不再复制私有常量。
-        #[pallet::constant_name(FeeSweepMaxPercent)]
-        fn fee_sweep_max_percent() -> u128 { FEE_SWEEP_MAX_PERCENT }
-    }
-
     // 活跃提案数限制已移至 engingcore::active_proposal_limit 全局管控。 / The limit of the number of active proposals has been moved to engingcore::active_proposal_limit global control.
     // 提案业务数据和元数据已统一存储到 engingcore（ProposalData / ProposalMeta）。 / Proposal business data and metadata have been stored in engingcore (ProposalData / ProposalMeta).
 
@@ -184,12 +157,6 @@ pub mod pallet {
         SafetyFundAction<T::AccountId, BalanceOf<T>, T::MaxRemarkLen>,
         OptionQuery,
     >;
-
-    /// 所有机构共用手续费划转动作存储。
-    #[pallet::storage]
-    #[pallet::getter(fn funds_sweep_action)]
-    pub type SweepProposalActions<T: Config> =
-        StorageMap<_, Blake2_128Concat, u128, SweepAction<T::AccountId, BalanceOf<T>>, OptionQuery>;
 
     #[pallet::event]
     #[pallet::generate_deposit(pub(super) fn deposit_event)]
@@ -244,27 +211,6 @@ pub mod pallet {
         },
         /// 安全基金投票通过但执行失败 / Safety fund voted through but failed to execute
         SafetyFundExecutionFailed { proposal_id: u128 },
-        /// 手续费划转提案已创建。 / The handling fee transfer proposal has been created.
-        SweepToMainProposed {
-            proposal_id: u128,
-            actor_cid_number: CidNumber,
-            proposer_account_id: T::AccountId,
-            institution_account_id: T::AccountId,
-            main_account: T::AccountId,
-            amount: BalanceOf<T>,
-            expires_at: BlockNumberFor<T>,
-        },
-        /// 手续费划转已执行 / The transfer of handling fee has been executed.
-        SweepToMainExecuted {
-            proposal_id: u128,
-            actor_cid_number: CidNumber,
-            institution_account_id: T::AccountId,
-            amount: BalanceOf<T>,
-            fee: BalanceOf<T>,
-            reserve_left: BalanceOf<T>,
-        },
-        /// 手续费划转投票通过但执行失败 / The handling fee was transferred and voted, but the execution failed.
-        SweepExecutionFailed { proposal_id: u128 },
     }
 
     #[pallet::error]
@@ -301,19 +247,11 @@ pub mod pallet {
         SafetyFundInsufficientBalance,
         /// 安全基金提案未通过。 / The safety fund proposal was not approved.
         SafetyFundProposalNotPassed,
-        /// 手续费划转提案未找到。 / The handling fee transfer proposal has not been found.
-        SweepProposalNotFound,
-        /// 手续费划转金额无效。 / The transfer amount of the handling fee is invalid.
-        InvalidSweepAmount,
-        /// 手续费账户余额不足（需保留最低余额）。 / The balance of the handling fee account is insufficient (the minimum balance needs to be kept).
-        InsufficientFeeReserve,
-        /// 手续费划转金额超过上限（可用余额的 80%）。 / The transfer amount of handling fee exceeds the upper limit (80% of the available balance).
-        SweepAmountExceedsCap,
-        /// 手续费划转提案未通过。 / The transfer proposal of the handling fee was not approved.
-        SweepProposalNotPassed,
-        /// 无法从 actor CID 唯一解析费用账户。 / Unable to parse the fee account from the actor CID.
-        FeeAccountMissing,
-        /// 费用账户无法支付金额手续费并保留 ED。 / Fee account can't pay the amount of handling fee and keep ED.
+        /// 无法从 actor CID 唯一解析公民付账户。 / Unable to parse the Citizen Pay account from the actor CID.
+        #[codec(index = 21)]
+        PayAccountMissing,
+        /// 公民付账户无法支付金额手续费并保留 ED。 / Citizen Pay account can't pay the amount of handling fee and keep ED.
+        #[codec(index = 22)]
         InsufficientFeeBalance,
     }
 
@@ -372,8 +310,8 @@ pub mod pallet {
 
             // 活跃提案数由 engingcore 在 create_internal_proposal 中统一检查 / The number of active proposals is checked by engingcore in create_internal_proposal.
 
-            // 预检与执行一致：机构本金账户只承担本金，金额手续费由同 CID 费用账户承担； / The pre-inspection is consistent with the execution: the principal account of the institution only bears the principal, and the amount of handling fee is borne by the same CID fee account;
-            // 个人多签没有机构费用账户，继续由个人资金账户承担本金和执行手续费。 / If there is no institutional fee account for individuals to sign more, the personal fund account will continue to bear the principal and execution handling fee.
+            // 预检与执行一致：机构本金账户只承担本金，金额手续费由同 CID 公民付账户承担； / The pre-inspection is consistent with the execution: the principal account of the institution only bears the principal, and the amount of handling fee is borne by the same CID Citizen Pay account;
+            // 个人多签没有机构公民付账户，继续由个人资金账户承担本金和执行手续费。 / If there is no institutional Citizen Pay account for individuals to sign more, the personal fund account will continue to bear the principal and execution handling fee.
             let amount_u128: u128 = amount.saturated_into();
             let mut fee_u128 = primitives::fee_policy::calculate_onchain_fee(amount_u128);
             if !remark.is_empty() {
@@ -386,12 +324,12 @@ pub mod pallet {
                 .ok_or(Error::<T>::InsufficientBalance)?;
             if let Some(cid_number) = actor_cid_number.as_ref() {
                 ensure!(free >= principal_required, Error::<T>::InsufficientBalance);
-                let fee_account = Self::resolve_fee_account(cid_number)?;
+                let pay_account = Self::resolve_pay_account(cid_number)?;
                 let fee_required = fee
                     .checked_add(&ed)
                     .ok_or(Error::<T>::InsufficientFeeBalance)?;
                 ensure!(
-                    <T as Config>::Currency::free_balance(&fee_account) >= fee_required,
+                    <T as Config>::Currency::free_balance(&pay_account) >= fee_required,
                     Error::<T>::InsufficientFeeBalance
                 );
             } else {
@@ -497,7 +435,7 @@ pub mod pallet {
                 Error::<T>::InstitutionSpendNotAllowed
             );
 
-            // 安全基金只承担本金，NRC费用账户承担金额费及非空备注费。 / The safety fund only bears the principal, and the NRC fee account bears the amount fee and non-empty note fee.
+            // 安全基金只承担本金，NRC公民付账户承担金额费及非空备注费。 / The safety fund only bears the principal, and the NRC Citizen Pay account bears the amount fee and non-empty note fee.
             let amount_u128: u128 = amount.saturated_into();
             let mut fee_u128 = primitives::fee_policy::calculate_onchain_fee(amount_u128);
             if !remark.is_empty() {
@@ -510,12 +448,12 @@ pub mod pallet {
                 .checked_add(&ed)
                 .ok_or(Error::<T>::SafetyFundInsufficientBalance)?;
             ensure!(free >= required, Error::<T>::SafetyFundInsufficientBalance);
-            let fee_account = Self::resolve_fee_account(&actor_cid_number)?;
+            let pay_account = Self::resolve_pay_account(&actor_cid_number)?;
             let fee_required = fee
                 .checked_add(&ed)
                 .ok_or(Error::<T>::InsufficientFeeBalance)?;
             ensure!(
-                <T as Config>::Currency::free_balance(&fee_account) >= fee_required,
+                <T as Config>::Currency::free_balance(&pay_account) >= fee_required,
                 Error::<T>::InsufficientFeeBalance
             );
 
@@ -568,73 +506,7 @@ pub mod pallet {
             Ok(())
         }
 
-        #[pallet::call_index(2)]
-        #[pallet::weight(Pallet::<T>::sweep_weight(&actor_cid_number))]
-        pub fn propose_sweep_to_main(
-            origin: OriginFor<T>,
-            actor_cid_number: CidNumber,
-            proposer_role_code: RoleCode,
-            institution_account_id: T::AccountId,
-            amount: BalanceOf<T>,
-        ) -> DispatchResult {
-            let who = ensure_signed(origin)?;
-            let amount_u128: u128 = amount.saturated_into();
-            ensure!(amount_u128 > 0, Error::<T>::InvalidSweepAmount);
-
-            // 动态判断治理机构码类型。 / Dynamically judge the type of governance agency code.
-            let institution_code = Self::resolve_sweep_org(&actor_cid_number)?;
-            let fee_account = Self::resolve_fee_account(&actor_cid_number)?;
-            ensure!(
-                institution_account_id == fee_account,
-                Error::<T>::InvalidInstitution
-            );
-            let proposal_data = sp_runtime::Vec::from(SWEEP_OWNER_DATA);
-            let vote_plan = Self::build_institution_vote_plan(
-                &who,
-                actor_cid_number.as_slice(),
-                proposer_role_code.as_slice(),
-                entitybase::business_action::ACTION_FEE_SWEEP_TO_MAIN,
-                &proposal_data,
-            )?;
-            let proposal_id =
-                <T as Config>::InternalVoteEngine::create_institution_proposal_with_data(
-                    who.clone(),
-                    institution_code,
-                    actor_cid_number.to_vec(),
-                    Some(institution_account_id.clone()),
-                    vec![actor_cid_number.to_vec()],
-                    vote_plan,
-                    proposal_data,
-                )?;
-
-            SweepProposalActions::<T>::insert(
-                proposal_id,
-                SweepAction {
-                    actor_cid_number: actor_cid_number.clone(),
-                    institution_account_id: institution_account_id.clone(),
-                    amount,
-                    proposer_account_id: who.clone(),
-                },
-            );
-
-            let main_account = Self::resolve_main_account(&actor_cid_number)?;
-            let expires_at = engingcore::Pallet::<T>::proposals(proposal_id)
-                .map(|p| p.end)
-                .ok_or(Error::<T>::SweepProposalNotFound)?;
-
-            Self::deposit_event(Event::SweepToMainProposed {
-                proposal_id,
-                actor_cid_number,
-                proposer_account_id: who,
-                institution_account_id,
-                main_account,
-                amount,
-                expires_at,
-            });
-            Ok(())
-        }
-
-        // call_index 3/4/5 永久保留空位,不复用。 / call_index 3/4/5 Permanently leave blank and do not reuse.
+        // call_index 2/3/4/5 永久保留空位,不复用。 / call_index 2/3/4/5 Permanently leave blank and do not reuse.
     }
 
     impl<T: Config> Pallet<T> {
@@ -642,11 +514,6 @@ pub mod pallet {
         pub fn transfer_weight(cid: &Option<CidNumber>) -> frame_support::weights::Weight {
             let base = <T as Config>::WeightInfo::propose_transfer();
             cid.as_ref().map_or(base, |cid| Self::funds_weight(cid, entitybase::business_action::ACTION_MULTISIG_TRANSFER, base))
-        }
-
-        pub fn sweep_weight(cid: &CidNumber) -> frame_support::weights::Weight {
-            Self::funds_weight(cid, entitybase::business_action::ACTION_FEE_SWEEP_TO_MAIN,
-                <T as Config>::WeightInfo::propose_sweep_to_main())
         }
 
         fn funds_weight(cid: &CidNumber, action_code: u32, base: frame_support::weights::Weight) -> frame_support::weights::Weight {
@@ -819,131 +686,14 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 判断治理机构码类型用于 sweep 提案。 / Judging the code type of the governance agency is used for the sweep proposal.
-        ///
-        /// 所有真实登记机构均可将本机构费用划回主账户；不以机构码白名单代替账户归属。
-        fn resolve_sweep_org(cid_number: &CidNumber) -> Result<InstitutionCode, Error<T>> {
-            use entitybase::InstitutionMultisigQuery;
-            let text = core::str::from_utf8(cid_number.as_slice())
-                .map_err(|_| Error::<T>::InvalidInstitution)?;
-            let code =
-                institution_code_from_cid_number(text).ok_or(Error::<T>::InvalidInstitution)?;
-            let fee = Self::resolve_fee_account(cid_number).map_err(|_| Error::<T>::FeeAccountMissing)?;
-            let main = Self::resolve_main_account(cid_number).map_err(|_| Error::<T>::InvalidInstitution)?;
-            ensure!(fee != main
-                && <T as Config>::InstitutionQuery::account_belongs_to(cid_number, &fee)
-                && <T as Config>::InstitutionQuery::account_belongs_to(cid_number, &main), Error::<T>::InvalidInstitution);
-            Ok(code)
-        }
-
-        /// 解析治理机构手续费账户。 / Analyze the handling fee account of the governance institution.
-        fn resolve_fee_account(cid_number: &CidNumber) -> Result<T::AccountId, DispatchError> {
+        /// 查询治理机构公民付账户。 / Look up the institution’s Citizen Pay account.
+        fn resolve_pay_account(cid_number: &CidNumber) -> Result<T::AccountId, DispatchError> {
             use entitybase::InstitutionMultisigQuery;
             T::InstitutionQuery::lookup_institution_account(
                 cid_number.as_slice(),
-                RESERVED_NAME_FEE,
+                RESERVED_NAME_PAY,
             )
-            .ok_or(Error::<T>::FeeAccountMissing.into())
-        }
-
-        /// 解析治理机构主账户。 / Analyze the main account of the governance institution.
-        fn resolve_main_account(cid_number: &CidNumber) -> Result<T::AccountId, DispatchError> {
-            use entitybase::InstitutionMultisigQuery;
-            T::InstitutionQuery::lookup_institution_account(
-                cid_number.as_slice(),
-                RESERVED_NAME_MAIN,
-            )
-            .ok_or(Error::<T>::InvalidInstitution.into())
-        }
-
-        pub(crate) fn try_execute_sweep_from_callback(proposal_id: u128) -> DispatchResult {
-            let action = SweepProposalActions::<T>::get(proposal_id)
-                .ok_or(Error::<T>::SweepProposalNotFound)?;
-
-            let institution_code = Self::resolve_sweep_org(&action.actor_cid_number)?;
-            Self::ensure_internal_business_proposal(
-                proposal_id,
-                institution_code,
-                Some(&action.actor_cid_number),
-                &action.institution_account_id,
-                &[action.actor_cid_number.to_vec()],
-            )
-            .map_err(|_| Error::<T>::SweepProposalNotPassed)?;
-
-            let fee_account = Self::resolve_fee_account(&action.actor_cid_number)?;
-            ensure!(
-                fee_account == action.institution_account_id,
-                Error::<T>::InvalidInstitution
-            );
-            let main_account = Self::resolve_main_account(&action.actor_cid_number)?;
-
-            ensure!(
-                <T as Config>::InstitutionAsset::can_spend(
-                    &fee_account,
-                    InstitutionAssetAction::OffchainFeeSweepExecute,
-                ),
-                Error::<T>::InstitutionSpendNotAllowed
-            );
-
-            // ── 计算手续费 ── / ── Calculate the handling fee ──
-            let amount_u128: u128 = action.amount.saturated_into();
-            let tx_fee_u128 = primitives::fee_policy::calculate_onchain_fee(amount_u128);
-            let tx_fee: BalanceOf<T> = tx_fee_u128.saturated_into();
-
-            let fee_balance_u128: u128 =
-                <T as Config>::Currency::free_balance(&fee_account).saturated_into();
-            // 费用账户只需在支出后保留链上 ED，不设置账户级预存金额。 / The fee account only needs to keep the ED on the chain after spending, and does not set the account-level pre-deposit amount.
-            let reserve_u128: u128 = <T as Config>::Currency::minimum_balance().saturated_into();
-
-            // ── 余额检查：amount + tx_fee + reserve ── / ── Balance check: amount + tx_fee + reserve ──
-            let total_deduct_u128 = amount_u128.saturating_add(tx_fee_u128);
-            ensure!(
-                fee_balance_u128 >= total_deduct_u128
-                    && fee_balance_u128.saturating_sub(total_deduct_u128) >= reserve_u128,
-                Error::<T>::InsufficientFeeReserve
-            );
-            // ── cap 检查：划转金额不超过可用余额的 80%（可用 = 余额 - reserve） ── / ── cap check: the transfer amount does not exceed 80% of the available balance (available = balance - reserve) ──
-            let available_u128 = fee_balance_u128.saturating_sub(reserve_u128);
-            let cap_u128 = available_u128
-                .saturating_mul(FEE_SWEEP_MAX_PERCENT)
-                .saturating_div(100);
-            ensure!(amount_u128 <= cap_u128, Error::<T>::SweepAmountExceedsCap);
-
-            // 费用账户同时承担归集本金和金额手续费，两项必须在同一事务中完成。 / Fee account bears the collection of principal and amount handling fee at the same time, and both must be completed in the same transaction.
-            let execution: Result<(), DispatchError> =
-                frame_support::storage::with_transaction(|| {
-                    if <T as Config>::OnchainFeeCharger::charge(&fee_account, action.amount, false)
-                        .is_err()
-                    {
-                        return frame_support::storage::TransactionOutcome::Rollback(Err(
-                            Error::<T>::InsufficientFeeReserve.into(),
-                        ));
-                    }
-                    match <T as Config>::Currency::transfer(
-                        &fee_account,
-                        &main_account,
-                        action.amount,
-                        frame_support::traits::ExistenceRequirement::KeepAlive,
-                    ) {
-                        Ok(()) => frame_support::storage::TransactionOutcome::Commit(Ok(())),
-                        Err(error) => {
-                            frame_support::storage::TransactionOutcome::Rollback(Err(error))
-                        }
-                    }
-                });
-            execution?;
-
-            let reserve_left = <T as Config>::Currency::free_balance(&fee_account);
-
-            Self::deposit_event(Event::SweepToMainExecuted {
-                proposal_id,
-                actor_cid_number: action.actor_cid_number,
-                institution_account_id: action.institution_account_id,
-                amount: action.amount,
-                fee: tx_fee,
-                reserve_left,
-            });
-            Ok(())
+            .ok_or(Error::<T>::PayAccountMissing.into())
         }
 
         pub(crate) fn try_execute_safety_fund_from_callback(proposal_id: u128) -> DispatchResult {
@@ -982,7 +732,7 @@ pub mod pallet {
                 fee_u128 = fee_u128.saturating_add(primitives::fee_policy::FLAT_FEE);
             }
             let fee: BalanceOf<T> = fee_u128.saturated_into();
-            // ── 分账户余额检查：安全基金 amount + ED，费用账户 fee + ED ── / ── Sub-account balance check: safety fund amount + ED, fee account fee + ED ──
+            // ── 分账户余额检查：安全基金 amount + ED，公民付账户 fee + ED ── / ── Sub-account balance check: safety fund amount + ED, Citizen Pay account fee + ED ──
             let free = <T as Config>::Currency::free_balance(&safety_fund_account);
             let ed = <T as Config>::Currency::minimum_balance();
             let required = action
@@ -990,18 +740,18 @@ pub mod pallet {
                 .checked_add(&ed)
                 .ok_or(Error::<T>::SafetyFundInsufficientBalance)?;
             ensure!(free >= required, Error::<T>::SafetyFundInsufficientBalance);
-            let fee_account = Self::resolve_fee_account(&action.actor_cid_number)?;
+            let pay_account = Self::resolve_pay_account(&action.actor_cid_number)?;
             let fee_required = fee
                 .checked_add(&ed)
                 .ok_or(Error::<T>::InsufficientFeeBalance)?;
             ensure!(
-                <T as Config>::Currency::free_balance(&fee_account) >= fee_required,
+                <T as Config>::Currency::free_balance(&pay_account) >= fee_required,
                 Error::<T>::InsufficientFeeBalance
             );
 
             let execution: Result<(), DispatchError> =
                 frame_support::storage::with_transaction(|| {
-                    if <T as Config>::OnchainFeeCharger::charge(&fee_account, action.amount, !action.remark.is_empty())
+                    if <T as Config>::OnchainFeeCharger::charge(&pay_account, action.amount, !action.remark.is_empty())
                         .is_err()
                     {
                         return frame_support::storage::TransactionOutcome::Rollback(Err(
@@ -1024,7 +774,7 @@ pub mod pallet {
 
             Self::deposit_event(Event::SafetyFundTransferExecuted {
                 proposal_id,
-                fee_payer: fee_account,
+                fee_payer: pay_account,
                 beneficiary_account_id: action.beneficiary_account_id,
                 amount: action.amount,
                 fee,
@@ -1094,15 +844,15 @@ pub mod pallet {
                 .ok_or(Error::<T>::InsufficientBalance)?;
             let fee_payer = if let Some(cid_number) = action.actor_cid_number.as_ref() {
                 ensure!(free >= principal_required, Error::<T>::InsufficientBalance);
-                let fee_account = Self::resolve_fee_account(cid_number)?;
+                let pay_account = Self::resolve_pay_account(cid_number)?;
                 let fee_required = fee
                     .checked_add(&ed)
                     .ok_or(Error::<T>::InsufficientFeeBalance)?;
                 ensure!(
-                    <T as Config>::Currency::free_balance(&fee_account) >= fee_required,
+                    <T as Config>::Currency::free_balance(&pay_account) >= fee_required,
                     Error::<T>::InsufficientFeeBalance
                 );
-                fee_account
+                pay_account
             } else {
                 let required = principal_required
                     .checked_add(&fee)
@@ -1111,7 +861,7 @@ pub mod pallet {
                 action.funding_account_id.clone()
             };
 
-            // 机构路径从费用账户扣费、从 funding_account_id 转本金；个人路径两者相同。 / The institutional path deducts fees from the fee account and transfers the principal from funding_account_id; the personal path is the same.
+            // 机构路径从公民付账户扣费、从 funding_account_id 转本金；个人路径两者相同。 / The institutional path deducts fees from the Citizen Pay account and transfers the principal from funding_account_id; the personal path is the same.
             // 任一失败时手续费事件、分账和本金转账全部回滚。 / In the event of any failure, the handling fee event, split account and principal transfer will all be rolled back.
             let exec_result = frame_support::storage::with_transaction(|| {
                 if <T as Config>::OnchainFeeCharger::charge(&fee_payer, action.amount, !action.remark.is_empty()).is_err() {
@@ -1144,14 +894,13 @@ pub mod pallet {
     }
 }
 
-// ──── 投票终态回调:把已通过的 3 组业务提案(转账/安全基金/手续费划转)落地到链上 ──── / ──── Voting final callback: land 3 groups of approved business proposals (transfer/safety fund/handling fee transfer) to the chain ────
+// ──── 投票终态回调:把已通过的 转账及安全基金提案落地到链上 ──── / ──── Voting final callback: land approved transfer and safety fund proposals to the chain ────
 //
 // 统一状态机整改后业务模块不再持有独立 vote/finalize call,提案通过(或否决) / After the unified status machine is rectified, the business module will no longer hold an independent vote/finalize call, and the proposal will be approved (or vetoed)
 // 由投票引擎通过 [`engingcore::InternalVoteResultCallback`] 广播回来。 / Broadcast back by the voting engine through [`engingcore::InternalVoteResultCallback`].
 // 本 Executor 按 `MODULE_TAG` 前缀 + 独立存储键认领对应业务: / This Executor claims the corresponding business by pressing the prefix `MODULE_TAG` + independent storage key:
 // - `MODULE_TAG` 前缀 `multisig` → transfer / - `MODULE_TAG` prefix `multisig` → transfer
 // - `SafetyFundProposalActions[id]` 存在 → safety_fund / - `SafetyFundProposalActions[id]` existence → safety_fund
-// - `SweepProposalActions[id]` 存在 → sweep / - `SweepProposalActions[id]` exists → sweep
 //
 // 失败语义:执行失败发 ExecutionFailed 事件,提案保留 PASSED 状态,快照管理员 / Failure semantics: ExecutionFailed event is issued when the execution fails, the proposal keeps the PASSED status, snapshot administrator
 // 可通过 VotingEngine::retry_passed_proposal 手动重试,实际权限由 engingcore 统一校验。 / You can manually retry through VotingEngine::retry_passed_proposal, and the actual permission is verified by engingcore.
@@ -1163,24 +912,24 @@ impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
         approved: bool,
     ) -> Result<ProposalExecutionOutcome, sp_runtime::DispatchError> {
         let is_safety_fund = SafetyFundProposalActions::<T>::contains_key(proposal_id);
-        let is_sweep = SweepProposalActions::<T>::contains_key(proposal_id);
         let is_transfer = !is_safety_fund
-            && !is_sweep
             && engingcore::Pallet::<T>::get_proposal_data(proposal_id)
-                .map(|raw| raw.starts_with(crate::MODULE_TAG))
-                .unwrap_or(false);
+                .and_then(|raw| {
+                    let mut payload = raw.strip_prefix(crate::MODULE_TAG)?;
+                    let action = TransferAction::<T::AccountId, BalanceOf<T>, T::MaxRemarkLen>::decode(&mut payload).ok()?;
+                    payload.is_empty().then_some(action)
+                })
+                .is_some();
 
-        if !is_transfer && !is_safety_fund && !is_sweep {
-            return Ok(ProposalExecutionOutcome::Ignored); // 非本模块提案 / Proposals not for this module
+        if !is_transfer && !is_safety_fund {
+            return Ok(ProposalExecutionOutcome::Ignored);
         }
 
         if approved {
             let exec_result = if is_transfer {
                 pallet::Pallet::<T>::try_execute_transfer_from_callback(proposal_id)
-            } else if is_safety_fund {
-                pallet::Pallet::<T>::try_execute_safety_fund_from_callback(proposal_id)
             } else {
-                pallet::Pallet::<T>::try_execute_sweep_from_callback(proposal_id)
+                pallet::Pallet::<T>::try_execute_safety_fund_from_callback(proposal_id)
             };
             if let Err(_e) = exec_result {
                 // 执行失败:发事件,提案保留 PASSED,供 VotingEngine 统一重试入口处理。 / Execution failure: the event is issued, and the proposal is kept PASSED for VotingEngine to retry the entrance to process.
@@ -1209,10 +958,6 @@ impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
                     pallet::Pallet::<T>::deposit_event(
                         pallet::Event::<T>::SafetyFundExecutionFailed { proposal_id },
                     );
-                } else if is_sweep {
-                    pallet::Pallet::<T>::deposit_event(pallet::Event::<T>::SweepExecutionFailed {
-                        proposal_id,
-                    });
                 }
                 return Ok(ProposalExecutionOutcome::RetryableFailed);
             }
@@ -1220,7 +965,6 @@ impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
         } else {
             // 否决:清理独立存储,避免僵尸数据。 / Veto: Clean up independent storage and avoid zombie data.
             SafetyFundProposalActions::<T>::remove(proposal_id);
-            SweepProposalActions::<T>::remove(proposal_id);
         }
         Ok(ProposalExecutionOutcome::Executed)
     }
@@ -1229,7 +973,6 @@ impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
         use crate::weights::WeightInfo;
         <T as crate::pallet::Config>::WeightInfo::propose_transfer()
             .max(<T as crate::pallet::Config>::WeightInfo::propose_safety_fund_transfer())
-            .max(<T as crate::pallet::Config>::WeightInfo::propose_sweep_to_main())
     }
 
     fn terminal_weight() -> frame_support::weights::Weight {
@@ -1238,9 +981,8 @@ impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
     }
 
     fn on_execution_failed_terminal(proposal_id: u128) -> DispatchResult {
-        // 普通转账仅依赖 ProposalData；安全基金和 sweep 还有独立动作存储，需要终态清理。 / Ordinary transfers only rely on ProposalData; safety fund and sweep and independent action storage, which requires final state cleaning.
+        // 普通转账仅依赖 ProposalData；安全基金还有独立动作存储，需要终态清理。 / Ordinary transfers only rely on ProposalData; safety fund has independent action storage, which requires final state cleaning.
         SafetyFundProposalActions::<T>::remove(proposal_id);
-        SweepProposalActions::<T>::remove(proposal_id);
         Ok(())
     }
 }

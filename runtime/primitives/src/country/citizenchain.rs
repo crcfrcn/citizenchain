@@ -33,7 +33,7 @@ pub struct CountryCitizenChain {
     pub short_name_en: &'static str,
     pub cid_number: &'static str,
     pub main_account: [u8; 32],
-    pub fee_account: [u8; 32],
+    pub pay_account: [u8; 32],
 }
 
 /// 三个岗位的冻结规格；岗位码、岗位名、启用状态和一岗一席均受节点守卫保护。 / The frozen specifications of the three posts; the job code, job name, activation status and one post and one seat are all protected by node guards.
@@ -54,7 +54,7 @@ pub const CITIZENCHAIN_FOUNDATION: CountryCitizenChain = CountryCitizenChain {
     short_name_en: "CitizenChain Technology Foundation",
     cid_number: "GZ018-SFGYR-201206100-2026",
     main_account: hex!("aa23304c7b663ba25a9d3a2fb1efafdd650ecf2504a2caedc228fe81b46b4333"),
-    fee_account: hex!("e4837d50cd5ef677c9b10ea49baf8c7d60cf11b422d748377e9e5f750640e927"),
+    pay_account: hex!("e4837d50cd5ef677c9b10ea49baf8c7d60cf11b422d748377e9e5f750640e927"),
 };
 
 /// 三个固定岗位各一席；任职人员可依法原子更换，岗位骨架本身永久不变。 / Each of the three fixed roles has one seat; incumbents may be replaced atomically under the rules, while the role structure remains permanently unchanged.

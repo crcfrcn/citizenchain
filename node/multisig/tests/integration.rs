@@ -43,7 +43,6 @@ fn multisig_payload_to_public_details_keeps_flattened_ownership() {
     assert_eq!(json["transferDetail"]["proposalId"], "7");
     assert_eq!(json["transferDetail"]["amountFen"], "111");
     assert!(json["safetyFundDetail"].is_null());
-    assert!(json["sweepDetail"].is_null());
     assert_eq!(
         json["transferDetail"]["beneficiaryAccountId"],
         format!("0x{}", "22".repeat(32))

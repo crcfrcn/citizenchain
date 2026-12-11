@@ -376,16 +376,16 @@ pub mod pallet {
         // ========== L3 账户相关 ========== / ========== L3 account related ============
         /// 目标地址未在链上实体生命周期模块注册为清算行机构。 / The target address is not registered as a clearing bank institution in the on-chain entity lifecycle module.
         NotRegisteredClearingBank,
-        /// 目标地址的 `name` 不是 "主账户"(只能绑定主账户,不能绑费用账户)。 / The `name` of the target address is not "main account" (only the main account can be bound, not the fee account).
+        /// 目标地址的 `name` 不是 "主账户"(只能绑定主账户,不能绑公民付账户)。 / The `name` of the target address is not "main account" (only the main account can be bound, not the Citizen Pay account).
         NotMainAccount,
         /// 目标地址的 CID K1 不是 S(私法人)或 F(非法人),不属于私权机构。 / The CID K1 of the target address is not S (private legal person) or F (unincorporated person), and it does not belong to a private rights institution.
         NotPrivateInstitution,
         /// 清算行账户未完整登记在机构账户正反索引中。 / The account of the clearing bank is not completely registered in the positive and negative index of the institutional account.
         ClearingBankAccountNotFound,
-        /// 反查费用账户名称过长(CID name BoundedVec 溢出)。 / Reverse check that the fee account name is too long (CID name BoundedVec overflow).
-        FeeAccountNameTooLong,
-        /// 清算行未创建配套的 "费用账户",无法清算手续费。 / The clearing bank did not create a supporting "fee account" and could not settle the handling fee.
-        FeeAccountNotFound,
+        /// 反查公民付账户名称过长(CID name BoundedVec 溢出)。 / Reverse check that the Citizen Pay account name is too long (CID name BoundedVec overflow).
+        PayAccountNameTooLong,
+        /// 清算行未创建配套的 "公民付账户",无法清算手续费。 / The clearing bank did not create a supporting "Citizen Pay account" and could not settle the handling fee.
+        PayAccountNotFound,
         /// 清算行 CID 未派生"清算账户"(非 SFGF,或注册未同步创建),L2 资金无落点。 / The clearing bank CID did not derive the "clearing account" (non-SFGF, or the registration was not created synchronously), and the L2 funds had no landing point.
         ClearingAccountNotFound,
         /// L3 当前已绑定其他清算行,需先 switch_bank。 / L3 has been bound to other clearing banks at present, and you need to switch_bank first.
@@ -438,7 +438,7 @@ pub mod pallet {
         PeerIdAlreadyRegistered,
         /// bank_check:该机构未声明清算行节点(尚未加入清算网络)。 / bank_check: The institution has not declared the clearing line node (not yet joined the clearing network).
         ClearingBankNotRegisteredAsNode,
-        /// 批次累计手续费的链上交易费从费用账户扣款失败(余额不足),整批拒绝(fail-closed)。 / The on-chain transaction fee of the batch cumulative handling fee failed to be deducted from the fee account (insufficient balance), and the whole batch was rejected (fail-closed).
+        /// 批次累计手续费的链上交易费从公民付账户扣款失败(余额不足),整批拒绝(fail-closed)。 / The on-chain transaction fee of the batch cumulative handling fee failed to be deducted from the Citizen Pay account (insufficient balance), and the whole batch was rejected (fail-closed).
         ClearingBatchOnchainFeeUnpaid,
     }
 
@@ -497,7 +497,7 @@ pub mod pallet {
         /// - 批次内所有 item 的 `recipient_bank_cid` 必须等于 `actor_cid_number` / - The `recipient_bank_cid` of all items in the batch must be equal to `actor_cid_number`
         ///   (`payer_bank_cid` 可不同,即同一收款方清算行可一次代收来自不同付款方清算行的多笔) / (`payer_bank_cid` can be different, that is, the same payee's clearing bank can receive multiple money from different payer's clearing bank at once)
         /// - 本调用属于链下清算费类别，不另收链上 gas；每个 item 的付款公民 / - This call belongs to the category of off-chain liquidation fee, and no additional on-chain gas is charged; the payment citizen of each item
-        ///   从其 L2 存款支付 `fee_amount`，手续费进入收款方清算行费用账户 / Pay `fee_amount` from its L2 deposit, and the handling fee enters the fee account of the payee's clearing bank.
+        ///   从其 L2 存款支付 `fee_amount`，手续费进入收款方清算行公民付账户 / Pay `fee_amount` from its L2 deposit, and the handling fee enters the Citizen Pay account of the payee's clearing bank.
         ///
         /// 安全模型:链上验签的核心是 L3 用户对 PaymentIntent 的 sr25519 签名, / Security model: The core of on-chain signature verification is the sr25519 signature of L3 user to PaymentIntent,
         /// PaymentIntent 内含 payer_bank_cid 字段;链上凭 L3 签名授权 mutate / PaymentIntent contains the payer_bank_cid field; on-chain authorization with L3 signature mutate
@@ -737,11 +737,11 @@ pub mod pallet {
 }
 
 impl<T: pallet::Config> pallet::Pallet<T> {
-    /// 反查清算行 CID 对应的费用账户(辅助 ops / off-chain ledger)。 / Reverse check the fee account (auxiliary ops / off-chain ledger) corresponding to the clearing line CID.
-    pub fn fee_account_of(
+    /// 反查清算行 CID 对应的公民付账户(辅助 ops / off-chain ledger)。 / Reverse check the Citizen Pay account (auxiliary ops / off-chain ledger) corresponding to the clearing line CID.
+    pub fn pay_account_of(
         bank_cid: &crate::InstitutionCidNumber,
     ) -> Result<T::AccountId, pallet::Error<T>> {
-        crate::bank_check::fee_account_of::<T>(bank_cid.as_slice())
+        crate::bank_check::pay_account_of::<T>(bank_cid.as_slice())
     }
 
     // ============= 清算行节点声明实现 ============= / ============= Liquidation line node declaration realization =============

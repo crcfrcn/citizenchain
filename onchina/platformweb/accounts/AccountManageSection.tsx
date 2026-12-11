@@ -1,7 +1,7 @@
 // 组合本机构账户查询及自定义账户新增和关闭提案界面。 / Combine the agency's account inquiry and custom account to add and close the proposal interface.
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { BankOutlined, RetweetOutlined, SettingOutlined, SwapOutlined } from '@ant-design/icons';
+import { BankOutlined, SettingOutlined, SwapOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Descriptions, Input, Modal, Select, Space, Table, Typography } from 'antd';
 import type { AdminAuth } from '../authentication/types';
 import { getOwnInstitution } from '../institutions/governance';
@@ -168,7 +168,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
     return () => { cancelled = true; };
   }, [revision, auth.accessToken, cidNumber]);
   let input: FundsInput | null = null;
-  try { if (dialog) input = { kind: dialog.kind, sourceAccountId: source, beneficiaryAccountId: dialog.kind === 'sweep' ? undefined : target.trim(), amountFen: fundsAmount(amount), remark: dialog.kind === 'sweep' ? '' : remark }; } catch { /* 输入未完整时不发请求。 */ }
+  try { if (dialog) input = { kind: dialog.kind, sourceAccountId: source, beneficiaryAccountId: target.trim(), amountFen: fundsAmount(amount), remark }; } catch { /* 输入未完整时不发请求。 */ }
   const inputKey = input ? JSON.stringify(input) : '';
   const currentInput = useRef(inputKey); currentInput.current = inputKey;
   const quoted = input && quote?.key === inputKey ? quote.value : null;
@@ -239,9 +239,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
     } catch (failure) { if (alive.current) setPageError(failure instanceof Error ? failure.message : '读取失败'); }
     finally { if (alive.current) setPageBusy(false); }
   };
-  const main = model?.accounts.find(account => account.accountKind === 'main');
-  const fee = model?.accounts.find(account => account.accountKind === 'fee');
-  const ordinary = model?.accounts.filter(account => account.accountKind !== 'fee' && !fundKinds.has(account.accountKind)) ?? [];
+  const ordinary = model?.accounts.filter(account => account.accountKind !== 'pay' && !fundKinds.has(account.accountKind)) ?? [];
   const first = ordinary.find(account => account.accountKind === 'main' || account.accountKind === 'named');
   const funds = model?.accounts.filter(account => fundKinds.has(account.accountKind)) ?? [];
   const stateLabel = (status: number) => ({ 0: '投票中', 1: '已通过', 2: '已否决', 3: '已执行', 4: '执行失败' }[status] ?? `状态 ${status}`);
@@ -263,8 +261,6 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
     <Space wrap size={isGovernance ? 12 : undefined} style={isGovernance ? undefined : { marginBottom: 16, marginTop: error ? 12 : 0 }}>
       {actionButton('转账', <SwapOutlined/>, locked || !own || !model?.canTransfer || !first?.accountId,
         () => open({ kind: 'transfer', source: first?.accountId ?? '', title: '转账' }))}
-      {actionButton('手续费划转', <RetweetOutlined/>, locked || !own || !model?.canSweep || !fee?.accountId || !main?.accountId,
-        () => open({ kind: 'sweep', source: fee?.accountId ?? '', title: '手续费划转' }))}
       {initialConfiguration && actionButton('首次治理配置', <SettingOutlined/>, initialConfiguration.disabled,
         initialConfiguration.onClick, initialConfiguration.loading)}
       {funds.map(account => <Fragment key={account.accountId ?? account.accountName}>
@@ -287,7 +283,6 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
     {children}
     {error && <Alert type="error" message="机构资金状态读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>}
     {!isGovernance && actions}
-    {model && !model.sweepMaxPercent && <Typography.Paragraph type="secondary">当前Runtime尚未提供通用手续费划转能力。</Typography.Paragraph>}
     {receipt && <Typography.Paragraph role="status">{receipt}</Typography.Paragraph>}
     {pending && <Alert type="warning" message="原交易结果尚未确认" description="继续恢复原请求，不重新认证或签名。" action={<Button loading={busy} onClick={() => void resume()}>恢复原交易</Button>}/>}
     {pageError && <Alert type="error" message="资金提案读取失败" description={pageError} action={<Button onClick={reload}>重试</Button>}/>}
@@ -300,7 +295,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
       {key:'remark',label:'备注',children:row.remark || '无'},
     ]}/>}} scroll={{ x: 860 }} columns={[
       { title: '提案编号', dataIndex: 'proposalId' },
-      { title: '类型', render: (_, row) => row.kind === 'sweep' ? '手续费划转' : fundKinds.has(model?.accounts.find(account => account.accountId === row.sourceAccountId)?.accountKind ?? '') || row.kind === 'fund' ? '基金转账' : '转账' },
+      { title: '类型', render: (_, row) => fundKinds.has(model?.accounts.find(account => account.accountId === row.sourceAccountId)?.accountKind ?? '') || row.kind === 'fund' ? '基金转账' : '转账' },
       { title: '金额', render: (_, row) => fundsMoney(row.amountFen) },
       { title: '状态', render: (_, row) => stateLabel(row.status) },
       { title: '表决', render: (_, row) => `赞成 ${row.yes}／反对 ${row.no}；阈值 ${row.threshold ?? '—'}` },
@@ -323,14 +318,13 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
           : <Input aria-label="付款账户" value={model?.accounts.find(account => account.accountId === source)?.accountName ?? ''} readOnly/>}
         <Input aria-label="付款账户地址" value={source ? tryEncodeCc58(source) : ''} readOnly/>
         <label>收款账户</label>
-        <Input aria-label="收款账户" value={dialog?.kind === 'sweep' ? main?.accountId ? tryEncodeCc58(main.accountId) : '' : target} readOnly={dialog?.kind === 'sweep'} disabled={locked} onChange={event => setTarget(event.target.value)}/>
+        <Input aria-label="收款账户" value={target} disabled={locked} onChange={event => setTarget(event.target.value)}/>
         <label>金额（元）</label><Input aria-label="资金金额" inputMode="decimal" value={amount} disabled={locked} onChange={event => setAmount(event.target.value)}/>
-        {dialog?.kind !== 'sweep' && <><label>备注</label><Input aria-label="资金备注" value={remark} disabled={locked} onChange={event => setRemark(event.target.value)}/></>}
+        <label>备注</label><Input aria-label="资金备注" value={remark} disabled={locked} onChange={event => setRemark(event.target.value)}/>
         {quoted && <Descriptions column={1} size="small" bordered>
           <Descriptions.Item label="执行手续费">{fundsMoney(quoted.feeFen)}</Descriptions.Item>
-          <Descriptions.Item label="费用账户余额">{fundsMoney(quoted.feeBalanceFen)}</Descriptions.Item>
+          <Descriptions.Item label="公民付账户余额">{fundsMoney(quoted.payBalanceFen)}</Descriptions.Item>
           <Descriptions.Item label="最低保留余额">{fundsMoney(quoted.minimumBalanceFen)}</Descriptions.Item>
-          {quoted.maximumSweepFen && <Descriptions.Item label="本次划转上限">{fundsMoney(quoted.maximumSweepFen)}</Descriptions.Item>}
         </Descriptions>}
       </Space>
     </Modal>{chainSignModal}

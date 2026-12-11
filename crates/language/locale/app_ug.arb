@@ -761,7 +761,6 @@
   "reviewProposeRuntimeUpgrade": "ئىجرا ۋاقتىنى يېڭىلاشنى ئوتتۇرىغا قويۇڭ",
   "reviewNonce": "بىر قېتىم ئىشلىتىلىدىغان تاسادىپىي سان",
   "reviewSigningAdministratorWallet": "ئىمزا قويغۇچى باشقۇرغۇچىنىڭ ھەميانى",
-  "proposeTransferringFees": "يىغىلغان ھەقلەرنى يۆتكەش تەكلىپىنى بېرىڭ",
   "reviewSwapExactInputAmount": "تۆلەيدىغان سوممىنى بېكىتىپ ئالماشتۇرۇش",
   "reviewSwapExactOutputAmount": "تاپشۇرۇۋالىدىغان سوممىنى بېكىتىپ ئالماشتۇرۇش"
 }

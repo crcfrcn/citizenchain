@@ -13,7 +13,6 @@ import { MetricHelp } from '../desktop/MetricHelp';
 import { rolesApi } from "./roles";
 import { CreateMultisigTransferPage } from "../multisig/CreateProposalPage";
 import { SafetyFundProposalPage } from "../multisig/SafetyFundProposalPage";
-import { SweepProposalPage } from "../multisig/SweepProposalPage";
 import { GrandpaKeyChangePage } from "../grandpa/GrandpaKeyChangePage";
 import { ProtocolUpgradeProposalPage } from "../upgrade/index";
 import type { RoleAccess, RoleSigner, InstitutionBalanceUpdate, InstitutionDetail } from "./council";
@@ -33,7 +32,7 @@ type Props = {
   hideBackButton?: boolean;
 };
 
-type TransferKind = 'transfer' | 'he' | 'safety' | 'sweep';
+type TransferKind = 'transfer' | 'he' | 'safety';
 type ActiveProposal =
   | { kind: TransferKind; accountId: string; signers: RoleSigner[] }
   | { kind: 'grandpa-key' | 'protocol-upgrade'; signers: RoleSigner[] };
@@ -41,8 +40,7 @@ type ActiveProposal =
 const PROPOSAL_PAGE_SIZE = 10;
 
 const INSTITUTION_ACCOUNT_HELP = [
-  '所有机构均有1个主账户和1个费用账户，主账户和费用账户不可注销，所有机构特指链上注册的机构。',
-  '主账户用于该机构持有资金，费用账户用于支付该机构交易产生的手续费等费用，费用账户只能向主账户转账。',
+  '所有机构均有1个主账户和1个公民付账户，主账户和公民付账户不可注销，所有机构特指链上注册的机构。',
   '机构可注册更多账户，机构账户由账户名称+身份CID号经哈希运算后产生，故一个身份CID号+不同账户名称可产生无限多的机构账户。',
   '机构账户发起转账交易的，必须由该机构有权岗位人员发起转账提案，按冻结岗位票据内部投票通过后执行。',
 ];
@@ -255,9 +253,6 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   const office = detail.roles.find(role => role.roleCode === (detail.orgType === 2 ? 'DIRECTOR' : 'COMMITTEE_MEMBER'));
   const seats = office && Number.isSafeInteger(office.seats) && office.seats > 0 ? office.seats : null;
   const activatedCount = roleSigners.filter(signer => signer.roleCode === office?.roleCode).length;
-  const feeAccountId = detail.orgType === 0 ? detail.nrcAccountId
-    : detail.orgType === 1 ? detail.cbAccountId : detail.feeAccountId;
-  const sweepSigners=roleSigners.filter(s=>s.permissions.some(p=>p.moduleTag==='multisig'&&p.actionCode===2&&p.operation===0));
 
   const openProposal = (event: MouseEvent<HTMLButtonElement>, proposal: ActiveProposal) => {
     if (proposal.signers.length === 0) return;
@@ -268,7 +263,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
     event: MouseEvent<HTMLButtonElement>, kind: TransferKind,
     accountId: string | null, signers = roleSigners,
   ) => {
-    const action=kind==='safety'?1:kind==='sweep'?2:0;
+    const action=kind==='safety'?1:0;
     const allowed=signers.filter(s=>s.permissions.some(p=>p.moduleTag==='multisig'&&p.actionCode===action&&p.operation===0));
     if (accountId) openProposal(event, { kind, accountId, signers:allowed });
   };
@@ -292,14 +287,6 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
         onClick={(event) => openTransfer(event, 'transfer', detail.mainAccountId)}
       >{t("转账")}</button>
       <button className="proposal-type-button" disabled title={t("即将上线")}>{t("决议销毁")}</button>
-      <button
-        type="button"
-        className="proposal-type-button"
-        disabled={!feeAccountId || sweepSigners.length === 0}
-        aria-haspopup="dialog"
-        title={detail.orgType === 1 && sweepSigners.length === 0 ? t("需已激活且拥有链上划转发起权限的省储委会委员") : undefined}
-        onClick={(event) => openTransfer(event, 'sweep', feeAccountId, sweepSigners)}
-      >{t("手续费划转")}</button>
       {detail.orgType === 0 && (
         <>
           <button
@@ -395,15 +382,15 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   ];
   if (detail.orgType === 0) {
     accounts.push(
-      { name: '费用账户', accountId: detail.nrcAccountId, balanceFen: detail.nrcFeeFen },
+      { name: '公民付账户', accountId: detail.nrcAccountId, balanceFen: detail.nrcPayFen },
       { name: '安全基金账户', accountId: detail.fundAccountId, balanceFen: detail.fundBalanceFen },
       { name: '两和基金账户', accountId: detail.heAccountId, balanceFen: detail.heBalanceFen },
     );
   } else if (detail.orgType === 1) {
-    accounts.push({ name: '费用账户', accountId: detail.cbAccountId, balanceFen: detail.cbFeeFen });
+    accounts.push({ name: '公民付账户', accountId: detail.cbAccountId, balanceFen: detail.cbPayFen });
   } else if (detail.orgType === 2) {
     accounts.push(
-      { name: '费用账户', accountId: detail.feeAccountId, balanceFen: detail.feeBalanceFen },
+      { name: '公民付账户', accountId: detail.payAccountId, balanceFen: detail.payBalanceFen },
       { name: '永久质押账户', accountId: detail.stakeAccountId, balanceFen: detail.stakingBalanceFen },
     );
   }
@@ -487,12 +474,6 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
         {proposalRefreshError && <p className="error" role="alert">{t("提案列表刷新失败：")}{t(proposalRefreshError ?? '')}</p>}
         {proposalList}
       </section>
-      {activeProposal?.kind === 'sweep' && (
-        <SweepProposalPage actorCidNumber={cidNumber} fullName={detail.fullName}
-
-          institutionAccountId={activeProposal.accountId} mainAccountId={detail.mainAccountId}
-          roleSigners={activeProposal.signers} onBack={closeProposal} onSuccess={completeProposal} />
-      )}
       {activeProposal?.kind === 'safety' && (
         <SafetyFundProposalPage actorCidNumber={cidNumber} fullName={detail.fullName}
 

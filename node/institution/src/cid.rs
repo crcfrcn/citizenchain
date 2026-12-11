@@ -38,7 +38,7 @@ struct CidEligibleRow {
     #[serde(default)]
     main_account_id: Option<String>,
     #[serde(default)]
-    fee_account_id: Option<String>,
+    pay_account_id: Option<String>,
 }
 
 fn into_candidate(row: CidEligibleRow) -> EligibleClearingBankCandidate {
@@ -53,7 +53,7 @@ fn into_candidate(row: CidEligibleRow) -> EligibleClearingBankCandidate {
         province_name: row.province_name,
         city_name: row.city_name,
         main_account_id: row.main_account_id,
-        fee_account_id: row.fee_account_id,
+        pay_account_id: row.pay_account_id,
     }
 }
 

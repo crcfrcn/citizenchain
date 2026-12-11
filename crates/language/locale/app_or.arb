@@ -781,7 +781,6 @@
   "reviewSwitchTheDefaultAccount": "ଏହି ଡିଭାଇସରେ ଡିଫଲ୍ଟ ଆକାଉଣ୍ଟକୁ {arg0} କୁ ସୁଇଚ୍ କରନ୍ତୁ |",
   "startTransfer": "ସ୍ଥାନାନ୍ତର ଆରମ୍ଭ କରନ୍ତୁ |",
   "balanceYuan": "ବାଲାନ୍ସ: {arg0} ୟୁଆନ୍ |",
-  "submitFeeTransferProposal": "ଫି ସ୍ଥାନାନ୍ତର ପ୍ରସ୍ତାବ ଦାଖଲ କରନ୍ତୁ |",
   "proposeATransfer": "ଏକ ସ୍ଥାନାନ୍ତର ପ୍ରସ୍ତାବ ଦିଅନ୍ତୁ |",
   "submitTransferProposal": "ସ୍ଥାନାନ୍ତର ପ୍ରସ୍ତାବ ଦାଖଲ କରନ୍ତୁ |",
   "commentDeleted": "ମନ୍ତବ୍ୟ ବିଲୋପ ହେଲା |",
@@ -845,7 +844,6 @@
   "reviewCitizencoin": "{arg0}.00 CitizenCoin",
   "reviewProposeInstitutionTransfer": "ସଂସ୍ଥାର ପାଣ୍ଠି ସ୍ଥାନାନ୍ତର ପାଇଁ ପ୍ରସ୍ତାବ ଦିଅନ୍ତୁ",
   "reviewSwapAFixedInput": "ଏକ ସ୍ଥିର ଇନପୁଟ୍ ପରିମାଣ ସ୍ୱାପ୍ କରନ୍ତୁ | ଯଦି ଆଉଟପୁଟ୍ ସର୍ବନିମ୍ନ ତଳେ ଥାଏ ତେବେ ସ୍ୱାପ୍ ବିଫଳ ହୁଏ |",
-  "reviewProposeSweepingFundsTo": "ମୁଖ୍ୟ ଆକାଉଣ୍ଟକୁ ସ୍ୱିପ୍ ପାଣ୍ଠି ପ୍ରସ୍ତାବ ଦିଅନ୍ତୁ |",
   "reviewProposeSafetyFundTransfer": "ସୁରକ୍ଷା ପାଣ୍ଠି ସ୍ଥାନାନ୍ତର ପ୍ରସ୍ତାବ ଦିଅନ୍ତୁ |",
   "reviewScheduledRotationOfInstitution": "ସଂସ୍ଥାର {arg0} ର GRANDPA କିଗୁଡ଼ିକର ଅନୁସୂଚିତ ଘୂର୍ଣ୍ଣନ |",
   "reviewProposeEnactingChaptersArticles": "“{arg0}” ({arg1} · {arg2}, {arg3} ଅଧ୍ୟାୟ, {arg4} ପ୍ରବନ୍ଧ, ଟାଇମଷ୍ଟ୍ୟାମ୍ପରେ ପ୍ରଭାବଶାଳୀ {arg5}) ପ୍ରଣୟନ କରିବାକୁ ପ୍ରସ୍ତାବ ଦିଅନ୍ତୁ |",
@@ -882,9 +880,8 @@
   "reviewConfirmOnchinaOperation": "OnChina ଅପରେସନ୍ ନିଶ୍ଚିତ କରନ୍ତୁ |",
   "reviewConfirmOnChainCitizen": "ଅନ୍-ଚେନ୍ ନାଗରିକ ପରିଚୟ ନିଶ୍ଚିତ କରନ୍ତୁ: {arg0}",
   "reviewJointRoleVote": "ମିଳିତ ଭୂମିକା ଭୋଟ୍ |",
-  "reviewOnChainFeeAccount": "ଚେନ୍ ଫି ଆକାଉଣ୍ଟ୍ {arg0} |",
+  "reviewOnChainPayAccount": "ଚେନ୍ ଫି ଆକାଉଣ୍ଟ୍ {arg0} |",
   "reviewBaseUnitsUsingDecimals": "{arg0} {arg1} ({arg2} ବେସ୍ ୟୁନିଟ୍, ସ୍ଥାନୀୟ ରେଜିଷ୍ଟ୍ରିରୁ {arg3} ଡେସିମଲ୍ ବ୍ୟବହାର କରି)",
-  "proposeTransferringFees": "ସଂଗ୍ରହ କରାଯାଇଥିବା ଶୁଳ୍କ ସ୍ଥାନାନ୍ତରର ପ୍ରସ୍ତାବ ଦିଅନ୍ତୁ",
   "reviewSwapExactInputAmount": "ଦେବା ରାଶି ନିର୍ଦ୍ଧାରଣ କରି ବିନିମୟ କରନ୍ତୁ",
   "reviewSwapExactOutputAmount": "ପାଇବା ରାଶି ନିର୍ଦ୍ଧାରଣ କରି ବିନିମୟ କରନ୍ତୁ"
 }

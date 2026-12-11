@@ -254,7 +254,8 @@ pub(crate) async fn app_list_accounts(
         .map(|account| {
             let account_name = String::from_utf8_lossy(&account.account_name).into_owned();
             let kind =
-                institution_account_kind_label(&cid_number, &account_name).unwrap_or("named");
+                institution_account_kind_label(&cid_number, &account_name, &account.account_id).unwrap_or("named");
+    let account_name = if kind == "pay" { primitives::account_derive::RESERVED_NAME_PAY_STR.to_owned() } else { account_name };
             AppAccountEntry {
                 account_id: Some(format!("0x{}", hex::encode(account.account_id))),
                 account_kind: kind,

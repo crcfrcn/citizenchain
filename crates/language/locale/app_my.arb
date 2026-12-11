@@ -833,8 +833,7 @@
   "reviewAuthorizeDeploymentOfTo": "{arg0} {arg1} သို့ {arg2} ဖြန့်ကျက်ခြင်းအား ခွင့်ပြုပါ",
   "reviewSigningRefusedTheTransaction": "လက်မှတ်ထိုးရန် ငြင်းဆိုခဲ့သည်။ ငွေပေးငွေယူတွင် မမှန်ကန်သော genesis hash ပါရှိသည်။",
   "reviewAuthorizeCitizenserveCloudflareRelease": "CitizenServe Cloudflare ထွက်ရှိမှုကို ခွင့်ပြုပါ။",
-  "reviewOnChainFeeAccount": "{arg0} ၏ ကွင်းဆက်ကြေးအကောင့်",
+  "reviewOnChainPayAccount": "{arg0} ၏ ကွင်းဆက်ကြေးအကောင့်",
   "reviewNonce": "တစ်ကြိမ်သုံး ကျပန်းနံပါတ်",
-  "reviewSigningAdministratorWallet": "လက်မှတ်ရေးထိုးသည့် စီမံခန့်ခွဲသူ၏ ပိုက်ဆံအိတ်",
-  "proposeTransferringFees": "ကောက်ခံထားသော အခကြေးငွေကို လွှဲပြောင်းရန် အဆိုပြုပါ"
+  "reviewSigningAdministratorWallet": "လက်မှတ်ရေးထိုးသည့် စီမံခန့်ခွဲသူ၏ ပိုက်ဆံအိတ်"
 }

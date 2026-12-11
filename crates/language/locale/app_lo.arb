@@ -672,7 +672,6 @@
   "walletThisScannerAcceptsRecipient": "ເຄື່ອງສະແກນນີ້ຍອມຮັບທີ່ຢູ່ຜູ້ຮັບ. ເພື່ອສະແກນຄຳຮ້ອງຂໍການເຊັນ, ເປີດ Chat → ສະແກນລະຫັດ QR.",
   "walletThisAccountCanBe": "ບັນຊີນີ້ສາມາດຖືກຢືນຢັນເປັນ hot wallet ໄດ້ພຽງແຕ່ຖ້າກະແຈສ່ວນຕົວຂອງມັນຢູ່ໃນອຸປະກອນນີ້. ຖ້າມັນເປັນກະເປົາເງິນເຢັນ, ຍົກເລີກແລະສະແກນບັນຊີດຽວກັນອີກເທື່ອຫນຶ່ງໂດຍໃຊ້ \"ນໍາເຂົ້າກະເປົາເງິນເຢັນ.\"",
   "startTransfer": "ເລີ່ມການໂອນ",
-  "submitFeeTransferProposal": "ຍື່ນສະເຫນີການຍົກຍ້າຍຄ່າທໍານຽມ",
   "commentDeleted": "ລຶບຄຳເຫັນອອກແລ້ວ",
   "uiLogOutUser": "ລຶບບັນຊີບໍລິການ",
   "uiConfirmLogout": "ຢືນຢັນການລຶບບັນຊີ",
@@ -801,10 +800,9 @@
   "reviewConfirmOnChainCitizen": "ຢືນຢັນຕົວຕົນຂອງພົນລະເມືອງໃນລະບົບຕ່ອງໂສ້: {arg0}",
   "reviewConfirmCitizenSignature": "ຢືນຢັນລາຍເຊັນພົນລະເມືອງ",
   "reviewAuthorizeSelfServiceCid": "ອະນຸຍາດການບໍລິການດ້ວຍຕົນເອງ CID ການຜູກມັດບັນຊີຄືນໃໝ່",
-  "reviewOnChainFeeAccount": "ບັນຊີຄ່າທຳນຽມໃນລະບົບຕ່ອງໂສ້ຂອງ {arg0}",
+  "reviewOnChainPayAccount": "ບັນຊີຄ່າທຳນຽມໃນລະບົບຕ່ອງໂສ້ຂອງ {arg0}",
   "walletPettyWalletBalanceOff": "ຍອດເງິນໃນກະເປົາເງິນນ້ອຍ (ທະນາຄານເກັບກູ້ນອກລະບົບຕ່ອງໂສ້)",
   "reviewNonce": "ຕົວເລກແບບສຸ່ມໃຊ້ຄັ້ງດຽວ",
   "reviewSigningAdministratorWallet": "ກະເປົາເງິນຂອງຜູ້ດູແລທີ່ເຊັນ",
-  "proposeTransferringFees": "ສະເໜີໂອນຄ່າທຳນຽມທີ່ເກັບໄດ້",
   "reviewSwapExactOutputAmount": "ແລກປ່ຽນໂດຍກຳນົດຈຳນວນທີ່ຮັບ"
 }

@@ -181,12 +181,12 @@ impl FrozenFixture {
 
 #[test]
 fn frozen_total_counts_only_unqualified_city_main_accounts_and_excludes_them_after_qualification() {
-    use primitives::account_derive::{RESERVED_NAME_FEE, RESERVED_NAME_MAIN};
+    use primitives::account_derive::{RESERVED_NAME_PAY, RESERVED_NAME_MAIN};
     let mut fixture = FrozenFixture::default();
     let cid = city_cid(1);
     let (_, progress, _) =
         fixture.add(&cid, RESERVED_NAME_MAIN, Some((1_000, None)), Some(123_456));
-    fixture.add(&cid, RESERVED_NAME_FEE, None, Some(999_999));
+    fixture.add(&cid, RESERVED_NAME_PAY, None, Some(999_999));
     fixture.add(&cid, "其他账户".as_bytes(), None, Some(999_999));
     fixture.add(
         primitives::cid::country::country_cb::COUNTRY_CB[0].cid_number,

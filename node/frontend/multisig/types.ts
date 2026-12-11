@@ -24,13 +24,6 @@ export type TransferProposalDetail = {
   proposerAccountId: string;
 };
 
-export type SweepProposalDetail = {
-  proposalId: string;
-  actorCidNumber: string;
-  institutionAccountId: string;
-  amountFen: string;
-};
-
 export type SafetyFundProposalDetail = {
   proposalId: string;
   actorCidNumber: string;
@@ -43,5 +36,4 @@ export type SafetyFundProposalDetail = {
 export type MultisigTransferProposalDetails = {
   transferDetail: TransferProposalDetail | null;
   safetyFundDetail: SafetyFundProposalDetail | null;
-  sweepDetail: SweepProposalDetail | null;
 };

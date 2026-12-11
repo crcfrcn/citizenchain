@@ -6,7 +6,7 @@ mod derive {
     use crate::core_const::CC58_FORMAT;
 
     #[test]
-    fn country_ch_main_fee_accounts_match_derive_primitive() {
+    fn country_ch_main_pay_accounts_match_derive_primitive() {
         for n in crate::cid::country::country_ch::COUNTRY_CH {
             let cid = n.cid_number.as_bytes();
             assert_eq!(
@@ -16,16 +16,16 @@ mod derive {
                 n.full_name
             );
             assert_eq!(
-                n.fee_account,
-                AccountKind::InstitutionFee { cid_number: cid }.derive(CC58_FORMAT),
-                "省储行 {} 费用账户派生漂移",
+                n.pay_account,
+                AccountKind::InstitutionPay { cid_number: cid }.derive(CC58_FORMAT),
+                "省储行 {} 公民付账户派生漂移",
                 n.full_name
             );
         }
     }
 
     #[test]
-    fn country_cb_main_fee_accounts_match_derive_primitive() {
+    fn country_cb_main_pay_accounts_match_derive_primitive() {
         for n in crate::cid::country::country_cb::COUNTRY_CB {
             let cid = n.cid_number.as_bytes();
             assert_eq!(
@@ -35,9 +35,9 @@ mod derive {
                 n.full_name
             );
             assert_eq!(
-                n.fee_account,
-                AccountKind::InstitutionFee { cid_number: cid }.derive(CC58_FORMAT),
-                "储委会 {} 费用账户派生漂移",
+                n.pay_account,
+                AccountKind::InstitutionPay { cid_number: cid }.derive(CC58_FORMAT),
+                "储委会 {} 公民付账户派生漂移",
                 n.full_name
             );
         }
@@ -57,9 +57,9 @@ mod derive {
                         n.full_name
                     );
                     assert_eq!(
-                        n.fee_account,
-                        AccountKind::InstitutionFee { cid_number: cid }.derive(CC58_FORMAT),
-                        "{} {} 费用账户派生漂移",
+                        n.pay_account,
+                        AccountKind::InstitutionPay { cid_number: cid }.derive(CC58_FORMAT),
+                        "{} {} 公民付账户派生漂移",
                         $label,
                         n.full_name
                     );
@@ -84,7 +84,7 @@ mod derive {
             ($arr:expr) => {
                 for node in $arr {
                     accounts.push(node.main_account);
-                    accounts.push(node.fee_account);
+                    accounts.push(node.pay_account);
                 }
             };
         }
@@ -112,7 +112,7 @@ mod derive {
         assert_eq!(
             accounts.len(),
             crate::cid::country::country_zb::COUNTRY_RESERVED_MAIN_ACCOUNTS.len(),
-            "制度保留地址数量必须覆盖全部内置机构主/费用账户、省储行质押账户和国家储委会基金账户"
+            "制度保留地址数量必须覆盖全部内置机构主/公民付账户、省储行质押账户和国家储委会基金账户"
         );
         assert_eq!(
             accounts.as_slice(),

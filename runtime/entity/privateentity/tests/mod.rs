@@ -148,7 +148,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
     }
 }
 
-/// 回调执行测试按生产链上费公式从明确的机构费用账户扣款。 / The callback execution test deducts money from the clear institutional fee account according to the production chain fee formula.
+/// 回调执行测试按生产链上费公式从明确的机构公民付账户扣款。 / The callback execution test deducts money from the clear institutional Citizen Pay account according to the production chain fee formula.
 pub struct TestOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(
@@ -545,7 +545,7 @@ pub fn create_institution(
     // add_account_* 用例独立覆盖);余额注入只用于构造后续操作场景。 / add_account_* Use case independent coverage); balance injection is only used to construct subsequent operation scenarios.
     for item in accounts.iter().filter(|item| {
         item.account_name.as_slice() != crate::RESERVED_NAME_MAIN
-            && item.account_name.as_slice() != crate::RESERVED_NAME_FEE
+            && item.account_name.as_slice() != crate::RESERVED_NAME_PAY
     }) {
         let (account_id, _) = PrivateEntity::derive_institution_account(
             cid_number.as_slice(),

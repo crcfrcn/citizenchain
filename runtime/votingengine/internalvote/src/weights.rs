@@ -160,8 +160,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(435), added: 2910, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(145), added: 2620, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalData` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102436), added: 104911, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
@@ -193,7 +191,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 		// Minimum execution time: 36_000_000 picoseconds.
 		Weight::from_parts(38_000_000, 0)
 			.saturating_add(Weight::from_parts(0, 105901))
-			.saturating_add(T::DbWeight::get().reads(9))
+			.saturating_add(T::DbWeight::get().reads(8))
 			.saturating_add(T::DbWeight::get().writes(10))
 	}
 	/// Storage: `InternalVote::InternalVotesByTicket` (r:257 w:256)
@@ -343,8 +341,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(435), added: 2910, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(145), added: 2620, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalData` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102436), added: 104911, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
@@ -376,7 +372,7 @@ impl WeightInfo for () {
 		// Minimum execution time: 36_000_000 picoseconds.
 		Weight::from_parts(38_000_000, 0)
 			.saturating_add(Weight::from_parts(0, 105901))
-			.saturating_add(RocksDbWeight::get().reads(9))
+			.saturating_add(RocksDbWeight::get().reads(8))
 			.saturating_add(RocksDbWeight::get().writes(10))
 	}
 	/// Storage: `InternalVote::InternalVotesByTicket` (r:257 w:256)

@@ -14,16 +14,18 @@ pub enum InstitutionAssetAction {
     MultisigTransferExecute,
     /// 多签账户关闭执行:把 `main_account` 的余额整体转出。 / Multi-sign account closure execution: transfer the balance of `main_account` as a whole.
     MultisigCloseExecute,
-    /// 省储行手续费账户归集:从 `fee_account` 划回机构主账户。 / Provincial Reserve Bank fee account collection: transfer back to the main account of the institution from `fee_account`.
-    OffchainFeeSweepExecute,
     /// 国家储委会安全基金转账:从 `SAFETY_FUND_ACCOUNT` 向指定收款地址转账。 / National Reserve Commission safety fund transfer: transfer from `SAFETY_FUND_ACCOUNT` to the designated collection address.
+    #[codec(index = 4)]
     NrcSafetyFundTransfer,
     // ========== 清算行(L2)体系动作 ========== / ========= Liquidation line (L2) system action =========
     /// L3 用户向清算行清算账户充值。source 为 L3 自持账户。 / L3 users recharge the clearing account of the clearing bank. The source is L3 self-owned account.
+    #[codec(index = 5)]
     L3DepositIn,
     /// 清算账户向 L3 自持账户提现。source 为清算账户。 / Withdraw cash from the clearing account to the L3 self-held account. Source is the liquidation account.
+    #[codec(index = 6)]
     L3WithdrawOut,
     /// 清算账户在扫码清算时扣款(本金 + 手续费)。source 为清算账户。 / The liquidation account will be deducted (principal + handling fee) when the code is scanned for liquidation. Source is the liquidation account.
+    #[codec(index = 7)]
     L2ClearingDebit,
 }
 

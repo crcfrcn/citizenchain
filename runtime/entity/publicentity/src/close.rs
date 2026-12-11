@@ -8,7 +8,7 @@ use frame_support::{
     traits::{Currency, ReservableCurrency},
 };
 use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
-use primitives::{account_derive::RESERVED_NAME_FEE, fee_policy::OnchainFeeCharger};
+use primitives::{account_derive::RESERVED_NAME_PAY, fee_policy::OnchainFeeCharger};
 use sp_runtime::{traits::Zero, DispatchResult};
 use engingcore::InternalVoteEngine;
 
@@ -39,12 +39,12 @@ pub(crate) fn do_propose_institution_close<T: Config>(
         account_info.account_id == institution_account_id,
         Error::<T>::AccountNotFound
     );
-    let (_, kind) = Pallet::<T>::derive_institution_account(
+    let (derived, kind) = Pallet::<T>::derive_institution_account(
         actor_cid_number.as_slice(),
         registered.account_name.as_slice(),
     )?;
     ensure!(
-        kind.is_closable_institution_account(),
+        kind.is_closable_institution_account() && derived == institution_account_id,
         Error::<T>::CannotCloseProtectedInstitution
     );
 
@@ -135,12 +135,12 @@ pub(crate) fn execute_institution_close_with_finalizer<T: Config>(
         account_info.account_id == action.institution_account_id,
         Error::<T>::AccountNotFound
     );
-    let (_, kind) = Pallet::<T>::derive_institution_account(
+    let (derived, kind) = Pallet::<T>::derive_institution_account(
         action.actor_cid_number.as_slice(),
         registered.account_name.as_slice(),
     )?;
     ensure!(
-        kind.is_closable_institution_account(),
+        kind.is_closable_institution_account() && derived == action.institution_account_id,
         Error::<T>::CannotCloseProtectedInstitution
     );
     ensure!(
@@ -185,13 +185,13 @@ pub(crate) fn execute_institution_close_with_finalizer<T: Config>(
     let balance = T::Currency::free_balance(&action.institution_account_id);
     let mut transferred = BalanceOf::<T>::zero();
     let mut fee = BalanceOf::<T>::zero();
-    let fee_account = T::InstitutionQuery::lookup_institution_account(
+    let pay_account = T::InstitutionQuery::lookup_institution_account(
         action.actor_cid_number.as_slice(),
-        RESERVED_NAME_FEE,
+        RESERVED_NAME_PAY,
     )
     .ok_or(Error::<T>::FeeWithdrawFailed)?;
     if !balance.is_zero() {
-        fee = T::OnchainFeeCharger::charge(&fee_account, balance, false)
+        fee = T::OnchainFeeCharger::charge(&pay_account, balance, false)
             .map_err(|_| Error::<T>::FeeWithdrawFailed)?;
         T::Currency::transfer(
             &action.institution_account_id,
@@ -209,7 +209,7 @@ pub(crate) fn execute_institution_close_with_finalizer<T: Config>(
     Pallet::<T>::deposit_event(Event::<T>::InstitutionClosed {
         proposal_id,
         account_id: action.institution_account_id.clone(),
-        fee_payer: fee_account,
+        fee_payer: pay_account,
         beneficiary_account_id: action.beneficiary_account_id.clone(),
         amount: transferred,
         fee,

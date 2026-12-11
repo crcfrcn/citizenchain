@@ -1069,24 +1069,6 @@
     - amount_yuan
     - remark
 
-- action_key: propose_sweep_to_main
-  action_code: 0x1102
-  action_label_zh: 发起归集到主账户
-  kind: chain_call
-  qr_kind: sign_request
-  pallet: Multisig
-  call: propose_sweep
-  decoder: propose_sweep_to_main
-  hash_only_allowed: false
-  signing_category: chain_tx
-  required_fields:
-    - actor_cid_number
-    - proposer_role_code
-    - institution_account_id
-    - operation_fee_payer_description
-    - execution_fee_payer_description
-    - amount_yuan
-
 - action_key: register_clearing_bank
   action_code: 0x1332
   action_label_zh: 登记清算行

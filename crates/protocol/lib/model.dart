@@ -49,7 +49,6 @@ class GeneratedQrActionRegistry {
     0x0f01: 'schedule_grandpa_key_rotation',
     0x1100: 'propose_transfer',
     0x1101: 'propose_safety_fund_transfer',
-    0x1102: 'propose_sweep_to_main',
     0x131e: 'bind_clearing_bank',
     0x131f: 'deposit_clearing_bank',
     0x1320: 'withdraw_clearing_bank',
@@ -147,7 +146,6 @@ class GeneratedQrActionRegistry {
     'schedule_grandpa_key_rotation': 0x0f01,
     'propose_transfer': 0x1100,
     'propose_safety_fund_transfer': 0x1101,
-    'propose_sweep_to_main': 0x1102,
     'bind_clearing_bank': 0x131e,
     'deposit_clearing_bank': 0x131f,
     'withdraw_clearing_bank': 0x1320,
@@ -245,7 +243,6 @@ class GeneratedQrActionRegistry {
     'schedule_grandpa_key_rotation': '正常更换 GRANDPA 密钥',
     'propose_transfer': '发起机构转账',
     'propose_safety_fund_transfer': '发起安全基金转账',
-    'propose_sweep_to_main': '发起归集到主账户',
     'bind_clearing_bank': '绑定清算行',
     'deposit_clearing_bank': '充值到清算行',
     'withdraw_clearing_bank': '从清算行提现',
@@ -467,10 +464,10 @@ class GeneratedQrActionRegistry {
 
   static const Map<String, String> fieldValueZhByKey = {
     'account_preservation': '保留账户（调用参数）',
-    'execution_fee_payer_description': '{actor_cid_number} 的链上费用账户',
-    'fee_payer_description': '{actor_cid_number} 的链上费用账户',
+    'execution_fee_payer_description': '{actor_cid_number} 的链上公民付账户',
+    'fee_payer_description': '{actor_cid_number} 的链上公民付账户',
     'offline_scope': '绿色仅表示动作已登记、载荷完整可解析及账户约束匹配，不表示链上状态、费用或到账结果已验证。',
-    'operation_fee_payer_description': '{actor_cid_number} 的链上费用账户',
+    'operation_fee_payer_description': '{actor_cid_number} 的链上公民付账户',
     'swap_fee_notice': '项目约定仅收0.1% LP费、不另收转账费；实际执行费率离线未核验。',
     'transfer_fee_notice': '由执行链按自身规则收取该链本币；具体费率和扣费金额离线未核验。',
   };

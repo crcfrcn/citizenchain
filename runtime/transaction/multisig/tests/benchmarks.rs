@@ -26,8 +26,8 @@ fn prc_main_account<T: Config>() -> T::AccountId {
     decode_account::<T>(COUNTRY_CB[1].main_account)
 }
 
-fn prc_fee_account<T: Config>() -> T::AccountId {
-    decode_account::<T>(COUNTRY_CB[1].fee_account)
+fn prc_pay_account<T: Config>() -> T::AccountId {
+    decode_account::<T>(COUNTRY_CB[1].pay_account)
 }
 
 fn prc_actor_cid() -> engingcore::types::CidNumber {
@@ -58,7 +58,7 @@ mod benchmarks {
     #[benchmark]
     fn propose_transfer() {
         let funding_account_id = prc_main_account::<T>();
-        let fee_account = prc_fee_account::<T>();
+        let pay_account = prc_pay_account::<T>();
         let actor_cid_number = prc_actor_cid();
         let proposer_account_id = prc_admin::<T>(0);
         let beneficiary_account_id = beneficiary_account_id::<T>();
@@ -66,8 +66,8 @@ mod benchmarks {
         let top_up: BalanceOf<T> = 1_000_000u128.saturated_into();
 
         let _ = T::Currency::deposit_creating(&funding_account_id, top_up);
-        // 机构本金账户只承担本金，链上手续费必须由同 CID 的费用账户承担。 / The principal account of the institution only bears the principal, and the on-chain handling fee must be borne by the fee account of the same CID.
-        let _ = T::Currency::deposit_creating(&fee_account, top_up);
+        // 机构本金账户只承担本金，链上手续费必须由同 CID 的公民付账户承担。 / The principal account of the institution only bears the principal, and the on-chain handling fee must be borne by the Citizen Pay account of the same CID.
+        let _ = T::Currency::deposit_creating(&pay_account, top_up);
 
         #[extrinsic_call]
         propose_transfer(
@@ -89,7 +89,6 @@ mod benchmarks {
         assert!(engingcore::Pallet::<T>::get_proposal_data(pid).is_some());
     }
 
-    // execute_transfer / execute_safety_fund_transfer / execute_sweep_to_main
     // benchmark 已废弃: 三个 wrapper extrinsic 已统一到 / Benchmark has been abandoned: three wrapper extrinsic have been unified to
     // VotingEngine::retry_passed_proposal,benchmark 由 engingcore 自身覆盖。 / VotingEngine::retry_passed_proposal, benchmark is covered by engingcore itself.
     #[benchmark]
@@ -103,7 +102,7 @@ mod benchmarks {
             .try_into()
             .unwrap();
         let fund = decode_account::<T>(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
-        let fee = decode_account::<T>(nrc.fee_account);
+        let fee = decode_account::<T>(nrc.pay_account);
         let beneficiary = beneficiary_account_id::<T>();
         drop(T::Currency::make_free_balance_be(
             &fund,
@@ -132,33 +131,6 @@ mod benchmarks {
     }
 
     #[benchmark]
-    fn propose_sweep_to_main() {
-        // 费用归集协议只允许NRC/PRB；PRC不能作为归集发起机构。 / The cost collection agreement only allows NRC/PRB; PRC cannot be used as the initiator of collection.
-        let entry = &COUNTRY_CB[0];
-        let caller = frame_benchmarking::account(entry.cid_number, 0, 0);
-        let cid = entry.cid_number.as_bytes().to_vec().try_into().unwrap();
-        let fee = decode_account::<T>(entry.fee_account);
-        let role: engingcore::RoleCode = primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-            .to_vec()
-            .try_into()
-            .unwrap();
-        drop(T::Currency::make_free_balance_be(
-            &fee,
-            1_000_000_000u128.saturated_into(),
-        ));
-        #[extrinsic_call]
-        _(
-            RawOrigin::Signed(caller),
-            cid,
-            role,
-            fee,
-            111u128.saturated_into(),
-        );
-        assert!(crate::SweepProposalActions::<T>::contains_key(
-            last_proposal_id::<T>()
-        ));
-    }
-    #[benchmark]
     fn terminal_callback() {
         use frame_support::traits::Get;
         let nrc = &primitives::cid::country::country_cb::COUNTRY_CB[0];
@@ -169,7 +141,7 @@ mod benchmarks {
             .try_into()
             .unwrap();
         let fund = decode_account::<T>(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
-        let fee = decode_account::<T>(nrc.fee_account);
+        let fee = decode_account::<T>(nrc.pay_account);
         drop(T::Currency::make_free_balance_be(
             &fund,
             1000000000u128.saturated_into(),
@@ -197,6 +169,5 @@ mod benchmarks {
             <crate::InternalVoteExecutor<T> as engingcore::InternalVoteResultCallback>::on_execution_failed_terminal(id).unwrap();
         }
         assert!(!crate::SafetyFundProposalActions::<T>::contains_key(id));
-        assert!(!crate::SweepProposalActions::<T>::contains_key(id));
     }
 }

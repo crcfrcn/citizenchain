@@ -152,7 +152,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
     }
 }
 
-/// 回调执行测试使用与生产一致的链上费公式，并从明确的机构费用账户扣款。 / The callback execution test uses the chain fee formula consistent with the production, and deducts money from the clear institutional fee account.
+/// 回调执行测试使用与生产一致的链上费公式，并从明确的机构公民付账户扣款。 / The callback execution test uses the chain fee formula consistent with the production, and deducts money from the clear institutional Citizen Pay account.
 pub struct TestOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(

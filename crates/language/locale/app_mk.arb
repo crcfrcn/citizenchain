@@ -626,8 +626,6 @@
   "walletWalletPasswordOptional": "Лозинка за паричник (изборно)",
   "walletPettyWalletBalanceOff": "Салдо на ситни паричник (клириншка банка надвор од синџирот)",
   "walletThisIsASigning": "Ова е барање за потпишување",
-  "submitFeeTransferProposal": "Поднесете предлог за трансфер на такси",
-  "feeTransfer": "{arg0} (пренос на такса)",
   "uiLoggingOutWillImmediately": "Бришењето на сметката на услугата трајно ги отстранува сите ваши податоци од Граѓанскиот плоштад и директните пораки веднаш. Нема период на чекање. Избришаните податоци не може да се вратат. Вашите податоци во синџирот не се засегнати.",
   "accountBalance": "Салдо на сметката",
   "transferMoney": "Префрлање средства",
@@ -905,7 +903,6 @@
   "reviewBaseUnitsUsingDecimals": "{arg0} {arg1} ({arg2} базни единици, користејќи {arg3} децимали од локалниот регистар)",
   "reviewNonce": "Еднократен случаен број",
   "reviewSigningAdministratorWallet": "Паричник на администраторот што потпишува",
-  "proposeTransferringFees": "Предложете пренос на наплатените надоместоци",
   "reviewSwapExactInputAmount": "Размена со фиксен износ за плаќање",
   "reviewSwapExactOutputAmount": "Размена со фиксен износ за примање"
 }

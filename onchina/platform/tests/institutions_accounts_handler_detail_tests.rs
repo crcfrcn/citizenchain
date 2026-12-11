@@ -148,8 +148,8 @@ fn missing_display_balances_do_not_fabricate_zero_or_change_account_status() {
 }
 
 #[test]
-fn account_lists_put_main_and_fee_first_independent_of_storage_order() {
-    let mut accounts = ["业务B", "费用账户", "业务A", "主账户"]
+fn account_lists_put_main_and_pay_first_independent_of_storage_order() {
+    let mut accounts = ["业务B", "公民付账户", "业务A", "主账户"]
         .into_iter()
         .enumerate()
         .map(|(index, name)| crate::chain_runtime::OnChainInstitutionAccount {
@@ -158,7 +158,7 @@ fn account_lists_put_main_and_fee_first_independent_of_storage_order() {
             account_id: [index as u8; 32],
         })
         .collect::<Vec<_>>();
-    let expected = ["主账户", "费用账户", "业务A", "业务B"];
+    let expected = ["主账户", "公民付账户", "业务A", "业务B"];
     let mut rows = super::sorted_account_rows(&accounts);
     assert_eq!(
         rows.iter().map(|row| row.account_name.as_str()).collect::<Vec<_>>(),
@@ -191,7 +191,7 @@ fn account_lists_put_main_and_fee_first_independent_of_storage_order() {
 
 #[test]
 fn account_order_keeps_protocol_accounts_before_named_and_does_not_invent_missing_accounts() {
-    let accounts = ["业务B", "清算账户", "费用账户", "业务A"].map(|name| {
+    let accounts = ["业务B", "清算账户", "公民付账户", "业务A"].map(|name| {
         crate::chain_runtime::OnChainInstitutionAccount {
             cid_number: b"GZ018-SFGF-201206100-2026".to_vec(),
             account_name: name.as_bytes().to_vec(),
@@ -201,21 +201,20 @@ fn account_order_keeps_protocol_accounts_before_named_and_does_not_invent_missin
     let rows = super::sorted_account_rows(&accounts);
     assert_eq!(
         rows.iter().map(|row| row.account_name.as_str()).collect::<Vec<_>>(),
-        ["费用账户", "清算账户", "业务A", "业务B"],
+        ["公民付账户", "清算账户", "业务A", "业务B"],
     );
     assert!(rows.iter().all(|row| row.balance_fen.is_none()));
     assert!(super::sorted_account_rows(&[]).is_empty());
 }
 
 #[test]
-fn funds_operations_never_treat_fee_fund_stake_or_clearing_as_ordinary_sources() {
+fn funds_operations_never_treat_pay_fund_stake_or_clearing_as_ordinary_sources() {
     for kind in ["main","named"] {assert_eq!(super::funds_action("transfer",kind),Some(0));}
-    for kind in ["fee","stake","clearing","safety_fund","he","federal_citizen_security_fund","unknown"] {assert_eq!(super::funds_action("transfer",kind),None, "{kind}");}
-    assert_eq!(super::funds_action("sweep","fee"),Some(2));
+    for kind in ["pay","stake","clearing","safety_fund","he","federal_citizen_security_fund","unknown"] {assert_eq!(super::funds_action("transfer",kind),None, "{kind}");}
     assert_eq!(super::funds_action("fund","safety_fund"),Some(1));
     assert_eq!(super::funds_action("fund","he"),Some(0));
     assert_eq!(super::funds_action("fund","federal_citizen_security_fund"),Some(0));
-    for kind in ["main","named","stake","clearing"] {assert_eq!(super::funds_action("sweep",kind),None);assert_eq!(super::funds_action("fund",kind),None);}
+    for kind in ["main","named","stake","clearing"] {assert_eq!(super::funds_action("fund",kind),None);}
 }
 #[test]
 fn funds_decimal_identifiers_preserve_u128_and_reject_noncanonical_values() {

@@ -14,7 +14,7 @@ fn nonempty_remark_fee_rolls_back_after_withdrawal_then_charges_once_on_retry() 
     use frame_support::traits::LockableCurrency;
     new_test_ext().execute_with(|| {
         let funding = nrc_main_account();
-        let payer = nrc_fee_account();
+        let payer = nrc_pay_account();
         let dest = beneficiary_account_id();
         assert_ok!(propose_transfer(
             RuntimeOrigin::signed(nrc_admin(0)),
@@ -62,7 +62,7 @@ fn nonempty_remark_fee_rolls_back_after_withdrawal_then_charges_once_on_retry() 
 #[test]
 fn remark_fee_precheck_includes_ed_and_never_charges_rejected_proposals() {
     new_test_ext().execute_with(|| {
-        let payer = nrc_fee_account();
+        let payer = nrc_pay_account();
         assert_ok!(Balances::force_set_balance(
             RuntimeOrigin::root(),
             payer.clone(),
@@ -110,7 +110,7 @@ fn remark_fee_precheck_includes_ed_and_never_charges_rejected_proposals() {
 }
 
 #[test]
-fn safety_fund_remark_fee_is_paid_only_by_nrc_fee_account() {
+fn safety_fund_remark_fee_is_paid_only_by_nrc_pay_account() {
     for remark in [vec![], b"a".to_vec(), b" ".to_vec(), vec![b'a'; 256]] {
         new_test_ext().execute_with(|| {
             let fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
@@ -126,7 +126,7 @@ fn safety_fund_remark_fee_is_paid_only_by_nrc_fee_account() {
                 remark.clone().try_into().unwrap()
             ));
             let pid = last_proposal_id();
-            assert_eq!(Balances::free_balance(nrc_fee_account()), 10_000);
+            assert_eq!(Balances::free_balance(nrc_pay_account()), 10_000);
             let votes = nrc_pass_pairs();
             assert_ok!(cast_transfer_votes_n(
                 &votes[1..],
@@ -140,7 +140,7 @@ fn safety_fund_remark_fee_is_paid_only_by_nrc_fee_account() {
                     primitives::fee_policy::FLAT_FEE
                 };
             assert_eq!(Balances::free_balance(&fund), 9_000);
-            assert_eq!(Balances::free_balance(nrc_fee_account()), 10_000 - fee);
+            assert_eq!(Balances::free_balance(nrc_pay_account()), 10_000 - fee);
             assert_eq!(Balances::free_balance(nrc_main_account()), 10_000);
         });
     }
@@ -169,7 +169,7 @@ fn nrc_transfer_executes_when_internal_vote_reaches_threshold() {
                 remark.clone().try_into().unwrap(),
             ));
             let pid = last_proposal_id();
-            assert_eq!(Balances::free_balance(nrc_fee_account()), 10_000);
+            assert_eq!(Balances::free_balance(nrc_pay_account()), 10_000);
 
             let vote_pairs = nrc_pass_pairs();
             assert_ok!(cast_transfer_votes_n(
@@ -178,10 +178,10 @@ fn nrc_transfer_executes_when_internal_vote_reaches_threshold() {
                 pid,
             ));
 
-            // 本金只从主账户支出，金额费及非空备注费只从同一 CID 的费用账户支出。 / The principal is only paid from the main account, and the amount fee and non-empty note fee are only paid from the fee account of the same CID.
+            // 本金只从主账户支出，金额费及非空备注费只从同一 CID 的公民付账户支出。 / The principal is only paid from the main account, and the amount fee and non-empty note fee are only paid from the Citizen Pay account of the same CID.
             assert_eq!(Balances::free_balance(&funding_account_id), 9_000);
             assert_eq!(
-                Balances::free_balance(nrc_fee_account()),
+                Balances::free_balance(nrc_pay_account()),
                 9_990
                     - if remark.is_empty() {
                         0
@@ -220,108 +220,10 @@ fn prc_transfer_executes_when_internal_vote_reaches_threshold() {
         ));
 
         assert_eq!(Balances::free_balance(&funding_account_id), 8_000);
-        assert_eq!(Balances::free_balance(prc_fee_account()), 9_990);
+        assert_eq!(Balances::free_balance(prc_pay_account()), 9_990);
         assert_eq!(Balances::free_balance(&dest), 2_000);
         assert!(engingcore::Pallet::<Test>::get_proposal_data(pid).is_some());
     });
-}
-
-#[test]
-fn prc_fee_sweep_rejects_other_cids_and_pays_its_main_at_six_votes() {
-    new_test_ext().execute_with(|| {
-        let cid = prc_actor_cid();
-        let role: RoleCode = test_role_code(PRC)
-            .to_vec()
-            .try_into()
-            .expect("PRC role fits");
-        let amount = 1_000;
-        let fee = primitives::fee_policy::calculate_onchain_fee(amount);
-        assert_noop!(
-            Multisig::propose_sweep_to_main(
-                RuntimeOrigin::signed(prc_admin(0)),
-                cid.clone(),
-                role.clone(),
-                nrc_fee_account(),
-                amount,
-            ),
-            Error::<Test>::InvalidInstitution
-        );
-        assert_ok!(Multisig::propose_sweep_to_main(
-            RuntimeOrigin::signed(prc_admin(0)),
-            cid,
-            role,
-            prc_fee_account(),
-            amount,
-        ));
-        let pid = last_proposal_id();
-        let votes = prc_pass_pairs();
-        assert_eq!(votes.len(), 6);
-        // 发起时已有一票，补四票后仍不得划转。 / There is already one vote at the time of initiation, and it cannot be transferred after making up four votes.
-        assert_ok!(cast_transfer_votes_n(&votes[1..5], 4, pid));
-        assert_eq!(VotingEngine::proposals(pid).unwrap().status, STATUS_VOTING);
-        assert_eq!(Balances::free_balance(prc_main_account()), 10_000);
-        assert_eq!(Balances::free_balance(prc_fee_account()), 10_000);
-
-        assert_ok!(cast_transfer_votes_n(&votes[5..], 1, pid));
-        assert_eq!(
-            VotingEngine::proposals(pid).unwrap().status,
-            STATUS_EXECUTED
-        );
-        assert_eq!(Balances::free_balance(prc_main_account()), 10_000 + amount);
-        assert_eq!(
-            Balances::free_balance(prc_fee_account()),
-            10_000 - amount - fee
-        );
-        assert_eq!(Balances::free_balance(nrc_main_account()), 10_000);
-        assert_eq!(Balances::free_balance(nrc_fee_account()), 10_000);
-        assert_eq!(Balances::free_balance(prb_main_account()), 10_000);
-    });
-}
-
-#[test]
-fn fee_sweep_keeps_ed_and_caps_principal_at_eighty_percent() {
-    let ed = Balances::minimum_balance();
-    // 前两组隔离保留额校验，后两组隔离本金上限。手续费均为 10 分。 / The first two groups are quarantined for verification, and the last two groups are isolated for the upper limit of principal. The handling fee is 10 points.
-    for (available, amount, executes) in [
-        (20, 10, true),
-        (20, 11, false),
-        (1_000, 800, true),
-        (1_000, 801, false),
-    ] {
-        new_test_ext().execute_with(|| {
-            let before = ed + available;
-            assert_ok!(Balances::force_set_balance(
-                RuntimeOrigin::root(),
-                prc_fee_account(),
-                before
-            ));
-            assert_ok!(Multisig::propose_sweep_to_main(
-                RuntimeOrigin::signed(prc_admin(0)),
-                prc_actor_cid(),
-                test_role_code(PRC)
-                    .to_vec()
-                    .try_into()
-                    .expect("PRC role fits"),
-                prc_fee_account(),
-                amount,
-            ));
-            let pid = last_proposal_id();
-            assert_ok!(cast_transfer_votes_n(
-                &prc_pass_pairs()[1..],
-                prc_pass_count() - 1,
-                pid
-            ));
-            let (status, main, fee) = if executes {
-                (STATUS_EXECUTED, 10_000 + amount, before - amount - 10)
-            } else {
-                assert!(engingcore::ProposalExecutionRetryStates::<Test>::contains_key(pid));
-                (STATUS_PASSED, 10_000, before)
-            };
-            assert_eq!(VotingEngine::proposals(pid).unwrap().status, status);
-            assert_eq!(Balances::free_balance(prc_main_account()), main);
-            assert_eq!(Balances::free_balance(prc_fee_account()), fee);
-        });
-    }
 }
 
 #[test]
@@ -348,7 +250,7 @@ fn prb_transfer_executes_when_internal_vote_reaches_threshold() {
         ));
 
         assert_eq!(Balances::free_balance(&funding_account_id), 7_000);
-        assert_eq!(Balances::free_balance(prb_fee_account()), 9_990);
+        assert_eq!(Balances::free_balance(prb_pay_account()), 9_990);
         assert_eq!(Balances::free_balance(&dest), 3_000);
         assert!(engingcore::Pallet::<Test>::get_proposal_data(pid).is_some());
     });
@@ -513,7 +415,7 @@ fn institution_account_transfer_executes_when_internal_vote_reaches_threshold() 
         assert_ok!(cast_transfer_votes_n(&vote_pairs[1..], 1, pid,));
 
         assert_eq!(Balances::free_balance(&funding_account_id), 8_000);
-        assert_eq!(Balances::free_balance(institution_fee_account()), 9_990);
+        assert_eq!(Balances::free_balance(institution_pay_account()), 9_990);
         assert_eq!(Balances::free_balance(&dest), 2_000);
         assert_eq!(
             engingcore::Pallet::<Test>::proposals(pid)
@@ -616,7 +518,7 @@ fn insufficient_balance_is_rejected_on_propose() {
         let funding_account_id = nrc_main_account();
         let dest = beneficiary_account_id();
 
-        // 本金账户只承担本金并保留 ED；费用账户另行承担手续费并保留自己的 ED。 / The principal account only bears the principal and keeps the ED; the fee account bears the handling fee separately and keeps its own ED.
+        // 本金账户只承担本金并保留 ED；公民付账户另行承担手续费并保留自己的 ED。 / The principal account only bears the principal and keeps the ED; the Citizen Pay account bears the handling fee separately and keeps its own ED.
         // 主账户余额 10_000 时，amount=10_000 会越过主账户 ED，必须拒绝。 / When the main account balance is 10_000, amount=10_000 will cross the main account ED and must be rejected.
         assert_noop!(
             propose_transfer(
@@ -630,7 +532,7 @@ fn insufficient_balance_is_rejected_on_propose() {
             Error::<Test>::InsufficientBalance
         );
 
-        // amount=9_999 时主账户恰好保留 ED，费用账户余额也足以支付最低费。 / When amount=9_999, the main account happens to keep ED, and the balance of the fee account is enough to pay the minimum fee.
+        // amount=9_999 时主账户恰好保留 ED，公民付账户余额也足以支付最低费。 / When amount=9_999, the main account happens to keep ED, and the balance of the Citizen Pay account is enough to pay the minimum fee.
         assert_ok!(propose_transfer(
             RuntimeOrigin::signed(nrc_admin(0)),
             Some(nrc_actor_cid()),
@@ -643,11 +545,11 @@ fn insufficient_balance_is_rejected_on_propose() {
 }
 
 #[test]
-fn institution_fee_account_shortage_never_falls_back_to_admin() {
+fn institution_pay_account_shortage_never_falls_back_to_admin() {
     new_test_ext().execute_with(|| {
         let admin = nrc_admin(0);
-        let fee_account = nrc_fee_account();
-        // 即使签名管理员余额充足，机构交易也只能从同一 CID 的费用账户付费。 / Even if the signature administrator has sufficient balance, institutional transactions can only be paid from the fee account of the same CID.
+        let pay_account = nrc_pay_account();
+        // 即使签名管理员余额充足，机构交易也只能从同一 CID 的公民付账户付费。 / Even if the signature administrator has sufficient balance, institutional transactions can only be paid from the Citizen Pay account of the same CID.
         assert_ok!(Balances::force_set_balance(
             RuntimeOrigin::root(),
             admin.clone(),
@@ -655,7 +557,7 @@ fn institution_fee_account_shortage_never_falls_back_to_admin() {
         ));
         assert_ok!(Balances::force_set_balance(
             RuntimeOrigin::root(),
-            fee_account.clone(),
+            pay_account.clone(),
             1,
         ));
 
@@ -671,7 +573,7 @@ fn institution_fee_account_shortage_never_falls_back_to_admin() {
             Error::<Test>::InsufficientFeeBalance
         );
         assert_eq!(Balances::free_balance(admin), 100_000);
-        assert_eq!(Balances::free_balance(fee_account), 1);
+        assert_eq!(Balances::free_balance(pay_account), 1);
     });
 }
 
@@ -752,7 +654,7 @@ fn rejected_proposal_does_not_block_new_proposal() {
             vec![b'a'].try_into().unwrap(),
         ));
         let pid1 = last_proposal_id();
-        assert_eq!(Balances::free_balance(nrc_fee_account()), 10_000);
+        assert_eq!(Balances::free_balance(nrc_pay_account()), 10_000);
 
         let end = engingcore::Pallet::<Test>::proposals(pid1)
             .expect("proposal should exist")
@@ -787,7 +689,7 @@ fn existential_deposit_is_preserved() {
         let funding_account_id = nrc_main_account();
         let dest = beneficiary_account_id();
 
-        // 主账户 10_000 支出 9_999 后保留 ED；手续费由独立费用账户支付。 / Main account 10_000 keeps ED after spending 9_999; the handling fee is paid by the independent fee account.
+        // 主账户 10_000 支出 9_999 后保留 ED；手续费由独立公民付账户支付。 / Main account 10_000 keeps ED after spending 9_999; the handling fee is paid by the independent Citizen Pay account.
         assert_ok!(propose_transfer(
             RuntimeOrigin::signed(nrc_admin(0)),
             Some(nrc_actor_cid()),
@@ -806,7 +708,7 @@ fn existential_deposit_is_preserved() {
         ));
 
         assert_eq!(Balances::free_balance(&funding_account_id), 1);
-        assert_eq!(Balances::free_balance(nrc_fee_account()), 9_990);
+        assert_eq!(Balances::free_balance(nrc_pay_account()), 9_990);
         assert_eq!(Balances::free_balance(&dest), 9_999);
     });
 }
@@ -864,9 +766,9 @@ fn retry_passed_transfer_succeeds_after_failed_auto_execution() {
             RuntimeOrigin::signed(nrc_admin(0)),
             pid
         ));
-        // 重试成功：主账户只转出本金，费用账户单独支付手续费。 / Retry successful: the main account only transfers the principal, and the fee account pays the handling fee separately.
+        // 重试成功：主账户只转出本金，公民付账户单独支付手续费。 / Retry successful: the main account only transfers the principal, and the Citizen Pay account pays the handling fee separately.
         assert_eq!(Balances::free_balance(&funding_account_id), 1_000);
-        assert_eq!(Balances::free_balance(nrc_fee_account()), 9_990);
+        assert_eq!(Balances::free_balance(nrc_pay_account()), 9_990);
         assert_eq!(Balances::free_balance(&dest), 9_000);
     });
 }
@@ -1035,7 +937,7 @@ fn fee_respects_minimum_on_small_amount() {
         let funding_account_id = nrc_main_account();
         let dest = beneficiary_account_id();
 
-        // amount=1 时链上费命中最低值 10；主账户与费用账户分别保留 ED。 / When amount=1, the lowest value of the on-chain fee hit is 10; the main account and fee account keep ED respectively.
+        // amount=1 时链上费命中最低值 10；主账户与公民付账户分别保留 ED。 / When amount=1, the lowest value of the on-chain fee hit is 10; the main account and Citizen Pay account keep ED respectively.
         assert_ok!(propose_transfer(
             RuntimeOrigin::signed(nrc_admin(0)),
             Some(nrc_actor_cid()),
@@ -1054,39 +956,7 @@ fn fee_respects_minimum_on_small_amount() {
         ));
 
         assert_eq!(Balances::free_balance(&funding_account_id), 9_999);
-        assert_eq!(Balances::free_balance(nrc_fee_account()), 9_990);
+        assert_eq!(Balances::free_balance(nrc_pay_account()), 9_990);
         assert_eq!(Balances::free_balance(&dest), 1);
-    });
-}
-
-#[test]
-fn ordinary_institution_fee_sweep_uses_its_own_main_and_frozen_votes() {
-    new_test_ext().execute_with(|| {
-        let main = institution_account_id();
-        let pairs = institution_pairs(3);
-        insert_active_institution_account(&main, pairs.iter().map(|p|p.0.clone()).collect::<Vec<_>>().try_into().unwrap());
-        let _ = Balances::deposit_creating(&main, 10_000);
-        let role: RoleCode = test_role_code(PRIVATE_CODE).to_vec().try_into().unwrap();
-        assert_noop!(Multisig::propose_sweep_to_main(RuntimeOrigin::signed(pairs[0].0.clone()), test_cid_number(), role.clone(), nrc_fee_account(), 100), Error::<Test>::InvalidInstitution);
-        assert_ok!(Multisig::propose_sweep_to_main(RuntimeOrigin::signed(pairs[0].0.clone()), test_cid_number(), role, institution_fee_account(), 100));
-        let id = last_proposal_id();
-        assert_eq!(VotingEngine::proposals(id).unwrap().status, STATUS_VOTING);
-        assert_eq!(Balances::free_balance(&main),10_000);
-        assert_ok!(cast_transfer_votes_n(&pairs[1..],1,id));
-        assert_eq!(VotingEngine::proposals(id).unwrap().status, STATUS_EXECUTED);
-        assert_eq!(Balances::free_balance(&main),10_100);
-        assert_eq!(Balances::free_balance(institution_fee_account()),9_890);
-        assert_eq!(Balances::free_balance(nrc_fee_account()),10_000);
-    });
-}
-#[test]
-fn ordinary_sweep_rejects_missing_or_foreign_main_without_creating_proposal() {
-    new_test_ext().execute_with(|| {
-        let main = institution_account_id();
-        let pairs = institution_pairs(2);
-        insert_active_institution_account(&main, pairs.iter().map(|p|p.0.clone()).collect::<Vec<_>>().try_into().unwrap());
-        INSTITUTION_NAMED_ACCOUNTS.with(|m| {m.borrow_mut().remove(&(test_cid_number().to_vec(),RESERVED_NAME_MAIN.to_vec()));});
-        assert_noop!(Multisig::propose_sweep_to_main(RuntimeOrigin::signed(pairs[0].0.clone()),test_cid_number(),test_role_code(PRIVATE_CODE).to_vec().try_into().unwrap(),institution_fee_account(),100),Error::<Test>::InvalidInstitution);
-        assert_eq!(Balances::free_balance(institution_fee_account()),10_000);
     });
 }

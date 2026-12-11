@@ -34,8 +34,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(131), added: 2606, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:1)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:1 w:1)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalData` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
@@ -71,8 +69,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
             // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 200))
 			.saturating_add(Weight::from_parts(0, 105893))
-			.saturating_add(T::DbWeight::get().reads(10))
-			.saturating_add(T::DbWeight::get().writes(14))
+			.saturating_add(T::DbWeight::get().reads(9))
+			.saturating_add(T::DbWeight::get().writes(13))
 	}
 	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
@@ -88,8 +86,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalOwner` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:3 w:3)
@@ -127,7 +123,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
             // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 120))
 			.saturating_add(Weight::from_parts(0, 649945))
-			.saturating_add(T::DbWeight::get().reads(20))
+			.saturating_add(T::DbWeight::get().reads(19))
 			.saturating_add(T::DbWeight::get().writes(12))
 	}
 	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
@@ -180,8 +176,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::PendingTerminalCleanups` (r:0 w:1)
 	/// Proof: `VotingEngine::PendingTerminalCleanups` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:0 w:1)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:0 w:1)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	fn cancel_passed_proposal() -> Weight {
@@ -194,7 +188,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
             .saturating_add(Weight::from_parts(0, 136))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(T::DbWeight::get().reads(20))
-			.saturating_add(T::DbWeight::get().writes(13))
+			.saturating_add(T::DbWeight::get().writes(12))
 	}
 	/// Storage: `VotingEngine::PendingProposalExecutions` (r:2 w:1)
 	/// Proof: `VotingEngine::PendingProposalExecutions` (`max_values`: None, `max_size`: Some(29), added: 2504, mode: `MaxEncodedLen`)
@@ -204,8 +198,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalOwner` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:3 w:3)
@@ -245,7 +237,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
             // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 128))
 			.saturating_add(Weight::from_parts(0, 105893))
-			.saturating_add(T::DbWeight::get().reads(18))
+			.saturating_add(T::DbWeight::get().reads(17))
 			.saturating_add(T::DbWeight::get().writes(13))
 	}
 	/// Storage: `VotingEngine::CleanupCursor` (r:1 w:1)
@@ -274,8 +266,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::CallbackExecutionScopes` (r:0 w:1)
 	/// Proof: `VotingEngine::CallbackExecutionScopes` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:0 w:1)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:0 w:1)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	fn terminal_item() -> Weight {
@@ -288,7 +278,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
             .saturating_add(Weight::from_parts(0, 56))
 			.saturating_add(Weight::from_parts(0, 105893))
 			.saturating_add(T::DbWeight::get().reads(5))
-			.saturating_add(T::DbWeight::get().writes(5))
+			.saturating_add(T::DbWeight::get().writes(4))
 	}
 	/// Storage: `VotingEngine::ScheduledCleanupHead` (r:1 w:1)
 	/// Proof: `VotingEngine::ScheduledCleanupHead` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
@@ -545,8 +535,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(131), added: 2606, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:1)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:1 w:1)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalData` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
@@ -582,8 +570,8 @@ impl WeightInfo for () {
             // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 200))
 			.saturating_add(Weight::from_parts(0, 105893))
-			.saturating_add(RocksDbWeight::get().reads(10))
-			.saturating_add(RocksDbWeight::get().writes(14))
+			.saturating_add(RocksDbWeight::get().reads(9))
+			.saturating_add(RocksDbWeight::get().writes(13))
 	}
 	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
@@ -599,8 +587,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalOwner` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:3 w:3)
@@ -638,7 +624,7 @@ impl WeightInfo for () {
             // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 120))
 			.saturating_add(Weight::from_parts(0, 649945))
-			.saturating_add(RocksDbWeight::get().reads(20))
+			.saturating_add(RocksDbWeight::get().reads(19))
 			.saturating_add(RocksDbWeight::get().writes(12))
 	}
 	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
@@ -691,8 +677,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::PendingTerminalCleanups` (r:0 w:1)
 	/// Proof: `VotingEngine::PendingTerminalCleanups` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:0 w:1)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:0 w:1)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	fn cancel_passed_proposal() -> Weight {
@@ -705,7 +689,7 @@ impl WeightInfo for () {
             .saturating_add(Weight::from_parts(0, 136))
 			.saturating_add(Weight::from_parts(0, 649945))
 			.saturating_add(RocksDbWeight::get().reads(20))
-			.saturating_add(RocksDbWeight::get().writes(13))
+			.saturating_add(RocksDbWeight::get().writes(12))
 	}
 	/// Storage: `VotingEngine::PendingProposalExecutions` (r:2 w:1)
 	/// Proof: `VotingEngine::PendingProposalExecutions` (`max_values`: None, `max_size`: Some(29), added: 2504, mode: `MaxEncodedLen`)
@@ -715,8 +699,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalOwner` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:3 w:3)
@@ -756,7 +738,7 @@ impl WeightInfo for () {
             // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
             .saturating_add(Weight::from_parts(0, 128))
 			.saturating_add(Weight::from_parts(0, 105893))
-			.saturating_add(RocksDbWeight::get().reads(18))
+			.saturating_add(RocksDbWeight::get().reads(17))
 			.saturating_add(RocksDbWeight::get().writes(13))
 	}
 	/// Storage: `VotingEngine::CleanupCursor` (r:1 w:1)
@@ -785,8 +767,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::CallbackExecutionScopes` (r:0 w:1)
 	/// Proof: `VotingEngine::CallbackExecutionScopes` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SweepProposalActions` (r:0 w:1)
-	/// Proof: `Multisig::SweepProposalActions` (`max_values`: None, `max_size`: Some(137), added: 2612, mode: `MaxEncodedLen`)
 	/// Storage: `Multisig::SafetyFundProposalActions` (r:0 w:1)
 	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	fn terminal_item() -> Weight {
@@ -799,7 +779,7 @@ impl WeightInfo for () {
             .saturating_add(Weight::from_parts(0, 56))
 			.saturating_add(Weight::from_parts(0, 105893))
 			.saturating_add(RocksDbWeight::get().reads(5))
-			.saturating_add(RocksDbWeight::get().writes(5))
+			.saturating_add(RocksDbWeight::get().writes(4))
 	}
 	/// Storage: `VotingEngine::ScheduledCleanupHead` (r:1 w:1)
 	/// Proof: `VotingEngine::ScheduledCleanupHead` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)

@@ -193,7 +193,6 @@ class QrActions {
       _code('register_private_institution_roles');
   static int get multisigTransfer => _code('propose_transfer');
   static int get safetyFundTransfer => _code('propose_safety_fund_transfer');
-  static int get sweepToMain => _code('propose_sweep_to_main');
   static int get bindClearingBank => _code('bind_clearing_bank');
   static int get depositClearingBank => _code('deposit_clearing_bank');
   static int get withdrawClearingBank => _code('withdraw_clearing_bank');
@@ -361,7 +360,6 @@ class PalletRegistry {
   static const int multisigPallet = 17;
   static const int proposeTransferCall = 0;
   static const int proposeSafetyFundCall = 1;
-  static const int proposeSweepCall = 2;
 
   // ---- 协议升级 Upgrade (12) ---- / ---- Protocol Upgrade (12) ----
   static const int upgradePallet = 12;
@@ -1104,16 +1102,13 @@ class PayloadDecoder {
       // ── Multisig(17) ──
       // 投票入口统一到 InternalVote::cast(20.0), / The voting entrance is unified to InternalVote::cast(20.0),
       // 手动重试入口统一到 VotingEngine::retry_passed_proposal(9.4), / Manually retry the entrance to VotingEngine::retry_passed_proposal(9.4),
-      // 本 pallet 仅保留 3 条 propose_X。 / This pallet only retains 3 propose_X.
+      // 本 pallet 保留转账和安全基金提案。 / This pallet exposes transfer and safety fund proposals.
       if (palletIndex == PalletRegistry.multisigPallet) {
         if (callIndex == PalletRegistry.proposeTransferCall) {
           return _decodeProposeTransfer(bytes);
         }
         if (callIndex == PalletRegistry.proposeSafetyFundCall) {
           return _decodeProposeSafetyFund(bytes);
-        }
-        if (callIndex == PalletRegistry.proposeSweepCall) {
-          return _decodeProposeSweep(bytes);
         }
       }
 
@@ -3441,59 +3436,6 @@ class PayloadDecoder {
         'beneficiary_account_id': beneficiary,
         'amount_yuan': '$amountYuan $_unit',
         'remark': remark,
-      },
-    );
-  }
-
-  // Multisig(17) / propose_sweep(2)
-  // 格式：[17][2][actor_cid_number:CidNumber][proposer_role_code:RoleCode] / Format: [17][2][actor_cid_number:CidNumber][proposer_role_code:RoleCode]
-  //      [institution_account_id:AccountId32][amount:u128]
-  static DecodedPayload? _decodeProposeSweep(Uint8List bytes) {
-    var offset = 2;
-    final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) {
-      return null;
-    }
-    offset = actorRead.$2;
-    final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) {
-      return null;
-    }
-    offset = roleRead.$2;
-    if (offset + 32 + 16 > bytes.length) {
-      return null;
-    }
-    final institutionBytes = bytes.sublist(offset, offset + 32);
-    offset += 32;
-    final institutionAccount = _bytesToLowerHex(
-      Uint8List.fromList(institutionBytes),
-    );
-    final amountFen = _readU128Le(bytes, offset);
-    offset += 16;
-    if (!_hasValidSigningTail(bytes, offset)) {
-      return null;
-    }
-    final amountYuan = _fenToYuan(amountFen);
-    return DecodedPayload(
-      action: 'propose_sweep_to_main',
-      summary: _text("机构 {arg0} 费用账户划转 {arg1} {arg2}", [
-        (actorRead.$1).toString(),
-        (amountYuan).toString(),
-        (_unit).toString(),
-      ]),
-      fields: {
-        'actor_cid_number': actorRead.$1,
-        'proposer_role_code': roleRead.$1,
-        'institution_account_id': institutionAccount,
-        'operation_fee_payer_description': _reviewValue(
-          'operation_fee_payer_description',
-          {'actor_cid_number': actorRead.$1},
-        ),
-        'execution_fee_payer_description': _reviewValue(
-          'execution_fee_payer_description',
-          {'actor_cid_number': actorRead.$1},
-        ),
-        'amount_yuan': '$amountYuan $_unit',
       },
     );
   }

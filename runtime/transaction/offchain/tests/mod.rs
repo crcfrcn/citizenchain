@@ -106,7 +106,7 @@ thread_local! {
 const PROPERTY_ACCOUNT: [u8; 32] = [0xef; 32];
 
 /// Mock `CidAccountQuery`:把 `BANK_MAIN_BYTES` 注册为 K1=S 的主账户， / Mock `CidAccountQuery`: Register `BANK_MAIN_BYTES` as the main account of K1=S,
-/// `BANK_FEE_BYTES` 注册为 K1=S 的费用账户,`BANK_CLEARING_BYTES` 注册为清算账户; / `BANK_FEE_BYTES` is registered as a fee account of K1=S, and `BANK_CLEARING_BYTES` is registered as a clearing account;
+/// `BANK_FEE_BYTES` 注册为 K1=S 的公民付账户,`BANK_CLEARING_BYTES` 注册为清算账户; / `BANK_FEE_BYTES` is registered as a Citizen Pay account of K1=S, and `BANK_CLEARING_BYTES` is registered as a clearing account;
 /// `bank_admin()` 是 `BANK_CID` 的管理员。未注册的 CID / 地址走负路径拒绝。 / `bank_admin()` is the administrator of `BANK_CID`. Unregistered CID/address rejects the negative path.
 pub struct MockCid;
 
@@ -123,13 +123,13 @@ impl crate::bank_check::CidAccountQuery<AccountId32> for MockCid {
         if *bytes == BANK_MAIN_BYTES {
             Some((BANK_CID.to_vec(), "主账户".as_bytes().to_vec()))
         } else if *bytes == BANK_FEE_BYTES {
-            Some((BANK_CID.to_vec(), "费用账户".as_bytes().to_vec()))
+            Some((BANK_CID.to_vec(), "公民付账户".as_bytes().to_vec()))
         } else if *bytes == BANK_CLEARING_BYTES {
             Some((BANK_CID.to_vec(), "清算账户".as_bytes().to_vec()))
         } else if *bytes == BANK2_MAIN_BYTES {
             Some((BANK2_CID.to_vec(), "主账户".as_bytes().to_vec()))
         } else if *bytes == BANK2_FEE_BYTES {
-            Some((BANK2_CID.to_vec(), "费用账户".as_bytes().to_vec()))
+            Some((BANK2_CID.to_vec(), "公民付账户".as_bytes().to_vec()))
         } else if *bytes == BANK2_CLEARING_BYTES {
             Some((BANK2_CID.to_vec(), "清算账户".as_bytes().to_vec()))
         } else {
@@ -147,7 +147,7 @@ impl crate::bank_check::CidAccountQuery<AccountId32> for MockCid {
         };
         if account_name == "主账户".as_bytes() {
             Some(AccountId32::new(main))
-        } else if account_name == "费用账户".as_bytes() {
+        } else if account_name == "公民付账户".as_bytes() {
             Some(AccountId32::new(fee))
         } else if account_name == "清算账户".as_bytes() {
             Some(AccountId32::new(clearing))
@@ -191,8 +191,8 @@ impl crate::bank_check::CidAccountQuery<AccountId32> for MockCid {
     }
 }
 
-/// 测试用链上费执行器:真取整(`calculate_onchain_fee`)+ 从费用账户扣款; / Test on-chain fee actuator: real whole (`calculate_onchain_fee`) + deduct money from fee account;
-/// 把费用账户 seed 成不足即可验证 fail-closed 整批回滚。 / If the fee account seed is insufficient, you can verify the fail-closed whole batch of rollback.
+/// 测试用链上费执行器:真取整(`calculate_onchain_fee`)+ 从公民付账户扣款; / Test on-chain fee actuator: real whole (`calculate_onchain_fee`) + deduct money from Citizen Pay account;
+/// 把公民付账户 seed 成不足即可验证 fail-closed 整批回滚。 / If the Citizen Pay account seed is insufficient, you can verify the fail-closed whole batch of rollback.
 pub struct MockOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, u128> for MockOnchainFeeCharger {
     fn charge(
@@ -203,7 +203,7 @@ impl primitives::fee_policy::OnchainFeeCharger<AccountId32, u128> for MockOnchai
         let fee = primitives::fee_policy::calculate_onchain_fee(transaction_amount)
             .saturating_add(if has_remark { primitives::fee_policy::FLAT_FEE } else { 0 });
         // 扣下的 NegativeImbalance 直接丢弃(等额销毁);真实分账由 runtime 的 / The deducted NegativeImbalance is directly discarded (eval destruction); the real account is divided by runtime
-        // OnchainExecutionFeeCharger 走 80/10/10,测试桩只验证费用账户被扣。 / OnchainExecutionFeeCharger goes 80/10/10, and the test pile only verifies that the fee account is deducted.
+        // OnchainExecutionFeeCharger 走 80/10/10,测试桩只验证公民付账户被扣。 / OnchainExecutionFeeCharger goes 80/10/10, and the test pile only verifies that the Citizen Pay account is deducted.
         let _imbalance = <Balances as Currency<AccountId32>>::withdraw(
             payer_account_id,
             fee,

@@ -633,7 +633,6 @@
   "walletThisIsASigning": "මෙය අත්සන් කිරීමේ ඉල්ලීමකි",
   "walletScanThisQrCode": "අත්සන් කිරීමට ඔබගේ නොබැඳි උපාංගය සමඟ මෙම QR කේතය පරිලෝකනය කරන්න.\nපසුව අත්සන ප්‍රතිචාරය පරිලෝකනය කිරීමට පහත බොත්තම භාවිතා කරන්න.",
   "walletScanTheSignatureResponse": "නොබැඳි උපාංගයේ අත්සන ප්‍රතිචාර QR කේතය පරිලෝකනය කරන්න",
-  "submitFeeTransferProposal": "ගාස්තු මාරු කිරීමේ යෝජනාව ඉදිරිපත් කරන්න",
   "accountBalance": "ගිණුම් ශේෂය",
   "transferMoney": "මුදල් මාරුව",
   "transferAmount": "මාරු මුදල",
@@ -821,7 +820,6 @@
   "reviewMintBaseUnitsOf": "මින්ට් {arg1} වත්කම් මූලික ඒකක #{arg0} {arg2} වෙත",
   "reviewProposeRepealingLaw": "අවලංගු කිරීමේ නීතිය #{arg0} ({arg1}) යෝජනා කරන්න",
   "reviewAuthorizeLocalAccessTo": "{arg0} භූමිකාවට දේශීය ප්‍රවේශයට අවසර දෙන්න",
-  "reviewProposeSweepingFundsTo": "ප්‍රධාන ගිණුමට ස්වීප් අරමුදල් යෝජනා කරන්න",
   "reviewProposeChangingPersonalMultisig": "පුද්ගලික multisig පරිපාලකයින් වෙනස් කිරීමට යෝජනා කරන්න",
   "memoFeeNotice": "සංදේශයක් එක් කිරීම සඳහා 1.00 යුවාන් ගාස්තුවක් වැය වේ.",
   "walletThisPasswordIsUsed": "මෙම මුරපදය පසුම්බියේ ගිණුම් ව්‍යුත්පන්න කිරීමට භාවිත වේ. වෙනස් මුරපදවලින් වෙනස් ගිණුම් සාදයි. මුරපදය ආරක්ෂිතව තබා ගන්න. එය නොමැතිව පසුම්බිය ප්‍රතිසාධනය කළ නොහැකිය.",
@@ -865,11 +863,10 @@
   "reviewProposeRuntimeUpgrade": "ධාවන කාල උත්ශ්‍රේණි කිරීම යෝජනා කරන්න",
   "reviewJointRoleVote": "ඒකාබද්ධ භූමිකාව ඡන්දය",
   "reviewRegisterPrivateInstitutionRoles": "පුද්ගලික ආයතනවල භූමිකාවන් සහ පත්වීම් ලියාපදිංචි කරන්න",
-  "reviewOnChainFeeAccount": "{arg0} හි දාම ගාස්තු ගිණුම",
+  "reviewOnChainPayAccount": "{arg0} හි දාම ගාස්තු ගිණුම",
   "walletPettyWalletBalanceOff": "කුඩා පසුම්බි ශේෂය (දාමයෙන් බැහැර නිෂ්කාශන බැංකුව)",
   "reviewNonce": "එක් වරක් භාවිත කරන අහඹු අංකය",
   "reviewSigningAdministratorWallet": "අත්සන් කරන පරිපාලකගේ මුදල් පසුම්බිය",
-  "proposeTransferringFees": "අය කරගත් ගාස්තු මාරු කිරීමට යෝජනා කරන්න",
   "reviewSwapExactInputAmount": "ගෙවන මුදල නියම කර හුවමාරු කරන්න",
   "reviewSwapExactOutputAmount": "ලැබෙන මුදල නියම කර හුවමාරු කරන්න"
 }

@@ -10,7 +10,7 @@ use frame_support::{
     BoundedVec,
 };
 use primitives::{
-    account_derive::{RESERVED_NAME_FEE, RESERVED_NAME_MAIN},
+    account_derive::RESERVED_NAME_MAIN,
     cid::{code::InstitutionCode, number::parse_cid_number_parts_bytes},
     governance_skeleton::fixed_role_seats_by_identity,
     institution_constraints::{
@@ -1388,8 +1388,16 @@ fn convert_institution(
         check_account(public, &cid, &name, &row.account_id)?;
         Ok(row.account_id)
     };
+    let pay_account = AccountId::new(
+        primitives::account_derive::AccountKind::InstitutionPay { cid_number: &cid }
+            .derive(primitives::core_const::CC58_FORMAT),
+    );
+    let reverse: entitybase::RegisteredInstitution<Cid, Name> =
+        get(&storage_key(old, b"AccountRegisteredCid", &pay_account))?;
     frame_support::ensure!(
-        read_account(RESERVED_NAME_MAIN)? != read_account(RESERVED_NAME_FEE)?,
+        reverse.cid_number == cid
+            && read_account(&reverse.account_name)? == pay_account
+            && read_account(RESERVED_NAME_MAIN)? != pay_account,
         invalid()
     );
 
@@ -2165,7 +2173,6 @@ impl Institutions {
                 break;
             }
             if done {
-                crate::configs::AddPrcFeeSweepPermissions::on_runtime_upgrade();
                 break;
             }
         }

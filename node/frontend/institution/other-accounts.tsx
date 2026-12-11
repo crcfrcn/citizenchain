@@ -25,7 +25,7 @@ export function OtherAccountsListPage({ cidNumber, otherAccounts, onBack }: Prop
       </div>
 
       {otherAccounts.length === 0 ? (
-        <p className="no-data">{t("该机构没有其他账户(仅主账户 + 费用账户)")}</p>
+        <p className="no-data">{t("该机构没有其他账户(仅主账户 + 公民付账户)")}</p>
       ) : (
         <div className="institution-row-grid">
           {otherAccounts.map((acc) => (

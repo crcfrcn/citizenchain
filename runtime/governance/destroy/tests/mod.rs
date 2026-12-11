@@ -304,7 +304,7 @@ impl pallet::Config for Test {
     type WeightInfo = ();
 }
 
-/// 销毁执行测试真实按统一公式从机构费用账户扣除链上交易费。 / The on-chain transaction fee is deducted from the institutional fee account according to the unified formula of the destruction execution test.
+/// 销毁执行测试真实按统一公式从机构公民付账户扣除链上交易费。 / The on-chain transaction fee is deducted from the institutional Citizen Pay account according to the unified formula of the destruction execution test.
 pub struct TestOnchainFeeCharger;
 impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(
@@ -332,8 +332,8 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
         if account_name == primitives::account_derive::RESERVED_NAME_MAIN {
             return test_institution_by_cid(cid_number).map(|(_, main_account, _)| main_account);
         }
-        if account_name == primitives::account_derive::RESERVED_NAME_FEE {
-            return test_institution_by_cid(cid_number).map(|(_, _, fee_account)| fee_account);
+        if account_name == primitives::account_derive::RESERVED_NAME_PAY {
+            return test_institution_by_cid(cid_number).map(|(_, _, pay_account)| pay_account);
         }
         None
     }
@@ -364,7 +364,7 @@ fn test_institution_by_cid(
                     engingcore::types::institution_code_from_cid_number(institution.cid_number)
                         .expect("储委会 CID 必须包含有效机构码"),
                     AccountId32::new(institution.main_account),
-                    AccountId32::new(institution.fee_account),
+                    AccountId32::new(institution.pay_account),
                 )
             })
         })
@@ -375,7 +375,7 @@ fn test_institution_by_cid(
                         engingcore::types::institution_code_from_cid_number(institution.cid_number)
                             .expect("省储行 CID 必须包含有效机构码"),
                         AccountId32::new(institution.main_account),
-                        AccountId32::new(institution.fee_account),
+                        AccountId32::new(institution.pay_account),
                     )
                 })
             })
@@ -520,9 +520,9 @@ fn new_test_ext() -> sp_io::TestExternalities {
         (institution_account_id(&nrc_pallet_id()), 1_000),
         (institution_account_id(&prc_pallet_id()), 1_000),
         (institution_account_id(&prb_pallet_id()), 1_000),
-        (AccountId32::new(COUNTRY_CB[0].fee_account), 1_000),
-        (AccountId32::new(COUNTRY_CB[1].fee_account), 1_000),
-        (AccountId32::new(COUNTRY_CH[0].fee_account), 1_000),
+        (AccountId32::new(COUNTRY_CB[0].pay_account), 1_000),
+        (AccountId32::new(COUNTRY_CB[1].pay_account), 1_000),
+        (AccountId32::new(COUNTRY_CH[0].pay_account), 1_000),
     ];
     pallet_balances::GenesisConfig::<Test> {
         balances,

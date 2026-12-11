@@ -47,7 +47,6 @@ pub fn delete_session_best_effort(state: &AppState, request_id: &str, reason: &s
 
 fn funds_purpose(purpose: &str) -> bool {
     matches!(purpose, crate::institutions::PURPOSE_FUNDS_TRANSFER
-        | crate::institutions::PURPOSE_FUNDS_SWEEP
         | crate::institutions::PURPOSE_FUNDS_FUND
         | crate::institutions::PURPOSE_FUNDS_VOTE)
 }
@@ -324,7 +323,7 @@ async fn recheck_business_submit_authorization(
     }
     if builtin_purposes().contains(&session.purpose.as_str()) && state.modules.local.is_none() {
         if matches!(session.purpose.as_str(), crate::institutions::PURPOSE_FUNDS_TRANSFER
-            | crate::institutions::PURPOSE_FUNDS_SWEEP | crate::institutions::PURPOSE_FUNDS_FUND
+            | crate::institutions::PURPOSE_FUNDS_FUND
             | crate::institutions::PURPOSE_FUNDS_VOTE) {
             return crate::institutions::recheck_funds(ctx, session).await;
         }
@@ -793,7 +792,6 @@ pub fn commit_projection(
 pub(crate) fn builtin_purposes() -> Vec<&'static str> {
     vec![
         crate::institutions::PURPOSE_FUNDS_TRANSFER,
-        crate::institutions::PURPOSE_FUNDS_SWEEP,
         crate::institutions::PURPOSE_FUNDS_FUND,
         crate::institutions::PURPOSE_FUNDS_VOTE,
         crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE,

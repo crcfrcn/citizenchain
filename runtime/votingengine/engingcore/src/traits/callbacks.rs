@@ -50,7 +50,6 @@ impl JointVoteResultCallback for () {
 /// - 通过 `ProposalData` 的 `MODULE_TAG` 前缀(或业务独立存储键)认领自己的提案, / - Claim your own proposal through the `MODULE_TAG` prefix (or business-independent storage key) of `ProposalData`,
 ///   不属于自己的提案直接返回 `ProposalExecutionOutcome::Ignored` 跳过; / The Proposal That Does Not Belong To You Directly Return To `ProposalExecutionOutcome::Ignored` Skip;
 /// - `approved = true` 时执行具体业务动作(转账 / 替换管理员 / 销毁 / ...); / - Execute specific business actions when `approved = true` (transfer / replace administrator / destroy / ...);
-/// - `approved = false` 时可选清理业务独立存储(如 `SweepProposalActions`)。 / - When `approved = false`, you can choose to clean up business independent storage (such as `SweepProposalActions`).
 ///
 /// 通过提案的回调由异步执行队列调用；返回 `Err` 只回滚本次业务执行尝试， / The callback of the proposal is called by the asynchronous execution queue; returning `Err` only rolls back the business execution attempt,
 /// 不撤销已经成立的 PASSED 投票判定，并由引擎按指数退避继续重试。 / Do not revoke the PASSED voting judgment that has been established, and the engine will retreat according to the index and continue to try again.

@@ -814,7 +814,7 @@
   "reviewInvalidCcAccountOr": "അസാധുവായ CC58 അക്കൗണ്ട് അല്ലെങ്കിൽ ഫോർമാറ്റ് നമ്പർ.",
   "reviewScanToSignFailed": "സ്കാൻ-ടു-സൈൻ പരാജയപ്പെട്ടു. അഭ്യർത്ഥന വീണ്ടും സ്കാൻ ചെയ്യുക.",
   "reviewTheSigningRequestDoes": "ഒപ്പിടൽ അഭ്യർത്ഥന ഈ സെഷനുമായി പൊരുത്തപ്പെടുന്നില്ല.",
-  "reviewOnChainFeeAccount": "{arg0}-ൻ്റെ ഓൺ-ചെയിൻ ഫീസ് അക്കൗണ്ട്",
+  "reviewOnChainPayAccount": "{arg0}-ൻ്റെ ഓൺ-ചെയിൻ ഫീസ് അക്കൗണ്ട്",
   "walletPayWithMetamaskWallet": "MetaMask വാലറ്റ് ഉപയോഗിച്ച് പണമടയ്ക്കുക",
   "walletEnterTheTopUp": "ടോപ്പ്-അപ്പ് തുക നൽകുക",
   "walletTheTransferMemoCannot": "ട്രാൻസ്ഫർ മെമ്മോ {arg0} ബൈറ്റുകൾ കവിയരുത്. ഇത് നിലവിൽ {arg1} ബൈറ്റുകൾ ഉപയോഗിക്കുന്നു.",
@@ -850,7 +850,6 @@
   "startTransfer": "കൈമാറ്റം ആരംഭിക്കുക",
   "balanceYuan": "ബാലൻസ്: {arg0} യുവാൻ",
   "balanceYuan15": "{arg0}\nബാലൻസ്: {arg1} യുവാൻ",
-  "submitFeeTransferProposal": "ഫീസ് ട്രാൻസ്ഫർ നിർദ്ദേശം സമർപ്പിക്കുക",
   "submitTransferProposal": "കൈമാറ്റ നിർദ്ദേശം സമർപ്പിക്കുക",
   "commentDeleted": "അഭിപ്രായം ഇല്ലാതാക്കി",
   "securityCheckForRegistration": "രജിസ്ട്രേഷനായി സുരക്ഷാ പരിശോധന",
@@ -946,7 +945,6 @@
   "walletRefreshFailedShowingThe": "പുതുക്കൽ പരാജയപ്പെട്ടു. അറിയപ്പെടുന്ന അവസാന ബാലൻസ് കാണിക്കുന്നു.",
   "reviewNonce": "ഒരിക്കൽ മാത്രം ഉപയോഗിക്കുന്ന ക്രമരഹിത സംഖ്യ",
   "reviewSigningAdministratorWallet": "ഒപ്പിടുന്ന അഡ്മിനിസ്‌ട്രേറ്ററുടെ വാലറ്റ്",
-  "proposeTransferringFees": "ഈടാക്കിയ ഫീസ് കൈമാറാൻ നിർദേശിക്കുക",
   "reviewSwapExactInputAmount": "നൽകേണ്ട തുക നിശ്ചയിച്ച് കൈമാറ്റം ചെയ്യുക",
   "reviewSwapExactOutputAmount": "ലഭിക്കേണ്ട തുക നിശ്ചയിച്ച് കൈമാറ്റം ചെയ്യുക"
 }

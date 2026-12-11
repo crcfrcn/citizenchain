@@ -159,9 +159,9 @@ mod institution_constraints {
         assert!(
             kinds.starts_with(&[
                 InstitutionProtocolAccountKind::Main,
-                InstitutionProtocolAccountKind::Fee,
+                InstitutionProtocolAccountKind::Pay,
             ]),
-            "机构协议账户必须以主账户、费用账户开头"
+            "机构协议账户必须以主账户、公民付账户开头"
         );
     }
 
@@ -288,7 +288,6 @@ mod institution_asset {
             InstitutionAssetAction::InstitutionCreateFunding,
             InstitutionAssetAction::MultisigTransferExecute,
             InstitutionAssetAction::MultisigCloseExecute,
-            InstitutionAssetAction::OffchainFeeSweepExecute,
             InstitutionAssetAction::NrcSafetyFundTransfer,
             InstitutionAssetAction::L3DepositIn,
             InstitutionAssetAction::L3WithdrawOut,

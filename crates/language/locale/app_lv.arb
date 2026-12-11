@@ -623,7 +623,6 @@
   "walletConfirmWalletPassword": "Apstipriniet maka paroli",
   "walletSigningAndSubmittingTo": "Parakstīšana un iesniegšana klīringa bankā…",
   "walletThisIsASigning": "Šis ir parakstīšanas pieprasījums",
-  "submitFeeTransferProposal": "Iesniedziet maksas pārskaitīšanas priekšlikumu",
   "uiLogOutUser": "Dzēst pakalpojuma kontu",
   "uiConfirmLogout": "Apstipriniet konta dzēšanu",
   "uiAbandonTheLocalMachine": "Atmest nenosūtīto komentāru par šo ierīci",
@@ -884,10 +883,9 @@
   "reviewAuthorizeSelfServiceCid": "Autorizēt pašapkalpošanās konta pārsaistīšanu CID",
   "reviewProposeRuntimeUpgrade": "Ierosiniet izpildlaika jaunināšanu",
   "reviewJointCitizenVote": "Kopīga pilsoņu balsošana",
-  "reviewOnChainFeeAccount": "Ķēdes maksas konts {arg0}",
+  "reviewOnChainPayAccount": "Ķēdes maksas konts {arg0}",
   "walletPettyWalletBalanceOff": "Mazā maka atlikums (ārpus ķēdes klīringa banka)",
   "reviewNonce": "Vienreiz lietojams nejaušs skaitlis",
   "reviewSigningAdministratorWallet": "Parakstošā administratora maks",
-  "proposeTransferringFees": "Ierosināt pārskaitīt iekasētās maksas",
   "reviewSwapExactOutputAmount": "Maiņa ar fiksētu saņemamo summu"
 }

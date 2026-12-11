@@ -502,8 +502,8 @@ fn reserved_main_account() -> AccountId {
     AccountId::new(primitives::cid::country::country_cb::COUNTRY_CB[1].main_account)
 }
 
-fn reserved_fee_account() -> AccountId {
-    AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].fee_account)
+fn reserved_pay_account() -> AccountId {
+    AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].pay_account)
 }
 
 fn ordinary_account() -> AccountId {

@@ -770,7 +770,6 @@
   "startTransfer": "Započni prijenos",
   "balanceYuan": "Saldo: {arg0} juana",
   "balanceYuan15": "{arg0}\nStanje: {arg1} yuana",
-  "submitFeeTransferProposal": "Pošaljite prijedlog prijenosa naknade",
   "submitTransferProposal": "Podnesite prijedlog za prijenos",
   "commentDeleted": "Komentar izbrisan",
   "securityCheckForRegistration": "Sigurnosna provjera za registraciju",
@@ -845,7 +844,6 @@
   "reviewProposeRepealingLaw": "Predložiti ukidanje zakona #{arg0} ({arg1})",
   "reviewProposeClosingTheAccount": "Predložite zatvaranje računa {arg0} {arg1} i prijenos njegovog stanja na {arg2}",
   "reviewAuthorizeLocalAccessTo": "Odobrite lokalni pristup ulozi {arg0}",
-  "reviewProposeSweepingFundsTo": "Predložite prebacivanje sredstava na glavni račun",
   "reviewProposeChangingPersonalMultisig": "Predloži promjenu osobnih multisig administratora",
   "reviewScheduledRotationOfInstitution": "Planirana rotacija ključeva institucije {arg0} GRANDPA",
   "reviewRevokeOnChainCitizen129": "Opozovite identitet građanina u lancu",
@@ -914,7 +912,6 @@
   "walletInsufficientBalanceAvailableGmb": "Nedovoljna ravnoteža. Dostupno: {arg0} GMB nakon rezervacije egzistencijalnog depozita od {arg1} GMB.",
   "reviewNonce": "Jednokratni nasumični broj",
   "reviewSigningAdministratorWallet": "Novčanik administratora koji potpisuje",
-  "proposeTransferringFees": "Predložite prijenos prikupljenih naknada",
   "reviewSwapExactInputAmount": "Zamjena uz fiksni iznos plaćanja",
   "reviewSwapExactOutputAmount": "Zamjena uz fiksni iznos primitka"
 }

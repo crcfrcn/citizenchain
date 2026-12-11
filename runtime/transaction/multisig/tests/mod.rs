@@ -263,7 +263,6 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32> for TestInstitut
                 business_action_id.action_code,
                 entitybase::business_action::ACTION_MULTISIG_TRANSFER
                     | entitybase::business_action::ACTION_SAFETY_FUND_TRANSFER
-                    | entitybase::business_action::ACTION_FEE_SWEEP_TO_MAIN
             )
     }
 
@@ -577,24 +576,24 @@ fn nrc_main_account() -> AccountId32 {
     AccountId32::new(COUNTRY_CB[0].main_account)
 }
 
-fn nrc_fee_account() -> AccountId32 {
-    AccountId32::new(COUNTRY_CB[0].fee_account)
+fn nrc_pay_account() -> AccountId32 {
+    AccountId32::new(COUNTRY_CB[0].pay_account)
 }
 
 fn prc_main_account() -> AccountId32 {
     AccountId32::new(COUNTRY_CB[1].main_account)
 }
 
-fn prc_fee_account() -> AccountId32 {
-    AccountId32::new(COUNTRY_CB[1].fee_account)
+fn prc_pay_account() -> AccountId32 {
+    AccountId32::new(COUNTRY_CB[1].pay_account)
 }
 
 fn prb_main_account() -> AccountId32 {
     AccountId32::new(COUNTRY_CH[0].main_account)
 }
 
-fn prb_fee_account() -> AccountId32 {
-    AccountId32::new(COUNTRY_CH[0].fee_account)
+fn prb_pay_account() -> AccountId32 {
+    AccountId32::new(COUNTRY_CH[0].pay_account)
 }
 
 fn frg_node() -> &'static primitives::cid::country::country_zf::CountryZf {
@@ -608,8 +607,8 @@ fn frg_main_account() -> AccountId32 {
     AccountId32::new(frg_node().main_account)
 }
 
-fn frg_fee_account() -> AccountId32 {
-    AccountId32::new(frg_node().fee_account)
+fn frg_pay_account() -> AccountId32 {
+    AccountId32::new(frg_node().pay_account)
 }
 
 fn njd_node() -> &'static primitives::cid::country::country_sf::CountrySf {
@@ -623,8 +622,8 @@ fn njd_main_account() -> AccountId32 {
     AccountId32::new(njd_node().main_account)
 }
 
-fn njd_fee_account() -> AccountId32 {
-    AccountId32::new(njd_node().fee_account)
+fn njd_pay_account() -> AccountId32 {
+    AccountId32::new(njd_node().pay_account)
 }
 
 fn nrc_actor_cid() -> CidNumber {
@@ -671,7 +670,7 @@ fn institution_account_id() -> AccountId32 {
     AccountId32::new([0x66; 32])
 }
 
-fn institution_fee_account() -> AccountId32 {
+fn institution_pay_account() -> AccountId32 {
     AccountId32::new([0x67; 32])
 }
 
@@ -722,14 +721,14 @@ fn insert_active_institution_account(
         PRIVATE_CODE,
         primitives::account_derive::RESERVED_NAME_MAIN,
     );
-    let fee_account = institution_fee_account();
+    let pay_account = institution_pay_account();
     register_named_institution_account(
-        fee_account.clone(),
+        pay_account.clone(),
         cid_number.as_slice(),
         PRIVATE_CODE,
-        primitives::account_derive::RESERVED_NAME_FEE,
+        primitives::account_derive::RESERVED_NAME_PAY,
     );
-    let _ = Balances::deposit_creating(&fee_account, 10_000);
+    let _ = Balances::deposit_creating(&pay_account, 10_000);
     set_institution_admins(PRIVATE_CODE, cid_number.as_slice(), admins.to_vec());
     set_institution_threshold(PRIVATE_CODE, cid_number.as_slice(), 2);
 }
@@ -746,19 +745,19 @@ fn insert_active_fixed_institution_account(
         institution_code,
         primitives::account_derive::RESERVED_NAME_MAIN,
     );
-    let fee_account = match institution_code {
-        NRC => nrc_fee_account(),
-        PRC => prc_fee_account(),
-        PRB => prb_fee_account(),
-        FRG => frg_fee_account(),
-        NJD => njd_fee_account(),
+    let pay_account = match institution_code {
+        NRC => nrc_pay_account(),
+        PRC => prc_pay_account(),
+        PRB => prb_pay_account(),
+        FRG => frg_pay_account(),
+        NJD => njd_pay_account(),
         _ => return,
     };
     register_named_institution_account(
-        fee_account,
+        pay_account,
         cid_number_raw,
         institution_code,
-        primitives::account_derive::RESERVED_NAME_FEE,
+        primitives::account_derive::RESERVED_NAME_PAY,
     );
 }
 
@@ -879,11 +878,11 @@ fn new_test_ext() -> sp_io::TestExternalities {
         (prb_main_account(), 10_000),
         (frg_main_account(), 10_000),
         (njd_main_account(), 10_000),
-        (nrc_fee_account(), 10_000),
-        (prc_fee_account(), 10_000),
-        (prb_fee_account(), 10_000),
-        (frg_fee_account(), 10_000),
-        (njd_fee_account(), 10_000),
+        (nrc_pay_account(), 10_000),
+        (prc_pay_account(), 10_000),
+        (prb_pay_account(), 10_000),
+        (frg_pay_account(), 10_000),
+        (njd_pay_account(), 10_000),
     ];
     pallet_balances::GenesisConfig::<Test> {
         balances,

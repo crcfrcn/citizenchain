@@ -6,7 +6,7 @@ import { InstitutionDetailPage } from "./InstitutionDetailPage";
 import { ProposalDetailPage } from "../proposal/ProposalDetailPage";
 import type { RoleSigner } from "./council";
 // 省储行顶级 Section：列表（orgType=2）→ 机构详情 两级导航。 / Provincial Reserve Bank Top Section: List (orgType=2) → Institutional Details Two-level Navigation.
-// 与 PrcSection 同构；唯一差异是 orgTypeFilter=2。省储行同样支持手续费划转提案。 / Homomorphic to PrcSection; the only difference is orgTypeFilter=2. Provincial Reserve Bank also supports the transfer of fee proposals.
+// 与 PrcSection 同构；唯一差异是 orgTypeFilter=2。 / Homomorphic to PrcSection; the only difference is orgTypeFilter=2. Provincial Reserve Bank also supports the transfer of fee proposals.
 import { useState } from 'react';
 
 type PrbView =

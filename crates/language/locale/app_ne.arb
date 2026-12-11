@@ -818,7 +818,7 @@
   "reviewScanToSignFailed": "स्क्यान-टु-साइन असफल भयो। अनुरोध फेरि स्क्यान गर्नुहोस्।",
   "reviewTheSigningRequestDoes": "हस्ताक्षर अनुरोध यस सत्रसँग मेल खाँदैन।",
   "reviewSigningRefusedTheOffline": "हस्ताक्षर अस्वीकार गरियो। अफलाइन साइनिङ स्क्यानर उपलब्ध छैन।",
-  "reviewOnChainFeeAccount": "{arg0} को अन-चेन शुल्क खाता",
+  "reviewOnChainPayAccount": "{arg0} को अन-चेन शुल्क खाता",
   "walletEnterTheTopUp": "शीर्ष-अप रकम प्रविष्ट गर्नुहोस्",
   "walletEachUsDollarBuys": "प्रत्येक अमेरिकी डलरले CitizenCoin को 1,000 युआन किन्छ। टप-अपहरू 1,000 युआनको गुणनमा हुनुपर्छ।",
   "walletVerifyTheOriginalPayment": "मूल भुक्तानी प्रमाणित गर्नुहोस्",
@@ -855,7 +855,6 @@
   "startTransfer": "स्थानान्तरण सुरु गर्नुहोस्",
   "balanceYuan": "मौज्दात: {arg0} युआन",
   "balanceYuan15": "{arg0}\nमौज्दात: {arg1} युआन",
-  "submitFeeTransferProposal": "शुल्क हस्तान्तरण प्रस्ताव पेश गर्नुहोस्",
   "commentDeleted": "टिप्पणी मेटाइयो",
   "securityCheckForRegistration": "दर्ताको लागि सुरक्षा जाँच",
   "signingUnavailableNoValid": "हस्ताक्षर अनुपलब्ध। कुनै वैध वालेट लिङ्क गरिएको छैन।",
@@ -939,7 +938,6 @@
   "walletPettyWalletBalanceOff": "सानो वालेट ब्यालेन्स (अफ-चेन क्लियरिङ बैंक)",
   "reviewNonce": "एक पटक प्रयोग हुने यादृच्छिक सङ्ख्या",
   "reviewSigningAdministratorWallet": "हस्ताक्षर गर्ने प्रशासकको वालेट",
-  "proposeTransferringFees": "उठाइएको शुल्क स्थानान्तरण गर्ने प्रस्ताव राख्नुहोस्",
   "reviewSwapExactInputAmount": "तिर्ने रकम निश्चित गरेर साट्नुहोस्",
   "reviewSwapExactOutputAmount": "पाउने रकम निश्चित गरेर साट्नुहोस्"
 }

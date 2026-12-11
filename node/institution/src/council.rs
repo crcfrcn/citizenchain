@@ -33,9 +33,9 @@ fn joint_vote_weight(org_type: InstitutionType) -> u32 {
 pub(crate) struct InstitutionBalances {
     balance_fen: Option<String>,
     staking_balance_fen: Option<String>,
-    fee_balance_fen: Option<String>,
-    cb_fee_fen: Option<String>,
-    nrc_fee_fen: Option<String>,
+    pay_balance_fen: Option<String>,
+    cb_pay_fen: Option<String>,
+    nrc_pay_fen: Option<String>,
     fund_balance_fen: Option<String>,
     he_balance_fen: Option<String>,
 }
@@ -128,9 +128,9 @@ fn collect_institution_balances(
 
     match entry {
         crate::registry::InstitutionRef::Nrc(_) => {
-            let fee_account_id = entry.fee_account_id();
-            balances.nrc_fee_fen =
-                load_balance_at_block(&fee_account_id, block_hash, "费用账户余额", warnings);
+            let pay_account_id = entry.pay_account_id();
+            balances.nrc_pay_fen =
+                load_balance_at_block(&pay_account_id, block_hash, "公民付账户余额", warnings);
             if let Some(account_id) = entry.fund_account_id() {
                 balances.fund_balance_fen =
                     load_balance_at_block(&account_id, block_hash, "安全基金账户余额", warnings);
@@ -143,20 +143,20 @@ fn collect_institution_balances(
             }
         }
         crate::registry::InstitutionRef::Prc(_) => {
-            let fee_account_id = entry.fee_account_id();
-            balances.cb_fee_fen =
-                load_balance_at_block(&fee_account_id, block_hash, "费用账户余额", warnings);
+            let pay_account_id = entry.pay_account_id();
+            balances.cb_pay_fen =
+                load_balance_at_block(&pay_account_id, block_hash, "公民付账户余额", warnings);
         }
         crate::registry::InstitutionRef::Prb(_) => {
             let Some(stake_account_id) = entry.stake_account_id() else {
                 warnings.push("省储行永久质押账户 AccountId 缺失".to_string());
                 return balances;
             };
-            let fee_account_id = entry.fee_account_id();
+            let pay_account_id = entry.pay_account_id();
             balances.staking_balance_fen =
                 load_balance_at_block(&stake_account_id, block_hash, "永久质押账户余额", warnings);
-            balances.fee_balance_fen =
-                load_balance_at_block(&fee_account_id, block_hash, "费用账户余额", warnings);
+            balances.pay_balance_fen =
+                load_balance_at_block(&pay_account_id, block_hash, "公民付账户余额", warnings);
         }
     }
 
@@ -182,21 +182,21 @@ fn build_institution_detail_sync(
     };
     let balances =
         collect_institution_balances(entry, context.block_hash.as_deref(), &mut context.warnings);
-    let (stake_account_id, fee_account_id, cb_account_id, nrc_account_id, fund_account_id) =
+    let (stake_account_id, pay_account_id, cb_account_id, nrc_account_id, fund_account_id) =
         match entry {
             crate::registry::InstitutionRef::Nrc(_) => (
                 None,
                 None,
                 None,
-                Some(entry.fee_account_id()),
+                Some(entry.pay_account_id()),
                 entry.fund_account_id(),
             ),
             crate::registry::InstitutionRef::Prc(_) => {
-                (None, None, Some(entry.fee_account_id()), None, None)
+                (None, None, Some(entry.pay_account_id()), None, None)
             }
             crate::registry::InstitutionRef::Prb(_) => (
                 entry.stake_account_id(),
-                Some(entry.fee_account_id()),
+                Some(entry.pay_account_id()),
                 None,
                 None,
                 None,
@@ -220,12 +220,12 @@ fn build_institution_detail_sync(
         joint_vote_weight: joint_vote_weight(org_type),
         stake_account_id,
         staking_balance_fen: balances.staking_balance_fen,
-        fee_account_id,
-        fee_balance_fen: balances.fee_balance_fen,
+        pay_account_id,
+        pay_balance_fen: balances.pay_balance_fen,
         cb_account_id,
-        cb_fee_fen: balances.cb_fee_fen,
+        cb_pay_fen: balances.cb_pay_fen,
         nrc_account_id,
-        nrc_fee_fen: balances.nrc_fee_fen,
+        nrc_pay_fen: balances.nrc_pay_fen,
         fund_account_id,
         fund_balance_fen: balances.fund_balance_fen,
         he_account_id: entry.he_account_id(),
@@ -248,9 +248,9 @@ pub(crate) fn build_institution_balance_update_sync(
         cid_number: cid_number.to_string(),
         balance_fen: balances.balance_fen,
         staking_balance_fen: balances.staking_balance_fen,
-        fee_balance_fen: balances.fee_balance_fen,
-        cb_fee_fen: balances.cb_fee_fen,
-        nrc_fee_fen: balances.nrc_fee_fen,
+        pay_balance_fen: balances.pay_balance_fen,
+        cb_pay_fen: balances.cb_pay_fen,
+        nrc_pay_fen: balances.nrc_pay_fen,
         fund_balance_fen: balances.fund_balance_fen,
         he_balance_fen: balances.he_balance_fen,
         warning: join_warnings(context.warnings),
@@ -328,18 +328,18 @@ pub struct InstitutionDetail {
     pub stake_account_id: Option<String>,
     /// 永久质押账户余额（分，仅 PRB）。 / Permanent staking account balance (points, PRB only).
     pub staking_balance_fen: Option<String>,
-    /// 手续费账户 AccountId hex（仅 PRB）。 / Handling fee account AccountId hex (PRB only).
-    pub fee_account_id: Option<String>,
-    /// 手续费账户余额（分，仅 PRB）。 / Handling fee account balance (points, PRB only).
-    pub fee_balance_fen: Option<String>,
-    /// 储委会费用账户 AccountId hex（省储委会，仅 PRC）。 / Reserve Committee fee account AccountId hex (Provincial Reserve Committee, PRC only).
+    /// 公民付账户 AccountId hex（仅 PRB）。 / Citizen Pay account AccountId hex (PRB only).
+    pub pay_account_id: Option<String>,
+    /// 公民付账户余额（分，仅 PRB）。 / Citizen Pay account balance (points, PRB only).
+    pub pay_balance_fen: Option<String>,
+    /// 储委会公民付账户 AccountId hex（省储委会，仅 PRC）。 / Reserve Committee Citizen Pay account AccountId hex (Provincial Reserve Committee, PRC only).
     pub cb_account_id: Option<String>,
-    /// 储委会费用账户余额（分，仅 PRC）。 / Reserve committee fee account balance (points, PRC only).
-    pub cb_fee_fen: Option<String>,
-    /// 国家储委会费用账户 AccountId hex（仅 NRC）。 / National Reserve Committee fee account AccountId hex (NRC only).
+    /// 储委会公民付账户余额（分，仅 PRC）。 / Reserve committee Citizen Pay account balance (points, PRC only).
+    pub cb_pay_fen: Option<String>,
+    /// 国家储委会公民付账户 AccountId hex（仅 NRC）。 / National Reserve Committee Citizen Pay account AccountId hex (NRC only).
     pub nrc_account_id: Option<String>,
-    /// 国家储委会手续费账户余额（分，仅 NRC）。 / The balance of the handling fee account of the National Reserve Board (points, NRC only).
-    pub nrc_fee_fen: Option<String>,
+    /// 国家储委会公民付账户余额（分，仅 NRC）。 / The balance of the Citizen Pay account of the National Reserve Board (points, NRC only).
+    pub nrc_pay_fen: Option<String>,
     /// 国家储委会安全基金账户 AccountId hex（仅 NRC）。 / National Reserve Commission safety fund account AccountId hex (NRC only).
     pub fund_account_id: Option<String>,
     /// 国家储委会安全基金账户余额（分，仅 NRC）。 / National Reserve Committee safety fund account balance (points, NRC only).
@@ -362,12 +362,12 @@ pub struct InstitutionBalanceUpdate {
     pub balance_fen: Option<String>,
     /// 永久质押账户链上余额（分，仅 PRB）。 / Permanent staking account on-chain balance (points, PRB only).
     pub staking_balance_fen: Option<String>,
-    /// 费用账户链上余额（分，仅 PRB）。 / Fee account on-chain balance (points, PRB only).
-    pub fee_balance_fen: Option<String>,
-    /// 省储委会费用账户链上余额（分，仅 PRC）。 / Provincial Reserve Committee fee account on-chain balance (points, PRC only).
-    pub cb_fee_fen: Option<String>,
-    /// 国家储委会费用账户链上余额（分，仅 NRC）。 / National Reserve Committee fee account on-chain balance (points, NRC only).
-    pub nrc_fee_fen: Option<String>,
+    /// 公民付账户链上余额（分，仅 PRB）。 / Citizen Pay account on-chain balance (points, PRB only).
+    pub pay_balance_fen: Option<String>,
+    /// 省储委会公民付账户链上余额（分，仅 PRC）。 / Provincial Reserve Committee Citizen Pay account on-chain balance (points, PRC only).
+    pub cb_pay_fen: Option<String>,
+    /// 国家储委会公民付账户链上余额（分，仅 NRC）。 / National Reserve Committee Citizen Pay account on-chain balance (points, NRC only).
+    pub nrc_pay_fen: Option<String>,
     /// 国家储委会安全基金账户链上余额（分，仅 NRC）。 / Balance on the chain of the safety fund account of the National Reserve Commission (points, NRC only).
     pub fund_balance_fen: Option<String>,
     /// 国家储委会两和基金账户余额（分，仅 NRC）。 / National Reserve Committee Reconciliation Fund account balance, in fen (NRC only).

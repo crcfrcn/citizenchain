@@ -100,9 +100,9 @@ pub mod pallet {
         RewardAccountUnbound,
         /// 全节点奖励账户入账失败，剩余 credit 被销毁。 / The full node reward account failed to be credited, and the remaining credit was destroyed.
         FullnodeResolveFailed,
-        /// 国家储委会手续费账户未配置。 / The handling fee account of the National Reserve Commission has not been configured.
+        /// 国家储委会公民付账户未配置。 / The Citizen Pay account of the National Reserve Commission has not been configured.
         NrcMissing,
-        /// 国家储委会手续费账户入账失败，剩余 credit 被销毁。 / The handling fee account of the National Reserve Committee failed to enter the account, and the remaining credit was destroyed.
+        /// 国家储委会公民付账户入账失败，剩余 credit 被销毁。 / The Citizen Pay account of the National Reserve Committee failed to enter the account, and the remaining credit was destroyed.
         NrcResolveFailed,
         /// 安全基金账户入账失败，剩余 credit 被销毁。 / The safety fund account failed to be credited, and the remaining credit was destroyed.
         SafetyFundResolveFailed,
@@ -199,7 +199,7 @@ const _: () = {
 
 /// 链上交易手续费分配器（统一入口）： / On-chain transaction fee allocator (unified entrance):
 /// - 全节点（绑定账户）分成：`ONCHAIN_FEE_FULLNODE_PERCENT`（80%） / - Full node (binding account) share: `ONCHAIN_FEE_FULLNODE_PERCENT` (80%)
-/// - 国家储委会手续费账户分成：`ONCHAIN_FEE_NRC_PERCENT`（10%） / - The handling fee account of the National Reserve Committee is divided into: `ONCHAIN_FEE_NRC_PERCENT` (10%)
+/// - 国家储委会公民付账户分成：`ONCHAIN_FEE_NRC_PERCENT`（10%） / - The Citizen Pay account of the National Reserve Committee is divided into: `ONCHAIN_FEE_NRC_PERCENT` (10%)
 /// - 安全基金账户分成：`ONCHAIN_FEE_SAFETY_FUND_PERCENT`（10%） / - safety fund account share: `ONCHAIN_FEE_SAFETY_FUND_PERCENT` (10%)
 pub struct OnchainFeeRouter<T, Currency, AuthorFinder, NrcProvider, SafetyFundProvider>(
     PhantomData<(T, Currency, AuthorFinder, NrcProvider, SafetyFundProvider)>,
@@ -238,7 +238,7 @@ pub trait SafetyFundAccountProvider<AccountId> {
 
 /// 统一手续费收取适配器： / Unified handling fee collection adapter:
 /// - 实际投票固定收取 `FLAT_FEE`，普通链上转账非空备注额外收取一次同额费用 / - The actual vote is fixedly charged `FLAT_FEE`, and the non-empty note of ordinary on-chain transfer will be charged an additional fee of the same amount.
-/// - 机构操作按 actor CID 的唯一费用账户收取最低链上交易费 / - Institutional operation charges the minimum on-chain transaction fee according to the unique fee account of actor CID
+/// - 机构操作按 actor CID 的唯一公民付账户收取最低链上交易费 / - Institutional operation charges the minimum on-chain transaction fee according to the unique Citizen Pay account of actor CID
 /// - 链上资金交易按 `ONCHAIN_FEE_RATE` 和 `ONCHAIN_MIN_FEE` 计算 / - ON-CHAIN FUND TRANSACTIONS ARE CALCULATED ACCORDING TO `ONCHAIN_FEE_RATE` AND `ONCHAIN_MIN_FEE`
 /// - 链下清算手续费由清算模块执行，不重复进入链上手续费分账 / - The off-chain liquidation handling fee is executed by the clearing module, and the on-chain handling fee is not repeated.
 /// - 免费调用不扣基础费 / - No basic fee will be deducted for free calls
@@ -498,13 +498,13 @@ where
             }
         }
 
-        // 国家储委会手续费账户分成。 / The handling fee account of the National Reserve Committee is divided.
-        if let Some(nrc_fee_account) = NrcProvider::nrc_account() {
-            if let Err(remaining) = Currency::resolve(&nrc_fee_account, nrc_credit) {
+        // 国家储委会公民付账户分成。 / The Citizen Pay account of the National Reserve Committee is divided.
+        if let Some(nrc_pay_account) = NrcProvider::nrc_account() {
+            if let Err(remaining) = Currency::resolve(&nrc_pay_account, nrc_credit) {
                 let burnt_amount = remaining.peek().saturated_into::<u128>();
                 log::warn!(
                     target: "runtime::onchain",
-                    "nrc fee share: failed to resolve nrc fee account credit: {:?}",
+                    "nrc fee share: failed to resolve nrc Citizen Pay account credit: {:?}",
                     remaining.peek()
                 );
                 emit_fee_share_burn::<T>(pallet::BurnReason::NrcResolveFailed, burnt_amount);
@@ -513,7 +513,7 @@ where
             let burnt_amount = nrc_credit.peek().saturated_into::<u128>();
             log::warn!(
                 target: "runtime::onchain",
-                "nrc fee share: nrc fee account not configured"
+                "nrc fee share: nrc Citizen Pay account not configured"
             );
             emit_fee_share_burn::<T>(pallet::BurnReason::NrcMissing, burnt_amount);
             drop(nrc_credit);

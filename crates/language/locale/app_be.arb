@@ -862,7 +862,6 @@
   "walletInsufficientBalanceAvailableGmb": "Недастатковы баланс. Даступна: {arg0} GMB пасля браніравання экзістэнцыяльнага дэпазіту {arg1} GMB.",
   "reviewNonce": "Аднаразовы выпадковы лік",
   "reviewSigningAdministratorWallet": "Кашалёк адміністратара, які падпісвае",
-  "proposeTransferringFees": "Прапанаваць перавод збораў",
   "reviewSwapExactInputAmount": "Абмен з фіксаванай сумай аплаты",
   "reviewSwapExactOutputAmount": "Абмен з фіксаванай сумай атрымання"
 }

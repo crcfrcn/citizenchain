@@ -217,12 +217,12 @@
   field_label_zh: 生效时间戳
 - field_key: execution_fee_payer_description
   field_label_zh: 执行费付款说明
-  field_value_zh: "{actor_cid_number} 的链上费用账户"
+  field_value_zh: "{actor_cid_number} 的链上公民付账户"
 - field_key: executive_cid_number
   field_label_zh: 行政机构CID
 - field_key: fee_payer_description
   field_label_zh: 费用付款说明
-  field_value_zh: "{actor_cid_number} 的链上费用账户"
+  field_value_zh: "{actor_cid_number} 的链上公民付账户"
 - field_key: houses
   field_label_zh: 表决院
 - field_key: identity_level
@@ -239,7 +239,7 @@
   field_label_zh: 链下费率
 - field_key: operation_fee_payer_description
   field_label_zh: 操作费付款说明
-  field_value_zh: "{actor_cid_number} 的链上费用账户"
+  field_value_zh: "{actor_cid_number} 的链上公民付账户"
 - field_key: personal_account_id
   field_label_zh: 个人多签账户
 - field_key: scope_code

@@ -16,13 +16,13 @@ use crate::cid::code::{
 /// 所有机构共同强制的协议账户。 / Agreement accounts jointly enforced by all institutions.
 pub const COMMON_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
-    InstitutionProtocolAccountKind::Fee,
+    InstitutionProtocolAccountKind::Pay,
 ];
 
 /// 国储会强制协议账户。 / National Reserve Committee compulsory agreement account.
 pub const NRC_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
-    InstitutionProtocolAccountKind::Fee,
+    InstitutionProtocolAccountKind::Pay,
     InstitutionProtocolAccountKind::SafetyFund,
     InstitutionProtocolAccountKind::He,
 ];
@@ -30,28 +30,28 @@ pub const NRC_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
 /// 省储行强制协议账户。 / Provincial Reserve Bank compulsory agreement account.
 pub const PRB_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
-    InstitutionProtocolAccountKind::Fee,
+    InstitutionProtocolAccountKind::Pay,
     InstitutionProtocolAccountKind::Stake,
 ];
 
 /// 清算行资格机构强制协议账户。 / Compulsory agreement account of the qualification institution of the clearing bank.
 ///
-/// 在主账户、费用账户之外多一个「清算账户」,承载扫码支付 L2 清算资金。 / In addition to the main account and fee account, there is an "clearing account" to carry the payment of L2 liquidation funds by scanning the code.
+/// 在主账户、公民付账户之外多一个「清算账户」,承载扫码支付 L2 清算资金。 / In addition to the main account and Citizen Pay account, there is an "clearing account" to carry the payment of L2 liquidation funds by scanning the code.
 /// 适用于 `SFGF` 私法人股份公司,以及父级为 `SFGF` 的 `UNIN` 非法人分支机构; / Applicable to `SFGF` private legal joint stock company and `UNIN` incorporated branches whose parent is `SFGF`;
 /// 注册局登记该机构时自动派生并登记清算账户。 / When the registry registers the institution, it automatically derives and registers the clearing account.
 pub const CORPORATION_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
-    InstitutionProtocolAccountKind::Fee,
+    InstitutionProtocolAccountKind::Pay,
     InstitutionProtocolAccountKind::Clearing,
 ];
 
 /// 联邦安全局(FSC)强制协议账户。 / Federal Security Agency (FSC) mandatory agreement account.
 ///
-/// 联邦安全局在主账户、费用账户之外多一个「联邦公民安全基金」,由该局经投票引擎支出; / The Federal Security Service has an "Federal Citizen Safety Fund" in addition to the main account and fee account, which is spent by the Bureau through the voting engine;
+/// 联邦安全局在主账户、公民付账户之外多一个「联邦公民安全基金」,由该局经投票引擎支出; / The Federal Security Service has an "Federal Citizen Safety Fund" in addition to the main account and Citizen Pay account, which is spent by the Bureau through the voting engine;
 /// 该基金为 FSC 专属,其他机构一律没有。 / The fund is exclusive to FSC, and other institutions do not have it.
 pub const FSC_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
-    InstitutionProtocolAccountKind::Fee,
+    InstitutionProtocolAccountKind::Pay,
     InstitutionProtocolAccountKind::FederalCitizenSecurityFund,
 ];
 
@@ -66,7 +66,7 @@ fn parent_is_joint_stock(parent_cid_number: Option<&[u8]>) -> bool {
         == Some(SFGF)
 }
 
-/// 按制度顺序返回机构必须完整拥有的协议账户类别：第一个是主账户，第二个是费用账户。 / Return the agreement account categories that the institution must have completely in the order of the system: the first is the main account, and the second is the fee account.
+/// 按制度顺序返回机构必须完整拥有的协议账户类别：第一个是主账户，第二个是公民付账户。 / Return the agreement account categories that the institution must have completely in the order of the system: the first is the main account, and the second is the Citizen Pay account.
 /// 公开账户列表应按这两个类别确定首两项。链上按账户名存储，哈希键遍历顺序不表示账户顺序。 / The first two items should be determined according to these two categories in the list of public accounts. It is stored according to the account name on the chain, and the hash key traversal order does not indicate the account order.
 ///
 /// CID 与机构码必须互相匹配；不匹配时返回 `None`，调用方不得自行回落到普通机构规则。 / CID and the institution code must match each other; if it does not match, it will return `None`, and the caller shall not fall back to the ordinary institution rule by itself.

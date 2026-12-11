@@ -57,7 +57,7 @@ fn derive_vector(v: &serde_json::Value) -> [u8; 32] {
             cid_number: cid.expect("缺 cid_number").as_bytes(),
         }
         .derive(CC58_FORMAT),
-        "InstitutionFee" => AccountKind::InstitutionFee {
+        "InstitutionPay" => AccountKind::InstitutionPay {
             cid_number: cid.expect("缺 cid_number").as_bytes(),
         }
         .derive(CC58_FORMAT),
@@ -122,19 +122,19 @@ fn country_literal(cid: &str, kind: &str) -> Option<[u8; 32]> {
                 (CITIZENCHAIN_FOUNDATION.cid_number == cid)
                     .then_some(CITIZENCHAIN_FOUNDATION.main_account)
             }),
-        "InstitutionFee" => COUNTRY_CB
+        "InstitutionPay" => COUNTRY_CB
             .iter()
             .find(|c| c.cid_number == cid)
-            .map(|c| c.fee_account)
+            .map(|c| c.pay_account)
             .or_else(|| {
                 COUNTRY_CH
                     .iter()
                     .find(|c| c.cid_number == cid)
-                    .map(|c| c.fee_account)
+                    .map(|c| c.pay_account)
             })
             .or_else(|| {
                 (CITIZENCHAIN_FOUNDATION.cid_number == cid)
-                    .then_some(CITIZENCHAIN_FOUNDATION.fee_account)
+                    .then_some(CITIZENCHAIN_FOUNDATION.pay_account)
             }),
         "InstitutionStake" => COUNTRY_CH
             .iter()

@@ -12,7 +12,7 @@
     {
       "account_id": "0xfabe3c11d600221ab4156ebaae3c00c8efae939442f4cd1a764cfdf62461a387",
       "cid_number": "LN001-NRC0G-944805165-2026",
-      "kind": "InstitutionFee",
+      "kind": "InstitutionPay",
       "source": "china_cb NRC 中华民族联邦共和国公民储备委员会"
     },
     {
@@ -24,8 +24,8 @@
     {
       "account_id": "0xe4837d50cd5ef677c9b10ea49baf8c7d60cf11b422d748377e9e5f750640e927",
       "cid_number": "GZ018-SFGYR-201206100-2026",
-      "kind": "InstitutionFee",
-      "source": "citizenchain 公民链技术发展基金会费用账户"
+      "kind": "InstitutionPay",
+      "source": "citizenchain 公民链技术发展基金会公民付账户"
     },
     {
       "account_id": "0x4ac779852c175087c445c35efecfef3ce6e0232702152ea2283f0b5ec3952e53",

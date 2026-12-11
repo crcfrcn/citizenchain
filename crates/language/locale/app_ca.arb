@@ -800,7 +800,6 @@
   "walletScanToEnterRecipient": "Escaneja per introduir l''adreça del destinatari",
   "walletWalletAccountsAreThe": "Els comptes de cartera són els comptes que feu servir a CitizenApp. Manteniu la vostra frase de recuperació i la contrasenya de la cartera, si s''ha establert, segures. Si els perds, no es poden recuperar.",
   "startTransfer": "Començar la transferència",
-  "submitFeeTransferProposal": "Presentar la proposta de transferència de quota",
   "submitTransferProposal": "Presentar la proposta de transferència",
   "securityCheckForRegistration": "Comprovació de seguretat per al registre",
   "reviewWasmHash": "WASM　hash",
@@ -960,10 +959,9 @@
   "reviewProposeRuntimeUpgrade": "Proposar una actualització del temps d''execució",
   "reviewJointRoleVote": "Votació de rol conjunta",
   "reviewBaseUnitsUsingDecimals": "{arg0} {arg1} ({arg2} unitats base, utilitzant {arg3} decimals del registre local)",
-  "reviewOnChainFeeAccount": "Compte de comissions en cadena de {arg0}",
+  "reviewOnChainPayAccount": "Compte de comissions en cadena de {arg0}",
   "walletPettyWalletBalanceOff": "Saldo de cartera petita (banc de compensació fora de la cadena)",
   "reviewSigningAdministratorWallet": "Cartera de l’administrador que signa",
-  "proposeTransferringFees": "Proposa un traspàs de les comissions",
   "reviewSwapExactInputAmount": "Intercanvi amb import fix a pagar",
   "reviewSwapExactOutputAmount": "Intercanvi amb import fix a rebre"
 }

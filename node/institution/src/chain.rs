@@ -57,10 +57,10 @@ fn derive_main_account(cid_number: &str) -> AccountId32 {
     )
 }
 
-/// 按 GMB 协议确定性派生机构费用账户 32 字节地址。 / Derive the 32-byte address of the fee account according to the certainty of the GMB protocol.
-fn derive_fee_account(cid_number: &str) -> AccountId32 {
+/// 按 GMB 协议确定性派生机构公民付账户 32 字节地址。 / Derive the 32-byte address of the Citizen Pay account according to the certainty of the GMB protocol.
+fn derive_pay_account(cid_number: &str) -> AccountId32 {
     AccountId32::new(
-        AccountKind::InstitutionFee {
+        AccountKind::InstitutionPay {
             cid_number: cid_number.as_bytes(),
         }
         .derive(CC58_FORMAT),
@@ -116,33 +116,33 @@ pub(crate) fn fetch_institution_detail(
     };
     let manage_pallet = owner.name();
 
-    // 主/费账户地址由 (cid_number, 保留名) 确定性派生(与 InstitutionAccounts 中存储的一致)。 / The address of the master/fee account is derived from (cid_number, reserved name) (consistent with the one stored in InstitutionAccounts).
+    // 主/费账户地址由 (cid_number, 保留名) 确定性派生(与 InstitutionAccounts 中存储的一致)。 / The address of the master/Citizen Pay account is derived from (cid_number, reserved name) (consistent with the one stored in InstitutionAccounts).
     let main_account_id = derive_main_account(cid_number);
-    let fee_account_id = derive_fee_account(cid_number);
+    let pay_account_id = derive_pay_account(cid_number);
     let main_account_bytes: [u8; 32] = main_account_id.clone().into();
     let main_account_hex = format!("0x{}", hex::encode(main_account_bytes));
-    let fee_account_bytes: [u8; 32] = fee_account_id.clone().into();
-    let fee_account_hex = format!("0x{}", hex::encode(fee_account_bytes));
+    let pay_account_bytes: [u8; 32] = pay_account_id.clone().into();
+    let pay_account_hex = format!("0x{}", hex::encode(pay_account_bytes));
 
     // 拉机构下所有账户(InstitutionAccounts[cid_number, *] 是 DoubleMap)。 / All accounts under the organization (InstitutionAccounts[cid_number, *] is DoubleMap).
     let accounts = fetch_institution_accounts(cid_number, manage_pallet, &finalized_hash)?;
     let account_count = accounts.len() as u32;
 
-    // 主账户 / 费用账户 / 其它账户分类；协议账户缺失属于链状态错误，不做派生回落。 / Main account / fee account / other account classification; the missing protocol account belongs to the chain status error, and does not make derivative fallback.
+    // 主账户 / 公民付账户 / 其它账户分类；协议账户缺失属于链状态错误，不做派生回落。 / Main account / Citizen Pay account / other account classification; the missing protocol account belongs to the chain status error, and does not make derivative fallback.
     let mut main_account_info: Option<AccountWithBalance> = None;
-    let mut fee_account_info: Option<AccountWithBalance> = None;
+    let mut pay_account_info: Option<AccountWithBalance> = None;
     let mut other_accounts: Vec<AccountWithBalance> = Vec::new();
     for acc in accounts {
         if acc.account_id == main_account_hex {
             main_account_info = Some(acc);
-        } else if acc.account_id == fee_account_hex {
-            fee_account_info = Some(acc);
+        } else if acc.account_id == pay_account_hex {
+            pay_account_info = Some(acc);
         } else {
             other_accounts.push(acc);
         }
     }
     let main_account_info = main_account_info.ok_or_else(|| "机构缺少唯一主账户".to_string())?;
-    let fee_account_info = fee_account_info.ok_or_else(|| "机构缺少唯一费用账户".to_string())?;
+    let pay_account_info = pay_account_info.ok_or_else(|| "机构缺少唯一公民付账户".to_string())?;
 
     let roles = crate::storage::fetch_roles_at(cid_number, &finalized_hash)?
         .ok_or("同块机构岗位状态缺失")?
@@ -163,7 +163,7 @@ pub(crate) fn fetch_institution_detail(
         full_name,
         institution_code: inst.institution_code,
         main_account_info,
-        fee_account_info,
+        pay_account_info,
         other_accounts,
         threshold,
         roles,
@@ -268,11 +268,18 @@ fn fetch_institution_accounts(
             Some(finalized_hash),
         )?
         .unwrap_or(0);
-        let account_kind = institution_kind_by_name(cid_number.as_bytes(), acc_name.as_bytes())
-            .ok_or_else(|| "机构账户名为空".to_string())?;
+        let (acc_name, account_kind) = if primitives::account_derive::is_institution_pay_account(
+            cid_number.as_bytes(), &account_id_bytes, primitives::core_const::CC58_FORMAT,
+        ) {
+            (primitives::account_derive::RESERVED_NAME_PAY_STR.to_owned(), AccountKind::InstitutionPay { cid_number: cid_number.as_bytes() })
+        } else {
+            let kind = institution_kind_by_name(cid_number.as_bytes(), acc_name.as_bytes())
+                .ok_or_else(|| "机构账户名为空".to_string())?;
+            (acc_name.clone(), kind)
+        };
         let account_kind_label = match account_kind.institution_protocol_kind() {
             Some(InstitutionProtocolAccountKind::Main) => "main",
-            Some(InstitutionProtocolAccountKind::Fee) => "fee",
+            Some(InstitutionProtocolAccountKind::Pay) => "pay",
             Some(InstitutionProtocolAccountKind::Stake) => "stake",
             Some(InstitutionProtocolAccountKind::SafetyFund) => "safety_fund",
             Some(InstitutionProtocolAccountKind::He) => "he",

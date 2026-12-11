@@ -100,7 +100,7 @@ pub struct ProposeAddInstitutionAccountArgs {
 /// `propose_close_*_institution` 完整参数(runtime call index 1)。 / `propose_close_*_institution` complete parameter (runtime call index 1).
 ///
 /// 机构本机构任职人发起「关闭自定义命名账户」内部投票提案。关闭执行时余额扫入 / The person in office of the institution launched an internal voting proposal to "close the custom name account". Turn off the execution and sweep in the balance
-/// `beneficiary_account_id`(本端固定填本机构主账户),费用从费用账户扣。授权同上由 runtime / `beneficiary_account_id` (this terminal is fixed to fill in the main account of this institution), the fee is deducted from the fee account. Authorization is the same as above by runtime
+/// `beneficiary_account_id`(本端固定填本机构主账户),费用从公民付账户扣。授权同上由 runtime / `beneficiary_account_id` (this terminal is fixed to fill in the main account of this institution), the fee is deducted from the Citizen Pay account. Authorization is the same as above by runtime
 /// 在 origin 处以 人员CID有效任职 + `proposer_role_code` 岗位码校验。 / At origin, the personnel CID is valid + `proposer_role_code` job code verification.
 #[derive(Debug, Clone)]
 pub struct ProposeCloseInstitutionArgs {
@@ -137,12 +137,6 @@ pub fn encode_funds_transfer(cid: &[u8], role: &[u8], source: [u8; 32], target: 
     else { call_data.extend(Some(cid.to_vec()).encode()); call_data.extend(Some(role.to_vec()).encode()); }
     call_data.extend((source, target, amount, remark.to_vec()).encode());
     ChainCall { action: chain_action_code(17, index), call_data }
-}
-
-pub fn encode_funds_sweep(cid: &[u8], role: &[u8], source: [u8; 32], amount: u128) -> ChainCall {
-    let mut call_data = vec![17, 2];
-    call_data.extend((cid.to_vec(), role.to_vec(), source, amount).encode());
-    ChainCall { action: chain_action_code(17, 2), call_data }
 }
 
 pub fn encode_funds_vote(proposal_id: u128, role: &[u8], approve: bool) -> ChainCall {

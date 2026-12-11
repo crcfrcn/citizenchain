@@ -9,7 +9,7 @@ use frame_system::pallet_prelude::BlockNumberFor;
 use primitives::{
     account_derive::{
         institution_kind_by_name, institution_protocol_account_name, AccountKind,
-        InstitutionProtocolAccountKind, RESERVED_NAME_FEE, RESERVED_NAME_MAIN,
+        InstitutionProtocolAccountKind, RESERVED_NAME_PAY, RESERVED_NAME_MAIN,
     },
     cid::{
         country::{
@@ -35,7 +35,7 @@ use engingcore::{types::CidNumber, CitizenIdentityReader as _};
 use publicentity::{
     InstitutionAccountInfo, InstitutionAssignment, InstitutionAssignmentSource,
     InstitutionAssignmentStatus, InstitutionInfo, InstitutionRole, InstitutionRoleStatus,
-    LegalRepresentative, RegisteredInstitution, RESERVED_NAME_FEE as PUBLIC_RESERVED_NAME_FEE,
+    LegalRepresentative, RegisteredInstitution, RESERVED_NAME_PAY as PUBLIC_RESERVED_NAME_PAY,
     RESERVED_NAME_MAIN as PUBLIC_RESERVED_NAME_MAIN,
 };
 
@@ -199,7 +199,7 @@ fn insert_derived_public_institution<T: publicentity::Config>(
         cid_number: cid_bytes,
     }
     .derive(primitives::core_const::CC58_FORMAT);
-    let fee = AccountKind::InstitutionFee {
+    let fee = AccountKind::InstitutionPay {
         cid_number: cid_bytes,
     }
     .derive(primitives::core_const::CC58_FORMAT);
@@ -217,7 +217,7 @@ fn insert_derived_public_institution<T: publicentity::Config>(
             institution_kind_by_name(cid_bytes, name).expect("协议账户名必须映射到唯一派生类型");
         let account_id = match kind {
             InstitutionProtocolAccountKind::Main => main,
-            InstitutionProtocolAccountKind::Fee => fee,
+            InstitutionProtocolAccountKind::Pay => fee,
             _ => account_kind.derive(primitives::core_const::CC58_FORMAT),
         };
         insert_derived_account::<T>(
@@ -263,7 +263,7 @@ fn insert_public_institution<T: publicentity::Config>(
     full_name_en: &'static str,
     short_name_en: &'static str,
     main_account: [u8; 32],
-    fee_account: [u8; 32],
+    pay_account: [u8; 32],
 ) {
     let cid = bounded_cid::<T>(cid_number);
     let institution_code = institution_code_from_cid_number(cid_number).unwrap_or_else(|| {
@@ -310,8 +310,8 @@ fn insert_public_institution<T: publicentity::Config>(
     );
     insert_public_account::<T>(
         &cid,
-        bounded_account_name::<T>(RESERVED_NAME_FEE, "费用账户名", cid_number),
-        decode_account::<T>(&fee_account, "费用账户"),
+        bounded_account_name::<T>(RESERVED_NAME_PAY, "公民付账户名", cid_number),
+        decode_account::<T>(&pay_account, "公民付账户"),
     );
     // 创世不铸非法人组织(UNIN)，无父级可传。 / The creation of the world does not cast an unincorporated organization (UNIN), and there is no father level to pass on.
     let required = primitives::institution_constraints::required_protocol_account_kinds(
@@ -323,7 +323,7 @@ fn insert_public_institution<T: publicentity::Config>(
     for kind in required {
         if matches!(
             kind,
-            InstitutionProtocolAccountKind::Main | InstitutionProtocolAccountKind::Fee
+            InstitutionProtocolAccountKind::Main | InstitutionProtocolAccountKind::Pay
         ) {
             continue;
         }
@@ -340,7 +340,7 @@ fn insert_public_institution<T: publicentity::Config>(
         );
     }
     assert_eq!(RESERVED_NAME_MAIN, PUBLIC_RESERVED_NAME_MAIN);
-    assert_eq!(RESERVED_NAME_FEE, PUBLIC_RESERVED_NAME_FEE);
+    assert_eq!(RESERVED_NAME_PAY, PUBLIC_RESERVED_NAME_PAY);
 }
 
 fn insert_fixed_roles<T>(cid_number: &'static str, institution_code: InstitutionCode)
@@ -448,7 +448,7 @@ where
 
 /// 写入公民链技术发展基金会正式创世状态。 / Write to the official creation status of the CitizenChain Technology Development Foundation.
 ///
-/// 机构身份、主账户及费用账户、三个固定岗位、法定代表人资料和 2/3 / Institutional identity, main account and fee account, three fixed positions, legal representative information and 2/3
+/// 机构身份、主账户及公民付账户、三个固定岗位、法定代表人资料和 2/3 / Institutional identity, main account and Citizen Pay account, three fixed positions, legal representative information and 2/3
 /// 内部治理阈值在同一创世构建中完成，任何一项不一致都直接中止创世。 / The internal governance threshold is completed in the same creation construction, and any inconsistency will directly suspend the creation.
 fn insert_citizenchain_foundation<T>()
 where
@@ -528,7 +528,7 @@ where
 
     for (account_name, raw_account) in [
         (RESERVED_NAME_MAIN, foundation.main_account),
-        (RESERVED_NAME_FEE, foundation.fee_account),
+        (RESERVED_NAME_PAY, foundation.pay_account),
     ] {
         let account_name = bounded_name(account_name, "协议账户名");
         let account_id = decode_account::<T>(&raw_account, "基金会协议账户");
@@ -625,7 +625,7 @@ where
             node.full_name_en,
             node.short_name_en,
             node.main_account,
-            node.fee_account,
+            node.pay_account,
         );
         let institution_code = institution_code_from_cid_number(node.cid_number)
             .expect("country_cb cid_number must encode institution code");
@@ -642,7 +642,7 @@ where
             node.full_name_en,
             node.short_name_en,
             node.main_account,
-            node.fee_account,
+            node.pay_account,
         );
         let institution_code = institution_code_from_cid_number(node.cid_number)
             .expect("country_ch cid_number must encode institution code");
@@ -661,7 +661,7 @@ where
             node.full_name_en,
             node.short_name_en,
             node.main_account,
-            node.fee_account,
+            node.pay_account,
         );
     }
     for node in COUNTRY_JC.iter() {
@@ -674,7 +674,7 @@ where
             node.full_name_en,
             node.short_name_en,
             node.main_account,
-            node.fee_account,
+            node.pay_account,
         );
     }
     for node in COUNTRY_SF.iter() {
@@ -687,7 +687,7 @@ where
             node.full_name_en,
             node.short_name_en,
             node.main_account,
-            node.fee_account,
+            node.pay_account,
         );
     }
     for node in COUNTRY_LF.iter() {
@@ -700,7 +700,7 @@ where
             node.full_name_en,
             node.short_name_en,
             node.main_account,
-            node.fee_account,
+            node.pay_account,
         );
     }
     for node in COUNTRY_JY.iter() {
@@ -713,7 +713,7 @@ where
             node.full_name_en,
             node.short_name_en,
             node.main_account,
-            node.fee_account,
+            node.pay_account,
         );
     }
 

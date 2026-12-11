@@ -84,7 +84,7 @@ pub fn execute_clearing_bank_batch<T: Config>(
         u128,
     > = Default::default();
 
-    // 本批累计手续费(收款方主导 → 全部落 actor 费用账户),批尾对其收一次链上交易费。 / The cumulative handling fee of this batch (led by the payee → all in the actor fee account), and the end of the batch will charge an on-chain transaction fee.
+    // 本批累计手续费(收款方主导 → 全部落 actor 公民付账户),批尾对其收一次链上交易费。 / The cumulative handling fee of this batch (led by the payee → all in the actor Citizen Pay account), and the end of the batch will charge an on-chain transaction fee.
     let mut total_batch_fee: u128 = 0;
 
     for item in batch.iter() {
@@ -127,7 +127,7 @@ pub fn execute_clearing_bank_batch<T: Config>(
 
         // 统计付款方清算行即将扣减的总额(用于偿付预检) / Count the total amount to be deducted by the clearing bank of the payer (used for repayment and pre-inspection)
         let item_debit = if item.payer_bank_cid == item.recipient_bank_cid {
-            // 同行:fee 走 fee_account 但本金内部轧差(清算账户净流出 = fee) / Peer: fee go fee_account but the internal difference of principal (net outflow of clearing account = fee)
+            // 同行:fee 走 pay_account 但本金内部轧差(清算账户净流出 = fee) / Peer: fee go pay_account but the internal difference of principal (net outflow of clearing account = fee)
             item.fee_amount
         } else {
             // 跨行:本金 + fee 都从付款方清算账户流出 / Cross-bank: The principal + fee all flow out of the payer's clearing account
@@ -151,13 +151,13 @@ pub fn execute_clearing_bank_batch<T: Config>(
         execute_single_item::<T>(item, now)?;
     }
 
-    // 全批手续费已入账收款方(= actor)费用账户,清算行为这批收益支付一次链上交易费, / The whole batch of handling fees has been entered into the recipient's (= actor) fee account, and this batch of proceeds of the liquidation behavior is paid a on-chain transaction fee,
-    // 走标准 80/10/10 分账。付款账户是费用账户(非清算账户),不碰用户存款准备金 → / Go to the standard 80/10/10 split account. The payment account is a fee account (non-clearing account), which does not touch the user's deposit reserve →
-    // solvency 不受影响。已包在 submit_offchain_batch 的 with_transaction 内:费用账户 / Solvency is not affected. Packaged in with_transaction of submit_offchain_batch: fee account
+    // 全批手续费已入账收款方(= actor)公民付账户,清算行为这批收益支付一次链上交易费, / The whole batch of handling fees has been entered into the recipient's (= actor) Citizen Pay account, and this batch of proceeds of the liquidation behavior is paid a on-chain transaction fee,
+    // 走标准 80/10/10 分账。付款账户是公民付账户(非清算账户),不碰用户存款准备金 → / Go to the standard 80/10/10 split account. The payment account is a Citizen Pay account (non-clearing account), which does not touch the user's deposit reserve →
+    // solvency 不受影响。已包在 submit_offchain_batch 的 with_transaction 内:公民付账户 / Solvency is not affected. Packaged in with_transaction of submit_offchain_batch: Citizen Pay account
     // 不足即整批回滚(S3-① fail-closed)。 / If it is not enough, the whole batch will be rolled back (S3-1 fail-closed).
-    let fee_account = bank_check::fee_account_of::<T>(actor_cid_number.as_slice())?;
+    let pay_account = bank_check::pay_account_of::<T>(actor_cid_number.as_slice())?;
     let onchain_fee_basis: BalanceOf<T> = total_batch_fee.saturated_into();
-    T::OnchainFeeCharger::charge(&fee_account, onchain_fee_basis, false)
+    T::OnchainFeeCharger::charge(&pay_account, onchain_fee_basis, false)
         .map_err(|_| Error::<T>::ClearingBatchOnchainFeeUnpaid)?;
 
     Pallet::<T>::deposit_event(Event::<T>::ClearingBankBatchSettled {
@@ -201,11 +201,11 @@ fn execute_single_item<T: Config>(
         Error::<T>::TxAlreadyProcessed
     );
 
-    // 4. 分账(身份=CID;资金落点=CID 派生清算账户;费用账户=CID 派生费用账户) / 4. Sub-account (identity = CID; fund landing point = CID derived clearing account; fee account = CID derived fee account)
+    // 4. 分账(身份=CID;资金落点=CID 派生清算账户;公民付账户=CID 派生公民付账户) / 4. Sub-account (identity = CID; fund landing point = CID derived clearing account; Citizen Pay account = CID derived Citizen Pay account)
     let payer_cid = &item.payer_bank_cid;
     let recipient_cid = &item.recipient_bank_cid;
     let payer_clearing = bank_check::clearing_account_of::<T>(payer_cid.as_slice())?;
-    let fee_account = bank_check::fee_account_of::<T>(recipient_cid.as_slice())?;
+    let pay_account = bank_check::pay_account_of::<T>(recipient_cid.as_slice())?;
 
     // (S2-①)结算扣款必须过资金白名单:源恒为付款方清算账户,一次门禁覆盖本金 + fee 两笔转出。 / (S2-1) Settlement deduction must pass the white list of funds: Yuanheng is the liquidation account of the payer, and one access control covers the principal + fee two transfers.
     ensure!(
@@ -222,7 +222,7 @@ fn execute_single_item<T: Config>(
     );
 
     if payer_cid == recipient_cid {
-        // 同行:本金在 L2 内部轧差,只 fee 从清算账户流出到费用账户 / Peer: The principal is rolled within L2, and only the fee flows out from the clearing account to the fee account.
+        // 同行:本金在 L2 内部轧差,只 fee 从清算账户流出到公民付账户 / Peer: The principal is rolled within L2, and only the fee flows out from the clearing account to the Citizen Pay account.
         DepositBalance::<T>::mutate(payer_cid, &item.payer_account_id, |b| {
             *b = b.saturating_sub(total_debit);
         });
@@ -234,9 +234,9 @@ fn execute_single_item<T: Config>(
             *t = t.saturating_sub(item.fee_amount);
         });
         let fee_bal: BalanceOf<T> = item.fee_amount.saturated_into();
-        T::Currency::transfer(&payer_clearing, &fee_account, fee_bal, KeepAlive)?;
+        T::Currency::transfer(&payer_clearing, &pay_account, fee_bal, KeepAlive)?;
     } else {
-        // 跨行:本金从付款方清算账户跨行转到收款方清算账户 + fee 转到收款方费用账户 / Cross-bank: The principal is transferred from the payment party's clearing account to the payee's clearing account + fee is transferred to the payee's fee account
+        // 跨行:本金从付款方清算账户跨行转到收款方清算账户 + fee 转到收款方公民付账户 / Cross-bank: The principal is transferred from the payment party's clearing account to the payee's clearing account + fee is transferred to the payee's Citizen Pay account
         let recipient_clearing = bank_check::clearing_account_of::<T>(recipient_cid.as_slice())?;
         let transfer_bal: BalanceOf<T> = item.transfer_amount.saturated_into();
         let fee_bal: BalanceOf<T> = item.fee_amount.saturated_into();
@@ -246,7 +246,7 @@ fn execute_single_item<T: Config>(
             transfer_bal,
             KeepAlive,
         )?;
-        T::Currency::transfer(&payer_clearing, &fee_account, fee_bal, KeepAlive)?;
+        T::Currency::transfer(&payer_clearing, &pay_account, fee_bal, KeepAlive)?;
 
         DepositBalance::<T>::mutate(payer_cid, &item.payer_account_id, |b| {
             *b = b.saturating_sub(total_debit);

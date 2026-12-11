@@ -20,10 +20,10 @@ fn fee_gas(amount: Balance) -> u64 {
 fn signer() -> AccountId {
     pallet_revive::evm::Account::default().substrate_account()
 }
-fn fee_accounts() -> [AccountId; 3] {
+fn pay_accounts() -> [AccountId; 3] {
     [
         AccountId::new([0x73; 32]),
-        AccountId::new(primitives::cid::country::country_cb::COUNTRY_CB[0].fee_account),
+        AccountId::new(primitives::cid::country::country_cb::COUNTRY_CB[0].pay_account),
         AccountId::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT),
     ]
 }
@@ -48,12 +48,12 @@ fn ext() -> sp_io::TestExternalities {
         Executive::initialize_block(&header);
         Timestamp::set_timestamp(1_782_950_400_000);
         Balances::set_balance(&signer(), 10_000_000);
-        for account in fee_accounts() {
+        for account in pay_accounts() {
             Balances::set_balance(&account, 1_000);
         }
         fullnodeissue::RewardAccountIdByMiner::<Runtime>::insert(
             miner_account,
-            fee_accounts()[0].clone(),
+            pay_accounts()[0].clone(),
         );
     });
     ext
@@ -234,7 +234,7 @@ fn signed_eoa_transfers_keep_existing_amount_fee_payer_and_distribution() {
             let fee = primitives::fee_policy::calculate_onchain_fee(amount);
             let before = Balances::free_balance(signer());
             let receiver_before = Balances::free_balance(&receiver);
-            let shares = fee_accounts().map(|account| Balances::free_balance(account));
+            let shares = pay_accounts().map(|account| Balances::free_balance(account));
             let mut transaction = tx(Some(dest), vec![], amount);
             transaction.r#type = Some(kind.into());
             transaction.max_fee_per_gas = Some(primitives::core_const::NATIVE_TO_ETH_RATIO.into());
@@ -244,7 +244,7 @@ fn signed_eoa_transfers_keep_existing_amount_fee_payer_and_distribution() {
             assert_eq!(Balances::free_balance(&receiver), receiver_before + amount);
             assert_eq!(paid_fees(), vec![(signer(), fee)]);
             assert_eq!(
-                fee_accounts().map(|account| Balances::free_balance(account)),
+                pay_accounts().map(|account| Balances::free_balance(account)),
                 [shares[0] + 16, shares[1] + 2, shares[2] + 2]
             );
         }
@@ -713,7 +713,7 @@ fn revert_and_out_of_gas_roll_back_value_storage_and_keep_one_original_fee() {
                 let before = Balances::free_balance(signer());
                 let contract_before = Balances::free_balance(pallet_revive::AccountId32Mapper::<Runtime>::to_account_id(&dest));
                 let storage_before = Revive::get_storage(dest,[0;32]).unwrap();
-                let shares = fee_accounts().map(|account| Balances::free_balance(account));
+                let shares = pay_accounts().map(|account| Balances::free_balance(account));
                 System::reset_events();
                 let transaction = tx(Some(dest),vec![],20_000);
                 apply(transaction);
@@ -722,7 +722,7 @@ fn revert_and_out_of_gas_roll_back_value_storage_and_keep_one_original_fee() {
                 assert_eq!(Balances::free_balance(pallet_revive::AccountId32Mapper::<Runtime>::to_account_id(&dest)),contract_before);
                 assert_eq!(Revive::get_storage(dest,[0;32]).unwrap(),storage_before);
                 assert_eq!(paid_fees(),vec![(signer(),fee)]);
-                assert_eq!(fee_accounts().map(|account| Balances::free_balance(account)),[shares[0]+16,shares[1]+2,shares[2]+2]);
+                assert_eq!(pay_accounts().map(|account| Balances::free_balance(account)),[shares[0]+16,shares[1]+2,shares[2]+2]);
                 let expected: sp_runtime::DispatchError = expected.into();
                 assert!(System::events().iter().any(|event| matches!(
                     event.event, RuntimeEvent::Revive(pallet_revive::Event::EthExtrinsicRevert { dispatch_error }) if dispatch_error == expected

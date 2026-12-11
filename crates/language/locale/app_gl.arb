@@ -794,8 +794,6 @@
   "startTransfer": "Comezar a transferencia",
   "balanceYuan": "Saldo: {arg0} yuan",
   "balanceYuan15": "{arg0}\nSaldo: {arg1} yuan",
-  "submitFeeTransferProposal": "Enviar proposta de transferencia de taxas",
-  "feeTransfer": "{arg0} (transferencia de taxa)",
   "proposeATransfer": "Propoñer unha transferencia",
   "submitTransferProposal": "Presentar proposta de transferencia",
   "changeTheSigningAccount": "Cambia a conta de sinatura vinculada a este CID pola conta seleccionada a continuación. As contas de carteira actuais e novas deben asinar cada unha unha vez, con dúas autorizacións biométricas en total.",
@@ -885,7 +883,6 @@
   "reviewSwapAFixedInput": "Intercambiar unha cantidade de entrada fixa. O intercambio falla se a saída está por debaixo do mínimo.",
   "reviewProposeClosingTheAccount": "Propoñer o peche da conta {arg0} {arg1} e transferir o seu saldo a {arg2}",
   "reviewAuthorizeLocalAccessTo": "Autorizar o acceso local ao rol {arg0}",
-  "reviewProposeSweepingFundsTo": "Propoñer fondos de varrido á conta principal",
   "reviewProposeSafetyFundTransfer": "Propoñer transferencia do fondo de seguridade",
   "reviewScheduledRotationOfInstitution": "Rotación programada das claves da institución {arg0} GRANDPA",
   "reviewProposeEnactingChaptersArticles": "Propoñer a promulgación de “{arg0}” ({arg1} · {arg2}, {arg3} capítulos, {arg4} artigos, efectivos na marca de tempo {arg5})",
@@ -960,6 +957,5 @@
   "reviewJointRoleVote": "Votación de rol conxunto",
   "reviewBaseUnitsUsingDecimals": "{arg0} {arg1} ({arg2} unidades base, usando {arg3} decimais do rexistro local)",
   "walletPettyWalletBalanceOff": "Saldo de carteira pequena (banco de compensación fóra da cadea)",
-  "reviewSigningAdministratorWallet": "Carteira da persoa administradora que asina",
-  "proposeTransferringFees": "Propoñer transferir as comisións cobradas"
+  "reviewSigningAdministratorWallet": "Carteira da persoa administradora que asina"
 }

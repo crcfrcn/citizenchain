@@ -140,9 +140,9 @@ const accountId = (byte: string) => '0x' + byte.repeat(32);
 const heAccountId = accountId('05');
 
 it.each([
-  {orgType:0, expected:['主账户','费用账户','安全基金账户','两和基金账户']},
-  {orgType:1, expected:['主账户','费用账户']},
-  {orgType:2, expected:['主账户','费用账户','永久质押账户']},
+  {orgType:0, expected:['主账户','公民付账户','安全基金账户','两和基金账户']},
+  {orgType:1, expected:['主账户','公民付账户']},
+  {orgType:2, expected:['主账户','公民付账户','永久质押账户']},
 ])('机构类型 $orgType 使用共用账户表并保留返回规则', async ({orgType, expected}) => {
   const cidNumber = 'TEST-CID';
   mocks.invoke.mockImplementation(async (command: string) => {
@@ -151,11 +151,11 @@ it.each([
         return {
           cidNumber, orgType, fullName:'测试机构', roles:[], internalThreshold:2, jointVoteWeight:1,
           mainAccountId:accountId('01'), balanceFen:'100',
-          nrcAccountId:orgType === 0 ? accountId('02') : null, nrcFeeFen:'200',
+          nrcAccountId:orgType === 0 ? accountId('02') : null, nrcPayFen:'200',
           fundAccountId:orgType === 0 ? accountId('03') : null, fundBalanceFen:'300',
           heAccountId:orgType === 0 ? heAccountId : null, heBalanceFen:null,
-          cbAccountId:orgType === 1 ? accountId('02') : null, cbFeeFen:'200',
-          feeAccountId:orgType === 2 ? accountId('02') : null, feeBalanceFen:'200',
+          cbAccountId:orgType === 1 ? accountId('02') : null, cbPayFen:'200',
+          payAccountId:orgType === 2 ? accountId('02') : null, payBalanceFen:'200',
           stakeAccountId:orgType === 2 ? accountId('04') : null, stakingBalanceFen:'400',
         };
       case 'get_role_access': return [];
@@ -184,7 +184,7 @@ it.each([
 });
 
 const mainAccountId = accountId('01');
-const feeAccountId = accountId('02');
+const payAccountId = accountId('02');
 const safetyFundAccountId = accountId('03');
 const signerAccountId = accountId('06');
 const receiver = accountIdToCc58(accountId('07'));
@@ -195,19 +195,19 @@ const powParams = {
   adjustmentInterval: 20, maxAdjustUpFactor: 2, maxAdjustDownDivisor: 2,
 };
 
-function mockTransferInstitution(orgType: number, canProposeSweep: boolean) {
+function mockTransferInstitution(orgType: number) {
   mocks.invoke.mockImplementation(async (command: string) => {
     switch (command) {
       case 'get_institution_detail':
         return {
           cidNumber: transferCid, orgType, fullName: '测试转账机构',
           mainAccountId, balanceFen: '999999', internalThreshold: 6, jointVoteWeight: 1,
-          nrcAccountId: orgType === 0 ? feeAccountId : null,
-          cbAccountId: orgType === 1 ? feeAccountId : null,
-          feeAccountId: orgType === 2 ? feeAccountId : null,
+          nrcAccountId: orgType === 0 ? payAccountId : null,
+          cbAccountId: orgType === 1 ? payAccountId : null,
+          payAccountId: orgType === 2 ? payAccountId : null,
           fundAccountId: orgType === 0 ? safetyFundAccountId : null,
           heAccountId: orgType === 0 ? heAccountId : null,
-          roles:[{roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:'委员',seats:19,active:true,termRequired:false,permissions:[{moduleTag:'multisig',actionCode:0,operation:0},{moduleTag:'multisig',actionCode:1,operation:0},{moduleTag:'gra-key',actionCode:1,operation:0},{moduleTag:'rt-upg',actionCode:0,operation:0},...(canProposeSweep?[{moduleTag:'multisig',actionCode:2,operation:0}]:[])],assignments:[{personCid:'fixture-person',accountId:signerAccountId,bindingRevision:'1',familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00'}]}],
+          roles:[{roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:'委员',seats:19,active:true,termRequired:false,permissions:[{moduleTag:'multisig',actionCode:0,operation:0},{moduleTag:'multisig',actionCode:1,operation:0},{moduleTag:'gra-key',actionCode:1,operation:0},{moduleTag:'rt-upg',actionCode:0,operation:0}],assignments:[{personCid:'fixture-person',accountId:signerAccountId,bindingRevision:'1',familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00'}]}],
         };
       case 'get_role_access':return[{cidNumber:transferCid,personCid:'fixture-person',roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',accountId:signerAccountId,bindingRevision:'1',activatedAtMs:1000}];
       case 'get_institution_proposal_page': return { items: [], hasMore: false };
@@ -246,7 +246,7 @@ function installDialogMock() {
 
 it.each([0, 1, 2])('机构类型 %s 的账户说明逐字匹配，按机构区分专用账户并支持点外部关闭', async (orgType) => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(orgType, true);
+  mockTransferInstitution(orgType);
   const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
   try {
     const accounts = await screen.findByRole('region', {name:'账户列表'});
@@ -258,8 +258,7 @@ it.each([0, 1, 2])('机构类型 %s 的账户说明逐字匹配，按机构区�
     const help = screen.getByRole('dialog', {name:'机构账户说明'});
     expect(within(help).getByRole('heading', {name:'机构账户说明'})).toBeTruthy();
     expect(within(help).getAllByRole('listitem').map(item => item.textContent)).toEqual([
-      '所有机构均有1个主账户和1个费用账户，主账户和费用账户不可注销，所有机构特指链上注册的机构。',
-      '主账户用于该机构持有资金，费用账户用于支付该机构交易产生的手续费等费用，费用账户只能向主账户转账。',
+      '所有机构均有1个主账户和1个公民付账户，主账户和公民付账户不可注销，所有机构特指链上注册的机构。',
       '机构可注册更多账户，机构账户由账户名称+身份CID号经哈希运算后产生，故一个身份CID号+不同账户名称可产生无限多的机构账户。',
       '机构账户发起转账交易的，必须由该机构有权岗位人员发起转账提案，按冻结岗位票据内部投票通过后执行。',
       ...(orgType === 0 ? [
@@ -285,11 +284,8 @@ const transferCases = [
   { button: '转账', title: '发起转账提案', orgType: 2, source: mainAccountId, call: 'transfer' },
   { button: '两和基金转账', title: '两和基金转账提案', orgType: 0, source: heAccountId, call: 'transfer' },
   { button: '安全基金转账', title: '安全基金转账提案', orgType: 0, source: safetyFundAccountId, call: 'safety_fund' },
-  { button: '手续费划转', title: '手续费划转提案', orgType: 1, source: feeAccountId, call: 'sweep' },
 ].flatMap((testCase) => {
-  const addresses: { addressKind: string; recipient: string | null }[] = testCase.call === 'sweep'
-    ? [{ addressKind: '固定主账户', recipient: null }]
-    : [
+  const addresses = [
       { addressKind: 'CC58', recipient: receiver },
       { addressKind: '以太坊', recipient: ethereumReceiver },
     ];
@@ -297,10 +293,9 @@ const transferCases = [
 });
 
 it.each([
-  ['发起转账提案', '转账提案说明', '转账本金由主账户支付，金额手续费由本机构费用账户支付。'],
-  ['手续费划转提案', '手续费划转提案说明', '单次划转本金不得超过可用余额的80%；可用余额按账户余额扣除链上最低保留余额计算。'],
-  ['安全基金转账提案', '安全基金转账提案说明', '转账本金由安全基金账户支付，金额手续费由国家储委会费用账户支付。'],
-  ['两和基金转账提案', '两和基金转账提案说明', '转账本金由两和基金账户支付，金额手续费由国家储委会费用账户支付。'],
+  ['发起转账提案', '转账提案说明', '转账本金由主账户支付，金额手续费由本机构公民付账户支付。'],
+  ['安全基金转账提案', '安全基金转账提案说明', '转账本金由安全基金账户支付，金额手续费由国家储委会公民付账户支付。'],
+  ['两和基金转账提案', '两和基金转账提案说明', '转账本金由两和基金账户支付，金额手续费由国家储委会公民付账户支付。'],
   ['验证密钥', '验证密钥说明', '正常更换由有权限的委员发起，同时验证旧、新密钥的签名证明，无须内部投票。'],
   ['协议升级', '协议升级提案说明', '用于更新全链公民协议，即公民链Runtime运行时协议。'],
   ['决议发行提案', '决议发行提案说明', '收款账户须与链上允许的省储委会账户集合一致，各项分配金额合计必须等于发行总额。'],
@@ -369,7 +364,7 @@ it('协议升级提案说明逐字采用确认文案', () => {
 
 it.each(transferCases)('$button 在原机构详情上方弹出，使用 $addressKind 收款地址签名和提交', async ({ button, title, orgType, source, call, recipient }) => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(orgType, true);
+  mockTransferInstitution(orgType);
   const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
   try {
     const trigger = await screen.findByRole('button', { name: button });
@@ -393,20 +388,13 @@ it.each(transferCases)('$button 在原机构详情上方弹出，使用 $address
     const role = orgType === 2 ? 'DIRECTOR' : 'COMMITTEE_MEMBER';
     expect(signingPanel.queryByLabelText('提案发起岗位码')).toBeNull();
     fireEvent.change(signingPanel.getByLabelText(/金额/), { target: { value: '10.00' } });
-    if (recipient === null) {
-      const destination = signingPanel.getByLabelText('收款地址（本机构主账户）') as HTMLInputElement;
-      expect(destination.readOnly).toBe(true);
-      expect(destination.value).toBe(accountIdToCc58(mainAccountId));
-      expect(signingPanel.getByText(/至少保留 1\.11 元.*80%/)).toBeTruthy();
-    } else {
-      fireEvent.change(signingPanel.getByLabelText('收款地址'), { target: { value: recipient } });
-    }
+    fireEvent.change(signingPanel.getByLabelText('收款地址'), { target: { value: recipient } });
     fireEvent.click(signingPanel.getByRole('button', { name: '签名' }));
     const scanner = await signingPanel.findByRole('button', { name: '扫描签名响应' });
     expect(screen.getByRole('dialog', { name: title })).toBe(signingDialog);
     const requestArgs = {
       actorCidNumber: transferCid, proposerRoleCode: role, institutionAccountId: source, amountYuan: 10,
-      ...(recipient === null ? {} : { beneficiaryCc58Address: recipient, remark: '' }),
+      beneficiaryCc58Address: recipient, remark: '',
     };
     expect(mocks.invoke).toHaveBeenCalledWith(`build_multisig_${call}_request`, { signerPublicKey: signerAccountId, ...requestArgs });
     fireEvent.click(scanner);
@@ -428,7 +416,7 @@ it.each([
   { title: '协议升级', orgType: 0, build: 'build_propose_upgrade_request', submit: 'submit_propose_upgrade' },
 ])('$title 保留机构详情并在同一弹窗完成签名和刷新', async ({ title, orgType, build, submit }) => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(orgType, true);
+  mockTransferInstitution(orgType);
   const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
   try {
     const trigger = await screen.findByRole('button', { name: title });
@@ -473,7 +461,7 @@ it.each([
 
 it.each([false, true])('协议升级高级设置默认收起，编辑再收起=%s 时构建和提交保留完整PoW参数', async (editParameters) => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(0, true);
+  mockTransferInstitution(0);
   const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
   try {
     fireEvent.click(await screen.findByRole('button', {name:'协议升级'}));
@@ -525,7 +513,7 @@ it.each([false, true])('协议升级高级设置默认收起，编辑再收起=%
 
 it('协议升级理由和路径的首尾空白在构建与提交时保持相同规范化', async () => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(0, true);
+  mockTransferInstitution(0);
   vi.mocked(pickUpgradeFile).mockResolvedValueOnce('  /tmp/fixture-runtime.wasm  ');
   const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
   try {
@@ -554,7 +542,7 @@ it.each([
   {reason:'中'.repeat(342), bytes:1026, allowed:false},
 ])('协议升级理由按UTF8的 $bytes 字节边界在扫码前校验', async ({reason, bytes, allowed}) => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(0, true);
+  mockTransferInstitution(0);
   const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
   try {
     fireEvent.click(await screen.findByRole('button', {name:'协议升级'}));
@@ -580,7 +568,7 @@ it.each([
 
 it.each(['0', '1.5', '4294967296'])('协议升级在扫码前拒绝无效PoW整数 %s', async (value) => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(0, true);
+  mockTransferInstitution(0);
   const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
   try {
     fireEvent.click(await screen.findByRole('button', {name:'协议升级'}));
@@ -601,7 +589,7 @@ it.each(['0', '1.5', '4294967296'])('协议升级在扫码前拒绝无效PoW整�
 
 it('协议升级读取参数失败后可就地重试，保留理由、文件与管理员', async () => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(0, true);
+  mockTransferInstitution(0);
   const original = mocks.invoke.getMockImplementation()!;
   let reads = 0;
   mocks.invoke.mockImplementation(async (command: string, ...args: unknown[]) => {
@@ -638,7 +626,7 @@ it('协议升级读取参数失败后可就地重试，保留理由、文件与�
 
 it('协议升级的节点预检拒绝在二维码生成前展示，重试保留原输入', async () => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(0, true);
+  mockTransferInstitution(0);
   const original = mocks.invoke.getMockImplementation()!;
   mocks.invoke.mockImplementation(async (command: string, ...args: unknown[]) => {
     if (command === 'build_propose_upgrade_request') throw new Error('当前 Runtime 不支持该 PoW 算法版本');
@@ -665,16 +653,6 @@ it('协议升级的节点预检拒绝在二维码生成前展示，重试保留�
     view.unmount();
     restoreDialog();
   }
-});
-
-it('省储委会在链上没有划转发起权时不可打开手续费划转', async () => {
-  mockTransferInstitution(1, false);
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
-  const sweep = await screen.findByRole('button', { name: '手续费划转' }) as HTMLButtonElement;
-  expect(sweep.disabled).toBe(true);
-  fireEvent.click(sweep);
-  expect(screen.queryByRole('dialog')).toBeNull();
-  view.unmount();
 });
 
 function activationRequest(seconds=300){return {requestId:'role-request',requestJson:JSON.stringify({e:Math.floor(Date.now()/1000)+seconds}),expectedPayloadHash:'hash',payloadHex:'0x00'};}

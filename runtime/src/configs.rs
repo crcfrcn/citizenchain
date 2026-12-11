@@ -106,92 +106,17 @@ type SingleBlockMigrations = (
     crate::migrations::RenamePallets,
     crate::migrations::Institutions,
     crate::migrations::genesis_registry::GenesisRegistry,
-    AddPrcFeeSweepPermissions,
+    WidenProposalIds,
     crate::migrations::GrandpaKeys,
     crate::migrations::EvmBackfill,
 );
 
-const PRC_FEE_SWEEP_MIGRATED: &[u8] = b":citizenchain:prc-fee-sweep-permissions:v1";
+pub struct WidenProposalIds;
 
-type PrcFeeSweepPermissionUpdates = Vec<(
-    publicentity::pallet::CidNumberOf<Runtime>,
-    publicentity::RolePermissionsOf<Runtime>,
-)>;
-
-pub struct AddPrcFeeSweepPermissions;
-
-impl AddPrcFeeSweepPermissions {
-    fn prepare() -> Result<(publicentity::RoleCodeOf, PrcFeeSweepPermissionUpdates), &'static str> {
-        use entitybase::business_action::{ACTION_FEE_SWEEP_TO_MAIN, MODULE_MULTISIG};
-        use primitives::cid::country::country_cb::COUNTRY_CB;
-        use primitives::cid::code::{institution_code_from_cid_number, PRC};
-        use primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER;
-
-        let role_code: publicentity::RoleCodeOf = ROLE_CODE_COMMITTEE_MEMBER
-            .to_vec()
-            .try_into()
-            .map_err(|_| "PRC fee sweep migration: invalid committee role code")?;
-        let module_tag: publicentity::ModuleTagOf = MODULE_MULTISIG
-            .to_vec()
-            .try_into()
-            .map_err(|_| "PRC fee sweep migration: invalid module tag")?;
-        let mut updates = Vec::new();
-
-        for institution in COUNTRY_CB
-            .iter()
-            .filter(|entry| institution_code_from_cid_number(entry.cid_number) == Some(PRC))
-        {
-            let cid = publicentity::pallet::CidNumberOf::<Runtime>::try_from(
-                institution.cid_number.as_bytes().to_vec(),
-            )
-            .map_err(|_| "PRC fee sweep migration: invalid institution CID")?;
-            let role = publicentity::InstitutionRoles::<Runtime>::get(&cid, &role_code)
-                .ok_or("PRC fee sweep migration: fixed committee role missing")?;
-            if role.cid_number != cid
-                || role.role_code != role_code
-                || role.role_status != entitybase::InstitutionRoleStatus::Active
-            {
-                return Err("PRC fee sweep migration: invalid fixed committee role");
-            }
-
-            let mut permissions =
-                publicentity::InstitutionRolePermissions::<Runtime>::try_get(&cid, &role_code)
-                    .map_err(|_| "PRC fee sweep migration: committee permissions missing")?;
-            let old_len = permissions.len();
-            for operation in [
-                RolePermissionOperation::Propose,
-                RolePermissionOperation::Vote,
-            ] {
-                let permission = entitybase::RoleBusinessPermission {
-                    role_subject: entitybase::RoleSubject {
-                        cid_number: cid.clone(),
-                        role_code: role_code.clone(),
-                    },
-                    business_action_id: entitybase::BusinessActionId {
-                        module_tag: module_tag.clone(),
-                        action_code: ACTION_FEE_SWEEP_TO_MAIN,
-                    },
-                    operation,
-                };
-                if !permissions.contains(&permission) {
-                    permissions.try_push(permission).map_err(|_| {
-                        "PRC fee sweep migration: committee permissions at capacity"
-                    })?;
-                }
-            }
-            if permissions.len() != old_len {
-                updates.push((cid, permissions));
-            }
-        }
-        Ok((role_code, updates))
-    }
-}
-
-impl OnRuntimeUpgrade for AddPrcFeeSweepPermissions {
+impl OnRuntimeUpgrade for WidenProposalIds {
     fn on_runtime_upgrade() -> Weight {
         let db = RocksDbWeight::get();
         // 提案编号原地扩宽：复用现有升级入口与 VotingEngine 存储版本，不增模块或存储表。 / In-place expansion of the proposal number: reuse the existing upgrade entrance and VotingEngine storage version without adding modules or storage tables.
-        // 必须独立于下面的权限迁移标记，否则已经补过权限的节点会漏掉提案转换。 / It must be independent of the following permission migration mark, otherwise the node that has been made up for the permission will miss the proposal conversion.
         use codec::{DecodeAll, Encode};
         use frame_support::{storage::{with_transaction, TransactionOutcome}, traits::StorageVersion,
         };
@@ -277,7 +202,6 @@ impl OnRuntimeUpgrade for AddPrcFeeSweepPermissions {
                     (b"PrivateEntity", b"InstitutionPendingClose", 0, 1),
                     (b"PrivateEntity", b"InstitutionPendingAdd", 0, 1),
                     (b"Multisig", b"SafetyFundProposalActions", 1, 0),
-                    (b"Multisig", b"SweepProposalActions", 1, 0),
                     (b"ResolutionIssue", b"Executed", 2, 0),
                     (b"ResolutionIssue", b"EverExecuted", 2, 0),
                     (b"GrandpaKeyChange", b"ActiveEmergencyRecoveryByInstitution", 0, 1,
@@ -380,53 +304,7 @@ impl OnRuntimeUpgrade for AddPrcFeeSweepPermissions {
             proposal_weight = proposal_weight.saturating_add(result.expect("提案编号原地转换必须完整成功"));
         }
 
-        // 提案转换仍在原入口执行。权限补齐等到机构键搬完才读取新的类型化存储。 / The proposal conversion is still being carried out at the original entrance. The permission is completed until the mechanism key is moved before reading the new typed storage.
-        if crate::migrations::Institutions::pending() {
-            return proposal_weight.saturating_add(db.reads(1));
-        }
-        if frame_support::storage::unhashed::get::<bool>(PRC_FEE_SWEEP_MIGRATED) == Some(true) {
-            return proposal_weight.saturating_add(db.reads(1));
-        }
-        // 每个固定 CID 最多读取岗位和权限各一次，另计迁移标记。 / Each fixed CID can read the position and permissions at most once, and the migration mark is included.
-        let reads = 1 + 2 * primitives::cid::country::country_cb::COUNTRY_CB.len() as u64;
-        // 先验证所有目标并准备有界权限列表，再写入，避免只更新部分省储委会。 / First, verify all the targets and prepare a list of bounded permissions, and then write them down to avoid updating only some of the provincial reserve committees.
-        let (role_code, updates) = match Self::prepare() {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                sp_runtime::print(error);
-                return proposal_weight.saturating_add(db.reads(reads));
-            }
-        };
-        let writes = updates.len() as u64 + 1;
-        for (cid, permissions) in updates {
-            publicentity::InstitutionRolePermissions::<Runtime>::insert(
-                cid,
-                &role_code,
-                permissions,
-            );
-        }
-        frame_support::storage::unhashed::put(PRC_FEE_SWEEP_MIGRATED, &true);
-        proposal_weight.saturating_add(db.reads_writes(reads, writes))
-    }
-
-    #[cfg(feature = "try-runtime")]
-    fn pre_upgrade() -> Result<Vec<u8>, sp_runtime::TryRuntimeError> {
-        if !crate::migrations::Institutions::legacy() {
-            Self::prepare()?;
-        }
-        Ok(Vec::new())
-    }
-
-    #[cfg(feature = "try-runtime")]
-    fn post_upgrade(_state: Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
-        if crate::migrations::Institutions::pending() {
-            return Ok(());
-        }
-        let (_, pending) = Self::prepare()?;
-        if !pending.is_empty() {
-            return Err("PRC fee sweep migration: permissions remain missing".into());
-        }
-        Ok(())
+        proposal_weight
     }
 }
 
@@ -436,10 +314,10 @@ pub fn is_stake_account(address: &AccountId) -> bool {
         .any(|n| address == &AccountId::new(n.stake_account))
 }
 
-fn is_reserved_fee_account(address: &AccountId) -> bool {
+fn is_reserved_pay_account(address: &AccountId) -> bool {
     primitives::cid::country::country_ch::COUNTRY_CH
         .iter()
-        .any(|n| address == &AccountId::new(n.fee_account))
+        .any(|n| address == &AccountId::new(n.pay_account))
 }
 
 /// 检查是否为国家储委会安全基金账户。 / Check whether it is a safety fund account of the National Reserve Board.
@@ -452,18 +330,18 @@ fn is_nrc_he_account(address: &AccountId) -> bool {
     address == &AccountId::new(primitives::cid::country::country_cb::NRC_HE_ACCOUNT)
 }
 
-/// 检查是否为储委会费用账户（44 个机构的 fee_account）。 / Check whether it is the fee account of the Reserve Committee (fee_account of 44 institutions).
-fn is_cb_fee_account(address: &AccountId) -> bool {
+/// 检查是否为储委会公民付账户（44 个机构的 pay_account）。 / Check whether it is the Citizen Pay account of the Reserve Committee (pay_account of 44 institutions).
+fn is_cb_pay_account(address: &AccountId) -> bool {
     primitives::cid::country::country_cb::COUNTRY_CB
         .iter()
-        .any(|n| address == &AccountId::new(n.fee_account))
+        .any(|n| address == &AccountId::new(n.pay_account))
 }
 
-/// 检查是否为公民链技术发展基金会费用账户。 / Check whether it is a CitizenChain technology development foundation fee account.
-fn is_citizenchain_fee_account(address: &AccountId) -> bool {
+/// 检查是否为公民链技术发展基金会公民付账户。 / Check whether it is a CitizenChain technology development foundation Citizen Pay account.
+fn is_citizenchain_pay_account(address: &AccountId) -> bool {
     address
         == &AccountId::new(
-            primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION.fee_account,
+            primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION.pay_account,
         )
 }
 
@@ -789,7 +667,7 @@ pub struct RuntimeNrcAccountProvider;
 impl onchain::NrcAccountProvider<AccountId> for RuntimeNrcAccountProvider {
     fn nrc_account() -> Option<AccountId> {
         Some(AccountId::new(
-            primitives::cid::country::country_cb::COUNTRY_CB[0].fee_account,
+            primitives::cid::country::country_cb::COUNTRY_CB[0].pay_account,
         ))
     }
 }
@@ -855,11 +733,11 @@ fn signer_vote_route(who: &AccountId) -> primitives::fee_policy::FeeRoute<Accoun
     }
 }
 
-/// 严格读取 `(cid_number, 费用账户)`；公权/私权重复、正反索引不一致或账户缺失均失败。 / Strictly read `(cid_number, fee account)`; duplicate public/private rights, inconsistent positive and negative indexes or missing accounts all fail.
-fn exact_institution_fee_account(cid_number: &[u8]) -> Option<AccountId> {
+/// 严格读取 `(cid_number, 公民付账户)`；公权/私权重复、正反索引不一致或账户缺失均失败。 / Strictly read `(cid_number, Citizen Pay account)`; duplicate public/private rights, inconsistent positive and negative indexes or missing accounts all fail.
+fn exact_institution_pay_account(cid_number: &[u8]) -> Option<AccountId> {
     RuntimeInstitutionQuery::lookup_institution_account(
         cid_number,
-        primitives::account_derive::RESERVED_NAME_FEE,
+        primitives::account_derive::RESERVED_NAME_PAY,
     )
 }
 
@@ -878,7 +756,7 @@ fn is_authorized_institution_actor(who: &AccountId, cid_number: &[u8], role_code
 }
 
 fn institution_charge(cid_number: &[u8]) -> primitives::fee_policy::FeeRoute<AccountId, Balance> {
-    match exact_institution_fee_account(cid_number) {
+    match exact_institution_pay_account(cid_number) {
         Some(payer_account_id) => primitives::fee_policy::FeeRoute::Onchain {
             fee_amount: primitives::fee_policy::ONCHAIN_MIN_FEE,
             payer_account_id,
@@ -947,7 +825,7 @@ fn proposal_operation_route(
     let Some(plan) = engingcore::Pallet::<Runtime>::proposal_vote_plan(proposal_id) else {
         return FeeRoute::Reject;
     };
-    // 重试和取消仍由发起机构的费用账户代付，签名人须持有该机构仍有效的冻结岗位。 / Retry and cancellation are still paid by the fee account of the sponsoring institution, and the signatory must hold the still valid frozen position of the institution.
+    // 重试和取消仍由发起机构的公民付账户代付，签名人须持有该机构仍有效的冻结岗位。 / Retry and cancellation are still paid by the Citizen Pay account of the sponsoring institution, and the signatory must hold the still valid frozen position of the institution.
     let eligible = plan.voter_subjects.into_iter().any(|subject| {
         let entitybase::AuthorizationSubject::Institution(role) = &subject else {
             return false;
@@ -1019,7 +897,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 personal::pallet::Call::propose_admin_set_change { .. },
             ) => signer_onchain_route(who, 0),
 
-            // 注册局任职人员用现绑钱包签名，交易费由本次行权机构的费用账户支付。 / The staff of the registry shall sign with the cash wallet, and the transaction fee shall be paid by the fee account of the authority.
+            // 注册局任职人员用现绑钱包签名，交易费由本次行权机构的公民付账户支付。 / The staff of the registry shall sign with the cash wallet, and the transaction fee shall be paid by the Citizen Pay account of the authority.
             RuntimeCall::PublicEntity(
                 publicentity::pallet::Call::register_institution { actor_cid_number, actor_role_code, .. },
             ) => institution_onchain_route(who, actor_cid_number.as_slice(), actor_role_code.as_slice()),
@@ -1199,11 +1077,6 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                     actor_cid_number, proposer_role_code,
                     institution_account_id,
                     ..
-                }
-                | multisig::pallet::Call::propose_sweep_to_main {
-                    actor_cid_number, proposer_role_code,
-                    institution_account_id,
-                    ..
                 },
             ) => institution_account_onchain_route(who, actor_cid_number.as_slice(), proposer_role_code.as_slice(), institution_account_id),
 
@@ -1230,9 +1103,9 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                     return FeeRoute::Reject;
                 }
                 // 链下费用由各 item 的付款公民承担；这里仍须验证提交机构管理员， / The off-chain fee shall be borne by the payment citizens of each item; it is still necessary to verify the administrator of the submitting agency,
-                // 并保证作为手续费收款方的机构费用账户唯一且正反索引一致。 / And ensure that the institutional fee account, which is the recipient of the handling fee, is unique and the positive and negative index is consistent.
+                // 并保证作为手续费收款方的机构公民付账户唯一且正反索引一致。 / And ensure that the institutional Citizen Pay account, which is the recipient of the handling fee, is unique and the positive and negative index is consistent.
                 if !is_authorized_institution_actor(who, actor_cid_number, actor_role_code)
-                    || exact_institution_fee_account(actor_cid_number.as_slice()).is_none()
+                    || exact_institution_pay_account(actor_cid_number.as_slice()).is_none()
                 {
                     return FeeRoute::Reject;
                 }
@@ -1376,10 +1249,10 @@ impl primitives::multisig::AccountValidator<AccountId> for RuntimeAccountValidat
             return false;
         }
 
-        // 禁止占用省储行费用账户（BLAKE2-256 派生）。 / It is forbidden to occupy the Provincial Reserve Bank fee account (BLAKE2-256 derivative).
+        // 禁止占用省储行公民付账户（BLAKE2-256 派生）。 / It is forbidden to occupy the Provincial Reserve Bank Citizen Pay account (BLAKE2-256 derivative).
         if primitives::cid::country::country_ch::COUNTRY_CH
             .iter()
-            .any(|n| account == &AccountId::new(n.fee_account))
+            .any(|n| account == &AccountId::new(n.pay_account))
         {
             return false;
         }
@@ -1394,8 +1267,8 @@ impl primitives::multisig::AccountValidator<AccountId> for RuntimeAccountValidat
             return false;
         }
 
-        // 禁止占用储委会费用账户（44 个机构）。 / It is forbidden to occupy the fee account of the Reserve Committee (44 institutions).
-        if is_cb_fee_account(account) {
+        // 禁止占用储委会公民付账户（44 个机构）。 / It is forbidden to occupy the Citizen Pay account of the Reserve Committee (44 institutions).
+        if is_cb_pay_account(account) {
             return false;
         }
 
@@ -1421,36 +1294,17 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
         action: primitives::institution_asset::InstitutionAssetAction,
     ) -> bool {
         // 匹配顺序很重要——更具体的账户类型必须放在更宽泛的类型之前。 / The matching order is very important - more specific account types must be placed before the broader types.
-        // fee_account 同时出现在 COUNTRY_RESERVED_MAIN_ACCOUNTS 列表中（同由 BLAKE2 派生且统一保留）， / fee_account also appears in the COUNTRY_RESERVED_MAIN_ACCOUNTS list (derived and retained by BLAKE2),
-        // 如果 is_reserved_main_account 先匹配，fee_account 会被错误地按主账户规则放行。 / If is_reserved_main_account matches first, fee_account will be mistakenly released according to the main account rules.
+        // pay_account 同时出现在 COUNTRY_RESERVED_MAIN_ACCOUNTS 列表中（同由 BLAKE2 派生且统一保留）， / pay_account also appears in the COUNTRY_RESERVED_MAIN_ACCOUNTS list (derived and retained by BLAKE2),
+        // 如果 is_reserved_main_account 先匹配，pay_account 会被错误地按主账户规则放行。 / If is_reserved_main_account matches first, pay_account will be mistakenly released according to the main account rules.
 
         // 1. 无私钥系统账户：全禁 / 1. No private key system account: all prohibited
         if is_stake_account(source) {
             return false;
         }
 
-        // 2. 省储行费用账户（最具体）：只允许手续费归集 / 2. Provincial Reserve Bank fee account (the most specific): Only the collection of handling fees is allowed
-        if is_reserved_fee_account(source) {
-            return matches!(
-                action,
-                primitives::institution_asset::InstitutionAssetAction::OffchainFeeSweepExecute
-            );
-        }
-
-        // 3. 储委会费用账户（44 个机构）：只允许手续费归集 / 3. Reserve Committee fee account (44 institutions): Only handling fee collection is allowed
-        if is_cb_fee_account(source) {
-            return matches!(
-                action,
-                primitives::institution_asset::InstitutionAssetAction::OffchainFeeSweepExecute
-            );
-        }
-
-        // 4. 公民链基金会费用账户：同样只允许手续费归集；必须先于宽泛保留账户匹配。 / 4. CitizenChain Foundation fee account: also only the collection of handling fees is allowed; it must be matched before the broad reservation account.
-        if is_citizenchain_fee_account(source) {
-            return matches!(
-                action,
-                primitives::institution_asset::InstitutionAssetAction::OffchainFeeSweepExecute
-            );
+        // 固定公民付地址不能通过机构资金操作支出。
+        if is_reserved_pay_account(source) || is_cb_pay_account(source) || is_citizenchain_pay_account(source) {
+            return false;
         }
 
         // 5. 国家储委会安全基金账户：只允许安全基金转账 / 5. National Reserve Committee safety-fund account: allow only safety-fund transfers.
@@ -1474,10 +1328,12 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
         // 7. 清算行【清算账户】：装用户 L2 存款准备金。只准扫码清算扣款与用户提现； / 7. The clearing bank's clearing account holds reserves for users' L2 deposits. Permit only QR settlement deductions and user withdrawals;
         //    管理员经 multisig-transfer / 关闭 / 机构注资一律拒绝，堵死挪用池子。 / The administrator refused to be multisig-transfer / closed / institutional injection, and blocked the embezzlement pool.
         //    清算行主账户不命中此谓词，仍走普通账户放行（银行自有营运资金照常可动）。 / The main account of the clearing bank does not hit this predicate, and it is still released through the ordinary account (the bank's own working capital can be moved as usual).
-        // 复用原清算账户反查；所有私权费用账户只允许归集，不增加一次存储扫描。
+        // 复用机构账户反查判断公民付地址。
         if let Some(account) = privateentity::AccountRegisteredCid::<Runtime>::get(source) {
-            if account.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_FEE {
-                return matches!(action, primitives::institution_asset::InstitutionAssetAction::OffchainFeeSweepExecute);
+            if primitives::account_derive::is_institution_pay_account(
+                account.cid_number.as_slice(), source.as_ref(), primitives::core_const::CC58_FORMAT,
+            ) {
+                return false;
             }
             if account.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_CLEARING {
                 return matches!(action, primitives::institution_asset::InstitutionAssetAction::L2ClearingDebit
@@ -1487,10 +1343,12 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
 
         // 8. 联邦公民安全基金（FSC 专属）：只允许经 FSC 内部投票的多签转账支出。 / 8. Federal citizen safety fund (FSC exclusive): Only multi-sign transfer expenses voted within FSC are allowed.
         //    该基金由联邦安全局的 LR + 局长两岗经内部投票（2/2 严格过半）复用通用多签 / The fund is reused by the LR + director of the Federal Security Agency through internal voting (2/2 strictly more than half) to reuse the general multi-sign.
-        //    转账动作从中转出；其余资金动作（注资/关闭/费用归集等）一律拒绝，杜绝旁路挪用。 / The transfer action is transferred out of the middle; the rest of the fund actions (capital injection/closure/cost collection, etc.) are all rejected to eliminate bypass misappropriation.
+        //    转账动作从中转出；其余资金动作（注资、关闭等）一律拒绝，杜绝旁路挪用。 / The transfer action is transferred out of the middle; the rest of the fund actions (capital injection, closure, etc.) are all rejected to eliminate bypass misappropriation.
         if let Some(account) = publicentity::AccountRegisteredCid::<Runtime>::get(source) {
-            if account.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_FEE {
-                return matches!(action, primitives::institution_asset::InstitutionAssetAction::OffchainFeeSweepExecute);
+            if primitives::account_derive::is_institution_pay_account(
+                account.cid_number.as_slice(), source.as_ref(), primitives::core_const::CC58_FORMAT,
+            ) {
+                return false;
             }
             if account.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_FCSF {
                 return matches!(
@@ -1523,10 +1381,10 @@ impl primitives::multisig::ReservedAccountGuard<AccountId> for RuntimeReservedAc
             return true;
         }
 
-        // 禁止占用省储行费用账户（BLAKE2-256 派生）。 / It is forbidden to occupy the Provincial Reserve Bank fee account (BLAKE2-256 derivative).
+        // 禁止占用省储行公民付账户（BLAKE2-256 派生）。 / It is forbidden to occupy the Provincial Reserve Bank Citizen Pay account (BLAKE2-256 derivative).
         if primitives::cid::country::country_ch::COUNTRY_CH
             .iter()
-            .any(|n| account == &AccountId::new(n.fee_account))
+            .any(|n| account == &AccountId::new(n.pay_account))
         {
             return true;
         }
@@ -1541,8 +1399,8 @@ impl primitives::multisig::ReservedAccountGuard<AccountId> for RuntimeReservedAc
             return true;
         }
 
-        // 禁止占用储委会费用账户（44 个机构）。 / It is forbidden to occupy the fee account of the Reserve Committee (44 institutions).
-        if is_cb_fee_account(account) {
+        // 禁止占用储委会公民付账户（44 个机构）。 / It is forbidden to occupy the Citizen Pay account of the Reserve Committee (44 institutions).
+        if is_cb_pay_account(account) {
             return true;
         }
 
@@ -1878,12 +1736,6 @@ impl entitybase::InstitutionCapabilityPolicy for RuntimeInstitutionCapabilityPol
             (false, true) => privateentity::MODULE_TAG,
             _ => return false,
         };
-        // 所有真实机构均可配置手续费划转；能力开放不改写任何岗位权限或任职。
-        if business_action_id.module_tag.as_slice() == entitybase::business_action::MODULE_MULTISIG
-            && business_action_id.action_code == entitybase::business_action::ACTION_FEE_SWEEP_TO_MAIN
-        {
-            return true;
-        }
         if entitybase::fixed_institution_capability_allows(
             parts.institution,
             cid_number,
@@ -2333,12 +2185,6 @@ impl multisig::weights::WeightInfo for RuntimeMultisigWeights {
 
     fn propose_safety_fund_transfer() -> Weight {
         multisig::weights::SubstrateWeight::<Runtime>::propose_safety_fund_transfer()
-            // 已签名交易费用扩展之外的后台执行同样必须纳入资源预算。 / Also bound background execution, outside the signed fee extension.
-            .saturating_add(<crate::evm_accounts::EvmAccountMapping as frame_support::traits::Get<Weight>>::get().saturating_mul(4))
-    }
-
-    fn propose_sweep_to_main() -> Weight {
-        multisig::weights::SubstrateWeight::<Runtime>::propose_sweep_to_main()
             // 已签名交易费用扩展之外的后台执行同样必须纳入资源预算。 / Also bound background execution, outside the signed fee extension.
             .saturating_add(<crate::evm_accounts::EvmAccountMapping as frame_support::traits::Get<Weight>>::get().saturating_mul(4))
     }
@@ -3855,7 +3701,7 @@ impl engingcore::benchmarks::BenchmarkSetup for Runtime {
             let fund =
                 AccountId::decode(&mut &primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT[..])
                     .unwrap();
-            let fee = AccountId::decode(&mut &entry.fee_account[..]).unwrap();
+            let fee = AccountId::decode(&mut &entry.pay_account[..]).unwrap();
             let beneficiary =
                 frame_benchmarking::account::<AccountId>("recovery-beneficiary", 0, 0);
             drop(Balances::make_free_balance_be(&fund, 1000000000));

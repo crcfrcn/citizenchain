@@ -1228,7 +1228,7 @@ fn inspect_transfers(payer: [u8; 32], mode: &str, items: &[TransferSpec], values
             ("Onchain", "FeePaid") => {
                 if !exact_fields(f,&["account_id","fee"]){return Err("手续费事件字段非法".into());}
                 segment.0+=1;
-                let account = composite_field(f,"account_id").and_then(bytes).ok_or("费用账户非法")?;
+                let account = composite_field(f,"account_id").and_then(bytes).ok_or("手续费付款账户非法")?;
                 if account.as_slice() != payer { return Err("错误的手续费付款人".into()); }
                 paid.push(composite_field(f,"fee").and_then(integer).ok_or("费用金额非法")?);
             },

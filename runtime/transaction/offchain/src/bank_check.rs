@@ -12,8 +12,8 @@ pub const CID_R5_SEPARATOR_INDEX: usize = 5;
 
 /// 清算行"主账户"名称(字节形式,与身份注册局生成时逐字节一致)。 / The name of the clearing line "main account" (in byte form, consistent with the byte-by-byte generation of the identity registry).
 pub const ACCOUNT_NAME_MAIN: &[u8] = primitives::account_derive::RESERVED_NAME_MAIN;
-/// 清算行"费用账户"名称。 / The name of the clearing bank "fee account".
-pub const ACCOUNT_NAME_FEE: &[u8] = primitives::account_derive::RESERVED_NAME_FEE;
+/// 清算行"公民付账户"名称。 / The name of the clearing bank "Citizen Pay account".
+pub const ACCOUNT_NAME_PAY: &[u8] = primitives::account_derive::RESERVED_NAME_PAY;
 /// 清算行"清算账户"名称(承载 L2 存款准备金,充值/提现/结算/偿付的唯一资金池)。 / The name of the clearing bank's "clearing account" (the only fund pool that carries L2 deposit reserve, top-up/withdrawal/settlement/repayment).
 pub const ACCOUNT_NAME_CLEARING: &[u8] = primitives::account_derive::RESERVED_NAME_CLEARING;
 // 机构登记表查询抽象 / Inquiry abstract of institutional registration form
@@ -168,13 +168,13 @@ pub fn ensure_institution_account<T: Config>(
     Ok(())
 }
 
-/// 由清算行 CID 反查其"费用账户"地址(由 `settlement.rs` 使用)。 / The clearing bank CID checks its "fee account" address (used by `settlement.rs`).
+/// 由清算行 CID 反查其"公民付账户"地址(由 `settlement.rs` 使用)。 / The clearing bank CID checks its "Citizen Pay account" address (used by `settlement.rs`).
 ///
-/// 用 `(cid_number, "费用账户")` 直接查询;清算行注册时未同步创建费用账户则返回 / Use `(cid_number, " fee account ")` to query directly; if the fee account is not created synchronously when the clearing bank is registered, it will be returned.
-/// `FeeAccountNotFound`。
-pub fn fee_account_of<T: Config>(cid_number: &[u8]) -> Result<T::AccountId, Error<T>> {
-    T::CidAccountQuery::find_account(cid_number, ACCOUNT_NAME_FEE)
-        .ok_or(Error::<T>::FeeAccountNotFound)
+/// 用 `(cid_number, "公民付账户")` 直接查询;清算行注册时未同步创建公民付账户则返回 / Use `(cid_number, " Citizen Pay account ")` to query directly; if the Citizen Pay account is not created synchronously when the clearing bank is registered, it will be returned.
+/// `PayAccountNotFound`。
+pub fn pay_account_of<T: Config>(cid_number: &[u8]) -> Result<T::AccountId, Error<T>> {
+    T::CidAccountQuery::find_account(cid_number, ACCOUNT_NAME_PAY)
+        .ok_or(Error::<T>::PayAccountNotFound)
 }
 
 /// 由清算行 CID 反查其**清算账户**地址 —— L2 充值/提现/结算/偿付的唯一资金落点。 / The clearing bank CID reverses its **clearing account** address - the only fund landing point of L2 recharge/withdrawal/settlement/repayment.

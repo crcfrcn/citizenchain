@@ -602,7 +602,7 @@ describe('第5步通用页面与原投票语义', () => {
   const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async path => {
     const url=String(path);
     const data=url.endsWith('/governance') ? state
-      : url.endsWith('/funds') ? { accounts:[], canTransfer:false, canSweep:false, sweepMaxPercent:25 }
+      : url.endsWith('/funds') ? { accounts:[], canTransfer:false }
       : url.endsWith('/funds/proposals') ? { items:[], nextCursor:null, blockHash:'0x01' }
       : null;
     if (!data) throw new Error(`Unexpected request: ${url}`);
@@ -614,8 +614,8 @@ describe('第5步通用页面与原投票语义', () => {
     await React.act(async()=>{root.render(React.createElement(InstitutionConfigurationPanel,props));});
     await React.act(async()=>{await new Promise(r=>setTimeout(r,30));});
     const buttons=[...document.querySelectorAll<HTMLButtonElement>('.ant-card-head button')];
-    expect(buttons.map(button=>(button.textContent??'').replace(/\s/g,''))).toEqual(['转账','手续费划转','首次治理配置']);
-    const configuration=buttons[2];
+    expect(buttons.map(button=>(button.textContent??'').replace(/\s/g,''))).toEqual(['转账','首次治理配置']);
+    const configuration=buttons[1];
     expect(configuration.disabled).toBe(false);
     expect(configuration.querySelector('svg')).not.toBeNull();
     await React.act(async()=>{configuration.click();});
@@ -699,12 +699,11 @@ describe('注册局机构浏览与读取失败', () => {
 
 describe('机构资金权限选项与原岗位边界',()=>{
   it('登记只提供资金权限选项，不自动把发起和表决权限赋给注册局或公民',async()=>{
-    const {institutionRegistrationPermissions,permissionLabel}=await import('@gmb/onchina-platform/institutions/governance');
+    const {institutionRegistrationPermissions}=await import('@gmb/onchina-platform/institutions/governance');
     const state=registrationState(),before=structuredClone(state);
     const choices=institutionRegistrationPermissions(state);
-    for(const actionCode of [0,2])for(const operation of ['PROPOSE','VOTE'])expect(choices.some(c=>c.permission.moduleTag==='multisig'&&c.permission.actionCode===actionCode&&c.permission.operation===operation)).toBe(true);
+    for(const operation of ['PROPOSE','VOTE'])expect(choices.some(c=>c.permission.moduleTag==='multisig'&&c.permission.actionCode===0&&c.permission.operation===operation)).toBe(true);
     expect(choices.some(c=>c.permission.moduleTag==='multisig'&&c.permission.actionCode===1)).toBe(false);
-    expect(permissionLabel({moduleTag:'multisig',actionCode:2,operation:'VOTE'})).toBe('手续费划转 · 表决');
     expect(state).toEqual(before);
   });
 });

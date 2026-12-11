@@ -752,8 +752,6 @@
   "insufficientAccountBalanceThe": "Ebapiisav kontojääk. Täitmistasu ja eksistentsiaalne tagatisraha nõuavad vähemalt {arg0} jüaani.",
   "balanceYuan": "Saldo: {arg0} jüaani",
   "balanceYuan15": "{arg0}\nSaldo: {arg1} jüaani",
-  "submitFeeTransferProposal": "Esitage tasu ülekandmise ettepanek",
-  "feeTransfer": "{arg0} (tasu ülekanne)",
   "submitTransferProposal": "Esitage ülekandeettepanek",
   "submitSafetyFundTransfer": "Esitage ohutusfondi ülekandmise ettepanek",
   "commentDeleted": "Kommentaar kustutatud",
@@ -890,12 +888,11 @@
   "reviewRegistryConfigureRoleAppointments": "Register: konfigureerige rollide määramised numbrile {arg0} {arg1}",
   "reviewConfirmCitizenSignature": "Kinnitage kodaniku allkiri",
   "reviewJointRoleVote": "Ühine rollihääletus",
-  "reviewOnChainFeeAccount": "Ketitasu konto {arg0}",
+  "reviewOnChainPayAccount": "Ketitasu konto {arg0}",
   "walletRefreshFailedShowingThe": "Värskendamine ebaõnnestus. Kuvatakse viimane teadaolev saldo.",
   "walletInsufficientBalanceAvailableGmb": "Ebapiisav tasakaal. Saadaval: {arg0} GMB pärast eksistentsiaalse deposiidi {arg1} GMB broneerimist.",
   "reviewNonce": "Ühekordne juhuslik arv",
   "reviewSigningAdministratorWallet": "Allkirjastava administraatori rahakott",
-  "proposeTransferringFees": "Tehke ettepanek tasud üle kanda",
   "reviewSwapExactInputAmount": "Vahetus kindla makstava summaga",
   "reviewSwapExactOutputAmount": "Vahetus kindla saadava summaga"
 }

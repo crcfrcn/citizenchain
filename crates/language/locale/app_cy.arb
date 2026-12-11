@@ -770,7 +770,7 @@
   "reviewAuthorizationExpiresAt": "Mae awdurdodiad yn dod i ben am",
   "reviewTheSigningAccountFormat": "Mae fformat y cyfrif llofnodi yn annilys.",
   "reviewTheSigningRequestDoes": "Nid yw''r cais llofnodi yn cyfateb i''r sesiwn hon.",
-  "reviewOnChainFeeAccount": "Cyfrif ffi ar-gadwyn o {arg0}",
+  "reviewOnChainPayAccount": "Cyfrif ffi ar-gadwyn o {arg0}",
   "walletPayWithMetamaskWallet": "Talu gyda MetaMask Waled",
   "walletTheRecipientSCurrent": "Nid oedd modd gwirio cyfrif cyfredol y derbynnydd. Ceisiwch eto.",
   "walletSignAndDelete": "Llofnodi a dileu",
@@ -800,7 +800,6 @@
   "startTransfer": "Dechrau trosglwyddo",
   "balanceYuan": "Balans: {arg0} yuan",
   "balanceYuan15": "{arg0}\nBalans: {arg1} yuan",
-  "feeTransfer": "{arg0} (trosglwyddo ffi)",
   "commentDeleted": "Sylw wedi''i ddileu",
   "securityCheckForRegistration": "Gwiriad diogelwch ar gyfer cofrestru",
   "readTheOnChain": "Darllenwch y ffi ar-gadwyn cyn cyflwyno",
@@ -868,7 +867,6 @@
   "reviewSwapForAFixed": "Cyfnewid am swm allbwn sefydlog. Mae''r cyfnewid yn methu os yw''r mewnbwn yn fwy na''r uchafswm.",
   "reviewProposeClosingTheAccount": "Cynnig cau''r cyfrif {arg0} {arg1} a throsglwyddo ei falans i {arg2}",
   "reviewAuthorizeLocalAccessTo": "Awdurdodi mynediad lleol i''r rôl {arg0}",
-  "reviewProposeSweepingFundsTo": "Cynnig ysgubo arian i''r prif gyfrif",
   "reviewSwapExactInputAmount": "Cyfnewid gyda swm talu penodedig",
   "reviewSwapExactOutputAmount": "Cyfnewid gyda swm derbyn penodedig",
   "reviewAFeeIsCharged": "Codir ffi am drosglwyddiad llwyddiannus yn unig. Os bydd y trosglwyddiad yn methu, bydd prifswm, ffioedd a rhaniadau ffioedd yn cael eu treiglo''n ôl.",
@@ -909,6 +907,5 @@
   "reviewConfirmCitizenSignature": "Cadarnhau llofnod y Dinesydd",
   "walletRefreshFailedShowingThe": "Methodd yr adnewyddiad. Yn dangos y balans hysbys diwethaf.",
   "walletPettyWalletBalanceOff": "Balans waled mân (banc clirio oddi ar y gadwyn)",
-  "reviewSigningAdministratorWallet": "Waled y gweinyddwr sy’n llofnodi",
-  "proposeTransferringFees": "Cynnig trosglwyddo’r ffioedd"
+  "reviewSigningAdministratorWallet": "Waled y gweinyddwr sy’n llofnodi"
 }

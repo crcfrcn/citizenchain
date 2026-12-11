@@ -619,7 +619,6 @@
   "reviewBurnBaseUnitsOf": "Spáliť {arg2} základné jednotky aktíva #{arg0} z {arg1}",
   "reviewCloseAsset": "Zavrieť aktívum #{arg0}",
   "reviewConfiscateBaseUnitsOf": "Skonfiškovať {arg1} základné jednotky aktíva #{arg0} ({arg2})",
-  "reviewInstitutionTransferFromThe": "Inštitúcia {arg0}: prevod {arg1} {arg2} z poplatkového účtu",
   "reviewInstitutionBurnByResolution": "Inštitúcia {arg0}: spáliť {arg1} {arg2} uznesením",
   "reviewSpecialReferendumOnLegislative": "Špeciálne referendum o legislatívnom návrhu #{arg0}: {arg1}",
   "reviewRegisterAnonymousIdentityDirectly": "Zaregistrujte anonymnú identitu priamo: {arg0}",
@@ -811,7 +810,6 @@
   "startTransfer": "Spustite prenos",
   "balanceYuan": "Zostatok: {arg0} juanov",
   "balanceYuan15": "{arg0}\nZostatok: {arg1} juanov",
-  "feeTransfer": "{arg0} (prevod poplatku)",
   "securityCheckForRegistration": "Bezpečnostná kontrola pre registráciu",
   "transferFundsInto": "Preveďte prostriedky na {arg0}",
   "authenticationFailed": "Autentifikácia zlyhala: {arg0}",
@@ -853,7 +851,6 @@
   "reviewProposeRepealingLaw": "Navrhnúť zrušenie zákona #{arg0} ({arg1})",
   "reviewSwapAFixedInput": "Vymeňte pevnú vstupnú sumu. Výmena zlyhá, ak je výstup pod minimom.",
   "reviewProposeClosingTheAccount": "Navrhnite zatvorenie účtu {arg0} {arg1} a prevod jeho zostatku na {arg2}",
-  "reviewProposeSweepingFundsTo": "Navrhnite presun prostriedkov na hlavný účet",
   "reviewProposeChangingPersonalMultisig": "Navrhnite zmenu osobných multisig správcov",
   "reviewProposeSafetyFundTransfer": "Navrhnite prevod bezpečnostného fondu",
   "reviewScheduledRotationOfInstitution": "Plánovaná rotácia kľúčov inštitúcie {arg0} GRANDPA",
@@ -926,7 +923,6 @@
   "walletPettyWalletBalanceOff": "Malý zostatok v peňaženke (zúčtovacia banka mimo reťazca)",
   "reviewNonce": "Jednorazové náhodné číslo",
   "reviewSigningAdministratorWallet": "Peňaženka podpisujúceho správcu",
-  "proposeTransferringFees": "Navrhnúť prevod vybraných poplatkov",
   "reviewSwapExactInputAmount": "Výmena s pevnou sumou na zaplatenie",
   "reviewSwapExactOutputAmount": "Výmena s pevnou sumou na prijatie"
 }

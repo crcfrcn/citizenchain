@@ -762,8 +762,6 @@
   "startTransfer": "ტრანსფერის დაწყება",
   "balanceYuan": "ბალანსი: {arg0} იუანი",
   "balanceYuan15": "{arg0}\nბალანსი: {arg1} იუანი",
-  "submitFeeTransferProposal": "გაგზავნეთ საფასურის გადარიცხვის წინადადება",
-  "feeTransfer": "{arg0} (საკომისიოს გადარიცხვა)",
   "submitTransferProposal": "გაგზავნეთ გადარიცხვის წინადადება",
   "commentDeleted": "კომენტარი წაიშალა",
   "pricesAreInCitizencoin": "ფასები მოცემულია CitizenCoin-ში. სააბონენტო გადახდები სრულად მიდის თქვენს საფულეზე. შენახვას ერთი ხელმოწერა სჭირდება.",
@@ -876,11 +874,10 @@
   "reviewConfirmCitizenSignature": "დაადასტურეთ მოქალაქის ხელმოწერა",
   "reviewAuthorizeCitizenserveCloudflareRelease": "ავტორიზაცია CitizenServe Cloudflare-ის გამოშვება",
   "reviewJointRoleVote": "ერთობლივი როლის ხმის მიცემა",
-  "reviewOnChainFeeAccount": "ჯაჭვური საკომისიო ანგარიში {arg0}",
+  "reviewOnChainPayAccount": "ჯაჭვური საკომისიო ანგარიში {arg0}",
   "walletRefreshFailedShowingThe": "განახლება ვერ მოხერხდა. ბოლო ცნობილი ბალანსის ჩვენება.",
   "reviewNonce": "ერთჯერადი შემთხვევითი რიცხვი",
   "reviewSigningAdministratorWallet": "ხელმომწერი ადმინისტრატორის საფულე",
-  "proposeTransferringFees": "შეგროვებული საკომისიოების გადარიცხვის შეთავაზება",
   "reviewSwapExactInputAmount": "გაცვლა გადასახდელი თანხის ფიქსირებული ოდენობით",
   "reviewSwapExactOutputAmount": "გაცვლა მისაღები თანხის ფიქსირებული ოდენობით"
 }

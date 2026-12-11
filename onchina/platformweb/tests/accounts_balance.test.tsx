@@ -37,7 +37,7 @@ browserTest('balance column is between the complete account address and chain st
   const { act } = await import('react');
   const { createRoot } = await import('react-dom/client');
   const root = createRoot(document.getElementById('root')!);
-  const rows = [account('主账户', '0'), account('费用账户', null)];
+  const rows = [account('主账户', '0'), account('公民付账户', null)];
   try {
     await act(async () => root.render(<AccountList accounts={rows} loading={false} canDelete={false} />));
     expect([...document.querySelectorAll('thead th')].map(cell => cell.textContent)).toEqual([

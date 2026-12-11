@@ -91,14 +91,14 @@ impl InstitutionRef {
         }
     }
 
-    pub(crate) fn fee_account_id(self) -> String {
+    pub(crate) fn pay_account_id(self) -> String {
         match self {
             crate::registry::InstitutionRef::Nrc(item)
             | crate::registry::InstitutionRef::Prc(item) => {
-                format!("0x{}", hex::encode(item.fee_account))
+                format!("0x{}", hex::encode(item.pay_account))
             }
             crate::registry::InstitutionRef::Prb(item) => {
-                format!("0x{}", hex::encode(item.fee_account))
+                format!("0x{}", hex::encode(item.pay_account))
             }
         }
     }

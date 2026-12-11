@@ -612,7 +612,6 @@
   "reviewIssueAssetWithInitial": "Sócmhainn eisiúna {arg0} ({arg1}) le soláthar tosaigh {arg2}",
   "reviewCloseAsset": "Dún sócmhainn # {arg0}",
   "reviewTransferFromTheSafety": "Aistrigh {arg0} {arg1} ón gciste sábháilteachta go {arg2}",
-  "reviewInstitutionTransferFromThe": "Institiúid {arg0}: aistriú {arg1} {arg2} ón gcuntas táille",
   "reviewScheduledRotationOfInstitution": "Rothlú sceidealta na hinstitiúide {arg0}''s GRANDPA eochracha",
   "reviewSpecialReferendumOnLegislative": "Reifreann speisialta ar thogra reachtach #{arg0}: {arg1}",
   "reviewRegistryRevokeCid": "Clárlann: cúlghairm CID {arg0}",
@@ -799,8 +798,6 @@
   "startTransfer": "Tosaigh aistriú",
   "balanceYuan": "Iarmhéid: {arg0} yuan",
   "balanceYuan15": "{arg0}\nIarmhéid: {arg1} yuan",
-  "submitFeeTransferProposal": "Cuir isteach togra aistrithe táille",
-  "feeTransfer": "{arg0} (aistriú táille)",
   "submitTransferProposal": "Cuir isteach togra aistrithe",
   "submitSafetyFundTransfer": "Cuir isteach togra maidir le haistriú ciste sábháilteachta",
   "securityCheckForRegistration": "Seiceáil slándála le haghaidh clárúcháin",
@@ -901,7 +898,6 @@
   "reviewBaseUnitsUsingDecimals": "{arg0} {arg1} ({arg2} bunaonaid, ag baint úsáide as {arg3} deachúlacha ón gclár áitiúil)",
   "walletPettyWalletBalanceOff": "Iarmhéid sparán beag (banc imréitigh as slabhra)",
   "reviewSigningAdministratorWallet": "Sparán an riarthóra atá ag síniú",
-  "proposeTransferringFees": "Mol na táillí bailithe a aistriú",
   "reviewSwapExactInputAmount": "Babhtáil le méid seasta le híoc",
   "reviewSwapExactOutputAmount": "Babhtáil le méid seasta le fáil"
 }

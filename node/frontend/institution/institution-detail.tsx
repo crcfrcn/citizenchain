@@ -160,9 +160,9 @@ export function ClearingBankInstitutionDetailPage({
 
         <div className="metric-card">
           <div className="metric-label">
-            {t("费用账户 ")}<code className="metric-label-id">{accountIdToCc58(detail.feeAccountInfo.accountId)}</code>
+            {t("公民付账户 ")}<code className="metric-label-id">{accountIdToCc58(detail.payAccountInfo.accountId)}</code>
           </div>
-          <div className="metric-value">{formatBalance(detail.feeAccountInfo.balanceFen)}</div>
+          <div className="metric-value">{formatBalance(detail.payAccountInfo.balanceFen)}</div>
         </div>
       </div>
 
@@ -206,9 +206,8 @@ export function ClearingBankInstitutionDetailPage({
         <div className="proposal-type-grid">
           <button className="proposal-type-button" disabled title={t("即将上线")}>{t("转账")}</button>
           <button className="proposal-type-button" disabled title={t("即将上线")}>{t("关闭多签")}</button>
-          <button className="proposal-type-button" disabled title={t("即将上线")}>{t("手续费划转")}</button>
         </div>
-        <p className="no-data">{t("转账、关闭多签、手续费划转后续接入。")}</p>
+        <p className="no-data">{t("转账、关闭多签后续接入。")}</p>
       </div>
 
       {/* 提案列表(分页占位,full scan 留 follow-up) / List of proposals (paging, full scan follow-up) */}

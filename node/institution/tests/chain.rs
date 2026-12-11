@@ -1,6 +1,6 @@
-//! 验证CID存储编码及主账户、费用账户的派生隔离。 / Verify the CID storage code and the derived isolation of the main account and fee account.
+//! 验证CID存储编码及主账户、公民付账户的派生隔离。 / Verify the CID storage code and the derived isolation of the main account and Citizen Pay account.
 
-use crate::chain::derive_fee_account;
+use crate::chain::derive_pay_account;
 use crate::chain::derive_main_account;
 use crate::chain::encode_cid_key_data;
 
@@ -27,7 +27,7 @@ fn over_long_cid_rejected() {
 }
 
 #[test]
-fn main_and_fee_accounts_differ() {
+fn main_and_pay_accounts_differ() {
     let cid = "LN001-NRC0G-944805165-2026";
-    assert_ne!(derive_main_account(cid), derive_fee_account(cid));
+    assert_ne!(derive_main_account(cid), derive_pay_account(cid));
 }

@@ -82,31 +82,6 @@ pub(crate) fn build_propose_safety_fund_sign_request(
     )
 }
 
-/// 构建手续费划转提案签名请求（pallet=17, call=2）。 / Construction fee transfer proposal signature request (pallet=17, call=2).
-pub(crate) fn build_propose_sweep_sign_request(
-    signer_public_key: &str,
-    actor_cid_number: &str,
-    proposer_role_code: &str,
-    institution_account_id: &str,
-    amount_yuan: f64,
-) -> Result<nodeclient::signing::VoteSignRequestResult, String> {
-    let signer_public_key_clean = normalize_signer_public_key(signer_public_key)?;
-    let signer_public_key_bytes = hex::decode(signer_public_key_clean.trim_start_matches("0x"))
-        .map_err(|e| format!("公钥解码失败: {e}"))?;
-    let call_data = build_sweep_call_data(
-        actor_cid_number,
-        proposer_role_code,
-        institution_account_id,
-        amount_yuan,
-    )?;
-
-    nodeclient::signing::build_sign_request_from_call_data(
-        &signer_public_key_clean,
-        &signer_public_key_bytes,
-        &call_data,
-    )
-}
-
 /// 安全基金转账 call_data，供签名构造和签名响应提交复用。 / Safety fund transfer call_data for signature construction and signature response submission and reuse.
 pub(crate) fn build_safety_fund_call_data(
     actor_cid_number: &str,
@@ -198,32 +173,6 @@ pub(crate) fn build_transfer_call_data(
     call_data.extend_from_slice(&amount_fen.to_le_bytes());
     call_data.extend_from_slice(&remark_compact);
     call_data.extend_from_slice(remark_bytes);
-    Ok(call_data)
-}
-
-/// 手续费划转 call_data，供签名构造和签名响应提交复用。 / The handling fee is transferred to call_data for signature construction and signature response submission and reuse.
-pub(crate) fn build_sweep_call_data(
-    actor_cid_number: &str,
-    proposer_role_code: &str,
-    institution_account_id: &str,
-    amount_yuan: f64,
-) -> Result<Vec<u8>, String> {
-    if amount_yuan <= 0.0 {
-        return Err("划转金额必须大于 0".to_string());
-    }
-    let amount_fen = (amount_yuan * 100.0).round() as u128;
-    let institution_account_id =
-        crate::account::institution_account_from_id(institution_account_id)?;
-    let actor_cid = encode_actor_cid(actor_cid_number)?;
-    let proposer_role = encode_proposer_role_code(proposer_role_code)?;
-
-    let mut call_data = Vec::with_capacity(2 + actor_cid.len() + proposer_role.len() + 32 + 16);
-    call_data.push(17u8);
-    call_data.push(2u8);
-    call_data.extend_from_slice(&actor_cid);
-    call_data.extend_from_slice(&proposer_role);
-    call_data.extend_from_slice(&institution_account_id);
-    call_data.extend_from_slice(&amount_fen.to_le_bytes());
     Ok(call_data)
 }
 

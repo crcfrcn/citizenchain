@@ -15,7 +15,7 @@ use sp_std::vec::Vec;
 // 地址,因此**今后不需要也不允许再次重编号**;`OP_NAME` 永久钉死 0x00 绝不移动。 / Address, so ** does not need and is not allowed to be renumbered again in the future**; `OP_NAME` permanently pin 0x00 and never move.
 pub const OP_NAME: u8 = 0x00; // CID 机构自定义命名账户(永久冻结) · input: cid_number || account_name / CID institution custom name account (permanent freeze) · input: cid_number || account_name
 pub const OP_MAIN: u8 = 0x01; // 所有机构主账户 · input: cid_number / Main account for every institution · input: cid_number
-pub const OP_FEE: u8 = 0x02; // 所有机构费用账户 · input: cid_number / All institutions fee account · input: cid_number
+pub const OP_PAY: u8 = 0x02; // 所有机构公民付账户 · input: cid_number / All institutions Citizen Pay account · input: cid_number
 pub const OP_STAKE: u8 = 0x03; // 永久质押 · input: cid_number / Permanent staking · input: cid_number
 pub const OP_SAFETY: u8 = 0x04; // 安全基金 · input: cid_number / Safety fund · input: cid_number
 pub const OP_HE: u8 = 0x05; // 两和基金 · input: cid_number / Reconciliation Fund · input: cid_number
@@ -25,7 +25,7 @@ pub const OP_FCSF: u8 = 0x08; // 联邦公民安全基金(联邦安全局 FSC �
 
 /// 机构账户受限保留名唯一字面源。 / The institutional account is restricted to keep the unique literal source of the name.
 pub const RESERVED_NAME_MAIN_STR: &str = "主账户";
-pub const RESERVED_NAME_FEE_STR: &str = "费用账户";
+pub const RESERVED_NAME_PAY_STR: &str = "公民付账户";
 pub const RESERVED_NAME_STAKE_STR: &str = "永久质押";
 pub const RESERVED_NAME_SAFETYFUND_STR: &str = "安全基金";
 pub const RESERVED_NAME_HE_STR: &str = "两和基金";
@@ -33,7 +33,7 @@ pub const RESERVED_NAME_CLEARING_STR: &str = "清算账户";
 pub const RESERVED_NAME_FCSF_STR: &str = "联邦公民安全基金";
 
 pub const RESERVED_NAME_MAIN: &[u8] = RESERVED_NAME_MAIN_STR.as_bytes();
-pub const RESERVED_NAME_FEE: &[u8] = RESERVED_NAME_FEE_STR.as_bytes();
+pub const RESERVED_NAME_PAY: &[u8] = RESERVED_NAME_PAY_STR.as_bytes();
 pub const RESERVED_NAME_STAKE: &[u8] = RESERVED_NAME_STAKE_STR.as_bytes();
 pub const RESERVED_NAME_SAFETYFUND: &[u8] = RESERVED_NAME_SAFETYFUND_STR.as_bytes();
 pub const RESERVED_NAME_HE: &[u8] = RESERVED_NAME_HE_STR.as_bytes();
@@ -43,7 +43,7 @@ pub const RESERVED_NAME_FCSF: &[u8] = RESERVED_NAME_FCSF_STR.as_bytes();
 /// 全部受限保留名。 / All reserved names are restricted.
 pub const RESERVED_ACCOUNT_NAMES: [&[u8]; 7] = [
     RESERVED_NAME_MAIN,
-    RESERVED_NAME_FEE,
+    RESERVED_NAME_PAY,
     RESERVED_NAME_STAKE,
     RESERVED_NAME_SAFETYFUND,
     RESERVED_NAME_HE,
@@ -58,7 +58,7 @@ pub const RESERVED_ACCOUNT_NAMES: [&[u8]; 7] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum InstitutionProtocolAccountKind {
     Main,
-    Fee,
+    Pay,
     Stake,
     SafetyFund,
     He,
@@ -86,7 +86,7 @@ pub enum AccountKind<'a> {
     InstitutionMain {
         cid_number: &'a [u8],
     },
-    InstitutionFee {
+    InstitutionPay {
         cid_number: &'a [u8],
     },
     InstitutionStake {
@@ -119,7 +119,7 @@ impl<'a> AccountKind<'a> {
     pub const fn op_tag(&self) -> u8 {
         match self {
             AccountKind::InstitutionMain { .. } => OP_MAIN,
-            AccountKind::InstitutionFee { .. } => OP_FEE,
+            AccountKind::InstitutionPay { .. } => OP_PAY,
             AccountKind::InstitutionStake { .. } => OP_STAKE,
             AccountKind::InstitutionSafetyFund { .. } => OP_SAFETY,
             AccountKind::InstitutionHe { .. } => OP_HE,
@@ -134,7 +134,7 @@ impl<'a> AccountKind<'a> {
     pub const fn institution_protocol_kind(&self) -> Option<InstitutionProtocolAccountKind> {
         match self {
             AccountKind::InstitutionMain { .. } => Some(InstitutionProtocolAccountKind::Main),
-            AccountKind::InstitutionFee { .. } => Some(InstitutionProtocolAccountKind::Fee),
+            AccountKind::InstitutionPay { .. } => Some(InstitutionProtocolAccountKind::Pay),
             AccountKind::InstitutionStake { .. } => Some(InstitutionProtocolAccountKind::Stake),
             AccountKind::InstitutionSafetyFund { .. } => {
                 Some(InstitutionProtocolAccountKind::SafetyFund)
@@ -159,7 +159,7 @@ impl<'a> AccountKind<'a> {
     fn payload(&self) -> Vec<u8> {
         match self {
             AccountKind::InstitutionMain { cid_number }
-            | AccountKind::InstitutionFee { cid_number }
+            | AccountKind::InstitutionPay { cid_number }
             | AccountKind::InstitutionStake { cid_number }
             | AccountKind::InstitutionSafetyFund { cid_number }
             | AccountKind::InstitutionHe { cid_number }
@@ -207,7 +207,7 @@ pub const fn institution_protocol_account_name(
 ) -> &'static [u8] {
     match kind {
         InstitutionProtocolAccountKind::Main => RESERVED_NAME_MAIN,
-        InstitutionProtocolAccountKind::Fee => RESERVED_NAME_FEE,
+        InstitutionProtocolAccountKind::Pay => RESERVED_NAME_PAY,
         InstitutionProtocolAccountKind::Stake => RESERVED_NAME_STAKE,
         InstitutionProtocolAccountKind::SafetyFund => RESERVED_NAME_SAFETYFUND,
         InstitutionProtocolAccountKind::He => RESERVED_NAME_HE,
@@ -221,8 +221,8 @@ pub fn institution_protocol_kind_by_name(name: &[u8]) -> Option<InstitutionProto
     if name == RESERVED_NAME_MAIN {
         return Some(InstitutionProtocolAccountKind::Main);
     }
-    if name == RESERVED_NAME_FEE {
-        return Some(InstitutionProtocolAccountKind::Fee);
+    if name == RESERVED_NAME_PAY {
+        return Some(InstitutionProtocolAccountKind::Pay);
     }
     if name == RESERVED_NAME_STAKE {
         return Some(InstitutionProtocolAccountKind::Stake);
@@ -253,8 +253,8 @@ pub fn institution_kind_by_name<'a>(
     if name == RESERVED_NAME_MAIN {
         return Some(AccountKind::InstitutionMain { cid_number });
     }
-    if name == RESERVED_NAME_FEE {
-        return Some(AccountKind::InstitutionFee { cid_number });
+    if name == RESERVED_NAME_PAY {
+        return Some(AccountKind::InstitutionPay { cid_number });
     }
     if name == RESERVED_NAME_STAKE {
         return Some(AccountKind::InstitutionStake { cid_number });
@@ -277,10 +277,15 @@ pub fn institution_kind_by_name<'a>(
     })
 }
 
+/// 公民付账户由固定地址识别。登记使用原有索引，无需写入存量键。
+pub fn is_institution_pay_account(cid_number: &[u8], account_id: &[u8], cc58: u16) -> bool {
+    AccountKind::InstitutionPay { cid_number }.derive(cc58) == account_id
+}
+
 /// account_name 是否可作为机构自定义命名账户注册。 / Can account_name be registered as an institution's custom named account?
 pub fn is_registrable_custom_name(name: &[u8]) -> bool {
     !name.is_empty()
         && name != RESERVED_NAME_MAIN
-        && name != RESERVED_NAME_FEE
+        && name != RESERVED_NAME_PAY
         && !is_forbidden_account_name(name)
 }

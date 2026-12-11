@@ -2,7 +2,6 @@
 
 use crate::types::ProposalAction;
 use crate::types::SafetyFundProposalDetail;
-use crate::types::SweepProposalDetail;
 use crate::types::TransferProposalDetail;
 
 /// MODULE_TAG 前缀（必须与 runtime `multisig` pallet 保持一致）。 / MODULE_TAG prefix (must be consistent with runtime `multisig` pallet).
@@ -14,15 +13,12 @@ pub fn decode_proposal_data_action(proposal_id: u128, data: &[u8]) -> Option<Pro
         .map(|detail| crate::types::ProposalAction::Transfer(Box::new(detail)))
 }
 
-/// 从 multisig-transfer 独立 storage 查询安全基金转账或手续费划转动作。 / Query safety fund transfer or handling fee transfer action from multisig-transfer independent storage.
+/// 从 multisig-transfer 独立 storage 查询安全基金转账动作。 / Query the safety fund transfer action from multisig-transfer independent storage.
 pub fn fetch_stored_action(proposal_id: u128) -> Result<Option<ProposalAction>, String> {
     if let Some(detail) = fetch_safety_fund_proposal_action(proposal_id)? {
         return Ok(Some(crate::types::ProposalAction::SafetyFund(Box::new(
             detail,
         ))));
-    }
-    if let Some(detail) = fetch_sweep_proposal_action(proposal_id)? {
-        return Ok(Some(crate::types::ProposalAction::Sweep(Box::new(detail))));
     }
     Ok(None)
 }
@@ -37,9 +33,6 @@ where
             format_transfer_summary(detail, resolve_full_name)
         }
         crate::types::ProposalAction::SafetyFund(detail) => format_safety_fund_summary(detail),
-        crate::types::ProposalAction::Sweep(detail) => {
-            format_sweep_summary(detail, resolve_full_name)
-        }
     }
 }
 
@@ -160,42 +153,6 @@ fn fetch_safety_fund_proposal_action(
     }
 }
 
-fn fetch_sweep_proposal_action(proposal_id: u128) -> Result<Option<SweepProposalDetail>, String> {
-    let key = nodeclient::query::map_key(
-        "Multisig",
-        "SweepProposalActions",
-        &proposal_id.to_le_bytes(),
-    );
-    // 多签转账动作的金额展示以 finalized storage 为准(最终确认块读取 收口)。 / The display of the amount of the multi-sign transfer action shall be subject to the finalized storage (final confirmation block reading and closing).
-    match nodeclient::query::fetch_finalized_storage(&key)? {
-        None => Ok(None),
-        Some(hex_data) => {
-            let data = decode_hex_storage(&hex_data)?;
-            // SweepAction: actor CID + institution_account_id + amount + proposer。
-            let mut offset = 0usize;
-            let Some(actor_cid_number) = read_cid_number(&data, &mut offset) else {
-                return Ok(None);
-            };
-            if offset + 32 + 16 + 32 != data.len() {
-                return Ok(None);
-            }
-            let institution_account_id = format!("0x{}", hex::encode(&data[offset..offset + 32]));
-            offset += 32;
-            let amount_fen = {
-                let mut bytes = [0u8; 16];
-                bytes.copy_from_slice(&data[offset..offset + 16]);
-                u128::from_le_bytes(bytes)
-            };
-            Ok(Some(SweepProposalDetail {
-                proposal_id,
-                actor_cid_number,
-                institution_account_id,
-                amount_fen: amount_fen.to_string(),
-            }))
-        }
-    }
-}
-
 fn decode_hex_storage(hex_str: &str) -> Result<Vec<u8>, String> {
     let clean = hex_str.strip_prefix("0x").unwrap_or(hex_str);
     hex::decode(clean).map_err(|e| format!("hex 解码失败: {e}"))
@@ -286,18 +243,6 @@ where
 
 fn format_safety_fund_summary(detail: &SafetyFundProposalDetail) -> String {
     format!("安全基金转账 {} 元", format_amount_fen(&detail.amount_fen))
-}
-
-fn format_sweep_summary<F>(detail: &SweepProposalDetail, resolve_full_name: F) -> String
-where
-    F: Fn(&str) -> Option<String>,
-{
-    let inst_name = resolve_full_name(&detail.actor_cid_number)
-        .unwrap_or_else(|| detail.actor_cid_number.clone());
-    format!(
-        "手续费划转 {} 元：{inst_name}",
-        format_amount_fen(&detail.amount_fen)
-    )
 }
 
 #[cfg(test)]

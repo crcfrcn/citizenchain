@@ -1097,7 +1097,7 @@ fn upgrade_test_config(handle: tokio::runtime::Handle) -> (Configuration, Vec<u8
         publicentity::InstitutionRoleAssignments::<runtime::Runtime>::insert(&cid, &role, assignments);
         publicentity::Pallet::<runtime::Runtime>::store_genesis_fixed_role_permissions(&cid, &role).unwrap();
         let (_, fee) = publicentity::InstitutionAccounts::<runtime::Runtime>::iter_prefix(&cid)
-            .find(|(name, _)| name.as_slice() == primitives::account_derive::RESERVED_NAME_FEE).expect("NRC费用账户");
+            .find(|(name, _)| name.as_slice() == primitives::account_derive::RESERVED_NAME_PAY).expect("NRC公民付账户");
         runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(), sp_runtime::MultiAddress::Id(fee.account_id), 1_000_000).unwrap();
         (cid.to_vec(), role.to_vec())
     });

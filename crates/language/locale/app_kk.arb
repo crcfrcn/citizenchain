@@ -830,7 +830,6 @@
   "walletPettyWalletBalanceOff": "Ұсақ әмиян балансы (тізбектен тыс клирингтік банк)",
   "reviewNonce": "Бір рет қолданылатын кездейсоқ сан",
   "reviewSigningAdministratorWallet": "Қол қоятын әкімшінің әмияны",
-  "proposeTransferringFees": "Жиналған алымдарды аударуды ұсыну",
   "reviewSwapExactInputAmount": "Төленетін сомасы бекітілген айырбастау",
   "reviewSwapExactOutputAmount": "Алынатын сомасы бекітілген айырбастау"
 }

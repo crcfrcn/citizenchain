@@ -58,7 +58,7 @@ pub use institution::types::{
     AddInstitutionAccountAction, CloseInstitutionAction, CreateInstitutionAccount,
     InstitutionAccountInfo, InstitutionInfo, InstitutionInitialAccount, RegisteredInstitution,
 };
-pub use primitives::account_derive::{AccountKind, RESERVED_NAME_FEE, RESERVED_NAME_MAIN};
+pub use primitives::account_derive::{AccountKind, RESERVED_NAME_PAY, RESERVED_NAME_MAIN};
 
 pub(crate) type BalanceOf<T> =
     <<T as pallet::Config>::Currency as Currency<<T as frame_system::Config>::AccountId>>::Balance;
@@ -495,8 +495,8 @@ pub mod pallet {
         EmptyLegalRepresentativeCidNumber,
         /// 机构级创建缺少主账户 / Organization-level creation lacks main account
         MissingMainAccount,
-        /// 机构级创建缺少费用账户 / Institution-level creation is missing fee account
-        MissingFeeAccount,
+        /// 机构级创建缺少公民付账户 / Institution-level creation is missing Citizen Pay account
+        MissingPayAccount,
         /// 机构级创建账户名重复 / Agency-level creation account name duplicate
         DuplicateAccountName,
         /// 机构已经存在 / The institution already exists.
@@ -519,7 +519,7 @@ pub mod pallet {
         ReservedAccountName,
         /// sr25519 签名长度必须恰好为 64 字节 / Sr25519 The signature length must be exactly 64 bytes.
         MalformedSignature,
-        /// 主账户、费用账户及其他制度协议账户永久存在，不允许关闭 / Main account, fee account and other institutional agreement accounts exist permanently and are not allowed to be closed.
+        /// 主账户、公民付账户及其他制度协议账户永久存在，不允许关闭 / Main account, Citizen Pay account and other institutional agreement accounts exist permanently and are not allowed to be closed.
         CannotCloseProtectedInstitution,
         /// 机构创建必须至少定义一个岗位。 / At least one position must be defined for the creation of an institution.
         InstitutionRolesEmpty,
@@ -827,7 +827,7 @@ pub mod pallet {
         /// `DispatchError`,并把 32 字节 digest 解码为 `T::AccountId`: / `DispatchError`, and decode the 32-byte digest to `T::AccountId`:
         /// - 空 account_name → `EmptyAccountName` / - Empty account_name → `EmptyAccountName`
         /// - `永久质押`/`安全基金`/`两和基金`(制度专属)→ `ReservedAccountName`(普通机构禁止注册) / - Protocol-reserved permanent-staking, safety-fund, and Reconciliation Fund names return `ReservedAccountName`; ordinary institutions cannot register them.
-        /// - `主账户`/`费用账户` → `InstitutionMain`/`InstitutionFee`(强制默认路由) / - ` main account `/` fee account ` → `InstitutionMain`/`InstitutionFee` (forced default routing)
+        /// - `主账户`/`公民付账户` → `InstitutionMain`/`InstitutionPay`(强制默认路由) / - ` main account `/` Citizen Pay account ` → `InstitutionMain`/`InstitutionPay` (forced default routing)
         /// - 其他非空 → `InstitutionNamed` / - Other non-empty → `InstitutionNamed`
         ///
         /// 这是机构创建、账户新增和自定义账户关闭等入口的唯一派生入口。 / This is the only derivative entrance for institutional creation, account addition and custom account closure.
@@ -1127,11 +1127,18 @@ pub mod pallet {
 
 impl<T: pallet::Config> traits::InstitutionMultisigQuery<T::AccountId> for pallet::Pallet<T> {
     fn lookup_institution_account(cid_number: &[u8], account_name: &[u8]) -> Option<T::AccountId> {
+        if account_name == RESERVED_NAME_PAY {
+            let (address, _) = Self::derive_institution_account(cid_number, account_name).ok()?;
+            return Self::account_belongs_to(cid_number, &address).then_some(address);
+        }
         let cid_number = pallet::CidNumberOf::<T>::try_from(cid_number.to_vec()).ok()?;
         let account_name = pallet::AccountNameOf::<T>::try_from(account_name.to_vec()).ok()?;
         let stored = pallet::InstitutionAccounts::<T>::get(&cid_number, &account_name)?;
         let reverse = pallet::AccountRegisteredCid::<T>::get(&stored.account_id)?;
-        (reverse.cid_number == cid_number && reverse.account_name == account_name)
+        let (derived, _) = Self::derive_institution_account(&cid_number, &account_name).ok()?;
+        (reverse.cid_number == cid_number
+            && reverse.account_name == account_name
+            && stored.account_id == derived)
             .then_some(stored.account_id)
     }
 

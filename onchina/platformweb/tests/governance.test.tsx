@@ -141,7 +141,7 @@ describe('治理独立页面真实DOM交互', () => {
             if (String(path).endsWith('/accounts')) return new Response(JSON.stringify({code:0,data:[]}));
             if (String(path).endsWith('/funds')) return new Response(JSON.stringify({code:0,data: options.funds}));
             if (String(path).includes('/funds/proposals')) return new Response(JSON.stringify({code:0,data:{items:options.fundsProposals??[],nextCursor:null,blockHash:'0x01'}}));
-            if (String(path).endsWith('/funds/quote')) return new Response(JSON.stringify({code:0,data:{feeFen:'10',sourceBalanceFen:'10000',feeBalanceFen:'10000',minimumBalanceFen:'1',maximumSweepFen:'7999',beneficiaryAccountId:signer,blockHash:'0x01'}}));
+            if (String(path).endsWith('/funds/quote')) return new Response(JSON.stringify({code:0,data:{feeFen:'10',sourceBalanceFen:'10000',payBalanceFen:'10000',minimumBalanceFen:'1',beneficiaryAccountId:signer,blockHash:'0x01'}}));
             if (String(path).endsWith('/governance')) {
                 if (fail) {
                     fail = false;
@@ -208,8 +208,8 @@ describe('治理独立页面真实DOM交互', () => {
         return { changeRole, changeSession, registerPasskey, assertion, signChain, submit, fetcher, click, fill, confirm, button, flush, unmount, releaseKey: () => releaseKey('fixture-assertion'), dispose: async () => { await unmount(); fetcher.mockRestore(); for (const measurement of measurements) measurement.mockRestore(); vi.doUnmock('../authentication/passkeyClient'); vi.doUnmock('../authentication/usePasskey'); vi.doUnmock('../qr/useChainSign'); vi.doUnmock('../controls/notice'); dom.window.close(); vi.unstubAllGlobals(); } };
     }
 
-    const fundsAccount=(accountKind:string,index:number)=>({cidNumber:state.cidNumber,accountName:({main:'主账户',fee:'费用账户',named:'经营账户',stake:'永久质押账户',clearing:'清算账户',safety_fund:'安全基金',he:'和基金',federal_citizen_security_fund:'联邦安全基金'} as Record<string,string>)[accountKind],accountKind:accountKind as import('../accounts/api').InstitutionAccount['accountKind'],accountId:'0x'+index.toString(16).padStart(2,'0').repeat(32),balanceFen:'10000',canClose:accountKind==='named',canDelete:accountKind==='named',chainStatus:'ACTIVE_ON_CHAIN' as const,chainTxHash:null,chainBlockNumber:null,creatorAccountId:null,createdAt:null,txHash:null,blockNumber:null});
-    const fundsModel={cidNumber:state.cidNumber,accounts:['main','fee','named','stake','clearing'].map(fundsAccount),canTransfer:true,canSweep:true,canSafety:true,minimumBalanceFen:'1',sweepMaxPercent:'80',blockHash:'0x01'} as import('../accounts/api').FundsState;
+    const fundsAccount=(accountKind:string,index:number)=>({cidNumber:state.cidNumber,accountName:({main:'主账户',pay:'公民付账户',named:'经营账户',stake:'永久质押账户',clearing:'清算账户',safety_fund:'安全基金',he:'和基金',federal_citizen_security_fund:'联邦安全基金'} as Record<string,string>)[accountKind],accountKind:accountKind as import('../accounts/api').InstitutionAccount['accountKind'],accountId:'0x'+index.toString(16).padStart(2,'0').repeat(32),balanceFen:'10000',canClose:accountKind==='named',canDelete:accountKind==='named',chainStatus:'ACTIVE_ON_CHAIN' as const,chainTxHash:null,chainBlockNumber:null,creatorAccountId:null,createdAt:null,txHash:null,blockNumber:null});
+    const fundsModel={cidNumber:state.cidNumber,accounts:['main','pay','named','stake','clearing'].map(fundsAccount),canTransfer:true,canSafety:true,minimumBalanceFen:'1',blockHash:'0x01'} as import('../accounts/api').FundsState;
 
     for (const registered of [true, false]) {
         browserTest(`任职密钥仅本人行显示${registered ? '更新' : '未设置'}`, async () => {
@@ -245,7 +245,6 @@ describe('治理独立页面真实DOM交互', () => {
             expect(transfer.style.width).toBe(transfer.style.height);
             expect(transfer.style.borderRadius).toBe('12px');
             const card = transfer.closest('.ant-card')!;
-            expect(c.button('手续费划转').closest('.ant-card')).toBe(card);
             expect([...card.querySelector('thead tr')!.querySelectorAll('th')].map(cell => cell.textContent)).toEqual(
                 ['提案编号', '类型', '金额', '状态', '表决', '操作'],
             );
@@ -258,7 +257,7 @@ describe('治理独立页面真实DOM交互', () => {
             const selector=document.querySelector('.ant-select-selector')!;
             await (await import('react')).act(async()=>selector.dispatchEvent(new window.MouseEvent('mousedown',{bubbles:true})));await c.flush();
             const choices=[...document.querySelectorAll<HTMLElement>('.ant-select-item-option')];
-            expect(choices.some(e=>e.title==='费用账户')).toBe(false);
+            expect(choices.some(e=>e.title==='公民付账户')).toBe(false);
             for(const name of ['永久质押账户','清算账户'])expect(choices.find(e=>e.title.startsWith(name))?.className).toContain('disabled');
             const named=choices.find(e=>e.title==='经营账户')!;
             await (await import('react')).act(async()=>named.click());await c.flush();
@@ -269,29 +268,10 @@ describe('治理独立页面真实DOM交互', () => {
             expect(c.assertion).not.toHaveBeenCalled();expect(c.signChain).not.toHaveBeenCalled();
         } finally {await c.dispose();}
     });
-    browserTest('手续费固定费用账户到主账户，签名后失联只恢复原请求一次认证',async()=>{
-        const c=await mount({view:'funds',funds:fundsModel,uncertainSubmit:true});
-        try {
-            await c.click('手续费划转');
-            expect(document.querySelector<HTMLInputElement>('input[aria-label="收款账户"]')?.readOnly).toBe(true);
-            await c.fill('资金金额','1.01');await c.click('估算费用');await c.click('签名并提交提案');
-            expect(c.assertion).toHaveBeenCalledTimes(1);expect(c.signChain).toHaveBeenCalledTimes(1);expect(c.submit).toHaveBeenCalledTimes(1);
-            expect(document.body.textContent).toContain('原交易结果尚未确认');
-            const recover=[...document.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent==='恢复原交易')!;
-            await (await import('react')).act(async()=>recover.click());await c.flush();
-            expect(c.submit).toHaveBeenCalledTimes(2);expect(c.submit.mock.calls[0]).toEqual(c.submit.mock.calls[1]);
-            expect(c.assertion).toHaveBeenCalledTimes(1);expect(c.signChain).toHaveBeenCalledTimes(1);
-            expect(document.body.textContent).toContain('原交易已恢复确认');
-            const payload=JSON.parse(String(c.fetcher.mock.calls.find(([p])=>String(p).endsWith('/funds/prepare'))![1]?.body));
-            expect(payload).toMatchObject({kind:'sweep',sourceAccountId:fundsModel.accounts[1].accountId,amountFen:'101',remark:''});
-            expect(payload).not.toHaveProperty('beneficiaryAccountId');
-        } finally {await c.dispose();}
-    });
-
     browserTest('离开资金页后迟到的Passkey不创建冷签会话，也不提交或打开钱包',async()=>{
         const c=await mount({view:'funds',funds:fundsModel,delayedPasskey:true});
         try {
-            await c.click('手续费划转');await c.fill('资金金额','1');await c.click('估算费用');await c.click('签名并提交提案');
+            await c.click('转账');await c.fill('收款账户',signer);await c.fill('资金金额','1');await c.click('估算费用');await c.click('签名并提交提案');
             expect(c.assertion).toHaveBeenCalledTimes(1);await c.unmount();
             c.releaseKey();await c.flush();
             expect(c.fetcher.mock.calls.some(([path])=>String(path).endsWith('/prepare'))).toBe(false);
@@ -304,11 +284,11 @@ describe('治理独立页面真实DOM交互', () => {
             try {for(const label of ['安全基金转账','和基金转账','联邦安全基金转账'])expect(!!c.button(label)).toBe(kinds.map(k=>fundsAccount(k,0).accountName+'转账').includes(label));}finally{await c.dispose();}
         }
         const c=await mount({view:'funds',funds:fundsModel,readonly:true});
-        try {expect(c.button('转账').disabled).toBe(true);expect(c.button('手续费划转').disabled).toBe(true);}finally{await c.dispose();}
+        try {expect(c.button('转账').disabled).toBe(true);}finally{await c.dispose();}
     });
     browserTest('资金提案显示真实执行状态，冻结投票资格不依赖当前发起资金提案权限',async()=>{
         const proposal={proposalId:'340282366920938463463374607431768211455',kind:'transfer',status:0,stage:0,endBlock:100,sourceAccountId:signer,beneficiaryAccountId:signer,amountFen:'900719925474099301',remark:'',yes:1,no:0,threshold:2,voteRoles:[{roleCode:'FROZEN',canVote:true,voted:null}]};
-        const c=await mount({view:'generic',funds:{...fundsModel,canTransfer:false,canSweep:false},fundsProposals:[proposal,{...proposal,proposalId:'2',status:3,voteRoles:[]},{...proposal,proposalId:'3',status:4,voteRoles:[]}]});
+        const c=await mount({view:'generic',funds:{...fundsModel,canTransfer:false},fundsProposals:[proposal,{...proposal,proposalId:'2',status:3,voteRoles:[]},{...proposal,proposalId:'3',status:4,voteRoles:[]}]});
         try {
             await c.click('机构治理');
             expect(c.button('转账').disabled).toBe(true);expect(document.body.textContent).toContain('9007199254740993.01');

@@ -39,7 +39,7 @@ fn private_dynamic_role_is_authorized_only_for_assigned_admin() {
             code,
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0),
+                (crate::RESERVED_NAME_PAY, 0),
             ]),
         ));
         let action = entitybase::BusinessActionId {
@@ -113,7 +113,7 @@ fn private_legal_representative_role_is_unique_and_allows_zero_or_one_assignment
             code,
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0),
+                (crate::RESERVED_NAME_PAY, 0),
             ]),
         ));
 
@@ -205,7 +205,7 @@ fn operation_phase_requires_complete_legal_representative() {
             code,
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0),
+                (crate::RESERVED_NAME_PAY, 0),
             ]),
         ));
         let lr_code = primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec();
@@ -289,13 +289,13 @@ fn create_uses_cid_as_the_only_institution_identity() {
             code,
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0)
+                (crate::RESERVED_NAME_PAY, 0)
             ]),
         ));
 
         let main_account = account_of(&cid_number, crate::RESERVED_NAME_MAIN);
-        let fee_account = account_of(&cid_number, crate::RESERVED_NAME_FEE);
-        assert_ne!(main_account, fee_account);
+        let pay_account = account_of(&cid_number, crate::RESERVED_NAME_PAY);
+        assert_ne!(main_account, pay_account);
         assert!(pallet::Institutions::<Test>::contains_key(&cid_number));
         assert_eq!(
             pallet::InstitutionAccounts::<Test>::get(
@@ -306,7 +306,7 @@ fn create_uses_cid_as_the_only_institution_identity() {
             Some(main_account.clone())
         );
         assert_eq!(
-            pallet::AccountRegisteredCid::<Test>::get(&fee_account).map(|item| item.cid_number),
+            pallet::AccountRegisteredCid::<Test>::get(&pay_account).map(|item| item.cid_number),
             Some(cid_number.clone())
         );
 
@@ -342,7 +342,7 @@ fn protocol_accounts_are_automatically_created_with_zero_balance() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0)
+                (crate::RESERVED_NAME_PAY, 0)
             ]),
         ));
         assert_eq!(
@@ -358,9 +358,9 @@ fn protocol_accounts_are_automatically_created_with_zero_balance() {
         assert_eq!(
             pallet::InstitutionAccounts::<Test>::get(
                 &zero_cid,
-                account_name(crate::RESERVED_NAME_FEE)
+                account_name(crate::RESERVED_NAME_PAY)
             )
-            .expect("费用账户必须存在")
+            .expect("公民付账户必须存在")
             .initial_balance,
             0
         );
@@ -382,7 +382,7 @@ fn creation_derives_protocol_accounts_without_client_account_input() {
         ));
         assert!(pallet::InstitutionAccounts::<Test>::contains_key(
             &cid_number,
-            account_name(crate::RESERVED_NAME_FEE)
+            account_name(crate::RESERVED_NAME_PAY)
         ));
     });
 }
@@ -396,7 +396,7 @@ fn update_and_add_account_keep_cid_as_the_target_key() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0)
+                (crate::RESERVED_NAME_PAY, 0)
             ]),
         ));
 
@@ -465,7 +465,7 @@ fn add_account_proposal_then_vote_inserts_account() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0)
+                (crate::RESERVED_NAME_PAY, 0)
             ]),
         ));
         let new_name = "投票新增账户".as_bytes();
@@ -520,7 +520,7 @@ fn add_account_requires_institution_admin_and_role() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0)
+                (crate::RESERVED_NAME_PAY, 0)
             ]),
         ));
         // 非本机构管理员账户发起 → build_institution_vote_plan 授权失败。 / Non-institution administrator account initiated → build_institution_vote_plan authorization failed.
@@ -554,7 +554,7 @@ fn add_account_rejects_protocol_names_and_duplicate_custom_names() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0)
+                (crate::RESERVED_NAME_PAY, 0)
             ]),
         ));
         // 保留名/重复名在发起阶段即被派生校验链拒绝,不写 Pending、不建提案。 / The derivation-validation chain rejects reserved or duplicate names during initiation, without writing Pending or creating a proposal.
@@ -586,7 +586,7 @@ fn duplicate_add_proposal_is_rejected_while_pending() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0)
+                (crate::RESERVED_NAME_PAY, 0)
             ]),
         ));
         // 首次发起成功后 InstitutionPendingAdd 命中,同机构重复发起新增必须被拒。 / After the first successful launch, InstitutionPendingAdd is hit, and the repeated initiation of the new addition with the same institution must be rejected.
@@ -615,7 +615,7 @@ fn rejected_add_is_cleaned_only_by_engingcore_callback() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0)
+                (crate::RESERVED_NAME_PAY, 0)
             ]),
         ));
         let new_name = "被否新增账户".as_bytes();
@@ -657,13 +657,13 @@ fn only_named_account_can_be_closed_and_institution_stays_alive() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                // 关闭操作的链上费必须由本机构费用账户支付；余额不足时不得回落管理员。 / The institution's fee account must pay the on-chain closure fee; insufficient funds must not fall back to an administrator's account.
-                (crate::RESERVED_NAME_FEE, 1_000),
+                // 关闭操作的链上费必须由本机构公民付账户支付；余额不足时不得回落管理员。 / The institution's Citizen Pay account must pay the on-chain closure fee; insufficient funds must not fall back to an administrator's account.
+                (crate::RESERVED_NAME_PAY, 1_000),
                 ("项目账户".as_bytes(), 1_000),
             ]),
         ));
         let named_account = account_of(&cid_number, "项目账户".as_bytes());
-        let fee_account = account_of(&cid_number, crate::RESERVED_NAME_FEE);
+        let pay_account = account_of(&cid_number, crate::RESERVED_NAME_PAY);
         let admin_balance_before = Balances::free_balance(admin(1));
 
         assert_ok!(PrivateEntity::propose_close_private_institution(
@@ -676,7 +676,7 @@ fn only_named_account_can_be_closed_and_institution_stays_alive() {
         let proposal_id = VotingEngine::next_proposal_id().saturating_sub(1);
         assert_ok!(cast_yes_votes(proposal_id));
 
-        assert_eq!(Balances::free_balance(&fee_account), 990);
+        assert_eq!(Balances::free_balance(&pay_account), 990);
         assert_eq!(Balances::free_balance(beneficiary_account_id()), 1_100);
         assert_eq!(Balances::free_balance(admin(1)), admin_balance_before);
         assert!(!pallet::AccountRegisteredCid::<Test>::contains_key(
@@ -703,7 +703,7 @@ fn rejected_close_is_cleaned_only_by_engingcore_callback() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 1_000),
+                (crate::RESERVED_NAME_PAY, 1_000),
                 ("项目账户".as_bytes(), 1_000),
             ]),
         ));
@@ -748,7 +748,7 @@ fn protocol_account_close_is_rejected() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0)
+                (crate::RESERVED_NAME_PAY, 0)
             ]),
         ));
         let main_account = account_of(&cid_number, crate::RESERVED_NAME_MAIN);
@@ -775,7 +775,7 @@ fn account_operation_rejects_actor_cid_mismatch() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0),
+                (crate::RESERVED_NAME_PAY, 0),
                 ("项目账户".as_bytes(), 0),
             ]),
         ));
@@ -804,7 +804,7 @@ fn non_admin_cannot_start_institution_account_close() {
             code_bytes("SFLP"),
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_FEE, 0),
+                (crate::RESERVED_NAME_PAY, 0),
                 ("项目账户".as_bytes(), 0),
             ]),
         ));
@@ -870,7 +870,7 @@ fn policy_fixture(tag: &str) -> (pallet::CidNumberOf<Test>, crate::RoleCodeOf) {
         code_bytes("SFLP"),
         initial_accounts(&[
             (crate::RESERVED_NAME_MAIN, 0),
-            (crate::RESERVED_NAME_FEE, 0)
+            (crate::RESERVED_NAME_PAY, 0)
         ])
     ));
     let nonce = pallet::InstitutionRoleNonce::<Test>::get(&cid);

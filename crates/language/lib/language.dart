@@ -185,12 +185,6 @@ abstract final class Language {
         values[1],
         values[2],
       ),
-      "机构 {arg0} 费用账户划转 {arg1} {arg2}" =>
-        strings.reviewInstitutionTransferFromThe(
-          values[0],
-          values[1],
-          values[2],
-        ),
       "机构 {arg0} 决议销毁 {arg1} {arg2}" =>
         strings.reviewInstitutionBurnByResolution(
           values[0],
@@ -360,7 +354,6 @@ abstract final class Language {
       "正常更换 GRANDPA 密钥" => strings.reviewScheduleRegularGrandpaKey,
       "发起机构转账" => strings.reviewProposeInstitutionTransfer,
       "发起安全基金转账" => strings.reviewProposeSafetyFundTransfer,
-      "发起归集到主账户" => strings.reviewProposeSweepingFundsTo,
       "绑定清算行" => strings.reviewLinkClearingBank,
       "充值到清算行" => strings.reviewDepositToClearingBank,
       "从清算行提现" => strings.reviewWithdrawFromClearingBank,
@@ -710,7 +703,7 @@ abstract final class Language {
       "签名请求与当前会话不一致" => strings.reviewTheSigningRequestDoes,
       "冷签缺少扫码页面上下文，已拒绝签名" => strings.reviewSigningRefusedTheOffline,
       "签名已取消" => strings.reviewSigningWasCanceled,
-      "{arg0} 的链上费用账户" => strings.reviewOnChainFeeAccount(values[0]),
+      "{arg0} 的链上公民付账户" => strings.reviewOnChainPayAccount(values[0]),
       _ => message.replaceAllMapped(RegExp(r'\{arg(\d+)\}'), (match) {
         final index = int.parse(match[1]!);
         return index < values.length ? values[index] : match[0]!;

@@ -1633,14 +1633,10 @@ pub(crate) async fn funds_balances(view: &FinalizedChainView, accounts: &[[u8; 3
     Ok(balances)
 }
 
-pub(crate) fn funds_limits(view: &FinalizedChainView) -> Result<(u128, Option<u128>), String> {
-    let constants = view.client.constants();
-    let ed = constants.at(&dynamic::constant("Balances", "ExistentialDeposit")).map_err(|e| e.to_string())?;
-    let ed = u128::decode_all(&mut ed.encoded()).map_err(|e| e.to_string())?;
-    let pallet = view.storage().pallet_name(17)?;
-    let percent = constants.at(&dynamic::constant(pallet, "FeeSweepMaxPercent")).ok()
-        .map(|value| u128::decode_all(&mut value.encoded()).map_err(|e| e.to_string())).transpose()?;
-    Ok((ed, percent))
+pub(crate) fn funds_minimum_balance(view: &FinalizedChainView) -> Result<u128, String> {
+    let constant = view.client.constants().at(&dynamic::constant("Balances", "ExistentialDeposit"))
+        .map_err(|error| error.to_string())?;
+    u128::decode_all(&mut constant.encoded()).map_err(|error| error.to_string())
 }
 
 pub(crate) async fn funds_proposal(view: &FinalizedChainView, cid: &str, id: u128, person: &str) -> Result<Option<FundsProposal>, String> {
@@ -1651,25 +1647,16 @@ pub(crate) async fn funds_proposal(view: &FinalizedChainView, cid: &str, id: u12
     if owner.as_ref().map(|value| value.as_slice()) != Some(b"multisig".as_slice()) { return Ok(None); }
     let Some(data) = funds_runtime::<u128, _>(view, "VotingEngine", "ProposalData", keys(), runtime::VotingEngine::proposal_data).await? else { return Ok(None); };
     let pallet = view.storage().pallet_name(17)?;
-    let (kind, source, target, amount, remark) = if data.as_slice() == b"multisig:sweep" {
-        let Some(action) = funds_runtime::<u128, _>(view, &pallet, "SweepProposalActions", keys(), runtime::Multisig::funds_sweep_action).await? else {
-            // 引擎已开始清理否决或终态失败提案时，不把正常清理误报为全页损坏。
-            if matches!(meta.status, 2 | 4) { return Ok(None); }
-            return Err("划转动作缺失".into());
-        };
-        if action.actor_cid_number.as_slice() != cid.as_bytes() { return Err("划转机构与提案不一致".into()); }
-        let code = primitives::cid::code::institution_code_from_cid_number(cid).ok_or("机构CID无效")?;
-        let accounts = institution_accounts_lookup_at(&code, cid, view).await?;
-        let main = accounts.iter().find(|account| account.account_name == primitives::account_derive::RESERVED_NAME_MAIN).ok_or("主账户缺失")?;
-        ("sweep", funds_hex(&action.institution_account_id), format!("0x{}", hex::encode(main.account_id)), action.amount, String::new())
-    } else if data.as_slice() == b"multisig:safety" {
+    let (kind, source, target, amount, remark) = if data.as_slice() == b"multisig:safety" {
         let Some(action) = funds_runtime::<u128, _>(view, &pallet, "SafetyFundProposalActions", keys(), runtime::Multisig::funds_safety_action).await? else {
             if matches!(meta.status, 2 | 4) { return Ok(None); }
             return Err("基金动作缺失".into());
         };
         if action.actor_cid_number.as_slice() != cid.as_bytes() { return Err("基金机构与提案不一致".into()); }
         ("fund", funds_hex(&action.institution_account_id), funds_hex(&action.beneficiary_account_id), action.amount, String::from_utf8_lossy(&action.remark).into_owned())
-    } else if let Some(bytes) = data.as_slice().strip_prefix(b"multisig") {
+    } else if let Some(bytes) = data.as_slice().strip_prefix(b"multisig")
+        .filter(|bytes| matches!(bytes.first(), Some(0 | 1)))
+    {
         // Multisig::TransferAction的公开字段序，金额和地址均保留原字节精度。
         let (actor, source, target, amount, remark, _): (Option<Vec<u8>>, [u8; 32], [u8; 32], u128, Vec<u8>, [u8; 32]) =
             DecodeAll::decode_all(&mut &bytes[..]).map_err(|e| format!("转账动作损坏: {e}"))?;

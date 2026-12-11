@@ -57,7 +57,7 @@ pub(crate) fn build_required_protocol_accounts<T: Config>(
 /// 校验机构初始账户列表合法性,派生地址,返回: / Verify the legality of the initial account list of the institution, derived address, return:
 /// - 固化的 `CreateInstitutionAccountsOf<T>`(已派生完地址) / - Solidified `CreateInstitutionAccountsOf<T>` (Derived Address)
 /// - 主账户 AccountId / - main account AccountId
-/// - 费用账户 AccountId / - fee account AccountId
+/// - 公民付账户 AccountId / - Citizen Pay account AccountId
 /// - 初始余额合计 / - Total initial balance
 ///
 /// `parent_cid_number` 语义同 `build_required_protocol_accounts`。 / `parent_cid_number` is semantical and `build_required_protocol_accounts`.
@@ -89,7 +89,7 @@ pub(crate) fn validate_initial_accounts<T: Config>(
         .ok_or(Error::<T>::InvalidCidNumber)?;
     let mut protocol_kinds = BTreeSet::new();
     let mut main_account: Option<T::AccountId> = None;
-    let mut fee_account: Option<T::AccountId> = None;
+    let mut pay_account: Option<T::AccountId> = None;
     let mut initial_total = BalanceOf::<T>::zero();
     let mut built: Vec<CreateInstitutionAccount<_, T::AccountId, BalanceOf<T>>> =
         Vec::with_capacity(accounts.len());
@@ -139,8 +139,8 @@ pub(crate) fn validate_initial_accounts<T: Config>(
             if protocol_kind == primitives::account_derive::InstitutionProtocolAccountKind::Main {
                 main_account = Some(account_id.clone());
             }
-            if protocol_kind == primitives::account_derive::InstitutionProtocolAccountKind::Fee {
-                fee_account = Some(account_id.clone());
+            if protocol_kind == primitives::account_derive::InstitutionProtocolAccountKind::Pay {
+                pay_account = Some(account_id.clone());
             }
         }
 
@@ -166,7 +166,7 @@ pub(crate) fn validate_initial_accounts<T: Config>(
     Ok((
         bounded,
         main_account.ok_or(Error::<T>::MissingMainAccount)?,
-        fee_account.ok_or(Error::<T>::MissingFeeAccount)?,
+        pay_account.ok_or(Error::<T>::MissingPayAccount)?,
         initial_total,
     ))
 }

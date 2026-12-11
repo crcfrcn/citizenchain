@@ -431,8 +431,12 @@ fn validate_account_record(
     name: &[u8],
     record: &InstitutionAccountRecord,
 ) -> Result<(), GuardError> {
-    let kind = institution_kind_by_name(cid, name)
-        .ok_or(crate::guard::cid_lifecycle::GuardError::AccountAddressMismatch)?;
+    let kind = if primitives::account_derive::is_institution_pay_account(cid, &record.address, CC58_FORMAT) {
+        primitives::account_derive::AccountKind::InstitutionPay { cid_number: cid }
+    } else {
+        institution_kind_by_name(cid, name)
+            .ok_or(crate::guard::cid_lifecycle::GuardError::AccountAddressMismatch)?
+    };
     if kind.derive(CC58_FORMAT) != record.address {
         return Err(crate::guard::cid_lifecycle::GuardError::AccountAddressMismatch);
     }
@@ -469,7 +473,7 @@ fn validate_required_accounts<F>(
 where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
 {
-    // 这里校验「必备账户是否都在」：主/费用等恒必备项与父级无关，故传 None。 / Check here to check whether the required account is available: the main/cost and other permanent essential items have nothing to do with the parent level, so it is passed on.
+    // 这里校验「必备账户是否都在」：主账户、公民付账户等恒必备项与父级无关，故传 None。 / Check here to check whether the required account is available: the main/cost and other permanent essential items have nothing to do with the parent level, so it is passed on.
     // UNIN 的清算账户是否必备取决于父级（链上不保存），不算必备项；它的合法性 / Whether the clearing account of UNIN is required depends on the parent level (not saved on the chain), which is not a must; its legality
     // 由「允许集」`allowed_protocol_account_kinds` 兜住。 / Pocketed by "allowed set" `allowed_protocol_account_kinds`.
     let required = primitives::institution_constraints::required_protocol_account_kinds(
@@ -479,12 +483,31 @@ where
     )
     .ok_or(crate::guard::cid_lifecycle::GuardError::InstitutionIdentityChanged)?;
     for kind in required {
-        let name = institution_protocol_account_name(*kind);
+        let pay_address = (*kind == InstitutionProtocolAccountKind::Pay).then(|| {
+            primitives::account_derive::AccountKind::InstitutionPay { cid_number: cid }
+                .derive(CC58_FORMAT)
+        });
+        let registered_name;
+        let name = if let Some(address) = pay_address {
+            let raw = read(&storage_key::account_registered(namespace, &address))
+                .ok_or(GuardError::RequiredProtocolAccountMissing)?;
+            let reverse: RegisteredInstitution = decode_exact(&raw, "AccountRegisteredCid")?;
+            if reverse.cid_number != cid {
+                return Err(GuardError::AccountReverseIndexMismatch);
+            }
+            registered_name = reverse.account_name;
+            registered_name.as_slice()
+        } else {
+            institution_protocol_account_name(*kind)
+        };
         let raw = read(
             &crate::guard::cid_lifecycle::storage_key::institution_account_id(namespace, cid, name),
         )
         .ok_or(crate::guard::cid_lifecycle::GuardError::RequiredProtocolAccountMissing)?;
         let account: InstitutionAccountRecord = decode_exact(&raw, "InstitutionAccounts")?;
+        if pay_address.is_some_and(|address| account.address != address) {
+            return Err(GuardError::AccountAddressMismatch);
+        }
         validate_account_record(cid, name, &account)?;
         validate_account_reverse(namespace, cid, name, &account, read)?;
     }
@@ -737,7 +760,9 @@ where
                             let kind = institution_kind_by_name(&cid, &name).ok_or(
                                 crate::guard::cid_lifecycle::GuardError::AccountAddressMismatch,
                             )?;
-                            if !kind.is_closable_institution_account() {
+                            if !kind.is_closable_institution_account()
+                                || primitives::account_derive::is_institution_pay_account(&cid, &account.address, CC58_FORMAT)
+                            {
                                 return Err(
                                     crate::guard::cid_lifecycle::GuardError::ProtocolAccountDeleted,
                                 );

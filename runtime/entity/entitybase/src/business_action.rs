@@ -51,7 +51,6 @@ pub const ACTION_GRANDPA_KEY_EMERGENCY_RECOVERY: u32 = 0;
 pub const ACTION_GRANDPA_KEY_ROTATION: u32 = 1;
 pub const ACTION_MULTISIG_TRANSFER: u32 = 0;
 pub const ACTION_SAFETY_FUND_TRANSFER: u32 = 1;
-pub const ACTION_FEE_SWEEP_TO_MAIN: u32 = 2;
 pub const ACTION_OFFCHAIN_SUBMIT_BATCH: u32 = 34;
 pub const ACTION_OFFCHAIN_PROPOSE_FEE_RATE: u32 = 40;
 pub const ACTION_OFFCHAIN_REGISTER_BANK: u32 = 50;
@@ -217,7 +216,6 @@ pub fn fixed_role_permission_specs(
                 &[
                     ACTION_MULTISIG_TRANSFER,
                     ACTION_SAFETY_FUND_TRANSFER,
-                    ACTION_FEE_SWEEP_TO_MAIN,
                 ],
             );
         }
@@ -253,7 +251,7 @@ pub fn fixed_role_permission_specs(
             push_actions_both(
                 &mut out,
                 MODULE_MULTISIG,
-                &[ACTION_MULTISIG_TRANSFER, ACTION_FEE_SWEEP_TO_MAIN],
+                &[ACTION_MULTISIG_TRANSFER],
             );
         }
         PRB if role_code == ROLE_CODE_DIRECTOR => {
@@ -283,7 +281,7 @@ pub fn fixed_role_permission_specs(
             push_actions_both(
                 &mut out,
                 MODULE_MULTISIG,
-                &[ACTION_MULTISIG_TRANSFER, ACTION_FEE_SWEEP_TO_MAIN],
+                &[ACTION_MULTISIG_TRANSFER],
             );
         }
         NJD if role_code == ROLE_CODE_CHIEF_JUSTICE => {

@@ -885,7 +885,6 @@
   "walletPettyWalletBalanceOff": "Փոքր դրամապանակի մնացորդը (շղթայից դուրս քլիրինգային բանկ)",
   "reviewNonce": "Մեկանգամյա պատահական թիվ",
   "reviewSigningAdministratorWallet": "Ստորագրող ադմինիստրատորի դրամապանակը",
-  "proposeTransferringFees": "Առաջարկել փոխանցել գանձված վճարները",
   "reviewSwapExactInputAmount": "Փոխանակում հաստատուն վճարման գումարով",
   "reviewSwapExactOutputAmount": "Փոխանակում հաստատուն ստացվող գումարով"
 }

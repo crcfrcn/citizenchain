@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use codec::{Decode, Encode, MaxEncodedLen};
 use frame_support::{ensure, pallet_prelude::*, traits::Currency};
 use frame_system::pallet_prelude::*;
-use primitives::{account_derive::RESERVED_NAME_FEE, fee_policy::OnchainFeeCharger};
+use primitives::{account_derive::RESERVED_NAME_PAY, fee_policy::OnchainFeeCharger};
 use scale_info::TypeInfo;
 use sp_runtime::traits::{CheckedAdd, Zero};
 
@@ -73,7 +73,7 @@ pub mod pallet {
         /// 机构账户归属的唯一查询出口；真实数据来自 entity 正反索引。 / The only query output of the institutional account; the real data comes from the positive and negative index of the entity.
         type InstitutionQuery: entitybase::InstitutionMultisigQuery<Self::AccountId>;
 
-        /// 投票通过后从 actor CID 费用账户收取金额手续费。 / After the vote is passed, the amount of handling fee will be charged from the actor CID fee account.
+        /// 投票通过后从 actor CID 公民付账户收取金额手续费。 / After the vote is passed, the amount of handling fee will be charged from the actor CID Citizen Pay account.
         type OnchainFeeCharger: primitives::fee_policy::OnchainFeeCharger<
             Self::AccountId,
             BalanceOf<Self>,
@@ -127,7 +127,7 @@ pub mod pallet {
         ProposalNotPassed,
         InstitutionAccountDecodeFailed,
         InsufficientBalance,
-        FeeAccountMissing,
+        PayAccountMissing,
         FeeWithdrawFailed,
     }
 
@@ -304,16 +304,16 @@ pub mod pallet {
                 .ok_or(Error::<T>::InsufficientBalance)?;
             ensure!(free >= required, Error::<T>::InsufficientBalance);
 
-            let fee_account = T::InstitutionQuery::lookup_institution_account(
+            let pay_account = T::InstitutionQuery::lookup_institution_account(
                 action.actor_cid_number.as_slice(),
-                RESERVED_NAME_FEE,
+                RESERVED_NAME_PAY,
             )
-            .ok_or(Error::<T>::FeeAccountMissing)?;
+            .ok_or(Error::<T>::PayAccountMissing)?;
 
             // 金额手续费和本金销毁同属一次执行；任一失败时分账、事件和销毁全部回滚。 / The monetary fee and principal burn belong to one execution; any failure rolls back fee splitting, events, and the burn together.
             let fee_result: Result<BalanceOf<T>, sp_runtime::DispatchError> =
                 frame_support::storage::with_transaction(|| {
-                    let fee = match T::OnchainFeeCharger::charge(&fee_account, action.amount, false) {
+                    let fee = match T::OnchainFeeCharger::charge(&pay_account, action.amount, false) {
                         Ok(fee) => fee,
                         Err(_) => {
                             return frame_support::storage::TransactionOutcome::Rollback(Err(
@@ -336,7 +336,7 @@ pub mod pallet {
             Self::deposit_event(Event::<T>::DestroyExecuted {
                 proposal_id,
                 institution: action.institution_account_id,
-                fee_payer: fee_account,
+                fee_payer: pay_account,
                 amount: action.amount,
                 fee,
             });

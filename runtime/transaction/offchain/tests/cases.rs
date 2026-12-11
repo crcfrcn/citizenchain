@@ -594,7 +594,7 @@ fn submit_batch_same_bank_end_to_end() {
 
         // 由管理员提交 / Submitted by the administrator
         let bank_total_before = BankTotalDeposits::<Test>::get(bank_cid());
-        let fee_account_before = Balances::free_balance(bank_fee());
+        let pay_account_before = Balances::free_balance(bank_fee());
         let bank_clearing_balance_before = Balances::free_balance(bank_clearing());
         let bank_main_balance_before = Balances::free_balance(bank_main());
 
@@ -618,12 +618,12 @@ fn submit_batch_same_bank_end_to_end() {
             DepositBalance::<Test>::get(bank_cid(), &bob),
             transfer_amount
         );
-        // 同行场景:BankTotalDeposits 下降 fee(fee 流出到 fee_account) / Peer scenario: BankTotalDeposits decline fee (fee outflow to fee_account)
+        // 同行场景:BankTotalDeposits 下降 fee(fee 流出到 pay_account) / Peer scenario: BankTotalDeposits decline fee (fee outflow to pay_account)
         assert_eq!(
             BankTotalDeposits::<Test>::get(bank_cid()),
             bank_total_before - expected_fee
         );
-        // 清算账户 Balances 减 fee(转到 fee_account);主账户身份锚不受影响。 / Liquidation account Balances minus fee (transfer to fee_account); main account identity anchor is not affected.
+        // 清算账户 Balances 减 fee(转到 pay_account);主账户身份锚不受影响。 / Liquidation account Balances minus fee (transfer to pay_account); main account identity anchor is not affected.
         assert_eq!(
             Balances::free_balance(bank_clearing()),
             bank_clearing_balance_before - expected_fee
@@ -632,12 +632,12 @@ fn submit_batch_same_bank_end_to_end() {
             Balances::free_balance(bank_main()),
             bank_main_balance_before
         );
-        // 费用账户先收本批手续费,再为这批手续费收益支付一次链上费(Step 3)。 / Fee account charges this batch of handling fee first, and then pays an on-chain fee for this batch of handling fee income (Step 3).
+        // 公民付账户先收本批手续费,再为这批手续费收益支付一次链上费(Step 3)。 / Citizen Pay account charges this batch of handling fee first, and then pays an on-chain fee for this batch of handling fee income (Step 3).
         // 本批累计手续费 = 单笔 fee = 5 → 链上费 max(round(5×0.1%),10) = 10 FEN。 / The cumulative handling fee of this batch = single fee = 5 → on-chain fee max(round(5×0.1%),10) = 10 FEN.
         let onchain_fee = primitives::fee_policy::calculate_onchain_fee(expected_fee);
         assert_eq!(
             Balances::free_balance(bank_fee()),
-            fee_account_before + expected_fee - onchain_fee
+            pay_account_before + expected_fee - onchain_fee
         );
         // nonce 已消费 / Nonce has been consumed
         assert_eq!(L3PaymentNonce::<Test>::get(&alice), 1);
@@ -698,10 +698,10 @@ fn submit_batch_same_bank_end_to_end() {
 }
 
 #[test]
-fn batch_rejected_when_fee_account_cannot_pay_onchain_fee() {
+fn batch_rejected_when_pay_account_cannot_pay_onchain_fee() {
     new_test_ext().execute_with(|| {
         seed_fee_rate(&bank_cid(), 5);
-        // 费用账户清零:本批手续费入账后仍不足以支付链上费(10 FEN)→ 整批 fail-closed。 / Fee account zeroing: After this batch of handling fees is entered into the account, it is still not enough to pay the on-chain fee (10 FEN) → the whole batch fail-closed.
+        // 公民付账户清零:本批手续费入账后仍不足以支付链上费(10 FEN)→ 整批 fail-closed。 / Citizen Pay account zeroing: After this batch of handling fees is entered into the account, it is still not enough to pay the on-chain fee (10 FEN) → the whole batch fail-closed.
         Balances::make_free_balance_be(&bank_fee(), 0);
 
         let (alice, alice_pair) = new_l3_user(&[1u8; 32], 2_000_000);
@@ -747,7 +747,7 @@ fn batch_rejected_when_fee_account_cannot_pay_onchain_fee() {
         };
         let batch: BoundedVec<_, _> = sp_std::vec![item].try_into().unwrap();
 
-        // 链上费从费用账户扣款失败 → 整批拒绝并回滚(账本/总存款/nonce/批次序号均无变化)。 / The on-chain fee failed to be deducted from the fee account → the whole batch was rejected and rolled back (the account book/total deposit/nonce/batch serial number has not changed).
+        // 链上费从公民付账户扣款失败 → 整批拒绝并回滚(账本/总存款/nonce/批次序号均无变化)。 / The on-chain fee failed to be deducted from the Citizen Pay account → the whole batch was rejected and rolled back (the account book/total deposit/nonce/batch serial number has not changed).
         assert_noop!(
             OffchainTx::submit_offchain_batch(
                 RuntimeOrigin::signed(bank_admin()),
@@ -984,7 +984,7 @@ fn submit_batch_cross_bank_end_to_end() {
             bank_total_before + transfer_amount
         );
 
-        // 资金:付款方清算账户流出 本金+fee;收款方清算账户收本金;收款方费用账户收 fee 再付链上费。 / Funds: the principal + fee is withdrawn from the clearing account of the payer; the principal is collected from the clearing account of the receiving party; the fee account of the receiving party collects the fee and then pays the on-chain fee.
+        // 资金:付款方清算账户流出 本金+fee;收款方清算账户收本金;收款方公民付账户收 fee 再付链上费。 / Funds: the principal + fee is withdrawn from the clearing account of the payer; the principal is collected from the clearing account of the receiving party; the Citizen Pay account of the receiving party collects the fee and then pays the on-chain fee.
         assert_eq!(
             Balances::free_balance(bank2_clearing()),
             payer_clearing_before - (transfer_amount + expected_fee)
@@ -997,7 +997,7 @@ fn submit_batch_cross_bank_end_to_end() {
             Balances::free_balance(bank_fee()),
             recipient_fee_before + expected_fee - onchain_fee
         );
-        // 跨行 fee 落收款方费用账户,付款方费用账户(BANK2)不参与。 / Cross-bank fee falls into the recipient's fee account, and the payer's fee account (BANK2) does not participate.
+        // 跨行 fee 落收款方公民付账户,付款方公民付账户(BANK2)不参与。 / Cross-bank fee falls into the recipient's Citizen Pay account, and the payer's Citizen Pay account (BANK2) does not participate.
         assert_eq!(Balances::free_balance(bank2_fee()), 1_000_000);
 
         assert_eq!(L3PaymentNonce::<Test>::get(&alice), 1);

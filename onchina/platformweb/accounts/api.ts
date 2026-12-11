@@ -55,15 +55,15 @@ export async function deleteAccount(
   );
 }
 
-export type FundsKind = 'transfer' | 'sweep' | 'fund';
+export type FundsKind = 'transfer' | 'fund';
 export type FundsInput = { kind: FundsKind; sourceAccountId: string; beneficiaryAccountId?: string; amountFen: string; remark: string };
 export type FundsState = {
-  cidNumber: string; accounts: InstitutionAccount[]; canTransfer: boolean; canSweep: boolean; canSafety: boolean;
-  minimumBalanceFen: string; sweepMaxPercent: string | null; blockHash: string;
+  cidNumber: string; accounts: InstitutionAccount[]; canTransfer: boolean; canSafety: boolean;
+  minimumBalanceFen: string; blockHash: string;
 };
 export type FundsQuote = {
-  feeFen: string; sourceBalanceFen: string; feeBalanceFen: string; minimumBalanceFen: string;
-  maximumSweepFen: string | null; beneficiaryAccountId: string; blockHash: string;
+  feeFen: string; sourceBalanceFen: string; payBalanceFen: string; minimumBalanceFen: string;
+  beneficiaryAccountId: string; blockHash: string;
 };
 export type FundsVote = { proposalId: string; roleCode: string; approve: boolean };
 export type FundsProposal = {

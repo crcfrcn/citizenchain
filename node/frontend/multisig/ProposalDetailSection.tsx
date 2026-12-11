@@ -60,7 +60,7 @@ function TransferDetailCard({
 // 多签转账详情展示归 multisig 模块维护，治理详情页只负责挂载。 / The multi-sign transfer details are displayed under the maintenance of the multisig module, and the governance details page is only responsible for mounting.
 export function MultisigTransferProposalDetailSection({ info, heading }: { info: MultisigTransferProposalDetails; heading: ReactNode }) {
 
-  const { transferDetail, safetyFundDetail, sweepDetail } = info;
+  const { transferDetail, safetyFundDetail } = info;
 
   return (
     <>
@@ -81,13 +81,6 @@ export function MultisigTransferProposalDetailSection({ info, heading }: { info:
           amountFen={safetyFundDetail.amountFen}
           beneficiaryAccountId={safetyFundDetail.beneficiaryAccountId}
           remark={safetyFundDetail.remark}
-        />
-      )}
-      {sweepDetail && (
-        <TransferDetailCard
-          heading={heading}
-          fundingAccountId={sweepDetail.institutionAccountId}
-          amountFen={sweepDetail.amountFen}
         />
       )}
     </>

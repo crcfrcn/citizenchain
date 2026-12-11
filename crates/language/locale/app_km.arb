@@ -599,7 +599,6 @@
   "reviewTransferTo": "ផ្ទេរ {arg0} {arg1} ទៅ {arg2}{arg3}",
   "reviewUpdate": "អាប់ដេត {arg0} “{arg1}” ({arg2})",
   "reviewProposeGovernanceOfRoles": "{arg0} {arg1}៖ ស្នើអភិបាលកិច្ចនៃតួនាទី និងការតែងតាំង",
-  "reviewInstitutionTransferFromThe": "ស្ថាប័ន {arg0}៖ ផ្ទេរ {arg1} {arg2} ពីគណនីថ្លៃសេវា",
   "reviewUpdateCandidateIdentity": "ធ្វើបច្ចុប្បន្នភាពអត្តសញ្ញាណបេក្ខជន",
   "reviewSpecialReferendum": "ប្រជាមតិពិសេស",
   "reviewSetDetailedAddress": "កំណត់អាសយដ្ឋានលម្អិត",
@@ -763,11 +762,10 @@
   "reviewConfirmOnchinaOperation": "បញ្ជាក់ប្រតិបត្តិការ OnChina",
   "reviewTransferAForeignAsset": "ផ្ទេរទ្រព្យសម្បត្តិបរទេសនៅលើខ្សែសង្វាក់នេះ។",
   "reviewConfirmCitizenSignature": "បញ្ជាក់ហត្ថលេខាពលរដ្ឋ",
-  "reviewOnChainFeeAccount": "គណនីថ្លៃសេវាតាមខ្សែសង្វាក់ {arg0}",
+  "reviewOnChainPayAccount": "គណនីថ្លៃសេវាតាមខ្សែសង្វាក់ {arg0}",
   "walletRefreshFailedShowingThe": "ការធ្វើឱ្យស្រស់ឡើងវិញបានបរាជ័យ។ បង្ហាញសមតុល្យដែលគេស្គាល់ចុងក្រោយ។",
   "reviewNonce": "លេខចៃដន្យប្រើតែម្តង",
   "reviewSigningAdministratorWallet": "កាបូបរបស់អ្នកគ្រប់គ្រងដែលចុះហត្ថលេខា",
-  "proposeTransferringFees": "ស្នើផ្ទេរប្រាក់ថ្លៃសេវាដែលបានប្រមូល",
   "reviewSwapExactInputAmount": "ប្តូរជាមួយចំនួនទឹកប្រាក់ត្រូវបង់ថេរ",
   "reviewSwapExactOutputAmount": "ប្តូរជាមួយចំនួនទឹកប្រាក់ត្រូវទទួលថេរ"
 }

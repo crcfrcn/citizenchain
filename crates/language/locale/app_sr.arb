@@ -600,7 +600,6 @@
   "walletBalanceValue": "Доступно стање новчаника: {amount} {symbol}",
   "reviewPayToTopUp": "Платите {arg0} {arg1} да бисте допунили наведени Цитизен рачун",
   "reviewTransfersTotalingBeforeFees": "{arg0} трансфери у укупном износу од {arg1} {arg2} пре накнада",
-  "reviewInstitutionTransferFromThe": "Институција {arg0}: трансфер {arg1} {arg2} са рачуна накнаде",
   "reviewTheSignInQr": "КР код за пријављивање има неважеће оптерећење.",
   "reviewSignInToOnchina": "Пријавите се на OnChina",
   "reviewSignRuntimeUpgrade": "Сигн рунтиме упграде",
@@ -691,7 +690,6 @@
   "walletWalletAccountsAreThe": "Налози новчаника су налози које користите у CitizenApp. Чувајте своју фразу за опоравак и лозинку за новчаник, ако су постављене, на сигурном. Ако их изгубите, не могу се повратити.",
   "walletAContactIsIdentified": "Контакт се идентификује помоћу трајног CID. Само кориснички код на профилу садржи CID. Шифре налога и плаћања идентификују налог и не могу се користити за додавање контаката.",
   "startTransfer": "Започните трансфер",
-  "submitFeeTransferProposal": "Пошаљите предлог за пренос накнаде",
   "transferMemo": "Напомена уз пренос",
   "reviewTransferRecipientAddressAmount": "Пренос средстава {arg0}\nАдреса примаоца: {arg1}\nИзнос: {arg2} {arg3}\nНапомена: {arg4}\nНакнада ако је пренос успешан: {arg5} {arg6}",
   "walletARootlessDeviceStores": "Овај уређај не чува фразу или лозинку за опоравак новчаника. Да бисте додали налоге, поново унесите фразу за опоравак и лозинку за новчаник (ако је подешена) да бисте потврдили власништво.",
@@ -914,10 +912,9 @@
   "reviewRegisterPrivateInstitutionRoles": "Региструјте улоге и именовања приватних институција",
   "reviewBaseUnitsUsingDecimals": "{arg0} {arg1} ({arg2} основне јединице, користећи {arg3} децимале из локалног регистра)",
   "reviewForeignAssetIdOn": "ИД страног средства {arg0} у овом ланцу (симбол и децимале непознати)",
-  "reviewOnChainFeeAccount": "Рачун накнаде на ланцу од {arg0}",
+  "reviewOnChainPayAccount": "Рачун накнаде на ланцу од {arg0}",
   "walletPettyWalletBalanceOff": "Стање ситног новчаника (клиринг банка ван ланца)",
   "reviewSigningAdministratorWallet": "Новчаник администратора који потписује",
-  "proposeTransferringFees": "Предложите пренос наплаћених накнада",
   "reviewSwapExactInputAmount": "Замена са фиксним износом за плаћање",
   "reviewSwapExactOutputAmount": "Замена са фиксним износом за примање"
 }

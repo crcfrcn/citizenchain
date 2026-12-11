@@ -738,7 +738,6 @@
   "startTransfer": "Hasi transferentzia",
   "balanceYuan": "Saldoa: {arg0} yuan",
   "balanceYuan15": "{arg0}\nSaldoa: {arg1} yuan",
-  "feeTransfer": "{arg0} (kuota transferentzia)",
   "securityCheckForRegistration": "Erregistrorako segurtasun egiaztapena",
   "authenticationFailed": "Autentifikazioak huts egin du: {arg0}",
   "reviewGenesisHash": "Genesis Hash",
@@ -867,7 +866,6 @@
   "reviewJointCitizenVote": "Herritarren bozketa bateratua",
   "reviewNonce": "Behin erabiltzeko ausazko zenbakia",
   "reviewSigningAdministratorWallet": "Sinatzen duen administratzailearen diru-zorroa",
-  "proposeTransferringFees": "Proposatu tasak transferitzea",
   "reviewSwapExactInputAmount": "Ordaintzeko zenbateko finkoarekin trukatu",
   "reviewSwapExactOutputAmount": "Jasotzeko zenbateko finkoarekin trukatu"
 }

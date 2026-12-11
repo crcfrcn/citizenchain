@@ -350,7 +350,7 @@ fn funds_completed_receipt_is_read_only_and_bound_to_original_person_and_institu
 }
 #[test]
 fn only_the_four_funds_purposes_use_the_receipt_recovery_path() {
-    for purpose in [crate::institutions::PURPOSE_FUNDS_TRANSFER,crate::institutions::PURPOSE_FUNDS_FUND,crate::institutions::PURPOSE_FUNDS_SWEEP,crate::institutions::PURPOSE_FUNDS_VOTE] {
+    for purpose in [crate::institutions::PURPOSE_FUNDS_TRANSFER,crate::institutions::PURPOSE_FUNDS_FUND,crate::institutions::PURPOSE_FUNDS_VOTE] {
         assert!(funds_purpose(purpose));assert!(builtin_purposes().contains(&purpose));
     }
     assert!(!funds_purpose("INSTITUTION_ACCOUNT_CREATE")); assert!(!funds_purpose("unknown"));

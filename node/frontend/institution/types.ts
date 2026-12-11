@@ -16,7 +16,7 @@ export type EligibleClearingBankCandidate = {
   provinceName: string;
   cityName: string;
   mainAccountId?: string | null;
-  feeAccountId?: string | null;
+  payAccountId?: string | null;
 };
 
 export type AccountWithBalance = {
@@ -27,7 +27,7 @@ export type AccountWithBalance = {
   /** `System::Account[address].data.free + reserved` 总余额，最小单位"分"。 / `System::Account[address].data.free + reserved` total balance, the minimum unit is "points". */
   balanceFen: string;
   /** 协议账户类别：main/fee/stake/safety_fund/he/named。 / Protocol account kind: main/fee/stake/safety_fund/he/named. */
-  accountKind: 'main' | 'fee' | 'stake' | 'safety_fund' | 'he' | 'named';
+  accountKind: 'main' | 'pay' | 'stake' | 'safety_fund' | 'he' | 'named';
   canClose: boolean;
 };
 
@@ -38,8 +38,8 @@ export type InstitutionDetail = {
   institutionCode: number[];
 
   mainAccountInfo: AccountWithBalance;
-  feeAccountInfo: AccountWithBalance;
-  /** 主账户/费用账户之外的其它账户(自定义初始账户)。 / Other accounts other than the main account / fee account (customized initial account). */
+  payAccountInfo: AccountWithBalance;
+  /** 主账户/公民付账户之外的其它账户(自定义初始账户)。 / Other accounts other than the main account / Citizen Pay account (customized initial account). */
   otherAccounts: AccountWithBalance[];
 
   threshold: number;

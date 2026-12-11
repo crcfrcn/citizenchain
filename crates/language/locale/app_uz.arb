@@ -843,7 +843,6 @@
   "walletPettyWalletBalanceOff": "Kichik hamyon balansi (zanjirdan tashqari kliring banki)",
   "reviewNonce": "Bir martalik tasodifiy son",
   "reviewSigningAdministratorWallet": "Imzolovchi administratorning hamyoni",
-  "proposeTransferringFees": "Yig‘ilgan yig‘imlarni o‘tkazishni taklif qiling",
   "reviewSwapExactInputAmount": "To‘lanadigan miqdorni belgilab ayirboshlash",
   "reviewSwapExactOutputAmount": "Olinadigan miqdorni belgilab ayirboshlash"
 }

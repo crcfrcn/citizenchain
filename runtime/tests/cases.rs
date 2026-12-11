@@ -374,7 +374,7 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
         let mut accounts = Vec::new();
         for name in [
             primitives::account_derive::RESERVED_NAME_MAIN,
-            primitives::account_derive::RESERVED_NAME_FEE,
+            primitives::account_derive::RESERVED_NAME_PAY,
         ] {
             let (account, _) = PrivateEntity::derive_institution_account(&cid, name).unwrap();
             let name: privateentity::pallet::AccountNameOf<Runtime> =
@@ -579,29 +579,6 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
             ),
             privateentity::Error::<Runtime>::InstitutionCapabilityDenied
         );
-        let sweep = entitybase::InstitutionPolicyAction {
-            permission_changes: vec![entitybase::RolePermissionChange {
-                role_code: treasury.to_vec(), permissions: specifications(MODULE_MULTISIG, 2),
-            }], threshold: None,
-        };
-        let mut invalid_sweep = sweep.clone();
-        invalid_sweep.permission_changes[0].permissions.retain(|spec| spec.operation == Op::Propose);
-        assert_noop!(PrivateEntity::propose_institution_policy(RuntimeOrigin::signed(wallets[0].clone()), cid.clone(), invalid_sweep, gov.clone(), PrivateEntity::registration_state_hash(&cid).unwrap()),privateentity::Error::<Runtime>::InvalidThreshold);
-        assert_ok!(PrivateEntity::propose_institution_policy(RuntimeOrigin::signed(wallets[0].clone()), cid.clone(), sweep, gov.clone(), PrivateEntity::registration_state_hash(&cid).unwrap()));
-        let sweep_policy_id=VotingEngine::next_proposal_id()-1;
-        for wallet in wallets.iter().skip(1) {
-            assert_ok!(InternalVote::cast(RuntimeOrigin::signed(wallet.clone()),sweep_policy_id,internalvote::InternalVoteTicketClaim::InstitutionRole(gov.clone()),true));
-        }
-        <VotingEngine as Hooks<u32>>::on_initialize(2);
-        assert_eq!(VotingEngine::proposals(sweep_policy_id).unwrap().status,engingcore::STATUS_EXECUTED);
-        assert_ok!(Multisig::propose_sweep_to_main(RuntimeOrigin::signed(wallets[0].clone()),cid.clone(),treasury.clone(),fee.clone(),100));
-        let sweep_id=VotingEngine::next_proposal_id()-1;
-        assert_eq!(internalvote::InternalThresholdSnapshot::<Runtime>::get(sweep_id),Some(3));
-        for wallet in wallets.iter().skip(1) {assert_ok!(InternalVote::cast(RuntimeOrigin::signed(wallet.clone()),sweep_id,internalvote::InternalVoteTicketClaim::InstitutionRole(treasury.clone()),true));}
-        <VotingEngine as Hooks<u32>>::on_initialize(3);
-        assert_eq!(VotingEngine::proposals(sweep_id).unwrap().status,engingcore::STATUS_EXECUTED);
-        assert_eq!(Balances::free_balance(&main),9600);
-        assert_eq!(Balances::free_balance(&fee),880);
     });
 }
 
@@ -1102,7 +1079,7 @@ fn protected_genesis_institution_can_add_dynamic_role_without_mutating_fixed_rol
 }
 
 #[test]
-fn institution_transfer_route_uses_exact_fee_account() {
+fn institution_transfer_route_uses_exact_pay_account() {
     use frame_support::BoundedVec;
     use onchain::CallFeeRoute;
     use primitives::cid::country::country_cb::COUNTRY_CB;
@@ -1114,7 +1091,7 @@ fn institution_transfer_route_uses_exact_fee_account() {
             &fixture_seat_wallets(COUNTRY_CB[0].cid_number),
         );
         let institution = AccountId::new(COUNTRY_CB[0].main_account);
-        let fee_account = AccountId::new(COUNTRY_CB[0].fee_account);
+        let pay_account = AccountId::new(COUNTRY_CB[0].pay_account);
         let beneficiary_account_id = AccountId::new([99u8; 32]);
         let call = RuntimeCall::Multisig(multisig::pallet::Call::propose_transfer {
             actor_cid_number: Some(
@@ -1145,14 +1122,14 @@ fn institution_transfer_route_uses_exact_fee_account() {
             primitives::fee_policy::FeeRoute::Onchain {
                 fee_amount: primitives::fee_policy::calculate_onchain_fee(0),
                 timing: primitives::fee_policy::FeeTiming::Outer,
-                payer_account_id: fee_account,
+                payer_account_id: pay_account,
             }
         );
     });
 }
 
 #[test]
-fn nrc_he_fund_transfer_debits_he_and_pays_execution_fee_from_nrc_fee_account() {
+fn nrc_he_fund_transfer_debits_he_and_pays_execution_fee_from_nrc_pay_account() {
     use entitybase::InstitutionMultisigQuery;
     use primitives::account_derive::RESERVED_NAME_HE;
     use primitives::cid::country::country_cb::NRC_HE_ACCOUNT;
@@ -1177,14 +1154,14 @@ fn nrc_he_fund_transfer_debits_he_and_pays_execution_fee_from_nrc_fee_account() 
                 .expect("committee role fits");
         let he = AccountId::new(NRC_HE_ACCOUNT);
         let main = AccountId::new(nrc.main_account);
-        let fee_account = AccountId::new(nrc.fee_account);
+        let pay_account = AccountId::new(nrc.pay_account);
         let receiver = AccountId::new([99; 32]);
         let amount = 100_000;
         let _ = Balances::deposit_creating(&he, amount * 2);
-        let _ = Balances::deposit_creating(&fee_account, amount);
+        let _ = Balances::deposit_creating(&pay_account, amount);
         let he_before = Balances::free_balance(&he);
         let main_before = Balances::free_balance(&main);
-        let fee_before = Balances::free_balance(&fee_account);
+        let fee_before = Balances::free_balance(&pay_account);
         let receiver_before = Balances::free_balance(&receiver);
         assert_eq!(
             RuntimeInstitutionQuery::lookup_institution_account(cid.as_slice(), RESERVED_NAME_HE),
@@ -1226,7 +1203,7 @@ fn nrc_he_fund_transfer_debits_he_and_pays_execution_fee_from_nrc_fee_account() 
         assert_eq!(Balances::free_balance(&main), main_before);
         assert_eq!(Balances::free_balance(&receiver), receiver_before + amount);
         assert_eq!(
-            Balances::free_balance(&fee_account),
+            Balances::free_balance(&pay_account),
             fee_before - fee + nrc_share
         );
     });
@@ -1265,7 +1242,7 @@ fn native_signed_transactions_require_balance_and_keep_nonce_after_reap() {
         members[0] = wallet.clone();
         fixture_public_role_people(&institution, code, &members);
         let main = AccountId::new(nrc.main_account);
-        let fee = AccountId::new(nrc.fee_account);
+        let fee = AccountId::new(nrc.pay_account);
         let _ = Balances::deposit_creating(&main, 20_000);
         let sponsor = RuntimeCall::Multisig(multisig::Call::propose_transfer {
             actor_cid_number: Some(institution),
@@ -1360,7 +1337,7 @@ fn native_signed_transactions_require_balance_and_keep_nonce_after_reap() {
 }
 
 #[test]
-fn institution_operation_debits_only_exact_fee_account_without_signer_fallback() {
+fn institution_operation_debits_only_exact_pay_account_without_signer_fallback() {
     use frame_support::dispatch::GetDispatchInfo;
     use pallet_transaction_payment::OnChargeTransaction;
     use sp_runtime::transaction_validity::{InvalidTransaction, TransactionValidityError};
@@ -1380,7 +1357,17 @@ fn institution_operation_debits_only_exact_fee_account_without_signer_fallback()
             .try_into()
             .expect("NRC CID fits");
         let signer = AccountId::new(fixture_seat_wallets(COUNTRY_CB[0].cid_number)[0]);
-        let fee_account = AccountId::new(COUNTRY_CB[0].fee_account);
+        let pay_account = AccountId::new(COUNTRY_CB[0].pay_account);
+        // 存量登记键按原字节保留，公民付必须通过派生地址与原正反索引读取。
+        let pay_name: publicentity::AccountNameOf<Runtime> =
+            primitives::account_derive::RESERVED_NAME_PAY.to_vec().try_into().unwrap();
+        let registered_name: publicentity::AccountNameOf<Runtime> =
+            b"registered account".to_vec().try_into().unwrap();
+        let record = publicentity::InstitutionAccounts::<Runtime>::take(&actor_cid_number, &pay_name).unwrap();
+        publicentity::InstitutionAccounts::<Runtime>::insert(&actor_cid_number, &registered_name, record);
+        publicentity::AccountRegisteredCid::<Runtime>::mutate(&pay_account, |reverse| {
+            reverse.as_mut().unwrap().account_name = registered_name.clone();
+        });
         let funding_account_id = AccountId::new(COUNTRY_CB[0].main_account);
         let call = RuntimeCall::Multisig(multisig::pallet::Call::propose_transfer {
             actor_cid_number: Some(actor_cid_number.clone()),
@@ -1398,9 +1385,9 @@ fn institution_operation_debits_only_exact_fee_account_without_signer_fallback()
         let dispatch_info = call.get_dispatch_info();
 
         let _ = Balances::deposit_creating(&signer, 1_000);
-        let _ = Balances::deposit_creating(&fee_account, 1_000);
+        let _ = Balances::deposit_creating(&pay_account, 1_000);
         let signer_before = Balances::free_balance(&signer);
-        let fee_before = Balances::free_balance(&fee_account);
+        let fee_before = Balances::free_balance(&pay_account);
 
         let liquidity = <RuntimeCharge as OnChargeTransaction<Runtime>>::withdraw_fee(
             &signer,
@@ -1409,22 +1396,17 @@ fn institution_operation_debits_only_exact_fee_account_without_signer_fallback()
             primitives::fee_policy::ONCHAIN_MIN_FEE,
             primitives::fee_policy::TRANSACTION_TIP,
         )
-        .expect("authorized institution operation must debit its exact fee account");
+        .expect("authorized institution operation must debit its exact Citizen Pay account");
         assert!(liquidity.is_some());
         assert_eq!(Balances::free_balance(&signer), signer_before);
         assert_eq!(
-            Balances::free_balance(&fee_account),
+            Balances::free_balance(&pay_account),
             fee_before - primitives::fee_policy::ONCHAIN_MIN_FEE
         );
 
-        // 删除唯一费用账户映射后必须直接拒绝；即使管理员账户有钱也不允许改扣管理员。 / After deleting the unique fee account mapping, you must reject it directly; even if the administrator account has money, the administrator is not allowed to be deducted.
-        let fee_name: publicentity::AccountNameOf<Runtime> =
-            primitives::account_derive::RESERVED_NAME_FEE
-                .to_vec()
-                .try_into()
-                .expect("fee account name fits");
-        publicentity::InstitutionAccounts::<Runtime>::remove(&actor_cid_number, &fee_name);
-        publicentity::AccountRegisteredCid::<Runtime>::remove(&fee_account);
+        // 删除唯一公民付账户映射后必须直接拒绝；即使管理员账户有钱也不允许改扣管理员。 / After deleting the unique Citizen Pay account mapping, you must reject it directly; even if the administrator account has money, the administrator is not allowed to be deducted.
+        publicentity::InstitutionAccounts::<Runtime>::remove(&actor_cid_number, &registered_name);
+        publicentity::AccountRegisteredCid::<Runtime>::remove(&pay_account);
         let signer_before_reject = Balances::free_balance(&signer);
         let error = <RuntimeCharge as OnChargeTransaction<Runtime>>::can_withdraw_fee(
             &signer,
@@ -1433,7 +1415,7 @@ fn institution_operation_debits_only_exact_fee_account_without_signer_fallback()
             primitives::fee_policy::ONCHAIN_MIN_FEE,
             primitives::fee_policy::TRANSACTION_TIP,
         )
-        .expect_err("missing exact fee account must reject instead of falling back");
+        .expect_err("missing exact Citizen Pay account must reject instead of falling back");
         assert!(matches!(
             error,
             TransactionValidityError::Invalid(InvalidTransaction::Call)
@@ -1590,13 +1572,13 @@ fn resolution_destro_internal_vote_flow_executes_destroy_and_reduces_issuance() 
         );
         let nrc_institution_account = AccountId::new(COUNTRY_CB[0].main_account);
         let nrc_account = AccountId::new(COUNTRY_CB[0].main_account);
-        let nrc_fee_account = AccountId::new(COUNTRY_CB[0].fee_account);
+        let nrc_pay_account = AccountId::new(COUNTRY_CB[0].pay_account);
         let initial_balance: Balance = 1_000;
         let destroy_amount: Balance = 100;
 
         let _ = Balances::deposit_creating(&nrc_account, initial_balance);
-        let _ = Balances::deposit_creating(&nrc_fee_account, initial_balance);
-        let fee_before = Balances::free_balance(&nrc_fee_account);
+        let _ = Balances::deposit_creating(&nrc_pay_account, initial_balance);
+        let fee_before = Balances::free_balance(&nrc_pay_account);
         let issuance_before = Balances::total_issuance();
 
         assert_ok!(Destroy::propose_destroy(
@@ -1650,13 +1632,13 @@ fn resolution_destro_internal_vote_flow_executes_destroy_and_reduces_issuance() 
         let nrc_fee_share =
             execution_fee * Balance::from(primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT) / 100;
         // 测试块没有可识别作者，安全基金账户也未在空测试创世中激活；对应份额按 / There is no identifiable author in the test block, and the safety fund account has not been activated in the empty test creation; the corresponding share is according to
-        // 生产分账规则销毁。NRC 份额回到 NRC 自己的费用账户，不改变总发行量。 / Production division rules and destruction. The NRC share returns to the NRC's own fee account without changing the total circulation.
+        // 生产分账规则销毁。NRC 份额回到 NRC 自己的公民付账户，不改变总发行量。 / Production division rules and destruction. The NRC share returns to the NRC's own Citizen Pay account without changing the total circulation.
         assert_eq!(
             Balances::total_issuance(),
             issuance_before - destroy_amount - (execution_fee - nrc_fee_share),
         );
         assert_eq!(
-            Balances::free_balance(&nrc_fee_account),
+            Balances::free_balance(&nrc_pay_account),
             fee_before - execution_fee + nrc_fee_share,
         );
     });
@@ -1781,7 +1763,7 @@ fn runtime_fee_router_covers_free_onchain_vote_institution_and_reject_paths() {
             primitives::fee_policy::FeeRoute::Onchain {
                 fee_amount: primitives::fee_policy::calculate_onchain_fee(0),
                 timing: primitives::fee_policy::FeeTiming::Outer,
-                payer_account_id: AccountId::new(COUNTRY_CB[0].fee_account),
+                payer_account_id: AccountId::new(COUNTRY_CB[0].pay_account),
             }
         );
         let unauthorized =
@@ -1841,7 +1823,7 @@ fn runtime_fee_router_covers_free_onchain_vote_institution_and_reject_paths() {
     });
 }
 
-/// 联合提案的对方机构人员不能从发起机构的费用账户支付重试费用。 / The personnel of the other institution of the joint proposal cannot pay the retry fee from the fee account of the sponsoring institution.
+/// 联合提案的对方机构人员不能从发起机构的公民付账户支付重试费用。 / The personnel of the other institution of the joint proposal cannot pay the retry fee from the Citizen Pay account of the sponsoring institution.
 #[test]
 fn institution_retry_fee_requires_current_frozen_role_of_paying_institution() {
     use onchain::CallFeeRoute;
@@ -1931,7 +1913,7 @@ fn institution_retry_fee_requires_current_frozen_role_of_paying_institution() {
             FeeRoute::Onchain {
                 fee_amount: primitives::fee_policy::calculate_onchain_fee(0),
                 timing: primitives::fee_policy::FeeTiming::Outer,
-                payer_account_id: AccountId::new(nrc.fee_account),
+                payer_account_id: AccountId::new(nrc.pay_account),
             },
         );
         publicentity::InstitutionRoleAssignments::<Runtime>::remove(&nrc_cid, nrc_role.role_code);
@@ -2019,7 +2001,7 @@ fn runtime_fee_router_treats_proposals_as_operations_not_votes() {
             primitives::fee_policy::FeeRoute::Onchain {
                 fee_amount: primitives::fee_policy::calculate_onchain_fee(0),
                 timing: primitives::fee_policy::FeeTiming::Outer,
-                payer_account_id: AccountId::new(COUNTRY_CB[0].fee_account),
+                payer_account_id: AccountId::new(COUNTRY_CB[0].pay_account),
             }
         );
 
@@ -2055,20 +2037,20 @@ fn runtime_fee_router_treats_proposals_as_operations_not_votes() {
             primitives::fee_policy::FeeRoute::Onchain {
                 fee_amount: primitives::fee_policy::calculate_onchain_fee(0),
                 timing: primitives::fee_policy::FeeTiming::Outer,
-                payer_account_id: AccountId::new(COUNTRY_CB[0].fee_account),
+                payer_account_id: AccountId::new(COUNTRY_CB[0].pay_account),
             }
         );
     });
 }
 
 #[test]
-fn multisig_reserved_checker_rejects_stake_and_fee_accounts() {
+fn multisig_reserved_checker_rejects_stake_and_pay_accounts() {
     let stake = AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].stake_account);
     assert!(RuntimeReservedAccountGuard::is_reserved(&stake));
 
-    let fee_account =
-        AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].fee_account);
-    assert!(RuntimeReservedAccountGuard::is_reserved(&fee_account));
+    let pay_account =
+        AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].pay_account);
+    assert!(RuntimeReservedAccountGuard::is_reserved(&pay_account));
 }
 
 #[test]
@@ -2904,14 +2886,14 @@ fn nrc_member_authorization_requires_current_person_binding_and_assignment() {
 #[test]
 fn city_registry_main_account_can_receive_before_qualifying_and_spend_afterwards() {
     use entitybase::InstitutionMultisigQuery;
-    use primitives::account_derive::{RESERVED_NAME_FEE, RESERVED_NAME_MAIN};
+    use primitives::account_derive::{RESERVED_NAME_PAY, RESERVED_NAME_MAIN};
 
     new_test_ext().execute_with(|| {
         let cid = test_cid_number(b"NX013-CREGN-937676656-2026");
         let main = RuntimeInstitutionQuery::lookup_institution_account(&cid, RESERVED_NAME_MAIN)
             .expect("city registry genesis main account");
-        let fee = RuntimeInstitutionQuery::lookup_institution_account(&cid, RESERVED_NAME_FEE)
-            .expect("city registry genesis fee account");
+        let fee = RuntimeInstitutionQuery::lookup_institution_account(&cid, RESERVED_NAME_PAY)
+            .expect("city registry genesis Citizen Pay account");
         let payer = AccountId::new([173; 32]);
         let amount = EXISTENTIAL_DEPOSIT * 2;
         let _ = Balances::deposit_creating(&payer, amount * 4);
@@ -2926,7 +2908,6 @@ fn city_registry_main_account_can_receive_before_qualifying_and_spend_afterwards
         ));
         assert_eq!(Balances::free_balance(&main), before + amount);
         assert!(!RuntimeInstitutionAsset::can_spend(&fee, action));
-        assert!(RuntimeInstitutionAsset::can_spend(&fee, InstitutionAssetAction::OffchainFeeSweepExecute));
         assert_noop!(
             Multisig::propose_transfer(
                 RuntimeOrigin::signed(payer.clone()),
@@ -2964,10 +2945,6 @@ fn stake_account_is_completely_blocked() {
         &account,
         InstitutionAssetAction::L2ClearingDebit
     ));
-    assert!(!RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::OffchainFeeSweepExecute
-    ));
 }
 
 #[test]
@@ -2985,15 +2962,11 @@ fn reserved_multisig_only_allows_transfer_and_close() {
         &account,
         InstitutionAssetAction::L2ClearingDebit
     ));
-    assert!(!RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::OffchainFeeSweepExecute
-    ));
 }
 
 #[test]
-fn reserved_fee_account_only_allows_fee_sweep() {
-    let account = reserved_fee_account();
+fn reserved_pay_account_rejects_asset_spending() {
+    let account = reserved_pay_account();
     assert!(!RuntimeInstitutionAsset::can_spend(
         &account,
         InstitutionAssetAction::MultisigTransferExecute
@@ -3005,10 +2978,6 @@ fn reserved_fee_account_only_allows_fee_sweep() {
     assert!(!RuntimeInstitutionAsset::can_spend(
         &account,
         InstitutionAssetAction::L2ClearingDebit
-    ));
-    assert!(RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::OffchainFeeSweepExecute
     ));
 }
 
@@ -3029,10 +2998,6 @@ fn ordinary_account_allows_all_actions() {
         assert!(RuntimeInstitutionAsset::can_spend(
             &account,
             InstitutionAssetAction::L2ClearingDebit
-        ));
-        assert!(RuntimeInstitutionAsset::can_spend(
-            &account,
-            InstitutionAssetAction::OffchainFeeSweepExecute
         ));
     });
 }
@@ -3104,7 +3069,7 @@ fn genesis_public_institutions_full_mint_counts() {
         assert_eq!(builtin_count, 296);
         assert_eq!(total, EXPECTED_PUBLIC_INSTITUTIONS);
 
-        // 49,593 / 99,232 是公权口径：每个机构都有主、费账户，NRC 另有安全基金与和账户， / 49,593 / 99,232 is the public authority caliber: each institution has a master and fee account, and NRC also has a safety fund and and account,
+        // 49,593 / 99,232 是公权口径：每个机构都有主、费账户，NRC 另有安全基金与和账户， / 49,593 / 99,232 is the public authority caliber: each institution has a master and Citizen Pay account, and NRC also has a safety fund and and account,
         // 43 家 PRB 各有质押账户，FSC 另有联邦公民安全基金账户。 / Each of the 43 PRBs has a pledge account, and the FSC also has a federal citizen safety fund account.
         let public_account_count =
             publicentity::InstitutionAccounts::<Runtime>::iter().count();
@@ -3172,8 +3137,8 @@ fn genesis_public_institutions_full_mint_counts() {
                 node.short_name
             );
             assert!(
-                RuntimeReservedAccountGuard::is_reserved(&AccountId::new(node.fee_account)),
-                "{} 费用账户必须进入制度保留地址表",
+                RuntimeReservedAccountGuard::is_reserved(&AccountId::new(node.pay_account)),
+                "{} 公民付账户必须进入制度保留地址表",
                 node.short_name
             );
         }
@@ -3251,15 +3216,11 @@ fn genesis_citizenchain_foundation_is_complete_and_protected() {
             foundation.main_account
         )));
         assert!(RuntimeReservedAccountGuard::is_reserved(&AccountId::new(
-            foundation.fee_account
+            foundation.pay_account
         )));
         assert!(!RuntimeInstitutionAsset::can_spend(
-            &AccountId::new(foundation.fee_account),
+            &AccountId::new(foundation.pay_account),
             InstitutionAssetAction::MultisigTransferExecute
-        ));
-        assert!(RuntimeInstitutionAsset::can_spend(
-            &AccountId::new(foundation.fee_account),
-            InstitutionAssetAction::OffchainFeeSweepExecute
         ));
         assert_eq!(privateentity::Institutions::<Runtime>::iter().count(), 1);
     });
@@ -3679,13 +3640,13 @@ fn genesis_fixed_institution_roles_and_assignments_are_complete() {
     });
 }
 
-/// 固定权限由创世写入；储委会委员可发起并投票划转，协议升级和决议发行仍由省储行仅投票。 / The fixed authority is written by Genesis; members of the Reserve Committee can initiate and vote for transfer, and the upgrade of the agreement and the issuance of resolutions are still voted only by the Provincial Reserve Bank.
+/// 固定权限由创世写入，协议升级和决议发行仍由省储行仅投票。
 #[test]
 fn genesis_fixed_role_permissions_match_the_shared_catalog() {
     use entitybase::{
         business_action::{
-            ACTION_FEE_SWEEP_TO_MAIN, ACTION_RESOLUTION_ISSUANCE, ACTION_RUNTIME_UPGRADE,
-            MODULE_MULTISIG, MODULE_RESOLUTION_ISSUANCE, MODULE_RUNTIME_UPGRADE,
+            ACTION_RESOLUTION_ISSUANCE, ACTION_RUNTIME_UPGRADE,
+            MODULE_RESOLUTION_ISSUANCE, MODULE_RUNTIME_UPGRADE,
         },
         RolePermissionOperation,
     };
@@ -3713,17 +3674,6 @@ fn genesis_fixed_role_permissions_match_the_shared_catalog() {
             let code = role_code(primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER);
             let permissions =
                 publicentity::InstitutionRolePermissions::<Runtime>::get(&cid_number, &code);
-            for operation in [
-                RolePermissionOperation::Propose,
-                RolePermissionOperation::Vote,
-            ] {
-                assert!(has(
-                    &permissions,
-                    MODULE_MULTISIG,
-                    ACTION_FEE_SWEEP_TO_MAIN,
-                    operation
-                ));
-            }
             assert!(has(
                 &permissions,
                 MODULE_RUNTIME_UPGRADE,
@@ -3774,198 +3724,6 @@ fn genesis_fixed_role_permissions_match_the_shared_catalog() {
         assert!(publicentity::InstitutionRolePermissions::<Runtime>::contains_key(&nrc_cid, &lr));
         assert!(publicentity::InstitutionRolePermissions::<Runtime>::get(&nrc_cid, lr).is_empty());
     });
-}
-
-#[test]
-fn prc_sweep_upgrade_adds_only_missing_permissions_for_all_fixed_provinces() {
-    use entitybase::business_action::{ACTION_FEE_SWEEP_TO_MAIN, MODULE_MULTISIG};
-    use entitybase::RolePermissionOperation::{Propose, Vote};
-    use frame_support::traits::OnRuntimeUpgrade;
-    use primitives::cid::code::{institution_code_from_cid_number, PRC};
-    type Migrations = <Runtime as frame_system::Config>::SingleBlockMigrations;
-
-    new_test_ext().execute_with(|| {
-        let role_code: publicentity::RoleCodeOf =
-            primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-                .to_vec()
-                .try_into()
-                .expect("committee role fits");
-        let is_sweep = |permission: &publicentity::institution::role::RolePermissionOf<Runtime>| {
-            permission.business_action_id.module_tag.as_slice() == MODULE_MULTISIG
-                && permission.business_action_id.action_code == ACTION_FEE_SWEEP_TO_MAIN
-        };
-        let old_rows: Vec<_> = COUNTRY_CB
-            .iter()
-            .filter(|institution| {
-                institution_code_from_cid_number(institution.cid_number) == Some(PRC)
-            })
-            .enumerate()
-            .map(|(index, institution)| {
-                let cid: publicentity::pallet::CidNumberOf<Runtime> = institution
-                    .cid_number
-                    .as_bytes()
-                    .to_vec()
-                    .try_into()
-                    .expect("PRC CID fits");
-                let mut permissions =
-                    publicentity::InstitutionRolePermissions::<Runtime>::get(&cid, &role_code);
-                // 第一省只缺 Vote，其余省两项均缺，覆盖已有部分权限的状态。 / The first province only lacks Vote, and the other two provinces are missing, covering the status of existing partial authority.
-                permissions.retain(|permission| {
-                    !is_sweep(permission) || (index == 0 && permission.operation == Propose)
-                });
-                publicentity::InstitutionRolePermissions::<Runtime>::insert(
-                    &cid,
-                    &role_code,
-                    &permissions,
-                );
-                (cid, permissions)
-            })
-            .collect();
-        assert_eq!(old_rows.len(), 43);
-
-        let nrc_cid: publicentity::pallet::CidNumberOf<Runtime> = COUNTRY_CB[0]
-            .cid_number
-            .as_bytes()
-            .to_vec()
-            .try_into()
-            .expect("NRC CID fits");
-        let nrc_before =
-            publicentity::InstitutionRolePermissions::<Runtime>::get(&nrc_cid, &role_code);
-        let (last_cid, last_permissions) = old_rows.last().unwrap();
-        publicentity::InstitutionRolePermissions::<Runtime>::remove(last_cid, &role_code);
-        Migrations::on_runtime_upgrade();
-        let (first_cid, first_permissions) = &old_rows[0];
-        assert_eq!(
-            &publicentity::InstitutionRolePermissions::<Runtime>::get(first_cid, &role_code),
-            first_permissions
-        );
-        publicentity::InstitutionRolePermissions::<Runtime>::insert(
-            last_cid,
-            &role_code,
-            last_permissions,
-        );
-
-        #[cfg(feature = "try-runtime")]
-        assert_ok!(Migrations::try_on_runtime_upgrade(true));
-        #[cfg(not(feature = "try-runtime"))]
-        Migrations::on_runtime_upgrade();
-        let migrated_rows: Vec<_> = old_rows
-            .iter()
-            .map(|(cid, original)| {
-                let permissions =
-                    publicentity::InstitutionRolePermissions::<Runtime>::get(cid, &role_code);
-                let added_count = 2 - original.iter().filter(|entry| is_sweep(entry)).count();
-                assert_eq!(permissions.len(), original.len() + added_count);
-                assert_eq!(&permissions[..original.len()], original.as_slice());
-                for operation in [Propose, Vote] {
-                    assert_eq!(
-                        permissions
-                            .iter()
-                            .filter(|entry| is_sweep(entry)
-                                && entry.operation == operation
-                                && &entry.role_subject.cid_number == cid
-                                && entry.role_subject.role_code == role_code)
-                            .count(),
-                        1
-                    );
-                }
-                permissions
-            })
-            .collect();
-        assert_eq!(
-            publicentity::InstitutionRolePermissions::<Runtime>::get(&nrc_cid, &role_code),
-            nrc_before
-        );
-
-        // SingleBlockMigrations 现在也会调度有界的 EVM 回填。必须先完成其游标处理，再断言整个迁移元组具有幂等性。
-        // SingleBlockMigrations now also schedules the bounded EVM backfill.
-        // Its cursor must finish before asserting tuple-wide idempotence.
-        use frame_support::migrations::MultiStepMigrator;
-        let mut steps = 0;
-        while crate::evm_accounts::BackfillEvmAccounts::ongoing() {
-            crate::evm_accounts::BackfillEvmAccounts::step();
-            steps += 1;
-            assert!(steps < 10_000, "migration cursor must advance");
-        }
-        let root_before = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        Migrations::on_runtime_upgrade();
-        assert_eq!(
-            sp_io::storage::root(sp_runtime::StateVersion::V1),
-            root_before
-        );
-        for ((cid, _), expected) in old_rows.iter().zip(migrated_rows) {
-            assert_eq!(
-                publicentity::InstitutionRolePermissions::<Runtime>::get(cid, &role_code),
-                expected
-            );
-        }
-    });
-}
-
-#[test]
-fn runtime_prc_sweep_accepts_exactly_111_fen_left_and_rejects_less() {
-    assert_eq!(EXISTENTIAL_DEPOSIT, 111);
-    for (amount, executes) in [(10, true), (11, false)] {
-        new_test_ext().execute_with(|| {
-            let prc = &COUNTRY_CB[1];
-            fixture_fixed_role_wallets(
-                prc.cid_number,
-                primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER,
-                &fixture_seat_wallets(prc.cid_number),
-            );
-            let cid: engingcore::types::CidNumber = prc
-                .cid_number
-                .as_bytes()
-                .to_vec()
-                .try_into()
-                .expect("PRC CID fits");
-            let role: engingcore::types::RoleCode =
-                primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-                    .to_vec()
-                    .try_into()
-                    .expect("committee role fits");
-            let main = AccountId::new(prc.main_account);
-            let fee_account = AccountId::new(prc.fee_account);
-            let initial_fee = 131;
-            let _ = Balances::deposit_creating(&main, EXISTENTIAL_DEPOSIT);
-            assert_ok!(Balances::force_set_balance(
-                RuntimeOrigin::root(),
-                sp_runtime::MultiAddress::Id(fee_account.clone()),
-                initial_fee,
-            ));
-            let main_before = Balances::free_balance(&main);
-            assert_ok!(Multisig::propose_sweep_to_main(
-                RuntimeOrigin::signed(AccountId::new(fixture_seat_wallets(prc.cid_number)[0])),
-                cid,
-                role.clone(),
-                fee_account.clone(),
-                amount,
-            ));
-            let pid = VotingEngine::next_proposal_id() - 1;
-            for admin in &fixture_seat_wallets(prc.cid_number)
-                [1..primitives::count_const::PRC_INTERNAL_THRESHOLD as usize]
-            {
-                assert_ok!(InternalVote::cast(
-                    RuntimeOrigin::signed(AccountId::new(*admin)),
-                    pid,
-                    internalvote::InternalVoteTicketClaim::InstitutionRole(role.clone()),
-                    true,
-                ));
-            }
-            <VotingEngine as frame_support::traits::Hooks<BlockNumber>>::on_initialize(
-                System::block_number(),
-            );
-            let (status, main_after, fee_after) = if executes {
-                (engingcore::STATUS_EXECUTED, main_before + amount, 111)
-            } else {
-                assert!(engingcore::ProposalExecutionRetryStates::<Runtime>::contains_key(pid));
-                (engingcore::STATUS_PASSED, main_before, initial_fee)
-            };
-            assert_eq!(VotingEngine::proposals(pid).unwrap().status, status);
-            assert_eq!(Balances::free_balance(&main), main_after);
-            assert_eq!(Balances::free_balance(&fee_account), fee_after);
-        });
-    }
 }
 
 /// runtime 必须把选举结果路由到 publicentity，并在写入前拒绝固定岗位席位漂移。 / Runtime must route the election results to publicity and refuse to drift fixed positions before writing.
@@ -4568,8 +4326,6 @@ fn evm_account_creation_weights_cover_fee_rewards_and_background_payouts() {
                 .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(1))),
         ("safety fund", <RuntimeMultisigWeights as multisig::weights::WeightInfo>::propose_safety_fund_transfer(),
             <multisig::weights::SubstrateWeight<Runtime> as multisig::weights::WeightInfo>::propose_safety_fund_transfer()),
-        ("fee sweep", <RuntimeMultisigWeights as multisig::weights::WeightInfo>::propose_sweep_to_main(),
-            <multisig::weights::SubstrateWeight<Runtime> as multisig::weights::WeightInfo>::propose_sweep_to_main()),
     ] {
         assert_eq!(actual, original.saturating_add(mapping.saturating_mul(4)), "{method}");
     }
@@ -4603,7 +4359,7 @@ fn proposal_id_upgrade_preserves_existing_proposal_and_migrates_constitution_enc
         let accounts_before = frame_system::Account::<Runtime>::iter().collect::<Vec<_>>();
         let issuance_before = Balances::total_issuance();
         StorageVersion::new(0).put::<engingcore::Pallet<Runtime>>();
-        AddPrcFeeSweepPermissions::on_runtime_upgrade();
+        WidenProposalIds::on_runtime_upgrade();
         assert_eq!(StorageVersion::get::<engingcore::Pallet<Runtime>>(), StorageVersion::new(1));
         assert_eq!(engingcore::NextProposalId::<Runtime>::get(), 1u128);
         assert_eq!(engingcore::CurrentProposalYear::<Runtime>::get(), 2026u32);
@@ -4661,7 +4417,7 @@ fn proposal_id_upgrade_preserves_existing_proposal_and_migrates_constitution_enc
             assert_eq!(sp_io::storage::get(&new_key).unwrap().to_vec(), hex::decode(&expected.1[2..]).unwrap());
         }
         let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        AddPrcFeeSweepPermissions::on_runtime_upgrade();
+        WidenProposalIds::on_runtime_upgrade();
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
         assert_eq!(engingcore::Pallet::<Runtime>::allocate_proposal_id().unwrap(), 1u128);
         let display = engingcore::ProposalDisplayId::<Runtime>::get(1u128).unwrap();
@@ -4684,7 +4440,7 @@ fn proposal_id_upgrade_rejects_invalid_old_layout_without_partial_writes() {
         );
         let before = sp_io::storage::root(sp_runtime::StateVersion::V1);
         assert!(
-            std::panic::catch_unwind(|| AddPrcFeeSweepPermissions::on_runtime_upgrade()).is_err()
+            std::panic::catch_unwind(|| WidenProposalIds::on_runtime_upgrade()).is_err()
         );
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), before);
     });
@@ -5498,38 +5254,23 @@ fn crosschain_fee_api_reuses_native_transfer_policy_and_execution_timing() {
 }
 
 #[test]
-fn all_registered_fee_accounts_only_allow_sweep_and_protected_accounts_stay_locked() {
+fn registered_pay_and_protected_accounts_reject_general_spending() {
     use primitives::institution_asset::{InstitutionAssetAction as A, InstitutionAsset};
-    use primitives::account_derive::{RESERVED_NAME_FEE, RESERVED_NAME_CLEARING};
+    use primitives::account_derive::{RESERVED_NAME_PAY, RESERVED_NAME_CLEARING};
     new_test_ext().execute_with(|| {
         let cid = test_cid_number(&real_cid_number("funds-protection", "SFLP", "0"));
-        for (name, byte) in [(RESERVED_NAME_FEE,71u8),(RESERVED_NAME_CLEARING,72)] {
-            let account = AccountId::new([byte;32]);
+        for (name, account) in [
+            (RESERVED_NAME_PAY, AccountId::new(primitives::account_derive::AccountKind::InstitutionPay { cid_number: &cid }.derive(primitives::core_const::CC58_FORMAT))),
+            (RESERVED_NAME_CLEARING, AccountId::new([72;32])),
+        ] {
             privateentity::AccountRegisteredCid::<Runtime>::insert(&account,privateentity::RegisteredInstitution {cid_number:cid.clone(),account_name:name.to_vec().try_into().unwrap()});
             assert!(!RuntimeInstitutionAsset::can_spend(&account,A::MultisigTransferExecute));
             assert!(!RuntimeInstitutionAsset::can_spend(&account,A::MultisigCloseExecute));
-            assert_eq!(RuntimeInstitutionAsset::can_spend(&account,A::OffchainFeeSweepExecute),name==RESERVED_NAME_FEE);
         }
-        let account = AccountId::new([73;32]);
-        publicentity::AccountRegisteredCid::<Runtime>::insert(&account,publicentity::RegisteredInstitution {cid_number:cid,account_name:RESERVED_NAME_FEE.to_vec().try_into().unwrap()});
+        let account = AccountId::new(primitives::account_derive::AccountKind::InstitutionPay { cid_number: &cid }.derive(primitives::core_const::CC58_FORMAT));
+        publicentity::AccountRegisteredCid::<Runtime>::insert(&account,publicentity::RegisteredInstitution {cid_number:cid,account_name:RESERVED_NAME_PAY.to_vec().try_into().unwrap()});
         assert!(!RuntimeInstitutionAsset::can_spend(&account,A::MultisigTransferExecute));
-        assert!(RuntimeInstitutionAsset::can_spend(&account,A::OffchainFeeSweepExecute));
         let stake=AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].stake_account);
         assert!(!RuntimeInstitutionAsset::can_spend(&stake,A::MultisigTransferExecute));
-        assert!(!RuntimeInstitutionAsset::can_spend(&stake,A::OffchainFeeSweepExecute));
-    });
-}
-
-#[test]
-fn every_real_institution_can_configure_sweep_without_receiving_new_role_permissions() {
-    use entitybase::{InstitutionCapabilityPolicy,RolePermissionOperation as Op};
-    new_test_ext().execute_with(|| {
-        let before=sp_io::storage::root(sp_runtime::StateVersion::V1);
-        let action=entitybase::BusinessActionId {module_tag:b"multisig".to_vec(),action_code:2};
-        let cids=publicentity::Institutions::<Runtime>::iter_keys().map(|cid|cid.to_vec()).chain(privateentity::Institutions::<Runtime>::iter_keys().map(|cid|cid.to_vec())).collect::<Vec<_>>();
-        assert!(!cids.is_empty());
-        for cid in cids {for op in [Op::Propose,Op::Vote] {assert!(RuntimeInstitutionCapabilityPolicy::allows(&cid,&action,op),"{}",String::from_utf8_lossy(&cid));}}
-        assert!(!RuntimeInstitutionCapabilityPolicy::allows(b"not-an-institution",&action,Op::Propose));
-        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1),before);
     });
 }

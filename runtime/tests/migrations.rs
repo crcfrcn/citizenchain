@@ -14,7 +14,7 @@ use frame_support::{
     BoundedVec,
 };
 use primitives::{
-    account_derive::{RESERVED_NAME_FEE, RESERVED_NAME_MAIN},
+    account_derive::{RESERVED_NAME_PAY, RESERVED_NAME_MAIN},
     institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE,
 };
 use serde_json::Value;
@@ -82,7 +82,7 @@ fn fixture() -> (
     );
     for (name, account) in [
         (RESERVED_NAME_MAIN, entry.main_account),
-        (RESERVED_NAME_FEE, entry.fee_account),
+        (RESERVED_NAME_PAY, entry.pay_account),
     ] {
         let name: publicentity::AccountNameOf<Runtime> = name.to_vec().try_into().unwrap();
         let account = AccountId::new(account);
@@ -108,7 +108,6 @@ fn fixture() -> (
     }
     sp_io::storage::set(&prefix(b"PublicAdmins", b":__STORAGE_VERSION__:"), &[0, 0]);
     StorageVersion::new(1).put::<VotingEngine>();
-    unhashed::put(b":citizenchain:prc-fee-sweep-permissions:v1", &true);
     (cid, wallet, person)
 }
 
@@ -797,7 +796,7 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
             false,
             foundation.cid_number,
             foundation.main_account,
-            foundation.fee_account,
+            foundation.pay_account,
             citizenchain::CITIZENCHAIN_FIXED_ROLES
                 .iter()
                 .map(|r| r.role_code.to_vec())
@@ -809,7 +808,7 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
             true,
             security.cid_number,
             security.main_account,
-            security.fee_account,
+            security.pay_account,
             country_zf::FSC_FIXED_ROLES
                 .iter()
                 .map(|r| r.to_vec())
@@ -821,7 +820,7 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
             true,
             COUNTRY_CB[0].cid_number,
             COUNTRY_CB[0].main_account,
-            COUNTRY_CB[0].fee_account,
+            COUNTRY_CB[0].pay_account,
             vec![COMMITTEE.to_vec()],
             false,
             13,
@@ -830,7 +829,7 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
             true,
             registry.cid_number,
             registry.main_account,
-            registry.fee_account,
+            registry.pay_account,
             vec![
                 primitives::governance_skeleton::province_commissioner_role_code(*b"GZ"),
                 primitives::governance_skeleton::province_commissioner_role_code(*b"ZS"),
@@ -842,7 +841,7 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
             true,
             judicial.cid_number,
             judicial.main_account,
-            judicial.fee_account,
+            judicial.pay_account,
             vec![
                 primitives::governance_skeleton::ROLE_CODE_CONSTITUTION_GUARD.to_vec(),
                 primitives::governance_skeleton::ROLE_CODE_CHIEF_JUSTICE.to_vec(),
@@ -915,7 +914,7 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
             add_key(&mut key, &role);
             sp_io::storage::set(&key, &rows.encode());
         }
-        for (raw_name, raw_account) in [(RESERVED_NAME_MAIN, main), (RESERVED_NAME_FEE, fee)] {
+        for (raw_name, raw_account) in [(RESERVED_NAME_MAIN, main), (RESERVED_NAME_PAY, fee)] {
             let name: publicentity::AccountNameOf<Runtime> = raw_name.to_vec().try_into().unwrap();
             let account = AccountId::new(raw_account);
             let mut key = storage_key(pallet, b"InstitutionAccounts", &cid);
@@ -940,7 +939,6 @@ fn founder_fixture() -> (identity::CidNumberBound, AccountId, AccountId) {
         }
     }
     StorageVersion::new(1).put::<VotingEngine>();
-    unhashed::put(b":citizenchain:prc-fee-sweep-permissions:v1", &true);
     (person, old, current)
 }
 

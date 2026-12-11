@@ -87,8 +87,6 @@ pub fn run_desktop() {
             nodemultisig::commands::submit_multisig_transfer,
             nodemultisig::commands::build_multisig_safety_fund_request,
             nodemultisig::commands::submit_multisig_safety_fund,
-            nodemultisig::commands::build_multisig_sweep_request,
-            nodemultisig::commands::submit_multisig_sweep,
             nodeupgrade::commands::get_pow_difficulty_params,
             nodeupgrade::commands::build_propose_upgrade_request,
             nodeupgrade::commands::submit_propose_upgrade,

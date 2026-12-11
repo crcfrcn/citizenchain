@@ -740,8 +740,6 @@
   "startTransfer": "لیږد پیل کړئ",
   "balanceYuan": "بیلانس: {arg0} یوآن",
   "balanceYuan15": "{arg0}\nبیلانس: {arg1} یوآن",
-  "submitFeeTransferProposal": "د فیس لیږد وړاندیز وسپارئ",
-  "feeTransfer": "{arg0} (د فیس لیږد)",
   "securityCheckForRegistration": "د ثبت لپاره امنیتي چک",
   "transferFundsInto": "فنډونه {arg0} ته انتقال کړئ",
   "yourDeviceDoesNot": "ستاسو وسیله د بایومیټریک یا د وسیلې پاس کوډ ملاتړ نه کوي ، نو د وسیلې لاک نشي فعال کیدی.",
@@ -820,7 +818,6 @@
   "walletRefreshFailedShowingThe": "تازه کول ناکام شول. وروستی پیژندل شوی توازن ښودل.",
   "reviewNonce": "یو ځل کارېدونکې تصادفي شمېره",
   "reviewSigningAdministratorWallet": "د لاسلیک کوونکي مدیر والټ",
-  "proposeTransferringFees": "د راغونډو شویو فیسونو د لېږد وړاندیز وکړئ",
   "reviewSwapExactInputAmount": "د ورکړې په ټاکلې اندازه تبادله",
   "reviewSwapExactOutputAmount": "د ترلاسه کولو په ټاکلې اندازه تبادله"
 }

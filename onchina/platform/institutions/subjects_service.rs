@@ -143,14 +143,20 @@ pub fn is_protocol_account_name(account_name: &str) -> bool {
 pub fn institution_account_kind_label(
     cid_number: &str,
     account_name: &str,
+    account_id: &[u8; 32],
 ) -> Option<&'static str> {
+    if primitives::account_derive::is_institution_pay_account(
+        cid_number.as_bytes(), account_id, primitives::core_const::CC58_FORMAT,
+    ) {
+        return Some("pay");
+    }
     let kind = primitives::account_derive::institution_kind_by_name(
         cid_number.as_bytes(),
         account_name.as_bytes(),
     )?;
     Some(match kind.institution_protocol_kind() {
         Some(primitives::account_derive::InstitutionProtocolAccountKind::Main) => "main",
-        Some(primitives::account_derive::InstitutionProtocolAccountKind::Fee) => "fee",
+        Some(primitives::account_derive::InstitutionProtocolAccountKind::Pay) => "pay",
         Some(primitives::account_derive::InstitutionProtocolAccountKind::Stake) => "stake",
         Some(primitives::account_derive::InstitutionProtocolAccountKind::SafetyFund) => {
             "safety_fund"

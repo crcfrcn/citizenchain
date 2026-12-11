@@ -758,7 +758,6 @@
   "startTransfer": "Pradėti perkėlimą",
   "balanceYuan": "Likutis: {arg0} juanių",
   "balanceYuan15": "{arg0}\nLikutis: {arg1} juanių",
-  "submitFeeTransferProposal": "Pateikite pasiūlymą dėl mokesčio perkėlimo",
   "commentDeleted": "Komentaras ištrintas",
   "authenticationFailed": "Autentifikavimas nepavyko: {arg0}",
   "uiLogOutUser": "Ištrinkite paslaugos paskyrą",
@@ -814,7 +813,6 @@
   "reviewSwapAFixedInput": "Sukeiskite fiksuotą įvesties sumą. Apsikeitimas nepavyksta, jei išvestis yra mažesnė nei minimali.",
   "reviewProposeClosingTheAccount": "Pasiūlykite uždaryti {arg0} sąskaitą {arg1} ir pervesti jos likutį į {arg2}",
   "reviewAuthorizeLocalAccessTo": "Suteikite vietinę prieigą prie vaidmens {arg0}",
-  "reviewProposeSweepingFundsTo": "Pasiūlykite pervesti lėšas į pagrindinę sąskaitą",
   "reviewProposeChangingPersonalMultisig": "Siūlyti pakeisti asmeninius multisig administratorius",
   "reviewProposeSafetyFundTransfer": "Siūlyti pervesti saugos fondą",
   "memoFeeNotice": "Atmintinės pridėjimas kainuoja 1.00 juanių mokestį.",
@@ -871,7 +869,6 @@
   "walletPettyWalletBalanceOff": "Smulkus piniginės likutis (ne grandinės kliringo bankas)",
   "reviewNonce": "Vienkartinis atsitiktinis skaičius",
   "reviewSigningAdministratorWallet": "Pasirašančio administratoriaus piniginė",
-  "proposeTransferringFees": "Siūlyti pervesti surinktus mokesčius",
   "reviewSwapExactInputAmount": "Keitimas su fiksuota mokama suma",
   "reviewSwapExactOutputAmount": "Keitimas su fiksuota gaunama suma"
 }

@@ -73,13 +73,13 @@ it.each([0, 1])('提案类型 %i 只允许链上确认未投票的人员岗位�
 });
 
 // 四类业务详情共用元数据标题，顶部只保留返回与原状态。 / The four types of business details share the metadata title, and only the return and original state are kept at the top.
-it.each(['transferDetail', 'safetyFundDetail', 'sweepDetail', 'runtimeUpgradeDetail'])(
+it.each(['transferDetail', 'safetyFundDetail', 'runtimeUpgradeDetail'])(
   '%s 将提案信息放入详情卡片且保留返回与状态', async (detailKey) => {
     const accountId = '0x' + '01'.repeat(32);
     const info = {
       meta: { proposalId: '7', kind: 0, stage: 0, status: 1, subjectCidNumbers: [] },
       fullName: '测试机构全称', voterRoleSubjects: [],
-      transferDetail: null, safetyFundDetail: null, sweepDetail: null, runtimeUpgradeDetail: null,
+      transferDetail: null, safetyFundDetail: null, runtimeUpgradeDetail: null,
       [detailKey]: {
         fundingAccountId: accountId, institutionAccountId: accountId,
         beneficiaryAccountId: accountId, proposerAccountId: accountId,
