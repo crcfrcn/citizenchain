@@ -32,7 +32,6 @@ pub const MODULE_GRANDPA_KEY_CHANGE: &[u8] = b"gra-key";
 pub const MODULE_MULTISIG: &[u8] = b"multisig";
 pub const MODULE_OFFCHAIN: &[u8] = b"offchain";
 pub const MODULE_LEGISLATION_YUAN: &[u8] = b"leg-yuan";
-pub const MODULE_SQUARE_SUBSCRIPTION: &[u8] = b"sqr-sub";
 /// 第 7 步接入投票前先冻结公民身份业务标签，禁止复用为其它业务。 / Freeze the citizen-identity business tag before voting integration in step 7; do not reuse it for other business operations.
 pub const MODULE_CITIZEN_IDENTITY: &[u8] = b"cit-id";
 /// 第 7 步接入投票前先冻结地址登记业务标签，禁止复用为其它业务。 / Freeze the address-registration business tag before voting integration in step 7; do not reuse it for other business operations.
@@ -61,7 +60,6 @@ pub const ACTION_OFFCHAIN_UNREGISTER_BANK: u32 = 52;
 pub const ACTION_ENACT_LAW: u32 = 0;
 pub const ACTION_AMEND_LAW: u32 = 1;
 pub const ACTION_REPEAL_LAW: u32 = 2;
-pub const ACTION_PLATFORM_PRICE: u32 = 5;
 pub const ACTION_REGISTER_VOTING_IDENTITY: u32 = 0;
 pub const ACTION_UPGRADE_CANDIDATE_IDENTITY: u32 = 1;
 pub const ACTION_UPDATE_VOTING_IDENTITY: u32 = 2;
@@ -354,38 +352,18 @@ pub fn fixed_role_permission_specs(
                 ],
             );
         }
-        _ if is_technology && role_code == ROLE_CODE_LEGAL_REPRESENTATIVE => {
+        _ if is_technology
+            && matches!(
+                role_code,
+                ROLE_CODE_LEGAL_REPRESENTATIVE
+                    | ROLE_CODE_GENESIS_PRODUCT_MANAGER
+                    | ROLE_CODE_GENESIS_PROGRAMMER
+            ) =>
+        {
             push_both(
                 &mut out,
                 MODULE_PRIVATE_MANAGE,
                 ACTION_INSTITUTION_GOVERNANCE,
-            );
-            push_permission(
-                &mut out,
-                MODULE_SQUARE_SUBSCRIPTION,
-                ACTION_PLATFORM_PRICE,
-                RolePermissionOperation::Vote,
-            );
-        }
-        _ if is_technology && role_code == ROLE_CODE_GENESIS_PRODUCT_MANAGER => {
-            push_both(
-                &mut out,
-                MODULE_PRIVATE_MANAGE,
-                ACTION_INSTITUTION_GOVERNANCE,
-            );
-            push_both(&mut out, MODULE_SQUARE_SUBSCRIPTION, ACTION_PLATFORM_PRICE);
-        }
-        _ if is_technology && role_code == ROLE_CODE_GENESIS_PROGRAMMER => {
-            push_both(
-                &mut out,
-                MODULE_PRIVATE_MANAGE,
-                ACTION_INSTITUTION_GOVERNANCE,
-            );
-            push_permission(
-                &mut out,
-                MODULE_SQUARE_SUBSCRIPTION,
-                ACTION_PLATFORM_PRICE,
-                RolePermissionOperation::Vote,
             );
         }
         _ => {}

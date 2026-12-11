@@ -14,6 +14,84 @@ fn retired_pallet_23_is_absent_and_cannot_decode_calls() {
 }
 
 #[test]
+fn retired_square_index_cannot_decode_calls() {
+    assert!(!Runtime::metadata_ir()
+        .pallets
+        .iter()
+        .any(|pallet| pallet.index == 34 || pallet.name == "Square"));
+    for call in 0..=6 {
+        let bytes = [34, call];
+        assert!(RuntimeCall::decode_all(&mut bytes.as_slice()).is_err());
+    }
+}
+
+#[test]
+fn retired_square_leaves_due_renewals_and_balances_untouched() {
+    use crate::migrations::{add_key, prefix, storage_key};
+    use codec::Encode;
+    use frame_support::traits::OnInitialize;
+
+    new_test_ext().execute_with(|| {
+        let now = Timestamp::get();
+        let payer = AccountId::new([0x51; 32]);
+        let paused_payer = AccountId::new([0x52; 32]);
+        let platform = AccountId::new([0x53; 32]);
+        let _ = Balances::deposit_creating(&payer, 1_000_000);
+        let _ = Balances::deposit_creating(&paused_payer, 1_000_000);
+        let _ = Balances::deposit_creating(&platform, 1_000_000);
+        let active = test_cid_number(&real_cid_number("RETIRED-ACTIVE", "CTZN", "1"));
+        let paused = test_cid_number(&real_cid_number("RETIRED-PAUSED", "CTZN", "1"));
+        assert_ok!(self_occupy(payer.clone(), active.clone()));
+        assert_ok!(self_occupy(paused_payer.clone(), paused.clone()));
+
+        let mut legacy = Vec::new();
+        for (cid, status, due) in [(active, 0u8, now), (paused, 4u8, now - 86_400_000)] {
+            // 原 Subscriptions 键是 (CID, 平台枚举 0)。 / The former key was (CID, platform variant 0).
+            let subscription = (cid, 0u8);
+            let mut schedule = prefix(b"Square", b"RenewalSchedule").to_vec();
+            schedule.extend_from_slice(&due.to_be_bytes());
+            add_key(&mut schedule, &subscription);
+            legacy.push((schedule, Vec::new()));
+            legacy.push((
+                storage_key(b"Square", b"RenewalIndex", &subscription),
+                due.encode(),
+            ));
+            let state = (
+                [0u8, 0], // Platform / Freedom
+                due - 86_400_000,
+                due - 43_200_000,
+                100u128,
+                due,
+                status,
+                100u128,
+                Option::<u8>::None,
+            );
+            legacy.push((
+                storage_key(b"Square", b"Subscriptions", &subscription),
+                state.encode(),
+            ));
+        }
+        for (key, value) in &legacy {
+            sp_io::storage::set(key, value);
+        }
+        let balances = [&payer, &paused_payer, &platform].map(Balances::free_balance);
+
+        // 执行候选 Runtime 的全部区块初始化钩子，含首块到期与逾期补跑。
+        for block in 2..=4 {
+            System::set_block_number(block);
+            <AllPalletsWithSystem as OnInitialize<BlockNumber>>::on_initialize(block);
+            assert_eq!(
+                [&payer, &paused_payer, &platform].map(Balances::free_balance),
+                balances
+            );
+            for (key, value) in &legacy {
+                assert_eq!(sp_io::storage::get(key).as_deref(), Some(value.as_slice()));
+            }
+        }
+    });
+}
+
+#[test]
 fn token_retirement_cleans_only_its_state_and_permissions_and_is_idempotent() {
     use crate::migrations::{add_key, prefix, storage_key, RetireUserTokenIssuance};
     use codec::Encode;

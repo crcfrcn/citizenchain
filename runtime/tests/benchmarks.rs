@@ -56,6 +56,5 @@ frame_benchmarking::define_benchmarks!(
     [engingcore, VotingEngine]
     [legislationvote, LegislationVote]
     [electionvote, ElectionVote]
-    [square, Square]
     [upgrade, Upgrade]
 );

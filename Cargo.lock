@@ -16454,7 +16454,6 @@ dependencies = [
  "sp-tracing",
  "sp-transaction-pool",
  "sp-version",
- "square",
  "substrate-wasm-builder",
  "upgrade",
 ]
@@ -20128,27 +20127,6 @@ dependencies = [
  "thiserror 2.0.20",
  "tracing",
  "url",
-]
-
-[[package]]
-name = "square"
-version = "1.0.0"
-dependencies = [
- "engingcore",
- "entitybase",
- "frame-benchmarking",
- "frame-support",
- "frame-system",
- "pallet-balances",
- "parity-scale-codec",
- "primitives",
- "proptest",
- "scale-info",
- "serde",
- "serde_json",
- "sp-io",
- "sp-runtime",
- "sp-std",
 ]
 
 [[package]]

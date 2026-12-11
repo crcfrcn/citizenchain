@@ -47,7 +47,6 @@ members = [
     "runtime/misc/identity",    # 其他-链上公民身份模块 pallet / Other-on-chain citizenship module pallet
     "runtime/misc/difficulty",   # 其他-PoW 动态难度调整模块 pallet / Other-PoW Dynamic Difficulty Adjustment Module pallet
     "runtime/misc/address",   # 其他-地址变更上链模块 pallet / Other-Address change on-chain module pallet
-    "runtime/misc/square",   # 其他-广场动态链上发布索引模块 pallet / Other - Square dynamic chain release index module pallet
     "runtime/genesis",                           # 创世模块 pallet / Genesis module pallet
 
     "runtime/transaction/offchain", # 交易-链下交易手续费模块 pallet / Transaction-off-chain transaction fee module pallet

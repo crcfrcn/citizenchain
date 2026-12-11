@@ -35,8 +35,6 @@
   field_label_zh: 收款账户
 - field_key: binding_revision
   field_label_zh: 绑定版本
-- field_key: billing_period
-  field_label_zh: 计费周期
 - field_key: catalog_hash
   field_label_zh: 地址库哈希
 - field_key: catalog_version
@@ -73,8 +71,6 @@
   field_label_zh: 市级代码
 - field_key: citizen_status
   field_label_zh: 身份状态
-- field_key: content_hash
-  field_label_zh: 内容哈希
 - field_key: create_threshold
   field_label_zh: 创建阈值
 - field_key: eligible_total
@@ -113,8 +109,6 @@
   field_label_zh: 控制台任务编号
 - field_key: expected_binding_revision
   field_label_zh: 预期绑定版本
-- field_key: expected_price_fen
-  field_label_zh: 预期价格
 - field_key: current_account_id
   field_label_zh: 当前绑定账户
 - field_key: current_default_account_id
@@ -123,8 +117,6 @@
   field_label_zh: 姓
 - field_key: institution_code
   field_label_zh: 机构码
-- field_key: issuer
-  field_label_zh: 签发方
 - field_key: issued_at
   field_label_zh: 签发时间
 - field_key: governance_action
@@ -155,18 +147,12 @@
   field_label_zh: 新公钥
 - field_key: new_port
   field_label_zh: 新端口
-- field_key: new_price_fen
-  field_label_zh: 新平台价格
 - field_key: new_threshold
   field_label_zh: 新阈值
 - field_key: peer_id
   field_label_zh: 节点标识
 - field_key: proposal_id
   field_label_zh: 提案编号
-- field_key: post_id
-  field_label_zh: 动态编号
-- field_key: post_type
-  field_label_zh: 动态类型
 - field_key: proof_nonce
   field_label_zh: 持钥证明序号
 - field_key: proof_expires_at
@@ -191,8 +177,6 @@
   field_label_zh: 节点域名
 - field_key: rpc_port
   field_label_zh: 节点端口
-- field_key: storage_receipt_id
-  field_label_zh: 存储回执编号
 - field_key: voter_role_code
   field_label_zh: 投票岗位码
 - field_key: system
@@ -201,12 +185,6 @@
   field_label_zh: 收款方
 - field_key: town_code
   field_label_zh: 镇级代码
-- field_key: tier_id
-  field_label_zh: 档位编号
-- field_key: tier_name
-  field_label_zh: 档位名称
-- field_key: tiers
-  field_label_zh: 档位集合
 - field_key: valid_range
   field_label_zh: 护照有效期
 - field_key: wasm_hash

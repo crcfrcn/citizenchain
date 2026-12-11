@@ -98,9 +98,6 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     // genesis /
     // publicentity / privateentity / personal / engingcore /
     // multisig / offchain / onchain /
-    // square。
-    // square 订阅采用 runtime 真实公历时间戳协议：只执行扣款、最小状态和时间戳比较； / Square subscription adopts runtime real Gregorian timestamp protocol: only deduction, minimum status and timestamp comparison are performed;
-    // 平台三档价由创世播种，平台机构 CID 为创世固定常量，开发期零用户不设迁移。 / The third gear price of the platform is sown by Genesis, and the platform institution CID is the fixed constant of Genesis, and there is no migration for zero users during the development period.
     // 公民链版本政策：每次正式 Runtime 升级，spec_version 与 transaction_version / CitizenChain version policy: each official Runtime upgrade, spec_version and transaction_version
     // 分别在此前实际部署值上加1，钱包同步支持该次交易版本。 / Add 1 to the previous actual deployment value respectively, and the wallet supports the transaction version synchronously.
     // 编辑、测试或重复编译不递增；源码值不能替代升级前核对的实际链上版本。 / Editing, testing or repeated compilation is not incremental; the source code value cannot replace the actual on-chain version checked before upgrading.
@@ -607,10 +604,7 @@ mod runtime {
     #[runtime::pallet_index(33)]
     pub type Address = address;
 
-    // 广场动态发布索引模块：只记录 post_id/content_hash/storage_receipt_id 等链上索引。 / Square dynamic release index module: only record post_id/content_hash/storage_receipt_id and other on-chain indexes.
-    #[runtime::pallet_index(34)]
-    pub type Square = square;
-
+    // 索引 34 已随 Square 退役，保留空位。 / Pallet index 34 is reserved after retiring Square.
     #[runtime::pallet_index(36)]
     pub type Mldsa = mldsa;
 

@@ -2000,8 +2000,15 @@ fn first_party_prefix_move_keeps_storage_version_and_voting_engine() {
         sp_io::storage::set(&prefix(b"VotingEngine", b"NextProposalId"), &7u128.encode());
         sp_io::storage::set(&prefix(b"Grandpa", b"CurrentSetId"), &12u64.encode());
 
+        let legacy_square = prefix(b"SquarePost", b"Subscriptions");
+        let current_square = prefix(b"Square", b"RenewalSchedule");
+        sp_io::storage::set(&legacy_square, b"historical subscription");
+        sp_io::storage::set(&current_square, b"historical renewal");
+        assert_eq!(crate::guard_migration_target(&legacy_square).unwrap(), None);
+        assert_eq!(crate::guard_migration_target(&current_square).unwrap(), None);
+
         let (expected, moved) = expected_renamed_storage();
-        assert_eq!(moved, 32);
+        assert_eq!(moved, 30);
         crate::migrations::RenamePallets::on_runtime_upgrade();
         assert_eq!(top_storage(), expected);
         assert_eq!(VotingEngine::next_proposal_id(), 7);
@@ -2015,8 +2022,8 @@ fn first_party_prefix_move_keeps_storage_version_and_voting_engine() {
 fn first_party_prefix_move_rolls_back_all_pallets_on_nonmatching_target_key() {
     sp_io::TestExternalities::default().execute_with(|| {
         sp_io::storage::set(&prefix(b"OnchainTransaction", b"Nonce"), &[11]);
-        sp_io::storage::set(&prefix(b"SquarePost", b"Old"), &[22]);
-        sp_io::storage::set(&prefix(b"Square", b"DifferentTargetKey"), &[33]);
+        sp_io::storage::set(&prefix(b"AddressRegistry", b"Old"), &[22]);
+        sp_io::storage::set(&prefix(b"Address", b"DifferentTargetKey"), &[33]);
         let before = top_storage();
         let result = std::panic::catch_unwind(crate::migrations::RenamePallets::on_runtime_upgrade);
         assert!(result.is_err());
@@ -2032,7 +2039,7 @@ fn first_party_prefix_move_rejects_oversized_proof_without_any_write() {
             .proof_size()
             / 4;
         sp_io::storage::set(&prefix(b"OnchainTransaction", b"Small"), &[1]);
-        let key = prefix(b"SquarePost", b"Large");
+        let key = prefix(b"AddressRegistry", b"Large");
         let value = vec![7; (budget / 2) as usize];
         sp_io::storage::set(&key, &value);
         let before = top_storage();

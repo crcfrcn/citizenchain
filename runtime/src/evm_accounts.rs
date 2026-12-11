@@ -132,51 +132,6 @@ impl personal::weights::WeightInfo for EvmPersonalWeight {
     }
 }
 
-pub struct EvmSquareWeight;
-impl square::weights::WeightInfo for EvmSquareWeight {
-    fn publish_post() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::publish_post()
-    }
-    fn cancel() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::cancel()
-    }
-    fn set_creator_plans(n: u32) -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::set_creator_plans(n)
-    }
-    fn update_creator_tier_name() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::update_creator_tier_name()
-    }
-    fn process_one_due() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::process_one_due(
-        )
-        .saturating_add(EvmAccountMapping::get())
-    }
-    fn subscribe() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::subscribe()
-            .saturating_add(EvmAccountMapping::get())
-    }
-    fn change_subscription_plan() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::change_subscription_plan()
-            .saturating_add(EvmAccountMapping::get())
-    }
-    fn propose_set_platform_price() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::propose_set_platform_price()
-    }
-    fn renewal_success() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::renewal_success(
-        )
-        .saturating_add(EvmAccountMapping::get())
-    }
-    fn renewal_creator() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::renewal_creator(
-        )
-        .saturating_add(EvmAccountMapping::get())
-    }
-    fn on_initialize_base() -> Weight {
-        <square::weights::SubstrateWeight<Runtime> as square::weights::WeightInfo>::on_initialize_base()
-    }
-}
-
 const PROGRESS: &[u8] = b":citizenchain:evm-account-mapping:progress:v1";
 
 #[derive(codec::Encode, codec::Decode)]

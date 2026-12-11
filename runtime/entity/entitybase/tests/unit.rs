@@ -191,18 +191,23 @@ mod actions {
             foundation.cid_number.as_bytes(),
             ROLE_CODE_GENESIS_PROGRAMMER,
         );
-        assert!(has(
-            &product,
-            MODULE_SQUARE_SUBSCRIPTION,
-            ACTION_PLATFORM_PRICE,
-            RolePermissionOperation::Propose,
-        ));
-        assert!(!has(
-            &programmer,
-            MODULE_SQUARE_SUBSCRIPTION,
-            ACTION_PLATFORM_PRICE,
-            RolePermissionOperation::Propose,
-        ));
+        for permissions in [&product, &programmer] {
+            assert!(has(
+                permissions,
+                MODULE_PRIVATE_MANAGE,
+                ACTION_INSTITUTION_GOVERNANCE,
+                RolePermissionOperation::Propose,
+            ));
+            assert!(has(
+                permissions,
+                MODULE_PRIVATE_MANAGE,
+                ACTION_INSTITUTION_GOVERNANCE,
+                RolePermissionOperation::Vote,
+            ));
+            for operation in [RolePermissionOperation::Propose, RolePermissionOperation::Vote] {
+                assert!(!has(permissions, b"sqr-sub", 5, operation));
+            }
+        }
     }
 
     #[test]

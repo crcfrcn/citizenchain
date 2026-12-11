@@ -566,8 +566,7 @@ impl Contains<RuntimeCall> for RuntimeCallFilter {
             | RuntimeCall::Personal(_) => true,
             // 身份与业务索引。 / Identity and business index.
             RuntimeCall::Identity(_)
-            | RuntimeCall::Address(_)
-            | RuntimeCall::Square(_) => true,
+            | RuntimeCall::Address(_) => true,
         }
     }
 }
@@ -1152,24 +1151,10 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 },
             ) => institution_onchain_route(who, actor_cid_number.as_slice(), actor_role_code.as_slice()),
 
-            // 广场内容域：只有发帖、订阅、取消、换档和创作者档位管理属于签名动作； / Square content domain: only posting, subscription, cancellation, file change and creator file management are signature actions;
-            // 到期续费由 runtime 内部时间戳调度执行，不进入外部 call 路由。 / The expiration renewal is executed by the internal timestamp of runtime and does not enter the external call route.
-            RuntimeCall::Square(
-                square::pallet::Call::publish_post { .. }
-                | square::pallet::Call::subscribe { .. }
-                | square::pallet::Call::cancel { .. }
-                | square::pallet::Call::set_creator_plans { .. }
-                | square::pallet::Call::change_subscription_plan { .. },
-            )
-            | RuntimeCall::FullnodeIssue(
+            RuntimeCall::FullnodeIssue(
                 fullnodeissue::pallet::Call::bind_reward_account { .. }
                 | fullnodeissue::pallet::Call::rebind_reward_account { .. },
             ) => signer_onchain_route(who, 0),
-            RuntimeCall::Square(square::pallet::Call::propose_set_platform_price {
-                actor_cid_number, proposer_role_code,
-                ..
-            }) => institution_onchain_route(who, actor_cid_number.as_slice(), proposer_role_code.as_slice()),
-
             RuntimeCall::Upgrade(
                 upgrade::pallet::Call::propose_runtime_upgrade {
                     actor_cid_number, actor_role_code, ..
@@ -1316,8 +1301,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             | RuntimeCall::LegislationVote(_)
             | RuntimeCall::PublicEntity(_)
             | RuntimeCall::PrivateEntity(_)
-            | RuntimeCall::Address(_)
-            | RuntimeCall::Square(_) => FeeRoute::Reject,
+            | RuntimeCall::Address(_) => FeeRoute::Reject,
 
             // 两个内核 pallet 的外部入口被 BaseCallFilter 禁用；显式 Reject，不伪装成免费。 / The external entrance of the two kernel pallets is disabled by BaseCallFilter; explicit Reject, not disguised as free.
             RuntimeCall::Assets(_) | RuntimeCall::Balances(_) => FeeRoute::Reject,
@@ -2261,63 +2245,6 @@ impl identity::Config for Runtime {
     type WeightInfo = identity::weights::SubstrateWeight<Runtime>;
 }
 
-pub struct RuntimeSquarePostCitizenIdentity;
-
-impl square::SquarePostCitizenIdentityProvider<AccountId> for RuntimeSquarePostCitizenIdentity {
-    fn active_cid_number(account_id: &AccountId) -> Option<Vec<u8>> {
-        let cid_number = crate::Identity::cid_for_signer(account_id)?;
-        let record = identity::CidRegistry::<Runtime>::get(&cid_number)?;
-        (record.status == identity::CidRecordStatus::Active).then(|| cid_number.to_vec())
-    }
-
-    fn current_account_id(cid_number: &[u8]) -> Option<AccountId> {
-        let cid_number = identity::CidNumberBound::try_from(cid_number.to_vec()).ok()?;
-        let record = identity::CidRegistry::<Runtime>::get(&cid_number)?;
-        if record.status != identity::CidRecordStatus::Active {
-            return None;
-        }
-        let account_id = identity::AccountIdByCid::<Runtime>::get(&cid_number)?;
-        (identity::CidByAccountId::<Runtime>::get(&account_id).as_ref() == Some(&cid_number))
-            .then_some(account_id)
-    }
-
-    fn is_campaign_eligible(cid_number: &[u8], account_id: &AccountId) -> bool {
-        <identity::Pallet<Runtime> as identity::CitizenIdentityProvider<
-            AccountId,
-        >>::candidate_subject(account_id, &identity::PopulationScope::Country)
-        .is_some_and(|subject| {
-            subject.cid_number.as_slice() == cid_number && subject.account_id == *account_id
-        })
-    }
-
-    #[cfg(feature = "runtime-benchmarks")]
-    #[allow(clippy::expect_used)]
-    fn benchmark_seed_identity(account_id: &AccountId) -> Vec<u8> {
-        // Benchmark 接口必须返回有效 CID；种子未形成双向绑定时立即停止，禁止伪造默认身份。 / The Benchmark interface must return a valid CID; it will stop immediately when the seed does not form a two-way binding, and it is forbidden to forge the default identity.
-        <RuntimeCitizenIdentityReader as engingcore::CitizenIdentityReader<AccountId>>::benchmark_seed_identity(
-            account_id,
-            &identity::PopulationScope::Country,
-        );
-        Self::active_cid_number(account_id)
-            .expect("square benchmark identity must be active and bidirectionally bound")
-    }
-}
-
-impl square::Config for Runtime {
-    type RuntimeEvent = RuntimeEvent;
-    type Identity = RuntimeSquarePostCitizenIdentity;
-    type Currency = Balances;
-    type TimeProvider = crate::Timestamp;
-    type InstitutionAccountQuery = RuntimeInstitutionQuery;
-    type InternalVoteEngine = InternalVote;
-    type InstitutionRoleAuthorization = RuntimeInstitutionRoleAuthorization;
-    type MaxSquarePostIdLen = ConstU32<64>;
-    type MaxSquareCidNumberLen = ConstU32<32>;
-    type MaxSquareStorageReceiptIdLen = ConstU32<96>;
-    type MaxSubscriptionRenewalsPerBlock = ConstU32<50_000>;
-    type WeightInfo = crate::evm_accounts::EvmSquareWeight;
-}
-
 impl citizenissue::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
@@ -2900,7 +2827,6 @@ impl engingcore::Config for Runtime {
         personal::InternalVoteExecutor<Runtime>,
         destroy::InternalVoteExecutor<Runtime>,
         grandpakey::InternalVoteExecutor<Runtime>,
-        square::InternalVoteExecutor<Runtime>,
     );
     type InternalVoteProvider = RuntimeInternalVoteProvider;
     type MaxSnapshotVoters = MaxSnapshotVoters;

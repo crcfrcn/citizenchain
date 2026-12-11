@@ -1255,6 +1255,145 @@ fn candidate_runtime_interface_rules_are_enforced() {
 
 #[test]
 #[ignore = "requires explicitly supplied WASM_FILE"]
+fn candidate_block_does_not_process_retired_square_renewals() {
+    use codec::DecodeAll;
+    use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
+    use sp_runtime::traits::Header as _;
+
+    let wasm = std::fs::read(std::env::var_os("WASM_FILE").expect("candidate WASM_FILE"))
+        .expect("candidate Wasm");
+    let payer = sp_runtime::AccountId32::new([0x51; 32]);
+    let payee = sp_runtime::AccountId32::new([0x53; 32]);
+    let now = 1_782_950_400_000u64;
+    let subscription = (b"GD001-CTZN1-999999999-2026".to_vec(), 0u8);
+    let subscription_key = subscription.encode();
+    let hashed_subscription = [
+        sp_io::hashing::blake2_128(&subscription_key).as_slice(),
+        &subscription_key,
+    ]
+    .concat();
+    let legacy = [
+        (
+            [
+                nodedesktop::storage::prefix(b"Square", b"Subscriptions").as_slice(),
+                &hashed_subscription,
+            ]
+            .concat(),
+            (
+                [0u8, 0],
+                now - 86_400_000,
+                now - 43_200_000,
+                100u128,
+                now,
+                0u8,
+                100u128,
+                Option::<u8>::None,
+            )
+                .encode(),
+        ),
+        (
+            [
+                nodedesktop::storage::prefix(b"Square", b"RenewalSchedule").as_slice(),
+                &now.to_be_bytes(),
+                &hashed_subscription,
+            ]
+            .concat(),
+            Vec::new(),
+        ),
+        (
+            [
+                nodedesktop::storage::prefix(b"Square", b"RenewalIndex").as_slice(),
+                &hashed_subscription,
+            ]
+            .concat(),
+            now.encode(),
+        ),
+    ];
+    let balances: Vec<_> = [&payer, &payee]
+        .into_iter()
+        .map(|who| {
+            let raw = who.encode();
+            let key = [
+                nodedesktop::storage::prefix(b"System", b"Account").as_slice(),
+                &sp_io::hashing::blake2_128(&raw),
+                &raw,
+            ]
+            .concat();
+            let mut account =
+                sp_io::TestExternalities::default().execute_with(|| runtime::System::account(who));
+            account.providers = 1;
+            account.data.free = 1_000_000;
+            (key, account.encode())
+        })
+        .collect();
+
+    let mut storage = sp_storage::Storage::default();
+    storage.top.extend(legacy.iter().chain(&balances).cloned());
+    storage.top.insert(nodedesktop::storage::prefix(b"System", b"Number"), 1u32.encode());
+    storage.top.insert(
+        nodedesktop::storage::prefix(b"Timestamp", b"Now").to_vec(),
+        now.encode(),
+    );
+    let version = sp_storage::StateVersion::V1;
+    let backend: sp_state_machine::InMemoryBackend<sp_runtime::traits::BlakeTwo256> =
+        (storage, version).into();
+    let fetcher = WrappedRuntimeCode(wasm.as_slice().into());
+    let code = RuntimeCode {
+        code_fetcher: &fetcher,
+        heap_pages: None,
+        hash: sp_crypto_hashing::blake2_256(&wasm).to_vec(),
+    };
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let mut overlay = sp_state_machine::OverlayedChanges::default();
+    let mut context = sp_state_machine::BasicExternalities::new_empty();
+    let header = runtime::opaque::Header::new(
+        2,
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+    );
+    sp_state_machine::StateMachine::new(
+        &backend,
+        &mut overlay,
+        &executor,
+        "Core_initialize_block",
+        &header.encode(),
+        context.extensions(),
+        &code,
+        CallContext::Onchain { import: false },
+    )
+    .execute()
+    .expect("candidate initializes a block with a due legacy renewal");
+    let changes = overlay.drain_storage_changes(&backend, version).unwrap();
+    for (key, value) in legacy.iter().chain(&balances) {
+        let write = changes
+            .main_storage_changes
+            .iter()
+            .find(|(changed, _)| changed == key);
+        assert!(write.is_none_or(|(_, current)| current.as_deref() == Some(value.as_slice())));
+    }
+
+    let mut metadata_overlay = sp_state_machine::OverlayedChanges::default();
+    let bytes = sp_state_machine::StateMachine::new(
+        &backend,
+        &mut metadata_overlay,
+        &executor,
+        "Metadata_metadata_at_version",
+        &15u32.encode(),
+        context.extensions(),
+        &code,
+        CallContext::Onchain { import: false },
+    )
+    .execute()
+    .expect("candidate Wasm exposes V15 metadata");
+    let wasm_metadata = Option::<Vec<u8>>::decode_all(&mut bytes.as_slice()).unwrap();
+    let native_metadata = runtime::Runtime::metadata_at_version(15).unwrap();
+    assert_eq!(wasm_metadata.as_deref(), Some(native_metadata.as_slice()));
+}
+
+#[test]
+#[ignore = "requires explicitly supplied WASM_FILE"]
 fn normal_import_uses_only_its_verified_execution_result() {
     struct ObserveImport {
         changes: Arc<std::sync::Mutex<Vec<(Vec<u8>, Option<Vec<u8>>)>>>,

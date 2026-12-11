@@ -75,7 +75,6 @@ citizenissue = { path = "issuance/citizenissue", default-features = false }
 identity = { path = "misc/identity", default-features = false }
 difficulty = { path = "misc/difficulty", default-features = false }
 address = { path = "misc/address", default-features = false }
-square = { path = "misc/square", default-features = false }
 onchain = { path = "transaction/onchain", default-features = false }
 crosschain = { path = "transaction/crosschain", default-features = false }
 entitybase = { path = "entity/entitybase", default-features = false }
@@ -130,7 +129,6 @@ std = [
 	"identity/std",
 	"difficulty/std",
 	"address/std",
-	"square/std",
 	"onchain/std",
 	"crosschain/std",
 	"entitybase/std",
@@ -198,7 +196,6 @@ runtime-benchmarks = [
 	"identity/runtime-benchmarks",
 	"difficulty/runtime-benchmarks",
 	"address/runtime-benchmarks",
-	"square/runtime-benchmarks",
 	"onchain/runtime-benchmarks",
 	"crosschain/runtime-benchmarks",
 	"publicentity/runtime-benchmarks",
@@ -241,7 +238,6 @@ try-runtime = [
 	"identity/try-runtime",
 	"difficulty/try-runtime",
 	"address/try-runtime",
-	"square/try-runtime",
 	"onchain/try-runtime",
 	"crosschain/try-runtime",
 	"publicentity/try-runtime",

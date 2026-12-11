@@ -407,12 +407,24 @@ fn generated_sha256(source: &str) -> Result<String, Box<dyn std::error::Error>> 
 }
 
 #[test]
+fn retired_square_chain_actions_are_absent() {
+    let rows = actions().expect("actions.yaml");
+    assert!(rows.iter().all(|action| {
+        !(0x2200..=0x2206).contains(&action.action_code)
+            && action.pallet.as_deref() != Some("Square")
+    }));
+    assert!(rows
+        .iter()
+        .any(|action| { action.action_code == 9 && action.action_key == "square_account_action" }));
+}
+
+#[test]
 fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "495dd289eeaa7121bb05500e05e0fe3582a9a2e12c7d6be0f530732b1697564d",
-        "Dart动作登记表必须保留现行动作并移除退役的23号动作"
+        "1e65b9a05f4e2f10cfa09ea96fde19a8e60e313830debec5b24b678ba1a884f9",
+        "Dart动作登记表必须保留现行动作并移除退役的23号和34号动作"
     );
 }
 
