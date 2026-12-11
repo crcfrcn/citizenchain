@@ -3012,6 +3012,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "citizenpay"
+version = "1.0.0"
+dependencies = [
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "pallet-balances",
+ "parity-scale-codec",
+ "primitives",
+ "scale-info",
+ "sp-io",
+ "sp-runtime",
+]
+
+[[package]]
 name = "cl-sys"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16387,6 +16402,7 @@ version = "1.0.0"
 dependencies = [
  "address",
  "citizenissue",
+ "citizenpay",
  "crosschain",
  "destroy",
  "difficulty",

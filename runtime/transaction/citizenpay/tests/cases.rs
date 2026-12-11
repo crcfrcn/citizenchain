@@ -1,0 +1,205 @@
+use super::*;
+use crate::{
+    agreement_id, schedule::period_time, Agreements, Error, Failure, Interval, Party,
+    PaymentStatus, Payments, Termination,
+};
+use frame_support::{assert_noop, assert_ok, traits::Hooks};
+
+fn actor() -> Option<InstitutionActor> {
+    Some(InstitutionActor {
+        cid: b"org".to_vec().try_into().unwrap(),
+        role: b"pay".to_vec().try_into().unwrap(),
+    })
+}
+
+fn start(id: u8, interval: Interval) -> [u8; 32] {
+    assert_ok!(CitizenPay::start_recurring(
+        RuntimeOrigin::signed(1),
+        1,
+        2,
+        1000,
+        interval,
+        [id; 32],
+        Clock::now() + 1,
+        None
+    ));
+    agreement_id(&1u64, [id; 32])
+}
+
+fn advance(block: u64, now: u64) {
+    NOW.with(|clock| clock.set(now));
+    System::set_block_number(block);
+    CitizenPay::on_initialize(block);
+}
+
+#[test]
+fn signed_payment_pins_accounts_and_splits_only_the_fee() {
+    test_ext().execute_with(|| {
+        let expiry = Clock::now() + 1;
+        assert_noop!(
+            CitizenPay::pay_once(RuntimeOrigin::signed(1), 1, 1, 1000, [1; 32], expiry, None),
+            Error::<Test>::SelfPayment
+        );
+        assert_noop!(
+            CitizenPay::pay_once(RuntimeOrigin::signed(1), 1, 8, 1000, [1; 32], expiry, None),
+            Error::<Test>::RecipientIneligible
+        );
+        assert_noop!(
+            CitizenPay::pay_once(
+                RuntimeOrigin::signed(1),
+                3,
+                2,
+                1000,
+                [1; 32],
+                expiry,
+                actor()
+            ),
+            Error::<Test>::Unauthorized
+        );
+        assert_ok!(CitizenPay::pay_once(
+            RuntimeOrigin::signed(9),
+            3,
+            2,
+            1000,
+            [1; 32],
+            expiry,
+            actor()
+        ));
+        assert_eq!(Balances::free_balance(3), 8990);
+        assert_eq!(Balances::free_balance(2), 1000);
+        assert_eq!([10, 11, 12].map(Balances::free_balance), [8, 1, 1]);
+        assert_noop!(
+            CitizenPay::pay_once(
+                RuntimeOrigin::signed(9),
+                3,
+                2,
+                1000,
+                [1; 32],
+                expiry,
+                actor()
+            ),
+            Error::<Test>::DuplicateAuthorization
+        );
+        let result = Payments::<Test>::get(agreement_id(&3u64, [1; 32]), 0).unwrap();
+        assert_eq!(result.status, PaymentStatus::Paid { fee: 10 });
+    });
+}
+
+#[test]
+fn recurring_starts_only_after_payment_and_handles_two_calendar_periods() {
+    test_ext().execute_with(|| {
+        let anchor = Clock::now();
+        assert_noop!(
+            CitizenPay::start_recurring(
+                RuntimeOrigin::signed(1),
+                1,
+                2,
+                10_000,
+                Interval::Monthly,
+                [2; 32],
+                anchor + 1,
+                None
+            ),
+            Error::<Test>::InsufficientFunds
+        );
+        assert!(!Agreements::<Test>::contains_key(agreement_id(
+            &1u64, [2; 32]
+        )));
+        let id = start(2, Interval::Monthly);
+        assert_eq!(
+            period_time(anchor, Interval::Monthly, 1),
+            Some(1_709_164_800_000)
+        );
+        for period in 1..=2 {
+            let time = period_time(anchor, Interval::Monthly, period).unwrap();
+            advance(period + 1, time);
+            assert_eq!(
+                Payments::<Test>::get(id, period).unwrap().status,
+                PaymentStatus::Paid { fee: 10 }
+            );
+            advance(period + 5, time);
+        }
+        assert_eq!(Balances::free_balance(2), 3000);
+    });
+}
+
+#[test]
+fn retry_is_bounded_and_recovery_uses_the_original_period() {
+    test_ext().execute_with(|| {
+        let id = start(3, Interval::Yearly);
+        let due = Agreements::<Test>::get(id).unwrap().next_attempt_ms;
+        drop(Balances::make_free_balance_be(&1, 1));
+        advance(2, due);
+        assert_eq!(
+            Payments::<Test>::get(id, 1).unwrap().status,
+            PaymentStatus::Retrying {
+                reason: Failure::InsufficientFunds,
+                next_attempt_block: 3
+            }
+        );
+        advance(2, due);
+        assert_eq!(Payments::<Test>::get(id, 1).unwrap().attempts, 1);
+        drop(Balances::make_free_balance_be(&1, 10_000));
+        advance(3, due);
+        assert_eq!(Payments::<Test>::get(id, 1).unwrap().attempts, 2);
+        assert_eq!(
+            Payments::<Test>::get(id, 1).unwrap().status,
+            PaymentStatus::Paid { fee: 10 }
+        );
+        let next = Agreements::<Test>::get(id).unwrap().next_attempt_ms;
+        PAYEE.with(|eligible| eligible.set(false));
+        for block in [4, 5, 7, 11, 19, 35] {
+            advance(block, next);
+        }
+        assert_eq!(Payments::<Test>::get(id, 2).unwrap().attempts, 6);
+        assert_eq!(
+            Agreements::<Test>::get(id).unwrap().termination,
+            Some(Termination::RetryExhausted(Failure::RecipientIneligible))
+        );
+        assert_eq!(Balances::free_balance(2), 2000);
+        PAYEE.with(|eligible| eligible.set(true));
+        assert_ne!(start(4, Interval::Monthly), id);
+    });
+}
+
+#[test]
+fn account_scope_and_per_block_limit_are_enforced() {
+    test_ext().execute_with(|| {
+        let first = start(5, Interval::Monthly);
+        let second = start(6, Interval::Monthly);
+        let due = Agreements::<Test>::get(first).unwrap().next_attempt_ms;
+        advance(2, due);
+        assert_eq!(Balances::free_balance(2), 3000);
+        advance(3, due);
+        assert_eq!(Balances::free_balance(2), 4000);
+        assert_noop!(
+            CitizenPay::terminate(
+                RuntimeOrigin::signed(9),
+                first,
+                1,
+                9,
+                Party::Recipient,
+                actor()
+            ),
+            Error::<Test>::AccountMismatch
+        );
+        assert_ok!(CitizenPay::terminate(
+            RuntimeOrigin::signed(9),
+            first,
+            1,
+            2,
+            Party::Recipient,
+            actor()
+        ));
+        assert_ok!(CitizenPay::terminate(
+            RuntimeOrigin::signed(1),
+            second,
+            1,
+            2,
+            Party::Payer,
+            None
+        ));
+        advance(4, due + 100 * 86_400_000);
+        assert_eq!(Balances::free_balance(2), 4000);
+    });
+}

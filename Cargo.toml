@@ -52,6 +52,7 @@ members = [
     "runtime/transaction/offchain", # 交易-链下交易手续费模块 pallet / Transaction-off-chain transaction fee module pallet
     "runtime/transaction/mldsa",   # 统一ML-DSA-65密码学与交易认证 / Unified ML-DSA-65 cryptography and transaction authentication
     "runtime/transaction/crosschain",
+    "runtime/transaction/citizenpay",
     "runtime/transaction/onchain",  # 交易-链上交易手续费模块 pallet / Transaction-on-chain transaction fee module pallet
     "runtime/entity/entitybase",          # 实体模组-生命周期共用类型与 trait / Entity module - lifecycle shared type and trait
     "runtime/entity/publicentity",              # 实体模组-公权机构生命周期 / Entity Module - Public Power Agency lifecycle
