@@ -33,7 +33,7 @@ use zeroize::Zeroizing;
 //
 // Card 05:onchina 二进制 + PostgreSQL 官方二进制 + 前端产物 + china.sqlite 均随安装包 / Card 05: onchina binary + PostgreSQL official binary + front-end artifacts + china.sqlite all with the installation package
 // (Tauri resources)。本模块**不碰 PG**——只把资源/数据路径用环境变量告诉 onchina, / (Tauri resources). This module ** does not touch PG** - only tell onchina the resource/data path with environment variables,
-// onchina 自管内嵌 PG 与内网 TLS(见 `onchina/platform/database/embedded.rs 与 onchina/platform/security/tls.rs`)。 / Onchina self-embedded PG and intranet TLS (see `onchina/platform/database/embedded.rs and onchina/platform/security/tls.rs`).
+// onchina 自管内嵌 PG 与内网 TLS(见 `onchina/platform/db.rs 与 onchina/platform/security.rs`)。 / Onchina self-embedded PG and intranet TLS (see `onchina/platform/db.rs and onchina/platform/security.rs`).
 
 /// 进程内唯一的 onchina 子进程句柄。 / The only onchina sub-process handle in the process.
 static ONCHINA_CHILD: Mutex<Option<Child>> = Mutex::new(None);

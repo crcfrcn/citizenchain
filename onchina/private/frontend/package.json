@@ -12,7 +12,7 @@
     "typecheck": "node ../../../scripts/onchina.mjs typecheck --frontend ."
   },
   "dependencies": {
-    "@gmb/onchina-platform": "file:../../platformweb",
+    "@gmb/onchina-platform": "file:../../platform/frontend",
     "antd": "5.29.3",
     "react": "19.2.4",
     "react-dom": "19.2.4"
@@ -27,6 +27,6 @@
     "vitest": "3.2.7"
   },
   "exports": {
-    "./frontend/Workspace.tsx": "./Workspace.tsx"
+    "./frontend/Workspace.tsx": "./workspace.tsx"
   }
 }

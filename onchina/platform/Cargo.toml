@@ -12,11 +12,12 @@ autotests = false
 
 # 公共库与宿主共享同一实现，业务包通过路径依赖链接。 / The public library shares the same implementation with the host, and the business packet depends on the link through the path.
 [lib]
-path = "modules/lib.rs"
+path = "lib.rs"
 
 [[bin]]
 name = "onchina"
-path = "modules/main.rs"
+path = "lib.rs"
+test = false
 
 [features]
 # 仅业务包开发依赖启用；正式构建不得包含测试工厂。 / Enable only through business-package development dependencies; release builds must not include test factories.
@@ -24,7 +25,7 @@ test-support = []
 
 [package.metadata.onchina]
 # 唯一工程配对声明；前端自有npm声明、锁与公开exports。 / The only engineering pairing statement; the front-end has its own npm declaration, lock and public exports.
-frontend = "../platformweb"
+frontend = "frontend"
 
 [lints]
 workspace = true

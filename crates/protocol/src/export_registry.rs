@@ -2,7 +2,7 @@
 
 use qr_protocol::export::{
     export_qr_bodies_dart, export_qr_bodies_rust, export_qr_bodies_typescript,
-    export_registry_dart, export_registry_json,
+    export_registry_dart, export_registry_json, qr_generated_section, replace_qr_generated_section,
 };
 use std::env;
 use std::fs;
@@ -30,10 +30,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         [flag, output] if flag == "--rust-bodies" => {
             write_generated(output, export_qr_bodies_rust()?)?;
         }
+        [flag, output] if flag == "--onchina-rust-bodies" => {
+            write_section(output, export_qr_bodies_rust()?)?;
+        }
+        [flag, output] if flag == "--onchina-ts-bodies" => {
+            write_section(output, export_qr_bodies_typescript()?)?;
+        }
         [flag] if flag == "--check" => check_generated_files()?,
         _ => {
             eprintln!(
-                "用法: export_registry [--check | --dart|--dart-bodies|--ts-bodies|--rust-bodies <输出文件>]"
+                "用法: export_registry [--check | --dart|--dart-bodies|--ts-bodies|--rust-bodies|--onchina-rust-bodies|--onchina-ts-bodies <输出文件>]"
             );
             std::process::exit(2);
         }
@@ -47,6 +53,15 @@ fn write_generated(output: &str, content: String) -> Result<(), std::io::Error> 
         fs::create_dir_all(parent)?;
     }
     fs::write(path, content)
+}
+
+fn write_section(output: &str, generated: String) -> Result<(), Box<dyn std::error::Error>> {
+    let source = fs::read_to_string(output)?;
+    let updated = replace_qr_generated_section(&source, &generated)?;
+    if updated != source {
+        fs::write(output, updated)?;
+    }
+    Ok(())
 }
 
 fn check_generated_files() -> Result<(), Box<dyn std::error::Error>> {
@@ -68,20 +83,22 @@ fn check_generated_files() -> Result<(), Box<dyn std::error::Error>> {
             "citizenchain/node/frontend/client/qrBodies.g.ts",
             export_qr_bodies_typescript()?,
         ),
-        (
-            "citizenchain/onchina/platformweb/qr/qrBodies.g.ts",
-            export_qr_bodies_typescript()?,
-        ),
-        (
-            "citizenchain/onchina/platform/qr/generated.rs",
-            export_qr_bodies_rust()?,
-        ),
     ];
     for (relative, expected) in cases {
         let path = repo_root.join(relative);
         let actual = fs::read_to_string(&path)?;
         if actual != expected {
             return Err(format!("生成产物不是最新版本: {}", path.display()).into());
+        }
+    }
+    for (relative, expected) in [
+        ("citizenchain/onchina/platform/qr.rs", export_qr_bodies_rust()?),
+        ("citizenchain/onchina/platform/frontend/qr.tsx", export_qr_bodies_typescript()?),
+    ] {
+        let path = repo_root.join(relative);
+        let actual = fs::read_to_string(&path)?;
+        if qr_generated_section(&actual)? != expected {
+            return Err(format!("生成区段不是最新版本: {}", path.display()).into());
         }
     }
     Ok(())

@@ -26,6 +26,6 @@ export default defineConfig(async (): Promise<UserConfig> => ({
     environment: 'jsdom',
     // Node 25宿主的实验性WebStorage不得覆盖jsdom提供的浏览器存储。 / The experimental WebStorage of the Node 25 host shall not override the browser storage provided by jsdom.
     poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'Workspace.test.tsx'], exclude: ['tests/documents.test.tsx'], setupFiles: existsSync(resolve(testRoot,'tests/setup.ts')) ? ['tests/setup.ts'] : [], restoreMocks: true,
+    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', '*.test.ts', '*.test.tsx'], exclude: ['tests/documents.test.tsx'], setupFiles: existsSync(resolve(testRoot,'tests/setup.ts')) ? ['tests/setup.ts'] : [], restoreMocks: true,
   },
 }));

@@ -91,8 +91,8 @@ jobs:
           target/build/linux-amd/cargo-target/release/deps
           target/build/linux-amd/cargo-target/release/incremental
           target/cache/linux-amd/npm
-        key: &cacheKey citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/scanner/package-lock.json', 'node/frontend/package-lock.json', 'onchina/platformweb/package-lock.json', 'onchina/registryweb/package-lock.json', 'onchina/legislationweb/package-lock.json', 'onchina/private/frontend/package-lock.json', 'onchina/judicial/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: 'citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/scanner/package-lock.json'', ''node/frontend/package-lock.json'', ''onchina/platformweb/package-lock.json'', ''onchina/registryweb/package-lock.json'', ''onchina/legislationweb/package-lock.json'', ''onchina/private/frontend/package-lock.json'', ''onchina/judicial/frontend/package-lock.json'') }}-'
+        key: &cacheKey citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/scanner/package-lock.json', 'node/frontend/package-lock.json', 'onchina/platform/frontend/package-lock.json', 'onchina/registry/frontend/package-lock.json', 'onchina/legislation/frontend/package-lock.json', 'onchina/private/frontend/package-lock.json', 'onchina/judicial/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: 'citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/scanner/package-lock.json'', ''node/frontend/package-lock.json'', ''onchina/platform/frontend/package-lock.json'', ''onchina/registry/frontend/package-lock.json'', ''onchina/legislation/frontend/package-lock.json'', ''onchina/private/frontend/package-lock.json'', ''onchina/judicial/frontend/package-lock.json'') }}-'
     - name: 执行锁定源码测试
       run: |
         NODE="$(node -p 'process.execPath')"; export NODE
@@ -120,7 +120,7 @@ jobs:
         export ONCHINA_TEST_MODULE_ROOT="$CITIZENCHAIN_WORK_DIR/onchina-modules"
         export ONCHINA_TEST_MODULE_IDS='["registry","legislation","private","judicial"]'
         node --test --test-name-pattern='实际模块产物' onchina/platform/tests/structure.test.mjs
-        npm --prefix onchina/platformweb test -- -t '实际IIFE装载'
+        npm --prefix onchina/platform/frontend test -- -t '实际IIFE装载'
         npm --prefix node/frontend test
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1

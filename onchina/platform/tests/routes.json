@@ -341,7 +341,7 @@
         "get"
       ],
       "handlers": [
-        "institutions::app_search_institutions"
+        "citizenapp::chain_multisig_info::app_search_institutions"
       ],
       "owner": "platform"
     },
@@ -352,7 +352,7 @@
         "get"
       ],
       "handlers": [
-        "institutions::app_get_institution"
+        "citizenapp::chain_multisig_info::app_get_institution"
       ],
       "owner": "platform"
     },
@@ -363,7 +363,7 @@
         "get"
       ],
       "handlers": [
-        "institutions::app_list_accounts"
+        "citizenapp::chain_multisig_info::app_list_accounts"
       ],
       "owner": "platform"
     },

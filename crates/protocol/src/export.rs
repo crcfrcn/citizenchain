@@ -265,6 +265,42 @@ function exactKeys(data: Record<string, unknown>, expected: readonly string[], c
     ))
 }
 
+const QR_SECTION_BEGIN: &str = "// BEGIN GENERATED QR BODIES\n";
+const QR_SECTION_END: &str = "// END GENERATED QR BODIES\n";
+
+fn qr_section_bounds(source: &str) -> Result<(usize, usize), &'static str> {
+    let mut starts = source.match_indices(QR_SECTION_BEGIN);
+    let mut ends = source.match_indices(QR_SECTION_END);
+    match (starts.next(), ends.next(), starts.next(), ends.next()) {
+        (Some((start, marker)), Some((end, _)), None, None)
+            if (start == 0 || source.as_bytes()[start - 1] == b'\n')
+                && end > start && source.as_bytes()[end - 1] == b'\n'
+                && start + marker.len() <= end =>
+        {
+            Ok((start + marker.len(), end))
+        }
+        _ => Err("QR generated section requires exactly one matching pair of marker lines"),
+    }
+}
+
+/// Return the generated contents embedded in a platform source file.
+pub fn qr_generated_section(source: &str) -> Result<&str, &'static str> {
+    let (start, end) = qr_section_bounds(source)?;
+    Ok(&source[start..end])
+}
+
+/// Replace only the generated contents, preserving the surrounding source bytes.
+pub fn replace_qr_generated_section(
+    source: &str,
+    content: &str,
+) -> Result<String, &'static str> {
+    let (start, end) = qr_section_bounds(source)?;
+    if !content.ends_with('\n') || content.contains(QR_SECTION_BEGIN) || content.contains(QR_SECTION_END) {
+        return Err("invalid canonical QR generated contents");
+    }
+    Ok(format!("{}{}{}", &source[..start], content, &source[end..]))
+}
+
 /// OnChina Rust 只生成接线层，真正的约束解释器唯一位于共享 crate。 / OnChina Rust only generates the wiring layer, and the real constraint interpreter is only located in the shared crate.
 pub fn export_qr_bodies_rust() -> Result<String, RegistryError> {
     let mut entries = kinds()?;

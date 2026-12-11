@@ -2,133 +2,66 @@
   "parts": [
     "judicial",
     "legislation",
-    "legislationweb",
     "platform",
-    "platformweb",
     "private",
-    "registry",
-    "registryweb"
+    "registry"
   ],
   "functions": {
     "judicial": [
       "frontend",
-      "tests",
-      "workspace"
+      "tests"
     ],
     "legislation": [
-      "budget",
-      "display",
-      "laws",
-      "personnel",
-      "proposals",
-      "tests",
-      "workspace"
-    ],
-    "legislationweb": [
-      "display",
-      "laws",
-      "proposals",
+      "frontend",
       "tests"
     ],
     "platform": [
-      "audit",
-      "authentication",
-      "authorization",
-      "chain",
-      "client",
       "codes",
-      "communication",
-      "database",
-      "documents",
-      "indexer",
-      "institutions",
-      "modules",
-      "qr",
-      "security",
-      "tests",
-      "transactions",
-      "workspace"
-    ],
-    "platformweb": [
-      "accounts",
-      "authentication",
-      "authorization",
-      "codes",
-      "controls",
-      "documents",
-      "institutions",
-      "qr",
-      "tests",
-      "workspace"
+      "frontend",
+      "tests"
     ],
     "private": [
       "frontend",
-      "membership",
-      "tests",
-      "workspace"
+      "tests"
     ],
     "registry": [
-      "address",
-      "citizens",
-      "documents",
-      "institutions",
-      "projection",
-      "tests",
-      "workspace"
-    ],
-    "registryweb": [
-      "address",
-      "citizens",
-      "controls",
-      "education",
-      "government",
-      "private",
+      "frontend",
       "tests"
     ]
   },
   "requiredFiles": [
     "judicial/Cargo.toml",
     "judicial/frontend/.npmrc",
-    "judicial/frontend/Workspace.test.tsx",
-    "judicial/frontend/Workspace.tsx",
+    "judicial/frontend/workspace.test.tsx",
+    "judicial/frontend/workspace.tsx",
     "judicial/frontend/package-lock.json",
     "judicial/frontend/package.json",
-    "judicial/workspace/main.rs",
+    "judicial/workspace.rs",
     "legislation/Cargo.toml",
-    "legislation/workspace/main.rs",
-    "legislationweb/.npmrc",
-    "legislationweb/package-lock.json",
-    "legislationweb/package.json",
+    "legislation/workspace.rs",
+    "legislation/frontend/.npmrc",
+    "legislation/frontend/package-lock.json",
+    "legislation/frontend/package.json",
     "platform/Cargo.toml",
-    "platform/institutions/accounts.rs",
-    "platform/institutions/mod.rs",
-    "platform/institutions/subjects.rs",
-    "platform/modules/lib.rs",
-    "platform/modules/main.rs",
-    "platform/tests/transactions_handler.rs",
-    "platform/transactions/handler.rs",
-    "platform/transactions/mod.rs",
-    "platform/transactions/session.rs",
-    "platformweb/institutions/InfoPanel.tsx",
-    "platformweb/package-lock.json",
-    "platformweb/package.json",
+    "platform/orgs.rs",
+    "platform/tests/tx.rs",
+    "platform/tx.rs",
+    "platform/frontend/orgs.tsx",
+    "platform/frontend/package-lock.json",
+    "platform/frontend/package.json",
     "private/Cargo.toml",
     "private/frontend/.npmrc",
-    "private/frontend/Workspace.test.tsx",
-    "private/frontend/Workspace.tsx",
+    "private/frontend/workspace.test.tsx",
+    "private/frontend/workspace.tsx",
     "private/frontend/package-lock.json",
     "private/frontend/package.json",
-    "private/workspace/main.rs",
+    "private/workspace.rs",
     "registry/Cargo.toml",
-    "registry/workspace/actions.rs",
-    "registry/institutions/roles.rs",
-    "registry/institutions/registration.rs",
-    "registry/workspace/main.rs",
-    "registryweb/.npmrc",
-    "registryweb/package-lock.json",
-    "registryweb/package.json",
-    "platform/institutions/roles.rs",
-    "platform/institutions/governance.rs"
+    "registry/orgs.rs",
+    "registry/workspace.rs",
+    "registry/frontend/.npmrc",
+    "registry/frontend/package-lock.json",
+    "registry/frontend/package.json"
   ],
   "absentFiles": [
     "backend",
@@ -147,7 +80,6 @@
     "judicial/src",
     "judicial/workspace/manifest.rs",
     "judicialweb",
-    "legislation/frontend",
     "legislation/laws/chain_propose.rs",
     "legislation/laws/chain_read.rs",
     "legislation/main.rs",
@@ -167,7 +99,6 @@
     "platform/client/public_institution.rs",
     "platform/discovery/mdns.rs",
     "platform/discovery/worker.rs",
-    "platform/frontend",
     "platform/institutions/accounts_derive.rs",
     "platform/institutions/accounts_handler.rs",
     "platform/institutions/catalog.rs",
@@ -177,8 +108,6 @@
     "platform/institutions/subjects_registration.rs",
     "platform/institutions/subjects_schema.rs",
     "platform/interface.rs",
-    "platform/lib.rs",
-    "platform/main.rs",
     "platform/src",
     "platform/transactions/backend",
     "platform/transactions/handler_tests.rs",
@@ -208,12 +137,10 @@
     "private/membership/chain_call.rs",
     "private/module.rs",
     "private/src",
-    "private/workspace.rs",
     "private/workspace/manifest.rs",
     "private/workspace/tests.rs",
     "privateweb",
     "registry/citizens/chain_identity.rs",
-    "registry/frontend",
     "registry/main.rs",
     "registry/module.rs",
     "registry/passports/number.rs",
@@ -278,38 +205,41 @@
     "platform/institutions/admins.rs",
     "platform/institutions/admins_chain_roles.rs",
     "platform/authentication/model.rs",
-    "platform/tests/institutions_admins_chain_roles_scale_contract_tests.rs"
+    "platform/tests/institutions_admins_chain_roles_scale_contract_tests.rs",
+    "platformweb",
+    "registryweb",
+    "legislationweb"
   ],
   "functionOwners": {
-    "insert_chain_sign_session": "platform/transactions/session.rs",
-    "find_chain_sign_session": "platform/transactions/session.rs",
-    "delete_chain_sign_session": "platform/transactions/session.rs",
-    "promote_chain_sign_session": "platform/transactions/session.rs",
-    "submit_chain_sign": "platform/transactions/handler.rs",
-    "chain_resume_phase": "platform/transactions/handler.rs",
-    "recheck_chain_submit_authorization": "platform/transactions/handler.rs",
-    "create_institution": "registry/institutions/registration.rs",
-    "create_private_institution": "registry/institutions/registration.rs",
-    "get_own_institution": "platform/institutions/mod.rs",
-    "precheck_institution_create_scope": "registry/institutions/registration.rs",
-    "allocate_citizen_id_conn": "registry/citizens/admin_entry.rs",
-    "commit_projection_batch": "registry/projection/mod.rs",
-    "chain_date": "registry/projection/mod.rs",
-    "entity_projection_worker": "registry/projection/mod.rs",
-    "private_type_code_from_institution_code": "platform/institutions/mod.rs",
-    "parse_hex32": "platform/transactions/submit.rs",
-    "refresh_bound_institution": "platform/institutions/mod.rs",
-    "prepare_register_institution_roles": "registry/institutions/roles.rs",
-    "validate_current_assignment": "platform/authentication/login_guards.rs",
-    "parse_role_action": "platform/institutions/governance.rs"
+    "insert_chain_sign_session": "platform/tx.rs",
+    "find_chain_sign_session": "platform/tx.rs",
+    "delete_chain_sign_session": "platform/tx.rs",
+    "promote_chain_sign_session": "platform/tx.rs",
+    "submit_chain_sign": "platform/tx.rs",
+    "chain_resume_phase": "platform/tx.rs",
+    "recheck_chain_submit_authorization": "platform/tx.rs",
+    "create_institution": "registry/orgs.rs",
+    "create_private_institution": "registry/orgs.rs",
+    "get_own_institution": "platform/orgs.rs",
+    "precheck_institution_create_scope": "registry/orgs.rs",
+    "allocate_citizen_id_conn": "registry/citizens.rs",
+    "commit_projection_batch": "registry/projection.rs",
+    "chain_date": "registry/projection.rs",
+    "entity_projection_worker": "registry/projection.rs",
+    "private_type_code_from_institution_code": "platform/orgs.rs",
+    "parse_hex32": "platform/tx.rs",
+    "refresh_bound_institution": "platform/orgs.rs",
+    "prepare_register_institution_roles": "registry/orgs.rs",
+    "validate_current_assignment": "platform/auth.rs",
+    "parse_role_action": "platform/orgs.rs"
   },
   "structOwners": {
-    "ChainSignSession": "platform/transactions/session.rs",
-    "ChainSubmitInput": "platform/transactions/handler.rs",
-    "ChainSubmitOutput": "platform/transactions/handler.rs",
-    "ModuleDescription": "platform/modules/model.rs",
-    "ModuleCatalog": "platform/modules/mod.rs",
-    "PrepareRegisterInstitutionRolesInput": "registry/institutions/roles.rs"
+    "ChainSignSession": "platform/tx.rs",
+    "ChainSubmitInput": "platform/tx.rs",
+    "ChainSubmitOutput": "platform/tx.rs",
+    "ModuleDescription": "platform/modules.rs",
+    "ModuleCatalog": "platform/modules.rs",
+    "PrepareRegisterInstitutionRolesInput": "registry/orgs.rs"
   },
   "retiredPatterns": [
     "onchina/(?:src|backend|frontend)(?:/|\\b)",
@@ -338,7 +268,7 @@
     "feedback_institutions_two_layer\\.md",
     "saveStoredAuth",
     "onchina/(?:platform|registry|legislation|private|judicial)/src/",
-    "onchina/(?:platform|registry|legislation)/frontend/",
+    "onchina/legislationweb/",
     "\\binstitutions_call\\b",
     "institutions::(?:accounts|admins|subjects|catalog|model)::",
     "onchina/platform/institutions/(?:accounts_derive|accounts_handler|subjects_admin|subjects_http|subjects_schema|catalog|model)\\.rs",
@@ -372,20 +302,21 @@
     "onchina::institutions::{chain_roles::{fetch_registration_snapshot}}",
     "onchina::institutions::chain_roles::fetch_registration_roles_at"
   ],
-  "commonPanel": "platformweb/institutions/InfoPanel.tsx",
+  "commonPanel": "platform/frontend/orgs.tsx",
   "commonPanelConsumers": [
-    "platformweb/workspace/GenericWorkspace.tsx",
-    "private/frontend/Workspace.tsx",
-    "judicial/frontend/Workspace.tsx"
+    "platform/frontend/workspace.tsx",
+    "private/frontend/workspace.tsx",
+    "judicial/frontend/workspace.tsx"
   ],
   "onchinaOnlyPatterns": [
     "(?<![\\w/])src/(?:accounts|address|admins|auth|authentication|budget|citizens|client|codes|core|crypto|display|docs|domains|government|indexer|institution|law|legislation|membership|personnel|platform|private|protocol|scope|subjects|workspace|cid)/",
     "(?<![\\w/])(?:core/useChainSign\\.tsx|citizens/api\\.ts|admins/securityApi\\.ts|platform/capabilityMap\\.ts|legislation/shared/labels\\.ts)",
-    "workspace/<机构类>/"
+    "workspace/<机构类>/",
+    "onchina/registry/frontend/citizens_api\\.ts"
   ],
   "constantOwners": {
-    "SESSION_TTL_SECS": "platform/transactions/session.rs",
-    "PURPOSE_INSTITUTION_REGISTER_ROLES": "registry/institutions/roles.rs"
+    "SESSION_TTL_SECS": "platform/tx.rs",
+    "PURPOSE_INSTITUTION_REGISTER_ROLES": "registry/orgs.rs"
   },
   "constantValues": {
     "SESSION_TTL_SECS": "300",
@@ -407,7 +338,8 @@
     "onchina/(?:src|backend|frontend)(?:/|\\b)",
     "onchina/Cargo\\.toml",
     "onchina/(?:platform|registry|legislation|private|judicial)/src/",
-    "onchina/(?:platform|registry|legislation)/frontend/"
+    "onchina/legislationweb/",
+    "onchina/registryweb/"
   ],
   "retiredDefinitions": [
     "stable_citizen_id",
@@ -421,11 +353,11 @@
   ],
   "rootFiles": [],
   "moduleTargets": {
-    "platform": "platform/modules/main.rs",
-    "registry": "registry/workspace/main.rs",
-    "legislation": "legislation/workspace/main.rs",
-    "private": "private/workspace/main.rs",
-    "judicial": "judicial/workspace/main.rs"
+    "platform": "platform/lib.rs",
+    "registry": "registry/workspace.rs",
+    "legislation": "legislation/workspace.rs",
+    "private": "private/workspace.rs",
+    "judicial": "judicial/workspace.rs"
   },
   "capabilityCases": [
     {
@@ -455,15 +387,15 @@
   ],
   "frontendPackages": {
     "platform": {
-      "path": "platformweb",
+      "path": "platform/frontend",
       "name": "@gmb/onchina-platform"
     },
     "registry": {
-      "path": "registryweb",
+      "path": "registry/frontend",
       "name": "@gmb/onchina-registry"
     },
     "legislation": {
-      "path": "legislationweb",
+      "path": "legislation/frontend",
       "name": "@gmb/onchina-legislation"
     },
     "private": {
@@ -477,48 +409,111 @@
   },
   "packageRoots": {
     "platform": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "access.rs",
+      "audit.rs",
+      "auth.rs",
+      "chain.rs",
+      "client.rs",
+      "db.rs",
+      "docs.rs",
+      "http.rs",
+      "indexer.rs",
+      "lib.rs",
+      "modules.rs",
+      "orgs.rs",
+      "qr.rs",
+      "security.rs",
+      "tx.rs",
+      "workspace.rs"
     ],
     "registry": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "address.rs",
+      "citizens.rs",
+      "docs.rs",
+      "orgs.rs",
+      "projection.rs",
+      "workspace.rs"
     ],
     "legislation": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "budget.rs",
+      "display.rs",
+      "laws.rs",
+      "personnel.rs",
+      "proposals.rs",
+      "workspace.rs"
     ],
     "private": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "workspace.rs"
     ],
     "judicial": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "workspace.rs"
     ],
-    "platformweb": [
+    "platform/frontend": [
       ".npmrc",
+      "access.ts",
+      "accounts.test.tsx",
+      "accounts.tsx",
+      "auth.test.tsx",
+      "auth.tsx",
+      "codes.test.tsx",
+      "codes.tsx",
+      "config.test.ts",
+      "controls.tsx",
+      "docs.tsx",
+      "http.ts",
+      "index.html",
+      "index.ts",
+      "main.tsx",
+      "modules.test.ts",
+      "modules.ts",
+      "orgs.test.tsx",
+      "orgs.tsx",
       "package-lock.json",
-      "package.json"
+      "package.json",
+      "qr.tsx",
+      "testing.ts",
+      "workspace.test.tsx",
+      "workspace.tsx"
     ],
-    "registryweb": [
+    "registry/frontend": [
       ".npmrc",
+      "address.tsx",
+      "citizens.test.tsx",
+      "citizens.tsx",
+      "orgs.test.ts",
+      "orgs.tsx",
       "package-lock.json",
-      "package.json"
+      "package.json",
+      "regions.tsx",
+      "workspace.tsx"
     ],
-    "legislationweb": [
+    "legislation/frontend": [
       ".npmrc",
+      "display.tsx",
+      "laws.tsx",
       "package-lock.json",
-      "package.json"
+      "package.json",
+      "proposals.test.ts",
+      "proposals.tsx"
     ],
     "private/frontend": [
       ".npmrc",
-      "Workspace.test.tsx",
-      "Workspace.tsx",
       "package-lock.json",
-      "package.json"
+      "package.json",
+      "workspace.test.tsx",
+      "workspace.tsx"
     ],
     "judicial/frontend": [
       ".npmrc",
-      "Workspace.test.tsx",
-      "Workspace.tsx",
       "package-lock.json",
-      "package.json"
+      "package.json",
+      "workspace.test.tsx",
+      "workspace.tsx"
     ]
   }
 }

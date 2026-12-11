@@ -13,7 +13,7 @@ autotests = false
 
 [[bin]]
 name = "onchina-judicial"
-path = "workspace/main.rs"
+path = "workspace.rs"
 
 [package.metadata.onchina]
 # 唯一工程配对声明；前端自有npm声明、锁与公开exports。 / The only engineering pairing statement; the front-end has its own npm declaration, lock and public exports.

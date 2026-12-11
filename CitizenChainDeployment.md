@@ -67,7 +67,7 @@
 
 - [ ] 替换 `runtime/primitives/src/cid/code.rs`、`runtime/primitives/src/country/`、`runtime/primitives/src/cid/official_derive.rs`、`runtime/primitives/src/cid/official_template.rs` 中的本国区划、机构目录和 CID 规则，核对数组长度、地区数量及派生结果。<br>Replace administrative regions, institution directories, and CID rules in `runtime/primitives/src/cid/code.rs`, `runtime/primitives/src/country/`, `runtime/primitives/src/cid/official_derive.rs`, and `runtime/primitives/src/cid/official_template.rs`. Verify array lengths, region counts, and derived results.
 
-- [ ] 部署机构服务时，替换 `onchina/platform/codes/china.sqlite`、`onchina/platform/codes/china_store.rs` 及注册局相关区划调用点，核对链上地址目录哈希和机构辖区规则。<br>When deploying institution services, replace `onchina/platform/codes/china.sqlite`, `onchina/platform/codes/china_store.rs`, and related registry region consumers. Verify the on-chain address-directory hash and institutional jurisdiction rules.
+- [ ] 部署机构服务时，替换 `onchina/platform/codes/china.sqlite`、`onchina/platform/codes/mod.rs` 及注册局相关区划调用点，核对链上地址目录哈希和机构辖区规则。<br>When deploying institution services, replace `onchina/platform/codes/china.sqlite`, `onchina/platform/codes/mod.rs`, and related registry region consumers. Verify the on-chain address-directory hash and institutional jurisdiction rules.
 
 ### 第6条　机构、岗位与初始人员<br>Article 6. Institutions, Positions, and Initial Personnel
 

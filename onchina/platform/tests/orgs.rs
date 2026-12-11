@@ -1,0 +1,1117 @@
+// Moved orgs regression tests, mounted beside their original implementation scopes.
+
+macro_rules! orgs_tests {
+    (institutions_accounts_handler_detail_tests) => {
+        // 验证账户读取归属、岗位辖区、账户状态、真实余额及缺失展示数据。 / Verify account-read ownership, role jurisdiction, account status, real balances and missing display data.
+
+        fn account_reader() -> super::AdminAuthContext {
+            super::AdminAuthContext {
+                binding_revision: "1".into(),
+                person_cid: crate::testing::person_cid(),
+                role_code: "PROVINCE_COMMISSIONER_GZ".into(),
+                account_id: format!("0x{}", "11".repeat(32)),
+                institution_cid_number: "fixture-federal-registry".into(),
+                institution_code: "FRG".into(),
+                admin_level: Some("NATIONAL".into()),
+                family_name: "测试".into(),
+                given_name: "人员".into(),
+                scope_province_name: Some("贵州省".into()),
+                scope_city_name: None,
+                scope_town_name: None,
+                short_name: None,
+            }
+        }
+
+        fn account_institution(cid: &str, province: &str, city: &str) -> crate::institutions::Institution {
+            serde_json::from_value(serde_json::json!({
+                "status":"ACTIVE", "subjectProperty":"G", "cidNumber":cid,
+                "category":"GOV_INSTITUTION", "p1":"0",
+                "provinceName":province, "cityName":city, "provinceCode":"ZS",
+                "cityCode":"001", "institutionCode":"FRG", "createdAt":"2026-01-01T00:00:00Z"
+            })).expect("synthetic institution must decode")
+        }
+
+        #[test]
+        fn selected_federal_registry_accounts_are_readable_without_national_jurisdiction() {
+            let ctx = account_reader();
+            let own = account_institution(&ctx.institution_cid_number, "中枢特区", "中枢市");
+            assert!(super::can_read_accounts(&ctx, &own));
+            let scope = super::get_visible_scope(&ctx);
+            assert!(!scope.nationwide);
+            assert!(scope.includes_province("贵州省"));
+            assert!(!scope.includes_province("中枢特区"));
+            assert!(!scope.includes_province("安徽省"));
+        }
+
+        #[test]
+        fn other_institutions_keep_the_selected_roles_geographic_limits() {
+            let ctx = account_reader();
+            let local = account_institution("fixture-local-institution", "贵州省", "贵阳市");
+            let outside = account_institution("fixture-other-federal-registry", "安徽省", "合肥市");
+            assert!(super::can_read_accounts(&ctx, &local));
+            assert!(!super::can_read_accounts(&ctx, &outside));
+            // 相同机构码不等于本次所选准确机构，不能获得本机构读取例外。 / The same institution code is not the same selected institution.
+            assert_eq!(outside.institution_code, ctx.institution_code);
+            assert_ne!(outside.cid_number, ctx.institution_cid_number);
+        }
+
+        #[test]
+        fn changing_selected_institution_does_not_merge_the_same_persons_appointments() {
+            let previous = account_reader();
+            let old_institution = account_institution(&previous.institution_cid_number, "中枢特区", "中枢市");
+            let mut current = previous.clone();
+            current.institution_cid_number = "fixture-city-registry".into();
+            current.institution_code = "CREG".into();
+            current.role_code = "REGISTRAR".into();
+            current.admin_level = Some("CITY".into());
+            current.scope_province_name = Some("安徽省".into());
+            current.scope_city_name = Some("合肥市".into());
+            let mut own = account_institution(&current.institution_cid_number, "安徽省", "合肥市");
+            own.institution_code = "CREG".into();
+            let mut other_city = account_institution("fixture-other-city-registry", "安徽省", "芜湖市");
+            other_city.institution_code = "CREG".into();
+            assert_eq!(previous.person_cid, current.person_cid);
+            assert!(super::can_read_accounts(&previous, &old_institution));
+            assert!(super::can_read_accounts(&current, &own));
+            assert!(!super::can_read_accounts(&current, &old_institution));
+            assert!(!super::can_read_accounts(&current, &other_city));
+        }
+
+        #[test]
+        fn empty_or_partial_institution_cids_do_not_grant_own_account_reads() {
+            let mut ctx = account_reader();
+            let own = account_institution(&ctx.institution_cid_number, "中枢特区", "中枢市");
+            ctx.institution_cid_number = "fixture-federal".into();
+            assert!(!super::can_read_accounts(&ctx, &own));
+            ctx.institution_cid_number.clear();
+            assert!(!super::can_read_accounts(&ctx, &own));
+            assert!(!super::can_read_accounts(&ctx, &account_institution("", "中枢特区", "中枢市")));
+        }
+
+        #[test]
+        fn actual_chain_account_dto_exposes_status_without_changing_account_name() {
+            let account = crate::chain_runtime::OnChainInstitutionAccount {
+                cid_number: b"GZ018-SFGYR-201206100-2026".to_vec(),
+                account_name: "业务专户A".as_bytes().to_vec(),
+                account_id: [0x11; 32],
+            };
+            let value = serde_json::to_value(super::chain_account_row(&account))
+                .expect("account DTO must serialize");
+            assert_eq!(value["chainStatus"], "ACTIVE_ON_CHAIN");
+            assert_eq!(value["accountName"], "业务专户A");
+            assert_eq!(value["accountId"], format!("0x{}", "11".repeat(32)));
+            assert_eq!(value["canClose"], true);
+            assert!(value["createdAt"].is_null());
+            // 对照前端 DTO 的全部真实协议账户分类，独立基金账户不得被漏成普通账户。 / Compared with the classification of all real agreement accounts of the front-end DTO, independent fund accounts shall not be leaked into ordinary accounts.
+            let source = include_str!("frontend/orgs.tsx");
+            assert!(source.contains("'federal_citizen_security_fund'"));
+        }
+
+
+        #[test]
+        fn account_balances_match_real_addresses_preserve_zero_and_large_values() {
+            use std::collections::BTreeMap;
+            let accounts = [0x11, 0x22, 0x33].map(|byte| {
+                super::chain_account_row(&crate::chain_runtime::OnChainInstitutionAccount {
+                    cid_number: b"GZ018-SFGYR-201206100-2026".to_vec(),
+                    account_name: format!("账户{byte}").into_bytes(),
+                    account_id: [byte; 32],
+                })
+            });
+            let mut rows = accounts;
+            let huge = u128::MAX.to_string();
+            let balances = BTreeMap::from([
+                (format!("0x{}", "22".repeat(32)), Some(huge.clone())),
+                (format!("0x{}", "11".repeat(32)), Some("0".to_string())),
+                (format!("0x{}", "44".repeat(32)), Some("12345".to_string())),
+            ]);
+            super::attach_account_balances(&mut rows, &balances);
+            assert_eq!(rows[0].balance_fen.as_deref(), Some("0"));
+            assert_eq!(rows[1].balance_fen.as_deref(), Some(huge.as_str()));
+            assert_eq!(rows[2].balance_fen, None);
+            let value = serde_json::to_value(&rows).unwrap();
+            assert_eq!(value[0]["balanceFen"], "0");
+            assert_eq!(value[1]["balanceFen"], huge);
+            assert!(value[2]["balanceFen"].is_null());
+            assert_eq!(value[0]["chainStatus"], "ACTIVE_ON_CHAIN");
+            assert_eq!(value[0]["accountId"], format!("0x{}", "11".repeat(32)));
+        }
+
+        #[test]
+        fn missing_display_balances_do_not_fabricate_zero_or_change_account_status() {
+            let mut rows = vec![super::chain_account_row(
+                &crate::chain_runtime::OnChainInstitutionAccount {
+                    cid_number: b"GZ018-SFGYR-201206100-2026".to_vec(),
+                    account_name: b"main".to_vec(),
+                    account_id: [0x11; 32],
+                },
+            )];
+            super::attach_account_balances(&mut rows, &std::collections::BTreeMap::new());
+            assert!(rows[0].balance_fen.is_none());
+            assert_eq!(rows[0].chain_status, "ACTIVE_ON_CHAIN");
+        }
+
+        #[test]
+        fn account_lists_put_main_and_pay_first_independent_of_storage_order() {
+            let mut accounts = ["业务B", "公民付账户", "业务A", "主账户"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, name)| crate::chain_runtime::OnChainInstitutionAccount {
+                    cid_number: b"GZ018-SFGYR-201206100-2026".to_vec(),
+                    account_name: name.as_bytes().to_vec(),
+                    account_id: [index as u8; 32],
+                })
+                .collect::<Vec<_>>();
+            let expected = ["主账户", "公民付账户", "业务A", "业务B"];
+            let mut rows = super::sorted_account_rows(&accounts);
+            assert_eq!(
+                rows.iter().map(|row| row.account_name.as_str()).collect::<Vec<_>>(),
+                expected,
+            );
+            // 排序只改变展示，账户地址、余额、关闭权限及原链读集合保持关联。 / Sorting preserves each account's address, balance and permissions without changing chain input.
+            let balances = accounts.iter().enumerate().map(|(index, account)| {
+                (format!("0x{}", hex::encode(account.account_id)), Some(index.to_string()))
+            }).collect();
+            super::attach_account_balances(&mut rows, &balances);
+            for row in &rows {
+                let index = accounts.iter()
+                    .position(|account| account.account_name == row.account_name.as_bytes())
+                    .expect("sorted row must retain its original account");
+                let address = format!("0x{}", hex::encode(accounts[index].account_id));
+                let balance = index.to_string();
+                assert_eq!(row.account_id.as_deref(), Some(address.as_str()));
+                assert_eq!(row.balance_fen.as_deref(), Some(balance.as_str()));
+                assert_eq!(row.can_close, row.account_name.starts_with("业务"));
+                assert_eq!(row.chain_status, "ACTIVE_ON_CHAIN");
+            }
+            assert_eq!(accounts[0].account_name, "业务B".as_bytes());
+            accounts.reverse();
+            assert_eq!(
+                super::sorted_account_rows(&accounts).iter()
+                    .map(|row| row.account_name.as_str()).collect::<Vec<_>>(),
+                expected,
+            );
+        }
+
+        #[test]
+        fn account_order_keeps_protocol_accounts_before_named_and_does_not_invent_missing_accounts() {
+            let accounts = ["业务B", "清算账户", "公民付账户", "业务A"].map(|name| {
+                crate::chain_runtime::OnChainInstitutionAccount {
+                    cid_number: b"GZ018-SFGF-201206100-2026".to_vec(),
+                    account_name: name.as_bytes().to_vec(),
+                    account_id: [0x11; 32],
+                }
+            });
+            let rows = super::sorted_account_rows(&accounts);
+            assert_eq!(
+                rows.iter().map(|row| row.account_name.as_str()).collect::<Vec<_>>(),
+                ["公民付账户", "清算账户", "业务A", "业务B"],
+            );
+            assert!(rows.iter().all(|row| row.balance_fen.is_none()));
+            assert!(super::sorted_account_rows(&[]).is_empty());
+        }
+
+        #[test]
+        fn funds_operations_never_treat_pay_fund_stake_or_clearing_as_ordinary_sources() {
+            for kind in ["main","named"] {assert_eq!(super::funds_action("transfer",kind),Some(0));}
+            for kind in ["pay","stake","clearing","safety_fund","he","federal_citizen_security_fund","unknown"] {assert_eq!(super::funds_action("transfer",kind),None, "{kind}");}
+            assert_eq!(super::funds_action("fund","safety_fund"),Some(1));
+            assert_eq!(super::funds_action("fund","he"),Some(0));
+            assert_eq!(super::funds_action("fund","federal_citizen_security_fund"),Some(0));
+            for kind in ["main","named","stake","clearing"] {assert_eq!(super::funds_action("fund",kind),None);}
+        }
+        #[test]
+        fn funds_decimal_identifiers_preserve_u128_and_reject_noncanonical_values() {
+            assert_eq!(super::funds_id(&u128::MAX.to_string()).unwrap(),u128::MAX);
+            for invalid in ["","01","+1","-1"," 1","1.0","340282366920938463463374607431768211456"] {assert!(super::funds_id(invalid).is_err(),"{invalid}");}
+            assert_eq!(super::funds_account(&format!("0x{}","ab".repeat(32))).unwrap(),[0xab;32]);
+            assert!(super::funds_account("bad-address").is_err());
+        }
+    };
+
+    (institutions_chain_call) => {
+        // 冷签生产端编码须能由实际Runtime完整解码，禁止残留管理员钱包调用。 / The cold signature production code must be completely decoded by the actual Runtime, and the residual administrator wallet call is prohibited.
+        use super::*;
+        use codec::{DecodeAll, Encode};
+        fn action() -> entitybase::InstitutionGovernanceAction {
+            entitybase::InstitutionGovernanceAction {
+                role_mutations: vec![],
+                assignment_changes: vec![entitybase::InstitutionRoleAssignmentChange {
+                    role_code: b"R1".to_vec(),
+                    assignments: vec![entitybase::InstitutionAssignmentTarget {
+                        person_cid: crate::testing::person_cid().into_bytes(),
+                        term_start: 0,
+                        term_end: 0,
+                        assignment_source: entitybase::InstitutionAssignmentSource::InstitutionGovernance,
+                        assignment_source_ref: vec![],
+                        assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+                    }],
+                }],
+                legal_representative_change: None,
+            }
+        }
+        #[test]
+        fn both_entity_governance_calls_decode_in_actual_runtime_without_an_admin_variant() {
+            for is_private in [false, true] {
+                let args = ProposeInstitutionGovernanceArgs {
+                    is_private,
+                    cid_number: b"fixture".to_vec(),
+                    governance_action: action().encode(),
+                    institution_code: *b"CREG",
+                    actor_cid_number: b"fixture".to_vec(),
+                    proposer_role_code: b"R1".to_vec(),
+                };
+                let call = encode_propose_institution_governance(&args);
+                assert_eq!(call.call_data[..2], [if is_private { 31 } else { 30 }, 8]);
+                let decoded = runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
+                assert_eq!(decoded.encode(), call.call_data);
+            }
+        }
+        #[test]
+        fn registration_action_is_a_distinct_two_vector_structure_in_runtime() {
+            for is_private in [false, true] {
+                let args = RegisterInstitutionRolesArgs {
+                    is_private,
+                    cid_number: b"target".to_vec(),
+                    action: entitybase::InstitutionRoleRegistration {
+                        role_mutations: vec![],
+                        assignment_changes: action().assignment_changes,
+                    },
+                    institution_code: *b"CREG",
+                    actor_cid_number: b"actor".to_vec(),
+                    actor_role_code: b"R1".to_vec(),
+                    expected_state_hash: [7; 32],
+                    initial_threshold: Some(2),
+                };
+                let call = encode_register_institution_roles(&args);
+                let decoded = runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
+                assert_eq!(decoded.encode(), call.call_data);
+                assert_eq!(
+                    call.action,
+                    chain_action_code(if is_private { 31 } else { 30 }, 9)
+                );
+                let mut broken = call.call_data;
+                broken.push(0);
+                assert!(runtime::RuntimeCall::decode_all(&mut broken.as_slice()).is_err());
+            }
+        }
+        #[test]
+        fn create_role_carries_capacity_before_permission_and_person_vectors() {
+            let mutation = entitybase::InstitutionRoleMutation::Create {
+                role_name: "岗位".as_bytes().to_vec(),
+                term_required: false,
+                seats: 19,
+                permissions: vec![],
+                assignments: vec![],
+            };
+            let bytes = mutation.encode();
+            let decoded = entitybase::InstitutionRoleMutation::decode_all(&mut bytes.as_slice()).unwrap();
+            assert_eq!(decoded, mutation);
+        }
+        #[test]
+        fn account_lifecycle_calls_preserve_original_indices_and_values() {
+            let add = encode_propose_add_institution_account(&ProposeAddInstitutionAccountArgs {
+                is_private: false,
+                cid_number: b"fixture".to_vec(),
+                account_names: vec!["账户".as_bytes().to_vec()],
+                proposer_role_code: b"R1".to_vec(),
+            });
+            assert_eq!(add.call_data[..2], [30, 7]);
+            let decoded = runtime::RuntimeCall::decode_all(&mut add.call_data.as_slice()).unwrap();
+            assert_eq!(decoded.encode(), add.call_data);
+            let close = encode_propose_close_institution(&ProposeCloseInstitutionArgs {
+                is_private: true,
+                actor_cid_number: b"fixture".to_vec(),
+                proposer_role_code: b"R1".to_vec(),
+                institution_account_id: [1; 32],
+                beneficiary_account_id: [2; 32],
+            });
+            assert_eq!(close.call_data[..2], [31, 1]);
+            assert!(runtime::RuntimeCall::decode_all(&mut close.call_data.as_slice()).is_ok());
+        }
+
+        #[test]
+        fn policy_calls_and_configure_decode_with_actual_runtime_fields() {
+            for is_private in [false, true] {
+                let action = entitybase::InstitutionPolicyAction {
+                    permission_changes: vec![entitybase::RolePermissionChange {
+                        role_code: b"R_POLICY".to_vec(),
+                        permissions: vec![entitybase::RolePermissionSpec {
+                            business_action_id: entitybase::BusinessActionId {
+                                module_tag: b"multisig".to_vec(),
+                                action_code: 0,
+                            },
+                            operation: entitybase::RolePermissionOperation::Propose,
+                        }],
+                    }],
+                    threshold: Some(2),
+                };
+                let call = encode_propose_institution_policy(&ProposeInstitutionPolicyArgs {
+                    is_private,
+                    cid_number: b"fixture".to_vec(),
+                    action,
+                    proposer_role_code: b"R_GOV".to_vec(),
+                    expected_state_hash: [9; 32],
+                });
+                assert_eq!(call.call_data[..2], [if is_private { 31 } else { 30 }, 11]);
+                let decoded = runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
+                assert_eq!(decoded.encode(), call.call_data);
+                let configure = entitybase::InstitutionGovernanceAction {
+                    role_mutations: vec![entitybase::InstitutionRoleMutation::Configure {
+                        role_code: b"R_POLICY".to_vec(),
+                        term_required: true,
+                        seats: 2,
+                        role_status: entitybase::InstitutionRoleStatus::Active,
+                    }],
+                    assignment_changes: vec![],
+                    legal_representative_change: None,
+                };
+                let encoded = encode_propose_institution_governance(&ProposeInstitutionGovernanceArgs {
+                    is_private,
+                    cid_number: b"fixture".to_vec(),
+                    governance_action: configure.encode(),
+                    institution_code: *b"SFGY",
+                    actor_cid_number: b"fixture".to_vec(),
+                    proposer_role_code: b"R_GOV".to_vec(),
+                });
+                assert_eq!(
+                    runtime::RuntimeCall::decode_all(&mut encoded.call_data.as_slice())
+                        .unwrap()
+                        .encode(),
+                    encoded.call_data
+                );
+            }
+        }
+
+        #[test]
+        fn funds_calls_decode_with_exact_existing_runtime_arguments_and_no_tail() {
+            let source=[41;32]; let target=[42;32];
+            for safety in [false,true] {
+                let call=encode_funds_transfer(b"institution",b"TREASURY",source,target,u128::MAX,b"memo",safety);
+                let decoded=runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
+                assert_eq!(decoded.encode(),call.call_data);
+                assert!(matches!(decoded,runtime::RuntimeCall::Multisig(_)));
+                assert_eq!(call.call_data[..2],[17,u8::from(safety)]);
+                let args=&call.call_data[2..];
+                let prefix=if safety {(b"institution".to_vec(),b"TREASURY".to_vec()).encode()}else{(Some(b"institution".to_vec()),Some(b"TREASURY".to_vec())).encode()};
+                assert_eq!(args,[prefix,(source,target,u128::MAX,b"memo".to_vec()).encode()].concat());
+            }
+            {
+                let call = encode_funds_vote(u128::MAX,b"FROZEN",false);
+                let decoded=runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
+                assert_eq!(decoded.encode(),call.call_data);
+                let mut tail=call.call_data;tail.push(0);assert!(runtime::RuntimeCall::decode_all(&mut tail.as_slice()).is_err());
+            }
+        }
+    };
+
+    (institutions_model_private_type_tests) => {
+        // 验证既有私权机构分类保持准确编码。 / Verify that the classification of existing private institutions maintains accurate coding.
+
+        use super::*;
+        #[test]
+        fn existing_private_classes_keep_their_original_codes() {
+            for (institution, expected) in [
+                ("SFGT", "SOLE"),
+                ("SFGP", "PARTNERSHIP"),
+                ("SFLP", "PARTNERSHIP"),
+                ("SFGQ", "COMPANY"),
+                ("SFGF", "CORPORATION"),
+                ("SFGY", "WELFARE"),
+                ("SFAS", "ASSOCIATION"),
+            ] {
+                assert_eq!(
+                    private_type_code_from_institution_code(institution),
+                    Some(expected)
+                );
+            }
+            assert_eq!(private_type_code_from_institution_code("NLG"), None);
+        }
+    };
+
+    (institutions_roles_scale_contract_tests) => {
+        // 与Runtime共享类型核对岗位、人员任职、状态哈希及纯岗位治理边界。 / Share the type with Runtime to check the position, personnel position, status hash and pure job governance boundaries.
+        use super::*;
+        use codec::{DecodeAll, Encode};
+        fn fixture() -> RegistrationSnapshot {
+            let cid = primitives::cid::generator::generate_cid_number(
+                primitives::cid::generator::GenerateCidNumberInput {
+                    public_key: "role-fixture",
+                    p1: "1",
+                    province_code: "GD",
+                    province_name: "广东省",
+                    city_code: "001",
+                    city_name: "荔湾市",
+                    year: 2026,
+                    institution: "CREG",
+                },
+            )
+            .unwrap()
+            .into_bytes();
+            let person = crate::testing::person_cid().into_bytes();
+            let role = Role {
+                cid_number: cid.clone(),
+                role_code: b"R_EDIT".to_vec(),
+                role_name: "编辑岗位".as_bytes().to_vec(),
+                term_required: false,
+                role_status: entitybase::InstitutionRoleStatus::Active,
+                seats: 2,
+            };
+            let a = Assignment {
+                cid_number: cid.clone(),
+                person_cid: person,
+                role_code: role.role_code.clone(),
+                term_start: 0,
+                term_end: 0,
+                assignment_source: entitybase::InstitutionAssignmentSource::Registry,
+                assignment_source_ref: vec![0xff, 0x00],
+                assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+            };
+            let key = role.role_code.clone();
+            let mut roles = BTreeMap::from([(key.clone(), role)]);
+            roles.insert(
+                b"LR".to_vec(),
+                Role {
+                    cid_number: cid.clone(),
+                    role_code: b"LR".to_vec(),
+                    role_name: "法定代表人".as_bytes().to_vec(),
+                    term_required: false,
+                    role_status: entitybase::InstitutionRoleStatus::Active,
+                    seats: 1,
+                },
+            );
+            RegistrationSnapshot {
+                owner: crate::chain_runtime::EntityPallet::Public,
+                block_hash: [1; 32],
+                block_number: 12,
+                current_day: 20000,
+                cid_number: cid,
+                institution: Institution {
+                    full_name: "机构".as_bytes().to_vec(),
+                    short_name: "机构".as_bytes().to_vec(),
+                    full_name_zh: "机构".as_bytes().to_vec(),
+                    short_name_zh: "机构".as_bytes().to_vec(),
+                    full_name_en: "Test Institution".as_bytes().to_vec(),
+                    short_name_en: "Test Institution".as_bytes().to_vec(),
+                    town_code: Vec::new(),
+                    legal_representative: None,
+                    institution_code: *b"CREG",
+                    created_at: 0,
+                },
+                roles,
+                permissions: vec![(b"LR".to_vec(), vec![]), (key.clone(), vec![])],
+                assignments: vec![(b"LR".to_vec(), vec![]), (key, vec![a])],
+                nonce: 17,
+                threshold: Some(2),
+                max_seats: 3,
+            }
+        }
+        #[test]
+        fn person_types_use_complete_canonical_cid_and_entity_kind() {
+            let citizen = crate::testing::person_cid();
+            let resident = crate::testing::person_for("NATP", "resident");
+            assert!(person_allowed(citizen.as_bytes(), EntityPallet::Public));
+            assert!(person_allowed(resident.as_bytes(), EntityPallet::Private));
+            assert!(!person_allowed(resident.as_bytes(), EntityPallet::Public));
+            for bad in [
+                "CTZN",
+                "invalid",
+                "",
+                " SMTP",
+                citizen.trim_end_matches('6'),
+            ] {
+                assert!(!person_allowed(bad.as_bytes(), EntityPallet::Public));
+            }
+            assert!(!person_allowed(
+                format!(" {citizen}").as_bytes(),
+                EntityPallet::Public
+            ));
+            assert!(!person_allowed(&fixture().cid_number, EntityPallet::Public));
+        }
+        #[test]
+        fn role_and_assignment_scale_are_exactly_shared_runtime_types() {
+            let s = fixture();
+            let role = s.roles.get(b"R_EDIT".as_slice()).unwrap();
+            let a = &s.assignments[1].1[0];
+            let decoded = Role::decode_all(&mut role.encode().as_slice()).unwrap();
+            assert_eq!(decoded.seats, 2);
+            let decoded = Assignment::decode_all(&mut a.encode().as_slice()).unwrap();
+            assert_eq!(decoded.person_cid, a.person_cid);
+            let mut broken = a.encode();
+            broken.push(0);
+            assert!(Assignment::decode_all(&mut broken.as_slice()).is_err());
+        }
+        #[test]
+        fn effective_terms_status_and_role_state_are_all_required() {
+            let s = fixture();
+            let mut role = s.roles[b"R_EDIT".as_slice()].clone();
+            let mut a = s.assignments[1].1[0].clone();
+            assert!(effective(&role, &a, 20000));
+            a.term_start = 1;
+            assert!(!effective(&role, &a, 20000));
+            role.term_required = true;
+            a.term_start = 100;
+            a.term_end = 200;
+            assert!(effective(&role, &a, 100));
+            assert!(effective(&role, &a, 200));
+            assert!(!effective(&role, &a, 99));
+            assert!(!effective(&role, &a, 201));
+            a.assignment_status = entitybase::InstitutionAssignmentStatus::Ended;
+            assert!(!effective(&role, &a, 150));
+            a.assignment_status = entitybase::InstitutionAssignmentStatus::Active;
+            role.role_status = entitybase::InstitutionRoleStatus::Inactive;
+            assert!(!effective(&role, &a, 150));
+        }
+        #[test]
+        fn state_hash_matches_role_registration_contract_and_has_no_wallet_dimension() {
+            let mut s = fixture();
+            let expected = entitybase::institution_governance::registration_state_hash(
+                s.module_tag(),
+                &(
+                    &s.cid_number,
+                    &s.institution,
+                    &s.roles,
+                    &s.permissions,
+                    &s.assignments,
+                    s.nonce,
+                    s.threshold,
+                ),
+            );
+            assert_eq!(s.state_hash(), expected);
+            let first = s.state_hash();
+            s.roles.get_mut(b"R_EDIT".as_slice()).unwrap().seats = 3;
+            assert_ne!(s.state_hash(), first);
+            let second = s.state_hash();
+            s.assignments[1].1[0].person_cid = crate::testing::person_for("CTZN", "other").into_bytes();
+            assert_ne!(s.state_hash(), second);
+        }
+        #[test]
+        fn unassigned_roles_and_unique_legal_seat_are_visible_without_member_list() {
+            let s = fixture();
+            let state = s.governance_state(&[]).unwrap();
+            assert_eq!(state.roles.len(), 2);
+            assert_eq!(state.roles[0].role_code, "LR");
+            assert_eq!(state.roles[0].seats, 1);
+            assert!(state.roles[0].assignments.is_empty());
+            let json = serde_json::to_value(state).unwrap();
+            assert!(json.get("members").is_none());
+            assert!(json.get("walletRevision").is_none());
+            assert!(json.get("registrationStateHash").is_some());
+        }
+        #[test]
+        fn retained_assignments_preserve_real_provenance_and_do_not_infer_a_wallet() {
+            let s = fixture();
+            let a = &s.assignments[1].1[0];
+            let retained = s
+                .retained_assignment(b"R_EDIT", &a.person_cid, 0, 0)
+                .unwrap();
+            assert_eq!(retained.assignment_source_ref, vec![0xff, 0x00]);
+            assert_eq!(
+                retained.assignment_source,
+                entitybase::InstitutionAssignmentSource::Registry
+            );
+            assert!(s
+                .retained_assignment(b"R_EDIT", &a.person_cid, 1, 2)
+                .is_none());
+        }
+        fn target(person: String) -> crate::institutions::InstitutionAssignmentTargetInput {
+            crate::institutions::InstitutionAssignmentTargetInput {
+                person_cid: person,
+                term_start: 0,
+                term_end: 0,
+            }
+        }
+        #[test]
+        fn duplicate_people_cannot_occupy_two_seats_in_one_role() {
+            let s = fixture();
+            let person = crate::testing::person_cid();
+            let c = crate::institutions::InstitutionAssignmentChangeInput {
+                role_code: "R_EDIT".into(),
+                assignments: vec![target(person.clone()), target(person)],
+            };
+            assert!(crate::institutions::parse_role_action(&s, &[], &[c], true).is_err());
+        }
+        #[test]
+        fn same_person_may_hold_different_roles_while_legal_seat_cannot_overfill() {
+            let s = fixture();
+            let person = crate::testing::person_cid();
+            let changes = vec![
+                crate::institutions::InstitutionAssignmentChangeInput {
+                    role_code: "R_EDIT".into(),
+                    assignments: vec![target(person.clone())],
+                },
+                crate::institutions::InstitutionAssignmentChangeInput {
+                    role_code: "LR".into(),
+                    assignments: vec![target(person.clone())],
+                },
+            ];
+            assert!(crate::institutions::parse_role_action(&s, &[], &changes, false).is_ok());
+            let mut changes = changes;
+            changes[1]
+                .assignments
+                .push(target(crate::testing::person_for("CTZN", "second")));
+            assert!(crate::institutions::parse_role_action(&s, &[], &changes, false).is_err());
+        }
+        #[test]
+        fn public_rejects_residents_private_accepts_them_without_preregistering_members() {
+            let mut s = fixture();
+            let change = crate::institutions::InstitutionAssignmentChangeInput {
+                role_code: "R_EDIT".into(),
+                assignments: vec![target(crate::testing::person_for("NATP", "resident"))],
+            };
+            assert!(crate::institutions::parse_role_action(&s, &[], &[change.clone()], true).is_err());
+            s.owner = EntityPallet::Private;
+            assert!(crate::institutions::parse_role_action(&s, &[], &[change], true).is_ok());
+        }
+        #[test]
+        fn new_roles_require_positive_bounded_seats_and_exact_permission_operations() {
+            let s = fixture();
+            let mut create = crate::institutions::InstitutionRoleMutationInput {
+                mutation: "CREATE".into(),
+                active: None,
+                role_code: None,
+                role_name: Some("新岗位".into()),
+                term_required: false,
+                seats: Some(2),
+                permissions: vec![crate::institutions::InstitutionRolePermissionInput {
+                    module_tag: "pub-mgmt".into(),
+                    action_code: 3,
+                    operation: "PROPOSE".into(),
+                }],
+                assignments: vec![target(crate::testing::person_cid())],
+            };
+            assert!(crate::institutions::parse_role_action(&s, &[create.clone()], &[], true).is_ok());
+            for seats in [None, Some(0), Some(4)] {
+                create.seats = seats;
+                assert!(crate::institutions::parse_role_action(&s, &[create.clone()], &[], true).is_err());
+            }
+            create.seats = Some(1);
+            create.role_code = Some("CLIENT_CODE".into());
+            assert!(crate::institutions::parse_role_action(&s, &[create], &[], true).is_err());
+        }
+        #[test]
+        fn rename_cannot_change_capacity_permissions_or_fixed_legal_role() {
+            let s = fixture();
+            let mut mutation = crate::institutions::InstitutionRoleMutationInput {
+                mutation: "RENAME".into(),
+                active: None,
+                role_code: Some("R_EDIT".into()),
+                role_name: Some("新名称".into()),
+                term_required: false,
+                seats: None,
+                permissions: vec![],
+                assignments: vec![],
+            };
+            assert!(crate::institutions::parse_role_action(&s, &[mutation.clone()], &[], false).is_ok());
+            mutation.seats = Some(3);
+            assert!(crate::institutions::parse_role_action(&s, &[mutation.clone()], &[], false).is_err());
+            mutation.seats = None;
+            mutation.role_code = Some("LR".into());
+            assert!(crate::institutions::parse_role_action(&s, &[mutation], &[], false).is_err());
+        }
+        #[test]
+        fn registration_selection_never_silently_chooses_another_role() {
+            let roles = [
+                RegistrationRoleChoice {
+                    role_code: "R1".into(),
+                    role_name: "岗位一".into(),
+                },
+                RegistrationRoleChoice {
+                    role_code: "R2".into(),
+                    role_name: "岗位二".into(),
+                },
+            ];
+            assert!(select_registration_role(&roles, None).is_err());
+            assert_eq!(select_registration_role(&roles, Some("R2")).unwrap(), "R2");
+            assert!(select_registration_role(&roles, Some("R3")).is_err());
+        }
+
+        #[test]
+        fn legal_representative_and_unique_assignment_cannot_diverge() {
+            let s = fixture();
+            let person = crate::testing::person_cid();
+            let change = entitybase::InstitutionLegalRepresentativeChange::Set {
+                family_name: b"family".to_vec(),
+                given_name: b"given".to_vec(),
+                person_cid: person.as_bytes().to_vec(),
+            };
+            assert!(
+                crate::institutions::governance::validate_legal_change(&s, &[], Some(&change)).is_err()
+            );
+            let rows = crate::institutions::parse_role_action(
+                &s,
+                &[],
+                &[crate::institutions::InstitutionAssignmentChangeInput {
+                    role_code: "LR".into(),
+                    assignments: vec![target(person)],
+                }],
+                false,
+            )
+            .unwrap()
+            .1;
+            assert!(
+                crate::institutions::governance::validate_legal_change(&s, &rows, Some(&change)).is_ok()
+            );
+            assert!(crate::institutions::governance::validate_legal_change(&s, &rows, None).is_err());
+            assert!(crate::institutions::governance::validate_legal_change(
+                &s,
+                &rows,
+                Some(&entitybase::InstitutionLegalRepresentativeChange::Clear)
+            )
+            .is_err());
+            assert!(crate::institutions::governance::validate_legal_change(
+                &s,
+                &[],
+                Some(&entitybase::InstitutionLegalRepresentativeChange::Clear)
+            )
+            .is_ok());
+        }
+        #[test]
+        fn registration_cannot_replace_protected_legal_assignments() {
+            let s = fixture();
+            let changes = [crate::institutions::InstitutionAssignmentChangeInput {
+                role_code: "LR".into(),
+                assignments: vec![target(crate::testing::person_cid())],
+            }];
+            assert!(crate::institutions::parse_role_action(&s, &[], &changes, true).is_err());
+            assert!(crate::institutions::parse_role_action(&s, &[], &changes, false).is_ok());
+        }
+
+        #[test]
+        fn ordinary_configure_preserves_or_explicitly_replaces_assignments_and_policy_is_nonempty() {
+            let s = fixture();
+            let mut configure = crate::institutions::InstitutionRoleMutationInput {
+                mutation: "CONFIGURE".into(),
+                role_code: Some("R_EDIT".into()),
+                role_name: None,
+                active: Some(false),
+                term_required: false,
+                seats: Some(2),
+                permissions: vec![],
+                assignments: vec![],
+            };
+            assert!(crate::institutions::parse_role_action(&s, &[configure.clone()], &[], false).is_err());
+            let clear = crate::institutions::InstitutionAssignmentChangeInput {
+                role_code: "R_EDIT".into(),
+                assignments: vec![],
+            };
+            assert!(
+                crate::institutions::parse_role_action(&s, &[configure.clone()], &[clear], false).is_ok()
+            );
+            assert!(crate::institutions::parse_role_action(&s, &[configure.clone()], &[], true).is_err());
+            configure.active = Some(true);
+            configure.role_code = Some("LR".into());
+            assert!(crate::institutions::parse_role_action(&s, &[configure], &[], false).is_err());
+            let mut input = crate::institutions::governance::InstitutionPolicyInput {
+                permission_changes: vec![],
+                threshold: Some(2),
+                expected_state_hash: format!("0x{}", hex::encode(s.state_hash())),
+            };
+            assert!(crate::institutions::governance::parse_policy_action(&s, &input).is_ok());
+            input
+                .permission_changes
+                .push(crate::institutions::governance::RolePolicyInput {
+                    role_code: "R_EDIT".into(),
+                    permissions: vec![],
+                });
+            assert!(crate::institutions::governance::parse_policy_action(&s, &input).is_err());
+        }
+    };
+
+    (institutions_subjects_photos) => {
+        // 验证照片单记录、属主检查及数据库引用地址。 / Verify the photo list record, the master check and the database reference address.
+
+        use super::*;
+
+        #[test]
+        #[ignore = "由控制台交付本机 onchina_test 隔离数据库后执行"]
+        fn institution_photo_uses_one_record_and_checks_ownership() {
+            let sandbox = crate::database::IsolatedTestDb::new();
+            let db = &sandbox.db;
+            let actor = format!("0x{}", "11".repeat(32));
+            let cid = format!(
+                "GZ018-CREG{}-000000001-2026",
+                primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+            );
+            let mut inst: Institution = serde_json::from_value(serde_json::json!({
+                "status":"ACTIVE", "subjectProperty":"G", "chainStatus":"ACTIVE_ON_CHAIN",
+                "cidNumber":cid, "fullName":"测试机构", "shortName":"测试",
+                "category":"GOV_INSTITUTION", "p1":"0", "provinceName":"贵州省",
+                "cityName":"绥阳市", "provinceCode":"GZ", "cityCode":"018",
+                "institutionCode":"CREG", "createdAt":chrono::Utc::now()
+            }))
+            .unwrap();
+            db.upsert_institution_row(&inst).unwrap();
+            let photo = db
+                .insert_legal_representative_photo(
+                    "test.png".into(),
+                    "image/png".into(),
+                    b"synthetic-image".to_vec(),
+                    actor.clone(),
+                )
+                .unwrap();
+            inst.photo_path = Some(photo.file_path.clone());
+            inst.photo_name = Some("forged-name".into());
+            inst.photo_mime = Some("image/jpeg".into());
+            inst.photo_size = Some(999);
+            assert!(db
+                .save_institution_with_photo(inst.clone(), "other-owner".into())
+                .unwrap()
+                .is_none());
+            let saved = db
+                .save_institution_with_photo(inst, actor.clone())
+                .unwrap()
+                .unwrap();
+            assert_eq!(saved.photo_name.as_deref(), Some("test.png"));
+            assert_eq!(saved.photo_mime.as_deref(), Some("image/png"));
+            assert_eq!(saved.photo_size, Some(15));
+            let actual = db.get_institution_with_accounts(&cid).unwrap().unwrap().0;
+            assert_eq!(actual.photo_path, saved.photo_path);
+            assert_eq!(actual.photo_size, saved.photo_size);
+            let replacement = db
+                .insert_legal_representative_photo(
+                    "next.webp".into(),
+                    "image/webp".into(),
+                    vec![1, 2],
+                    actor.clone(),
+                )
+                .unwrap();
+            let mut next = actual;
+            next.photo_path = Some(replacement.file_path.clone());
+            let saved = db
+                .save_institution_with_photo(next, actor)
+                .unwrap()
+                .unwrap();
+            assert_eq!(saved.photo_size, Some(2));
+            assert!(db
+                .read_legal_representative_photo(photo.file_path)
+                .unwrap()
+                .is_none());
+            let stored = db
+                .read_legal_representative_photo(replacement.file_path)
+                .unwrap()
+                .unwrap();
+            assert_eq!(stored.institution_cid_number.as_deref(), Some(cid.as_str()));
+            assert_eq!(stored.content, vec![1, 2]);
+        }
+
+        #[test]
+        fn photo_reference_must_be_a_database_record_url() {
+            let id = "e46f0324-1275-42b4-916a-78824e66d320";
+            assert!(valid_photo_path(&format!("{PHOTO_URL_PREFIX}{id}")));
+            for path in [
+                "data/legal-rep-photos/202607/photo.jpg",
+                "/etc/passwd",
+                "",
+                PHOTO_URL_PREFIX,
+            ] {
+                assert!(!valid_photo_path(path));
+            }
+            assert!(!valid_photo_path(&format!(
+                "{PHOTO_URL_PREFIX}{id}/../photo"
+            )));
+        }
+    };
+
+    (institutions_subjects_service) => {
+        // 验证机构账户名及机构信息更新的字段边界和原数据保留。 / Verify account names and institution information update boundaries and preservation.
+
+        use super::*;
+
+        #[test]
+        fn validate_account_name_basic() {
+            assert!(validate_account_name("").is_err());
+            assert!(validate_account_name("   ").is_err());
+            assert!(validate_account_name("办案账户").is_ok());
+            let too_long = "x".repeat(31);
+            assert!(validate_account_name(&too_long).is_err());
+        }
+
+        #[test]
+        fn institution_information_input_excludes_representative_and_photo_writes() {
+            let input: crate::institutions::UpdateInstitutionInput =
+                serde_json::from_value(serde_json::json!({ "parentCidNumber": "fixture-parent" })).unwrap();
+            assert_eq!(input.parent_cid_number.as_deref(), Some("fixture-parent"));
+            assert!(serde_json::from_value::<crate::institutions::UpdateInstitutionInput>(serde_json::json!({})).is_ok());
+            for field in ["familyName", "givenName", "representativeCid", "photoPath", "photoName", "photoMime", "photoSize"] {
+                let value = serde_json::json!({field: "forbidden"});
+                assert!(serde_json::from_value::<crate::institutions::UpdateInstitutionInput>(value).is_err(), "{field}");
+            }
+        }
+
+        fn information_fixture(number: u32) -> Institution {
+            let digits = format!("{number:09}");
+            let check = primitives::cid::number::checksum_char_m1(&format!("GZ018UNIN{digits}2026"), false);
+            serde_json::from_value(serde_json::json!({
+                "status":"ACTIVE", "subjectProperty":"F", "chainStatus":"ACTIVE_ON_CHAIN",
+                "cidNumber":format!("GZ018-UNIN{check}-{digits}-2026"),
+                "fullName":"合成机构", "shortName":"合成", "fullNameZh":"合成中文全称",
+                "shortNameZh":"合成中文简称", "fullNameEn":"Synthetic Full", "shortNameEn":"Synthetic",
+                "category":"PRIVATE_INSTITUTION", "p1":"0", "provinceName":"贵州省",
+                "cityName":"绥阳市", "provinceCode":"GZ", "cityCode":"018",
+                "institutionCode":"UNIN", "createdAt":"2026-01-01T00:00:00Z"
+            })).unwrap()
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本轮独占临时PostgreSQL后执行"]
+        fn institution_information_parent_update_preserves_all_other_data() {
+            let sandbox = crate::database::IsolatedTestDb::new();
+            let db = &sandbox.db;
+            let mut inst = information_fixture(1);
+            inst.parent_cid_number = Some("fixture-old-parent".into());
+            db.upsert_institution_row(&inst).unwrap();
+            let cid = inst.cid_number.clone();
+            db.with_client(move |conn| {
+                conn.execute(
+                    "INSERT INTO account (cid_number, province_code, city_code, account_name, account_id, created_at)
+             VALUES ($1, 'GZ', '018', '主账户', $2, '2026-01-01T00:00:00Z')",
+                    &[&cid, &format!("0x{}", "33".repeat(32))],
+                ).map(|_| ()).map_err(|error| error.to_string())
+            }).unwrap();
+            let actor = format!("0x{}", "11".repeat(32));
+            let photo = db.insert_legal_representative_photo(
+                "fixture.png".into(), "image/png".into(), b"synthetic-photo".to_vec(), actor.clone(),
+            ).unwrap();
+            inst.photo_path = Some(photo.file_path.clone());
+            let original = db.save_institution_with_photo(inst, actor).unwrap().unwrap();
+            // 读取之后的法代及名称更新不能被机构信息旧快照覆盖。
+            let mut latest = original.clone();
+            latest.full_name_en = Some("New Synthetic Name".into());
+            latest.legal_representative = Some(crate::institutions::LegalRepresentative {
+                family_name: "合成".into(), given_name: "人员".into(), cid_number: "fixture-person".into(),
+                account_id: Some(format!("0x{}", "22".repeat(32))),
+            });
+            db.upsert_institution_row(&latest).unwrap();
+            let before = db.get_institution_with_accounts(&original.cid_number).unwrap().unwrap();
+            let saved = db.update_institution_parent(&original, Some("fixture-new-parent")).unwrap().unwrap();
+            let mut expected = serde_json::to_value(&before.0).unwrap();
+            expected["parentCidNumber"] = serde_json::json!("fixture-new-parent");
+            assert_eq!(serde_json::to_value(&saved).unwrap(), expected);
+            let after = db.get_institution_with_accounts(&original.cid_number).unwrap().unwrap();
+            let accounts = |rows: Vec<crate::institutions::InstitutionAccount>| rows.into_iter()
+                .map(|row| (row.cid_number, row.account_name, row.account_id, row.creator_account_id, row.created_at))
+                .collect::<Vec<_>>();
+            assert_eq!(accounts(before.1), accounts(after.1));
+            assert_eq!(db.read_legal_representative_photo(photo.file_path).unwrap().unwrap().content, b"synthetic-photo");
+            assert!(db.update_institution_parent(&original, Some("fixture-stale-parent")).unwrap().is_none());
+            assert_eq!(db.get_institution_with_accounts(&original.cid_number).unwrap().unwrap().0.parent_cid_number.as_deref(), Some("fixture-new-parent"));
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本轮独占临时PostgreSQL后执行"]
+        fn institution_information_without_representative_or_photo_is_updatable() {
+            let sandbox = crate::database::IsolatedTestDb::new();
+            let db = &sandbox.db;
+            let inst = information_fixture(2);
+            db.upsert_institution_row(&inst).unwrap();
+            let current = db.get_institution_with_accounts(&inst.cid_number).unwrap().unwrap().0;
+            let unchanged = db.update_institution_parent(&current, None).unwrap().unwrap();
+            assert_eq!(serde_json::to_value(&unchanged).unwrap(), serde_json::to_value(&current).unwrap());
+            let saved = db.update_institution_parent(&current, Some("fixture-parent")).unwrap().unwrap();
+            assert!(saved.legal_representative.is_none());
+            assert!(saved.photo_path.is_none());
+            assert_eq!(saved.parent_cid_number.as_deref(), Some("fixture-parent"));
+            let mut moved = saved.clone();
+            moved.city_code = "019".into();
+            assert!(db.update_institution_parent(&moved, Some("fixture-denied")).unwrap().is_none());
+        }
+    };
+
+    (institutions_subjects_unincorporated_org) => {
+        // 验证非法人组织的父主体资格与省市范围约束。 / Verify the parent qualification of the unincorporated organization and the constraints of provinces and cities.
+
+        use super::*;
+
+        #[test]
+        fn education_school_parent_requires_same_city() {
+            // 公立学校(GSCH)和私立学校(SFSC)父级都锁同市(分校与本部同市) / Public schools (GSCH) and private schools (SFSC) are both locked in the same city (the branch school and the headquarters are in the same city)
+            assert_eq!(parent_locality_rule("GSCH"), ParentLocalityRule::SameCity);
+            assert_eq!(parent_locality_rule("SFSC"), ParentLocalityRule::SameCity);
+        }
+
+        #[test]
+        fn private_parent_is_nationwide() {
+            assert_eq!(parent_locality_rule("SFGQ"), ParentLocalityRule::Nationwide);
+        }
+
+        #[test]
+        fn gov_parent_locality_follows_institution_code_level() {
+            // 市级机构码 → 同市 / Municipal institution code → the same city
+            assert_eq!(parent_locality_rule("CGOV"), ParentLocalityRule::SameCity);
+            // 镇级机构码 → 同市 / Town-level institution code → the same city
+            assert_eq!(parent_locality_rule("TGOV"), ParentLocalityRule::SameCity);
+            // 监管本体(公民教育委员会 CEDU)是市级公权机构,不是学校 / Supervision Ontology (Citizen Education Commission CEDU) is a municipal public authority, not a school.
+            assert_eq!(parent_locality_rule("CEDU"), ParentLocalityRule::SameCity);
+            // 省级机构码 → 同省 / Provincial institution code → same province
+            assert_eq!(
+                parent_locality_rule("PGV"),
+                ParentLocalityRule::SameProvince
+            );
+            // 国家级机构码 → 全国 / National Institution Code → Nationwide
+            for code in ["NLG", "MFA", "FRG"] {
+                assert_eq!(parent_locality_rule(code), ParentLocalityRule::Nationwide);
+            }
+        }
+
+        #[test]
+        fn locality_violation_checks_province_and_city() {
+            assert!(locality_violation(
+                ParentLocalityRule::Nationwide,
+                "广东",
+                "广州",
+                "安徽",
+                "合肥"
+            )
+            .is_none());
+            assert!(locality_violation(
+                ParentLocalityRule::SameProvince,
+                "广东",
+                "广州",
+                "广东",
+                "深圳"
+            )
+            .is_none());
+            assert!(locality_violation(
+                ParentLocalityRule::SameProvince,
+                "广东",
+                "广州",
+                "安徽",
+                "合肥"
+            )
+            .is_some());
+            assert!(
+                locality_violation(ParentLocalityRule::SameCity, "广东", "广州", "广东", "广州").is_none()
+            );
+            assert!(
+                locality_violation(ParentLocalityRule::SameCity, "广东", "广州", "广东", "深圳").is_some()
+            );
+        }
+
+        #[test]
+        fn unincorporated_org_attaches_to_any_legal_parent() {
+            // UNIN 通用从属:挂学校/政府/公司都不报机构码错(父级合法性另由 can_attach_to_parent 校验) / UNIN general subordinate: hang school/government/company do not report the error of the institution code (parent legality is verified by can_attach_to_parent)
+            assert!(code_consistency_violation("UNIN", "GSCH").is_none());
+            assert!(code_consistency_violation("UNIN", "CGOV").is_none());
+            assert!(code_consistency_violation("UNIN", "SFGQ").is_none());
+        }
+
+        #[test]
+        fn schools_recognized_committees_are_not() {
+            // 学校/大学码 → 学校;教育委员会(CEDU)不是学校 / School/University Code → School; Board of Education (CEDU) is not a school
+            assert!(parent_is_education_school("GSCH"));
+            assert!(parent_is_education_school("SFSC"));
+            assert!(parent_is_education_school("GUN"));
+            assert!(!parent_is_education_school("CEDU"));
+        }
+
+        #[test]
+        fn p1_inherits_from_parent() {
+            // 公法人父级(PGV)恒非盈利;私法人父级(SFGQ)继承其 p1。 / The public legal person (PGV) is always non-profitable; the private legal person (SFGQ) inherits its p1.
+            assert_eq!(inherited_p1("PGV", "0"), "0");
+            assert_eq!(inherited_p1("PGV", "1"), "0"); // 公法人恒非盈利,容错 / Public and legal persons are always non-profitable, tolerate mistakes
+            assert_eq!(inherited_p1("SFGQ", "1"), "1");
+            assert_eq!(inherited_p1("SFGQ", "0"), "0");
+        }
+    };
+}

@@ -571,6 +571,19 @@ fn mls_device_bind_is_the_only_public_key_registration() {
 }
 
 #[test]
+fn embedded_qr_generation_keeps_the_surrounding_source() {
+    use qr_protocol::export::{qr_generated_section, replace_qr_generated_section};
+
+    let source = "before\n// BEGIN GENERATED QR BODIES\nold\n// END GENERATED QR BODIES\nafter\n";
+    let updated = replace_qr_generated_section(source, "new\n").unwrap();
+    assert_eq!(qr_generated_section(&updated).unwrap(), "new\n");
+    assert_eq!(updated, source.replace("old\n", "new\n"));
+    assert_eq!(replace_qr_generated_section(&updated, "new\n").unwrap(), updated);
+    assert!(replace_qr_generated_section("missing markers\n", "new\n").is_err());
+    assert!(qr_generated_section(&format!("{source}{source}")).is_err());
+}
+
+#[test]
 fn generated_qr_body_validators_are_current() {
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -587,14 +600,6 @@ fn generated_qr_body_validators_are_current() {
             "node/frontend/client/qrBodies.g.ts",
             export_qr_bodies_typescript().expect("TS body schema 必须可生成"),
         ),
-        (
-            "onchina/platformweb/qr/qrBodies.g.ts",
-            export_qr_bodies_typescript().expect("TS body schema 必须可生成"),
-        ),
-        (
-            "onchina/platform/qr/generated.rs",
-            export_qr_bodies_rust().expect("Rust body schema 必须可生成"),
-        ),
     ];
     for (relative, expected) in cases {
         let path = repo_root.join(relative);
@@ -602,6 +607,15 @@ fn generated_qr_body_validators_are_current() {
             .unwrap_or_else(|error| panic!("{} 读取失败: {error}", path.display()));
         assert_eq!(actual, expected, "{} 不是最新生成产物", path.display());
     }
+    for (relative, expected) in [
+        ("onchina/platform/qr.rs", export_qr_bodies_rust().unwrap()),
+        ("onchina/platform/frontend/qr.tsx", export_qr_bodies_typescript().unwrap()),
+    ] {
+        let source = fs::read_to_string(repo_root.join(relative)).unwrap();
+        assert_eq!(qr_protocol::export::qr_generated_section(&source).unwrap(), expected, "{relative}");
+        assert_eq!(qr_protocol::export::replace_qr_generated_section(&source, &expected).unwrap(), source);
+    }
+
 }
 
 #[test]

@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import {cpSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {basename, dirname, join, resolve, sep} from 'node:path'; import {pathToFileURL} from 'node:url';
-const root = resolve(import.meta.dirname, '..'), host = join(root, 'onchina/platformweb');
+const root = resolve(import.meta.dirname, '..'), host = join(root, 'onchina/platform/frontend');
 const json = dir => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
 const req = dir => createRequire(join(dir, 'package.json'));
 const load = (dir, name) => import(pathToFileURL(req(dir).resolve(name)).href);
@@ -19,7 +19,8 @@ async function front(dir, action, outDir, module) {
   if (module) {
     const {id, version, interface_version, frontend_exports, frontend_source} = module, header = '/*onchina:' + JSON.stringify({id, version, interface_version}) + '*/';
     const entry = resolve(dir, project.exports['./' + frontend_source]), shared = json(host);
-    const sdk = new Map([...readFileSync(join(host, 'workspace/index.ts'), 'utf8').matchAll(/export \* as (\w+) from ["'](\.[^"']*)["']/gu)].map(([, key, file]) => [resolve(host, 'workspace', file), key]));
+    const sdkEntry = resolve(host, shared.exports['.']);
+    const sdk = new Map([...readFileSync(sdkEntry, 'utf8').matchAll(/export \* as (\w+) from ["'](\.[^"']*)["']/gu)].map(([, key, file]) => [resolve(dirname(sdkEntry), file), key]));
     const names = ['react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'antd', '@ant-design/icons', 'dayjs'];
     const globals = Object.fromEntries(names.map(key => [key, 'OnChinaPlatform.' + key.replace(/^@/u, '').replace(/[-/]/gu, '_')]));
     for (const [key, file] of Object.entries(shared.exports)) if (typeof file === 'string' && sdk.has(resolve(host, file.replace(/\.tsx?$/u, '')))) globals[shared.name + key.slice(1)] = 'OnChinaPlatform.' + sdk.get(resolve(host, file.replace(/\.tsx?$/u, '')));

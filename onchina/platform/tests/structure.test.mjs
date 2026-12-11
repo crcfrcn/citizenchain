@@ -30,7 +30,7 @@ function routeRecords(text,owner){
  }
  return result;
 }
-const routeSource=owner=>owner==='platform'?'platform/communication/routes.rs':owner+'/workspace/module.rs';
+const routeSource=owner=>owner==='platform'?'platform/http.rs':layout.moduleTargets[owner];
 const ordered=routes=>routes.toSorted((a,b)=>(a.group+' '+a.path).localeCompare(b.group+' '+b.path));
 function definitionOwners(kind,name){
  const pattern=new RegExp('\\b'+kind+'\\s+'+name+'\\b','u');
@@ -71,8 +71,8 @@ test('通用会话、提交和注册局办理函数只在所属功能中定义',
   const declaration=source(owner).match(new RegExp('\\bconst\\s+'+name+'\\s*:[^=]+=[ \\t]*([^;]+);','u'));
   assert.equal(declaration?.[1].trim(),layout.constantValues[name],name);
  }
- assert.match(source('platform/modules/lib.rs'),/mod transactions;/u);
- assert.match(source('platform/modules/main.rs'),/onchina::run_backend\(None\)/u);
+ assert.match(source('platform/lib.rs'),/mod transactions;/u);
+ assert.match(source(layout.moduleTargets.platform),/fn main\(\)\s*\{\s*run_backend\(None\);\s*\}/u);
  for(const owner of Object.keys(layout.moduleTargets).filter(owner=>owner!=='platform')){
   assert.doesNotMatch(source(layout.moduleTargets[owner]),/include!/u,owner);
   assert.match(source(layout.moduleTargets[owner]),/onchina::run_backend/u,owner);
@@ -94,7 +94,7 @@ test('显式Rust模块、include及前端相对导入都指向实际文件',()=>
    const value=resolve(dirname(file),match[1].split('?')[0]);assert.ok(candidates(value).some(path=>existsSync(path)&&statSync(path).isFile()),file+': '+match[1]);
   }
  }
- assert.match(source('platformweb/workspace/index.html'),/src="\/main\.tsx"/u);
+ assert.match(source('platform/frontend/index.html'),/src="\/main\.tsx"/u);
  // 包根只保留工程必需文件；两个小前端仍原位且不创建子目录。 / The package root only retains the necessary files for the project; the two small front-ends are still in place and do not create subdirectories.
  for(const [owner,expectedFiles]of Object.entries(layout.packageRoots)){
   const directory=join(onchina,owner);
@@ -109,7 +109,7 @@ test('公共机构信息面板只定义在平台且原有消费者引用同一�
  const candidates=files(onchina).filter(file=>/\.(?:ts|tsx)$/u.test(file)&&/export function OwnInstitutionInfoPanel\b/u.test(readFileSync(file,'utf8')));
  assert.deepEqual(candidates.map(file=>relative(onchina,file).split(sep).join('/')),[layout.commonPanel]);
  for(const file of layout.commonPanelConsumers){
-  const text=source(file);assert.match(text,/import[^;]*OwnInstitutionInfoPanel[^;]*institutions\/InfoPanel['"]/u,file);
+  const text=source(file);assert.match(text,/import[^;]*OwnInstitutionInfoPanel[^;]*(?:institutions\/InfoPanel|\.\/orgs)['"]/u,file);
   assert.doesNotMatch(text,/import[^;]*OwnInstitutionInfoPanel[^;]*judicial_JudicialDisplay/u,file);
  }
 });
@@ -123,11 +123,11 @@ test('生产源码、注释和根技术文档不含退役目录或错误协议�
 
 test('旧路径负例确实被断言识别，当前功能路径不会被误报',()=>{
  for(const example of layout.retiredExamples)assert.ok(retiredReferences(example,true).length>0,example);
- for(const example of ['onchina/platform/transactions/handler.rs','onchina/registry/admins/catalog.rs','node/src/main.rs','onchina/private/membership/handler.rs'])assert.deepEqual(retiredReferences(example,true),[],example);
+ for(const example of ['onchina/platform/tx.rs','onchina/registry/admins/catalog.rs','node/src/main.rs','onchina/private/membership/handler.rs'])assert.deepEqual(retiredReferences(example,true),[],example);
 });
 
 test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致',()=>{
- const text=source('platform/communication/routes.rs');
+ const text=source('platform/http.rs');
  const actual=Object.keys(layout.moduleTargets).flatMap(owner=>routeRecords(source(routeSource(owner)),owner));
  assert.deepEqual(ordered(actual),ordered(expected.routes));
  const admin=[...text.matchAll(/\.route_layer\(\s*middleware::from_fn_with_state\(\s*state\.clone\(\),\s*([\w:]+)/gu)].map(value=>value[1]);
@@ -153,23 +153,23 @@ test('仓库消费者不再引用退役输入，Runtime继续使用既有冻结�
 
 test('十二项修复保留统一分配、上传约束与真实路由语法',()=>{
  for(const name of layout.retiredDefinitions)assert.deepEqual(definitionOwners('fn',name),[],name);
- const routes=source('platform/communication/routes.rs');
+ const routes=source('platform/http.rs');
  assert.doesNotMatch(routes,/\.route\(\s*"[^"\n]*\/:\w+/u);
  const declarations=Object.keys(layout.moduleTargets).map(owner=>source(routeSource(owner))).join('\n');
  assert.equal([...declarations.matchAll(/\.layer\((?:(?:crate|onchina)::)?documents::upload_body_limit\(\)\)/gu)].length,layout.uploadRoutes.length);
  for(const path of layout.uploadRoutes)assert.ok(expected.routes.some(route=>route.path===path&&route.methods.includes('post')),path);
- assert.match(source('platform/transactions/submit.rs'),/super::chain_url::rpc_http_client\(\)/u);
- assert.match(source('registry/projection/mod.rs'),/projection::commit_projection_batch/u);
+ assert.match(source('platform/tx.rs'),/crate::chain_url::rpc_http_client\(\)/u);
+ assert.match(source('registry/projection.rs'),/projection::commit_projection_batch/u);
 });
 test('宿主生产装配和公开前端不再静态编译其他业务模块',()=>{
- const shared=source('platform/modules/lib.rs');
+ const shared=source('platform/lib.rs');
  assert.doesNotMatch(shared,/#\[path = "\.\.\/(?:registry|legislation|private|judicial)\//u);
- for(const file of files(join(onchina,'platformweb')).filter(file=>/\.(?:ts|tsx)$/u.test(file)&&!file.endsWith('.test.ts'))){
+ for(const file of files(join(onchina,'platform/frontend')).filter(file=>/\.(?:ts|tsx)$/u.test(file)&&!/\.test\.tsx?$/u.test(file))){
   const text=readFileSync(file,'utf8');
   assert.doesNotMatch(text,/from\s*['"]\.\.\/\.\.\/(?:registry|legislation|private|judicial)\/frontend\//u,file);
  }
- assert.match(source('platform/modules/mod.rs'),/verify_frontend\(&frontend, &description\)/u);
- assert.match(source('platform/modules/mod.rs'),/drop\(child\.stdin\.take\(\)\)/u);
+ assert.match(source('platform/modules.rs'),/verify_frontend\(&directory\.join\("frontend"\), &description\)/u);
+ assert.match(source('platform/modules.rs'),/drop\(child\.stdin\.take\(\)\)/u);
 });
 
 
@@ -204,7 +204,7 @@ test('实际模块产物的程序声明与JS/CSS首行逐项一致', {skip: !pro
   assert.equal(description.id,id);assert.equal(description.version,pkg.version);
   assert.match(description.version,/^\d+\.\d+\.\d+$/u);
   assert.ok(Number.isSafeInteger(description.interface_version));
-  const version=/pub(?:\(crate\))? const MODULE_INTERFACE_VERSION: u32 = (\d+);/u.exec(source('platform/modules/model.rs'));
+  const version=/pub(?:\(crate\))? const MODULE_INTERFACE_VERSION: u32 = (\d+);/u.exec(source('platform/modules.rs'));
   assert.ok(version,'公共接口版本真源');assert.equal(description.interface_version,Number(version[1]));
   assert.ok(typeof description.frontend_source==='string'&&description.frontend_source.startsWith('frontend/'));
   assert.ok(description.frontend_source.split(/[\\/]/u).every(part=>part&&part!=='.'&&part!=='..'));
@@ -234,24 +234,12 @@ test('默认节点保留基准命令开关、完整元数据依赖及生产防�
  assert.match(readFileSync(join(root,'node/guard/src/policy.rs'),'utf8'),/dyn frame_benchmarking::Benchmark<runtime::Block>/u);
 });
 
-// 机构公共入口必须同时承载真实业务，内部实现不能成为额外出口。 / The public entrance of the institution must carry real business at the same time, and the internal realization cannot be an additional export.
-test('机构只有一个公共入口，合并文件包含实际业务且旧层级不可达',()=>{
- const entry=source('platform/institutions/mod.rs');
- assert.doesNotMatch(entry,/pub(?:\(crate\))?\s+mod\s/u);
+test('机构实现集中在单一文件，保留原公共入口',()=>{
+ const entry=source('platform/orgs.rs');
  assert.match(entry,/pub(?:\(crate\))? use /u);
- assert.deepEqual(definitionOwners('fn','create_account'),['platform/institutions/accounts.rs']);
- assert.deepEqual(definitionOwners('fn','derive_account_bytes'),['platform/institutions/accounts.rs']);
- assert.deepEqual(definitionOwners('fn','get_institution'),['platform/institutions/subjects.rs']);
- assert.deepEqual(definitionOwners('fn','ensure_institution_visible_to_admin'),['platform/institutions/subjects.rs']);
- assert.deepEqual(definitionOwners('const','PARTITIONED_TABLES'),['platform/database/connection.rs']);
- const directory=join(onchina,'platform/institutions');
- for(const file of files(directory).filter(path=>path.endsWith('.rs'))){
-  const text=readFileSync(file,'utf8');
-  assert.ok(text.trimEnd().split('\n').length>=100,relative(onchina,file));
-  assert.match(text.split('\n')[0],/^\/\/!.*[\u4e00-\u9fff]/u,file);
-  assert.doesNotMatch(text,/pub(?:\(crate\))?\s+mod\s/u,file);
- }
- const lib=source('platform/modules/lib.rs');
- assert.equal([...lib.matchAll(/#\[path = "\.\.\/institutions\/[^"\n]+"\]/gu)].length,1);
- assert.match(lib,/#\[path = "\.\.\/institutions\/mod\.rs"\]\s*pub mod institutions;/u);
+ for(const name of ['create_account','derive_account_bytes','get_institution','ensure_institution_visible_to_admin'])
+  assert.deepEqual(definitionOwners('fn',name),['platform/orgs.rs']);
+ assert.deepEqual(definitionOwners('const','PARTITIONED_TABLES'),['platform/db.rs']);
+ assert.equal(existsSync(join(onchina,'platform/institutions')),false);
+ assert.match(source('platform/lib.rs'),/#\[path = "orgs\.rs"\]\s*pub mod institutions;/u);
 });
