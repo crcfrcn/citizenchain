@@ -327,3 +327,107 @@ fn citizenpay_personal_receipts_keep_the_same_address_after_wallet_rebind() {
         }
     });
 }
+
+#[test]
+fn citizenpay_app_ordinary_transaction_requires_a_funded_current_signer() {
+    use codec::Encode;
+    use pallet_revive::evm::runtime::EthExtra;
+    use frame_support::{
+        storage::transactional::with_transaction_unchecked,
+        traits::{fungible::Mutate, OnInitialize},
+    };
+    use identity::{AccountIdByCid, BackupAccountsByCid, CidByAccountId, CidRegistry};
+    use primitives::cid::country::country_cb::COUNTRY_CB;
+    use sp_runtime::{
+        traits::{Header as _, TransactionExtension},
+        transaction_validity::{InvalidTransaction, TransactionValidityError},
+        TransactionOutcome,
+    };
+
+    new_test_ext().execute_with(|| {
+        let cid = test_cid_number(b"CN220-CTZN2-198805200-2026");
+        let main = AccountId::new([0xc2; 32]);
+        let replacement = AccountId::new([0xd2; 32]);
+        let child = [0xe2; 32];
+        let backup = AccountId::new(mldsa::account_id(&mldsa::public_key(&child)));
+        let other_backup = AccountId::new([0xc3; 32]);
+        CidRegistry::<Runtime>::insert(&cid, identity::CidRecord {
+            registrar_cid_number: Default::default(), commitment: [0; 32],
+            residence_province_code: Default::default(), residence_city_code: Default::default(),
+            status: identity::CidRecordStatus::Active, registered_at: 1, revoked_at: None,
+        });
+        AccountIdByCid::<Runtime>::insert(&cid, &main);
+        BackupAccountsByCid::<Runtime>::insert(&cid, [backup.clone(), other_backup.clone()]);
+        for wallet in [&main, &backup, &other_backup] {
+            CidByAccountId::<Runtime>::insert(wallet, &cid);
+        }
+        let now = 1_706_659_200_000;
+        Timestamp::set_timestamp(now);
+        Executive::initialize_block(&Header::new(2, Default::default(), Default::default(), Default::default(), Default::default()));
+
+        let merchant = &COUNTRY_CB[0];
+        let payee = AccountId::new(merchant.pay_account);
+        let call = RuntimeCall::CitizenPay(citizenpay::Call::citizen_app_subscribe {
+            order: citizenpay::MembershipOrder {
+                payer_cid: cid.clone(), recipient_cid: test_cid_number(merchant.cid_number.as_bytes()),
+                recipient_account_id: payee.clone(), amount: 100_000, renewal_amount: 110_000,
+                authorization_id: [7; 32], quote_digest: [8; 32], quoted_at: now, expires_at: now + 60_000,
+            },
+        });
+        let sign = |call: RuntimeCall, nonce, registered| {
+            let mut checks: TxExtension = EthExtraImpl::get_eth_extension(nonce, 0);
+            (checks.11).0 = Default::default();
+            let implicit = TransactionExtension::<RuntimeCall>::implicit(&checks).unwrap();
+            let review = (call.clone(), checks.clone(), implicit).encode();
+            mldsa::sign_transaction(&child, &review, registered, &checks.encode(), &call.encode()).unwrap()
+        };
+        let RuntimeCall::CitizenPay(citizenpay::Call::citizen_app_subscribe { order }) = &call else {
+            unreachable!()
+        };
+        let initial_order = order.clone();
+        let raw = sign(call, 0, false);
+        let apply = |encoded: &[u8]| with_transaction_unchecked(|| {
+            let extrinsic = UncheckedExtrinsic::decode_all(&mut &encoded[..]).unwrap();
+            let result = Executive::apply_extrinsic(extrinsic);
+            if result.is_ok() { TransactionOutcome::Commit(result) } else { TransactionOutcome::Rollback(result) }
+        });
+        Balances::set_balance(&main, 1_000_000);
+        assert_eq!(apply(&raw), Err(TransactionValidityError::Invalid(InvalidTransaction::Payment)));
+        assert!(citizenpay::CidAuthorizationResults::<Runtime>::get(&cid, [7; 32]).is_none());
+        Balances::set_balance(&backup, 20_000);
+        assert_eq!(apply(&raw).unwrap(), Ok(()));
+        let first = citizenpay::CidAuthorizationResults::<Runtime>::get(&cid, [7; 32]).unwrap();
+        assert_eq!(first.status, citizenpay::CidOutcome::Paid);
+        assert_eq!(first.charged_account_id, Some(main.clone()));
+        assert_eq!(first.credited_account_id, Some(payee.clone()));
+        assert_eq!(Balances::free_balance(&backup), 20_000);
+        assert_eq!(Balances::free_balance(&main), 899_900);
+        CidByAccountId::<Runtime>::remove(&main);
+        AccountIdByCid::<Runtime>::insert(&cid, &replacement);
+        CidByAccountId::<Runtime>::insert(&replacement, &cid);
+        Balances::set_balance(&replacement, 1_000_000);
+        Timestamp::set_timestamp(first.next_due);
+        System::set_block_number(3);
+        CitizenPay::on_initialize(3);
+        let renewed = citizenpay::CidPayments::<Runtime>::get(first.agreement_id, 1).unwrap();
+        assert_eq!(renewed.status, citizenpay::CidOutcome::Paid);
+        assert_eq!(renewed.charged_account_id, Some(replacement.clone()));
+        assert_eq!(renewed.credited_account_id, Some(payee));
+        assert_eq!(Balances::free_balance(&replacement), 889_890);
+        assert_eq!(citizenpay::CidPayments::<Runtime>::get(first.agreement_id, 0).unwrap().charged_account_id, Some(main));
+        let current = citizenpay::CidAgreements::<Runtime>::get(first.agreement_id).unwrap();
+        let previous = citizenpay::MembershipTerms { agreement_id: first.agreement_id,
+            terms_revision: current.terms_revision, next_period: current.next_period, next_due: current.next_due };
+        CidByAccountId::<Runtime>::remove(&backup);
+        let another_backup = AccountId::new([0xc4; 32]);
+        CidByAccountId::<Runtime>::insert(&another_backup, &cid);
+        BackupAccountsByCid::<Runtime>::insert(&cid, [other_backup, another_backup]);
+        let raw = sign(RuntimeCall::CitizenPay(citizenpay::Call::citizen_app_cancel_subscription {
+            order: citizenpay::MembershipOrder { amount: 0, authorization_id: [9; 32],
+                quoted_at: first.next_due, expires_at: first.next_due + 60_000, ..initial_order },
+            previous,
+        }), 1, true);
+        assert_eq!(apply(&raw).unwrap(), Err(citizenpay::Error::<Runtime>::Unauthorized.into()));
+        assert!(citizenpay::CidAuthorizationResults::<Runtime>::get(&cid, [9; 32]).is_none());
+    });
+}

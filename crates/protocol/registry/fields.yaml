@@ -375,3 +375,24 @@
   field_label_zh: 收款主体类型
 - field_key: recipient_cid_number
   field_label_zh: 收款 CID
+
+- field_key: membership_renewal_amount
+  field_label_zh: 以后每月续费金额
+
+- field_key: membership_authorization_id
+  field_label_zh: 会员授权编号
+
+- field_key: membership_quote_digest
+  field_label_zh: 会员报价摘要
+
+- field_key: membership_terms_revision
+  field_label_zh: 当前条款修订号
+
+- field_key: membership_next_period
+  field_label_zh: 下一期序号
+
+- field_key: membership_previous_due
+  field_label_zh: 原续费时间（Unix 毫秒）
+
+- field_key: membership_new_due
+  field_label_zh: 新续费时间（Unix 毫秒）

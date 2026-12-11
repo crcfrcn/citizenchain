@@ -1006,6 +1006,10 @@ class PayloadDecoder {
         return _decodeCitizenPay(bytes, registeredAction!);
       }
 
+      if (registeredAction?.startsWith('citizenpay_app_') ?? false) {
+        return _decodeCitizenAppMembership(bytes, registeredAction!);
+      }
+
       if (registeredAction == 'crosschain_send' ||
           registeredAction == 'transfer_foreign') {
         return _decodeNationalTransfer(bytes, registeredAction!);
@@ -2180,6 +2184,77 @@ class PayloadDecoder {
       summary: _text(label),
       fields: {...fields, if (tag == 0) 'citizenpay_expected_signer': wallet},
       reviewFields: fields,
+    );
+  }
+
+  /// 公民 App 会员只审阅普通交易的完整签名载荷。
+  static DecodedPayload? _decodeCitizenAppMembership(Uint8List bytes, String action) {
+    final payer = _readStrictBoundedUtf8(bytes, 2, maxLength: 32);
+    if (payer == null || !RegExp(r'^[A-Z0-9]{5}-(CTZN|NATP)[0-9]-[0-9]{9}-[0-9]{4,10}$').hasMatch(payer.$1)) {
+      return null;
+    }
+    final recipient = _readStrictBoundedUtf8(bytes, payer.$2, maxLength: 32);
+    if (recipient == null || !RegExp(r'^[A-Z0-9]+(?:-[A-Z0-9]+){3}$').hasMatch(recipient.$1)) {
+      return null;
+    }
+    final starting = action == 'citizenpay_app_subscribe';
+    final changing = action == 'citizenpay_app_change_subscription';
+    final end = recipient.$2 + 144 + (starting ? 0 : 56) + (changing ? 8 : 0);
+    if (!_hasValidSigningTail(bytes, end)) return null;
+    var offset = recipient.$2;
+    String readHash() {
+      final result = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      offset += 32;
+      return result;
+    }
+    BigInt readAmount() {
+      final result = _readU128Le(bytes, offset);
+      offset += 16;
+      return result;
+    }
+    int readNumber() {
+      final result = _readU64Le(bytes, offset);
+      offset += 8;
+      return result;
+    }
+    final account = readHash();
+    final amount = readAmount();
+    final renewal = readAmount();
+    final authorization = readHash();
+    final quote = readHash();
+    final quotedAt = readNumber();
+    final expires = readNumber();
+    if (renewal <= BigInt.zero || quotedAt < 0 || expires <= quotedAt ||
+        (starting && amount == BigInt.zero) ||
+        (!starting && !changing && amount != BigInt.zero)) return null;
+    final fields = <String, String>{
+      'cid_number': payer.$1,
+      'recipient_cid_number': recipient.$1,
+      'recipient_account_id': account,
+      'amount_yuan': '${_fenToYuan(amount)} $_unit',
+      'membership_renewal_amount': '${_fenToYuan(renewal)} $_unit',
+      'membership_authorization_id': authorization,
+      'membership_quote_digest': quote,
+      'authorization_expires_at': expires.toString(),
+    };
+    if (!starting) {
+      fields['citizenpay_agreement_id'] = readHash();
+      fields['membership_terms_revision'] = readNumber().toString();
+      fields['membership_next_period'] = readNumber().toString();
+      fields['membership_previous_due'] = readNumber().toString();
+    }
+    if (changing) {
+      final nextDue = readNumber();
+      if (nextDue <= quotedAt) return null;
+      fields['membership_new_due'] = nextDue.toString();
+    }
+    final label = switch (action) {
+      'citizenpay_app_subscribe' => '公民 App 会员首订',
+      'citizenpay_app_change_subscription' => '公民 App 会员换档',
+      _ => '取消公民 App 会员续费',
+    };
+    return DecodedPayload(
+      action: action, summary: _text(label), fields: fields, reviewFields: fields,
     );
   }
 

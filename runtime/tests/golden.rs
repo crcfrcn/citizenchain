@@ -644,3 +644,40 @@ fn citizenpay_calls_match_shared_review_vectors() {
         assert_eq!(RuntimeCall::decode_all(&mut raw.as_slice()).unwrap().encode(), raw);
     }
 }
+
+#[test]
+fn citizenpay_app_calls_match_shared_review_vectors() {
+    use citizenpay::{Call, MembershipOrder, MembershipTerms};
+    let fixture: Value = serde_json::from_str(include_str!("../primitives/tests/fixtures/call.json")).unwrap();
+    let rows = fixture["citizen_app_membership"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        let index = row["call_index"].as_u64().unwrap() as u8;
+        let recipient = row["recipient_cid"].as_str().unwrap().as_bytes();
+        let order = MembershipOrder {
+            payer_cid: row["payer_cid"].as_str().unwrap().as_bytes().to_vec().try_into().unwrap(),
+            recipient_cid: recipient.to_vec().try_into().unwrap(),
+            recipient_account_id: AccountId::new(primitives::account_derive::AccountKind::InstitutionPay { cid_number: recipient }
+                .derive(primitives::core_const::CC58_FORMAT)),
+            amount: row["amount_fen"].as_u64().unwrap().into(),
+            renewal_amount: row["renewal_fen"].as_u64().unwrap().into(),
+            authorization_id: [0x33 + index; 32],
+            quote_digest: [0x44; 32],
+            quoted_at: 1_706_659_200_000,
+            expires_at: 1_706_659_500_000,
+        };
+        let previous = MembershipTerms {
+            agreement_id: [0x55; 32], terms_revision: 2, next_period: 3, next_due: 1_709_247_600_000,
+        };
+        let call = match index {
+            3 => Call::citizen_app_subscribe { order },
+            4 => Call::citizen_app_change_subscription { order, previous, next_due: 1_711_926_000_000 },
+            5 => Call::citizen_app_cancel_subscription { order, previous },
+            _ => panic!("unexpected Citizen App call"),
+        };
+        let raw = RuntimeCall::CitizenPay(call).encode();
+        assert_eq!(&raw[..2], &[23, index]);
+        assert_eq!(hex(&raw), row["expected_call_data_hex"]);
+        assert_eq!(RuntimeCall::decode_all(&mut raw.as_slice()).unwrap().encode(), raw);
+    }
+}

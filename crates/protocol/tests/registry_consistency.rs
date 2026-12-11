@@ -423,7 +423,7 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "e2d8c90460813842d6e308159a380761fe1d98477385b42a834723c45ebd69b9",
+        "f86b976ee8db93c475f42f978cb3a684403f20a5b39f41cbedd5c2bc176266aa",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }

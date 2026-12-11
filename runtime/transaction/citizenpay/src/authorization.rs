@@ -1,7 +1,8 @@
 //! 接入机构登记、岗位授权与资金用途规则。
 
 use crate::{
-    Agreements, AuthorizationId, Config, Error, InstitutionActor, Payments, RecipientSubject,
+    Agreements, AuthorizationId, CidAuthorizationResults, Config, Error, InstitutionActor,
+    PayerCid, Payments, RecipientSubject,
 };
 use codec::Encode;
 use frame_support::ensure;
@@ -12,12 +13,17 @@ pub trait AccountPolicy<AccountId> {
     fn eligible_recipient(subject: &RecipientSubject, account: &AccountId) -> bool;
     fn can_manage(who: &AccountId, account: &AccountId, actor: Option<&InstitutionActor>) -> bool;
     fn can_spend(account: &AccountId) -> bool;
+    fn person_cid(wallet: &AccountId) -> Option<PayerCid>;
+    fn person_account(cid: &PayerCid) -> Option<AccountId>;
 
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_recipient() -> (RecipientSubject, AccountId);
 
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_personal_recipient() -> (RecipientSubject, AccountId);
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_cid_payer() -> (PayerCid, AccountId);
 }
 
 pub fn agreement_id<AccountId: Encode>(
@@ -56,4 +62,27 @@ pub(crate) fn authorize<T: Config>(
         Error::<T>::DuplicateAuthorization
     );
     Ok(id)
+}
+
+/// CID 付款的交易签署账户必须仍在有效的主／备钱包名单。
+pub(crate) fn authorize_cid<T: Config>(
+    signer: &T::AccountId,
+    cid: &PayerCid,
+    id: AuthorizationId,
+    quoted_at: u64,
+    expires_at: u64,
+    now: u64,
+) -> Result<T::AccountId, DispatchError> {
+    ensure!(T::AccountPolicy::ready(), Error::<T>::Unavailable);
+    ensure!(
+        T::AccountPolicy::person_cid(signer).as_ref() == Some(cid),
+        Error::<T>::Unauthorized
+    );
+    ensure!(quoted_at <= now, Error::<T>::QuoteNotYetValid);
+    ensure!(now < expires_at, Error::<T>::AuthorizationExpired);
+    ensure!(
+        !CidAuthorizationResults::<T>::contains_key(cid, id),
+        Error::<T>::DuplicateAuthorization
+    );
+    T::AccountPolicy::person_account(cid).ok_or_else(|| Error::<T>::Unauthorized.into())
 }

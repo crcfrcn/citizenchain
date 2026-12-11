@@ -6,6 +6,9 @@ pub trait WeightInfo {
     fn pay_once() -> Weight;
     fn start_recurring() -> Weight;
     fn terminate() -> Weight;
+    fn cid_start() -> Weight;
+    fn cid_change() -> Weight;
+    fn cid_cancel() -> Weight;
     fn idle() -> Weight;
     fn process() -> Weight;
 }
@@ -27,11 +30,24 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
         Weight::from_parts(2_000_000_000, 65_000)
             .saturating_add(T::DbWeight::get().reads_writes(18, 6))
     }
+    fn cid_start() -> Weight {
+        Self::start_recurring()
+            .saturating_add(Weight::from_parts(3_000_000_000, 35_000))
+            .saturating_add(T::DbWeight::get().reads_writes(12, 6))
+    }
+    fn cid_change() -> Weight {
+        Self::cid_start()
+    }
+    fn cid_cancel() -> Weight {
+        Self::terminate()
+            .saturating_add(Weight::from_parts(2_000_000_000, 25_000))
+            .saturating_add(T::DbWeight::get().reads_writes(12, 7))
+    }
     fn idle() -> Weight {
         Weight::from_parts(12_000_000, 12_000).saturating_add(T::DbWeight::get().reads(3))
     }
     fn process() -> Weight {
-        Weight::from_parts(8_000_000_000, 42_000)
-            .saturating_add(T::DbWeight::get().reads_writes(36, 18))
+        Weight::from_parts(10_000_000_000, 75_000)
+            .saturating_add(T::DbWeight::get().reads_writes(47, 22))
     }
 }
