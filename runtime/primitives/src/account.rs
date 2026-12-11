@@ -1,6 +1,7 @@
 //! 账户地址派生唯一真源。 / The account address is derived from the only true source.
 //! preimage = `GMB || op_tag || cc58_le || payload`,结果为 32 字节 AccountId。 / Preimage = `GMB || op_tag || cc58_le || payload`, the result is 32 bytes AccountId.
 
+use crate::cid::number::parse_cid_number_parts;
 use crate::core_const::GMB; // 域共享(签名也用) / Domain sharing (signature is also used)
 use sp_crypto_hashing::blake2_256;
 use sp_std::vec::Vec;
@@ -22,6 +23,7 @@ pub const OP_HE: u8 = 0x05; // 两和基金 · input: cid_number / Reconciliatio
 pub const OP_PERSONAL: u8 = 0x06; // 个人多签账户 · input: creator_32 || account_name / Individual multi-sign account · input: creator_32 || account_name
 pub const OP_CLEARING: u8 = 0x07; // 清算账户(私法人股份公司专属) · input: cid_number / Liquidation account (exclusive to private legal person joint stock company) · input: cid_number
 pub const OP_FCSF: u8 = 0x08; // 联邦公民安全基金(联邦安全局 FSC 专属) · input: cid_number / Federal Citizens Safety Fund (Federal Security Agency FSC Exclusive) · input: cid_number
+pub const OP_CITIZENPAY: u8 = 0x09; // 个人公民付账户，payload 为规范的公民或居民 CID。 · For individual citizen accounts, the payload must be a valid citizen or resident CID.
 
 /// 机构账户受限保留名唯一字面源。 / The institutional account is restricted to keep the unique literal source of the name.
 pub const RESERVED_NAME_MAIN_STR: &str = "主账户";
@@ -190,15 +192,34 @@ impl<'a> AccountKind<'a> {
 
     /// 账户地址唯一派生入口。 / The account address is the only derivative entrance.
     pub fn derive(&self, cc58: u16) -> [u8; 32] {
-        let cc58_le = cc58.to_le_bytes();
-        let payload = self.payload();
-        let mut preimage = Vec::with_capacity(GMB.len() + 1 + cc58_le.len() + payload.len());
-        preimage.extend_from_slice(GMB);
-        preimage.push(self.op_tag());
-        preimage.extend_from_slice(&cc58_le);
-        preimage.extend_from_slice(&payload);
-        blake2_256(&preimage)
+        derive_account_id(self.op_tag(), cc58, &self.payload())
     }
+}
+
+/// 由规范的 CTZN 或 NATP CID 派生固定的个人公民付地址。
+///
+/// 地址输入只包含 CID 和链的 CC58 前缀。CID 的链上有效状态由调用方校验。
+pub fn derive_personal_pay_account(cid_number: &[u8], cc58: u16) -> Option<[u8; 32]> {
+    let cid = core::str::from_utf8(cid_number).ok()?;
+    // CID 解析器允许去除空白，派生地址只接受规范原文。
+    if cid.trim() != cid {
+        return None;
+    }
+    let parts = parse_cid_number_parts(cid).ok()?;
+    if parts.institution != *b"CTZN" && parts.institution != *b"NATP" {
+        return None;
+    }
+    Some(derive_account_id(OP_CITIZENPAY, cc58, cid_number))
+}
+
+fn derive_account_id(op_tag: u8, cc58: u16, payload: &[u8]) -> [u8; 32] {
+    let cc58_le = cc58.to_le_bytes();
+    let mut preimage = Vec::with_capacity(GMB.len() + 1 + cc58_le.len() + payload.len());
+    preimage.extend_from_slice(GMB);
+    preimage.push(op_tag);
+    preimage.extend_from_slice(&cc58_le);
+    preimage.extend_from_slice(payload);
+    blake2_256(&preimage)
 }
 
 /// 协议账户类别对应的唯一保留名。 / The unique reserved name corresponding to the agreement account category.

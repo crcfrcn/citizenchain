@@ -1,6 +1,6 @@
 //! 以冻结向量验证账户派生，支持显式更新所属黄金样例。 / Verify the account derived from the frozen vector, and support the explicit update of the gold sample to which it belongs.
 
-use primitives::account_derive::AccountKind;
+use primitives::account_derive::{derive_personal_pay_account, AccountKind};
 use primitives::core_const::{GMB, CC58_FORMAT};
 
 const FIXTURE_PATH: &str = concat!(
@@ -82,6 +82,11 @@ fn derive_vector(v: &serde_json::Value) -> [u8; 32] {
             account_name: name.expect("缺 account_name").as_bytes(),
         }
         .derive(CC58_FORMAT),
+        "PersonalPay" => derive_personal_pay_account(
+            cid.expect("PersonalPay 缺 cid_number").as_bytes(),
+            CC58_FORMAT,
+        )
+        .expect("个人公民付金标必须使用规范 CTZN 或 NATP CID"),
         "Personal" => {
             let creator_account_id =
                 hex_decode_32(creator_account_id_text.expect("Personal 缺 creator_account_id"));
@@ -170,6 +175,15 @@ fn account_derive_golden_vectors() {
     assert!(vectors.len() >= 10, "不得减少现有账户派生金标覆盖");
     assert!(vectors.iter().any(|row| row["kind"].as_str() == Some("Personal")), "必须覆盖个人多签派生");
 
+    for code in ["CTZN", "NATP"] {
+        assert!(vectors.iter().any(|row| {
+            row["kind"] == "PersonalPay"
+                && row["cid_number"].as_str()
+                    .and_then(|cid| cid.split('-').nth(1))
+                    .is_some_and(|segment| segment.starts_with(code))
+        }), "缺少 {code} 个人公民付金标");
+    }
+
     let mut updated = Vec::with_capacity(vectors.len());
     for v in &vectors {
         let computed = derive_vector(v);
@@ -213,5 +227,30 @@ fn account_derive_golden_vectors() {
         std::fs::write(FIXTURE_PATH, format!("{pretty}\n"))
             .unwrap_or_else(|e| panic!("写回金标 fixture 失败 {FIXTURE_PATH}: {e}"));
         eprintln!("[account_derive golden] 已用 account_derive 重算并写回 {FIXTURE_PATH}");
+    }
+}
+
+#[test]
+fn personal_pay_requires_a_canonical_citizen_or_resident_cid() {
+    use primitives::cid::number::parse_cid_number_parts_bytes;
+
+    // 两个合法的非收款类别，单独证明拒绝是类别约束。
+    for cid in [
+        b"CN220-SMTPX-198805200-2026".as_slice(),
+        b"LN001-NRC0G-944805165-2026".as_slice(),
+    ] {
+        assert!(parse_cid_number_parts_bytes(cid).is_ok());
+        assert_eq!(derive_personal_pay_account(cid, CC58_FORMAT), None);
+    }
+
+    for cid in [
+        b"CN220-CTZN3-198805200-2026".as_slice(),
+        b" CN220-CTZN2-198805200-2026".as_slice(),
+        b"CN220-NATP5-198805200-2026 ".as_slice(),
+        b"cn220-ctzn2-198805200-2026".as_slice(),
+        b"".as_slice(),
+        [0xff].as_slice(),
+    ] {
+        assert_eq!(derive_personal_pay_account(cid, CC58_FORMAT), None);
     }
 }

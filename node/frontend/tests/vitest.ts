@@ -7,7 +7,7 @@ import {readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 
 // 费率与协议夹具均读取所属真源，不导入已删除的编译脚本。 / Both rates and protocol fixtures read the true source and do not import deleted compiled scripts.
-const feePolicy = readFileSync(new URL('../../../runtime/primitives/src/fee_policy.rs',import.meta.url),'utf8');
+const feePolicy = readFileSync(new URL('../../../runtime/primitives/src/fee.rs',import.meta.url),'utf8');
 const fee = /^pub const FLAT_FEE: u128 = ([0-9]+);$/m.exec(feePolicy);
 if (!fee) throw Error('费率真源未声明FLAT_FEE');
 const FLAT_FEE = Number(fee[1]);

@@ -1,5 +1,5 @@
 {
-  "_comment": "账户派生固定金标（GMB，CC58=2027）。生产算法由 runtime/primitives/src/account_derive.rs 定义；现有机构账户须与 src/china/*.rs 的冻结常量逐字节一致。InstitutionNamed 和 Personal 由所属 Rust 测试的真实派生接口核验，入口为 runtime/primitives/tests/account_derive_golden.rs。本文件归代码所有者测试目录；镜像同步真实向量，不重新生成或改写创世账户。",
+  "_comment": "账户派生固定金标（GMB，CC58=2027）。生产算法由 runtime/primitives/src/account.rs 定义；现有机构账户须与 src/china/*.rs 的冻结常量逐字节一致。InstitutionNamed 和 Personal 由所属 Rust 测试的真实派生接口核验，入口为 runtime/primitives/tests/account_derive_golden.rs。本文件归代码所有者测试目录；镜像同步真实向量，不重新生成或改写创世账户。",
   "domain": "GMB",
   "cc58_format": 2027,
   "vectors": [
@@ -64,6 +64,18 @@
       "creator_account_id": "0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
       "kind": "Personal",
       "source": "self-authored: 个人多签 creator_account_id+name(address 由 Rust 回填)"
+    },
+    {
+      "account_id": "0xcf51eed165f4de34e5145665c0ad6542fa23ae3c9f0ffe26a73aab09a387f6f9",
+      "cid_number": "CN220-CTZN2-198805200-2026",
+      "kind": "PersonalPay",
+      "source": "CTZN 公民个人公民付账户，独立 Blake2b-256 向量"
+    },
+    {
+      "account_id": "0xfb58a04e9c02b1175908ded6421410a1754fbeb1c8f58e99b1da43506d210d29",
+      "cid_number": "CN220-NATP5-198805200-2026",
+      "kind": "PersonalPay",
+      "source": "NATP 居民个人公民付账户，独立 Blake2b-256 向量"
     }
   ]
 }
