@@ -1572,71 +1572,53 @@ class PayloadDecoder {
     );
   }
 
-  /// 解码同一MLS公钥登记；当前CID绑定账户授权，签名域固定0x1C。 / Decode the same MLS public key registration; the current CID binding account authorization, and the signature domain is fixed 0x1C.
-  /// 用户建档和换绑的设备证明签入登记链；普通设备登记过渡载荷仍可审阅。
+  /// 审阅短期设备授权与既有服务端账号找回两种 0x1C 用途。
   static DecodedPayload? _decodeMlsDeviceBind(Uint8List bytes) {
-    if (bytes.isNotEmpty && bytes.first == 1) {
-      return _decodeServiceUserLookup(bytes);
-    }
-    final scoped = bytes.isNotEmpty && bytes.first == 0;
-    var offset = scoped ? 1 : 0;
-    final cid = _readCidNumber(bytes, offset);
-    if (cid == null) {
+    if (bytes.isEmpty) return null;
+    if (bytes.first == 1) return _decodeServiceUserLookup(bytes);
+    if (bytes.first != 2) return null;
+    final cid = _readCidNumber(bytes, 1);
+    if (cid == null) return null;
+    final chain = _readStrictBoundedUtf8(bytes, cid.$2, maxLength: 128);
+    if (chain == null ||
+        !RegExp(r'^[A-Za-z0-9_.-]{1,128}$').hasMatch(chain.$1) ||
+        chain.$2 + 32 > bytes.length) return null;
+    final genesisEnd = chain.$2 + 32;
+    final account = _readStrictBoundedUtf8(bytes, genesisEnd, maxLength: 66);
+    final hex32 = RegExp(r'^0x[0-9a-f]{64}$');
+    if (account == null || !hex32.hasMatch(account.$1)) return null;
+    final key = _readStrictBoundedUtf8(bytes, account.$2, maxLength: 66);
+    if (key == null || !hex32.hasMatch(key.$1)) return null;
+    final service = _readStrictBoundedUtf8(bytes, key.$2, maxLength: 268);
+    if (service == null || service.$2 + 41 > bytes.length) return null;
+    final origin = Uri.tryParse(service.$1);
+    if (origin == null || origin.scheme != 'https' ||
+        !origin.hasAuthority || origin.origin != service.$1) return null;
+    final expiryOffset = service.$2 + 32;
+    final expiresAt = _readU64Le(bytes, expiryOffset);
+    if (expiresAt <= 0 || expiresAt > 9007199254740991) return null;
+    final flag = bytes[expiryOffset + 8];
+    final receiptOffset = expiryOffset + 9;
+    if ((flag != 0 && flag != 1) || bytes.length != receiptOffset + flag * 96) {
       return null;
     }
-    offset = cid.$2;
-    final fields = <String, String>{'cid_number': cid.$1};
-    if (scoped) {
-      final chain = _readStrictBoundedUtf8(bytes, offset, maxLength: 128);
-      if (chain == null ||
-          !RegExp(r'^[A-Za-z0-9_.-]{1,128}$').hasMatch(chain.$1) ||
-          chain.$2 + 32 > bytes.length) return null;
-      offset = chain.$2;
-      fields['chain_id'] = chain.$1;
-      fields['genesis_hash'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
-      offset += 32;
-    } else {
-      if (offset + 8 > bytes.length) return null;
-      final bindingRevision = _readU64Le(bytes, offset);
-      if (bindingRevision <= 0) return null;
-      fields['binding_revision'] = bindingRevision.toString();
-      offset += 8;
-    }
-
-    final account = _readStrictBoundedUtf8(bytes, offset, maxLength: 66);
-    if (account == null || !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(account.$1)) {
-      return null;
-    }
-    offset = account.$2;
-    final publicKey = _readStrictBoundedUtf8(bytes, offset, maxLength: 66);
-    if (publicKey == null ||
-        !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(publicKey.$1)) {
-      return null;
-    }
-    offset = publicKey.$2;
-    if (offset + 8 > bytes.length) {
-      return null;
-    }
-    final issuedAt = _readU64Le(bytes, offset);
-    if (issuedAt <= 0) {
-      return null;
-    }
-    offset += 8;
-
-    fields.addAll({
+    final fields = <String, String>{
+      'cid_number': cid.$1,
+      'chain_id': chain.$1,
+      'genesis_hash': _bytesToLowerHex(bytes.sublist(chain.$2, genesisEnd)),
       'account_id': account.$1,
-      'public_key': publicKey.$1,
-      'issued_at': issuedAt.toString(),
-    });
-    if (offset != bytes.length) {
-      if (!scoped || offset + 96 != bytes.length) return null;
-      fields['transaction_hash'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
-      fields['block_hash'] = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
-      fields['transaction_signer'] = _bytesToLowerHex(bytes.sublist(offset + 64));
-    }
+      'public_key': key.$1,
+      'service_origin': service.$1,
+      'expires_at': expiresAt.toString(),
+      if (flag == 1) ...{
+        'transaction_hash': _bytesToLowerHex(bytes.sublist(receiptOffset, receiptOffset + 32)),
+        'block_hash': _bytesToLowerHex(bytes.sublist(receiptOffset + 32, receiptOffset + 64)),
+        'transaction_signer': _bytesToLowerHex(bytes.sublist(receiptOffset + 64)),
+      },
+    };
     return DecodedPayload(
       action: 'mls_device_bind',
-      summary: _text("登记 {arg0} 的本机MLS公钥", [(cid.$1).toString()]),
+      summary: _text("登记 {arg0} 的本机MLS公钥", [cid.$1]),
       fields: fields,
       reviewFields: fields,
     );
@@ -7297,15 +7279,18 @@ class QrReviewService {
     if (body.action == QrActions.mlsDeviceBind) {
       final payloadSigner = decoded.fields['account_id'];
       final issuedAtMillis = int.tryParse(decoded.fields['issued_at'] ?? '');
-      if (payloadSigner != body.signerAccountId ||
-          issuedAtMillis == null ||
-          request.expiresAt !=
-              issuedAtMillis ~/ 1000 + maxQrRequestLifetimeSeconds) {
+      final expiresAtMillis = int.tryParse(decoded.fields['expires_at'] ?? '');
+      final envelopeExpiry = request.expiresAt;
+      final expiryMatches = envelopeExpiry != null && (expiresAtMillis == null
+          ? issuedAtMillis != null &&
+              envelopeExpiry == issuedAtMillis ~/ 1000 + maxQrRequestLifetimeSeconds
+          : envelopeExpiry <= expiresAtMillis ~/ 1000);
+      if (payloadSigner != body.signerAccountId || !expiryMatches) {
         return OfflineSignVerification(
           decoded: decoded,
           status: SignDecisionStatus.reject,
           actionLabel: qrActionLabel,
-          rejectReason: context.formatText("MLS登记账户或签发时间与签名请求不一致，已拒绝签名"),
+          rejectReason: context.formatText("MLS登记账户或有效期与签名请求不一致，已拒绝签名"),
         );
       }
     }

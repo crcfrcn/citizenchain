@@ -160,10 +160,12 @@
   signing_category: mls_device_bind
   required_fields:
     - cid_number
-    - binding_revision
+    - chain_id
+    - genesis_hash
     - account_id
     - public_key
-    - issued_at
+    - service_origin
+    - expires_at
 
 # 产品正式发布授权——冷钱包审阅并签署精确产品、平台、Release、产物摘要、 / Product official release authorization - cold wallet review and sign accurate product, platform, Release, artifacts summary,
 # 回滚锚点和短时随机挑战。该签名只授权一次本机发布，不向平台发送钱包信息。 / Rollback anchor and short-lived random challenge. This signature authorizes one local publication and sends no wallet information to the platform.

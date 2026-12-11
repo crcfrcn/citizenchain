@@ -41,6 +41,8 @@
   field_label_zh: 地址库哈希
 - field_key: catalog_version
   field_label_zh: 地址库版本
+- field_key: chain_id
+  field_label_zh: 登记链 ID
 - field_key: challenge_id
   field_label_zh: 挑战编号
 - field_key: full_name
@@ -133,6 +135,10 @@
   field_label_zh: 创世哈希
 - field_key: spec_version
   field_label_zh: Runtime 规格版本
+- field_key: transaction_hash
+  field_label_zh: 链上交易哈希
+- field_key: transaction_signer
+  field_label_zh: 链上交易签署账户
 - field_key: transaction_version
   field_label_zh: 交易格式版本
 - field_key: given_name
@@ -376,3 +382,6 @@
 
 - field_key: backup_accounts
   field_label_zh: 副账户 2、3
+
+- field_key: block_hash
+  field_label_zh: 最终区块哈希
