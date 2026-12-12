@@ -573,7 +573,7 @@ pub mod chain_runtime {
     }
 
     /// 固定区块的存储与实际执行元数据必须同行，禁止用候选模块名定位运行链。 / The storage of the fixed block must be accompanied by the actual execution metadata, and it is forbidden to locate the running chain with the candidate module name.
-    pub(crate) struct ChainStorage {
+    pub struct ChainStorage {
         storage: subxt::storage::Storage<PolkadotConfig, OnlineClient<PolkadotConfig>>,
         metadata: subxt::Metadata,
     }
@@ -2056,6 +2056,144 @@ pub mod chain_identity {
         wallet == main || backups.is_some_and(|accounts| {
             accounts[0] != accounts[1] && !accounts.contains(&main) && accounts.contains(&wallet)
         })
+    }
+
+    /// 在同一最终块核对人员登记和主、副钱包的正反索引。
+    pub async fn read_personal_wallet_at(
+        storage: &crate::chain_runtime::ChainStorage,
+        wallet: [u8; 32],
+    ) -> Result<Option<(String, [u8; 32])>, String> {
+        let pallet = storage.pallet_name(10)?;
+        let address = |entry, bytes: &[u8]| {
+            dynamic::storage(pallet.clone(), entry, vec![dynamic::Value::from_bytes(bytes)])
+        };
+        let Some(reverse) = storage.fetch(&address("CidByAccountId", &wallet))
+            .await.map_err(|error| error.to_string())? else { return Ok(None) };
+        let cid = decode_all::<Vec<u8>>(reverse.encoded(), "CidByAccountId")?;
+        let cid_text = std::str::from_utf8(&cid).map_err(|error| error.to_string())?;
+        if !primitives::cid::number::parse_cid_number_parts(cid_text).is_ok_and(|parts|
+            matches!(&parts.institution, b"CTZN" | b"NATP"))
+            || !read_cid_record(storage, cid_text).await?.is_some_and(|record| record.status == 0 && record._revoked_at.is_none())
+        {
+            return Ok(None);
+        }
+
+        let Some(main) = storage.fetch(&address("AccountIdByCid", &cid))
+            .await.map_err(|error| error.to_string())? else { return Ok(None) };
+        let main = decode_all::<[u8; 32]>(main.encoded(), "AccountIdByCid")?;
+        let backups = storage.fetch(&address("BackupAccountsByCid", &cid))
+            .await.map_err(|error| error.to_string())?
+            .map(|row| decode_all::<[[u8; 32]; 2]>(row.encoded(), "BackupAccountsByCid"))
+            .transpose()?;
+        if backups.is_some_and(|accounts| accounts[0] == accounts[1] || accounts.contains(&main))
+            || !is_current_cid_wallet(wallet, main, backups)
+        {
+            return Ok(None);
+        }
+        for member in std::iter::once(main).chain(backups.into_iter().flatten()) {
+            if member == wallet { continue }
+            let Some(found) = storage.fetch(&address("CidByAccountId", &member))
+                .await.map_err(|error| error.to_string())? else { return Ok(None) };
+            if decode_all::<Vec<u8>>(found.encoded(), "CidByAccountId")? != cid {
+                return Ok(None);
+            }
+        }
+        Ok(Some((cid_text.to_owned(), main)))
+    }
+
+    fn personal_binding_event_cid(variant: &str, mut fields: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        match variant {
+            "CitizenIdentityRevoked" => {
+                <[u8; 32]>::decode(&mut fields).map_err(|error| error.to_string())?;
+            }
+            "CidAccountIdRebound" | "CidRevoked" | "CidBackupsBound" | "CidOccupied" | "CidSelfOccupied" => {}
+            _ => return Ok(None),
+        }
+        Vec::<u8>::decode(&mut fields).map(Some).map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn personal_binding_events_changed(
+        bytes: Vec<u8>,
+        metadata: subxt::Metadata,
+        cid: &str,
+    ) -> Result<bool, String> {
+        let mut records = bytes.as_slice();
+        let codec::Compact(event_count) = codec::Compact::<u32>::decode(&mut records)
+            .map_err(|error| error.to_string())?;
+        let payload_len = records.len();
+        let events = subxt::events::Events::<subxt::PolkadotConfig>::decode_from(bytes, metadata);
+        let (mut count, mut consumed, mut changed) = (0u32, 0usize, false);
+        for event in events.iter() {
+            let event = event.map_err(|error| error.to_string())?;
+            count += 1;
+            consumed += event.bytes().len();
+            if event.pallet_index() == 10
+                && personal_binding_event_cid(event.variant_name(), event.field_bytes())?
+                    .as_deref() == Some(cid.as_bytes())
+            {
+                changed = true;
+            }
+        }
+        if count != event_count || consumed != payload_len {
+            return Err("personal binding history events are malformed".into());
+        }
+        Ok(changed)
+    }
+
+    /// 逐块核对上次验到的最终块与当前块。即使钱包解绑后又绑回，换绑事件仍撤销原会话。
+    pub(crate) async fn personal_binding_changed_since(
+        view: &crate::chain_runtime::FinalizedChainView,
+        height: u32,
+        hash: [u8; 32],
+        cid: &str,
+    ) -> Result<bool, String> {
+        if height > view.block_number {
+            return Err("personal session checkpoint is ahead of the finalized chain".into());
+        }
+        if height == view.block_number {
+            return if hash == view.block_hash.0 { Ok(false) } else { Err("personal session checkpoint mismatch".into()) };
+        }
+        let mut parent = subxt::utils::H256(hash);
+        let mut decoding: Option<((u32, u32), subxt::Metadata)> = None;
+        for number in (height + 1)..=view.block_number {
+            let block_hash = view.rpc.chain_get_block_hash(Some(number.into())).await
+                .map_err(|error| error.to_string())?.ok_or("personal binding history missing")?;
+            let header = view.rpc.chain_get_header(Some(block_hash)).await
+                .map_err(|error| error.to_string())?.ok_or("personal binding history header missing")?;
+            if header.number != number || header.parent_hash != parent {
+                return Err("personal binding history is discontinuous".into());
+            }
+            // 用父块上的 Runtime 解码执行事件。同一次回验内复用同版本元数据。
+            let version = view.rpc.state_get_runtime_version(Some(parent)).await
+                .map_err(|error| error.to_string())?;
+            let version = (version.spec_version, version.transaction_version);
+            let metadata = match &decoding {
+                Some((cached, metadata)) if *cached == version => metadata.clone(),
+                _ => {
+                    let raw = view.rpc.state_get_metadata(Some(parent)).await
+                        .map_err(|error| error.to_string())?.into_raw();
+                    let metadata = decode_all::<subxt::Metadata>(&raw, "personal binding history metadata")?;
+                    decoding = Some((version, metadata.clone()));
+                    metadata
+                }
+            };
+            let bytes = view.rpc.state_get_storage(
+                &[
+                    sp_crypto_hashing::twox_128(b"System"),
+                    sp_crypto_hashing::twox_128(b"Events"),
+                ].concat(),
+                Some(block_hash),
+            ).await.map_err(|error| error.to_string())?
+                .ok_or("personal binding history events missing")?;
+            if personal_binding_events_changed(bytes, metadata, cid)? {
+                return Ok(true);
+            }
+            parent = block_hash;
+        }
+        if parent.0 != view.block_hash.0 {
+            return Err("personal binding history does not reach the finalized head".into());
+        }
+        Ok(false)
     }
 
     /// 由当前签名账户读取其唯一有效 CID，并复核 CID → AccountId 正向绑定闭环。 / The current signature account reads its unique valid CID and reviews CID → AccountId positive binding closed loop.

@@ -427,6 +427,38 @@ macro_rules! db_tests {
                 .unwrap();
         }
 
+        #[test]
+        #[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+        fn personal_session_upgrade_expires_existing_tokens_and_keeps_institution_tokens() {
+            let sandbox = schema_fixture(false);
+            sandbox.db.with_client(|conn| {
+                let before = SCHEMA_CHANGES.iter().position(|change| change.target.version == 8)
+                    .expect("personal session migration");
+                Db::update_schema(conn, &SCHEMA_CHANGES[..before])?;
+                let personal_hash = "ab".repeat(32);
+                let institution_hash = "cd".repeat(32);
+                let wallet = format!("0x{}", "11".repeat(32));
+                let genesis = format!("0x{}", "22".repeat(32));
+                let personal = serde_json::json!({"kind":"personal","expiresAt":2_000_000_000_000i64,
+                    "identity":{"cid":"synthetic","wallet":wallet,"mainWallet":wallet,
+                        "genesisHash":genesis,"bindingRevision":"1"}});
+                let institution = serde_json::json!({"accountId":wallet,"institutionCode":"CREG",
+                    "candidateId":"synthetic","expiresAt":2_000_000_000_000i64,"lastActiveAt":1});
+                conn.execute("INSERT INTO session(token_hash,payload_json) VALUES($1,$2),($3,$4)",
+                    &[&personal_hash, &personal, &institution_hash, &institution])
+                    .map_err(|error| error.to_string())?;
+                Db::init_current_schema(conn)?;
+                let saved = conn.query("SELECT token_hash,payload_json FROM session", &[])
+                    .map_err(|error| error.to_string())?;
+                assert_eq!(saved.len(), 1);
+                assert_eq!(saved[0].get::<_, String>(0), institution_hash);
+                assert_eq!(saved[0].get::<_, serde_json::Value>(1), institution);
+                assert!(conn.execute("INSERT INTO session(token_hash,payload_json) VALUES($1,$2)",
+                    &[&personal_hash, &personal]).is_err());
+                Ok(())
+            }).unwrap();
+        }
+
         // 下一版与跨版都走正式通用执行器；合成变更仅存在于隔离用例。 / Synthetic future versions use the production executor only inside isolated tests.
         #[test]
         #[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]

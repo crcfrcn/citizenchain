@@ -187,7 +187,6 @@ export type PersonalIdentity = {
   wallet: string;
   mainWallet: string;
   genesisHash: string;
-  bindingRevision: string;
 };
 
 export type PersonalAuth = PersonalIdentity & { accessToken: string };
@@ -201,10 +200,10 @@ export function readPersonalAuth(): PersonalAuth | null {
     const value = data as Record<string, unknown>;
     if (typeof value.accessToken !== 'string' || !value.accessToken || typeof value.cid !== 'string'
       || typeof value.wallet !== 'string' || typeof value.mainWallet !== 'string'
-      || typeof value.genesisHash !== 'string' || typeof value.bindingRevision !== 'string') return null;
+      || typeof value.genesisHash !== 'string') return null;
     return {
       accessToken: value.accessToken, cid: value.cid, wallet: value.wallet,
-      mainWallet: value.mainWallet, genesisHash: value.genesisHash, bindingRevision: value.bindingRevision,
+      mainWallet: value.mainWallet, genesisHash: value.genesisHash,
     };
   } catch {
     return null;

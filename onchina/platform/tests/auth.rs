@@ -33,6 +33,34 @@ macro_rules! auth_tests {
         #[tokio::test]
         #[ignore = "使用独立 onchina_test PostgreSQL 验收真实扫码路由"]
         async fn three_wallets_use_their_own_qr_signatures_and_an_unbound_session_is_revoked() {
+            verify_personal_login(crate::testing::person_cid(), None).await;
+        }
+
+        #[tokio::test]
+        #[ignore = "由控制台交付候选 Wasm 执行记录、隔离 WSS 和 PostgreSQL"]
+        async fn personal_login_replays_candidate_runtime_rebindings() {
+            use codec::DecodeAll;
+            let _ = tracing_subscriber::fmt().with_test_writer().try_init();
+            let proof = std::path::PathBuf::from(std::env::var_os("ONCHINA_BINDING_PROOF").unwrap());
+            let metadata = std::fs::read(proof.join("metadata.scale")).unwrap();
+            let metadata = subxt::Metadata::decode_all(&mut metadata.as_slice()).unwrap();
+            let identity = metadata.pallet_by_index(10).unwrap();
+            assert!(identity.storage().unwrap().entry_by_name("BindingRevisionByCid").is_none());
+            let chain: Value = serde_json::from_slice(&std::fs::read(proof.join("chain.json")).unwrap()).unwrap();
+            let cid = chain["cid"].as_str().unwrap();
+            for height in [2, 3] {
+                let events = std::fs::read(proof.join(format!("block-{height}.events.scale"))).unwrap();
+                assert!(chain_identity::personal_binding_events_changed(events.clone(), metadata.clone(), cid).unwrap());
+                assert!(!chain_identity::personal_binding_events_changed(events.clone(), metadata.clone(), "another CID").unwrap());
+                let mut trailing = events;
+                trailing.push(0);
+                assert!(chain_identity::personal_binding_events_changed(trailing, metadata.clone(), cid).is_err());
+            }
+            assert!(chain_identity::personal_binding_events_changed(vec![1], metadata, cid).is_err());
+            verify_personal_login(cid.to_owned(), Some(&proof.join("head"))).await;
+        }
+
+        async fn verify_personal_login(cid: String, replay_head: Option<&std::path::Path>) {
             let sandbox = crate::database::IsolatedTestDb::new();
             let app = crate::build_routes(AppState {
                 db: sandbox.db.clone(),
@@ -41,13 +69,14 @@ macro_rules! auth_tests {
             });
             let wallets = [1, 2, 3, 4].map(|seed| sr25519::Pair::from_seed(&[seed; 32]));
             let accounts = wallets.each_ref().map(|wallet| wallet.public().0);
-            let cid = crate::testing::person_cid();
             let fixture = PersonalBindingFixture {
                 cid: cid.clone(),
                 genesis_hash: [0x45; 32],
                 main: accounts[0],
                 backups: [accounts[1], accounts[2]],
-                revision: 1,
+                height: 1,
+                binding_events: Vec::new(),
+                history_unavailable: false,
             };
             let account = |index: usize| format!("0x{}", hex::encode(accounts[index]));
             let start = |index: usize, session: &str| {
@@ -55,12 +84,28 @@ macro_rules! auth_tests {
                 json!({"identityQr":code.to_string(),"origin":"https://onchina.example",
                     "sessionId":session,"personal":true})
             };
-            PERSONAL_BINDING.scope(std::cell::RefCell::new(fixture), async {
+            let set_head = |height: u32, missing_history: bool| {
+                if let Some(path) = replay_head {
+                    std::fs::write(path, format!("{height} {}", u8::from(missing_history))).unwrap();
+                } else {
+                    PERSONAL_BINDING.with(|binding| {
+                        let mut binding = binding.borrow_mut();
+                        if binding.height != height {
+                            binding.backups[0] = if height == 2 { accounts[3] } else { accounts[1] };
+                            binding.height = height;
+                            binding.binding_events.push(height);
+                        }
+                        binding.history_unavailable = missing_history;
+                    });
+                }
+            };
+            let scenario = async {
+                set_head(1, false);
                 const START: &str = "/api/admin/auth/qr/sign-request";
                 const COMPLETE: &str = "/api/admin/auth/qr/complete";
                 const CHECK: &str = "/api/personal/auth/check";
                 assert_eq!(personal_request(&app, START, Some(start(3, "unbound-test")), None).await.0,
-                    StatusCode::UNAUTHORIZED);
+                    StatusCode::UNAUTHORIZED, "尚未绑定的钱包不能发起扫码");
 
                 let mut tokens = Vec::new();
                 for index in 0..3 {
@@ -92,6 +137,7 @@ macro_rules! auth_tests {
                     assert_eq!(profile["cid"], cid);
                     assert_eq!(profile["wallet"], account(index));
                     assert_eq!(profile["mainWallet"], account(0));
+                    assert!(profile.get("bindingRevision").is_none());
                     let token = logged_in["data"]["accessToken"].as_str().unwrap().to_owned();
                     let (status, check) = personal_request(&app, CHECK, None, Some(&token)).await;
                     assert_eq!(status, StatusCode::OK, "{check}");
@@ -100,25 +146,28 @@ macro_rules! auth_tests {
                     tokens.push(token);
                 }
 
-                PERSONAL_BINDING.with(|binding| {
-                    let mut binding = binding.borrow_mut();
-                    binding.backups[0] = accounts[3];
-                    binding.revision = 2;
-                });
+                set_head(2, false);
                 assert_eq!(personal_request(&app, CHECK, None, Some(&tokens[1])).await.0,
-                    StatusCode::UNAUTHORIZED);
+                    StatusCode::UNAUTHORIZED, "解绑钱包的原会话应立即失效");
                 assert_eq!(personal_request(&app, START, Some(start(1, "removed-wallet")), None).await.0,
-                    StatusCode::UNAUTHORIZED);
+                    StatusCode::UNAUTHORIZED, "解绑钱包不能发起新的扫码");
                 assert_eq!(personal_request(&app, START, Some(start(3, "replacement-wallet")), None).await.0,
                     StatusCode::OK);
-                PERSONAL_BINDING.with(|binding| {
-                    let mut binding = binding.borrow_mut();
-                    binding.backups[0] = accounts[1];
-                    binding.revision = 1;
-                });
+                set_head(3, false);
                 assert_eq!(personal_request(&app, CHECK, None, Some(&tokens[1])).await.0,
                     StatusCode::UNAUTHORIZED, "原令牌已删除，不能因钱包重新绑定而恢复");
-            }).await;
+                set_head(3, true);
+                assert_eq!(personal_request(&app, CHECK, None, Some(&tokens[0])).await.0,
+                    StatusCode::BAD_GATEWAY, "缺失历史必须拒绝请求");
+                set_head(3, false);
+                assert_eq!(personal_request(&app, CHECK, None, Some(&tokens[0])).await.0,
+                    StatusCode::UNAUTHORIZED, "中间未访问的原会话也不能在名单恢复后复活");
+            };
+            if replay_head.is_some() {
+                scenario.await;
+            } else {
+                PERSONAL_BINDING.scope(std::cell::RefCell::new(fixture), scenario).await;
+            }
         }
     };
     (authentication_action_sign) => {

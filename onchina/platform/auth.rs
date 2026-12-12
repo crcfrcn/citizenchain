@@ -2243,7 +2243,7 @@ pub mod login {
             };
             if input.personal {
                 return match crate::authentication::personal::verify_wallet(&scanned_account_id).await {
-                    Ok(identity) => build_login_request(&state.db, identity.wallet, origin, derived_domain, session_id, true),
+                    Ok(binding) => build_login_request(&state.db, binding.identity.wallet, origin, derived_domain, session_id, true),
                     Err(response) => response,
                 };
             }
@@ -2469,12 +2469,13 @@ pub mod login {
             };
 
             if personal {
-                let identity = match crate::authentication::personal::verify_wallet(&verified_account_id).await {
-                    Ok(identity) => identity,
+                let binding = match crate::authentication::personal::verify_wallet(&verified_account_id).await {
+                    Ok(binding) => binding,
                     Err(response) => return response,
                 };
+                let identity = binding.identity.clone();
                 let (access_token, expires_at) = match crate::authentication::personal::issue(
-                    &state.db, identity.clone(), now, input.challenge_id.trim(), session_id,
+                    &state.db, binding, now, input.challenge_id.trim(), session_id,
                 ) {
                     Ok(session) => session,
                     Err(response) => return response,
@@ -4309,7 +4310,6 @@ pub mod personal {
         pub wallet: String,
         pub main_wallet: String,
         pub genesis_hash: String,
-        pub binding_revision: String,
     }
 
     #[derive(Deserialize, Serialize)]
@@ -4317,8 +4317,45 @@ pub mod personal {
     struct PersonalSession {
         kind: SessionKind,
         identity: PersonalIdentity,
+        checked: PersonalCheckpoint,
         #[serde(with = "chrono::serde::ts_milliseconds")]
         expires_at: DateTime<Utc>,
+    }
+
+    #[derive(Clone, Copy, Serialize, Deserialize)]
+    struct PersonalCheckpoint {
+        height: u32,
+        hash: [u8; 32],
+    }
+
+    enum PersonalHistory {
+        Chain(chain_runtime::FinalizedChainView),
+        #[cfg(test)]
+        Fixture,
+    }
+
+    pub(crate) struct VerifiedPersonalWallet {
+        pub(crate) identity: PersonalIdentity,
+        checkpoint: PersonalCheckpoint,
+        history: PersonalHistory,
+    }
+
+    impl VerifiedPersonalWallet {
+        async fn changed_since(&self, checkpoint: PersonalCheckpoint) -> Result<bool, String> {
+            match &self.history {
+                PersonalHistory::Chain(view) => chain_identity::personal_binding_changed_since(
+                    view, checkpoint.height, checkpoint.hash, &self.identity.cid,
+                ).await,
+                #[cfg(test)]
+                PersonalHistory::Fixture => PERSONAL_BINDING.with(|fixture| {
+                    let fixture = fixture.borrow();
+                    if fixture.history_unavailable { return Err("fixture history missing".into()) }
+                    Ok(fixture.binding_events.iter().any(|height| {
+                        *height > checkpoint.height && *height <= self.checkpoint.height
+                    }))
+                }),
+            }
+        }
     }
 
     #[derive(Deserialize, Serialize)]
@@ -4339,7 +4376,9 @@ pub mod personal {
         genesis_hash: [u8; 32],
         main: [u8; 32],
         backups: [[u8; 32]; 2],
-        revision: u64,
+        height: u32,
+        binding_events: Vec<u32>,
+        history_unavailable: bool,
     }
 
     #[cfg(test)]
@@ -4347,7 +4386,7 @@ pub mod personal {
         static PERSONAL_BINDING: std::cell::RefCell<PersonalBindingFixture>;
     }
 
-    pub(crate) async fn verify_wallet(wallet: &str) -> Result<PersonalIdentity, Response> {
+    pub(crate) async fn verify_wallet(wallet: &str) -> Result<VerifiedPersonalWallet, Response> {
         let wallet = super::login::parse_account_id_bytes(wallet)
             .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "无效的钱包账户"))?;
         #[cfg(test)]
@@ -4356,39 +4395,34 @@ pub mod personal {
             if !chain_identity::is_current_cid_wallet(wallet, fixture.main, Some(fixture.backups)) {
                 return Err(api_error(StatusCode::UNAUTHORIZED, 2002, "该钱包没有有效的个人 CID"));
             }
-            Ok(PersonalIdentity {
-                cid: fixture.cid.clone(),
-                wallet: format!("0x{}", hex::encode(wallet)),
-                main_wallet: format!("0x{}", hex::encode(fixture.main)),
-                genesis_hash: format!("0x{}", hex::encode(fixture.genesis_hash)),
-                binding_revision: fixture.revision.to_string(),
+            Ok(VerifiedPersonalWallet {
+                identity: PersonalIdentity {
+                    cid: fixture.cid.clone(),
+                    wallet: format!("0x{}", hex::encode(wallet)),
+                    main_wallet: format!("0x{}", hex::encode(fixture.main)),
+                    genesis_hash: format!("0x{}", hex::encode(fixture.genesis_hash)),
+                },
+                checkpoint: PersonalCheckpoint { height: fixture.height, hash: [0; 32] },
+                history: PersonalHistory::Fixture,
             })
         }) {
             return result;
         }
 
         let view = chain_runtime::FinalizedChainView::connect().await.map_err(chain_error)?;
-        let cid = chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), wallet)
+        let (cid, main_wallet) = chain_identity::read_personal_wallet_at(&view.storage(), wallet)
             .await
             .map_err(chain_error)?
             .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, 2002, "该钱包没有有效的个人 CID"))?;
-        let cid = String::from_utf8(cid).map_err(|e| chain_error(e.to_string()))?;
-        let parts = primitives::cid::number::parse_cid_number_parts(&cid)
-            .map_err(|e| chain_error(e.to_string()))?;
-        if !matches!(&parts.institution, b"CTZN" | b"NATP") {
-            return Err(api_error(StatusCode::UNAUTHORIZED, 2002, "个人登录需要有效的公民或居民 CID"));
-        }
-        let identity = chain_identity::read_citizen_identity_at(&cid, Some(view.block_hash.0))
-            .await
-            .map_err(chain_error)?;
-        let (main_wallet, revision) = identity.active_binding()
-            .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, 2002, "个人 CID 或钱包绑定已失效"))?;
-        Ok(PersonalIdentity {
-            cid,
-            wallet: format!("0x{}", hex::encode(wallet)),
-            main_wallet: format!("0x{}", hex::encode(main_wallet)),
-            genesis_hash: format!("0x{}", hex::encode(identity.genesis_hash)),
-            binding_revision: revision.to_string(),
+        Ok(VerifiedPersonalWallet {
+            identity: PersonalIdentity {
+                cid,
+                wallet: format!("0x{}", hex::encode(wallet)),
+                main_wallet: format!("0x{}", hex::encode(main_wallet)),
+                genesis_hash: format!("0x{}", hex::encode(view.client.genesis_hash().0)),
+            },
+            checkpoint: PersonalCheckpoint { height: view.block_number, hash: view.block_hash.0 },
+            history: PersonalHistory::Chain(view),
         })
     }
 
@@ -4404,7 +4438,7 @@ pub mod personal {
 
     pub(crate) fn issue(
         db: &Db,
-        identity: PersonalIdentity,
+        binding: VerifiedPersonalWallet,
         now: DateTime<Utc>,
         challenge_id: &str,
         browser_session: String,
@@ -4417,7 +4451,7 @@ pub mod personal {
             session_id: browser_session,
             access_token: token.clone(),
             expires_at,
-            account_id: identity.wallet.clone(),
+            account_id: binding.identity.wallet.clone(),
             institution_code: String::new(),
             created_at: now,
         };
@@ -4425,7 +4459,8 @@ pub mod personal {
             let mut tx = conn.transaction().map_err(|e| e.to_string())?;
             let payload = serde_json::to_value(PersonalSession {
                 kind: SessionKind::Personal,
-                identity,
+                identity: binding.identity,
+                checked: binding.checkpoint,
                 expires_at,
             }).map_err(|e| e.to_string())?;
             tx.execute("INSERT INTO session(token_hash,payload_json) VALUES($1,$2)", &[&token_hash,&payload])
@@ -4458,11 +4493,20 @@ pub mod personal {
             }
             result => result?,
         };
-        if current != session.identity {
+        if current.identity != session.identity
+            || current.changed_since(session.checked).await.map_err(chain_error)?
+        {
             delete(db, token).map_err(storage_error)?;
             return Err(api_error(StatusCode::UNAUTHORIZED, 2002, "个人钱包绑定已变更，请重新登录"));
         }
-        Ok(Some(current))
+        let checkpoint = serde_json::to_value(current.checkpoint).map_err(|error| storage_error(error.to_string()))?;
+        let updated = db.with_client(|conn| conn.execute(
+            "UPDATE session SET payload_json = CASE WHEN (payload_json #>> '{checked,height}')::bigint < $3
+             THEN jsonb_set(payload_json, '{checked}', $2) ELSE payload_json END
+             WHERE token_hash=$1 AND payload_json->>'kind'='personal'",
+            &[&token_hash, &checkpoint, &i64::from(current.checkpoint.height)],
+        ).map_err(|error| error.to_string())).map_err(storage_error)?;
+        Ok((updated == 1).then_some(current.identity))
     }
 
     fn delete(db: &Db, token: &str) -> Result<(), String> {

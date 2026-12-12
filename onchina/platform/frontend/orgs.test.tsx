@@ -607,6 +607,52 @@ describe('通用链签名二维码传输回归', () => {
         const first=encoder.next().text;const count=first.split('/').length===3?Number(first.split('/')[1]!.split('-')[1]):1;
         const frames=[first,...Array.from({length:count-1},()=>encoder.next().text)];encoder.close();return frames;
     }
+    browserTest('个人扫码登录使用本人会话和链上返回的主钱包', async () => {
+        const c = await signaturePage(true);
+        const wallet = account(3);
+        const expiresAt = Math.floor(Date.now() / 1000) + 300;
+        const challengeId = 'personal-login-test';
+        const identity = {
+            cid: 'CN-PERSON', wallet, mainWallet: account(4),
+            genesisHash: account(5),
+        };
+        const enterPersonal = vi.fn();
+        c.fetcher.mockImplementation(async (path, init) => {
+            const body = JSON.parse(String(init?.body));
+            if (String(path).endsWith('/sign-request')) {
+                return new Response(JSON.stringify({code:0,data:{
+                    challengeId, sessionId: body.sessionId, loginQrPayload: 'PERSONAL_LOGIN_REQUEST', expiresAt,
+                }}));
+            }
+            expect(String(path)).toMatch(/qr\/complete$/);
+            expect(body).not.toHaveProperty('personal');
+            expect(body.accountId).toBe(wallet);
+            return new Response(JSON.stringify({code:0,data:{status:'SUCCESS',accessToken:'personal-test-token',personal:identity}}));
+        });
+        try {
+            const { AuthProvider, LoginView } = await import('./auth');
+            await c.React.act(async () => c.root.render(
+                <AuthProvider><LoginView onPersonalLogin={enterPersonal} /></AuthProvider>,
+            ));
+            const personal = [...document.querySelectorAll('label')].find(label => label.textContent?.trim() === '个人');
+            expect(personal).toBeTruthy();
+            const radio = personal!.querySelector('input')!;
+            await c.React.act(async () => radio.click());
+            expect(radio.checked).toBe(true);
+            await c.click('识别账户码');
+            await c.React.act(async () => { await c.camera.detect!(JSON.stringify({p:'QR_V1',k:5,b:{n:wallet}})); });
+            await c.flush();
+            expect(c.fetcher).toHaveBeenCalledTimes(1);
+            expect(JSON.parse(String(c.fetcher.mock.calls[0][1]?.body)).personal).toBe(true);
+            await c.click('扫描签名响应');
+            await c.React.act(async () => { await c.camera.detect!(JSON.stringify({
+                p:'QR_V1',k:2,i:challengeId,e:expiresAt,b:{u:encode(bytes(wallet)),s:encode(bytes(c.proof))},
+            })); });
+            await c.flush();
+            expect(enterPersonal).toHaveBeenCalledWith({ ...identity, accessToken: 'personal-test-token' });
+        } finally { vi.doUnmock('./controls'); await c.disposePage(); }
+    }, 15000);
+
     browserTest('登录先识别账户码，模糊二维码只作占位，生成及重试不锁死入口',async()=>{
         const c=await signaturePage(true);
 
