@@ -1,8 +1,7 @@
 //! 公历期次及每块有界执行。每份合约在时间队列或重试队列中只占一个条目。
 
 use crate::{
-    weights::WeightInfo, AccountPolicy, ActiveCidAgreements, Agreement, AgreementId, Agreements,
-    CidAgreement, CidAgreements, CidOutcome, CidPayments, Config, Due, Event, Failure, Interval,
+    weights::WeightInfo, Agreement, AgreementId, Agreements, Config, Due, Event, Failure, Interval,
     Pallet, PaymentStatus, Retries, Termination,
 };
 use frame_support::{
@@ -130,7 +129,6 @@ impl<T: Config> Pallet<T> {
 
     fn process_period(id: AgreementId, block: u64, now: u64, is_retry: bool, queue_key: u64) {
         let Some(mut agreement) = Agreements::<T>::get(id) else {
-            Self::process_cid_period(id, block, now, is_retry, queue_key);
             return;
         };
         let queued = if is_retry {
@@ -185,7 +183,9 @@ impl<T: Config> Pallet<T> {
         attempts: u8,
         reason: Failure,
     ) {
-        let next = retry_height(block, attempts);
+        let next = (attempts <= MAX_RETRIES)
+            .then(|| block.checked_add(1 << (attempts - 1)))
+            .flatten();
         let status = match next {
             Some(height) => PaymentStatus::Retrying {
                 reason,
@@ -221,133 +221,6 @@ impl<T: Config> Pallet<T> {
         agreement.termination = Some(reason);
         agreement.next_attempt_block = None;
         Agreements::<T>::insert(id, agreement);
-        Self::deposit_event(Event::AgreementTerminated {
-            agreement_id: id,
-            reason,
-        });
-    }
-}
-
-fn retry_height(block: u64, attempts: u8) -> Option<u64> {
-    (1..=MAX_RETRIES)
-        .contains(&attempts)
-        .then(|| block.checked_add(1 << (attempts - 1)))
-        .flatten()
-}
-
-impl<T: Config> Pallet<T> {
-    fn process_cid_period(id: AgreementId, block: u64, now: u64, is_retry: bool, queue_key: u64) {
-        let Some(mut agreement) = CidAgreements::<T>::get(id) else {
-            return;
-        };
-        let queued = if is_retry {
-            agreement.next_retry_block == Some(queue_key)
-        } else {
-            agreement.next_retry_block.is_none() && agreement.next_due == queue_key
-        };
-        let period = agreement.next_period;
-        if !queued
-            || agreement.termination.is_some()
-            || CidPayments::<T>::get(id, period)
-                .is_some_and(|receipt| receipt.status == CidOutcome::Paid)
-        {
-            return;
-        }
-        let amount = agreement.renewal_amount;
-        let attempts = agreement.failures.saturating_add(1);
-        let next = period.checked_add(1).and_then(|next_period| {
-            let next_offset = next_period.checked_sub(agreement.anchor_period)?;
-            let mut next_due = period_time(agreement.anchor_ms, agreement.interval, next_offset)?;
-            if next_due <= now {
-                // 长期停链后只扣当前一期，把已过的日历边界移到下一次可执行日期。
-                let offset =
-                    due_period(agreement.anchor_ms, agreement.interval, now).checked_add(1)?;
-                next_due = period_time(agreement.anchor_ms, agreement.interval, offset)?;
-            }
-            Some((next_period, next_due))
-        });
-        let result = match next {
-            Some((next_period, next_due)) => T::AccountPolicy::person_account(&agreement.payer_cid)
-                .ok_or(Failure::PayerRestricted)
-                .and_then(|payer| {
-                    Self::settle_cid(&payer, &agreement, amount)
-                        .map(|fee| (payer, fee, next_period, next_due))
-                }),
-            None => Err(Failure::ScheduleExhausted),
-        };
-        let (status, payer, fee) = match result {
-            Ok((payer, fee, next_period, next_due)) => {
-                // 将跳过的日历边界记入锚点，业务期号仍逐期递增。
-                let offset = due_period(agreement.anchor_ms, agreement.interval, next_due);
-                if next_period.saturating_sub(agreement.anchor_period) != offset {
-                    agreement.anchor_ms = next_due;
-                    agreement.anchor_period = next_period;
-                }
-                agreement.next_due = next_due;
-                agreement.next_period = next_period;
-                agreement.next_retry_block = None;
-                agreement.failures = 0;
-                Due::<T>::insert(next_due.to_be_bytes(), id, ());
-                CidAgreements::<T>::insert(id, &agreement);
-                (CidOutcome::Paid, Some(payer), fee)
-            }
-            Err(reason) => {
-                let retry = if reason == Failure::ScheduleExhausted {
-                    None
-                } else {
-                    retry_height(block, attempts)
-                };
-                agreement.failures = attempts;
-                if let Some(height) = retry {
-                    agreement.next_retry_block = Some(height);
-                    Retries::<T>::insert(height.to_be_bytes(), id, ());
-                    CidAgreements::<T>::insert(id, &agreement);
-                    (
-                        CidOutcome::Retrying {
-                            reason,
-                            next_attempt_block: height,
-                        },
-                        None,
-                        0,
-                    )
-                } else {
-                    let termination = if reason == Failure::ScheduleExhausted {
-                        Termination::ScheduleExhausted
-                    } else {
-                        Termination::RetryExhausted(reason)
-                    };
-                    Self::finish_cid(id, &mut agreement, termination);
-                    (CidOutcome::Ended { reason }, None, 0)
-                }
-            }
-        };
-        let receipt = Self::cid_receipt(
-            id,
-            &agreement,
-            Some(period),
-            status,
-            amount,
-            fee,
-            payer,
-            attempts,
-            now,
-        );
-        Self::record_cid_payment(id, period, &receipt);
-    }
-
-    pub(crate) fn finish_cid(
-        id: AgreementId,
-        agreement: &mut CidAgreement<T::AccountId>,
-        reason: Termination,
-    ) {
-        if let Some(block) = agreement.next_retry_block.take() {
-            Retries::<T>::remove(block.to_be_bytes(), id);
-        } else {
-            Due::<T>::remove(agreement.next_due.to_be_bytes(), id);
-        }
-        agreement.termination = Some(reason);
-        ActiveCidAgreements::<T>::remove(agreement.active_key);
-        CidAgreements::<T>::insert(id, &*agreement);
         Self::deposit_event(Event::AgreementTerminated {
             agreement_id: id,
             reason,

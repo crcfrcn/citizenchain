@@ -46,7 +46,8 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
                 1000,
                 [1; 32],
                 expiry,
-                None
+                None,
+                None,
             ),
             Error::<Test>::SelfPayment
         );
@@ -59,7 +60,8 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
                 1000,
                 [1; 32],
                 expiry,
-                None
+                None,
+                None,
             ),
             Error::<Test>::RecipientIneligible
         );
@@ -72,7 +74,8 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
                 1000,
                 [1; 32],
                 expiry,
-                actor()
+                actor(),
+                None,
             ),
             Error::<Test>::Unauthorized
         );
@@ -84,7 +87,8 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
             1000,
             [1; 32],
             expiry,
-            actor()
+            actor(),
+            None,
         ));
         assert_eq!(Balances::free_balance(3), 8990);
         assert_eq!(Balances::free_balance(2), 1000);
@@ -98,7 +102,8 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
                 1000,
                 [1; 32],
                 expiry,
-                actor()
+                actor(),
+                None,
             ),
             Error::<Test>::DuplicateAuthorization
         );
@@ -243,7 +248,8 @@ fn personal_payments_pin_the_subject_and_index_only_actual_credit() {
                 1_000,
                 [7; 32],
                 now + 10,
-                None
+                None,
+                None,
             ),
             Error::<Test>::RecipientIneligible
         );
@@ -256,7 +262,8 @@ fn personal_payments_pin_the_subject_and_index_only_actual_credit() {
                 10_000,
                 [7; 32],
                 now + 10,
-                None
+                None,
+                None,
             ),
             Error::<Test>::InsufficientFunds
         );
@@ -300,117 +307,44 @@ fn personal_payments_pin_the_subject_and_index_only_actual_credit() {
     });
 }
 
-fn member_order(id: u8, amount: u128, renewal_amount: u128) -> crate::MembershipOrder<u64> {
-    let quoted_at = NOW.with(Cell::get);
-    crate::MembershipOrder {
-        payer_cid: cid(),
-        recipient_cid: b"org".to_vec().try_into().unwrap(),
-        recipient_account_id: 2,
-        amount, renewal_amount,
-        authorization_id: [id; 32],
-        quote_digest: [id + 40; 32],
-        quoted_at,
-        expires_at: quoted_at + 60_000,
-    }
-}
-
-fn member_terms(id: crate::AgreementId) -> crate::MembershipTerms {
-    let contract = crate::CidAgreements::<Test>::get(id).unwrap();
-    crate::MembershipTerms {
-        agreement_id: id, terms_revision: contract.terms_revision,
-        next_period: contract.next_period, next_due: contract.next_due,
-    }
-}
-
 #[test]
-fn cid_membership_funding_changes_and_renewal_use_the_current_primary_wallet() {
-    use crate::{CidAgreements, CidAuthorizationResults, CidOutcome, CidPayments, Error};
+fn cid_pay_once_debits_the_signer_and_shares_replay_protection_across_wallets() {
     test_ext().execute_with(|| {
-        let start = member_order(1, 800, 900);
-        // An invalid signer is rejected at dispatch. Transaction balance validation is tested on Runtime.
-        assert_noop!(CitizenPay::citizen_app_subscribe(RuntimeOrigin::signed(7), start.clone()), Error::<Test>::Unauthorized);
-        assert_ok!(CitizenPay::citizen_app_subscribe(RuntimeOrigin::signed(6), start.clone()));
-        let first = CidAuthorizationResults::<Test>::get(cid(), [1; 32]).unwrap();
-        let id = first.agreement_id;
-        assert_eq!(first.status, CidOutcome::Paid);
-        assert_eq!(first.period, Some(0));
-        assert_eq!(first.charged_account_id, Some(1));
-        assert_eq!(first.credited_account_id, Some(2));
-        assert_eq!(Balances::free_balance(2), 800);
-        assert_noop!(CitizenPay::citizen_app_subscribe(RuntimeOrigin::signed(6), start), Error::<Test>::DuplicateAuthorization);
-
-        let previous = member_terms(id);
-        let next_due = previous.next_due + 10_000;
-        assert_ok!(CitizenPay::citizen_app_change_subscription(RuntimeOrigin::signed(6),
-            member_order(2, 50_000, 1_100), previous.clone(), next_due));
-        assert!(matches!(CidAuthorizationResults::<Test>::get(cid(), [2; 32]).unwrap().status, CidOutcome::Failed { .. }));
-        assert_eq!(member_terms(id), previous);
-        assert_eq!(Balances::free_balance(2), 800);
-
-        assert_ok!(CitizenPay::citizen_app_change_subscription(RuntimeOrigin::signed(6),
-            member_order(3, 100, 1_100), previous.clone(), next_due));
-        let supplement = CidAuthorizationResults::<Test>::get(cid(), [3; 32]).unwrap();
-        assert_eq!(supplement.status, CidOutcome::Paid);
-        assert_eq!(supplement.period, None);
-        assert_eq!(supplement.terms_revision, 2);
-        assert_eq!(Balances::free_balance(2), 900);
-        assert!(CidPayments::<Test>::get(id, 1).is_none());
-        assert_noop!(CitizenPay::citizen_app_change_subscription(RuntimeOrigin::signed(6),
-            member_order(4, 0, 1_200), previous, next_due), Error::<Test>::StaleTerms);
-
-        assert_ok!(CitizenPay::citizen_app_change_subscription(RuntimeOrigin::signed(6),
-            member_order(4, 0, 1_200), member_terms(id), next_due));
-        let no_payment = CidAuthorizationResults::<Test>::get(cid(), [4; 32]).unwrap();
-        assert_eq!(no_payment.status, CidOutcome::Applied);
-        assert_eq!(no_payment.charged_account_id, None);
-        assert_eq!(Balances::free_balance(2), 900);
-
-        MAIN.with(|main| main.set(8));
-        let _ = Balances::make_free_balance_be(&8, 5_000);
-        assert_noop!(CitizenPay::citizen_app_cancel_subscription(RuntimeOrigin::signed(1),
-            member_order(5, 0, 1_200), member_terms(id)), Error::<Test>::Unauthorized);
-        NOW.with(|clock| clock.set(next_due));
-        System::set_block_number(2);
-        CitizenPay::on_initialize(2);
-        let renewal = CidPayments::<Test>::get(id, 1).unwrap();
-        assert_eq!(renewal.status, CidOutcome::Paid);
-        assert_eq!(renewal.charged_account_id, Some(8));
-        assert_eq!(renewal.credited_account_id, Some(2));
-        assert_eq!(renewal.amount, 1_200);
-        assert_eq!(renewal.next_period, 2);
-        assert_eq!(Balances::free_balance(2), 2_100);
-        assert_eq!(CidPayments::<Test>::get(id, 0).unwrap().charged_account_id, Some(1));
-        CitizenPay::on_initialize(2);
-        assert_eq!(Balances::free_balance(2), 2_100);
-
-        assert_ok!(CitizenPay::citizen_app_cancel_subscription(RuntimeOrigin::signed(6),
-            member_order(5, 0, 1_200), member_terms(id)));
-        assert_eq!(CidAuthorizationResults::<Test>::get(cid(), [5; 32]).unwrap().status, CidOutcome::Cancelled);
-        assert!(CidAgreements::<Test>::get(id).unwrap().termination.is_some());
-        assert!(!crate::Due::<Test>::contains_key(renewal.next_due.to_be_bytes(), id));
-    });
-}
-
-#[test]
-fn cid_membership_requires_first_payment_and_ends_after_bounded_retries() {
-    use crate::{CidAgreements, CidAuthorizationResults, CidOutcome, CidPayments, Failure};
-    test_ext().execute_with(|| {
-        assert_ok!(CitizenPay::citizen_app_subscribe(RuntimeOrigin::signed(6), member_order(1, 50_000, 50_000)));
-        let failed = CidAuthorizationResults::<Test>::get(cid(), [1; 32]).unwrap();
-        assert!(matches!(failed.status, CidOutcome::Failed { reason: Failure::InsufficientFunds }));
-        assert!(CidAgreements::<Test>::get(failed.agreement_id).is_none());
-
-        assert_ok!(CitizenPay::citizen_app_subscribe(RuntimeOrigin::signed(6), member_order(2, 100, 50_000)));
-        let id = CidAuthorizationResults::<Test>::get(cid(), [2; 32]).unwrap().agreement_id;
-        NOW.with(|clock| clock.set(member_terms(id).next_due));
-        for block in [2, 3, 5, 9, 17, 33] {
-            System::set_block_number(block);
-            CitizenPay::on_initialize(block);
+        let cid = payer_cid();
+        let expiry = Clock::now() + 1;
+        let pay = |signer, payer, id| {
+            CitizenPay::pay_once(
+                RuntimeOrigin::signed(signer),
+                payer,
+                2,
+                institution(),
+                1_000,
+                [id; 32],
+                expiry,
+                None,
+                Some(cid.clone()),
+            )
+        };
+        for wallet in [6, 7, 8] {
+            drop(Balances::make_free_balance_be(&wallet, 10_000));
         }
-        let last = CidPayments::<Test>::get(id, 1).unwrap();
-        assert_eq!(last.attempts, 6);
-        assert_eq!(last.status, CidOutcome::Ended { reason: Failure::InsufficientFunds });
-        assert!(CidAgreements::<Test>::get(id).unwrap().termination.is_some());
-        assert_eq!(Balances::free_balance(2), 100);
+        assert_noop!(pay(6, 1, 1), Error::<Test>::Unauthorized);
+        for wallet in [1, 6, 7] {
+            assert_ok!(pay(wallet, wallet, wallet as u8));
+            let receipt =
+                Payments::<Test>::get(crate::cid_payment_id(&cid, [wallet as u8; 32]), 0).unwrap();
+            assert_eq!(receipt.payer_account_id, wallet);
+            assert_eq!(receipt.credited_account_id, Some(2));
+            assert_eq!(receipt.status, PaymentStatus::Paid { fee: 10 });
+            assert_eq!(Balances::free_balance(wallet), 8_990);
+        }
+        assert_noop!(pay(7, 7, 6), Error::<Test>::DuplicateAuthorization);
+        WALLETS.with(|wallets| wallets.set([1, 8, 7]));
+        assert_noop!(pay(6, 6, 8), Error::<Test>::Unauthorized);
+        assert_noop!(pay(8, 8, 6), Error::<Test>::DuplicateAuthorization);
+        assert_ok!(pay(8, 8, 8));
+        assert_eq!(Balances::free_balance(1), 8_990);
+        assert_eq!(Balances::free_balance(8), 8_990);
+        assert_eq!(Balances::free_balance(2), 4_000);
     });
 }

@@ -886,19 +886,6 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 | citizenpay::Call::start_recurring { payer_account_id, amount, .. },
             ) => transfer_fee_route(payer_account_id, primitives::fee_policy::calculate_onchain_fee(*amount)),
             RuntimeCall::CitizenPay(citizenpay::Call::terminate { .. }) => signer_onchain_route(who, 0),
-            RuntimeCall::CitizenPay(
-                citizenpay::Call::citizen_app_subscribe { order }
-                | citizenpay::Call::citizen_app_change_subscription { order, .. },
-            ) if order.amount > 0 => {
-                match identity::Pallet::<Runtime>::person_account(&order.payer_cid) {
-                    Some(payer) => transfer_fee_route(&payer, primitives::fee_policy::calculate_onchain_fee(order.amount)),
-                    None => FeeRoute::Reject,
-                }
-            }
-            RuntimeCall::CitizenPay(
-                citizenpay::Call::citizen_app_change_subscription { .. }
-                | citizenpay::Call::citizen_app_cancel_subscription { .. },
-            ) => signer_onchain_route(who, 0),
             RuntimeCall::CitizenPay(_) => FeeRoute::Reject,
             RuntimeCall::Utility(_) => {
                 let Some(calls) = transfer_batch(call) else { return FeeRoute::Reject; };
@@ -2354,12 +2341,8 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
         RuntimeInstitutionAsset::can_spend(account, InstitutionAssetAction::CitizenPayDebit)
     }
 
-    fn person_cid(wallet: &AccountId) -> Option<citizenpay::PayerCid> {
+    fn person_cid(wallet: &AccountId) -> Option<citizenpay::RecipientCid> {
         identity::Pallet::<Runtime>::person_cid(wallet)
-    }
-
-    fn person_account(cid: &citizenpay::PayerCid) -> Option<AccountId> {
-        identity::Pallet::<Runtime>::person_account(cid)
     }
 
     #[cfg(feature = "runtime-benchmarks")]
@@ -2377,12 +2360,13 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
         (citizenpay::RecipientSubject::Person(cid.to_vec().try_into().expect("benchmark CID")), AccountId::new(address))
     }
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_cid_payer() -> (citizenpay::PayerCid, AccountId) {
+    fn benchmark_personal_payer() -> (citizenpay::RecipientCid, AccountId) {
         let cid = primitives::cid::country::citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER
             .as_bytes().to_vec().try_into().expect("benchmark CID");
-        let account = identity::Pallet::<Runtime>::person_account(&cid).expect("benchmark registered signer");
-        (cid, account)
+        let wallet = identity::Pallet::<Runtime>::person_account(&cid).expect("benchmark registered wallet");
+        (cid, wallet)
     }
+
 }
 
 parameter_types! {

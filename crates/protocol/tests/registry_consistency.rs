@@ -17,6 +17,7 @@ use std::path::Path;
 /// Rust 侧无法从 registry 推出,只能在此显式登记。新增前必须先确认 decoder 真的发射该 key, / The Rust side cannot be launched from the registry and can only be registered explicitly here. Before adding, it must be confirmed that the decoder really launches the key,
 /// 不得拿本表豁免死标签。 / Do not take this form to exempt the dead label.
 const DECODER_ONLY_FIELDS: &[&str] = &[
+    "payer_cid",
     "block_hash",
     "issued_at",
     "transaction_hash",
@@ -423,7 +424,7 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "f86b976ee8db93c475f42f978cb3a684403f20a5b39f41cbedd5c2bc176266aa",
+        "f2fcedc418156f011cb0d182f0067c2fedbab1225540927a7b651f221172adbb",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }

@@ -2,7 +2,6 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 mod authorization;
-mod citizenapp;
 mod schedule;
 mod settlement;
 mod types;
@@ -15,8 +14,7 @@ mod benchmarks;
 #[path = "../tests/mod.rs"]
 mod tests;
 
-pub use authorization::{agreement_id, AccountPolicy};
-pub use citizenapp::{MembershipOrder, MembershipTerms};
+pub use authorization::{agreement_id, cid_payment_id, AccountPolicy};
 pub use pallet::*;
 pub use types::*;
 
@@ -81,34 +79,6 @@ pub mod pallet {
         Payment<T::AccountId>,
     >;
 
-    #[pallet::storage]
-    pub type CidAgreements<T: Config> =
-        StorageMap<_, Blake2_128Concat, AgreementId, CidAgreement<T::AccountId>>;
-
-    #[pallet::storage]
-    pub type ActiveCidAgreements<T: Config> =
-        StorageMap<_, Blake2_128Concat, [u8; 32], AgreementId>;
-
-    #[pallet::storage]
-    pub type CidAuthorizationResults<T: Config> = StorageDoubleMap<
-        _,
-        Blake2_128Concat,
-        PayerCid,
-        Blake2_128Concat,
-        AuthorizationId,
-        CidReceipt<T::AccountId>,
-    >;
-
-    #[pallet::storage]
-    pub type CidPayments<T: Config> = StorageDoubleMap<
-        _,
-        Blake2_128Concat,
-        AgreementId,
-        Twox64Concat,
-        u64,
-        CidReceipt<T::AccountId>,
-    >;
-
     /// 大端时间使存储迭代按到期顺序读取，只在每块预算内取队首。
     #[pallet::storage]
     pub type Due<T: Config> =
@@ -134,17 +104,6 @@ pub mod pallet {
             agreement_id: AgreementId,
             reason: Termination,
         },
-        CidAuthorizationRecorded {
-            payer_cid: PayerCid,
-            authorization_id: AuthorizationId,
-            agreement_id: AgreementId,
-            status: CidOutcome,
-        },
-        CidPaymentRecorded {
-            agreement_id: AgreementId,
-            period: u64,
-            status: CidOutcome,
-        },
     }
 
     #[pallet::error]
@@ -163,9 +122,6 @@ pub mod pallet {
         ScheduleExhausted,
         UnknownAgreement,
         AccountMismatch,
-        QuoteNotYetValid,
-        StaleTerms,
-        ActiveAgreement,
     }
 
     #[pallet::hooks]
@@ -177,6 +133,7 @@ pub mod pallet {
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
+        /// 指定付款 CID 时，从执行时仍绑定该 CID 的实际签名钱包扣款。
         #[pallet::call_index(0)]
         #[pallet::weight(T::WeightInfo::pay_once())]
         pub fn pay_once(
@@ -188,6 +145,7 @@ pub mod pallet {
             authorization_id: AuthorizationId,
             valid_until_ms: u64,
             actor: Option<InstitutionActor>,
+            payer_cid: Option<RecipientCid>,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
             let id = authorization::authorize::<T>(
@@ -200,6 +158,7 @@ pub mod pallet {
                 valid_until_ms,
                 T::Clock::now(),
                 actor.as_ref(),
+                payer_cid.as_ref(),
             )?;
             Self::settle(
                 id,
@@ -240,6 +199,7 @@ pub mod pallet {
                 valid_until_ms,
                 now,
                 actor.as_ref(),
+                None,
             )?;
             let next = crate::schedule::period_time(now, interval, 1)
                 .ok_or(Error::<T>::ScheduleExhausted)?;
@@ -331,39 +291,6 @@ pub mod pallet {
             }
             Self::finish(agreement_id, agreement, Termination::ByParty(party));
             Ok(())
-        }
-
-        #[pallet::call_index(3)]
-        #[pallet::weight(T::WeightInfo::cid_start())]
-        #[transactional]
-        pub fn citizen_app_subscribe(
-            origin: OriginFor<T>,
-            order: MembershipOrder<T::AccountId>,
-        ) -> DispatchResult {
-            Self::subscribe_for_citizen_app(&ensure_signed(origin)?, order)
-        }
-
-        #[pallet::call_index(4)]
-        #[pallet::weight(T::WeightInfo::cid_change())]
-        #[transactional]
-        pub fn citizen_app_change_subscription(
-            origin: OriginFor<T>,
-            order: MembershipOrder<T::AccountId>,
-            previous: MembershipTerms,
-            next_due: u64,
-        ) -> DispatchResult {
-            Self::change_for_citizen_app(&ensure_signed(origin)?, order, previous, next_due)
-        }
-
-        #[pallet::call_index(5)]
-        #[pallet::weight(T::WeightInfo::cid_cancel())]
-        #[transactional]
-        pub fn citizen_app_cancel_subscription(
-            origin: OriginFor<T>,
-            order: MembershipOrder<T::AccountId>,
-            previous: MembershipTerms,
-        ) -> DispatchResult {
-            Self::cancel_for_citizen_app(&ensure_signed(origin)?, order, previous)
         }
     }
 

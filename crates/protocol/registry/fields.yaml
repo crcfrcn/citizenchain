@@ -135,8 +135,6 @@
   field_label_zh: 交易格式版本
 - field_key: given_name
   field_label_zh: 名
-- field_key: membership_level
-  field_label_zh: 会员等级
 - field_key: new_domain
   field_label_zh: 新域名
 - field_key: new_account_id
@@ -363,6 +361,8 @@
 
 - field_key: block_hash
   field_label_zh: 最终区块哈希
+- field_key: payer_cid
+  field_label_zh: 付款方CID
 - field_key: payer_account_id
   field_label_zh: 付款账户
 - field_key: citizenpay_interval
@@ -375,24 +375,3 @@
   field_label_zh: 收款主体类型
 - field_key: recipient_cid_number
   field_label_zh: 收款 CID
-
-- field_key: membership_renewal_amount
-  field_label_zh: 以后每月续费金额
-
-- field_key: membership_authorization_id
-  field_label_zh: 会员授权编号
-
-- field_key: membership_quote_digest
-  field_label_zh: 会员报价摘要
-
-- field_key: membership_terms_revision
-  field_label_zh: 当前条款修订号
-
-- field_key: membership_next_period
-  field_label_zh: 下一期序号
-
-- field_key: membership_previous_due
-  field_label_zh: 原续费时间（Unix 毫秒）
-
-- field_key: membership_new_due
-  field_label_zh: 新续费时间（Unix 毫秒）

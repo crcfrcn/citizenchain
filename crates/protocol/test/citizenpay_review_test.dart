@@ -45,6 +45,14 @@ void main() {
       expect(decoded?.action, action);
       expect(decoded?.fields['payer_account_id'], '0x${'11' * 32}');
       expect(decoded?.fields['recipient_account_id'], row['recipient_account_id']);
+      expect(decoded?.fields['payer_cid'], row['payer_cid']);
+      if (row['payer_cid'] != null) {
+        expect(PayloadDecoder.decode(
+          payload.substring(0, payload.length - 2) + suffix,
+          expectedAction: action,
+          context: context,
+        ), isNull);
+      }
       if (action != 'citizenpay_terminate') {
         expect(decoded?.fields['recipient_cid_number'], row['recipient_cid']);
       }
@@ -74,27 +82,4 @@ void main() {
       );
     }
   });
-  test('Citizen App membership reviews the signed order and both renewal boundaries', () {
-    final source = File('../../runtime/primitives/tests/fixtures/call.json');
-    final rows = (jsonDecode(source.readAsStringSync()) as Map)['citizen_app_membership'] as List;
-    final genesis = '49' * 32;
-    final suffix = '000400000d0000000c000000$genesis${genesis}00';
-    expect(rows, hasLength(3));
-    for (final row in rows) {
-      final call = row['expected_call_data_hex'] as String;
-      final action = row['action'] as String;
-      final decoded = PayloadDecoder.decode(call + suffix, expectedAction: action, context: context);
-      expect(decoded?.action, action);
-      expect(decoded?.fields['cid_number'], row['payer_cid']);
-      expect(decoded?.fields['recipient_account_id'], row['recipient_account_id']);
-      expect(decoded?.fields['membership_renewal_amount'], contains('120'));
-      if (row['call_index'] == 4) {
-        expect(decoded?.fields['amount_yuan'], contains('25'));
-        expect(decoded?.fields['membership_previous_due'], '1709247600000');
-        expect(decoded?.fields['membership_new_due'], '1711926000000');
-      }
-      expect(PayloadDecoder.decode(call + 'ff' + suffix, expectedAction: action, context: context), isNull);
-    }
-  });
-
 }

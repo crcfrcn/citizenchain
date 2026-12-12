@@ -755,7 +755,6 @@
   "reviewTransferFromTheSafety": "ផ្ទេរ {arg0} {arg1} ពីមូលនិធិសុវត្ថិភាពទៅ {arg2}",
   "reviewConfirmAccountRebindingBy": "បញ្ជាក់ការភ្ជាប់គណនីឡើងវិញដោយបញ្ជីឈ្មោះ",
   "reviewProposePublicInstitutionPolicy": "ស្នើគោលនយោបាយស្ថាប័នសាធារណៈ",
-  "reviewChangeSubscriptionTier": "ផ្លាស់ប្តូរកម្រិតនៃការជាវ",
   "walletDeleteTheOrderRecord": "លុបកំណត់ត្រាបញ្ជាទិញពីឧបករណ៍នេះ។ ការធ្វើបែបនេះមិនលុបចោលការទូទាត់ដែលបានផ្ញើរួច ឬការដំណើរការរបស់វាដោយសេវានោះទេ។",
   "reviewGreenIndicatesThatThe": "ពណ៌បៃតងមានន័យថាសកម្មភាពបានចុះបញ្ជី ទិន្នន័យទាំងមូលអាចបកកូដបាន ហើយគណនីបំពេញលក្ខខណ្ឌ។ ស្ថានភាពខ្សែសង្វាក់ ថ្លៃសេវា និងការទូទាត់មិនទាន់បានផ្ទៀងផ្ទាត់ទេ។",
   "devicePasscode": "ប្រើលេខកូដដោះសោឧបករណ៍",

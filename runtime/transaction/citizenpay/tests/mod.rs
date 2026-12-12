@@ -32,7 +32,7 @@ impl pallet_balances::Config for Test {
 thread_local! {
     static NOW: Cell<u64> = const { Cell::new(1_706_659_200_000) };
     static READY: Cell<bool> = const { Cell::new(true) };
-    static MAIN: Cell<u64> = const { Cell::new(1) };
+    static WALLETS: Cell<[u64; 3]> = const { Cell::new([1, 6, 7]) };
     static PAYEE: Cell<bool> = const { Cell::new(true) };
 }
 pub struct Clock;
@@ -67,12 +67,13 @@ impl AccountPolicy<u64> for Access {
     fn can_spend(account: &u64) -> bool {
         !matches!(account, 2 | 4)
     }
-    fn person_cid(wallet: &u64) -> Option<crate::PayerCid> {
-        (MAIN.with(Cell::get) == *wallet || *wallet == 6).then(cid)
+    fn person_cid(wallet: &u64) -> Option<crate::RecipientCid> {
+        WALLETS.with(Cell::get).contains(wallet).then(payer_cid)
     }
 
-    fn person_account(payer: &crate::PayerCid) -> Option<u64> {
-        (payer == &cid()).then(|| MAIN.with(Cell::get))
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_personal_payer() -> (crate::RecipientCid, u64) {
+        (payer_cid(), 1)
     }
 
     #[cfg(feature = "runtime-benchmarks")]
@@ -83,9 +84,6 @@ impl AccountPolicy<u64> for Access {
     fn benchmark_personal_recipient() -> (RecipientSubject, u64) {
         (person(), 5)
     }
-
-    #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_cid_payer() -> (crate::PayerCid, u64) { (cid(), MAIN.with(Cell::get)) }
 }
 pub struct Fees;
 impl OnchainFeeCharger<u64, u128> for Fees {
@@ -119,7 +117,7 @@ impl crate::Config for Test {
     type MaintenanceBudget = Budget;
 }
 
-pub(crate) fn test_ext() -> sp_io::TestExternalities {
+fn test_ext() -> sp_io::TestExternalities {
     let mut ext: sp_io::TestExternalities = frame_system::GenesisConfig::<Test>::default()
         .build_storage()
         .unwrap()
@@ -128,7 +126,7 @@ pub(crate) fn test_ext() -> sp_io::TestExternalities {
         NOW.with(|clock| clock.set(1_706_659_200_000));
         READY.with(|ready| ready.set(true));
         PAYEE.with(|payee| payee.set(true));
-        MAIN.with(|main| main.set(1));
+        WALLETS.with(|wallets| wallets.set([1, 6, 7]));
         System::set_block_number(1);
         drop(Balances::make_free_balance_be(&1, 10_000));
         drop(Balances::make_free_balance_be(&3, 10_000));
@@ -143,8 +141,8 @@ fn person() -> RecipientSubject {
     RecipientSubject::Person(b"person".to_vec().try_into().unwrap())
 }
 
-fn cid() -> crate::PayerCid {
-    b"payer".to_vec().try_into().unwrap()
+fn payer_cid() -> crate::RecipientCid {
+    b"CN220-CTZN2-198805200-2026".to_vec().try_into().unwrap()
 }
 
 mod cases;

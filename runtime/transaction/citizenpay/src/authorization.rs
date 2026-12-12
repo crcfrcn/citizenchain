@@ -1,8 +1,8 @@
 //! 接入机构登记、岗位授权与资金用途规则。
 
 use crate::{
-    Agreements, AuthorizationId, CidAuthorizationResults, Config, Error, InstitutionActor,
-    PayerCid, Payments, RecipientSubject,
+    Agreements, AuthorizationId, Config, Error, InstitutionActor, Payments, RecipientCid,
+    RecipientSubject,
 };
 use codec::Encode;
 use frame_support::ensure;
@@ -13,8 +13,7 @@ pub trait AccountPolicy<AccountId> {
     fn eligible_recipient(subject: &RecipientSubject, account: &AccountId) -> bool;
     fn can_manage(who: &AccountId, account: &AccountId, actor: Option<&InstitutionActor>) -> bool;
     fn can_spend(account: &AccountId) -> bool;
-    fn person_cid(wallet: &AccountId) -> Option<PayerCid>;
-    fn person_account(cid: &PayerCid) -> Option<AccountId>;
+    fn person_cid(wallet: &AccountId) -> Option<RecipientCid>;
 
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_recipient() -> (RecipientSubject, AccountId);
@@ -23,7 +22,7 @@ pub trait AccountPolicy<AccountId> {
     fn benchmark_personal_recipient() -> (RecipientSubject, AccountId);
 
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_cid_payer() -> (PayerCid, AccountId);
+    fn benchmark_personal_payer() -> (RecipientCid, AccountId);
 }
 
 pub fn agreement_id<AccountId: Encode>(
@@ -31,6 +30,11 @@ pub fn agreement_id<AccountId: Encode>(
     authorization_id: AuthorizationId,
 ) -> [u8; 32] {
     sp_io::hashing::blake2_256(&(b"citizenpay/v1", payer, authorization_id).encode())
+}
+
+/// 同一 CID 的绑定钱包共用同一个成功付款幂等键。
+pub fn cid_payment_id(cid: &RecipientCid, authorization_id: AuthorizationId) -> [u8; 32] {
+    sp_io::hashing::blake2_256(&(b"citizenpay/cid/v1", cid, authorization_id).encode())
 }
 
 pub(crate) fn authorize<T: Config>(
@@ -43,6 +47,7 @@ pub(crate) fn authorize<T: Config>(
     valid_until_ms: u64,
     now_ms: u64,
     actor: Option<&InstitutionActor>,
+    payer_cid: Option<&RecipientCid>,
 ) -> Result<[u8; 32], DispatchError> {
     ensure!(T::AccountPolicy::ready(), Error::<T>::Unavailable);
     ensure!(payer != recipient, Error::<T>::SelfPayment);
@@ -56,33 +61,20 @@ pub(crate) fn authorize<T: Config>(
         T::AccountPolicy::can_manage(who, payer, actor),
         Error::<T>::Unauthorized
     );
-    let id = agreement_id(payer, authorization_id);
+    let id = match payer_cid {
+        Some(cid) => {
+            ensure!(actor.is_none() && who == payer, Error::<T>::Unauthorized);
+            ensure!(
+                T::AccountPolicy::person_cid(who).as_ref() == Some(cid),
+                Error::<T>::Unauthorized
+            );
+            cid_payment_id(cid, authorization_id)
+        }
+        None => agreement_id(payer, authorization_id),
+    };
     ensure!(
         !Agreements::<T>::contains_key(id) && !Payments::<T>::contains_key(id, 0),
         Error::<T>::DuplicateAuthorization
     );
     Ok(id)
-}
-
-/// CID 付款的交易签署账户必须仍在有效的主／备钱包名单。
-pub(crate) fn authorize_cid<T: Config>(
-    signer: &T::AccountId,
-    cid: &PayerCid,
-    id: AuthorizationId,
-    quoted_at: u64,
-    expires_at: u64,
-    now: u64,
-) -> Result<T::AccountId, DispatchError> {
-    ensure!(T::AccountPolicy::ready(), Error::<T>::Unavailable);
-    ensure!(
-        T::AccountPolicy::person_cid(signer).as_ref() == Some(cid),
-        Error::<T>::Unauthorized
-    );
-    ensure!(quoted_at <= now, Error::<T>::QuoteNotYetValid);
-    ensure!(now < expires_at, Error::<T>::AuthorizationExpired);
-    ensure!(
-        !CidAuthorizationResults::<T>::contains_key(cid, id),
-        Error::<T>::DuplicateAuthorization
-    );
-    T::AccountPolicy::person_account(cid).ok_or_else(|| Error::<T>::Unauthorized.into())
 }

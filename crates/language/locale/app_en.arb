@@ -3247,36 +3247,6 @@
       }
     }
   },
-  "reviewCancelTheSubscriptionAnd": "Cancel the {arg0} subscription and stop future automatic charges",
-  "@reviewCancelTheSubscriptionAnd": {
-    "description": "取消{arg0}订阅并停止后续自动扣款",
-    "placeholders": {
-      "arg0": {
-        "type": "String"
-      }
-    }
-  },
-  "reviewSetUpCreatorMembership": "Set up {arg0} creator membership tiers",
-  "@reviewSetUpCreatorMembership": {
-    "description": "设置 {arg0} 个创作者会员档位",
-    "placeholders": {
-      "arg0": {
-        "type": "String"
-      }
-    }
-  },
-  "reviewRenameCreatorTierTo": "Rename creator tier {arg0} to {arg1}",
-  "@reviewRenameCreatorTierTo": {
-    "description": "把创作者档位 {arg0} 改名为 {arg1}",
-    "placeholders": {
-      "arg0": {
-        "type": "String"
-      },
-      "arg1": {
-        "type": "String"
-      }
-    }
-  },
   "reviewProposesANewPrice": "{arg0} proposes a new {arg1} price: {arg2}",
   "@reviewProposesANewPrice": {
     "description": "由 {arg0} 发起{arg1}调价提案：{arg2}",
@@ -3788,26 +3758,6 @@
   "@reviewPublishPublicFeedPost": {
     "description": "发布广场动态"
   },
-  "reviewSubscribeToMembership": "Subscribe to membership",
-  "@reviewSubscribeToMembership": {
-    "description": "订阅会员"
-  },
-  "reviewSetCreatorMembershipTiers": "Set creator membership tiers",
-  "@reviewSetCreatorMembershipTiers": {
-    "description": "设置创作者会员档位"
-  },
-  "reviewChangeSubscriptionTier": "Change subscription tier",
-  "@reviewChangeSubscriptionTier": {
-    "description": "更换订阅档位"
-  },
-  "reviewProposeChangingPlatformMembership": "Propose changing platform membership price",
-  "@reviewProposeChangingPlatformMembership": {
-    "description": "发起平台会员调价提案"
-  },
-  "reviewRenameCreatorTier": "Rename creator tier",
-  "@reviewRenameCreatorTier": {
-    "description": "修改创作者档位名称"
-  },
   "reviewInstitutionAccountCount": "Institution account count",
   "@reviewInstitutionAccountCount": {
     "description": "机构账户数量"
@@ -4131,10 +4081,6 @@
   "reviewLegislativeInstitutionCid": "Legislative institution CID",
   "@reviewLegislativeInstitutionCid": {
     "description": "立法机构CID"
-  },
-  "reviewMembershipTier": "Membership tier",
-  "@reviewMembershipTier": {
-    "description": "会员等级"
   },
   "reviewPaymentNetwork": "Payment network",
   "@reviewPaymentNetwork": {
@@ -4859,18 +4805,6 @@
   "reviewVideo": "Video",
   "@reviewVideo": {
     "description": "视频"
-  },
-  "reviewFreedomMembership": "Freedom membership",
-  "@reviewFreedomMembership": {
-    "description": "自由会员"
-  },
-  "reviewDemocracyMembership": "Democracy membership",
-  "@reviewDemocracyMembership": {
-    "description": "民主会员"
-  },
-  "reviewLegacyMembership": "Legacy membership",
-  "@reviewLegacyMembership": {
-    "description": "薪火会员"
   },
   "reviewMonthlyBilling": "Monthly billing",
   "@reviewMonthlyBilling": {
