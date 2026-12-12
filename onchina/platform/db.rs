@@ -75,6 +75,26 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
         target: SchemaVersion { version: 6, tables: 26, columns: 209 },
         sql: "ALTER TABLE subject ADD COLUMN registrar_cid TEXT",
     },
+    SchemaChange {
+        target: SchemaVersion { version: 7, tables: 26, columns: 209 },
+        sql: "ALTER TABLE session DROP CONSTRAINT session_payload_json_check;
+              ALTER TABLE session ADD CONSTRAINT session_payload_json_check CHECK ((
+                  jsonb_typeof(payload_json) = 'object'
+                  AND NOT (payload_json ? 'token')
+                  AND CASE WHEN payload_json->>'kind' = 'personal' THEN
+                      jsonb_typeof(payload_json->'expiresAt') = 'number'
+                      AND jsonb_typeof(payload_json->'identity') = 'object'
+                      AND (payload_json->'identity') ?& ARRAY['cid','wallet','mainWallet','genesisHash','bindingRevision']
+                      AND jsonb_typeof(payload_json->'identity'->'cid') = 'string'
+                      AND payload_json->'identity'->>'wallet' ~ '^0x[0-9a-f]{64}$'
+                      AND payload_json->'identity'->>'mainWallet' ~ '^0x[0-9a-f]{64}$'
+                      AND payload_json->'identity'->>'genesisHash' ~ '^0x[0-9a-f]{64}$'
+                      AND payload_json->'identity'->>'bindingRevision' ~ '^[1-9][0-9]*$'
+                  ELSE
+                      payload_json ?& ARRAY['accountId','institutionCode','candidateId','expiresAt','lastActiveAt'] AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'institutionCode') = 'string' AND jsonb_typeof(payload_json->'candidateId') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'lastActiveAt') = 'number' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$'
+                  END
+              ) IS TRUE)",
+    },
 ];
 
 fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {

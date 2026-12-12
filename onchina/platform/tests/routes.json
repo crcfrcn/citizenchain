@@ -454,6 +454,28 @@
         "institutions::prepare_funds_vote"
       ],
       "owner": "platform"
+    },
+    {
+      "owner": "platform",
+      "group": "auth",
+      "path": "/api/personal/auth/check",
+      "methods": [
+        "get"
+      ],
+      "handlers": [
+        "authentication::personal::check"
+      ]
+    },
+    {
+      "owner": "platform",
+      "group": "auth",
+      "path": "/api/personal/auth/logout",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "authentication::personal::logout"
+      ]
     }
   ],
   "adminMiddleware": [

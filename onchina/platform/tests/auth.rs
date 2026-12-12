@@ -1,6 +1,126 @@
 // Moved auth regression tests, mounted beside their original implementation scopes.
 
 macro_rules! auth_tests {
+    (authentication_personal_login) => {
+        use super::*;
+        use axum::{body::{to_bytes, Body}, http::Request, Router};
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+        use serde_json::{json, Value};
+        use sp_core::{sr25519, Pair};
+        use tower::ServiceExt;
+
+        async fn personal_request(
+            app: &Router,
+            path: &str,
+            input: Option<Value>,
+            token: Option<&str>,
+        ) -> (StatusCode, Value) {
+            let mut request = Request::builder().uri(path);
+            if let Some(token) = token {
+                request = request.header("authorization", format!("Bearer {token}"));
+            }
+            let request = match input {
+                Some(payload) => request.method("POST").header("content-type", "application/json")
+                    .body(Body::from(payload.to_string())),
+                None => request.body(Body::empty()),
+            }.unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let body = to_bytes(response.into_body(), 16_384).await.unwrap();
+            (status, serde_json::from_slice(&body).unwrap())
+        }
+
+        #[tokio::test]
+        #[ignore = "使用独立 onchina_test PostgreSQL 验收真实扫码路由"]
+        async fn three_wallets_use_their_own_qr_signatures_and_an_unbound_session_is_revoked() {
+            let sandbox = crate::database::IsolatedTestDb::new();
+            let app = crate::build_routes(AppState {
+                db: sandbox.db.clone(),
+                rate_limiter: std::sync::Arc::new(crate::LocalRateLimiter::new()),
+                modules: std::sync::Arc::new(crate::modules::ModuleCatalog::new(None)),
+            });
+            let wallets = [1, 2, 3, 4].map(|seed| sr25519::Pair::from_seed(&[seed; 32]));
+            let accounts = wallets.each_ref().map(|wallet| wallet.public().0);
+            let cid = crate::testing::person_cid();
+            let fixture = PersonalBindingFixture {
+                cid: cid.clone(),
+                genesis_hash: [0x45; 32],
+                main: accounts[0],
+                backups: [accounts[1], accounts[2]],
+                revision: 1,
+            };
+            let account = |index: usize| format!("0x{}", hex::encode(accounts[index]));
+            let start = |index: usize, session: &str| {
+                let code = json!({"p":"QR_V1","k":5,"b":{"n":account(index)}});
+                json!({"identityQr":code.to_string(),"origin":"https://onchina.example",
+                    "sessionId":session,"personal":true})
+            };
+            PERSONAL_BINDING.scope(std::cell::RefCell::new(fixture), async {
+                const START: &str = "/api/admin/auth/qr/sign-request";
+                const COMPLETE: &str = "/api/admin/auth/qr/complete";
+                const CHECK: &str = "/api/personal/auth/check";
+                assert_eq!(personal_request(&app, START, Some(start(3, "unbound-test")), None).await.0,
+                    StatusCode::UNAUTHORIZED);
+
+                let mut tokens = Vec::new();
+                for index in 0..3 {
+                    let session = format!("personal-login-{index}");
+                    let (status, challenge) = personal_request(&app, START, Some(start(index, &session)), None).await;
+                    assert_eq!(status, StatusCode::OK, "{challenge}");
+                    let challenge_id = challenge["data"]["challengeId"].as_str().unwrap();
+                    let expires_at = challenge["data"]["expiresAt"].as_i64().unwrap();
+                    let qr: Value = serde_json::from_str(challenge["data"]["loginQrPayload"].as_str().unwrap()).unwrap();
+                    assert_eq!(URL_SAFE_NO_PAD.decode(qr["b"]["u"].as_str().unwrap()).unwrap(), accounts[index]);
+                    let response = |declared, signer: usize| {
+                        let expected = account(declared);
+                        let message = crate::qr::build_signature_message(crate::qr::QrKind::SignResponse,
+                            challenge_id, Some("onchina"), Some(expires_at), &expected);
+                        let signature = wallets[signer].sign(message.as_bytes());
+                        json!({"challengeId":challenge_id,"sessionId":session,"accountId":expected,
+                            "signature":format!("0x{}",hex::encode(signature.0))})
+                    };
+                    let other = (index + 1) % 3;
+                    assert_eq!(personal_request(&app, COMPLETE, Some(response(other, other)), None).await.0,
+                        StatusCode::FORBIDDEN);
+                    assert_eq!(personal_request(&app, COMPLETE, Some(response(index, other)), None).await.0,
+                        StatusCode::UNPROCESSABLE_ENTITY);
+
+                    let (status, logged_in) = personal_request(&app, COMPLETE, Some(response(index, index)), None).await;
+                    assert_eq!(status, StatusCode::OK, "{logged_in}");
+                    assert_eq!(logged_in["data"]["status"], "SUCCESS");
+                    let profile = &logged_in["data"]["personal"];
+                    assert_eq!(profile["cid"], cid);
+                    assert_eq!(profile["wallet"], account(index));
+                    assert_eq!(profile["mainWallet"], account(0));
+                    let token = logged_in["data"]["accessToken"].as_str().unwrap().to_owned();
+                    let (status, check) = personal_request(&app, CHECK, None, Some(&token)).await;
+                    assert_eq!(status, StatusCode::OK, "{check}");
+                    assert_eq!(check["data"], *profile);
+                    assert!(!tokens.contains(&token));
+                    tokens.push(token);
+                }
+
+                PERSONAL_BINDING.with(|binding| {
+                    let mut binding = binding.borrow_mut();
+                    binding.backups[0] = accounts[3];
+                    binding.revision = 2;
+                });
+                assert_eq!(personal_request(&app, CHECK, None, Some(&tokens[1])).await.0,
+                    StatusCode::UNAUTHORIZED);
+                assert_eq!(personal_request(&app, START, Some(start(1, "removed-wallet")), None).await.0,
+                    StatusCode::UNAUTHORIZED);
+                assert_eq!(personal_request(&app, START, Some(start(3, "replacement-wallet")), None).await.0,
+                    StatusCode::OK);
+                PERSONAL_BINDING.with(|binding| {
+                    let mut binding = binding.borrow_mut();
+                    binding.backups[0] = accounts[1];
+                    binding.revision = 1;
+                });
+                assert_eq!(personal_request(&app, CHECK, None, Some(&tokens[1])).await.0,
+                    StatusCode::UNAUTHORIZED, "原令牌已删除，不能因钱包重新绑定而恢复");
+            }).await;
+        }
+    };
     (authentication_action_sign) => {
         // 验证操作签名原文包含执行者CID且字段顺序固定。 / The original text of the verification operation signature contains the executor CID and the field order is fixed.
 

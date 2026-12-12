@@ -182,10 +182,57 @@ export type NodeBindingRequired = {
   candidates: AdminInstitutionCandidate[];
 };
 
+export type PersonalIdentity = {
+  cid: string;
+  wallet: string;
+  mainWallet: string;
+  genesisHash: string;
+  bindingRevision: string;
+};
+
+export type PersonalAuth = PersonalIdentity & { accessToken: string };
+
+const PERSONAL_STORAGE_KEY = 'onchina_personal_auth';
+
+export function readPersonalAuth(): PersonalAuth | null {
+  try {
+    const data: unknown = JSON.parse(sessionStorage.getItem(PERSONAL_STORAGE_KEY) ?? 'null');
+    if (!data || typeof data !== 'object') return null;
+    const value = data as Record<string, unknown>;
+    if (typeof value.accessToken !== 'string' || !value.accessToken || typeof value.cid !== 'string'
+      || typeof value.wallet !== 'string' || typeof value.mainWallet !== 'string'
+      || typeof value.genesisHash !== 'string' || typeof value.bindingRevision !== 'string') return null;
+    return {
+      accessToken: value.accessToken, cid: value.cid, wallet: value.wallet,
+      mainWallet: value.mainWallet, genesisHash: value.genesisHash, bindingRevision: value.bindingRevision,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function savePersonalAuth(auth: PersonalAuth | null) {
+  try {
+    if (auth) sessionStorage.setItem(PERSONAL_STORAGE_KEY, JSON.stringify(auth));
+    else sessionStorage.removeItem(PERSONAL_STORAGE_KEY);
+  } catch {
+    // The current tab can keep the session in memory.
+  }
+}
+
+export function checkPersonalAuth(auth: PersonalAuth): Promise<PersonalIdentity> {
+  return request('/api/personal/auth/check', { headers: { Authorization: `Bearer ${auth.accessToken}` } });
+}
+
+export function personalLogout(auth: PersonalAuth): Promise<void> {
+  return request('/api/personal/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${auth.accessToken}` } });
+}
+
 export type AdminLoginCompleteResult = {
   status: 'SUCCESS' | 'BINDING_REQUIRED';
   accessToken?: string;
   expiresAt?: number;
+  personal?: PersonalIdentity;
   admin?: AdminIdentifyResult;
   binding?: NodeBindingRequired;
 };
@@ -195,6 +242,7 @@ export type AdminQrLoginStatus = {
   message: string;
   accessToken?: string;
   expiresAt?: number;
+  personal?: PersonalIdentity;
   admin?: AdminIdentifyResult;
 };
 
@@ -202,6 +250,7 @@ export async function createAdminQrSignRequest(input: {
   identityQr: string;
   origin: string;
   sessionId: string;
+  personal?: boolean;
 }): Promise<AdminQrSignRequestResult> {
   return request<AdminQrSignRequestResult>('/api/admin/auth/qr/sign-request', {
     method: 'POST',
@@ -529,6 +578,8 @@ export function resolveRoleCapabilities(auth: AdminAuth | null): CapabilitySet {
 
 export interface AuthContextValue {
   auth: AdminAuth | null;
+  personalAuth: PersonalAuth | null;
+  setPersonalAuth: (auth: PersonalAuth | null) => void;
   setAuth: (auth: AdminAuth | null) => void;
   logout: () => void;
   capabilities: CapabilitySet;
@@ -544,6 +595,7 @@ export interface AuthProviderProps {
 
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [auth, setAuthState] = useState<AdminAuth | null>(() => readStoredAuth());
+  const [personalAuth, setPersonalState] = useState(() => readStoredAuth() ? null : readPersonalAuth());
   const authRef = useRef(auth);
   authRef.current = auth;
   const passkeyRequest = useRef(0);
@@ -571,13 +623,21 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   }, [auth]);
 
+  const setPersonalAuth = useCallback((next: PersonalAuth | null) => {
+    setPersonalState(next);
+    savePersonalAuth(next);
+    if (next) setAuthState(null);
+  }, []);
+
   const setAuth = useCallback((next: AdminAuth | null) => {
     setAuthState(next);
-  }, []);
+    if (next) setPersonalAuth(null);
+  }, [setPersonalAuth]);
 
   const logout = useCallback(() => {
     setAuthState(null);
-  }, []);
+    setPersonalAuth(null);
+  }, [setPersonalAuth]);
 
   // ── 401 拦截：token 失效时自动登出 + 提示 ── / ── 401 Interception: Automatic cancellation when token is invalid + prompt ──
   const logoutRef = useRef(logout);
@@ -588,7 +648,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       logoutRef.current();
     });
     return () => setOnUnauthorized(null);
-  }, [auth?.bindingRevision, auth?.personCid, auth?.accessToken, auth?.accountId, auth?.institutionCidNumber, auth?.institutionCode]);
+  }, [auth?.bindingRevision, auth?.personCid, auth?.accessToken, auth?.accountId, auth?.institutionCidNumber, auth?.institutionCode, personalAuth?.accessToken]);
 
   // 换会话或卸载时丢弃尚未结束的状态刷新；不在切页时发起密钥查询。 / Discard the unfinised status refresh when changing the session or uninstalling; do not initiate the key query when cutting the page.
   useEffect(() => {
@@ -598,8 +658,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const capabilities = useMemo(() => resolveRoleCapabilities(auth), [auth]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ auth, setAuth, logout, capabilities, passkeyState, refreshPasskey }),
-    [auth, setAuth, logout, capabilities, passkeyState, refreshPasskey],
+    () => ({ auth, setAuth, personalAuth, setPersonalAuth, logout, capabilities, passkeyState, refreshPasskey }),
+    [auth, setAuth, personalAuth, setPersonalAuth, logout, capabilities, passkeyState, refreshPasskey],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -825,8 +885,9 @@ function createSessionId(): string {
   return `sid-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export function LoginView() {
+export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: PersonalAuth) => void } = {}) {
   const { auth, setAuth } = useAuth();
+  const [personalMode, setPersonalMode] = useState(false);
   const [pendingQrLogin, setPendingQrLogin] = useState<AdminQrSignRequestResult | null>(null);
   const [pendingBinding, setPendingBinding] = useState<NodeBindingRequired | null>(null);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
@@ -864,6 +925,13 @@ export function LoginView() {
     notice.success('登录成功');
   }, [setAuth]);
 
+  const finishPersonalLogin = useCallback((accessToken: string, personal: PersonalIdentity) => {
+    if (!onPersonalLogin) return;
+    onPersonalLogin({ ...personal, accessToken });
+    setPendingQrLogin(null);
+    notice.success('登录成功');
+  }, [onPersonalLogin]);
+
   // 登录第 1 步只收账户码：管理员私钥保管在离线的 CitizenWallet，账户码由它自己就能 / Log in step 1 Only receive the account code: the administrator's private key is kept in the offline CitizenWallet, and the account code can be done by itself.
   // 出示，不需要联网热钱包参与。CID 与管理员姓名一律由链上反查，不信二维码自述。 / Show it, you don't need to participate in the online hot wallet. CID and the administrator's name are all checked on the chain. If you don't believe the QR code, it will be self-reported.
   const onScanIdentity = useCallback(async (raw: string) => {
@@ -881,6 +949,7 @@ export function LoginView() {
         identityQr: raw,
         origin,
         sessionId: sessionId,
+        ...(personalMode ? { personal: true } : {}),
       });
       setNow(Math.floor(Date.now() / 1000));
       setPendingQrLogin(challenge);
@@ -891,7 +960,7 @@ export function LoginView() {
     } finally {
       setChallengeLoading(false);
     }
-  }, []);
+  }, [personalMode]);
 
   const resetIdentityScan = () => {
     setPendingQrLogin(null);
@@ -917,6 +986,10 @@ export function LoginView() {
         notice.success('请选择本次任职机构和岗位');
         return;
       }
+      if (completion.status === 'SUCCESS' && completion.accessToken && completion.personal) {
+        finishPersonalLogin(completion.accessToken, completion.personal);
+        return;
+      }
       if (completion.status === 'SUCCESS' && completion.accessToken && completion.admin) {
         finishLogin(completion.accessToken, completion.admin);
         return;
@@ -925,7 +998,9 @@ export function LoginView() {
         pendingQrLogin.challengeId,
         pendingQrLogin.sessionId,
       );
-      if (status.status === 'SUCCESS' && status.accessToken && status.admin) {
+      if (status.status === 'SUCCESS' && status.accessToken && status.personal) {
+        finishPersonalLogin(status.accessToken, status.personal);
+      } else if (status.status === 'SUCCESS' && status.accessToken && status.admin) {
         finishLogin(status.accessToken, status.admin);
       }
     } catch (err) {
@@ -938,7 +1013,7 @@ export function LoginView() {
     } finally {
       setScanSubmitting(false);
     }
-  }, [finishLogin, pendingQrLogin]);
+  }, [finishLogin, finishPersonalLogin, pendingQrLogin]);
 
   const onConfirmBinding = async () => {
     if (!pendingBinding || !selectedCandidateId) return;
@@ -989,7 +1064,9 @@ export function LoginView() {
           setPendingQrLogin(null);
           return;
         }
-        if (status.status === 'SUCCESS' && status.accessToken && status.admin) {
+        if (status.status === 'SUCCESS' && status.accessToken && status.personal) {
+          finishPersonalLogin(status.accessToken, status.personal);
+        } else if (status.status === 'SUCCESS' && status.accessToken && status.admin) {
           finishLogin(status.accessToken, status.admin);
         }
       } catch (error) {
@@ -1008,7 +1085,7 @@ export function LoginView() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [auth, finishLogin, pendingQrLogin]);
+  }, [auth, finishLogin, finishPersonalLogin, pendingQrLogin]);
 
   return (
     <div
@@ -1059,6 +1136,18 @@ export function LoginView() {
 
       {/* 登录内容区域 / Log in to the content area */}
       <div style={{ padding: '32px 36px 36px' }}>
+        {onPersonalLogin && (
+          <Radio.Group
+            aria-label="登录身份"
+            value={personalMode ? 'personal' : 'institution'}
+            onChange={event => setPersonalMode(event.target.value === 'personal')}
+            disabled={challengeLoading || scanSubmitting || Boolean(pendingQrLogin) || Boolean(pendingBinding)}
+            style={{ marginBottom: 16 }}
+          >
+            <Radio.Button value="personal">个人</Radio.Button>
+            <Radio.Button value="institution">机构岗位</Radio.Button>
+          </Radio.Group>
+        )}
         <CitizenSignaturePanel
           qrTitle={pendingQrLogin ? '定向登录二维码' : '登录请求'}
           qrValue={pendingQrLogin?.loginQrPayload}
@@ -1071,7 +1160,9 @@ export function LoginView() {
           scannerHint={
             pendingQrLogin
               ? '扫描公民钱包生成的签名响应二维码'
-              : '扫描登录用户身份CID号绑定的钱包账户码，核对用户的链上身份和有效任职后生成登录挑战码。'
+              : personalMode
+                ? '扫描本人 CID 绑定的钱包账户码，核对链上个人身份后生成登录挑战码。'
+                : '扫描登录用户身份CID号绑定的钱包账户码，核对用户的链上身份和有效任职后生成登录挑战码。'
           }
           primaryActionText={pendingQrLogin ? '重新扫描账户码' : undefined}
           primaryActionLoading={challengeLoading}

@@ -2047,6 +2047,17 @@ pub mod chain_identity {
         })
     }
 
+    /// 主钱包和当前登记的两个副钱包均属于同一个 CID。
+    pub(crate) fn is_current_cid_wallet(
+        wallet: [u8; 32],
+        main: [u8; 32],
+        backups: Option<[[u8; 32]; 2]>,
+    ) -> bool {
+        wallet == main || backups.is_some_and(|accounts| {
+            accounts[0] != accounts[1] && !accounts.contains(&main) && accounts.contains(&wallet)
+        })
+    }
+
     /// 由当前签名账户读取其唯一有效 CID，并复核 CID → AccountId 正向绑定闭环。 / The current signature account reads its unique valid CID and reviews CID → AccountId positive binding closed loop.
     pub(crate) async fn read_active_cid_number_by_account_id_at(
         storage: &crate::chain_runtime::ChainStorage,
@@ -2076,7 +2087,7 @@ pub mod chain_identity {
             )).await.map_err(|error| error.to_string())?
                 .ok_or_else(|| "CID has no backup bindings".to_string())?;
             let backups = decode_all::<[[u8; 32]; 2]>(backups.encoded(), "BackupAccountsByCid")?;
-            if backups[0] == backups[1] || backups.contains(&current_account_id) || !backups.contains(&account_id) {
+            if !is_current_cid_wallet(account_id, current_account_id, Some(backups)) {
                 return Err("CID backup account binding mismatch".to_string());
             }
         }

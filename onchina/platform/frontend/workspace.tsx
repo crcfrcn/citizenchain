@@ -4,16 +4,17 @@ import { BankOutlined, IdcardOutlined, FolderOpenOutlined, HistoryOutlined, Home
 import type { ReactNode } from 'react';
 import { Segmented, Typography, Empty, Alert, Button, Card, Select, Layout } from 'antd';
 import { RolesView, AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel } from './orgs';
-import type { AdminAuth, CapabilitySet } from './auth';
+import type { AdminAuth, CapabilitySet, PersonalAuth } from './auth';
 import { AccountManageSection, InstitutionFundsPanel } from './accounts';
 import { moduleEntries, moduleView, resolveModuleLanding, workspaceView, initializeModules } from './modules';
-import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, checkAdminAuth, LoginView } from './auth';
+import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, checkAdminAuth, LoginView, checkPersonalAuth, personalLogout } from './auth';
 import { notice } from './controls';
 import type { CidMetaResult } from './codes';
 
 // 机构工作台类型。字段名与后端 workspace DTO 保持 snake_case。 / Type of institutional workbench. The field name and the back-end workspace DTO maintain snake_case.
 
 export type WorkspaceKind =
+  | 'personal'
   | 'registry'
   | 'private'
   | 'judicial'
@@ -537,8 +538,17 @@ function resolveHeaderAdminIdentity(auth: AdminAuth | null): { shortName: string
   return { shortName, familyName: auth.familyName.trim(), givenName: auth.givenName.trim() };
 }
 
+function PersonalLanding({ auth }: { auth: PersonalAuth }) {
+  try {
+    const View = moduleView<{ auth: PersonalAuth }>('personal', 'PersonalWorkspace');
+    return <View key={auth.accessToken} auth={auth} />;
+  } catch {
+    return <Alert type="error" showIcon message="个人工作台暂不可用" />;
+  }
+}
+
 function AppInner() {
-  const { auth, setAuth, capabilities } = useAuth();
+  const { auth, setAuth, personalAuth, setPersonalAuth, capabilities } = useAuth();
   const authRef = useRef(auth);
   authRef.current = auth;
   const requestedModule = new URLSearchParams(window.location.search).get('module');
@@ -555,7 +565,17 @@ function AppInner() {
       // 复用原启动等待状态；资源失败由原错误边界处理，不改变登录凭证。 / Reuse the original startup waiting state; resource failure is handled by the original error boundary, and the login credentials are not changed.
       await initializeModules().catch(() => undefined);
       if (!auth) {
-        setBootstrapping(false);
+        if (personalAuth) {
+          try {
+            const checked = await checkPersonalAuth(personalAuth);
+            if (!cancelled) setPersonalAuth({ ...checked, accessToken: personalAuth.accessToken });
+          } catch {
+            if (!cancelled) {
+                setPersonalAuth(null);
+            }
+          }
+        }
+        if (!cancelled) setBootstrapping(false);
         return;
       }
       try {
@@ -602,7 +622,9 @@ function AppInner() {
 
   const onLogout = () => {
     // best-effort 通知后端销毁 session,不阻塞前端退出。 / Best-effort notifies the back-end to destroy the session without blocking the front-end exit.
-    if (auth) adminLogout(auth);
+    if (auth) void adminLogout(auth).catch(() => {});
+    else if (personalAuth) void personalLogout(personalAuth).catch(() => {});
+    setPersonalAuth(null);
     setAuth(null);
     clearStoredAuth();
     setCidMeta(null);
@@ -666,7 +688,7 @@ function AppInner() {
             </Typography.Text>
           </div>
         </div>
-        {auth && (
+        {(auth || personalAuth) && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Typography.Text
               style={{
@@ -691,7 +713,7 @@ function AppInner() {
                 </>
               )}
               <span>
-                {`${headerAdminIdentity.familyName}${headerAdminIdentity.givenName}` || '暂未设置'}
+                {personalAuth?.cid ?? (`${headerAdminIdentity.familyName}${headerAdminIdentity.givenName}` || '暂未设置')}
               </span>
             </Typography.Text>
             <Button
@@ -725,6 +747,10 @@ function AppInner() {
         >
           <Card bordered={false} style={{ width: 520, maxWidth: '92vw' }} loading />
         </Content>
+      ) : personalAuth ? (
+        <Content style={{ position: 'relative', zIndex: 1, padding: '16px 24px 24px' }}>
+          <PersonalLanding auth={personalAuth} />
+        </Content>
       ) : !auth ? (
         <Content
           style={{
@@ -737,7 +763,7 @@ function AppInner() {
             minHeight: 'calc(100vh - 72px)',
           }}
         >
-          <LoginView />
+          <LoginView onPersonalLogin={setPersonalAuth} />
         </Content>
       ) : (
         <Content style={{ position: 'relative', zIndex: 1, padding: '16px 24px 24px' }}>

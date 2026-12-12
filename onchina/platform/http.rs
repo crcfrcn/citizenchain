@@ -272,6 +272,14 @@ pub(crate) async fn health(State(state): State<AppState>) -> impl IntoResponse {
 pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
     vec![
         modules::model::ModuleRoute::new(
+            "auth", "/api/personal/auth/check", &["GET"],
+            get(authentication::personal::check),
+        ),
+        modules::model::ModuleRoute::new(
+            "auth", "/api/personal/auth/logout", &["POST"],
+            post(authentication::personal::logout),
+        ),
+        modules::model::ModuleRoute::new(
             "auth",
             "/api/admin/auth/check",
             &["GET"],

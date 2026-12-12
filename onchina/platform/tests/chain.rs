@@ -8,6 +8,19 @@ macro_rules! chain_tests {
         use codec::Encode;
 
         #[test]
+        fn personal_wallet_membership_accepts_main_and_each_current_backup() {
+            let [main, first, second, replacement] = [1, 2, 3, 4].map(|byte| [byte; 32]);
+            for wallet in [main, first, second] {
+                assert!(is_current_cid_wallet(wallet, main, Some([first, second])));
+            }
+            assert!(!is_current_cid_wallet(replacement, main, Some([first, second])));
+            assert!(!is_current_cid_wallet(first, main, Some([replacement, second])));
+            assert!(is_current_cid_wallet(replacement, main, Some([replacement, second])));
+            assert!(!is_current_cid_wallet(first, main, Some([first, first])));
+            assert!(!is_current_cid_wallet(first, main, Some([main, first])));
+        }
+
+        #[test]
         fn active_binding_requires_positive_revision() {
             let snapshot = FinalizedCitizenIdentity {
                 genesis_hash: [0; 32],
