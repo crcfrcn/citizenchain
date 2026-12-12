@@ -723,7 +723,7 @@ fn archive_default_survives_257_finalized_blocks_and_restart() {
 
 #[cfg(feature = "runtime-tests")]
 #[test]
-fn pruned_512_discards_old_state_and_body_but_keeps_headers_and_current_state() {
+fn pruned_128_discards_old_state_and_body_but_keeps_headers_and_current_state() {
     pruning_finalized_blocks_and_restart(true);
 }
 
@@ -739,7 +739,7 @@ fn pruning_finalized_blocks_and_restart(pruned: bool) {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let mut config = test_config(if pruned {"pruned-restart"} else {"archive-restart"}, rt.handle().clone());
     let root = config.base_path.path().to_path_buf();
-    let args = if pruned {vec!["node","--tmp","--state-pruning=512","--blocks-pruning=512"]} else {vec!["node","--tmp"]};
+    let args = if pruned {vec!["node","--tmp","--state-pruning=128","--blocks-pruning=128"]} else {vec!["node","--tmp"]};
     let cli = crate::cli::Cli::parse_archive_from(args).unwrap();
     let defaults = cli
         .run
@@ -799,7 +799,8 @@ fn pruning_finalized_blocks_and_restart(pruned: bool) {
     let law = sp_storage::StorageKey(nodeguard::constitution::storage_key::law(0));
     let initial_law = partial.client.storage(initial_hash, &law).unwrap().unwrap();
     let mut first = initial_hash;
-    let count = if pruned {513} else {257};
+    let mut second = initial_hash;
+    let count = if pruned {129} else {257};
     println!("SDK模式重启：开始{count}个真实执行块，pruned={pruned}");
     for number in 1..=count {
         let mut params = legal_remark_block_params(&partial.client);
@@ -819,6 +820,8 @@ fn pruning_finalized_blocks_and_restart(pruned: bool) {
         assert_eq!(partial.client.info().finalized_number, number);
         if number == 1 {
             first = hash;
+        } else if number == 2 {
+            second = hash;
         }
         if number % 64 == 0 {
             println!("归档重启：已最终确定{number}块");
@@ -829,8 +832,11 @@ fn pruning_finalized_blocks_and_restart(pruned: bool) {
         let best=partial.client.info().best_hash;
         assert_eq!(partial.client.storage(best,&law).unwrap(),Some(initial_law.clone()));
         if pruned {
-            assert!(partial.client.storage(first,&law).is_err(),"超过512窗口的状态应由SDK裁剪");
-            assert!(partial.client.block_body(first).unwrap().is_none(),"过期正文应由SDK裁剪");
+            // 高度 129 时，第 1 块已出窗口，第 2 块仍在 128 块窗口内。
+            assert!(partial.client.storage(first, &law).is_err(), "窗口外状态应由 SDK 剪裁");
+            assert!(partial.client.block_body(first).unwrap().is_none(), "窗口外正文应由 SDK 剪裁");
+            assert_eq!(partial.client.storage(second, &law).unwrap(), Some(initial_law.clone()));
+            assert!(partial.client.block_body(second).unwrap().is_some(), "窗口内最早的正文应保留");
         } else {
             assert_eq!(partial.client.storage(initial_hash,&law).unwrap(),Some(initial_law.clone()));
             assert!(partial.client.block_body(first).unwrap().is_some());

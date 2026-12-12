@@ -113,7 +113,7 @@ macro_rules! tx_tests {
             let mut ctx = AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
-                role_code: "REGISTRAR".into(),
+                roles: vec![crate::authentication::login::AdminRole { code: "REGISTRAR".into(), province: None, city: None, town: None }],
                 account_id: "active".into(),
                 institution_cid_number: "fixture".into(),
                 institution_code: "FRG".into(),
@@ -181,7 +181,7 @@ macro_rules! tx_tests {
             let permission = entitybase::RoleBusinessPermission {
                 role_subject: entitybase::RoleSubject {
                     cid_number: ctx.institution_cid_number.as_bytes().to_vec(),
-                    role_code: ctx.role_code.as_bytes().to_vec(),
+                    role_code: ctx.role().unwrap().code.as_bytes().to_vec(),
                 },
                 business_action_id: entitybase::BusinessActionId {
                     module_tag: b"pub-mgmt".to_vec(),
@@ -228,7 +228,7 @@ macro_rules! tx_tests {
             let ctx = AdminAuthContext {
                 wallet_epoch: "2".into(),
                 person_cid: crate::testing::person_cid(),
-                role_code: "REGISTRAR".into(),
+                roles: vec![crate::authentication::login::AdminRole { code: "REGISTRAR".into(), province: None, city: None, town: None }],
                 account_id: "same-address".into(),
                 institution_cid_number: "original".into(),
                 institution_code: "FRG".into(),
@@ -336,7 +336,7 @@ macro_rules! tx_tests {
 
         #[test]
         fn funds_completed_receipt_is_read_only_and_bound_to_original_person_and_institution() {
-            let ctx=AdminAuthContext {wallet_epoch:"1".into(),person_cid:crate::testing::person_cid(),role_code:"TREASURY".into(),account_id:format!("0x{}","11".repeat(32)),institution_cid_number:"institution".into(),institution_code:"SFLP".into(),admin_level:None,family_name:String::new(),given_name:String::new(),scope_province_name:None,scope_city_name:None,scope_town_name:None,short_name:None};
+            let ctx=AdminAuthContext {wallet_epoch:"1".into(),person_cid:crate::testing::person_cid(),roles: vec![crate::authentication::login::AdminRole { code: "TREASURY".into(), province: None, city: None, town: None }],account_id:format!("0x{}","11".repeat(32)),institution_cid_number:"institution".into(),institution_code:"SFLP".into(),admin_level:None,family_name:String::new(),given_name:String::new(),scope_province_name:None,scope_city_name:None,scope_town_name:None,short_name:None};
             let mut session=chain_session_with_context(serde_json::json!({
                 "origin_person_cid":ctx.person_cid,"origin_institution_cid":"institution","cid_number":"institution",
                 "finalized_tx_hash":format!("0x{}","aa".repeat(32)),"finalized_block_number":99,"finalized_block_hash":format!("0x{}","bb".repeat(32))

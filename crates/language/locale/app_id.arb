@@ -2060,7 +2060,7 @@
   "walletInputHidden": "Masukan frasa pemulihan disembunyikan",
   "剪裁全节点": "Node penuh dengan pemangkasan",
   "保留全部主链历史，清理淘汰分叉。": "Simpan seluruh riwayat kanonis dan hapus cabang yang ditinggalkan.",
-  "保留最近512个最终块的数据，减少存储占用。": "Simpan data 512 blok final terbaru untuk mengurangi penggunaan disk.",
+  "保留最近128个最终块的数据，减少存储占用。": "Simpan data 128 blok final terbaru untuk mengurangi penggunaan disk.",
   "已保存，重启节点后生效。": "Disimpan. Berlaku setelah node dimulai ulang.",
   "未运行": "Tidak berjalan"
 }

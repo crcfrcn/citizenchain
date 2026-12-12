@@ -155,6 +155,12 @@ pub mod rules {
             self.nationwide || self.provinces.iter().any(|p| p == province)
         }
 
+        pub fn select_province<'a>(&'a self, requested: Option<&'a str>) -> Option<&'a str> {
+            let province = requested.map(str::trim).filter(|name| !name.is_empty())
+                .or(self.locked_province_name.as_deref())?;
+            self.includes_province(province).then_some(province)
+        }
+
         /// 判断某市是否在范围内。cities 为空时视为"不限市"。 / Judge whether a city is within the scope. When cities are empty, they are regarded as "unlimited cities".
         pub fn includes_city(&self, city: &str) -> bool {
             self.cities.is_empty() || self.cities.iter().any(|c| c == city)
@@ -181,11 +187,12 @@ pub mod rules {
             return VisibleScope::own(&ctx.institution_cid_number);
         }
         if crate::chain_runtime::is_tier1_registry(&ctx.institution_code) {
-            return ctx
-                .scope_province_name
-                .clone()
-                .map(VisibleScope::province)
-                .unwrap_or_else(VisibleScope::empty);
+            let provinces = ctx.province_names();
+            return match provinces.as_slice() {
+                [] => VisibleScope::empty(),
+                [province] => VisibleScope::province(province.clone()),
+                _ => VisibleScope { provinces, can_write: true, ..VisibleScope::empty() },
+            };
         }
         match ctx.admin_level.as_deref() {
             Some("NATIONAL") => VisibleScope::national(),

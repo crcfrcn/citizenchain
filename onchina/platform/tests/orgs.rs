@@ -8,7 +8,7 @@ macro_rules! orgs_tests {
             super::AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
-                role_code: "PROVINCE_COMMISSIONER_GZ".into(),
+                roles: vec![crate::authentication::login::AdminRole { code: "PROVINCE_COMMISSIONER_GZ".into(), province: Some("贵州省".into()), city: None, town: None }],
                 account_id: format!("0x{}", "11".repeat(32)),
                 institution_cid_number: "fixture-federal-registry".into(),
                 institution_code: "FRG".into(),
@@ -62,7 +62,7 @@ macro_rules! orgs_tests {
             let mut current = previous.clone();
             current.institution_cid_number = "fixture-city-registry".into();
             current.institution_code = "CREG".into();
-            current.role_code = "REGISTRAR".into();
+            current.roles[0].code = "REGISTRAR".into();
             current.admin_level = Some("CITY".into());
             current.scope_province_name = Some("安徽省".into());
             current.scope_city_name = Some("合肥市".into());

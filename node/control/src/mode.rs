@@ -85,7 +85,7 @@ impl NodeMode {
     pub fn pruning_arg(self) -> &'static str {
         match self {
             Self::Canon => "archive-canonical",
-            Self::Pruned => "512",
+            Self::Pruned => "128",
         }
     }
 
@@ -172,7 +172,7 @@ fn node_mode_options(required: bool) -> Vec<NodeModeOption> {
             label: "剪裁全节点",
             implementation_status: NodeModeStatus::Active,
             enabled: !required,
-            description: "保留最近512个最终块的数据，减少存储占用。",
+            description: "保留最近128个最终块的数据，减少存储占用。",
         },
     ]
 }

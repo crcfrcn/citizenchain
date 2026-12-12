@@ -140,7 +140,7 @@ Kurulum paketini indirin ve yerel çalıştırma sürecine girmek için ana sayf
 Ayarlarda iki düğüm modu bulunur. Seçim kaydedilir ve düğümün sonraki başlangıcında uygulanır.
 
 - **Arşiv tam düğüm (canon, varsayılan)**: Kanonik zincirin tüm geçmişini korur ve terk edilmiş dalları siler.
-- **Budanmış tam düğüm (pruned)**: Disk kullanımını azaltmak için son 512 kesinleşmiş bloğun verilerini korur.
+- **Budanmış tam düğüm (pruned)**: Disk kullanımını azaltmak için son 128 kesinleşmiş bloğun verilerini korur.
 
 Eksiksiz geçmiş durum kanıtları sağlayan birlikte çalışabilirlik hizmetleri arşiv tam düğümleri kullanmalıdır.
 

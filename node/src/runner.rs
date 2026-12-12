@@ -175,7 +175,7 @@ fn node_args(
         format!("/ip4/0.0.0.0/tcp/{listen_port}/wss"),
         "--listen-addr".into(),
         format!("/ip6/::/tcp/{listen_port}/wss"),
-        // 两种模式均直接传给SDK；Full同步建立完整正典历史。 / Pass both modes directly to the SDK and use full synchronization.
+        // 历史状态与区块正文共用节点模式参数；首次同步时两种模式均从创世逐块验证。 / Use the same mode argument for state and block bodies; both modes verify blocks from genesis when starting fresh.
         "--state-pruning".into(),
         mode.pruning_arg().into(),
         "--blocks-pruning".into(),

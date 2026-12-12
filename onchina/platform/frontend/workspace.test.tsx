@@ -19,7 +19,7 @@ describe('当前会话的密钥状态与工作台首屏', () => {
     const React = await import('react');
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(document.getElementById('root')!);
-    const auth = { walletEpoch:'1',personCid:'fixture-person',roleCode:'REGISTRAR', setupRequired: false, accessToken: 'fixture-session', accountId: 'fixture-account', institutionCidNumber: 'fixture-institution',
+    const auth = { walletEpoch:'1',personCid:'fixture-person',roleCodes:['REGISTRAR'],scopeProvinceNames:['贵州省'], setupRequired: false, accessToken: 'fixture-session', accountId: 'fixture-account', institutionCidNumber: 'fixture-institution',
       institutionCode: 'FRG', familyName: '测', givenName: '试', workspace: { workspace_kind: 'registry' } } as import('./auth').AdminAuth;
     return { React, root, auth, dispose: async () => {
       await React.act(async () => root.unmount());
@@ -128,7 +128,7 @@ describe('宿主登录后顶部入口', () => {
     const React = await import('react');
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(document.getElementById('root')!);
-    const auth = { walletEpoch:'1',personCid:'fixture-person',roleCode:'REGISTRAR', setupRequired: false, accessToken: 'key-session', accountId: 'key-account', institutionCidNumber: 'key-institution', institutionCode: 'FRG', familyName: '测', givenName: '试', workspace: { workspace_kind: 'registry' } };
+    const auth = { walletEpoch:'1',personCid:'fixture-person',roleCodes:['REGISTRAR'],scopeProvinceNames:['贵州省'], setupRequired: false, accessToken: 'key-session', accountId: 'key-account', institutionCidNumber: 'key-institution', institutionCode: 'FRG', familyName: '测', givenName: '试', workspace: { workspace_kind: 'registry' } };
     vi.doMock('./modules', async original => ({ ...await original<typeof import('./modules')>(), initializeModules: async () => {}, workspaceView: () => () => React.createElement('span', null, '业务工作台') }));
     vi.doMock('./auth', async original => ({ ...await original<typeof import('./auth')>(), LoginView: () => {
       const { setAuth } = useAuth(); return React.createElement('button', { onClick: () => setAuth(auth as never) }, '测试登录');

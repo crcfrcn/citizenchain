@@ -26,7 +26,7 @@ async fn an_institution_session_cannot_read_the_personal_profile_route() {
     let context = AdminAuthContext {
         wallet_epoch: "4".into(),
         person_cid: "person".into(),
-        role_code: "role".into(),
+        roles: vec![onchina::authentication::login::AdminRole { code: "role".into(), province: None, city: None, town: None }],
         account_id: "wallet".into(),
         institution_cid_number: "institution".into(),
         institution_code: "FRG".into(),

@@ -152,8 +152,8 @@ pub(crate) mod government {
                 manifest_version: None,
                 catalog_status: None,
             };
-            if let (Some(locked), Some(requested)) = (&scope.locked_province_name, &query.province_name) {
-                if locked != requested {
+            if let Some(requested) = &query.province_name {
+                if !scope.includes_province(requested) {
                     return Json(ApiResponse {
                         code: 0,
                         message: "ok".to_string(),
@@ -182,39 +182,31 @@ pub(crate) mod government {
                     .into_response();
                 }
             }
-            let Some(province) = scope
-                .locked_province_name
-                .clone()
-                .or_else(|| query.province_name.clone())
+            let province = scope.select_province(query.province_name.as_deref());
+            let province_names: Vec<_> = match province {
+                Some(name) => vec![name],
+                None => scope.provinces.iter().map(String::as_str).collect(),
+            };
+            let Some(province_codes) = province_names.iter().map(|name| province_code_by_name(name))
+                .collect::<Option<Vec<_>>>().filter(|codes| !codes.is_empty())
             else {
                 return api_error(StatusCode::FORBIDDEN, 1003, "province scope required");
             };
-            let city = scope
-                .locked_city_name
-                .clone()
-                .or_else(|| query.city_name.clone());
-            let town = scope
-                .locked_town_name
-                .clone()
-                .or_else(|| query.town_name.clone());
-            let Some(province_code) = province_code_by_name(&province) else {
-                return api_error(StatusCode::BAD_REQUEST, 1001, "unknown province");
-            };
-            let city_code = match city.as_deref() {
-                Some(city_name) => match city_code_by_name(&province, city_name) {
+            let city = scope.locked_city_name.as_deref().or(query.city_name.as_deref());
+            let town = scope.locked_town_name.as_deref().or(query.town_name.as_deref());
+            let city_code = match city {
+                Some(city) => match province.and_then(|name| city_code_by_name(name, city)) {
                     Some(code) => Some(code),
                     None => return api_error(StatusCode::BAD_REQUEST, 1001, "unknown city"),
                 },
                 None => None,
             };
-            // 镇级管理员只见本镇公权机构;镇维度要求省+市齐备(china.sqlite 真源校验)。 / The township-level administrator only sees the public authority of the town; the town dimension requires the province + city to be complete (china.sqlite true source verification).
-            let town_code = match (city.as_deref(), town.as_deref()) {
-                (Some(city_name), Some(town_name)) => {
-                    match town_code_by_name(&province, city_name, town_name) {
-                        Some(code) => Some(code),
-                        None => return api_error(StatusCode::BAD_REQUEST, 1001, "unknown town"),
-                    }
-                }
+            let town_code = match (province, city, town) {
+                (Some(province), Some(city), Some(town)) => match town_code_by_name(province, city, town) {
+                    Some(code) => Some(code),
+                    None => return api_error(StatusCode::BAD_REQUEST, 1001, "unknown town"),
+                },
+                (_, _, Some(_)) => return api_error(StatusCode::BAD_REQUEST, 1001, "unknown town"),
                 _ => None,
             };
             let page_size = query.page_size.unwrap_or(300).clamp(1, 300);
@@ -234,7 +226,7 @@ pub(crate) mod government {
             super::service::list_official(
                 &state,
                 &query,
-                province_code,
+                &province_codes,
                 city_code,
                 town_code,
                 offset,
@@ -250,7 +242,7 @@ pub(crate) mod government {
         pub(crate) fn list_official(
             state: &AppState,
             query: &super::handler::ListOfficialInstitutionQuery,
-            province_code: &str,
+            province_codes: &[&str],
             city_code: Option<&str>,
             town_code: Option<&str>,
             offset: usize,
@@ -263,7 +255,7 @@ pub(crate) mod government {
                 .map(str::trim)
                 .filter(|v| !v.is_empty());
             let mut page = match state.db.list_official_institutions_scope(
-                province_code,
+                province_codes,
                 city_code,
                 town_code,
                 keyword,
@@ -1119,6 +1111,30 @@ pub(crate) mod registration {
         Ok(ctx)
     }
 
+    async fn registration_actor(
+        state: &AppState,
+        ctx: &AdminAuthContext,
+        target: &str,
+        institution: code::InstitutionCode,
+    ) -> Result<AdminAuthContext, Response> {
+        use entitybase::business_action::{
+            ACTION_REGISTER_INSTITUTION, MODULE_INSTITUTION_REGISTRATION,
+        };
+        let roles: Vec<_> = ctx.roles.iter().filter(|role| {
+            primitives::institution_constraints::registry_role_in_scope(
+                ctx.institution_cid_number.as_bytes(), role.code.as_bytes(), target.as_bytes(), institution,
+            )
+        }).cloned().collect();
+        if roles.is_empty() {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前岗位不能登记该机构"));
+        }
+        let candidates = ctx.clone().with_roles(roles);
+        onchina::authentication::login::select_permission_role(
+            state, &candidates, Some(MODULE_INSTITUTION_REGISTRATION),
+            Some(ACTION_REGISTER_INSTITUTION), None,
+        ).await
+    }
+
     fn registration_kind(
         institution: &str,
         parent: Option<&str>,
@@ -1279,12 +1295,8 @@ pub(crate) mod registration {
                 },
             )
             .map_err(registration_error)?;
-            if !primitives::institution_constraints::registry_role_in_scope(
-                ctx.institution_cid_number.as_bytes(),
-                ctx.role_code.as_bytes(),
-                target.as_bytes(),
-                code,
-            ) || parent.is_some_and(|cid| {
+            registration_actor(&state, &ctx, &target, code).await?;
+            if parent.is_some_and(|cid| {
                 !primitives::institution_constraints::institution_parent_covers(
                     cid.as_bytes(),
                     target.as_bytes(),
@@ -1325,6 +1337,7 @@ pub(crate) mod registration {
         full_name: String,
         subject_property: Option<String>,
         city_name: Option<String>,
+        province_name: Option<String>,
         #[serde(default)]
         field: CheckNameField,
     }
@@ -1356,9 +1369,7 @@ pub(crate) mod registration {
             let scope = match query.subject_property.as_deref().map(str::trim) {
                 Some("G") => {
                     let visible = get_visible_scope(&ctx);
-                    let province = visible
-                        .locked_province_name
-                        .as_deref()
+                    let province = visible.select_province(query.province_name.as_deref())
                         .ok_or_else(|| registration_error("缺少登记省份"))?;
                     let city = query
                         .city_name
@@ -1427,9 +1438,7 @@ pub(crate) mod registration {
         };
         let ctx = require_registration_permission(state, headers).await?;
         let scope = get_visible_scope(&ctx);
-        let province = scope
-            .locked_province_name
-            .as_deref()
+        let province = scope.select_province(input.province_name.as_deref())
             .ok_or_else(|| registration_error("缺少登记省份"))?;
         let city = input.city_name.trim();
         precheck_institution_create_scope(
@@ -1503,18 +1512,8 @@ pub(crate) mod registration {
         }) {
             return Err(registration_error("机构所在地不符合所属法人的地域范围"));
         }
-        if !primitives::institution_constraints::registry_role_in_scope(
-            ctx.institution_cid_number.as_bytes(),
-            ctx.role_code.as_bytes(),
-            cid.as_bytes(),
-            code,
-        ) {
-            return Err(api_error(
-                StatusCode::FORBIDDEN,
-                1003,
-                "当前岗位不能登记该机构",
-            ));
-        }
+        let ctx = registration_actor(state, &ctx, &cid, code).await?;
+        let role = ctx.role().ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "岗位已失效"))?;
         let ordinary = entitybase::business_action::is_ordinary_institution(code, cid.as_bytes());
         let members = input
             .governance_members
@@ -1658,7 +1657,7 @@ pub(crate) mod registration {
                 cid.as_bytes(),
                 &registration,
                 ctx.institution_cid_number.as_bytes(),
-                ctx.role_code.as_bytes(),
+                role.code.as_bytes(),
             )
                 .encode(),
         );
@@ -1850,8 +1849,8 @@ pub(crate) mod registration {
             manifest_version: None,
             catalog_status: None,
         };
-        if let (Some(locked), Some(requested)) = (&scope.locked_province_name, &query.province_name) {
-            if locked != requested {
+        if let Some(requested) = &query.province_name {
+            if !scope.includes_province(requested) {
                 return Json(ApiResponse {
                     code: 0,
                     message: "ok".to_string(),
@@ -1870,22 +1869,19 @@ pub(crate) mod registration {
                 .into_response();
             }
         }
-        let Some(province_name) = scope
-            .locked_province_name
-            .as_deref()
-            .or(query.province_name.as_deref())
+        let province = scope.select_province(query.province_name.as_deref());
+        let province_names: Vec<_> = match province {
+            Some(name) => vec![name],
+            None => scope.provinces.iter().map(String::as_str).collect(),
+        };
+        let Some(province_codes) = province_names.iter().map(|name| province_code_by_name(name))
+            .collect::<Option<Vec<_>>>().filter(|codes| !codes.is_empty())
         else {
             return api_error(StatusCode::FORBIDDEN, 1003, "province scope required");
         };
-        let Some(province_code) = province_code_by_name(province_name) else {
-            return api_error(StatusCode::BAD_REQUEST, 1001, "unknown province");
-        };
-        let city_code = match scope
-            .locked_city_name
-            .as_deref()
-            .or(query.city_name.as_deref())
-        {
-            Some(city_name) => match city_code_by_name(province_name, city_name) {
+        let city = scope.locked_city_name.as_deref().or(query.city_name.as_deref());
+        let city_code = match city {
+            Some(city_name) => match province.and_then(|name| city_code_by_name(name, city_name)) {
                 Some(code) => Some(code),
                 None => return api_error(StatusCode::BAD_REQUEST, 1001, "unknown city"),
             },
@@ -1894,7 +1890,7 @@ pub(crate) mod registration {
         let page = match state.db.list_institutions_exact(
             filter,
             query.private_type.as_deref(),
-            province_code,
+            &province_codes,
             city_code,
             query.q.as_deref().unwrap_or(""),
             query.cursor.as_deref(),
@@ -2068,11 +2064,10 @@ pub(crate) mod registration {
         payload: &serde_json::Value,
     ) -> Result<(), String> {
         let scope = onchina::authorization::rules::get_visible_scope(ctx);
-        check_locked_field(
-            scope.locked_province_name.as_deref(),
-            payload.get("provinceName").and_then(|v| v.as_str()),
-            "province",
-        )?;
+        let province = payload.get("provinceName").and_then(|v| v.as_str());
+        if scope.select_province(province).is_none() {
+            return Err("http:forbidden:institution out of current admin scope".into());
+        }
         check_locked_field(
             scope.locked_city_name.as_deref(),
             payload.get("cityName").and_then(|v| v.as_str()),
@@ -2135,6 +2130,7 @@ pub(crate) mod roles {
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     pub(crate) struct PrepareRegisterInstitutionRolesInput {
         pub cid_number: String,
+        #[serde(default)]
         pub actor_role_code: String,
         pub expected_state_hash: String,
         pub initial_threshold: Option<u32>,
@@ -2157,20 +2153,23 @@ pub(crate) mod roles {
     ) -> axum::response::Response {
         let result=async {
             let ctx=require_admin_any(&state,&headers)?;authorization::rules::ensure_registry_admin(&ctx)?;
-            if input.actor_role_code!=ctx.role_code {return Err(api_error(StatusCode::FORBIDDEN,1003,"办理岗位与所选会话不一致"));}
             let snapshot=fetch_registration_snapshot(&input.cid_number).await.map_err(read_error)?;
             super::directory::require_registrar(&ctx, &input.cid_number, Some(snapshot.block_hash)).await?;
             let hash=hex::decode(input.expected_state_hash.strip_prefix("0x").ok_or_else(||input_error("登记状态哈希无效".into()))?).map_err(|_|input_error("登记状态哈希无效".into()))?;
             if hash.as_slice()!=snapshot.state_hash() {return Err(api_error(StatusCode::CONFLICT,1007,"岗位登记状态已变化，请重新审阅"));}
             let actor=chain_runtime::identity_from_binding_parts(&ctx.institution_code,Some(&ctx.institution_cid_number)).map_err(read_error)?;
             let roles=fetch_registration_roles_at(&actor,&ctx.account_id,&input.cid_number,snapshot.block_hash).await.map_err(read_error)?;
-            select_registration_role(&roles,Some(&ctx.role_code)).map_err(|e|api_error(StatusCode::FORBIDDEN,1003,e))?;
+            let choices: Vec<_> = roles.into_iter()
+                .filter(|choice| ctx.roles.iter().any(|role| role.code == choice.role_code)).collect();
+            let requested = input.actor_role_code.trim();
+            let role = select_registration_role(&choices, (!requested.is_empty()).then_some(requested))
+                .map_err(|e|api_error(StatusCode::FORBIDDEN,1003,e))?;
             let (role_mutations,assignment_changes)=parse_role_action(&snapshot,&input.role_mutations,&input.assignment_changes,true).map_err(input_error)?;
             if role_mutations.is_empty()&&assignment_changes.is_empty(){return Err(input_error("岗位登记内容不能为空".into()));}
             validate_action_people(&snapshot,&role_mutations,&assignment_changes).await.map_err(input_error)?;
-            let call=encode_register_institution_roles(&RegisterInstitutionRolesArgs {is_private:snapshot.module_tag()==b"pri-mgmt",cid_number:input.cid_number.as_bytes().to_vec(),action:entitybase::InstitutionRoleRegistration{role_mutations,assignment_changes},institution_code:snapshot.institution.institution_code,actor_cid_number:ctx.institution_cid_number.as_bytes().to_vec(),actor_role_code:ctx.role_code.as_bytes().to_vec(),expected_state_hash:snapshot.state_hash(),initial_threshold:input.initial_threshold});
+            let call=encode_register_institution_roles(&RegisterInstitutionRolesArgs {is_private:snapshot.module_tag()==b"pri-mgmt",cid_number:input.cid_number.as_bytes().to_vec(),action:entitybase::InstitutionRoleRegistration{role_mutations,assignment_changes},institution_code:snapshot.institution.institution_code,actor_cid_number:ctx.institution_cid_number.as_bytes().to_vec(),actor_role_code:role.as_bytes().to_vec(),expected_state_hash:snapshot.state_hash(),initial_threshold:input.initial_threshold});
             let proof=authentication::passkey::require_passkey_assertion(&state,&headers,&ctx.account_id)?;
-            build_chain_sign_output(&state,InstitutionChainSignRequest{account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:PURPOSE_INSTITUTION_REGISTER_ROLES,call_data:call.call_data,chain_action:call.action,context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":ctx.role_code,"op":"register_roles"})},&proof).await
+            build_chain_sign_output(&state,InstitutionChainSignRequest{account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:PURPOSE_INSTITUTION_REGISTER_ROLES,call_data:call.call_data,chain_action:call.action,context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":role,"op":"register_roles"})},&proof).await
         }.await;
         match result {
             Ok(data) => Json(ApiResponse {
@@ -2201,7 +2200,9 @@ pub(crate) mod roles {
             Option<u32>,
         ) = DecodeAll::decode_all(&mut &session.call_data[2..])
             .map_err(|_| input_error("岗位登记调用损坏".into()))?;
-        if actor != ctx.institution_cid_number.as_bytes() || role != ctx.role_code.as_bytes() {
+        if actor != ctx.institution_cid_number.as_bytes()
+            || ctx.role().is_none_or(|assignment| role != assignment.code.as_bytes())
+        {
             return Err(api_error(
                 StatusCode::FORBIDDEN,
                 1003,
@@ -2235,7 +2236,7 @@ pub(crate) mod roles {
         let choices = fetch_registration_roles_at(&identity, &ctx.account_id, cid, snapshot.block_hash)
             .await
             .map_err(read_error)?;
-        select_registration_role(&choices, Some(&ctx.role_code))
+        select_registration_role(&choices, ctx.role().map(|role| role.code.as_str()))
             .map_err(|e| api_error(StatusCode::FORBIDDEN, 1003, e))?;
         validate_action_people(
             &snapshot,

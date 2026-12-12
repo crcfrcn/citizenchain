@@ -1606,6 +1606,15 @@ pub mod chain_runtime {
             return Ok(None);
         };
         let person = String::from_utf8(person).map_err(|_| "person CID is not UTF-8")?;
+        find_active_memberships_at(&view, account, &person).await.map(Some)
+    }
+
+    /// 从已验证扫码账户的同一最终块读取机构任职。 / Read institutional assignments at the same finalized block as the scanned wallet.
+    pub(crate) async fn find_active_memberships_at(
+        view: &FinalizedChainView,
+        account: [u8; 32],
+        person: &str,
+    ) -> Result<Vec<ActiveMembership>, String> {
         // 先扫描真实任职记录筛选人员，再读取命中机构；不逐一查询全量机构目录。 / Scan the real service record to screen the personnel first, and then read the hit institutions; do not query the full institutional catalog one by one.
         let mut candidates = BTreeMap::new();
         for owner in [EntityPallet::Public, EntityPallet::Private] {
@@ -1658,7 +1667,7 @@ pub mod chain_runtime {
             if console_login_block_reason(&code).is_some() {
                 continue;
             }
-            let snapshot = crate::institutions::registration_snapshot_at(&cid, &view).await?;
+            let snapshot = crate::institutions::registration_snapshot_at(&cid, view).await?;
             if snapshot.owner != owner {
                 return Err("assignment namespace mismatch".into());
             }
@@ -1666,7 +1675,7 @@ pub mod chain_runtime {
                 entity_pallets: vec![owner],
                 cid_number: cid.clone(),
             };
-            for a in crate::institutions::fetch_active_assignments_at(&identity, &view, Some(&signer))
+            for a in crate::institutions::fetch_active_assignments_at(&identity, view, Some(&signer))
                 .await?
             {
                 let province = if code == FRG_CODE {
@@ -1684,7 +1693,7 @@ pub mod chain_runtime {
                 result.push(ActiveMembership {
                     institution_code: code,
                     cid_number: cid.clone(),
-                    person_cid: person.clone(),
+                    person_cid: person.to_owned(),
                     role_code: a.role_code,
                     role_name: a.role_name,
                     town_code: snapshot.institution.town_code.clone(),
@@ -1694,7 +1703,7 @@ pub mod chain_runtime {
         }
         result.sort_by_key(|m| m.candidate_id());
         result.dedup_by_key(|m| m.candidate_id());
-        Ok(Some(result))
+        Ok(result)
     }
 
     pub async fn finalized_block_hash() -> Result<[u8; 32], String> {
@@ -2026,11 +2035,25 @@ pub mod chain_identity {
         })
     }
 
-    /// 在同一最终块核对人员登记和主、副钱包的正反索引。
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct PersonalWallets {
+        pub main: [u8; 32],
+        pub backups: Option<[[u8; 32]; 2]>,
+    }
+
+    /// 在同一最终块核对人员登记和主、副钱包的正反索引。 / Verify the personal registration and all wallet links at one finalized block.
     pub async fn read_personal_wallet_at(
         storage: &crate::chain_runtime::ChainStorage,
         wallet: [u8; 32],
     ) -> Result<Option<(String, [u8; 32])>, String> {
+        Ok(read_personal_wallets_at(storage, wallet).await?
+            .map(|(cid, wallets)| (cid, wallets.main)))
+    }
+
+    pub async fn read_personal_wallets_at(
+        storage: &crate::chain_runtime::ChainStorage,
+        wallet: [u8; 32],
+    ) -> Result<Option<(String, PersonalWallets)>, String> {
         let pallet = storage.pallet_name(10)?;
         let address = |entry, bytes: &[u8]| {
             dynamic::storage(pallet.clone(), entry, vec![dynamic::Value::from_bytes(bytes)])
@@ -2066,7 +2089,7 @@ pub mod chain_identity {
                 return Ok(None);
             }
         }
-        Ok(Some((cid_text.to_owned(), main)))
+        Ok(Some((cid_text.to_owned(), PersonalWallets { main, backups })))
     }
 
     fn personal_binding_event_cid(variant: &str, mut fields: &[u8]) -> Result<Option<Vec<u8>>, String> {

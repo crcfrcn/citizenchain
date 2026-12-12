@@ -431,7 +431,7 @@
     "当前 Linux 插件限制为 ARM64。国家支持由随包完整链规与实际验证状态决定，不能仅凭国家列表就认为所有网络已可用。": "Atualmente o plugin Linux está limitado ao ARM64. O suporte do país é determinado pela especificação completa da cadeia incluída no pacote e pelo status real de verificação. Não se pode considerar que todas as redes estejam disponíveis apenas com base na lista de países.",
     "设置页提供两种节点模式，选择持久保存并在下次启动节点时生效。": "As configurações oferecem dois modos de nó. A seleção é salva e aplicada na próxima inicialização do nó.",
     "**归档全节点（canon，默认）**：保留全部主链历史，清理淘汰分叉。": "**Arquivo de nó completo (canon, padrão)**: Mantém todo o histórico canônico e remove as ramificações descartadas.",
-    "**剪裁全节点（pruned）**：保留最近512个最终块的数据，减少存储占用。": "**Nó completo podado (pruned)**: Mantém os dados dos últimos 512 blocos finalizados para reduzir o uso de disco.",
+    "**剪裁全节点（pruned）**：保留最近128个最终块的数据，减少存储占用。": "**Nó completo podado (pruned)**: Mantém os dados dos últimos 128 blocos finalizados para reduzir o uso de disco.",
     "提供完整历史状态证明的互通服务应使用归档全节点。": "Serviços de interoperabilidade que fornecem provas completas do estado histórico devem usar nós completos de arquivo.",
     "当前声明工具包括 Node.js `25.2.1`、Rust `1.97.1`、Flutter `3.47.2`；移动原生构建还需要相应 Android SDK/NDK、Xcode 和 CocoaPods。具体版本及正式交付步骤以[工作流](.github/workflows/)为准。": "As ferramentas de declaração atuais incluem Node.js `25.2.1`, Rust `1.97.1` e Flutter `3.47.2`; compilações nativas móveis também exigem o Android SDK/NDK, Xcode e CocoaPods correspondentes. A versão específica e as etapas oficiais de entrega estão sujeitas ao fluxo de trabalho [ ](.github/workflows/).",
     "当前持有链的 AMM 资金池，输出回到同一签名账户": "O pool de fundos AMM da cadeia de holding atual, retornado para a mesma conta de assinatura",

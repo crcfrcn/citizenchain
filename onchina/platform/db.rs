@@ -155,6 +155,58 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
             chain_genesis TEXT PRIMARY KEY, block_height BIGINT NOT NULL, block_hash TEXT NOT NULL
         )",
     },
+    SchemaChange {
+        target: SchemaVersion { version: 11, tables: 30, columns: 229 },
+        sql: "DELETE FROM session WHERE payload_json->>'kind' IS DISTINCT FROM 'personal';
+              DELETE FROM login;
+              DELETE FROM result;
+              DELETE FROM enrollment;
+              DELETE FROM ceremony;
+              DELETE FROM assertion;
+              ALTER TABLE ceremony DROP COLUMN role_code;
+              ALTER TABLE assertion DROP COLUMN role_code;
+              ALTER TABLE session DROP CONSTRAINT session_payload_json_check;
+              ALTER TABLE session ADD CONSTRAINT session_payload_json_check CHECK ((
+                  jsonb_typeof(payload_json) = 'object'
+                  AND NOT (payload_json ? 'token')
+                  AND CASE WHEN payload_json->>'kind' = 'personal' THEN
+                      jsonb_typeof(payload_json->'expiresAt') = 'number'
+                      AND jsonb_typeof(payload_json->'identity') = 'object'
+                      AND (payload_json->'identity') ?& ARRAY['cid','wallet','mainWallet','genesisHash']
+                      AND jsonb_typeof(payload_json->'identity'->'cid') = 'string'
+                      AND payload_json->'identity'->>'wallet' ~ '^0x[0-9a-f]{64}$'
+                      AND payload_json->'identity'->>'mainWallet' ~ '^0x[0-9a-f]{64}$'
+                      AND payload_json->'identity'->>'genesisHash' ~ '^0x[0-9a-f]{64}$'
+                      AND jsonb_typeof(payload_json->'checked') = 'object'
+                      AND jsonb_typeof(payload_json #> '{checked,height}') = 'number'
+                      AND CASE WHEN jsonb_typeof(payload_json #> '{checked,hash}') = 'array'
+                          THEN jsonb_array_length(payload_json #> '{checked,hash}') = 32
+                          ELSE FALSE END
+                  ELSE
+                      NOT (payload_json ?| ARRAY['roleCode','candidateId'])
+                      AND jsonb_typeof(payload_json->'institutionCidNumber') = 'string'
+                      AND jsonb_typeof(payload_json->'institutionCode') = 'string'
+                      AND jsonb_typeof(payload_json->'personCid') = 'string'
+                      AND jsonb_typeof(payload_json->'walletEpoch') = 'string'
+                      AND jsonb_typeof(payload_json->'expiresAt') = 'number'
+                      AND jsonb_typeof(payload_json->'lastActiveAt') = 'number'
+                      AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$'
+                  END
+              ) IS TRUE)",
+    },
+    SchemaChange {
+        target: SchemaVersion { version: 12, tables: 30, columns: 230 },
+        sql: "ALTER TABLE paycursor ADD COLUMN index_version INTEGER NOT NULL DEFAULT 1",
+    },
+    SchemaChange {
+        target: SchemaVersion { version: 13, tables: 30, columns: 230 },
+        // 第 9 版保留的旧 u64 值无法匹配当前高位随机会话标识。 / The retained legacy u64 values cannot match the current high-range random session identifiers.
+        sql: "DELETE FROM credential
+              WHERE CASE WHEN wallet_epoch ~ '^[1-9][0-9]{0,19}$'
+                  THEN wallet_epoch::numeric <= 18446744073709551615
+                  ELSE FALSE
+              END",
+    },
 ];
 
 fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {
@@ -173,6 +225,7 @@ pub struct Db {
     pub(crate) role_permissions:
         Arc<Mutex<Vec<entitybase::RoleBusinessPermission<Vec<u8>, Vec<u8>, Vec<u8>>>>>,
     clients: Arc<Vec<Mutex<postgres::Client>>>,
+    config: Arc<postgres::Config>,
     next_client_idx: Arc<AtomicUsize>,
 }
 
@@ -185,14 +238,19 @@ impl Db {
         Self::connect_database(database_url, false)
     }
     fn connect_database(database_url: &str, initialize: bool) -> Result<Self, String> {
-        let db_url = database_url.to_string();
+        let config = Arc::new(
+            database_url
+                .parse::<postgres::Config>()
+                .map_err(|err| format!("connect postgres failed: {}", postgres_error_text(&err)))?,
+        );
         let pool_size = std::env::var("ONCHINA_PG_POOL_SIZE")
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
             .filter(|value| *value > 0)
             .unwrap_or(4);
+        let startup_config = Arc::clone(&config);
         let handle = thread::spawn(move || {
-            let mut bootstrap = postgres::Client::connect(db_url.as_str(), postgres::NoTls)
+            let mut bootstrap = startup_config.connect(postgres::NoTls)
                 .map_err(|err| format!("connect postgres failed: {}", postgres_error_text(&err)))?;
             if initialize {
                 Self::init_current_schema(&mut bootstrap)?;
@@ -203,7 +261,7 @@ impl Db {
             clients.push(Mutex::new(bootstrap));
             for _ in 1..pool_size {
                 let client =
-                    postgres::Client::connect(db_url.as_str(), postgres::NoTls).map_err(|err| {
+                    startup_config.connect(postgres::NoTls).map_err(|err| {
                         format!(
                             "connect postgres pool client failed: {}",
                             postgres_error_text(&err)
@@ -223,10 +281,12 @@ impl Db {
             #[cfg(test)]
             role_permissions: Arc::new(Mutex::new(Vec::new())),
             clients: Arc::new(clients),
+            config,
             next_client_idx: Arc::new(AtomicUsize::new(0)),
         })
     }
 
+    #[track_caller]
     pub fn with_client<R>(
         &self,
         op: impl FnOnce(&mut postgres::Client) -> Result<R, String> + Send,
@@ -238,17 +298,34 @@ impl Db {
             return Err("postgres client pool is empty".to_string());
         }
         let index = self.next_client_idx.fetch_add(1, Ordering::Relaxed) % self.clients.len();
-        let clients = Arc::clone(&self.clients);
+        let slot = &self.clients[index];
+        let caller = std::panic::Location::caller();
         thread::scope(|scope| {
-            let handle = scope.spawn(|| {
-                let mut client = clients[index]
-                    .lock()
-                    .map_err(|_| "postgres client lock poisoned".to_string())?;
+            let handle = scope.spawn(move || {
+                let mut client = match slot.lock() {
+                    Ok(client) => client,
+                    Err(poisoned) => {
+                        // 仅持锁替换连接，避免复用异常连接或并发重复重连。 / Replace the client under the lock to avoid reusing it or reconnecting concurrently.
+                        let mut client = poisoned.into_inner();
+                        let replacement = self.config.connect(postgres::NoTls).map_err(|_| {
+                            tracing::warn!(slot = index, %caller, "postgres client reconnect failed");
+                            "postgres client reconnect failed".to_string()
+                        })?;
+                        *client = replacement;
+                        slot.clear_poison();
+                        tracing::info!(slot = index, %caller, "postgres client reconnected");
+                        client
+                    }
+                };
                 op(&mut client)
             });
             match handle.join() {
                 Ok(result) => result,
-                Err(_) => Err("postgres worker thread panicked".to_string()),
+                Err(_) => {
+                    // 写事务的结果可能已经提交，只报告失败，交由后续请求恢复连接。 / A write may already have committed. Report the failure and let a later request restore the client.
+                    tracing::error!(slot = index, %caller, "postgres worker thread panicked");
+                    Err("postgres worker thread panicked".to_string())
+                }
             }
         })
     }
@@ -1270,7 +1347,10 @@ impl Db {
                     "chain public institution code {institution_code} is not unique in local projection"
                 ));
             }
-            Ok(rows.first().map(|row| row.get::<_, String>(0)))
+            rows.first()
+                .map(|row| crate::institutions::institution_column(row, "cid_number"))
+                .transpose()
+                .map_err(|error| format!("decode federal registry code failed: {error}"))
         })
     }
 
@@ -1286,20 +1366,19 @@ impl Db {
         )>,
         String,
     > {
+        use crate::institutions::institution_column;
         let cid_number = cid_number.trim().to_string();
         {
             let row = conn
                 .query_opt(
-                    "SELECT s.cid_number, s.full_name, s.subject_kind,
-                            s.profit_kind, ''::text AS province_name,
-                            ''::text AS city_name, s.province_code, s.city_code, s.institution_code,
+                    "SELECT s.cid_number, s.subject_kind,
+                            s.profit_kind, s.province_code, s.city_code, s.institution_code,
                             s.private_type, s.partnership_kind, s.legal_personality,
                             s.parent_cid, s.creator_account, s.created_at,
-                            s.full_name, s.short_name,
-                            ''::text AS town_name, COALESCE(s.town_code, ''),
+                            s.full_name, s.short_name, s.town_code,
                             s.education_type, s.family_name, s.given_name, s.representative_cid,
 	                            p.file_path, p.file_name,
-	                            p.mime_type, octet_length(p.file_data)::bigint,
+		                            p.mime_type, octet_length(p.file_data)::bigint AS photo_size,
 	                            s.representative_account, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
 		                     FROM subject s
 		                     LEFT JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
@@ -1312,7 +1391,8 @@ impl Db {
             let Some(row) = row else {
                 return Ok(None);
             };
-            let inst = institution_from_subject_row(&row)?;
+            let inst = institution_from_subject_row(&row)
+                .map_err(|error| format!("decode institution detail failed: {error}"))?;
             let account_rows = conn
                 .query(
                     "SELECT cid_number, account_name, account_id, created_at
@@ -1325,11 +1405,11 @@ impl Db {
             let mut accounts = Vec::with_capacity(account_rows.len());
             for row in account_rows {
                 accounts.push(crate::institutions::InstitutionAccount {
-                    cid_number: row.get(0),
-                    account_name: row.get(1),
-                    account_id: row.get(2),
+                    cid_number: institution_column(&row, "cid_number")?,
+                    account_name: institution_column(&row, "account_name")?,
+                    account_id: institution_column(&row, "account_id")?,
                     creator_account_id: None,
-                    created_at: row.get(3),
+                    created_at: institution_column(&row, "created_at")?,
                 });
             }
             Ok(Some((inst, accounts)))
@@ -1811,7 +1891,7 @@ impl Db {
         &self,
         filter: crate::institutions::InstitutionListFilter,
         private_type: Option<&str>,
-        province_code: &str,
+        province_codes: &[&str],
         city_code: Option<&str>,
         keyword: &str,
         cursor: Option<&str>,
@@ -1832,9 +1912,10 @@ impl Db {
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
-        let province_code = province_code.to_string();
+        let province_codes: Vec<_> = province_codes.iter().map(|code| (*code).to_owned()).collect();
         let city_code = city_code.map(str::to_string);
-        let keyword = keyword.to_string();
+        let cid = institution_search_cid(keyword);
+        let keyword = keyword.to_owned();
         self.with_client(move |conn| {
             let cursor_created_at = cursor.as_ref().and_then(|c| c.0);
             let cursor_row_id = cursor.as_ref().map(|c| c.1.as_str());
@@ -1844,14 +1925,12 @@ impl Db {
             // 非法人按父级属性分流到公权/私权),无注入面;par 是子句依赖的父级别名, / Incorporated persons are diverted to public/private rights according to parent-level attributes), no injection surface; par is the parent-level name dependent on the clause,
             // 父级允许跨省(私法人全国),故只按 cid_number 关联不限定 province_code。 / The parent level allows cross-provincial (private legal person nationwide), so it is only linked by cid_number and does not limit province_code.
             let sql = format!(
-		                    "SELECT s.cid_number, s.full_name, s.subject_kind,
-			                                    s.profit_kind, ''::text AS province_name,
-			                                    ''::text AS city_name, s.province_code, s.city_code, s.institution_code,
+		                    "SELECT s.cid_number, s.subject_kind,
+		                                    s.profit_kind, s.province_code, s.city_code, s.institution_code,
 				                                    s.private_type, s.partnership_kind, s.legal_personality,
 				                                    s.parent_cid, s.creator_account, s.created_at,
-				                                    COALESCE(ac.account_count, 0),
-				                                    NULL::text, NULL::text, NULL::text, s.full_name AS full_name, s.short_name AS short_name,
-				                                    ''::text AS town_name, COALESCE(s.town_code, ''),
+				                                    COALESCE(ac.account_count, 0) AS account_count,
+				                                    s.full_name, s.short_name, s.town_code,
 				                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en, s.registrar_cid
 		                             FROM subject s
 		                             LEFT JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
@@ -1859,17 +1938,17 @@ impl Db {
 		                             LEFT JOIN (
 	                                SELECT province_code, cid_number, COUNT(*)::BIGINT AS account_count
 	                                FROM account
-	                                WHERE province_code = $1
+	                                WHERE province_code = ANY($1::text[])
 	                                  AND ($2::text IS NULL OR city_code = $2)
 	                                GROUP BY province_code, cid_number
 	                             ) ac ON ac.province_code = s.province_code AND ac.cid_number = s.cid_number
 	                             WHERE s.record_kind IN ('PUBLIC', 'PRIVATE')
 	                               {filter_clause}
 	                               AND ($6::text IS NULL OR s.private_type = $6)
-	                               AND s.province_code = $1
+	                               AND s.province_code = ANY($1::text[])
 	                               AND ($2::text IS NULL OR s.city_code = $2)
 	                               AND (
-	                                    $3 = '' OR s.cid_number = $3
+	                                    $3 = '' OR s.cid_number = $8::text
 	                                    OR lower(COALESCE(s.full_name, '')) = lower($3)
 	                                    OR lower(COALESCE(s.short_name, '')) = lower($3)
                                         OR lower(COALESCE(s.full_name_zh, '')) = lower($3)
@@ -1892,20 +1971,22 @@ impl Db {
                 .query(
                     sql.as_str(),
                     &[
-                        &province_code,
+                        &province_codes,
                         &city_code,
                         &keyword,
                         &cursor_created_at,
                         &fetch_limit,
                         &private_type,
                         &cursor_row_id,
+                        &cid,
                     ],
                 )
                 .map_err(|e| format!("query subjects failed: {e}"))?;
             let has_more = rows.len() > page_size;
             let items = rows.iter().take(page_size)
                 .map(institution_row_from_pg_row)
-                .collect::<Result<Vec<_>, _>>()?;
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("decode institution list failed: {error}"))?;
             let next_cursor = has_more.then(|| items.last()).flatten()
                 .map(|item| if keyword.is_empty() { format!("{}|{}", item.created_at.to_rfc3339(), item.cid_number) } else { item.cid_number.clone() });
             Ok(PageResult {
@@ -1917,7 +1998,7 @@ impl Db {
 
     pub fn list_official_institutions_scope(
         &self,
-        province_code: &str,
+        province_codes: &[&str],
         city_code: Option<&str>,
         town_code: Option<&str>,
         keyword: &str,
@@ -1925,8 +2006,9 @@ impl Db {
         offset: usize,
         page_size: usize,
     ) -> Result<PageResult<crate::institutions::InstitutionListRow>, String> {
+        let cid = institution_search_cid(keyword);
         let keyword = keyword.trim().to_ascii_lowercase();
-        let province_code = province_code.to_string();
+        let province_codes: Vec<_> = province_codes.iter().map(|code| (*code).to_owned()).collect();
         let city_code = city_code.map(str::to_string);
         let town_code = town_code.map(str::to_string);
         let institution_code_filter = institution_code_filter.map(str::to_string);
@@ -1940,22 +2022,21 @@ impl Db {
             // 父级只按 cid_number 关联(cid 全局唯一,父级不限定本省分区)。 / The parent is only associated by cid_number (cid is unique in the global, and the parent is not limited to the provincial subdivision).
             let rows = conn
                 .query(
-                    "SELECT s.cid_number, s.full_name, s.subject_kind,
-			                                    s.profit_kind, ''::text AS province_name,
-			                                    ''::text AS city_name, s.province_code, s.city_code, s.institution_code,
+                    "SELECT s.cid_number, s.subject_kind,
+		                                    s.profit_kind, s.province_code, s.city_code, s.institution_code,
 				                                    s.private_type, s.partnership_kind, s.legal_personality,
 				                                    s.parent_cid, s.creator_account, s.created_at,
-			                                    COALESCE(ac.account_count, 0),
-			                                    NULL::text, NULL::text, NULL::text, s.full_name, s.short_name,
-			                                    ''::text AS town_name, COALESCE(s.town_code, ''),
-			                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en
+				                                    COALESCE(ac.account_count, 0) AS account_count,
+				                                    s.full_name, s.short_name, s.town_code,
+				                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en,
+				                                    NULL::text AS registrar_cid
 	                             FROM subject s
 	                             LEFT JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
 	                             LEFT JOIN subject par ON par.cid_number = s.parent_cid
 		                             LEFT JOIN (
 	                                SELECT province_code, cid_number, COUNT(*)::BIGINT AS account_count
 	                                FROM account
-	                                WHERE province_code = $1
+	                                WHERE province_code = ANY($1::text[])
 	                                  AND ($2::text IS NULL OR city_code = $2)
 	                                GROUP BY province_code, cid_number
 	                             ) ac ON ac.province_code = s.province_code AND ac.cid_number = s.cid_number
@@ -1969,17 +2050,19 @@ impl Db {
 	                                        AND s.institution_code NOT IN ('NED', 'CEDU', 'GUN', 'SUN', 'GSCH', 'SFSC')
 	                                        AND par.subject_kind = 'GOV_INSTITUTION')
 	                               )
-	                               AND s.province_code = $1
+	                               AND s.province_code = ANY($1::text[])
 	                               AND ($2::text IS NULL OR s.city_code = $2)
 	                               AND ($7::text IS NULL OR s.town_code = $7 OR COALESCE(s.town_code, '') = '')
 	                               AND ($6::text IS NULL OR s.institution_code = $6)
 	                               AND (
 	                                    $3::text = ''
-	                                    OR lower(s.cid_number) LIKE '%' || $3 || '%'
+	                                    OR s.cid_number = $8::text
+                                    OR ($8::text IS NULL AND lower(s.cid_number) LIKE '%' || $3 || '%')
 	                                    OR lower(COALESCE(s.full_name, '')) LIKE '%' || $3 || '%'
 	                                    OR lower(COALESCE(s.short_name, '')) LIKE '%' || $3 || '%'
 	                               )
 	                             ORDER BY
+		                                s.province_code ASC,
 		                                s.city_code ASC NULLS LAST,
 		                                s.town_code ASC NULLS LAST,
 		                                CASE
@@ -1993,16 +2076,39 @@ impl Db {
 	                                COALESCE(s.full_name, '') ASC,
 	                                s.cid_number ASC
 	                             LIMIT $4 OFFSET $5",
-                    &[&province_code, &city_code, &keyword, &limit, &offset_i64, &institution_code_filter, &town_code],
+                    &[&province_codes, &city_code, &keyword, &limit, &offset_i64, &institution_code_filter, &town_code, &cid],
                 )
                 .map_err(|e| format!("query official institutions failed: {e}"))?;
-            let mut items = Vec::with_capacity(rows.len());
-            for row in rows {
-                items.push(institution_row_from_pg_row(&row)?);
-            }
+            let items = rows.iter()
+                .map(institution_row_from_pg_row)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("decode official institution list failed: {error}"))?;
             Ok(offset_page_from_window(items, offset, page_size))
         })
     }
+}
+
+/// 将完整搜索 CID 转成链上规范键，名称和原有片段查询保留原词。 / Canonicalize complete CID searches while preserving name and partial queries.
+fn institution_search_cid(keyword: &str) -> Option<String> {
+    use primitives::cid::number::{
+        validate_cid_number_format, CID_NUMBER_SEGMENT_K3P1C1_LEN, CID_NUMBER_SEGMENT_N9_LEN,
+        CID_NUMBER_SEGMENT_R5_LEN, CID_NUMBER_SEGMENT_YEAR_MAX_LEN,
+    };
+    const CORE_END: usize = CID_NUMBER_SEGMENT_R5_LEN + CID_NUMBER_SEGMENT_K3P1C1_LEN;
+    const NUMBER_END: usize = CORE_END + CID_NUMBER_SEGMENT_N9_LEN;
+    let keyword = keyword.trim();
+    if !keyword.is_ascii() || keyword.len() > NUMBER_END + CID_NUMBER_SEGMENT_YEAR_MAX_LEN + 3 {
+        return None;
+    }
+    let keyword = keyword.to_ascii_uppercase();
+    if keyword.contains('-') {
+        return validate_cid_number_format(&keyword).ok();
+    }
+    let region = keyword.get(..CID_NUMBER_SEGMENT_R5_LEN)?;
+    let core = keyword.get(CID_NUMBER_SEGMENT_R5_LEN..CORE_END)?;
+    let number = keyword.get(CORE_END..NUMBER_END)?;
+    let year = keyword.get(NUMBER_END..)?;
+    validate_cid_number_format(&format!("{region}-{core}-{number}-{year}")).ok()
 }
 
 // 机构与公民共用的查询索引写入，保持唯一实现。 / The query index writing shared by institutions and citizens remains unique.

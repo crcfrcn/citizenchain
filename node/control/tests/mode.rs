@@ -10,7 +10,7 @@ fn canon_and_pruned_are_enabled_with_sdk_arguments() {
     assert_eq!(state.options[0].label, "归档全节点");
     assert_eq!(state.options[1].label, "剪裁全节点");
     assert_eq!(NodeMode::Canon.pruning_arg(), "archive-canonical");
-    assert_eq!(NodeMode::Pruned.pruning_arg(), "512");
+    assert_eq!(NodeMode::Pruned.pruning_arg(), "128");
     assert_eq!(NodeMode::Canon.directory(), "canon");
     assert_eq!(NodeMode::Pruned.directory(), "pruned");
 }
@@ -50,10 +50,10 @@ fn old_and_unknown_mode_values_are_not_compatibility_aliases() {
 }
 
 #[test]
-fn descriptions_distinguish_canonical_history_from_512_block_window() {
+fn descriptions_distinguish_canonical_history_from_128_block_window() {
     let state = build_node_mode_state(NodeMode::Canon, Some(NodeMode::Canon), false);
     assert_eq!(state.options[0].description, "保留全部主链历史，清理淘汰分叉。");
-    assert_eq!(state.options[1].description, "保留最近512个最终块的数据，减少存储占用。");
+    assert_eq!(state.options[1].description, "保留最近128个最终块的数据，减少存储占用。");
 }
 
 

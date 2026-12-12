@@ -431,7 +431,7 @@
     "当前 Linux 插件限制为 ARM64。国家支持由随包完整链规与实际验证状态决定，不能仅凭国家列表就认为所有网络已可用。": "Saat ini plugin Linux terbatas pada ARM64. Dukungan negara ditentukan oleh spesifikasi rantai lengkap yang disertakan dengan paket dan status verifikasi sebenarnya. Tidak dapat dianggap bahwa semua jaringan tersedia berdasarkan daftar negara saja.",
     "设置页提供两种节点模式，选择持久保存并在下次启动节点时生效。": "Pengaturan menyediakan dua mode node. Pilihan disimpan dan berlaku saat node dimulai berikutnya.",
     "**归档全节点（canon，默认）**：保留全部主链历史，清理淘汰分叉。": "**Arsip node lengkap (canon, bawaan)**: Simpan seluruh riwayat kanonis dan hapus cabang yang ditinggalkan.",
-    "**剪裁全节点（pruned）**：保留最近512个最终块的数据，减少存储占用。": "**Node penuh dengan pemangkasan (pruned)**: Simpan data 512 blok final terbaru untuk mengurangi penggunaan disk.",
+    "**剪裁全节点（pruned）**：保留最近128个最终块的数据，减少存储占用。": "**Node penuh dengan pemangkasan (pruned)**: Simpan data 128 blok final terbaru untuk mengurangi penggunaan disk.",
     "提供完整历史状态证明的互通服务应使用归档全节点。": "Layanan interoperabilitas yang menyediakan bukti status historis lengkap harus menggunakan node penuh arsip.",
     "当前声明工具包括 Node.js `25.2.1`、Rust `1.97.1`、Flutter `3.47.2`；移动原生构建还需要相应 Android SDK/NDK、Xcode 和 CocoaPods。具体版本及正式交付步骤以[工作流](.github/workflows/)为准。": "Alat deklarasi saat ini mencakup Node.js `25.2.1`, Rust `1.97.1`, dan Flutter `3.47.2`; build asli seluler juga memerlukan Android SDK/NDK, Xcode, dan CocoaPods yang sesuai. Versi spesifik dan langkah pengiriman resmi tunduk pada alur kerja [ ](.github/workflows/).",
     "当前持有链的 AMM 资金池，输出回到同一签名账户": "Kumpulan dana AMM dari rantai induk saat ini, dikeluarkan kembali ke rekening tanda tangan yang sama",

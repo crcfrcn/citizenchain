@@ -268,17 +268,13 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
   const onSubmit = async (values: FormValues) => {
     const name = values.accountName.trim();
-    const roleCode = values.proposerRoleCode.trim();
+    const roleCode = values.proposerRoleCode?.trim() ?? '';
     if (!name) {
       notice.error('账户名称不能为空');
       return;
     }
     if (name.length > 30) {
       notice.error('账户名称最多 30 字');
-      return;
-    }
-    if (!roleCode) {
-      notice.error('请输入发起岗位码');
       return;
     }
     // 前端预校验:同 cid 下不能重名(含协议账户) / Front-end pre-check: the name cannot be repeated under the same cid (including the agreement account)
@@ -339,10 +335,8 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
             label="发起岗位码"
             name="proposerRoleCode"
             rules={[
-              { required: true, message: '请输入发起岗位码' },
               { max: 64, message: '最多 64 字节' },
             ]}
-            extra={'你在本机构当前任职的岗位码;runtime 据此校验发起提案权限。'}
           >
             <Input placeholder="如:ROWNER、RFINANCE..." maxLength={64} />
           </Form.Item>
@@ -365,7 +359,7 @@ export function InstitutionAccountTabs({ auth, cidNumber, children }: {
   cidNumber: string;
   children: React.ReactNode;
 }) {
-  const key = `${auth.accessToken}:${auth.roleCode}:${cidNumber}`;
+  const key = `${auth.accessToken}:${auth.roleCodes.join()}:${cidNumber}`;
   const [authorized, setAuthorized] = useState('');
   let Panel: React.ComponentType<{ accessToken: string; institutionAuth: AdminAuth }> | undefined;
   if (cidNumber && auth.institutionCidNumber === cidNumber) {
@@ -435,10 +429,6 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
 
   const onDeleteAccount = async (accountName: string) => {
     const roleCode = proposerRoleCode.trim();
-    if (!roleCode) {
-      notice.error('请先填写发起岗位码');
-      return;
-    }
     try {
       const prepared = await deleteAccount(auth, cidNumber, accountName, roleCode);
       const signed = await signChain(prepared.requestId, prepared.signRequest);
@@ -467,7 +457,7 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
           description="管理员公民钱包扫码后只签名一次并显示响应二维码;链上中国回扫响应后统一验签、预检并提交链上。机构内部投票通过后账户才在链上生效。"
         />
         <Input
-          placeholder="发起岗位码(删除账户提案需要)"
+          placeholder="发起岗位码"
           value={proposerRoleCode}
           onChange={(e) => setProposerRoleCode(e.target.value)}
           maxLength={64}
@@ -517,7 +507,7 @@ type FundsDialog = { kind: FundsKind; source: string; title: string };
 type PendingFunds = { requestId: string; accountId: string; signature: string };
 
 export function InstitutionFundsPanel(props: FundsPanelProps) {
-  return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
+  return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.cidNumber}`} {...props}/>;
 }
 function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfiguration, children }: FundsPanelProps) {
   const isGovernance = layout === 'governance';

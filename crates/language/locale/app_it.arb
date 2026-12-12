@@ -2060,7 +2060,7 @@
   "estimatedOnChainFee": "Commissione stimata sulla catena: {arg0} yuan",
   "剪裁全节点": "Nodo completo potato",
   "保留全部主链历史，清理淘汰分叉。": "Conserva tutta la cronologia canonica e rimuove le diramazioni abbandonate.",
-  "保留最近512个最终块的数据，减少存储占用。": "Conserva i dati degli ultimi 512 blocchi finalizzati per ridurre lo spazio su disco.",
+  "保留最近128个最终块的数据，减少存储占用。": "Conserva i dati degli ultimi 128 blocchi finalizzati per ridurre lo spazio su disco.",
   "已保存，重启节点后生效。": "Salvato. Si applica al riavvio del nodo.",
   "未运行": "Non in esecuzione"
 }

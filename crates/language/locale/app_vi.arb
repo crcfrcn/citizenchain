@@ -2060,7 +2060,7 @@
   "walletAccountDeletion": "Xóa «{arg0}»?\nCó thể khôi phục tài khoản này bằng cách dẫn xuất lại từ cụm từ khôi phục của ví.",
   "剪裁全节点": "Nút đầy đủ có cắt tỉa",
   "保留全部主链历史，清理淘汰分叉。": "Giữ toàn bộ lịch sử chuỗi chính và xóa các nhánh bị loại bỏ.",
-  "保留最近512个最终块的数据，减少存储占用。": "Giữ dữ liệu của 512 khối đã hoàn tất gần nhất để giảm dung lượng lưu trữ.",
+  "保留最近128个最终块的数据，减少存储占用。": "Giữ dữ liệu của 128 khối đã hoàn tất gần nhất để giảm dung lượng lưu trữ.",
   "已保存，重启节点后生效。": "Đã lưu. Có hiệu lực khi khởi động lại nút.",
   "未运行": "Chưa chạy"
 }

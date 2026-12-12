@@ -206,27 +206,12 @@ pub(crate) mod handler {
         province_code: &str,
         city_code: &str,
     ) -> Result<(), axum::response::Response> {
-        let Some(scope_province_name) = ctx.scope_province_name.as_deref() else {
-            return Err(api_error(
-                StatusCode::FORBIDDEN,
-                1003,
-                "admin province scope missing",
-            ));
+        let scope = onchina::authorization::get_visible_scope(ctx);
+        let Some(scope_province_name) = scope.provinces.iter().find(|name| {
+            province_code_by_name(name).is_some_and(|code| code.eq_ignore_ascii_case(province_code))
+        }) else {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "province out of current admin scope"));
         };
-        let Some(scope_province_code) = province_code_by_name(scope_province_name) else {
-            return Err(api_error(
-                StatusCode::FORBIDDEN,
-                1003,
-                "admin province scope invalid",
-            ));
-        };
-        if !scope_province_code.eq_ignore_ascii_case(province_code) {
-            return Err(api_error(
-                StatusCode::FORBIDDEN,
-                1003,
-                "province out of current admin scope",
-            ));
-        }
         if let Some(scope_city_name) = ctx.scope_city_name.as_deref() {
             let Some(scope_city_code) = city_code_by_name(scope_province_name, scope_city_name) else {
                 return Err(api_error(

@@ -47,7 +47,7 @@ mod accounts {
         ctx: &AdminAuthContext,
         cid_number: &str,
         proposer_role_code: &str,
-    ) -> Result<bool, axum::response::Response> {
+    ) -> Result<(bool, String), axum::response::Response> {
         let _binding = match auth_repo::active_node_binding(&state.db) {
             Ok(Some(binding)) => binding,
             Ok(None) => {
@@ -66,14 +66,14 @@ mod accounts {
                 ));
             }
         };
-        if proposer_role_code.is_empty() || proposer_role_code.len() > 64 {
+        if proposer_role_code.len() > 64 {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
                 1001,
                 "proposer_role_code 长度必须为 1 到 64 字节",
             ));
         }
-        if cid_number != ctx.institution_cid_number || proposer_role_code != ctx.role_code {
+        if cid_number != ctx.institution_cid_number {
             return Err(api_error(
                 StatusCode::FORBIDDEN,
                 1003,
@@ -93,30 +93,28 @@ mod accounts {
         }) else {
             return Err(api_error(StatusCode::NOT_FOUND, 1004, "机构不存在"));
         };
-        let scope = get_visible_scope(ctx);
-        if !scope.includes_institution(
-            &inst.cid_number,
-            &inst.province_name,
-            &inst.city_name,
-            &inst.town_name,
-        ) {
-            return Err(api_error(
-                StatusCode::FORBIDDEN,
-                1003,
-                "机构超出当前岗位作用域",
-            ));
+        let candidates = ctx.clone().with_roles(ctx.roles.iter().filter(|role| {
+            ctx.for_role(&role.code).is_some_and(|actor| {
+                get_visible_scope(&actor).includes_institution(
+                    &inst.cid_number, &inst.province_name, &inst.city_name, &inst.town_name,
+                )
+            })
+        }).cloned().collect());
+        if candidates.roles.is_empty() {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "机构超出当前岗位作用域"));
         }
-        crate::authentication::login::validate_selected_permission(
+        let actor = crate::authentication::login::select_permission_role(
             state,
-            ctx,
+            &candidates,
             None,
             Some(entitybase::business_action::ACTION_INSTITUTION_CLOSE),
-        )
-        .await?;
+            (!proposer_role_code.is_empty()).then_some(proposer_role_code),
+        ).await?;
+        let role = actor.role().ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "岗位已失效"))?.code.clone();
         let snapshot = super::roles::fetch_registration_snapshot(cid_number)
             .await
             .map_err(|e| api_error(StatusCode::BAD_GATEWAY, 5002, &e))?;
-        Ok(snapshot.owner == crate::chain_runtime::EntityPallet::Private)
+        Ok((snapshot.owner == crate::chain_runtime::EntityPallet::Private, role))
     }
 
     pub(crate) async fn create_account(
@@ -150,7 +148,7 @@ mod accounts {
         }
         let cid_number = cid_number.trim().to_string();
         let proposer_role_code = input.proposer_role_code.trim().to_string();
-        let is_private =
+        let (is_private, proposer_role_code) =
             match authorize_own_institution_proposal(&state, &ctx, &cid_number, &proposer_role_code)
                 .await
             {
@@ -289,7 +287,7 @@ mod accounts {
         }
         let cid_number = cid_number.trim().to_string();
         let proposer_role_code = input.proposer_role_code.trim().to_string();
-        let is_private =
+        let (is_private, proposer_role_code) =
             match authorize_own_institution_proposal(&state, &ctx, &cid_number, &proposer_role_code)
                 .await
             {
@@ -561,12 +559,14 @@ mod accounts {
         if !can_read_accounts(&ctx, &inst) { return Err(api_error(StatusCode::FORBIDDEN, 1003, "机构不在可见范围")); }
         Ok(ctx)
     }
-    async fn funds_permission(ctx: &AdminAuthContext, snapshot: &super::roles::RegistrationSnapshot, action_code: u32) -> Result<bool, String> {
-        if ctx.institution_cid_number.as_bytes() != snapshot.cid_number { return Ok(false); }
+    async fn funds_role(ctx: &AdminAuthContext, snapshot: &super::roles::RegistrationSnapshot, action_code: u32) -> Result<Option<String>, String> {
+        if ctx.institution_cid_number.as_bytes() != snapshot.cid_number { return Ok(None); }
         let identity = crate::chain_runtime::identity_from_binding_parts(&ctx.institution_code, Some(&ctx.institution_cid_number))?;
         let action = entitybase::BusinessActionId { module_tag: b"multisig".to_vec(), action_code };
         Ok(super::fetch_authorized_roles_at(&identity, &ctx.account_id, &action, snapshot.block_hash).await?
-            .iter().any(|assignment| assignment.role_code == ctx.role_code && assignment.person_cid == ctx.person_cid))
+            .into_iter().filter(|assignment| assignment.person_cid == ctx.person_cid
+                && ctx.roles.iter().any(|role| role.code == assignment.role_code))
+            .map(|assignment| assignment.role_code).min())
     }
     async fn funds_accounts(view: &crate::chain_runtime::FinalizedChainView, cid: &str) -> Result<Vec<ChainAccountRow>, String> {
         let code = primitives::cid::code::institution_code_from_cid_number(cid).ok_or("机构CID无效")?;
@@ -584,14 +584,14 @@ mod accounts {
             let accounts = funds_accounts(&view, &cid).await.map_err(funds_read_error)?;
             let minimum = crate::chain_runtime::funds_minimum_balance(&view).map_err(funds_read_error)?;
             Ok::<_, axum::response::Response>(FundsState { cid_number: cid, accounts,
-                can_transfer: funds_permission(&ctx, &snapshot, 0).await.map_err(funds_read_error)?,
-                can_safety: funds_permission(&ctx, &snapshot, 1).await.map_err(funds_read_error)?,
+                can_transfer: funds_role(&ctx, &snapshot, 0).await.map_err(funds_read_error)?.is_some(),
+                can_safety: funds_role(&ctx, &snapshot, 1).await.map_err(funds_read_error)?.is_some(),
                 minimum_balance_fen: minimum.to_string(), block_hash: format!("0x{}", hex::encode(view.block_hash.0)) })
         }.await;
         match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
     }
 
-    async fn funds_call(ctx: &AdminAuthContext, cid: &str, input: &FundsInput) -> Result<(super::ChainCall, FundsQuote), axum::response::Response> {
+    async fn funds_call(ctx: &AdminAuthContext, cid: &str, input: &FundsInput) -> Result<(super::ChainCall, FundsQuote, String), axum::response::Response> {
         if ctx.institution_cid_number != cid { return Err(api_error(StatusCode::FORBIDDEN, 1003, "资金提案只能由本机构当前岗位发起")); }
         let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(funds_read_error)?;
         let snapshot = super::roles::registration_snapshot_at(cid, &view).await.map_err(funds_read_error)?;
@@ -602,7 +602,8 @@ mod accounts {
         let pay_row = accounts.iter().find(|account| account.account_kind == "pay").ok_or_else(|| funds_error("本机构公民付账户缺失"))?;
         let action = funds_action(&input.kind, row.account_kind)
             .ok_or_else(|| funds_error("此账户不允许用于所选资金操作"))?;
-        if !funds_permission(ctx, &snapshot, action).await.map_err(funds_read_error)? { return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前岗位没有该资金业务的发起权限")); }
+        let role = funds_role(ctx, &snapshot, action).await.map_err(funds_read_error)?
+            .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前岗位没有该资金业务的发起权限"))?;
         let amount = funds_id(&input.amount_fen)?;
         if amount == 0 { return Err(funds_error("金额须大于零")); }
         let target = funds_account(input.beneficiary_account_id.as_deref().ok_or_else(|| funds_error("请输入收款账户"))?)?;
@@ -618,24 +619,24 @@ mod accounts {
         if fee.checked_add(minimum).is_none_or(|needed| pay_balance < needed) {
             return Err(funds_error("本机构公民付账户余额不足"));
         }
-        let call = super::encode_funds_transfer(cid.as_bytes(), ctx.role_code.as_bytes(), source, target, amount, input.remark.as_bytes(), action == 1);
+        let call = super::encode_funds_transfer(cid.as_bytes(), role.as_bytes(), source, target, amount, input.remark.as_bytes(), action == 1);
         use codec::DecodeAll;
         runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).map_err(|_| funds_error("金额、备注或调用参数超过链上限制"))?;
         Ok((call, FundsQuote { fee_fen: fee.to_string(), source_balance_fen: source_balance.to_string(), pay_balance_fen: pay_balance.to_string(), minimum_balance_fen: minimum.to_string(),
-            beneficiary_account_id: format!("0x{}", hex::encode(target)), block_hash: format!("0x{}", hex::encode(view.block_hash.0)) }))
+            beneficiary_account_id: format!("0x{}", hex::encode(target)), block_hash: format!("0x{}", hex::encode(view.block_hash.0)) }, role))
     }
     pub(crate) async fn quote_funds(State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>, Json(input): Json<FundsInput>) -> axum::response::Response {
-        let result = async { let ctx = funds_reader(&state, &headers, &cid)?; funds_call(&ctx, &cid, &input).await.map(|(_, quote)| quote) }.await;
+        let result = async { let ctx = funds_reader(&state, &headers, &cid)?; funds_call(&ctx, &cid, &input).await.map(|(_, quote, _)| quote) }.await;
         match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
     }
     pub(crate) async fn prepare_funds(State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>, Json(input): Json<FundsInput>) -> axum::response::Response {
         let result = async {
             let ctx = funds_reader(&state, &headers, &cid)?;
-            let (call, _) = funds_call(&ctx, &cid, &input).await?;
+            let (call, _, role) = funds_call(&ctx, &cid, &input).await?;
             let proof = crate::authentication::passkey::require_passkey_assertion(&state, &headers, &ctx.account_id)?;
             let purpose = match input.kind.as_str() { "fund" => PURPOSE_FUNDS_FUND, _ => PURPOSE_FUNDS_TRANSFER };
             build_chain_sign_output(&state, InstitutionChainSignRequest { account_id: &ctx.account_id, cid_number: &cid, purpose,
-                call_data: call.call_data, chain_action: call.action, context: serde_json::json!({"cid_number":cid,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":ctx.role_code,"funds_request":input}) }, &proof).await
+                call_data: call.call_data, chain_action: call.action, context: serde_json::json!({"cid_number":cid,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":role,"funds_request":input}) }, &proof).await
         }.await;
         match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
     }
@@ -649,7 +650,7 @@ mod accounts {
         match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
     }
     async fn funds_vote_call(ctx: &AdminAuthContext, cid: &str, input: &FundsVoteInput) -> Result<super::ChainCall, axum::response::Response> {
-        if ctx.institution_cid_number != cid { return Err(api_error(StatusCode::FORBIDDEN, 1003, "请先选择该机构的任职岗位")); }
+        if ctx.institution_cid_number != cid { return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前机构岗位已失效")); }
         let id = funds_id(&input.proposal_id)?;
         let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(funds_read_error)?;
         let proposal = crate::chain_runtime::funds_proposal(&view, cid, id, &ctx.person_cid).await.map_err(funds_read_error)?.ok_or_else(|| funds_error("资金提案不存在或已清理"))?;
@@ -665,7 +666,7 @@ mod accounts {
             let call = funds_vote_call(&ctx, &cid, &input).await?;
             let proof = crate::authentication::passkey::require_passkey_assertion(&state, &headers, &ctx.account_id)?;
             build_chain_sign_output(&state, InstitutionChainSignRequest { account_id: &ctx.account_id, cid_number: &cid, purpose: PURPOSE_FUNDS_VOTE,
-                call_data: call.call_data, chain_action: call.action, context: serde_json::json!({"cid_number":cid,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":ctx.role_code,"funds_vote":input}) }, &proof).await
+                call_data: call.call_data, chain_action: call.action, context: serde_json::json!({"cid_number":cid,"actor_cid_number":ctx.institution_cid_number,"funds_vote":input}) }, &proof).await
         }.await;
         match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
     }
@@ -994,6 +995,7 @@ mod governance {
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     pub(crate) struct PrepareInstitutionGovernanceInput {
         pub cid_number: String,
+        #[serde(default)]
         pub proposer_role_code: String,
         #[serde(default)]
         pub role_mutations: Vec<InstitutionRoleMutationInput>,
@@ -1564,6 +1566,19 @@ mod governance {
         })
     }
 
+    fn governance_role<'a>(
+        ctx: &crate::authentication::login::AdminAuthContext,
+        choices: &'a [super::roles::RegistrationRoleChoice],
+        requested: &str,
+    ) -> Result<&'a str, axum::response::Response> {
+        let requested = requested.trim();
+        choices.iter().filter(|choice| {
+            (requested.is_empty() || requested == choice.role_code)
+                && ctx.roles.iter().any(|role| role.code == choice.role_code)
+        }).map(|choice| choice.role_code.as_str()).min()
+            .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "岗位没有治理发起权限"))
+    }
+
     pub(crate) async fn prepare_institution_governance(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -1574,7 +1589,7 @@ mod governance {
         }
         let result=async {
             let ctx=require_admin_any(&state,&headers)?;
-            if input.cid_number!=ctx.institution_cid_number || input.proposer_role_code!=ctx.role_code {return Err(api_error(StatusCode::FORBIDDEN,1003,"只能使用当前所选机构和岗位"));}
+            if input.cid_number!=ctx.institution_cid_number {return Err(api_error(StatusCode::FORBIDDEN,1003,"只能使用当前所选机构和岗位"));}
             let snapshot=roles::fetch_registration_snapshot(&input.cid_number).await.map_err(read_error)?;
             if input.role_mutations.iter().any(|m| m.mutation == "CONFIGURE") && !roles::supports_policy(&snapshot).await.map_err(read_error)? {
                 return Err(input_error("当前Runtime不支持岗位属性配置".into()));
@@ -1583,7 +1598,7 @@ mod governance {
             let view=crate::chain_runtime::FinalizedChainView::connect_at(Some(snapshot.block_hash)).await.map_err(read_error)?;
             let active=roles::fetch_active_assignments_at(&identity,&view,Some(&ctx.account_id)).await.map_err(read_error)?;
             let state_view=snapshot.governance_state(&active).map_err(read_error)?;
-            if !state_view.proposer_roles.iter().any(|r|r.role_code==ctx.role_code){return Err(api_error(StatusCode::FORBIDDEN,1003,"岗位没有治理发起权限"));}
+            let role = governance_role(&ctx, &state_view.proposer_roles, &input.proposer_role_code)?;
             let (role_mutations,assignment_changes)=parse_role_action(&snapshot,&input.role_mutations,&input.assignment_changes,false).map_err(input_error)?;
             validate_action_people(&snapshot,&role_mutations,&assignment_changes).await.map_err(input_error)?;
             let legal_representative_change=if input.clear_legal_representative {
@@ -1601,9 +1616,9 @@ mod governance {
             if role_mutations.is_empty()&&assignment_changes.is_empty()&&legal_representative_change.is_none(){return Err(input_error("治理内容不能为空".into()));}
             validate_legal_change(&snapshot,&assignment_changes,legal_representative_change.as_ref()).map_err(input_error)?;
             let action=entitybase::InstitutionGovernanceAction{role_mutations,assignment_changes,legal_representative_change};
-            let chain=encode_propose_institution_governance(&ProposeInstitutionGovernanceArgs{is_private:snapshot.owner==crate::chain_runtime::EntityPallet::Private,cid_number:input.cid_number.as_bytes().to_vec(),governance_action:action.encode(),institution_code:snapshot.institution.institution_code,actor_cid_number:ctx.institution_cid_number.as_bytes().to_vec(),proposer_role_code:ctx.role_code.as_bytes().to_vec()});
+            let chain=encode_propose_institution_governance(&ProposeInstitutionGovernanceArgs{is_private:snapshot.owner==crate::chain_runtime::EntityPallet::Private,cid_number:input.cid_number.as_bytes().to_vec(),governance_action:action.encode(),institution_code:snapshot.institution.institution_code,actor_cid_number:ctx.institution_cid_number.as_bytes().to_vec(),proposer_role_code:role.as_bytes().to_vec()});
             let passkey=crate::authentication::passkey::require_passkey_assertion(&state,&headers,&ctx.account_id)?;
-            build_chain_sign_output(&state,InstitutionChainSignRequest{account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:PURPOSE_INSTITUTION_GOVERNANCE,call_data:chain.call_data,chain_action:chain.action,context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":ctx.role_code,"op":"governance"})},&passkey).await
+            build_chain_sign_output(&state,InstitutionChainSignRequest{account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:PURPOSE_INSTITUTION_GOVERNANCE,call_data:chain.call_data,chain_action:chain.action,context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":role,"op":"governance"})},&passkey).await
         }.await;
         match result {
             Ok(data) => Json(ApiResponse {
@@ -1624,7 +1639,7 @@ mod governance {
     ) -> axum::response::Response {
         let result = async {
             let ctx = require_admin_any(state, headers)?;
-            if input.cid_number != ctx.institution_cid_number || input.proposer_role_code != ctx.role_code {
+            if input.cid_number != ctx.institution_cid_number {
                 return Err(api_error(StatusCode::FORBIDDEN, 1003, "只能使用当前所选机构和岗位"));
             }
             if !input.role_mutations.is_empty() || !input.assignment_changes.is_empty() || input.clear_legal_representative
@@ -1643,20 +1658,19 @@ mod governance {
             let identity = crate::chain_runtime::identity_from_binding_parts(&ctx.institution_code, Some(&ctx.institution_cid_number)).map_err(read_error)?;
             let view = crate::chain_runtime::FinalizedChainView::connect_at(Some(snapshot.block_hash)).await.map_err(read_error)?;
             let active = roles::fetch_active_assignments_at(&identity, &view, Some(&ctx.account_id)).await.map_err(read_error)?;
-            if !snapshot.governance_state(&active).map_err(read_error)?.proposer_roles.iter().any(|role| role.role_code == ctx.role_code) {
-                return Err(api_error(StatusCode::FORBIDDEN, 1003, "岗位没有治理发起权限"));
-            }
+            let governance = snapshot.governance_state(&active).map_err(read_error)?;
+            let role = governance_role(&ctx, &governance.proposer_roles, &input.proposer_role_code)?;
             let action = parse_policy_action(&snapshot, policy).map_err(input_error)?;
             let chain = super::encode_propose_institution_policy(&super::ProposeInstitutionPolicyArgs {
                 is_private: snapshot.owner == crate::chain_runtime::EntityPallet::Private,
                 cid_number: input.cid_number.as_bytes().to_vec(), action,
-                proposer_role_code: ctx.role_code.as_bytes().to_vec(), expected_state_hash: expected,
+                proposer_role_code: role.as_bytes().to_vec(), expected_state_hash: expected,
             });
             let passkey = crate::authentication::passkey::require_passkey_assertion(state, headers, &ctx.account_id)?;
             build_chain_sign_output(state, InstitutionChainSignRequest {
                 account_id: &ctx.account_id, cid_number: &input.cid_number, purpose: PURPOSE_INSTITUTION_GOVERNANCE,
                 call_data: chain.call_data, chain_action: chain.action,
-                context: serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":ctx.role_code,"op":"policy"}),
+                context: serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":role,"op":"policy"}),
             }, &passkey).await
         }.await;
         match result {
@@ -1725,7 +1739,7 @@ mod governance {
                     .await
                     .map_err(read_error)?
                     .into_iter()
-                    .filter(|a| a.role_code == ctx.role_code)
+                    .filter(|a| a.person_cid == ctx.person_cid)
                     .collect()
             } else {
                 Vec::new()
@@ -1749,7 +1763,7 @@ mod governance {
                 .await
                 .map_err(read_error)?
                 .into_iter()
-                .filter(|r| r.role_code == ctx.role_code)
+                .filter(|r| ctx.roles.iter().any(|role| role.code == r.role_code))
                 .collect();
             }
             Ok(data)
@@ -2018,6 +2032,7 @@ mod model {
     pub struct CreateAccountInput {
         pub account_name: String,
         /// 发起人当前任职的机构岗位码;runtime 据此在 origin 处校验发起提案权限。 / The position code of the institution where the promoter is currently working; runtime hereby checks the authority to initiate the proposal at origin.
+        #[serde(default)]
         pub proposer_role_code: String,
     }
 
@@ -2028,6 +2043,7 @@ mod model {
     #[serde(rename_all = "camelCase")]
     pub struct DeleteAccountInput {
         /// 发起人当前任职的机构岗位码。 / The position code of the institution where the promoter is currently working.
+        #[serde(default)]
         pub proposer_role_code: String,
     }
 
@@ -2059,7 +2075,7 @@ mod model {
                        AND s.institution_code NOT IN ('NED', 'CEDU', 'GUN', 'SUN', 'JUN', 'GSCH', 'SFSC', 'JSCH'))
                       OR (s.institution_code IN ('SFGT', 'SFGP', 'UNIN')
                           AND s.institution_code NOT IN ('NED', 'CEDU', 'GUN', 'SUN', 'JUN', 'GSCH', 'SFSC', 'JSCH')
-                          AND par.subject_kind = 'GOV_INSTITUTION')))"
+                          AND par.subject_kind = 'GOV_INSTITUTION'))"
                 }
                 Self::Education => {
                     "AND (s.institution_code IN ('NED', 'CEDU', 'GUN', 'SUN', 'JUN', 'GSCH', 'SFSC', 'JSCH')
@@ -4596,133 +4612,127 @@ pub(crate) fn institution_row_from_record(
     }
 }
 
+/// 按所选列名返回解码错误，供共用连接池继续处理后续查询。 / Return decoding errors by selected column so the shared pool can continue serving queries.
+pub(crate) fn institution_column<'a, T: postgres::types::FromSql<'a>>(
+    row: &'a postgres::Row,
+    column: &str,
+) -> Result<T, String> {
+    row.try_get(column)
+        .map_err(|error| format!("institution column {column}: {error}"))
+}
+
 pub(crate) fn institution_row_from_pg_row(
     row: &postgres::Row,
 ) -> Result<crate::institutions::InstitutionListRow, String> {
-    let category_text: String = row.get(2);
+    let category_text: String = institution_column(row, "subject_kind")?;
     let category = institution_category_from_text(category_text.as_str())
         .ok_or_else(|| format!("invalid institution category: {category_text}"))?;
-    let account_count_i64: i64 = row.get(15);
-    let creator_family_name: Option<String> = row.get(16);
-    let creator_given_name: Option<String> = row.get(17);
-    let creator_institution_code: Option<String> = row.get(18);
-    let full_name: Option<String> = row.get(19);
-    let short_name: Option<String> = row.get(20);
-    let town_code: Option<String> = row.get(22);
-    let education_type: Option<String> = row.get(23);
+    let account_count: i64 = institution_column(row, "account_count")?;
     // 省/市/镇名字按 code 现场从 china.sqlite 派生,库里不存名字副本(行政区目录)。 / The name of the province/city/town is derived from china.sqlite according to the code workspace, and there is no copy of the name in the library (administrative administrative directory).
-    let province_code: String = row.get(6);
-    let city_code: Option<String> = row.get(7);
-    let town_code_value = town_code.clone().unwrap_or_default();
+    let province_code: String = institution_column(row, "province_code")?;
+    let city_code: Option<String> = institution_column(row, "city_code")?;
+    let town_code: Option<String> = institution_column(row, "town_code")?;
     let (province_name, city_name, town_name) = crate::codes::china::area_display_names(
         province_code.as_str(),
         city_code.as_deref(),
-        Some(town_code_value.as_str()),
+        town_code.as_deref(),
     );
+    let institution_code: String = institution_column(row, "institution_code")?;
     let inst = crate::institutions::Institution {
-        status: row
-            .get::<_, Option<String>>(24)
-            .ok_or("institution status missing")?,
-        chain_status: row.get(25),
+        status: institution_column(row, "state_code")?,
+        chain_status: institution_column(row, "chain_status")?,
         subject_property: crate::institutions::Institution::subject_property_for_code(
-            &row.get::<_, String>(8),
+            &institution_code,
         )?,
-        cid_number: row.get(0),
-        full_name,
-        short_name,
-        full_name_zh: row.get("full_name_zh"),
-        short_name_zh: row.get("short_name_zh"),
-        full_name_en: row.get("full_name_en"),
-        short_name_en: row.get("short_name_en"),
+        cid_number: institution_column(row, "cid_number")?,
+        full_name: institution_column(row, "full_name")?,
+        short_name: institution_column(row, "short_name")?,
+        full_name_zh: institution_column(row, "full_name_zh")?,
+        short_name_zh: institution_column(row, "short_name_zh")?,
+        full_name_en: institution_column(row, "full_name_en")?,
+        short_name_en: institution_column(row, "short_name_en")?,
         category,
-        p1: row.get(3),
+        p1: institution_column(row, "profit_kind")?,
         province_name,
         city_name,
         town_name,
         province_code,
         city_code: city_code.unwrap_or_default(),
         town_code: town_code.unwrap_or_default(),
-        institution_code: row.get(8),
-        education_type,
-        private_type: row.get(9),
-        partnership_kind: row.get(10),
-        has_legal_personality: row.get(11),
-        parent_cid_number: row.get(12),
+        institution_code,
+        education_type: institution_column(row, "education_type")?,
+        private_type: institution_column(row, "private_type")?,
+        partnership_kind: institution_column(row, "partnership_kind")?,
+        has_legal_personality: institution_column(row, "legal_personality")?,
+        parent_cid_number: institution_column(row, "parent_cid")?,
         legal_representative: None,
         photo_path: None,
         photo_name: None,
         photo_mime: None,
         photo_size: None,
-        creator_account_id: row.get(13),
-        created_at: row.get(14),
+        creator_account_id: institution_column(row, "creator_account")?,
+        created_at: institution_column(row, "created_at")?,
     };
     let mut item = institution_row_from_record(
         &inst,
-        usize::try_from(account_count_i64).unwrap_or(0),
-        creator_family_name,
-        creator_given_name,
-        creator_institution_code,
+        usize::try_from(account_count).unwrap_or(0),
+        None,
+        None,
+        None,
     );
-    item.registrar_cid_number = row.try_get("registrar_cid").ok().flatten();
+    item.registrar_cid_number = institution_column(row, "registrar_cid")?;
     Ok(item)
 }
 
 pub(crate) fn institution_from_subject_row(
     row: &postgres::Row,
 ) -> Result<crate::institutions::Institution, String> {
-    let category_text: String = row.get(2);
+    let category_text: String = institution_column(row, "subject_kind")?;
     let category = institution_category_from_text(category_text.as_str())
         .ok_or_else(|| format!("invalid institution category: {category_text}"))?;
-    let full_name: Option<String> = row.get(15);
-    let short_name: Option<String> = row.get(16);
-    let town_code: Option<String> = row.get(18);
-    let education_type: Option<String> = row.get(19);
-    // 字段顺序必须与 get_institution_with_accounts 的 SELECT 保持一致; / The field order must be consistent with the SELECT of get_institution_with_accounts;
-    // legal_representative_photo_size 是第 27 列,下标为 26,越界会在持有数据库锁时 panic。 / legal_representative_photo_size is column 27, marked as 26, crossing the boundary will panic when holding the database lock.
-    let legal_representative_photo_size_i64: Option<i64> = row.get(26);
+    let photo_size: Option<i64> = institution_column(row, "photo_size")?;
     // 省/市/镇名字按 code 现场从 china.sqlite 派生,DTO 仍带名字,库里不存名字副本(行政区目录)。 / The name of the province/city/town is derived from china.sqlite according to the code workspace. DTO still has the name, and there is no copy of the name in the library (administrict directory).
-    let province_code: String = row.get(6);
-    let city_code: Option<String> = row.get(7);
-    let town_code_value = town_code.clone().unwrap_or_default();
+    let province_code: String = institution_column(row, "province_code")?;
+    let city_code: Option<String> = institution_column(row, "city_code")?;
+    let town_code: Option<String> = institution_column(row, "town_code")?;
     let (province_name, city_name, town_name) = crate::codes::china::area_display_names(
         province_code.as_str(),
         city_code.as_deref(),
-        Some(town_code_value.as_str()),
+        town_code.as_deref(),
     );
+    let institution_code: String = institution_column(row, "institution_code")?;
     Ok(crate::institutions::Institution {
-        status: row
-            .get::<_, Option<String>>(28)
-            .ok_or("institution status missing")?,
-        chain_status: row.get(29),
+        status: institution_column(row, "state_code")?,
+        chain_status: institution_column(row, "chain_status")?,
         subject_property: crate::institutions::Institution::subject_property_for_code(
-            &row.get::<_, String>(8),
+            &institution_code,
         )?,
-        cid_number: row.get(0),
-        full_name,
-        short_name,
-        full_name_zh: row.get("full_name_zh"),
-        short_name_zh: row.get("short_name_zh"),
-        full_name_en: row.get("full_name_en"),
-        short_name_en: row.get("short_name_en"),
+        cid_number: institution_column(row, "cid_number")?,
+        full_name: institution_column(row, "full_name")?,
+        short_name: institution_column(row, "short_name")?,
+        full_name_zh: institution_column(row, "full_name_zh")?,
+        short_name_zh: institution_column(row, "short_name_zh")?,
+        full_name_en: institution_column(row, "full_name_en")?,
+        short_name_en: institution_column(row, "short_name_en")?,
         category,
-        p1: row.get(3),
+        p1: institution_column(row, "profit_kind")?,
         province_name,
         city_name,
         town_name,
         province_code,
         city_code: city_code.unwrap_or_default(),
         town_code: town_code.unwrap_or_default(),
-        institution_code: row.get(8),
-        education_type,
-        private_type: row.get(9),
-        partnership_kind: row.get(10),
-        has_legal_personality: row.get(11),
-        parent_cid_number: row.get(12),
+        institution_code,
+        education_type: institution_column(row, "education_type")?,
+        private_type: institution_column(row, "private_type")?,
+        partnership_kind: institution_column(row, "partnership_kind")?,
+        has_legal_personality: institution_column(row, "legal_personality")?,
+        parent_cid_number: institution_column(row, "parent_cid")?,
         legal_representative: match (
-            row.get::<_, Option<String>>(20),
-            row.get::<_, Option<String>>(21),
-            row.get::<_, Option<String>>(22),
-            row.get::<_, Option<String>>(27),
+            institution_column::<Option<String>>(row, "family_name")?,
+            institution_column::<Option<String>>(row, "given_name")?,
+            institution_column::<Option<String>>(row, "representative_cid")?,
+            institution_column::<Option<String>>(row, "representative_account")?,
         ) {
             (Some(family_name), Some(given_name), Some(cid_number), account_id) => {
                 Some(crate::institutions::LegalRepresentative {
@@ -4735,11 +4745,11 @@ pub(crate) fn institution_from_subject_row(
             (None, None, None, None) => None,
             _ => return Err("incomplete legal representative projection".to_string()),
         },
-        photo_path: row.get(23),
-        photo_name: row.get(24),
-        photo_mime: row.get(25),
-        photo_size: legal_representative_photo_size_i64.and_then(|v| u64::try_from(v).ok()),
-        creator_account_id: row.get(13),
-        created_at: row.get(14),
+        photo_path: institution_column(row, "file_path")?,
+        photo_name: institution_column(row, "file_name")?,
+        photo_mime: institution_column(row, "mime_type")?,
+        photo_size: photo_size.and_then(|value| u64::try_from(value).ok()),
+        creator_account_id: institution_column(row, "creator_account")?,
+        created_at: institution_column(row, "created_at")?,
     })
 }

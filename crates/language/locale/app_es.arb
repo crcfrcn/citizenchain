@@ -1894,7 +1894,7 @@
   "当前链：": "Cadena actual: ",
   "剪裁全节点": "Nodo completo podado",
   "保留全部主链历史，清理淘汰分叉。": "Conserva todo el historial canónico y elimina las bifurcaciones descartadas.",
-  "保留最近512个最终块的数据，减少存储占用。": "Conserva los datos de los últimos 512 bloques finalizados para reducir el uso de disco.",
+  "保留最近128个最终块的数据，减少存储占用。": "Conserva los datos de los últimos 128 bloques finalizados para reducir el uso de disco.",
   "已保存，重启节点后生效。": "Guardado. Se aplicará al reiniciar el nodo.",
   "未运行": "No está en ejecución"
 }

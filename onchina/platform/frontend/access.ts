@@ -144,15 +144,16 @@ function nationalScope(): VisibleScope {
 }
 
 function provinceScope(auth: AdminAuth): VisibleScope {
-  const provinceName = normalizeScopeProvinceName(auth.scopeProvinceName);
+  const provinces = auth.scopeProvinceNames.map(normalizeScopeProvinceName).filter((name): name is string => !!name);
+  const provinceName = provinces.length === 1 ? provinces[0] : null;
   return makeScope({
     nationwide: false,
-    provinces: provinceName ? [provinceName] : [],
+    provinces,
     cities: [],
     towns: [],
     // 缺省域是后端投影错误,前端进入只读错误态,不造伪省名。 / The missing province is a back-end projection error, and the front-end enters the read-only error state, and the pseudo-provincial name is not made.
-    canWrite: !!provinceName,
-    skipProvinceList: true,
+    canWrite: provinces.length > 0,
+    skipProvinceList: !!provinceName,
     skipCityList: false,
     skipTownList: false,
     lockedProvinceName: provinceName,

@@ -2060,7 +2060,7 @@
   "walletInputHidden": "Kurtarma ifadesi giriş alanı gizlendi",
   "剪裁全节点": "Budanmış tam düğüm",
   "保留全部主链历史，清理淘汰分叉。": "Kanonik zincirin tüm geçmişini korur ve terk edilmiş dalları siler.",
-  "保留最近512个最终块的数据，减少存储占用。": "Disk kullanımını azaltmak için son 512 kesinleşmiş bloğun verilerini korur.",
+  "保留最近128个最终块的数据，减少存储占用。": "Disk kullanımını azaltmak için son 128 kesinleşmiş bloğun verilerini korur.",
   "已保存，重启节点后生效。": "Kaydedildi. Düğüm yeniden başlatıldığında uygulanır.",
   "未运行": "Çalışmıyor"
 }

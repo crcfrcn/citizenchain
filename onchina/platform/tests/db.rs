@@ -219,7 +219,336 @@ macro_rules! db_tests {
                 assert_eq!(columns, VERSION_FOUR_COLUMNS.iter().map(|value| value.to_string()).collect::<Vec<_>>(), "初始建表必须保持四版发布结构");
             }
             sandbox.db.clients = Arc::new(vec![Mutex::new(conn)]);
+            sandbox.db.config = Arc::new(scoped);
             sandbox
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本机 onchina_test 隔离数据库后执行"]
+        fn institution_session_upgrade_preserves_personal_session_and_passkey() {
+            let sandbox = schema_fixture(false);
+            sandbox.db.with_client(|conn| {
+                let update = SCHEMA_CHANGES.iter().position(|change| change.target.version == 11).unwrap();
+                Db::update_schema(conn, &SCHEMA_CHANGES[..update])?;
+                let account = format!("0x{}", "11".repeat(32));
+                let old = serde_json::json!({
+                    "accountId": &account, "institutionCode": "FRG", "candidateId": "old-candidate",
+                    "roleCode": "REGISTRAR", "expiresAt": 2_000_000_000_000i64, "lastActiveAt": 1,
+                });
+                let personal = serde_json::json!({
+                    "kind":"personal", "expiresAt":2_000_000_000_000i64,
+                    "identity":{"cid":"fixture-person","wallet":&account,"mainWallet":&account,"genesisHash":&account},
+                    "checked":{"height":1,"hash":vec![0; 32]},
+                });
+                for (key, session) in [("old-role", old), ("personal", personal.clone())] {
+                    conn.execute("INSERT INTO session(token_hash,payload_json) VALUES($1,$2)",
+                        &[&crate::authentication::repo::admin_session_token_hash(key), &session])
+                        .map_err(|error| postgres_error_text(&error))?;
+                }
+                conn.execute(
+                    "INSERT INTO credential(credential_id,person_cid,wallet_epoch,account_id,passkey_data,created_at)
+                     VALUES ('fixture-key','fixture-person','300000000000000000000000000000000000000',$1,'{}',now())",
+                    &[&account],
+                ).map_err(|error| postgres_error_text(&error))?;
+                let changes = &SCHEMA_CHANGES[..=update];
+                Db::update_schema(conn, changes)?;
+                let rows = conn.query("SELECT payload_json FROM session", &[])
+                    .map_err(|error| postgres_error_text(&error))?;
+                assert_eq!(rows.len(), 1);
+                assert_eq!(rows[0].get::<_, serde_json::Value>(0), personal);
+                let count: i64 = conn.query_one("SELECT count(*) FROM credential WHERE credential_id='fixture-key'", &[])
+                    .map_err(|error| postgres_error_text(&error))?.get(0);
+                assert_eq!(count, 1);
+                assert_eq!(Db::schema_state(conn, changes)?, Some(11));
+                Ok(())
+            }).unwrap();
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本机 onchina_test 隔离数据库后执行"]
+        fn receipt_index_upgrade_marks_the_old_cursor_and_preserves_receipts() {
+            let sandbox = schema_fixture(false);
+            sandbox.db.with_client(|conn| {
+                let update = SCHEMA_CHANGES.iter().position(|change| change.target.version == 12).unwrap();
+                Db::update_schema(conn, &SCHEMA_CHANGES[..update])?;
+                conn.batch_execute(
+                    "INSERT INTO paycursor(chain_genesis,block_height,block_hash)
+                     VALUES ('chain',15,'block');
+                     INSERT INTO payreceipt(chain_genesis,owner_cid,payment_id,period_index,recipient_account,block_height,block_hash,receipt_data)
+                     VALUES ('chain','cid','payment',0,'account',15,'block','{}');",
+                ).map_err(|error| postgres_error_text(&error))?;
+                Db::update_schema(conn, SCHEMA_CHANGES)?;
+                let cursor = conn.query_one("SELECT block_height,index_version FROM paycursor WHERE chain_genesis='chain'", &[])
+                    .map_err(|error| postgres_error_text(&error))?;
+                assert_eq!((cursor.get::<_, i64>(0), cursor.get::<_, i32>(1)), (15, 1));
+                let receipt = conn.query_one("SELECT owner_cid,block_height FROM payreceipt WHERE payment_id='payment'", &[])
+                    .map_err(|error| postgres_error_text(&error))?;
+                assert_eq!((receipt.get::<_, String>(0), receipt.get::<_, i64>(1)), ("cid".into(), 15));
+                Ok(())
+            }).unwrap();
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本机 onchina_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        fn legacy_passkey_cleanup_removes_only_retired_binding_values() {
+            let sandbox = schema_fixture(false);
+            sandbox.db.with_client(|conn| {
+                let before_rename = SCHEMA_CHANGES.iter()
+                    .position(|change| change.target.version == 9).unwrap();
+                let cleanup = SCHEMA_CHANGES.iter()
+                    .position(|change| change.target.version == 13).unwrap();
+                Db::update_schema(conn, &SCHEMA_CHANGES[..before_rename])?;
+                let account = format!("0x{}", "11".repeat(32));
+                conn.execute(
+                    "INSERT INTO credential(credential_id,person_cid,binding_revision,account_id,passkey_data,created_at)
+                     VALUES ('old-one','fixture-person','1',$1,'{}',now()),
+                            ('old-max','fixture-person','18446744073709551615',$1,'{}',now())",
+                    &[&account],
+                ).map_err(|error| postgres_error_text(&error))?;
+                Db::update_schema(conn, &SCHEMA_CHANGES[..cleanup])?;
+                conn.execute(
+                    "INSERT INTO credential(credential_id,person_cid,wallet_epoch,account_id,passkey_data,created_at)
+                     VALUES ('current','fixture-person','300000000000000000000000000000000000000',$1,'{}',now()),
+                            ('outside-old-range','fixture-person','18446744073709551616',$1,'{}',now())",
+                    &[&account],
+                ).map_err(|error| postgres_error_text(&error))?;
+                let personal = serde_json::json!({
+                    "kind": "personal", "expiresAt": 2_000_000_000_000i64,
+                    "identity": {"cid":"fixture-person","wallet":&account,"mainWallet":&account,"genesisHash":&account},
+                    "checked": {"height":1,"hash":vec![0; 32]},
+                });
+                let token = crate::authentication::repo::admin_session_token_hash("fixture-personal");
+                conn.execute(
+                    "INSERT INTO session(token_hash,payload_json) VALUES($1,$2)",
+                    &[&token, &personal],
+                ).map_err(|error| postgres_error_text(&error))?;
+                conn.batch_execute(
+                    "INSERT INTO payproject(chain_genesis,owner_cid,project_id,project_name,amount_fen,payment_mode,revision_no)
+                     VALUES ('fixture-chain','fixture-person','fixture-project','项目','500','once',2)",
+                ).map_err(|error| postgres_error_text(&error))?;
+                let changes = &SCHEMA_CHANGES[..=cleanup];
+                Db::update_schema(conn, changes)?;
+                Db::update_schema(conn, changes)?;
+                assert_eq!(Db::schema_state(conn, changes)?, Some(13));
+                let ids: Vec<String> = conn.query("SELECT credential_id FROM credential ORDER BY credential_id", &[])
+                    .map_err(|error| postgres_error_text(&error))?
+                    .iter().map(|row| row.get(0)).collect();
+                assert_eq!(ids, ["current", "outside-old-range"]);
+                let session: serde_json::Value = conn.query_one("SELECT payload_json FROM session WHERE token_hash=$1", &[&token])
+                    .map_err(|error| postgres_error_text(&error))?.get(0);
+                let revision: i64 = conn.query_one("SELECT revision_no FROM payproject WHERE project_id='fixture-project'", &[])
+                    .map_err(|error| postgres_error_text(&error))?.get(0);
+                assert_eq!(session, personal);
+                assert_eq!(revision, 2);
+                Ok(())
+            }).unwrap();
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本机 onchina_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        fn registry_db_replaces_only_the_poisoned_connection() {
+            let _ = tracing_subscriber::fmt().with_writer(std::io::stderr).try_init();
+            let mut sandbox = IsolatedTestDb::new();
+            let db = &mut sandbox.db;
+            let connection = |db: &Db, slot| {
+                db.next_client_idx.store(slot, Ordering::Relaxed);
+                db.with_client(|conn| {
+                    let row = conn.query_one("SELECT pg_backend_pid(), current_schema()::text", &[])
+                        .map_err(|error| postgres_error_text(&error))?;
+                    Ok((row.get::<_, i32>(0), row.get::<_, String>(1)))
+                })
+            };
+            let first = connection(db, 0).unwrap();
+            let second = connection(db, 1).unwrap();
+            assert_ne!(first.0, second.0);
+            assert_eq!(first.1, sandbox.schema);
+
+            db.next_client_idx.store(0, Ordering::Relaxed);
+            let error = db.with_client(|conn| {
+                conn.batch_execute("SELECT 1 / 0").map_err(|error| postgres_error_text(&error))
+            }).unwrap_err();
+            assert!(error.starts_with("22012"));
+            assert_eq!(connection(db, 0).unwrap(), first);
+
+            db.next_client_idx.store(0, Ordering::Relaxed);
+            let executions = AtomicUsize::new(0);
+            let error = db.with_client::<()>(|_| {
+                executions.fetch_add(1, Ordering::Relaxed);
+                panic!("隔离测试的持锁异常");
+            }).unwrap_err();
+            assert_eq!(error, "postgres worker thread panicked");
+            assert_eq!(executions.load(Ordering::Relaxed), 1);
+            assert!(db.clients[0].is_poisoned());
+            assert_eq!(connection(db, 1).unwrap(), second);
+
+            let config = Arc::clone(&db.config);
+            let mut unavailable = (*config).clone();
+            unavailable.dbname(&format!("{}_missing", sandbox.schema));
+            db.config = Arc::new(unavailable);
+            assert_eq!(connection(db, 0).unwrap_err(), "postgres client reconnect failed");
+            assert!(db.clients[0].is_poisoned());
+            assert_eq!(connection(db, 1).unwrap(), second);
+
+            db.config = config;
+            let restored = connection(db, 0).unwrap();
+            assert_ne!(restored.0, first.0);
+            assert_eq!(restored.1, first.1);
+            assert!(!db.clients[0].is_poisoned());
+            assert_eq!(connection(db, 0).unwrap(), restored);
+            assert_eq!(connection(db, 1).unwrap(), second);
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本机 onchina_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        fn registry_db_decodes_lists_and_details_by_column_name() {
+            use crate::institutions::InstitutionListFilter;
+
+            let sandbox = IsolatedTestDb::new();
+            let db = &sandbox.db;
+            db.with_client(|conn| {
+                conn.batch_execute("
+                    INSERT INTO subject (cid_number,record_kind,subject_kind,profit_kind,
+                        province_code,city_code,institution_code,private_type,full_name,
+                        registrar_cid,state_code,created_at,updated_at)
+                    SELECT cid,kind,category,profit,province,'018',code,private_type,
+                        cid,'city-one','ACTIVE',now(),now()
+                    FROM (VALUES
+                        ('city-one','PUBLIC','GOV_INSTITUTION','0','GZ','CREG',NULL),
+                        ('city-two','PUBLIC','GOV_INSTITUTION','0','GZ','CREG',NULL),
+                        ('federal','PUBLIC','GOV_INSTITUTION','0','ZS','FRG',NULL),
+                        ('public','PUBLIC','GOV_INSTITUTION','0','GZ','PJD',NULL),
+                        ('school','PUBLIC','GOV_INSTITUTION','0','GZ','CEDU',NULL),
+                        ('sole','PRIVATE','PRIVATE_INSTITUTION','0','GZ','SFGT','SOLE'),
+                        ('partnership','PRIVATE','PRIVATE_INSTITUTION','1','GZ','SFGP','PARTNERSHIP'),
+                        ('company','PRIVATE','PRIVATE_INSTITUTION','1','GZ','SFGQ','COMPANY'),
+                        ('corporation','PRIVATE','PRIVATE_INSTITUTION','1','GZ','SFGF','CORPORATION'),
+                        ('welfare','PRIVATE','PRIVATE_INSTITUTION','0','GZ','SFGY','WELFARE'),
+                        ('association','PRIVATE','PRIVATE_INSTITUTION','0','GZ','SFAS','ASSOCIATION')
+                    ) AS fixture(cid,kind,category,profit,province,code,private_type);
+                    INSERT INTO government (cid_number,province_code,city_code,institution_code)
+                    VALUES ('city-one','GZ','018','CREG'),('city-two','GZ','018','CREG'),
+                           ('federal','ZS','018','FRG'),('public','GZ','018','PJD');
+                    INSERT INTO account (cid_number,province_code,city_code,account_name,created_at)
+                    VALUES ('federal','ZS','018','fixture',now());
+                ").map_err(|error| postgres_error_text(&error))
+            }).unwrap();
+
+            let city = |offset| {
+                db.list_official_institutions_scope(&["GZ"], Some("018"), None, "", Some("CREG"), offset, 1)
+            };
+            let first = city(0).unwrap();
+            let next = first.next_cursor.as_deref().unwrap().parse().unwrap();
+            assert_eq!(first.items[0].cid_number, "city-one");
+            assert_eq!(first.items[0].registrar_cid_number, None);
+            assert_eq!(city(next).unwrap().items[0].cid_number, "city-two");
+            assert_eq!(db.chain_public_institution_cid_by_code("FRG").unwrap().as_deref(), Some("federal"));
+            let (federal, accounts) = db.get_institution_with_accounts("federal").unwrap().unwrap();
+            assert_eq!(federal.status, "ACTIVE");
+            assert_eq!(federal.photo_size, None);
+            assert_eq!(accounts.len(), 1);
+            assert_eq!(accounts[0].account_name, "fixture");
+
+            for (filter, kind, cid) in [
+                (InstitutionListFilter::Gov, None, "public"),
+                (InstitutionListFilter::Education, None, "school"),
+                (InstitutionListFilter::Private, Some("SOLE"), "sole"),
+                (InstitutionListFilter::Private, Some("PARTNERSHIP"), "partnership"),
+                (InstitutionListFilter::Private, Some("COMPANY"), "company"),
+                (InstitutionListFilter::Private, Some("CORPORATION"), "corporation"),
+                (InstitutionListFilter::Private, Some("WELFARE"), "welfare"),
+                (InstitutionListFilter::Private, Some("ASSOCIATION"), "association"),
+            ] {
+                let page = db.list_institutions_exact(filter, kind, &["GZ"], Some("018"), "", None, 20).unwrap();
+                assert_eq!(page.items.len(), 1, "{filter:?} {kind:?}");
+                assert_eq!(page.items[0].cid_number, cid);
+                assert_eq!(page.items[0].registrar_cid_number.as_deref(), Some("city-one"));
+                assert!(db.list_institutions_exact(filter, kind, &["GZ"], Some("001"), "", None, 20)
+                    .unwrap().items.is_empty());
+            }
+
+            let union = db.list_institutions_exact(
+                InstitutionListFilter::Gov, None, &["GZ", "ZS"], None, "", None, 20,
+            ).unwrap();
+            let mut institutions: Vec<_> = union.items.iter().map(|row| row.cid_number.as_str()).collect();
+            institutions.sort_unstable();
+            assert_eq!(institutions, ["federal", "public"]);
+
+            db.with_client(|conn| {
+                conn.batch_execute("UPDATE subject SET state_code=NULL WHERE cid_number='city-one'")
+                    .map_err(|error| postgres_error_text(&error))
+            }).unwrap();
+            assert!(city(0).err().unwrap().contains("institution column state_code"));
+            assert_eq!(city(1).unwrap().items[0].cid_number, "city-two");
+            assert!(db.get_institution_with_accounts("city-one").unwrap_err()
+                .contains("institution column state_code"));
+            assert!(db.clients.iter().all(|slot| !slot.is_poisoned()));
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本机 onchina_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        fn institution_search_normalizes_full_cids_and_preserves_name_queries() {
+            use crate::institutions::InstitutionListFilter;
+            use primitives::cid::number::checksum_char_m1;
+
+            let company = format!("GZ018-SFGQ{}-000000001-2026",
+                checksum_char_m1("GZ018SFGQ0000000012026", true));
+            let registrar = format!("GZ018-CREG{}-000000002-2026",
+                checksum_char_m1("GZ018CREG0000000022026", false));
+            assert_eq!(institution_search_cid(&company).as_deref(), Some(company.as_str()));
+            assert_eq!(institution_search_cid(&registrar).as_deref(), Some(registrar.as_str()));
+            let sandbox = IsolatedTestDb::new();
+            let db = &sandbox.db;
+            db.with_client(|conn| {
+                conn.execute(
+                    "INSERT INTO subject (cid_number,record_kind,subject_kind,profit_kind,
+                        province_code,city_code,institution_code,private_type,full_name,full_name_en,
+                        state_code,created_at,updated_at)
+                     VALUES ($1,'PRIVATE','PRIVATE_INSTITUTION','1','GZ','018','SFGQ','COMPANY',
+                             '示例股权公司','Ex-Ample Holdings','ACTIVE',now(),now()),
+                            ($2,'PUBLIC','GOV_INSTITUTION','0','GZ','018','CREG',NULL,
+                             '贵阳登记窗口',NULL,'ACTIVE',now(),now())",
+                    &[&company, &registrar],
+                ).map_err(|error| postgres_error_text(&error))?;
+                conn.execute(
+                    "INSERT INTO government (cid_number,province_code,city_code,institution_code)
+                     VALUES ($1,'GZ','018','CREG')", &[&registrar],
+                ).map_err(|error| postgres_error_text(&error))?;
+                Ok(())
+            }).unwrap();
+
+            let exact = |word: &str, city: &str| db.list_institutions_exact(
+                InstitutionListFilter::Private, Some("COMPANY"), &["GZ"], Some(city), word, None, 10,
+            ).unwrap();
+            let official = |word: &str, city: &str| db.list_official_institutions_scope(
+                &["GZ"], Some(city), None, word, Some("CREG"), 0, 10,
+            ).unwrap();
+            let forms = |cid: &str| [
+                cid.to_owned(),
+                format!("{}{}", &cid[..5], cid[5..].to_ascii_lowercase()),
+                format!(" {} ", cid.replace('-', "").to_ascii_lowercase()),
+            ];
+            for word in forms(&company) {
+                let page = exact(&word, "018");
+                assert_eq!(page.items.len(), 1);
+                assert_eq!(page.items[0].cid_number, company);
+                assert!(exact(&word, "001").items.is_empty());
+            }
+            for word in forms(&registrar) {
+                let page = official(&word, "018");
+                assert_eq!(page.items.len(), 1);
+                assert_eq!(page.items[0].cid_number, registrar);
+                assert!(official(&word, "001").items.is_empty());
+            }
+            let mut invalid = company.clone();
+            invalid.replace_range(10..11, if &company[10..11] == "0" { "1" } else { "0" });
+            assert!(exact(&invalid, "018").items.is_empty());
+            assert!(institution_search_cid(&invalid.replace('-', "")).is_none());
+            assert!(institution_search_cid(company.rsplit_once('-').unwrap().0).is_none());
+            assert!(institution_search_cid("贵阳市").is_none());
+            assert_eq!(exact("ex-ample holdings", "018").items[0].cid_number, company);
+            assert!(exact("Ex-Ample", "018").items.is_empty());
+            assert_eq!(official("登记窗口", "018").items[0].cid_number, registrar);
+            assert_eq!(official("GZ018-CREG", "018").items[0].cid_number, registrar);
         }
 
         fn prepare_name_columns(db: &Db) {
@@ -641,7 +970,7 @@ macro_rules! db_tests {
                     (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                         &[],
                     ).map_err(|e| e.to_string())?;
-                    for (index,expected) in [30_i64,231,51,7,301].into_iter().enumerate() {
+                    for (index,expected) in [30_i64,230,51,7,301].into_iter().enumerate() {
                         assert_eq!(counts.get::<_,i64>(index),expected);
                     }
                     for table in ["admin","member","replay","request","nonce","private"] {

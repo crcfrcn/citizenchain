@@ -140,7 +140,7 @@ Tải xuống gói cài đặt và khởi động nút trên trang chủ để v
 Phần cài đặt cung cấp hai chế độ nút. Lựa chọn được lưu và có hiệu lực ở lần khởi động nút tiếp theo.
 
 - **Lưu trữ nút đầy đủ (canon, mặc định)**: Giữ toàn bộ lịch sử chuỗi chính và xóa các nhánh bị loại bỏ.
-- **Nút đầy đủ có cắt tỉa (pruned)**: Giữ dữ liệu của 512 khối đã hoàn tất gần nhất để giảm dung lượng lưu trữ.
+- **Nút đầy đủ có cắt tỉa (pruned)**: Giữ dữ liệu của 128 khối đã hoàn tất gần nhất để giảm dung lượng lưu trữ.
 
 Dịch vụ liên thông cung cấp đầy đủ bằng chứng trạng thái lịch sử nên sử dụng nút đầy đủ lưu trữ.
 

@@ -26,7 +26,7 @@ it('节点模式显示已选值和实际运行值，保存后不伪报即时切�
  const {NodeModeSection}=await vi.importActual<typeof import('../control/NodeModeSection')>('../control/NodeModeSection');
  const options=[
   {mode:'canon' as const,label:'归档全节点',implementationStatus:'active' as const,enabled:true,description:'保留全部主链历史，清理淘汰分叉。'},
-  {mode:'pruned' as const,label:'剪裁全节点',implementationStatus:'active' as const,enabled:true,description:'保留最近512个最终块的数据，减少存储占用。'},
+  {mode:'pruned' as const,label:'剪裁全节点',implementationStatus:'active' as const,enabled:true,description:'保留最近128个最终块的数据，减少存储占用。'},
  ];
  const onUpdated=vi.fn();
  const initial={selectedMode:'canon' as const,effectiveMode:'canon' as const,options};
@@ -47,7 +47,7 @@ it('节点模式显示已选值和实际运行值，保存后不伪报即时切�
 it('节点模式保存失败保留错误，未运行状态不冒充已启动',async()=>{
  const {NodeModeSection}=await vi.importActual<typeof import('../control/NodeModeSection')>('../control/NodeModeSection');
  const options=[{mode:'canon' as const,label:'归档全节点',implementationStatus:'active' as const,enabled:true,description:'保留全部主链历史，清理淘汰分叉。'},
- {mode:'pruned' as const,label:'剪裁全节点',implementationStatus:'active' as const,enabled:true,description:'保留最近512个最终块的数据，减少存储占用。'}];
+ {mode:'pruned' as const,label:'剪裁全节点',implementationStatus:'active' as const,enabled:true,description:'保留最近128个最终块的数据，减少存储占用。'}];
  const onUpdated=vi.fn();mocks.invoke.mockRejectedValue(new Error('保存失败'));
  const view=render(<NodeModeSection nodeMode={{selectedMode:'canon',effectiveMode:null,options}} onUpdated={onUpdated}/>);
  expect(screen.getByText(/当前运行：/).textContent).toContain('未运行');
@@ -60,7 +60,7 @@ it('引导或最终性身份锁定归档，剪裁按钮禁用且不伪报当前�
  const {NodeModeSection}=await vi.importActual<typeof import('../control/NodeModeSection')>('../control/NodeModeSection');
  const options=[
   {mode:'canon' as const,label:'归档全节点',implementationStatus:'active' as const,enabled:true,description:'保留全部主链历史，清理淘汰分叉。'},
-  {mode:'pruned' as const,label:'剪裁全节点',implementationStatus:'active' as const,enabled:false,description:'保留最近512个最终块的数据，减少存储占用。'},
+  {mode:'pruned' as const,label:'剪裁全节点',implementationStatus:'active' as const,enabled:false,description:'保留最近128个最终块的数据，减少存储占用。'},
  ];
  const onUpdated=vi.fn();
  const view=render(<NodeModeSection nodeMode={{selectedMode:'canon',effectiveMode:'pruned',options}} onUpdated={onUpdated}/>);

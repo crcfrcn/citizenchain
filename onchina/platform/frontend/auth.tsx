@@ -16,7 +16,8 @@ import { parseSignedLoginPayload, CitizenSignaturePanel, parseQrEnvelope } from 
 export type TokenAdminAuth = {
   walletEpoch: string;
   personCid: string;
-  roleCode: string;
+  roleCodes: string[];
+  scopeProvinceNames: string[];
   /** 服务端会话阶段；未完成首次密钥设置时不得进入业务工作台。 / Server session stage; do not enter the business workbench when the initial key setting is not completed. */
   setupRequired: boolean;
   accessToken: string;
@@ -66,7 +67,7 @@ export function readStoredAuth(): AdminAuth | null {
       parsed &&
       typeof parsed.walletEpoch === 'string' && /^[1-9][0-9]*$/.test(parsed.walletEpoch) &&
       BigInt(parsed.walletEpoch) <= 340282366920938463463374607431768211455n &&
-      typeof parsed.personCid === 'string' && parsed.personCid.length > 0 && typeof parsed.roleCode === 'string' && parsed.roleCode.length > 0 && !('walletRevision' in parsed) && !('walletNamespace' in parsed) &&
+      typeof parsed.personCid === 'string' && parsed.personCid.length > 0 && Array.isArray(parsed.roleCodes) && parsed.roleCodes.length > 0 && parsed.roleCodes.every(code => typeof code === 'string' && code.length > 0) && Array.isArray(parsed.scopeProvinceNames) && !('roleCode' in parsed) && !('walletRevision' in parsed) && !('walletNamespace' in parsed) &&
       typeof parsed.institutionCidNumber === 'string' && parsed.institutionCidNumber.length > 0 &&
       typeof parsed.setupRequired === 'boolean' &&
       'accessToken' in parsed &&
@@ -104,7 +105,8 @@ export function clearStoredAuth() {
 export type AdminAuthCheck = {
   walletEpoch: string;
   personCid: string;
-  roleCode: string;
+  roleCodes: string[];
+  scopeProvinceNames: string[];
   setupRequired: boolean;
   ok: boolean;
   accountId: string;
@@ -124,7 +126,8 @@ export type AdminAuthCheck = {
 export type AdminIdentifyResult = {
   walletEpoch: string;
   personCid: string;
-  roleCode: string;
+  roleCodes: string[];
+  scopeProvinceNames: string[];
   setupRequired: boolean;
   accountId: string;
   institutionCidNumber: string;
@@ -141,6 +144,7 @@ export type AdminIdentifyResult = {
 };
 
 export type AdminQrSignRequestResult = {
+  candidates: LoginCandidate[];
   challengeId: string;
   challengePayload: string;
   loginQrPayload: string;
@@ -156,30 +160,15 @@ export type AdminVerifyResult = {
   admin: AdminIdentifyResult;
 };
 
-export type AdminInstitutionCandidate = {
-  candidateId: string;
-  personCid: string;
-  roleCode: string;
-  roleName: string;
-  institutionCode: string;
-  adminLevel?: string | null;
-  institutionCidNumber?: string | null;
-  frgProvinceCode?: string | null;
-  fullName?: string | null;
-  shortName?: string | null;
-  fullNameZh?: string | null;
-  shortNameZh?: string | null;
-  fullNameEn?: string | null;
-  shortNameEn?: string | null;
-  scopeProvinceName?: string | null;
-  scopeCityName?: string | null;
-  scopeTownName?: string | null;
+type LoginCandidate = {
+  cid: string;
+  kind: 'personal' | 'institution';
+  name?: string | null;
 };
 
 export type NodeBindingRequired = {
   bindingChallengeId: string;
   accountId: string;
-  candidates: AdminInstitutionCandidate[];
 };
 
 export type PersonalIdentity = {
@@ -249,7 +238,6 @@ export async function createAdminQrSignRequest(input: {
   identityQr: string;
   origin: string;
   sessionId: string;
-  personal?: boolean;
 }): Promise<AdminQrSignRequestResult> {
   return request<AdminQrSignRequestResult>('/api/admin/auth/qr/sign-request', {
     method: 'POST',
@@ -270,7 +258,8 @@ export async function queryAdminQrLoginResult(
 
 export async function completeAdminQrLogin(input: {
   challengeId: string;
-  sessionId?: string;
+  sessionId: string;
+  candidateCid: string;
   accountId: string;
   signature: string;
 }): Promise<AdminLoginCompleteResult> {
@@ -564,7 +553,6 @@ function sameSession(left: AdminAuth | null, right: AdminAuth | null): boolean {
     && left.accessToken === right.accessToken
     && left.walletEpoch === right.walletEpoch
     && left.personCid === right.personCid
-    && left.roleCode === right.roleCode
     && left.accountId === right.accountId
     && left.institutionCidNumber === right.institutionCidNumber
     && left.institutionCode === right.institutionCode;
@@ -886,21 +874,20 @@ function createSessionId(): string {
 
 export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: PersonalAuth) => void } = {}) {
   const { auth, setAuth } = useAuth();
-  const [personalMode, setPersonalMode] = useState(false);
+  const [pendingChoice, setPendingChoice] = useState<AdminQrSignRequestResult | null>(null);
   const [pendingQrLogin, setPendingQrLogin] = useState<AdminQrSignRequestResult | null>(null);
-  const [pendingBinding, setPendingBinding] = useState<NodeBindingRequired | null>(null);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const remainingSeconds = pendingQrLogin ? Math.max(0, pendingQrLogin.expiresAt - now) : 0;
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
   const [challengeLoading, setChallengeLoading] = useState(false);
   const [scanSubmitting, setScanSubmitting] = useState(false);
-  const [bindingSubmitting, setBindingSubmitting] = useState(false);
 
   const finishLogin = useCallback((accessToken: string, admin: AdminIdentifyResult) => {
     const nextAuth: AdminAuth = {
       walletEpoch: admin.walletEpoch,
       personCid: admin.personCid,
-      roleCode: admin.roleCode,
+      roleCodes: admin.roleCodes,
+      scopeProvinceNames: admin.scopeProvinceNames,
       setupRequired: admin.setupRequired,
       accessToken: accessToken,
       accountId: admin.accountId,
@@ -919,16 +906,15 @@ export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: Person
     setAuth(nextAuth);
     writeStoredAuth(nextAuth);
     setPendingQrLogin(null);
-    setPendingBinding(null);
+    setPendingChoice(null);
     setSelectedCandidateId('');
-    notice.success('登录成功');
   }, [setAuth]);
 
   const finishPersonalLogin = useCallback((accessToken: string, personal: PersonalIdentity) => {
     if (!onPersonalLogin) return;
     onPersonalLogin({ ...personal, accessToken });
     setPendingQrLogin(null);
-    notice.success('登录成功');
+    setSelectedCandidateId('');
   }, [onPersonalLogin]);
 
   // 登录第 1 步只收账户码：管理员私钥保管在离线的 CitizenWallet，账户码由它自己就能 / Log in step 1 Only receive the account code: the administrator's private key is kept in the offline CitizenWallet, and the account code can be done by itself.
@@ -948,25 +934,24 @@ export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: Person
         identityQr: raw,
         origin,
         sessionId: sessionId,
-        ...(personalMode ? { personal: true } : {}),
       });
-      setNow(Math.floor(Date.now() / 1000));
-      setPendingQrLogin(challenge);
-      notice.success('已生成该账户登录二维码');
+      setSelectedCandidateId(challenge.candidates[0]?.cid ?? '');
+      setPendingChoice(challenge);
     } catch (err) {
       notice.error(err, '账户码读取失败');
       setPendingQrLogin(null);
     } finally {
       setChallengeLoading(false);
     }
-  }, [personalMode]);
+  }, []);
 
   const resetIdentityScan = () => {
     setPendingQrLogin(null);
+    setSelectedCandidateId('');
   };
 
   const onCompleteSignedLogin = useCallback(async (raw: string) => {
-    if (!pendingQrLogin) {
+    if (!pendingQrLogin || !selectedCandidateId) {
       notice.error('请先重新识别账户码');
       return;
     }
@@ -976,13 +961,16 @@ export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: Person
       const completion = await completeAdminQrLogin({
         challengeId: payload.challengeId,
         sessionId: pendingQrLogin.sessionId,
+        candidateCid: selectedCandidateId,
         accountId: payload.accountId,
         signature: payload.signature,
       });
       if (completion.status === 'BINDING_REQUIRED' && completion.binding) {
-        setPendingBinding(completion.binding);
-        setSelectedCandidateId(completion.binding.candidates[0]?.candidateId ?? '');
-        notice.success('请选择本次任职机构和岗位');
+        const result = await confirmNodeBinding({
+          bindingChallengeId: completion.binding.bindingChallengeId,
+          candidateId: selectedCandidateId,
+        });
+        finishLogin(result.accessToken, result.admin);
         return;
       }
       if (completion.status === 'SUCCESS' && completion.accessToken && completion.personal) {
@@ -1012,22 +1000,22 @@ export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: Person
     } finally {
       setScanSubmitting(false);
     }
-  }, [finishLogin, finishPersonalLogin, pendingQrLogin]);
+  }, [finishLogin, finishPersonalLogin, pendingQrLogin, selectedCandidateId]);
 
-  const onConfirmBinding = async () => {
-    if (!pendingBinding || !selectedCandidateId) return;
-    setBindingSubmitting(true);
-    try {
-      const result = await confirmNodeBinding({
-        bindingChallengeId: pendingBinding.bindingChallengeId,
-        candidateId: selectedCandidateId,
-      });
-      finishLogin(result.accessToken, result.admin);
-    } catch (err) {
-      notice.error(err, '选择任职失败');
-    } finally {
-      setBindingSubmitting(false);
+  const cancelChoice = () => {
+    setPendingChoice(null);
+    setSelectedCandidateId('');
+  };
+  const confirmChoice = () => {
+    if (!pendingChoice || !selectedCandidateId) return;
+    const timestamp = Math.floor(Date.now() / 1000);
+    if (pendingChoice.expiresAt <= timestamp) {
+      cancelChoice();
+      return;
     }
+    setNow(timestamp);
+    setPendingQrLogin(pendingChoice);
+    setPendingChoice(null);
   };
 
   // 倒计时只读服务端截止时间；网络重试不会延长挑战的有效期。 / The countdown is read-only server deadline; network retry will not extend the validity of the challenge.
@@ -1135,18 +1123,6 @@ export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: Person
 
       {/* 登录内容区域 / Log in to the content area */}
       <div style={{ padding: '32px 36px 36px' }}>
-        {onPersonalLogin && (
-          <Radio.Group
-            aria-label="登录身份"
-            value={personalMode ? 'personal' : 'institution'}
-            onChange={event => setPersonalMode(event.target.value === 'personal')}
-            disabled={challengeLoading || scanSubmitting || Boolean(pendingQrLogin) || Boolean(pendingBinding)}
-            style={{ marginBottom: 16 }}
-          >
-            <Radio.Button value="personal">个人</Radio.Button>
-            <Radio.Button value="institution">机构岗位</Radio.Button>
-          </Radio.Group>
-        )}
         <CitizenSignaturePanel
           qrTitle={pendingQrLogin ? '定向登录二维码' : '登录请求'}
           qrValue={pendingQrLogin?.loginQrPayload}
@@ -1159,34 +1135,31 @@ export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: Person
           scannerHint={
             pendingQrLogin
               ? '扫描公民钱包生成的签名响应二维码'
-              : personalMode
-                ? '扫描本人 CID 绑定的钱包账户码，核对链上个人身份后生成登录挑战码。'
-                : '扫描登录用户身份CID号绑定的钱包账户码，核对用户的链上身份和有效任职后生成登录挑战码。'
+              : '扫描身份CID号绑定的钱包账户码'
           }
           primaryActionText={pendingQrLogin ? '重新扫描账户码' : undefined}
           primaryActionLoading={challengeLoading}
           onPrimaryAction={resetIdentityScan}
           scannerButtonText={pendingQrLogin ? '扫描签名响应' : '识别账户码'}
           scannerRequiresQr={pendingQrLogin !== null}
-          scannerDisabled={challengeLoading || scanSubmitting || (pendingQrLogin !== null && remainingSeconds === 0)}
+          scannerDisabled={challengeLoading || scanSubmitting || !!pendingChoice || (pendingQrLogin !== null && remainingSeconds === 0)}
           scannerLoading={challengeLoading || scanSubmitting}
           onDetected={pendingQrLogin ? onCompleteSignedLogin : onScanIdentity}
           onScannerError={(msg) => notice.error(msg)}
         />
         <Modal
-          title="选择本次机构和岗位"
-          open={!!pendingBinding}
-          onCancel={() => !bindingSubmitting && setPendingBinding(null)}
+          title="选择登录身份"
+          open={!!pendingChoice}
+          onCancel={cancelChoice}
           footer={[
-            <Button key="cancel" disabled={bindingSubmitting} onClick={() => setPendingBinding(null)}>
+            <Button key="cancel" onClick={cancelChoice}>
               取消
             </Button>,
             <Button
               key="confirm"
               type="primary"
-              loading={bindingSubmitting}
               disabled={!selectedCandidateId}
-              onClick={onConfirmBinding}
+              onClick={confirmChoice}
             >
               确认选择
             </Button>,
@@ -1198,25 +1171,17 @@ export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: Person
             style={{ width: '100%' }}
           >
             <Space direction="vertical" style={{ width: '100%' }}>
-              {pendingBinding?.candidates.map((candidate) => {
-                const title = candidate.shortName || candidate.fullName || candidate.institutionCode;
-                const scope = [candidate.scopeProvinceName, candidate.scopeCityName, candidate.scopeTownName]
-                  .filter(Boolean)
-                  .join(' / ');
-                return (
-                  <Radio key={candidate.candidateId} value={candidate.candidateId}>
+              {pendingChoice?.candidates.map((candidate) => (
+                  <Radio key={candidate.cid} value={candidate.cid}>
                     <div>
-                      <Typography.Text strong>{title} · {candidate.roleName}</Typography.Text>
+                      <Typography.Text strong>{candidate.kind === 'personal' ? '个人' : candidate.name || candidate.cid}</Typography.Text>
                       <br />
                       <Typography.Text type="secondary">
-                        {candidate.institutionCode}
-                        {candidate.institutionCidNumber ? <> · <IdentityCidText value={candidate.institutionCidNumber} /></> : ''}
-                        {scope ? ` · ${scope}` : ''}
+                        <IdentityCidText value={candidate.cid} />
                       </Typography.Text>
                     </div>
                   </Radio>
-                );
-              })}
+              ))}
             </Space>
           </Radio.Group>
         </Modal>

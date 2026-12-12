@@ -10,12 +10,12 @@ const state: GovernanceState = { cidNumber: 'fixture-institution', blockHash: '0
     proposerRoles:[{roleCode:'GOV',roleName:'治理委员'}],registrationRoles:[],registrationStateHash:'0x'+'ab'.repeat(32),governanceThreshold:2,
     roles: [role, { ...role, roleCode: 'LR', roleName: '法定代表人', fixed: true, assignmentLocked: true, seats:1,maxAssignments: 1 }],
     representative: { familyName: '测', givenName: '试', personCid: anchor } };
-const auth = { walletEpoch:'1', personCid:anchor,roleCode:'GOV',setupRequired: false, accessToken: 'fixture-session', accountId: signer, institutionCidNumber: state.cidNumber, institutionCode: 'SFGY', familyName: '测', givenName: '试' };
+const auth = { walletEpoch:'1', personCid:anchor,roleCodes:['GOV'],scopeProvinceNames:['贵州省'],setupRequired: false, accessToken: 'fixture-session', accountId: signer, institutionCidNumber: state.cidNumber, institutionCode: 'SFGY', familyName: '测', givenName: '试' };
 describe('独立治理页载荷及身份边界', () => {
     it('发起岗位限定本次所选，任职直接使用人员CID，其他机构只读', () => {
         expect(governanceProposers(auth, state).map(r => r.roleCode)).toEqual(['GOV']);
         expect(governanceProposers({ ...auth, institutionCidNumber: 'another' } as never, state)).toEqual([]);
-        expect(governanceProposers({ ...auth, roleCode: 'OTHER' } as never, state)).toEqual([]);
+        expect(governanceProposers({ ...auth, roleCodes: ['OTHER'] } as never, state)).toEqual([]);
         const input = buildGovernance(state, { assignmentChanges: [{ roleCode: 'GOV', assignments: [{ personCid: anchor, termStart: 0, termEnd: 0 }] }] }, 'GOV');
         expect(input.assignmentChanges?.[0].assignments[0].personCid).toBe(anchor);
         expect(input).not.toHaveProperty('admins');
@@ -206,7 +206,7 @@ describe('治理独立页面真实DOM交互', () => {
         };
         const unmount = () => React.act(async () => root.unmount());
         const changeSession = () => React.act(async () => root.render(React.createElement(View, { auth: { ...auth, accessToken: 'another-session' }, cidNumber: state.cidNumber, ...representativeProps })));
-        const changeRole = () => React.act(async () => root.render(React.createElement(View, { auth: {...auth,roleCode:"OTHER"},cidNumber:state.cidNumber, ...representativeProps })));
+        const changeRole = () => React.act(async () => root.render(React.createElement(View, { auth: {...auth,roleCodes:["OTHER"]},cidNumber:state.cidNumber, ...representativeProps })));
         return { changeRole, changeSession, registerPasskey, assertion, signChain, submit, fetcher, click, fill, confirm, button, flush, unmount, releaseKey: () => releaseKey('fixture-assertion'), dispose: async () => { await unmount(); fetcher.mockRestore(); passkey.mockRestore(); for (const measurement of measurements) measurement.mockRestore(); vi.doUnmock('./auth'); vi.doUnmock('./qr'); vi.doUnmock('./controls'); dom.window.close(); vi.unstubAllGlobals(); } };
     }
 
@@ -622,11 +622,13 @@ describe('通用链签名二维码传输回归', () => {
             if (String(path).endsWith('/sign-request')) {
                 return new Response(JSON.stringify({code:0,data:{
                     challengeId, sessionId: body.sessionId, loginQrPayload: 'PERSONAL_LOGIN_REQUEST', expiresAt,
+                    candidates: [{cid: identity.cid,kind:'personal'},{cid:'federal-test',kind:'institution',name:'联邦注册局'}],
                 }}));
             }
             expect(String(path)).toMatch(/qr\/complete$/);
             expect(body).not.toHaveProperty('personal');
             expect(body.accountId).toBe(wallet);
+            expect(body.candidateCid).toBe(identity.cid);
             return new Response(JSON.stringify({code:0,data:{status:'SUCCESS',accessToken:'personal-test-token',personal:identity}}));
         });
         try {
@@ -634,16 +636,16 @@ describe('通用链签名二维码传输回归', () => {
             await c.React.act(async () => c.root.render(
                 <AuthProvider><LoginView onPersonalLogin={enterPersonal} /></AuthProvider>,
             ));
-            const personal = [...document.querySelectorAll('label')].find(label => label.textContent?.trim() === '个人');
-            expect(personal).toBeTruthy();
-            const radio = personal!.querySelector('input')!;
-            await c.React.act(async () => radio.click());
-            expect(radio.checked).toBe(true);
+            expect(document.querySelector('[aria-label="登录身份"]')).toBeNull();
             await c.click('识别账户码');
             await c.React.act(async () => { await c.camera.detect!(JSON.stringify({p:'QR_V1',k:5,b:{n:wallet}})); });
             await c.flush();
             expect(c.fetcher).toHaveBeenCalledTimes(1);
-            expect(JSON.parse(String(c.fetcher.mock.calls[0][1]?.body)).personal).toBe(true);
+            expect(JSON.parse(String(c.fetcher.mock.calls[0][1]?.body))).not.toHaveProperty('personal');
+            const choices = [...document.querySelectorAll<HTMLElement>('.ant-modal .ant-radio-wrapper')];
+            expect(choices[0]?.textContent).toContain('个人');
+            expect(choices.filter(choice => choice.textContent?.includes('联邦注册局'))).toHaveLength(1);
+            await c.click('确认选择');
             await c.click('扫描签名响应');
             await c.React.act(async () => { await c.camera.detect!(JSON.stringify({
                 p:'QR_V1',k:2,i:challengeId,e:expiresAt,b:{u:encode(bytes(wallet)),s:encode(bytes(c.proof))},
@@ -660,7 +662,7 @@ describe('通用链签名二维码传输回归', () => {
         try{
             const {LoginView, AuthProvider}=await import('./auth');
             await c.React.act(async()=>c.root.render(c.React.createElement(AuthProvider, null, c.React.createElement(LoginView))));await c.flush();await c.flush();
-            for(const text of ['统一扫码登录','请使用「公民钱包」中的账户码生成挑战码，再由同一钱包签名登录。','登录用户','生成的登录挑战码，仅该钱包账户可以签名。','扫描登录用户身份CID号绑定的钱包账户码，核对用户的链上身份和有效任职后生成登录挑战码。'])expect(document.body.textContent).toContain(text);
+            for(const text of ['统一扫码登录','请使用「公民钱包」中的账户码生成挑战码，再由同一钱包签名登录。','登录用户','生成的登录挑战码，仅该钱包账户可以签名。','扫描身份CID号绑定的钱包账户码'])expect(document.body.textContent).toContain(text);
             const placeholder=()=>document.querySelector<SVGElement>('[aria-hidden="true"] svg');
             expect(placeholder()).not.toBeNull();const placeholderSize=Number(placeholder()!.getAttribute('width'));expect(placeholderSize).toBeGreaterThanOrEqual(280);expect(placeholderSize).toBeLessThanOrEqual(320);expect(placeholder()!.closest('.citizen-qr')).not.toBeNull();expect(placeholder()!.querySelector('path[fill="#007A74"]')).not.toBeNull();expect(placeholder()!.closest<HTMLElement>('[aria-hidden]')!.style.filter).toContain('blur(3px)');expect(c.calls).toEqual([]);
             const scan=()=>[...document.querySelectorAll('button')].find(button=>button.textContent==='识别账户码')!;
@@ -672,7 +674,8 @@ describe('通用链签名二维码传输回归', () => {
             await c.React.act(async()=>{await c.camera.detect!(raw);});await c.flush();
             expect(scan().disabled).toBe(true);expect(c.camera.active).toBe(false);expect(c.calls).toHaveLength(1);expect(c.calls[0]).toContain('/api/admin/auth/qr/sign-request');
             expect(JSON.parse(String(c.fetcher.mock.calls[0]![1]?.body)).identityQr).toBe(raw);
-            await c.React.act(async()=>release(new Response(JSON.stringify({code:0,data:{challengeId:'login-ui-test',challengePayload:'synthetic-challenge',loginQrPayload:'SYNTHETIC_LOGIN_REQUEST',origin:'https://onchina.example.invalid',domain:'onchina.example.invalid',sessionId:'synthetic-session',expiresAt:Math.floor(Date.now()/1000)+300}}),{headers:{'content-type':'application/json'}})));await c.flush();await c.flush();
+            await c.React.act(async()=>release(new Response(JSON.stringify({code:0,data:{challengeId:'login-ui-test',candidates:[{cid:'federal-test',kind:'institution'}],challengePayload:'synthetic-challenge',loginQrPayload:'SYNTHETIC_LOGIN_REQUEST',origin:'https://onchina.example.invalid',domain:'onchina.example.invalid',sessionId:'synthetic-session',expiresAt:Math.floor(Date.now()/1000)+300}}),{headers:{'content-type':'application/json'}})));await c.flush();await c.flush();
+            await c.click('确认选择');await c.flush();
             const challengeSvg=document.querySelector('.citizen-qr svg')!;const challengeSize=Number(challengeSvg.getAttribute('width'));expect(challengeSize).toBeGreaterThanOrEqual(280);expect(challengeSize).toBeLessThanOrEqual(320);expect(challengeSvg.getAttribute('height')).toBe(String(challengeSize));
             // 同一320px空间内按整模块对齐，内容不同只允许不足一模块的取整差。 / In the same 320px space, the whole module is aligned, and only the whole difference of less than one module is allowed for different contents.
             expect(Math.abs(challengeSize-placeholderSize)).toBeLessThan(41);
@@ -683,8 +686,9 @@ describe('通用链签名二维码传输回归', () => {
             c.fetcher.mockRejectedValueOnce(Error('合成挑战创建失败'));await c.click('识别账户码');await c.React.act(async()=>{await c.camera.detect!(raw);});await c.flush();
             expect(placeholder()).not.toBeNull();expect(scan().disabled).toBe(false);expect(c.fetcher).toHaveBeenCalledTimes(2);
             // 进入签名阶段后仍必须有真实可展示请求，第一步的放行不能延续到签名响应。 / After entering the signature stage, there must still be a real displayable request, and the release of the first step cannot continue to the signature response.
-            c.fetcher.mockResolvedValueOnce(new Response(JSON.stringify({code:0,data:{challengeId:'missing-qr-test',loginQrPayload:'',sessionId:'synthetic-session',expiresAt:Math.floor(Date.now()/1000)+300}}),{headers:{'content-type':'application/json'}}));
+            c.fetcher.mockResolvedValueOnce(new Response(JSON.stringify({code:0,data:{challengeId:'missing-qr-test',candidates:[{cid:'federal-test',kind:'institution'}],loginQrPayload:'',sessionId:'synthetic-session',expiresAt:Math.floor(Date.now()/1000)+300}}),{headers:{'content-type':'application/json'}}));
             await c.click('识别账户码');await c.React.act(async()=>{await c.camera.detect!(raw);});await c.flush();
+            await c.click('确认选择');
             expect([...document.querySelectorAll('button')].find(button=>button.textContent==='扫描签名响应')!.disabled).toBe(true);
             await c.click('重新扫描账户码');expect(scan().disabled).toBe(false);
         }finally{vi.doUnmock('./auth');vi.doUnmock('./controls');await c.disposePage();}

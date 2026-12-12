@@ -15,10 +15,12 @@ use serde_json::json;
 use std::time::Duration;
 
 use crate::{
-    access::{self, Merchant},
+    access::{self, Kind, Merchant},
     chain::{self, Anchor, Hash},
     projects::ok,
 };
+
+const INDEX_VERSION: i32 = 2;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +43,10 @@ pub fn receipt(
     payment: citizenpay::Payment<Hash>,
 ) -> Result<Receipt, String> {
     use citizenpay::PaymentStatus::*;
+    let credited = matches!(payment.status, Paid { .. }).then_some(payment.recipient_account_id);
+    if payment.credited_account_id != credited {
+        return Err("付款状态与实际入账地址不一致".into());
+    }
     let (status, fee, reason, next_attempt_block) = match payment.status {
         Paid { fee } => ("paid", Some(fee.to_string()), None, None),
         Retrying {
@@ -73,13 +79,22 @@ pub fn receipt(
 struct Checkpoint {
     height: u32,
     hash: String,
+    version: i32,
+}
+
+fn next_height(cursor: Option<(u32, i32)>) -> Result<u32, String> {
+    match cursor {
+        None | Some((_, 1)) => Ok(0),
+        Some((height, INDEX_VERSION)) => height.checked_add(1).ok_or("公民付索引高度溢出".into()),
+        Some(_) => Err("公民付回执索引版本无效".into()),
+    }
 }
 
 fn checkpoint(state: &AppState, genesis: &str) -> Result<Option<Checkpoint>, String> {
     state.db.with_client(|conn| {
         let row = conn
             .query_opt(
-                "SELECT block_height,block_hash FROM paycursor WHERE chain_genesis=$1",
+                "SELECT block_height,block_hash,index_version FROM paycursor WHERE chain_genesis=$1",
                 &[&genesis],
             )
             .map_err(|e| e.to_string())?;
@@ -87,6 +102,7 @@ fn checkpoint(state: &AppState, genesis: &str) -> Result<Option<Checkpoint>, Str
             Ok(Checkpoint {
                 height: u32::try_from(row.get::<_, i64>(0)).map_err(|e| e.to_string())?,
                 hash: row.get(1),
+                version: row.get(2),
             })
         })
         .transpose()
@@ -113,11 +129,61 @@ fn indexed_owner(
     })
 }
 
+fn personal_owner(payment: &citizenpay::Payment<Hash>) -> Result<Option<&str>, String> {
+    let citizenpay::RecipientSubject::Person(cid) = &payment.recipient_subject else {
+        return Ok(None);
+    };
+    if access::personal_pay_account(cid.as_slice()) != Some(payment.recipient_account_id) {
+        return Err("个人回执地址与收款 CID 不一致".into());
+    }
+    std::str::from_utf8(cid.as_slice()).map(Some).map_err(|error| error.to_string())
+}
+
+async fn receipt_owner(
+    state: &AppState,
+    view: &FinalizedChainView,
+    id: Hash,
+    payment: &citizenpay::Payment<Hash>,
+) -> Result<String, String> {
+    if let Some(cid) = personal_owner(payment)? {
+        if matches!(payment.status, citizenpay::PaymentStatus::Paid { .. })
+            && chain::credited_personal_recipient(view, payment.recipient_account_id)
+                .await?.as_deref() != Some(cid.as_bytes())
+        {
+            return Err("个人公民付入账登记与回执归属不一致".into());
+        }
+        return Ok(cid.to_owned());
+    }
+
+    let owner = match chain::verified_institution_owner(view, payment.recipient_account_id).await? {
+        Some(cid) => cid,
+        None => {
+            // 已关闭的机构账户沿用已有最终回执或上一块的登记。 / A closed institutional account uses prior finalized receipts or the preceding block's registration.
+            match indexed_owner(
+                state, &chain::hex_id(&view.genesis()), id, payment.recipient_account_id, view.block_height(),
+            )? {
+                Some(cid) => cid,
+                None => {
+                    let height = view.block_height().checked_sub(1).ok_or("创世区块缺少机构收款归属")?;
+                    let previous = view.at_height(height).await?;
+                    chain::verified_institution_owner(&previous, payment.recipient_account_id)
+                        .await?.ok_or("最终付款回执缺少可核验的机构归属")?
+                }
+            }
+        }
+    };
+    if matches!(&payment.recipient_subject, citizenpay::RecipientSubject::Institution(subject) if subject.as_slice() == owner.as_bytes()) {
+        Ok(owner)
+    } else {
+        Err("机构公民付回执与登记归属不一致".into())
+    }
+}
+
 async fn read_block(
     state: &AppState,
     view: &FinalizedChainView,
 ) -> Result<Vec<(String, Receipt)>, String> {
-    if !chain::legacy_available(view) {
+    if !chain::receipts_available(&view.metadata()) {
         return Ok(vec![]);
     }
     let mut payments = Vec::new();
@@ -132,34 +198,7 @@ async fn read_block(
         let payment = chain::payment(view, id, period)
             .await?
             .ok_or("最终付款事件缺少期次回执")?;
-        let cid = match chain::verified_institution_owner(view, payment.recipient_account_id)
-            .await?
-        {
-            Some(cid) => cid,
-            None => {
-                // The receiver may have closed before a previously authorized instalment fails.
-                // Prefer its already finalized receipt, then the immediately preceding state.
-                match indexed_owner(
-                    state,
-                    &chain::hex_id(&view.genesis()),
-                    id,
-                    payment.recipient_account_id,
-                    view.block_height(),
-                )? {
-                    Some(cid) => cid,
-                    None => {
-                        let height = view
-                            .block_height()
-                            .checked_sub(1)
-                            .ok_or("创世区块缺少机构收款归属")?;
-                        let previous = view.at_height(height).await?;
-                        chain::verified_institution_owner(&previous, payment.recipient_account_id)
-                            .await?
-                            .ok_or("最终付款回执缺少可核验的机构归属")?
-                    }
-                }
-            }
-        };
+        let cid = receipt_owner(state, view, id, &payment).await?;
         let row = receipt(id, period, payment)?;
         if row.block_height != view.block_height() {
             return Err("付款回执与最终事件区块不一致".into());
@@ -180,9 +219,11 @@ fn record_block(
         // Serialize checkpoint writes from concurrently running module instances.
         tx.query_one("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&anchor.genesis_hash])
             .map_err(|e| e.to_string())?;
-        let last = tx.query_opt("SELECT block_height FROM paycursor WHERE chain_genesis=$1", &[&anchor.genesis_hash])
-            .map_err(|e| e.to_string())?.map_or(-1, |row| row.get::<_, i64>(0));
-        if last.checked_add(1) != Some(height) {
+        let last = tx.query_opt("SELECT block_height,index_version FROM paycursor WHERE chain_genesis=$1", &[&anchor.genesis_hash])
+            .map_err(|e| e.to_string())?
+            .map(|row| u32::try_from(row.get::<_, i64>(0)).map(|height| (height, row.get::<_, i32>(1))))
+            .transpose().map_err(|e| e.to_string())?;
+        if next_height(last)? != anchor.block_height {
             return Ok(false);
         }
         for (cid, item) in payments {
@@ -191,8 +232,10 @@ fn record_block(
                 &[&anchor.genesis_hash, &cid, &item.payment_id, &item.period, &item.recipient, &height, &anchor.block_hash, &data],
             ).map_err(|e| e.to_string())?;
         }
-        tx.execute("INSERT INTO paycursor(chain_genesis,block_height,block_hash) VALUES($1,$2,$3) ON CONFLICT (chain_genesis) DO UPDATE SET block_height=EXCLUDED.block_height, block_hash=EXCLUDED.block_hash",
-            &[&anchor.genesis_hash, &height, &anchor.block_hash],
+        tx.execute("INSERT INTO paycursor(chain_genesis,block_height,block_hash,index_version) VALUES($1,$2,$3,$4)
+                    ON CONFLICT (chain_genesis) DO UPDATE SET block_height=EXCLUDED.block_height,
+                    block_hash=EXCLUDED.block_hash, index_version=EXCLUDED.index_version",
+            &[&anchor.genesis_hash, &height, &anchor.block_hash, &INDEX_VERSION],
         ).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(true)
@@ -201,21 +244,18 @@ fn record_block(
 
 async fn catch_up(state: &AppState) -> Result<bool, String> {
     let head = FinalizedChainView::connect().await?;
-    if !chain::legacy_available(&head) {
+    if !chain::receipts_available(&head.metadata()) {
         return Ok(false);
     }
     let genesis = chain::hex_id(&head.genesis());
     let cursor = checkpoint(state, &genesis)?;
-    let start = match cursor {
-        Some(cursor) => {
-            let previous = head.at_height(cursor.height).await?;
-            if chain::hex_id(&previous.hash()) != cursor.hash {
-                return Err("公民付回执索引锚点与当前最终链不一致".into());
-            }
-            cursor.height.checked_add(1).ok_or("公民付索引高度溢出")?
+    if let Some(cursor) = &cursor {
+        let previous = head.at_height(cursor.height).await?;
+        if chain::hex_id(&previous.hash()) != cursor.hash {
+            return Err("公民付回执索引锚点与当前最终链不一致".into());
         }
-        None => 0,
-    };
+    }
+    let start = next_height(cursor.map(|cursor| (cursor.height, cursor.version)))?;
     if start > head.block_height() {
         return Ok(false);
     }
@@ -322,12 +362,12 @@ pub async fn list(
         Ok(cursor) => cursor,
         Err(message) => return api_error(StatusCode::BAD_REQUEST, 1001, message),
     };
-    if !merchant.compatible() {
+    if !chain::receipts_available(&merchant.view.metadata()) {
         return ok(json!({"items":[],"anchor":null,"cursor":null,"state":"protocol_pending"}));
     }
     let genesis = chain::hex_id(&merchant.view.genesis());
     let head = match checkpoint(&state, &genesis) {
-        Ok(Some(head)) if head.height <= merchant.view.block_height() => head,
+        Ok(Some(head)) if head.version == INDEX_VERSION && head.height <= merchant.view.block_height() => head,
         Ok(_) => return ok(json!({"items":[],"anchor":null,"cursor":null,"state":"indexing"})),
         Err(error) => return access::storage_error(error),
     };
@@ -340,16 +380,18 @@ pub async fn list(
         Some((height, id, period)) => (Some(height), Some(id), Some(period)),
         None => (None, None, None),
     };
+    let recipient = (merchant.kind == Kind::Personal).then(|| chain::hex_id(&merchant.account));
     let result = state.db.with_client(|conn| {
         conn.query(
             "SELECT receipt_data,block_height,payment_id,period_index::text FROM (
                 SELECT DISTINCT ON (payment_id,period_index) receipt_data,block_height,payment_id,period_index
                 FROM payreceipt WHERE chain_genesis=$1 AND owner_cid=$2 AND block_height <= $3
+                    AND ($7::text IS NULL OR recipient_account = $7)
                 ORDER BY payment_id,period_index,block_height DESC
             ) AS latest
             WHERE $4::bigint IS NULL OR (block_height,payment_id,period_index) < ($4,$5,($6::text)::numeric)
             ORDER BY block_height DESC,payment_id DESC,period_index DESC LIMIT 51",
-            &[&genesis,&merchant.cid,&i64::from(anchor.block_height),&cursor_height,&cursor_id,&cursor_period],
+            &[&genesis,&merchant.cid,&i64::from(anchor.block_height),&cursor_height,&cursor_id,&cursor_period,&recipient],
         ).map_err(|e| e.to_string())
     });
     let mut rows = match result {

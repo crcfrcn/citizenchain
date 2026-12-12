@@ -348,7 +348,7 @@ macro_rules! registry_citizens_tests {
             let ctx = onchina::authentication::login::AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: onchina::testing::person_cid(),
-                role_code: "REGISTRAR".into(),
+                roles: vec![onchina::authentication::login::AdminRole { code: "REGISTRAR".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
                 account_id: format!("0x{}", "9c".repeat(32)),
                 institution_cid_number: owner.clone(),
                 institution_code: "CREG".into(),

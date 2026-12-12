@@ -13,7 +13,7 @@ if (platform === 'macos' && env.LIBCLANG_PATH) {
 if (local) { env.CARGO = join(env.RUSTUP_HOME, 'toolchains', product.tools.rust + '-' + plan.target, 'bin/cargo'); env.RUSTC = join(dirname(env.CARGO), 'rustc'); }
 const run = (cmd, args, cwd = root, stdio = 'inherit') => execFileSync(cmd, args, {cwd, env, stdio, encoding: 'utf8'});
 mkdirSync(work, {recursive: true}); ok(realpathSync(work) === work); for (const path of [output, resources, join(work, 'onchina-modules')]) rmSync(path, {recursive: true, force: true});
-for (const lock of product.locks.filter(path => path.endsWith('package-lock.json'))) run(node, [npm, 'ci', '--install-links=false', '--include=dev', '--prefer-offline'], join(root, dirname(lock)));
+for (const lock of product.locks.filter(path => path.endsWith('package-lock.json'))) run(node, [npm, 'ci', `--install-links=${lock.startsWith('onchina/')}`, '--include=dev', '--prefer-offline'], join(root, dirname(lock)));
 run(node, ['scripts/onchina.mjs', 'native']);
 const binary = name => name + (platform === 'windows' ? '.exe' : ''), os = platform.startsWith('linux') ? 'linux' : platform;
 const pg = local ? join(shared, 'libraries/postgresql-19.0') : env.CITIZENCHAIN_PG_DIST, pgOut = join(resources, 'postgres', os), installer = join(resources, 'installer');

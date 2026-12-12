@@ -572,8 +572,7 @@ pub(crate) async fn drill_in_project_city(
         return onchina::api_error(StatusCode::FORBIDDEN, 1003, "只有联邦注册局可以按市投影");
     }
     // 省级访问控制:目标省必须是该省组管理员分管的省。 / Provincial access control: The target province must be the province under the responsibility of the provincial group administrator.
-    let scope_province = ctx.scope_province_name.as_deref().unwrap_or_default();
-    if scope_province.is_empty() || scope_province != query.province_name.as_str() {
+    if !onchina::authorization::get_visible_scope(&ctx).includes_province(&query.province_name) {
         return onchina::api_error(StatusCode::FORBIDDEN, 1003, "只能进入本省下辖的市");
     }
     let Some(province_code) =

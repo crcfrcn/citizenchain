@@ -218,12 +218,19 @@ pub async fn terminate(
             "个人收款方终止接口待协议联调",
         );
     };
+    let actor = match access::operator(&state, &actor).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let Some(role) = actor.role() else {
+        return api_error(StatusCode::FORBIDDEN, 2002, "当前岗位已失效");
+    };
     if row.termination.is_some() {
         return api_error(StatusCode::CONFLICT, 1007, "合约已终止，请刷新最终状态");
     }
-    let (Ok(cid), Ok(role)) = (
+    let (Ok(cid), Ok(role_code)) = (
         actor.institution_cid_number.as_bytes().to_vec().try_into(),
-        actor.role_code.as_bytes().to_vec().try_into(),
+        role.code.as_bytes().to_vec().try_into(),
     ) else {
         return api_error(StatusCode::BAD_REQUEST, 1001, "机构 CID 或岗位超出链上长度");
     };
@@ -232,7 +239,7 @@ pub async fn terminate(
         payer_account_id: runtime::AccountId::new(row.payer_account_id),
         recipient_account_id: runtime::AccountId::new(row.recipient_account_id),
         party: citizenpay::Party::Recipient,
-        actor: Some(citizenpay::InstitutionActor { cid, role }),
+        actor: Some(citizenpay::InstitutionActor { cid, role: role_code }),
     });
     let proof = match require_passkey_assertion(&state, &headers, &actor.account_id) {
         Ok(proof) => proof,
@@ -246,7 +253,7 @@ pub async fn terminate(
             purpose: TERMINATE,
             call_data: call.encode(),
             chain_action: 0x1702,
-            context: json!({"agreement_id": chain::hex_id(&id)}),
+            context: json!({"agreement_id": chain::hex_id(&id), "actor_role_code": role.code}),
         },
         &proof,
     )
@@ -298,7 +305,7 @@ pub async fn recheck(
     let (id, payer, recipient, subject) = session_call(session)
         .map_err(|message| api_error(StatusCode::FORBIDDEN, 2002, &message))?;
     if subject.cid.as_slice() != actor.institution_cid_number.as_bytes()
-        || subject.role.as_slice() != actor.role_code.as_bytes()
+        || actor.role().is_none_or(|role| subject.role.as_slice() != role.code.as_bytes())
     {
         return Err(api_error(
             StatusCode::FORBIDDEN,

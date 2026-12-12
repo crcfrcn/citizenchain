@@ -675,7 +675,7 @@ fn actual_sdk_open_rejects_linked_keystore_and_network_subdirectories() {
 }
 
 #[test]
-fn desktop_pruned_mode_uses_sdk_512_and_its_own_database() {
+fn desktop_pruned_mode_uses_sdk_128_and_its_own_database() {
     use sc_cli::CliConfiguration;
     let runtime = lifecycle_runtime();
     let root = std::path::PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap()).join(format!("pruned-arguments-{}",std::process::id()));
@@ -686,8 +686,8 @@ fn desktop_pruned_mode_uses_sdk_512_and_its_own_database() {
     crate::cli::apply_chain_paths(&mut config).unwrap();
     let country=root.join(primitives::core_const::CHAIN_ID);
     assert_eq!(config.database.path().unwrap(),country.join("pruned"));
-    assert_eq!(config.state_pruning,Some(sc_service::PruningMode::blocks_pruning(512)));
-    assert_eq!(config.blocks_pruning,sc_service::BlocksPruning::Some(512));
+    assert_eq!(config.state_pruning,Some(sc_service::PruningMode::blocks_pruning(128)));
+    assert_eq!(config.blocks_pruning,sc_service::BlocksPruning::Some(128));
     assert_eq!(config.keystore.path().unwrap(),country.join("keystore"));
     assert!(!country.join("full").exists());
     std::fs::remove_dir_all(root).unwrap();

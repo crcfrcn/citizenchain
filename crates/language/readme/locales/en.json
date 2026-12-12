@@ -431,7 +431,7 @@
     "当前 Linux 插件限制为 ARM64。国家支持由随包完整链规与实际验证状态决定，不能仅凭国家列表就认为所有网络已可用。": "Currently the Linux plugin is limited to ARM64. Country support is determined by the complete chain specification included with the package and the actual verification status. It cannot be considered that all networks are available based on the country list alone.",
     "设置页提供两种节点模式，选择持久保存并在下次启动节点时生效。": "Settings offers two node modes. Your selection is saved and takes effect the next time the node starts.",
     "**归档全节点（canon，默认）**：保留全部主链历史，清理淘汰分叉。": "**Archive full node (canon, default)**: Keep all canonical history and discard abandoned forks.",
-    "**剪裁全节点（pruned）**：保留最近512个最终块的数据，减少存储占用。": "**Pruned full node (pruned)**: Keep data for the latest 512 finalized blocks to reduce disk usage.",
+    "**剪裁全节点（pruned）**：保留最近128个最终块的数据，减少存储占用。": "**Pruned full node (pruned)**: Keep data for the latest 128 finalized blocks to reduce disk usage.",
     "提供完整历史状态证明的互通服务应使用归档全节点。": "Interoperability services that provide complete historical state proofs should use archive full nodes.",
     "当前声明工具包括 Node.js `25.2.1`、Rust `1.97.1`、Flutter `3.47.2`；移动原生构建还需要相应 Android SDK/NDK、Xcode 和 CocoaPods。具体版本及正式交付步骤以[工作流](.github/workflows/)为准。": "Current declaration tools include Node.js `25.2.1`, Rust `1.97.1`, and Flutter `3.47.2`; mobile native builds also require the corresponding Android SDK/NDK, Xcode, and CocoaPods. The specific version and official delivery steps are subject to [ workflow ](.github/workflows/).",
     "当前持有链的 AMM 资金池，输出回到同一签名账户": "The AMM fund pool of the current holding chain, output back to the same signature account",

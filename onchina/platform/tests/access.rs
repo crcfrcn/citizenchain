@@ -70,7 +70,7 @@ macro_rules! access_tests {
             AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
-                role_code: "REGISTRAR".into(),
+                roles: vec![crate::authentication::login::AdminRole { code: "REGISTRAR".into(), province: province.map(str::to_string), city: city.map(str::to_string), town: town.map(str::to_string) }],
                 account_id: "0x1111111111111111111111111111111111111111111111111111111111111111"
                     .to_string(),
                 institution_cid_number: "LN001-FRG0G-000000001-2026".to_string(),

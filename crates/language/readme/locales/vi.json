@@ -431,7 +431,7 @@
     "当前 Linux 插件限制为 ARM64。国家支持由随包完整链规与实际验证状态决定，不能仅凭国家列表就认为所有网络已可用。": "Hiện tại plugin Linux bị giới hạn ở ARM64. Hỗ trợ quốc gia được xác định bởi thông số kỹ thuật chuỗi hoàn chỉnh đi kèm với gói và trạng thái xác minh thực tế. Không thể coi rằng tất cả các mạng đều khả dụng chỉ dựa trên danh sách quốc gia.",
     "设置页提供两种节点模式，选择持久保存并在下次启动节点时生效。": "Phần cài đặt cung cấp hai chế độ nút. Lựa chọn được lưu và có hiệu lực ở lần khởi động nút tiếp theo.",
     "**归档全节点（canon，默认）**：保留全部主链历史，清理淘汰分叉。": "**Lưu trữ nút đầy đủ (canon, mặc định)**: Giữ toàn bộ lịch sử chuỗi chính và xóa các nhánh bị loại bỏ.",
-    "**剪裁全节点（pruned）**：保留最近512个最终块的数据，减少存储占用。": "**Nút đầy đủ có cắt tỉa (pruned)**: Giữ dữ liệu của 512 khối đã hoàn tất gần nhất để giảm dung lượng lưu trữ.",
+    "**剪裁全节点（pruned）**：保留最近128个最终块的数据，减少存储占用。": "**Nút đầy đủ có cắt tỉa (pruned)**: Giữ dữ liệu của 128 khối đã hoàn tất gần nhất để giảm dung lượng lưu trữ.",
     "提供完整历史状态证明的互通服务应使用归档全节点。": "Dịch vụ liên thông cung cấp đầy đủ bằng chứng trạng thái lịch sử nên sử dụng nút đầy đủ lưu trữ.",
     "当前声明工具包括 Node.js `25.2.1`、Rust `1.97.1`、Flutter `3.47.2`；移动原生构建还需要相应 Android SDK/NDK、Xcode 和 CocoaPods。具体版本及正式交付步骤以[工作流](.github/workflows/)为准。": "Các công cụ khai báo hiện tại bao gồm Node.js `25.2.1`, Rust `1.97.1` và Flutter `3.47.2`; các bản dựng gốc dành cho thiết bị di động cũng yêu cầu SDK/NDK, Xcode và CocoaPods tương ứng của Android. Phiên bản cụ thể và các bước phân phối chính thức tuân theo quy trình làm việc [ ](.github/workflows/).",
     "当前持有链的 AMM 资金池，输出回到同一签名账户": "Nhóm quỹ AMM của chuỗi nắm giữ hiện tại, xuất trở lại cùng một tài khoản chữ ký",

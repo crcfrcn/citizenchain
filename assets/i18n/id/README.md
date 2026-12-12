@@ -140,7 +140,7 @@ Unduh paket instalasi dan mulai node di halaman beranda untuk masuk ke proses be
 Pengaturan menyediakan dua mode node. Pilihan disimpan dan berlaku saat node dimulai berikutnya.
 
 - **Arsip node lengkap (canon, bawaan)**: Simpan seluruh riwayat kanonis dan hapus cabang yang ditinggalkan.
-- **Node penuh dengan pemangkasan (pruned)**: Simpan data 512 blok final terbaru untuk mengurangi penggunaan disk.
+- **Node penuh dengan pemangkasan (pruned)**: Simpan data 128 blok final terbaru untuk mengurangi penggunaan disk.
 
 Layanan interoperabilitas yang menyediakan bukti status historis lengkap harus menggunakan node penuh arsip.
 

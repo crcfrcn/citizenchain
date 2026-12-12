@@ -82,7 +82,7 @@ macro_rules! auth_tests {
             let start = |index: usize, session: &str| {
                 let code = json!({"p":"QR_V1","k":5,"b":{"n":account(index)}});
                 json!({"identityQr":code.to_string(),"origin":"https://onchina.example",
-                    "sessionId":session,"personal":true})
+                    "sessionId":session})
             };
             let set_head = |height: u32, missing_history: bool| {
                 if let Some(path) = replay_head {
@@ -112,6 +112,8 @@ macro_rules! auth_tests {
                     let session = format!("personal-login-{index}");
                     let (status, challenge) = personal_request(&app, START, Some(start(index, &session)), None).await;
                     assert_eq!(status, StatusCode::OK, "{challenge}");
+                    assert_eq!(challenge["data"]["candidates"][0]["cid"], cid);
+                    assert_eq!(challenge["data"]["candidates"][0]["kind"], "personal");
                     let challenge_id = challenge["data"]["challengeId"].as_str().unwrap();
                     let expires_at = challenge["data"]["expiresAt"].as_i64().unwrap();
                     let qr: Value = serde_json::from_str(challenge["data"]["loginQrPayload"].as_str().unwrap()).unwrap();
@@ -121,7 +123,7 @@ macro_rules! auth_tests {
                         let message = crate::qr::build_signature_message(crate::qr::QrKind::SignResponse,
                             challenge_id, Some("onchina"), Some(expires_at), &expected);
                         let signature = wallets[signer].sign(message.as_bytes());
-                        json!({"challengeId":challenge_id,"sessionId":session,"accountId":expected,
+                        json!({"challengeId":challenge_id,"sessionId":session,"candidateCid":cid,"accountId":expected,
                             "signature":format!("0x{}",hex::encode(signature.0))})
                     };
                     let other = (index + 1) % 3;
@@ -226,7 +228,7 @@ macro_rules! auth_tests {
             let ctx = AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
-                role_code: "REGISTRAR".into(),
+                roles: vec![crate::authentication::login::AdminRole { code: "REGISTRAR".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
                 account_id: actor.clone(),
                 institution_cid_number: institution.clone(),
                 institution_code: "CREG".into(),
@@ -261,12 +263,12 @@ macro_rules! auth_tests {
                 .db
                 .with_client(|conn| {
                     repo::upsert_active_node_binding_conn(conn, &binding)?;
-                    repo::insert_admin_session_conn(conn,&AdminSession {token:"grant-session".into(),candidate_id:binding.candidate_id.clone(),expires_at:now+Duration::hours(1),last_active_at:now,wallet_epoch:ctx.wallet_epoch.clone(),person_cid:ctx.person_cid.clone(),role_code:ctx.role_code.clone(),setup_required:false,account_id:ctx.account_id.clone(),institution_cid_number:ctx.institution_cid_number.clone(),institution_code:ctx.institution_code.clone(),admin_level:ctx.admin_level.clone(),capabilities:crate::modules::capability::EMPTY,workspace:crate::modules::model::InstitutionWorkspace{workspace_kind:crate::modules::model::WorkspaceKind::Registry,workspace_title:"fixture".into(),workspace_sections:vec![],workspace_modules:vec![]},family_name:ctx.family_name.clone(),given_name:ctx.given_name.clone(),scope_province_name:ctx.scope_province_name.clone(),scope_city_name:ctx.scope_city_name.clone(),scope_town_name:ctx.scope_town_name.clone(),short_name:ctx.short_name.clone()})?;
+                    repo::insert_admin_session_conn(conn,&AdminSession {token:"grant-session".into(),expires_at:now+Duration::hours(1),last_active_at:now,wallet_epoch:ctx.wallet_epoch.clone(),person_cid:ctx.person_cid.clone(),setup_required:false,account_id:ctx.account_id.clone(),institution_cid_number:ctx.institution_cid_number.clone(),institution_code:ctx.institution_code.clone(),admin_level:ctx.admin_level.clone(),capabilities:crate::modules::capability::EMPTY,workspace:crate::modules::model::InstitutionWorkspace{workspace_kind:crate::modules::model::WorkspaceKind::Registry,workspace_title:"fixture".into(),workspace_sections:vec![],workspace_modules:vec![]},family_name:ctx.family_name.clone(),given_name:ctx.given_name.clone(),short_name:ctx.short_name.clone()})?;
                     repo::insert_security_grant_conn(conn, &grant)?;
                     for token in ["assert-a", "assert-b"] {
                         conn.execute(
-                            "INSERT INTO assertion(assertion_id,account_id,expires_at,person_cid,wallet_epoch,institution_cid,role_code) VALUES($1,$2,$3,$4,$5,$6,$7)",
-                            &[&token,&actor,&(now+Duration::minutes(2)),&ctx.person_cid,&ctx.wallet_epoch,&ctx.institution_cid_number,&ctx.role_code],
+                            "INSERT INTO assertion(assertion_id,account_id,expires_at,person_cid,wallet_epoch,institution_cid) VALUES($1,$2,$3,$4,$5,$6)",
+                            &[&token,&actor,&(now+Duration::minutes(2)),&ctx.person_cid,&ctx.wallet_epoch,&ctx.institution_cid_number],
                         )
                         .unwrap();
                     }
@@ -342,20 +344,15 @@ macro_rules! auth_tests {
                         &AdminSession {
                             wallet_epoch: "1".into(),
                             person_cid: crate::testing::person_cid(),
-                            role_code: "REGISTRAR".into(),
                             token: "test-session".into(),
                             account_id: actor.clone(),
                             institution_code: "CREG".into(),
-                            candidate_id: binding.candidate_id.clone(),
                             expires_at: now + Duration::hours(1),
                             last_active_at: now,
                             institution_cid_number: institution.clone(),
                             admin_level: Some("CITY".into()),
                             family_name: "测".into(),
                             given_name: "试".into(),
-                            scope_province_name: Some("贵州省".into()),
-                            scope_city_name: Some("绥阳市".into()),
-                            scope_town_name: None,
                             short_name: None,
                             capabilities: crate::modules::capability::EMPTY,
                             workspace: crate::modules::model::InstitutionWorkspace {
@@ -533,7 +530,7 @@ macro_rules! auth_tests {
             let admin = AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
-                role_code: "REGISTRAR".into(),
+                roles: vec![crate::authentication::login::AdminRole { code: "REGISTRAR".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
                 account_id: format!("0x{}", "11".repeat(32)),
                 institution_cid_number: "own-institution".into(),
                 institution_code: "SFLP".into(),
@@ -1020,7 +1017,7 @@ macro_rules! auth_tests {
             let (_, _, session) = crate::testing::session_fixture(&sandbox.db, false);
             let actor = session.context();
             let other = crate::authentication::login::AdminAuthContext {
-                role_code: "OTHER".into(),
+                roles: vec![crate::authentication::login::AdminRole { code: "OTHER".into(), province: None, city: None, town: None }],
                 ..actor.clone()
             };
             let now = Utc::now();
@@ -1098,7 +1095,7 @@ macro_rules! auth_tests {
             crate::authentication::login::AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
-                role_code: "R1".into(),
+                roles: vec![crate::authentication::login::AdminRole { code: "R1".into(), province: None, city: None, town: None }],
                 account_id: format!("0x{}", "11".repeat(32)),
                 institution_cid_number: "institution".into(),
                 institution_code: "CREG".into(),
@@ -1116,7 +1113,7 @@ macro_rules! auth_tests {
             let a = user_fixture();
             assert_eq!(person_user_uuid(&a), person_user_uuid(&a));
             let mut b = a.clone();
-            b.role_code = "R2".into();
+            b.roles[0].code = "R2".into();
             b.institution_cid_number = "another".into();
             assert_eq!(person_user_uuid(&a), person_user_uuid(&b));
             for change in ["person", "binding", "account"] {
@@ -1196,13 +1193,13 @@ macro_rules! auth_tests {
             let sandbox = crate::database::IsolatedTestDb::new();
             let (state, headers, session) = crate::testing::session_fixture(&sandbox.db, false);
             let ctx = crate::authentication::login::require_admin_any(&state, &headers).unwrap();
-            assert_eq!(ctx.scope_province_name.as_deref(), Some("贵州省"));
+            assert!(ctx.roles.is_empty());
+            assert_eq!(ctx.scope_province_name, None);
             assert_eq!(ctx.institution_cid_number, session.institution_cid_number);
             let issued = AdminSession::new(
                 "new-session".into(),
-                session.candidate_id.clone(),
                 session.last_active_at,
-                session.identify(),
+                session.identify(&ctx),
             );
             assert_eq!(
                 issued.context().scope_province_name,
@@ -1254,7 +1251,7 @@ macro_rules! auth_tests {
                     touch_admin_session_conn(conn, &old)?;
                     let current = get_admin_session_conn(conn, &old.token)?.unwrap();
                     assert!(!current.setup_required);
-                    assert_eq!(current.scope_province_name, old.scope_province_name);
+                    assert_eq!(current.institution_cid_number, old.institution_cid_number);
                     Ok(())
                 })
                 .unwrap();
@@ -1479,6 +1476,16 @@ macro_rules! auth_tests {
                 create_test_login(&sandbox.db, &[member.clone()]).status(),
                 StatusCode::OK
             );
+            let mut representative = member.clone();
+            representative.role_code = "LR".into();
+            let challenge = login_response_body(create_test_login(
+                &sandbox.db, &[member.clone(), representative],
+            ));
+            let candidates = challenge["data"]["candidates"].as_array().unwrap();
+            assert_eq!(candidates.len(), 1);
+            assert_eq!(candidates[0]["cid"], member.cid_number);
+            assert_eq!(candidates[0]["kind"], "institution");
+            assert!(candidates[0].get("roleCode").is_none());
             assert!(sandbox
                 .db
                 .with_client(get_active_node_binding_conn)
@@ -1588,11 +1595,11 @@ macro_rules! auth_tests {
         }
 
         #[test]
-        fn person_role_and_binding_are_mandatory_session_fields() {
+        fn person_institution_and_binding_are_mandatory_session_fields() {
             let now = Utc::now().timestamp_millis();
-            let raw = serde_json::json!({"walletEpoch":"1","personCid":crate::testing::person_cid(),"roleCode":"REGISTRAR","accountId":format!("0x{}","11".repeat(32)),"institutionCode":"FRG","candidateId":"candidate","institutionCidNumber":"original","adminLevel":null,"familyName":"","givenName":"","scopeProvinceName":null,"scopeCityName":null,"scopeTownName":null,"shortName":null,"capabilities":crate::modules::capability::EMPTY,"workspace":{"workspace_kind":"registry","workspace_title":"fixture","workspace_sections":[],"workspace_modules":[]},"setupRequired":false,"expiresAt":now+60000,"lastActiveAt":now});
+            let raw = serde_json::json!({"walletEpoch":"1","personCid":crate::testing::person_cid(),"accountId":format!("0x{}","11".repeat(32)),"institutionCode":"FRG","institutionCidNumber":"original","adminLevel":null,"familyName":"","givenName":"","shortName":null,"capabilities":crate::modules::capability::EMPTY,"workspace":{"workspace_kind":"registry","workspace_title":"fixture","workspace_sections":[],"workspace_modules":[]},"setupRequired":false,"expiresAt":now+60000,"lastActiveAt":now});
             assert!(serde_json::from_value::<AdminSession>(raw.clone()).is_ok());
-            for field in ["personCid", "roleCode", "walletEpoch"] {
+            for field in ["personCid", "institutionCidNumber", "walletEpoch"] {
                 let mut missing = raw.clone();
                 missing.as_object_mut().unwrap().remove(field);
                 assert!(serde_json::from_value::<AdminSession>(missing).is_err());
@@ -1604,11 +1611,11 @@ macro_rules! auth_tests {
 
         #[tokio::test]
         #[ignore = "使用独立onchina_test数据库和显式权威快照验证真实Router"]
-        async fn protected_http_rejects_changed_person_binding_role_and_scope() {
+        async fn protected_http_rejects_changed_binding_and_refreshes_roles() {
             use tower::ServiceExt;
             let sandbox = crate::database::IsolatedTestDb::new();
             let (state, _, session) = crate::testing::session_fixture(&sandbox.db, false);
-            let app = crate::build_routes(state);
+            let app = crate::build_routes(state.clone());
             let call = |token: &str| {
                 axum::http::Request::builder()
                     .uri("/api/admin/auth/check")
@@ -1624,13 +1631,13 @@ macro_rules! auth_tests {
                     .status(),
                 axum::http::StatusCode::OK
             );
-            for mutation in ["version", "wallet", "role", "province", "institution"] {
-                let mut actual = session.context();
+            let original = sandbox.db.role_snapshot.lock().unwrap().clone().unwrap();
+            for mutation in ["version", "wallet", "institution", "last-role"] {
+                let mut actual = original.clone();
                 match mutation {
                     "version" => actual.wallet_epoch = "2".into(),
                     "wallet" => actual.account_id = format!("0x{}", "22".repeat(32)),
-                    "role" => actual.role_code = "OTHER".into(),
-                    "province" => actual.scope_province_name = Some("广东省".into()),
+                    "last-role" => actual.roles.clear(),
                     _ => actual.institution_cid_number = "another-institution".into(),
                 }
                 *sandbox.db.role_snapshot.lock().unwrap() = Some(actual);
@@ -1644,10 +1651,48 @@ macro_rules! auth_tests {
                     "{mutation}"
                 );
             }
+            let mut changed = original.clone();
+            changed.roles.push(crate::authentication::login::AdminRole {
+                code: "LR".into(), province: None, city: None, town: None,
+            });
+            *sandbox.db.role_snapshot.lock().unwrap() = Some(changed.clone());
+            sandbox.db.role_permissions.lock().unwrap().push(entitybase::RoleBusinessPermission {
+                role_subject: entitybase::RoleSubject {
+                    cid_number: session.institution_cid_number.as_bytes().to_vec(),
+                    role_code: b"LR".to_vec(),
+                },
+                business_action_id: entitybase::BusinessActionId {
+                    module_tag: b"pub-mgmt".to_vec(), action_code: 99,
+                },
+                operation: entitybase::RolePermissionOperation::Propose,
+            });
+            let legal = crate::authentication::login::select_permission_role(
+                &state, &session.context(), Some(b"pub-mgmt"), Some(99), None,
+            ).await.unwrap();
+            assert_eq!(legal.role().unwrap().code, "LR");
+            assert!(!crate::authorization::get_visible_scope(&legal).includes_province("贵州省"));
+            let registration = crate::authentication::login::select_permission_role(
+                &state, &session.context(), Some(b"ins-reg"), Some(0), None,
+            ).await.unwrap();
+            assert_eq!(registration.role().unwrap().code, "REGISTRAR");
+            assert!(crate::authorization::get_visible_scope(&registration).includes_province("贵州省"));
+            assert!(crate::authentication::login::select_permission_role(
+                &state, &session.context(), Some(b"ins-reg"), Some(0), Some("LR"),
+            ).await.is_err());
+            let response = app.clone().oneshot(call(&session.token)).await.unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::OK);
+            let response: serde_json::Value = serde_json::from_slice(
+                &axum::body::to_bytes(response.into_body(), 4096).await.unwrap(),
+            ).unwrap();
+            assert_eq!(response["data"]["roleCodes"].as_array().unwrap().len(), 2);
+            changed.roles.retain(|role| role.code == "LR");
+            *sandbox.db.role_snapshot.lock().unwrap() = Some(changed);
+            assert_eq!(app.clone().oneshot(call(&session.token)).await.unwrap().status(), axum::http::StatusCode::OK);
+
             let mut current = session.clone();
             current.token = "returned-wallet-session".into();
             current.wallet_epoch = "2".into();
-            *sandbox.db.role_snapshot.lock().unwrap() = Some(current.context());
+            *sandbox.db.role_snapshot.lock().unwrap() = Some(current.context().with_roles(original.roles));
             sandbox
                 .db
                 .with_client(|conn| insert_admin_session_conn(conn, &current))

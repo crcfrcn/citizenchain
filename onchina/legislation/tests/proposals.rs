@@ -232,7 +232,7 @@ macro_rules! legislation_proposals_tests {
             AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: onchina::testing::person_cid(),
-                role_code: "REGISTRAR".into(),
+                roles: vec![onchina::authentication::login::AdminRole { code: "REGISTRAR".into(), province: Some("广东省".into()), city: None, town: None }],
                 account_id: format!("0x{}", "11".repeat(32)),
                 institution_cid_number: cid(institution, province, city),
                 institution_code: institution.into(),

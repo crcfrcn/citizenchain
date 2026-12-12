@@ -140,7 +140,7 @@ Download the installation package and start the node on the home page to enter t
 Settings offers two node modes. Your selection is saved and takes effect the next time the node starts.
 
 - **Archive full node (canon, default)**: Keep all canonical history and discard abandoned forks.
-- **Pruned full node (pruned)**: Keep data for the latest 512 finalized blocks to reduce disk usage.
+- **Pruned full node (pruned)**: Keep data for the latest 128 finalized blocks to reduce disk usage.
 
 Interoperability services that provide complete historical state proofs should use archive full nodes.
 

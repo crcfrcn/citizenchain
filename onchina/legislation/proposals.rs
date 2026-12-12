@@ -424,6 +424,7 @@ pub(crate) mod handler {
     pub(crate) struct CastRepresentativeVoteInput {
         #[serde(serialize_with = "onchina::response::serialize_decimal", deserialize_with = "onchina::response::deserialize_decimal")]
         pub proposal_id: u128,
+        #[serde(default)]
         pub voter_role_code: String,
         pub approve: bool,
     }
@@ -708,7 +709,7 @@ pub(crate) mod handler {
     pub(crate) async fn propose_legislation(
         State(state): State<AppState>,
         headers: HeaderMap,
-        Json(input): Json<ProposeLawInput>,
+        Json(mut input): Json<ProposeLawInput>,
     ) -> impl IntoResponse {
         let ctx = match require_admin_any(&state, &headers) {
             Ok(v) => v,
@@ -748,6 +749,19 @@ pub(crate) mod handler {
                 }
             }
         };
+        let action_code = action::propose_action(input.law_action);
+        let requested = input.proposer_role_code.trim();
+        let ctx = match onchina::authentication::login::select_permission_role(
+            &state, &ctx, Some(entitybase::business_action::MODULE_LEGISLATION_YUAN),
+            Some(action_code), (!requested.is_empty()).then_some(requested),
+        ).await {
+            Ok(ctx) => ctx,
+            Err(response) => return response,
+        };
+        let Some(role) = ctx.role() else {
+            return api_error(StatusCode::FORBIDDEN, 1003, "没有当前有效发起岗位");
+        };
+        input.proposer_role_code = role.code.clone();
         let scope = match proposal_scope(&ctx, &input, target_law.as_ref()) {
             Ok(scope) => scope,
             Err(error) => return api_error(StatusCode::FORBIDDEN, 1003, &error),
@@ -820,6 +834,10 @@ pub(crate) mod handler {
                 "institution cannot cast representative vote",
             );
         }
+        let role = match action::representative_role(&ctx, input.proposal_id, &input.voter_role_code).await {
+            Ok(role) => role,
+            Err(response) => return response,
+        };
         // 链上写(PasskeyColdSign 档):会话 + passkey + 钱包冷签,三者缺一不可。 / On-chain writing (PasskeyColdSign file): session + passkey + wallet cold signature, one of the three is indispensable.
         let passkey = match onchina::authentication::passkey::require_passkey_assertion(
             &state,
@@ -832,7 +850,7 @@ pub(crate) mod handler {
         match action::prepare_representative_vote_sign(
             &state,
             input.proposal_id,
-            input.voter_role_code.as_str(),
+            &role,
             input.approve,
             ctx.account_id.as_str(),
             ctx.institution_cid_number.as_str(),

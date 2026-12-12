@@ -802,7 +802,7 @@ export type InstitutionRegistrationDraft = { initialRoles?: InstitutionGovernanc
 export async function getOwnInstitution(auth: AdminAuth): Promise<InstitutionDetail> { return request('/api/admin/own-institution', { method: 'GET', headers: adminHeaders(auth) }); }
 const requests = new Map<string, Promise<GovernanceState>>();
 export function getGovernanceState(auth: AdminAuth, cidNumber: string): Promise<GovernanceState> {
-  const key = JSON.stringify([auth.accessToken, auth.personCid, auth.walletEpoch, auth.institutionCidNumber, auth.roleCode, cidNumber]);
+  const key = JSON.stringify([auth.accessToken, auth.personCid, auth.walletEpoch, auth.institutionCidNumber, auth.roleCodes.join(), cidNumber]);
   let pending = requests.get(key);
   if (!pending) { pending = adminRequest<GovernanceState>(`/api/institutions/${encodeURIComponent(cidNumber)}/governance`, auth).finally(() => requests.delete(key)); requests.set(key, pending); }
   return pending;
@@ -812,11 +812,11 @@ export async function prepareInstitutionGovernance(auth: AdminAuth, input: Prepa
   if (Object.keys(input).some(key => !fields.includes(key))) throw new Error('管理员钱包和名单动作已停用');
   const rows=[...(input.assignmentChanges??[]).flatMap(c=>c.assignments),...(input.roleMutations??[]).flatMap(m=>m.assignments??[])];
   if(rows.some(a=>!a.personCid||Object.keys(a).some(key=>!['personCid','termStart','termEnd'].includes(key)))) throw new Error('任职只接受人员CID和任期');
-  if (input.cidNumber !== auth.institutionCidNumber || input.proposerRoleCode !== auth.roleCode) throw new Error('必须使用本次所选机构和岗位');
+  if (input.cidNumber !== auth.institutionCidNumber || (input.proposerRoleCode && !auth.roleCodes.includes(input.proposerRoleCode))) throw new Error('必须使用本次所选机构和岗位');
   const headers = await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }); signal?.throwIfAborted();
   return adminRequest('/api/admin/institution/governance/prepare', auth, { method: 'POST', headers, signal, body: JSON.stringify(input) });
 }
-export function governanceProposers(auth: AdminAuth, state: GovernanceState): RoleChoice[] { return auth.institutionCidNumber === state.cidNumber ? state.proposerRoles.filter(r => r.roleCode === auth.roleCode) : []; }
+export function governanceProposers(auth: AdminAuth, state: GovernanceState): RoleChoice[] { return auth.institutionCidNumber === state.cidNumber ? state.proposerRoles.filter(r => auth.roleCodes.includes(r.roleCode)).sort((a, b) => a.roleCode.localeCompare(b.roleCode)) : []; }
 export function dayFromDate(value: string): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('日期格式无效');
   const time = Date.parse(value + 'T00:00:00Z'); if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value) throw new Error('日期不存在'); return Math.floor(time / 86400000);
@@ -904,7 +904,13 @@ export function representativeChanges(state: GovernanceState, personCid: string 
 const registrationActions: [string, string, number][] = [['机构登记', 'ins-reg', 0], ['公民投票资格', 'cit-id', 0], ['公民参选资格', 'cit-id', 1], ['更新投票资格', 'cit-id', 2], ['更新参选资格', 'cit-id', 3], ['撤销资格', 'cit-id', 4], ['公民CID占号', 'cit-id', 6], ['换绑钱包', 'cit-id', 7], ['吊销CID', 'cit-id', 8], ['设置地址名称', 'addr-reg', 1], ['移除地址名称', 'addr-reg', 2], ['设置地址', 'addr-reg', 3], ['移除地址', 'addr-reg', 4]];
 export function permissionLabel(p: GovernancePermission): string { const funds: Record<number, string> = { 0: '转账', 1: '安全基金转账' }; const name = p.moduleTag === 'multisig' ? funds[p.actionCode] ?? `multisig / ${p.actionCode}` : p.actionCode === 3 && ['pub-mgmt', 'pri-mgmt'].includes(p.moduleTag) ? '机构治理' : registrationActions.find(([, tag, action]) => tag === p.moduleTag && action === p.actionCode)?.[0] ?? `${p.moduleTag} / ${p.actionCode}`; return `${name} · ${p.operation === 'PROPOSE' ? '发起' : '表决'}`; }
 export function institutionRegistrationPermissions(state: GovernanceState) { const choices: [string, string, number, 'PROPOSE' | 'VOTE'][] = [['机构治理：发起', state.moduleTag, 3, 'PROPOSE'], ['机构治理：表决', state.moduleTag, 3, 'VOTE'], ['转账：发起', 'multisig', 0, 'PROPOSE'], ['转账：表决', 'multisig', 0, 'VOTE']]; for (const [label, module, action] of registrationActions) if (state.cidNumber.includes('-CREG') || state.cidNumber.includes('-FRG')) choices.push([label, module, action, 'PROPOSE']); return choices.map(([label, moduleTag, actionCode, operation]) => ({ label, value: `${moduleTag}:${actionCode}:${operation}`, permission: { moduleTag, actionCode, operation } })); }
-export function registrationActorRole(state: GovernanceState, selected?: string): string { if (!selected || !state.registrationRoles.some(r => r.roleCode === selected)) throw new Error('请选择当前有效的办理岗位'); return selected; }
+export function registrationActorRole(state: GovernanceState, selected?: string): string {
+  const choice = selected
+    ? state.registrationRoles.find(role => role.roleCode === selected)
+    : [...state.registrationRoles].sort((a, b) => a.roleCode.localeCompare(b.roleCode))[0];
+  if (!choice) throw new Error('请选择当前有效的办理岗位');
+  return choice.roleCode;
+}
 export function buildInstitutionConfiguration(state: GovernanceState, draft: Pick<InstitutionRegistrationDraft, 'initialRoles' | 'initialThreshold'>, selected?: string): InstitutionRegistrationInput {
   if (state.governanceThreshold !== null || !draft.initialRoles?.length) throw new Error('首次治理配置不能重置');
   const threshold = draft.initialThreshold; if (!Number.isInteger(threshold) || threshold! < 1) throw new Error('请填写有效治理阈值');
@@ -924,8 +930,10 @@ export function institutionRegistrationMatches(state: GovernanceState, input: In
 export function buildInstitutionRoleGovernance(auth: AdminAuth, state: GovernanceState, draft: InstitutionRegistrationDraft, selected?: string): InstitutionRegistrationInput {
   if (auth.institutionCidNumber !== state.cidNumber) throw new Error('只能发起本机构治理');
   if (Object.keys(draft).some(key=>key!=='assignments')) throw new Error('岗位任职不接收其他变更');
-  buildGovernance(state, { assignmentChanges: draft.assignments }, selected ?? auth.roleCode);
-  return { cidNumber: state.cidNumber, actorRoleCode: selected ?? auth.roleCode, expectedStateHash: state.registrationStateHash, assignmentChanges: draft.assignments };
+  const role = selected ?? governanceProposers(auth, state)[0]?.roleCode;
+  if (!role) throw new Error('没有有效治理岗位');
+  buildGovernance(state, { assignmentChanges: draft.assignments }, role);
+  return { cidNumber: state.cidNumber, actorRoleCode: role, expectedStateHash: state.registrationStateHash, assignmentChanges: draft.assignments };
 }
 
 // 复用受权限保护的照片读取，在法代详情中显示证件照并支持放大。
@@ -938,7 +946,7 @@ type PhotoProps = {
 };
 
 export function LegalRepresentativePhoto(props: PhotoProps) {
-  return <PhotoContent key={`${props.auth.accessToken}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.path ?? ''}`} {...props}/>;
+  return <PhotoContent key={`${props.auth.accessToken}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.path ?? ''}`} {...props}/>;
 }
 
 function PhotoContent({ auth, path, name }: PhotoProps) {
@@ -1204,7 +1212,7 @@ export function useGovernanceState({ auth, cidNumber }: GovernanceViewProps) {
                 setLoading(false);
         });
         return () => { cancelled = true; };
-    }, [auth.walletEpoch, auth.personCid, auth.roleCode, auth.institutionCidNumber, auth.accessToken, auth.accountId, cidNumber, revision]);
+    }, [auth.walletEpoch, auth.personCid, auth.roleCodes.join(), auth.institutionCidNumber, auth.accessToken, auth.accountId, cidNumber, revision]);
     return { state, error, loading, reload };
 }
 export function GovernanceStatus({ loading, error, reload }: {
@@ -1228,7 +1236,7 @@ export function GovernanceReview({ auth, state, draft, onClose, onSubmitted }: {
     const [roleCode, setRoleCode] = useState<string>();
     const [busy, setBusy] = useState(false);
     const operation = useRef<AbortController | null>(null);
-    useEffect(() => () => { operation.current?.abort(); }, [auth.walletEpoch, auth.personCid, auth.roleCode, auth.institutionCidNumber, auth.accessToken, auth.accountId, state.cidNumber]);
+    useEffect(() => () => { operation.current?.abort(); }, [auth.walletEpoch, auth.personCid, auth.roleCodes.join(), auth.institutionCidNumber, auth.accessToken, auth.accountId, state.cidNumber]);
     const { signChain, chainSignModal } = useChainSign('机构治理提案签名');
     const roles = governanceProposers(auth, state);
     useEffect(() => { setRoleCode(undefined); }, [draft]);
@@ -1314,7 +1322,7 @@ export function AssignmentEditor({ state, termRequired, rows, onChange }: {
 }
 export function AssignmentsView(props: GovernanceViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
-    return <AssignmentsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
+    return <AssignmentsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.cidNumber}`} {...props}/>;
 }
 function AssignmentPasskeyButton() {
     const { registered, busy, register } = usePasskeyRegistration();
@@ -1356,7 +1364,7 @@ function AssignmentsPanel(props: GovernanceViewProps) {
             { title: '状态', render: (_, a) => a.effective ? '有效' : a.active ? '未生效或已到期' : '已结束' },
             { title: '任职来源', dataIndex: 'sourceLabel' },
             { title: '操作', render: (_, a) => state.cidNumber === props.auth.institutionCidNumber
-                    && role?.roleCode === props.auth.roleCode
+                    && !!role && props.auth.roleCodes.includes(role.roleCode)
                     && a.personCid === props.auth.personCid ? <AssignmentPasskeyButton/> : null },
         ]}/>
     <Modal cancelText="取消" title={`调整${role?.roleName ?? ''}任职`} open={edit} onCancel={() => setEdit(false)} onOk={confirm} okText="核对变更" width={800} zIndex={CID_MODAL_Z_INDEX.business}>
@@ -1397,7 +1405,7 @@ function PermissionSummary({ role, onMore }: { role: GovernanceRole; onMore: () 
 
 export function RolesView(props: GovernanceViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
-    return <RolesPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
+    return <RolesPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.cidNumber}`} {...props}/>;
 }
 function RolesPanel(props: GovernanceViewProps) {
     const { state, error, loading, reload } = useGovernanceState(props);
@@ -1551,7 +1559,7 @@ function RepresentativeValue({ value, cid = false }: { value: string; cid?: bool
   </span>;
 }
 
-export function RepresentativeView(props: RepresentativeProps) { return <RepresentativePanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>; }
+export function RepresentativeView(props: RepresentativeProps) { return <RepresentativePanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.cidNumber}`} {...props}/>; }
 function RepresentativePanel(props: RepresentativeProps) {
   const { state, error, loading, reload } = useGovernanceState(props);
   const [open, setOpen] = useState(false), [personCid, setPersonCid] = useState(''), [familyName, setFamilyName] = useState(''), [givenName, setGivenName] = useState('');

@@ -140,7 +140,7 @@ Téléchargez le package d'installation et démarrez le nœud sur la page d'accu
 Les paramètres proposent deux modes de nœud. Le choix est enregistré et prend effet au prochain démarrage du nœud.
 
 - **Archive de nœud complet (canon, par défaut)**: Conserve tout l’historique canonique et supprime les branches abandonnées.
-- **Nœud complet élagué (pruned)**: Conserve les données des 512 derniers blocs finalisés pour réduire l’espace disque.
+- **Nœud complet élagué (pruned)**: Conserve les données des 128 derniers blocs finalisés pour réduire l’espace disque.
 
 Les services d’interopérabilité fournissant des preuves d’état historiques complètes doivent utiliser des nœuds complets d’archive.
 

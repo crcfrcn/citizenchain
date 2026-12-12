@@ -8,7 +8,7 @@ mod test_sources;
 pub(crate) mod action {
     //! 为法律提案和代表表决构造统一冷签会话并复核提交权限。 / Construct a unified cold signature session and review the submission authority for legal proposals and representative voting.
 
-    use super::model::ProposeLawInput;
+    use super::model::{LawActionInput, ProposeLawInput};
     use super::service::{build_propose_law_call, build_representative_vote_call};
     use crate::{api_error, AppState};
     use axum::http::StatusCode;
@@ -52,6 +52,63 @@ pub(crate) mod action {
         sign_request: String,
     }
 
+    pub(crate) fn propose_action(action: LawActionInput) -> u32 {
+        use entitybase::business_action::*;
+        match action {
+            LawActionInput::Enact => ACTION_ENACT_LAW,
+            LawActionInput::Amend => ACTION_AMEND_LAW,
+            LawActionInput::Repeal => ACTION_REPEAL_LAW,
+        }
+    }
+
+    /// 代表表决沿用提案当前院次的冻结席位及当前钱包绑定。 / Read the proposal's current frozen representative seat and current wallet binding.
+    pub(crate) async fn representative_role(
+        ctx: &onchina::authentication::login::AdminAuthContext,
+        proposal_id: u128,
+        requested: &str,
+    ) -> Result<String, Response> {
+        use crate::display::chain_read::{BallotKey, fetch_frozen_seats, fetch_representative_ballots};
+        use crate::chain_read_proposal::{fetch_proposal_state_at, representative_subjects_at};
+        let unavailable = |error: String| {
+            tracing::warn!(%error, "legislative vote read failed");
+            api_error(StatusCode::BAD_GATEWAY, 5002, "表决链状态读取失败")
+        };
+        let forbidden = || api_error(StatusCode::FORBIDDEN, 1003, "没有当前院次的有效冻结席位");
+        let view = onchina::chain_runtime::FinalizedChainView::connect().await.map_err(unavailable)?;
+        let at = view.hash();
+        let state = fetch_proposal_state_at(proposal_id, at).await.map_err(unavailable)?
+            // 立法代表表决阶段为 10，投票中状态为 0。 / Legislative representative voting is stage 10 with voting status 0.
+            .filter(|state| state.stage == 10 && state.status == 0).ok_or_else(forbidden)?;
+        let subjects = representative_subjects_at(proposal_id, at).await.map_err(unavailable)?;
+        let subject = subjects.get(state.current_body as usize)
+            .filter(|subject| subject.cid_number == ctx.institution_cid_number.as_bytes())
+            .ok_or_else(forbidden)?;
+        let role = std::str::from_utf8(&subject.role_code).map_err(|err| unavailable(err.to_string()))?;
+        if !requested.trim().is_empty() && requested.trim() != role {
+            return Err(forbidden());
+        }
+        let wallet = onchina::parse_account_id_bytes(&ctx.account_id).ok_or_else(forbidden)?;
+        let bound = onchina::chain_identity::read_personal_wallet_at(&view.storage(), wallet)
+            .await.map_err(unavailable)?;
+        if bound.is_none_or(|(cid, _)| cid != ctx.person_cid) {
+            return Err(forbidden());
+        }
+        let body = u32::from(state.current_body);
+        let seats = fetch_frozen_seats(proposal_id, body, &ctx.institution_cid_number, role, at)
+            .await.map_err(unavailable)?;
+        if !seats.iter().any(|seat| seat.person_cid == ctx.person_cid) {
+            return Err(forbidden());
+        }
+        let ballots = fetch_representative_ballots(proposal_id, body, at).await.map_err(unavailable)?;
+        if ballots.contains_key(&BallotKey {
+            proposal_id, body_index: body, role_code: role.to_owned(),
+            institution_cid_number: ctx.institution_cid_number.clone(), person_cid: ctx.person_cid.clone(),
+        }) {
+            return Err(api_error(StatusCode::CONFLICT, 1007, "该席位已表决"));
+        }
+        Ok(role.to_owned())
+    }
+
     /// 登录绑定 CID 同时用于链调用发起机构和签名会话归属；其他路由机构沿用唯一查询。 / The login-bound CID identifies both the institution initiating a chain call and the owner of its signing session; other routed institutions use the single authoritative query.
     pub(crate) async fn prepare_propose_law_sign(
         state: &AppState,
@@ -80,6 +137,8 @@ pub(crate) mod action {
                 operation_context: json!({
                     "tier": input.tier,
                     "vote_type": input.vote_type,
+                    "proposer_role_code": input.proposer_role_code,
+                    "action_code": propose_action(input.law_action),
                 }),
             },
             passkey,
@@ -151,6 +210,10 @@ pub(crate) mod action {
             &prepared.payload,
             chain.action,
         )?;
+        let mut context = json!({"cid_number": institution_cid_number, "operation": operation_context});
+        if let Some(role) = context["operation"]["proposer_role_code"].as_str().map(str::to_owned) {
+            context["actor_role_code"] = json!(role);
+        }
         let session = ChainSignSession {
             request_id: request_id.clone(),
             purpose: purpose.to_string(),
@@ -158,10 +221,7 @@ pub(crate) mod action {
             call_data: chain.call_data,
             nonce: prepared.nonce,
             signing_hash: prepared.signing_hash_hex,
-            context: json!({
-                "cid_number": institution_cid_number,
-                "operation": operation_context,
-            }),
+            context,
             expires_at,
             consumed_at: None,
         };
@@ -184,7 +244,7 @@ pub(crate) mod action {
 
     /// 共用提交管道调用原立法授权复核，未改变发起或代表机构表决规则。 / The shared submission pipeline calls the original legislative authorization review, and does not change the voting rules of the initiator or representative body.
     pub(crate) async fn recheck_module_submit(
-        _state: &AppState,
+        state: &AppState,
         ctx: &onchina::authentication::login::AdminAuthContext,
         session: &onchina::transactions::session::ChainSignSession,
     ) -> Result<(), Response> {
@@ -199,7 +259,7 @@ pub(crate) mod action {
                     let vote_type = session
                         .context
                         .get("operation")
-                        .and_then(|value| value.get("voteType"))
+                        .and_then(|value| value.get("vote_type"))
                         .and_then(|value| value.as_u64())
                         .and_then(|value| u8::try_from(value).ok());
                     vote_type.is_some_and(|vote_type| {
@@ -225,6 +285,24 @@ pub(crate) mod action {
                 1003,
                 "当前机构无权提交该立法链交易",
             ));
+        }
+        let operation = &session.context["operation"];
+        if session.purpose == PURPOSE_LEGISLATION_PROPOSE {
+            let role = operation["proposer_role_code"].as_str().ok_or_else(|| {
+                api_error(StatusCode::FORBIDDEN, 1003, "原发起岗位缺失")
+            })?;
+            let action = operation["action_code"].as_u64().and_then(|code| u32::try_from(code).ok())
+                .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "原提案动作缺失"))?;
+            onchina::authentication::login::select_permission_role(
+                state, ctx, Some(entitybase::business_action::MODULE_LEGISLATION_YUAN),
+                Some(action), Some(role),
+            ).await?;
+        } else {
+            let proposal = operation["proposal_id"].as_str().and_then(|id| id.parse::<u128>().ok())
+                .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "原表决提案缺失"))?;
+            let role = operation["voter_role_code"].as_str()
+                .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "原表决席位缺失"))?;
+            representative_role(ctx, proposal, role).await?;
         }
         Ok(())
     }
@@ -925,6 +1003,7 @@ pub(crate) mod model {
         /// 立法动作。 / Legislative action.
         pub law_action: LawActionInput,
         /// 发起账户在当前机构内实际任职的岗位码。 / The position code of the initiation account that actually serves in the current institution.
+        #[serde(default)]
         pub proposer_role_code: String,
         /// 层级(0 宪法 / 1 国家 / 2 省 / 3 市,对齐链 Tier 枚举序号)。 / Level (0 Constitution / 1 Country / 2 Province / 3 Cities, Align Chain Tier Enumeration Serial Number).
         pub tier: u8,

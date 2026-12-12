@@ -41,7 +41,8 @@ pub mod admin {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        let scoped = admin_ctx.scope_province_name.clone();
+        let scope = crate::authorization::get_visible_scope(&admin_ctx);
+        let scoped = admin_ctx.scope_province_name.as_deref();
         let mut all_provinces: Vec<CidProvinceItem> = provinces()
             .iter()
             .map(|p| CidProvinceItem {
@@ -52,10 +53,11 @@ pub mod admin {
         let mut provinces_rows: Vec<CidProvinceItem> = provinces()
             .iter()
             .filter(|p| {
-                scoped
-                    .as_deref()
-                    .map(|v| v == p.province_name)
-                    .unwrap_or(true)
+                if crate::chain_runtime::is_tier1_registry(&admin_ctx.institution_code) {
+                    scope.includes_province(p.province_name)
+                } else {
+                    scoped.is_none_or(|name| name == p.province_name)
+                }
             })
             .map(|p| CidProvinceItem {
                 province_name: p.province_name.to_string(),
@@ -73,7 +75,7 @@ pub mod admin {
                 institution_options: institution_code_items(),
                 provinces: provinces_rows,
                 all_provinces,
-                scoped_province_name: scoped,
+                scoped_province_name: scoped.map(str::to_owned),
             },
         })
         .into_response()

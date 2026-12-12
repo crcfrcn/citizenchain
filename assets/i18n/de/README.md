@@ -140,7 +140,7 @@ Laden Sie das Installationspaket herunter und starten Sie den Knoten auf der Sta
 Die Einstellungen bieten zwei Knotenmodi. Die Auswahl wird gespeichert und beim nächsten Knotenstart wirksam.
 
 - **Vollständiges Knotenarchiv (canon, Standard)**: Bewahrt die gesamte kanonische Historie auf und entfernt verworfene Zweige.
-- **Beschnittener vollständiger Knoten (pruned)**: Bewahrt die Daten der letzten 512 finalisierten Blöcke auf und spart Speicherplatz.
+- **Beschnittener vollständiger Knoten (pruned)**: Bewahrt die Daten der letzten 128 finalisierten Blöcke auf und spart Speicherplatz.
 
 Interoperabilitätsdienste für vollständige historische Zustandsnachweise sollten Archivknoten verwenden.
 

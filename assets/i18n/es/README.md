@@ -140,7 +140,7 @@ Descargue el paquete de instalación e inicie el nodo en la página de inicio pa
 Los ajustes ofrecen dos modos de nodo. La selección se guarda y se aplica la próxima vez que se inicie el nodo.
 
 - **Archivo de nodo completo (canon, predeterminado)**: Conserva todo el historial canónico y elimina las bifurcaciones descartadas.
-- **Nodo completo podado (pruned)**: Conserva los datos de los últimos 512 bloques finalizados para reducir el uso de disco.
+- **Nodo completo podado (pruned)**: Conserva los datos de los últimos 128 bloques finalizados para reducir el uso de disco.
 
 Los servicios de interoperabilidad que proporcionen pruebas completas del estado histórico deben usar nodos completos de archivo.
 

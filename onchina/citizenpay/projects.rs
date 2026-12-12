@@ -73,10 +73,17 @@ pub async fn context(
     Extension(session): Extension<RecipientSession>,
 ) -> Response {
     match access::merchant(&state, &session).await {
-        Ok(merchant) => ok(json!({
-            "cid": merchant.cid, "kind": merchant.kind, "account": chain::hex_id(&merchant.account),
-            "compatible": merchant.compatible(), "anchor": merchant.anchor(),
-        })),
+        Ok(merchant) => {
+            let mut context = json!({
+                "cid": merchant.cid, "kind": merchant.kind, "account": chain::hex_id(&merchant.account),
+                "compatible": merchant.compatible(), "anchor": merchant.anchor(),
+            });
+            if let Some(wallets) = merchant.wallets {
+                context["mainWallet"] = json!(chain::hex_id(&wallets.main));
+                context["backupWallets"] = json!(wallets.backups.map(|accounts| accounts.map(|account| chain::hex_id(&account))));
+            }
+            ok(context)
+        }
         Err(response) => response,
     }
 }

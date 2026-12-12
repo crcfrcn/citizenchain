@@ -1,5 +1,4 @@
-//! Read and sign against the published institutional CitizenPay ABI.
-//! The personal-beneficiary ABI is enabled only after the shared interface is confirmed.
+//! 按最终块元数据读取公民付，并检查机构发起操作所需的接口。 / Read CitizenPay at finalized metadata and check the interfaces required for institutional operations.
 
 use codec::DecodeAll;
 use onchina::chain_runtime::FinalizedChainView;
@@ -48,6 +47,22 @@ pub fn ensure_legacy(view: &FinalizedChainView) -> Result<(), String> {
     legacy_available(view)
         .then_some(())
         .ok_or_else(|| "当前最终块尚未提供可用的公民付接口".into())
+}
+
+/// 个人回执存储早于付款人的可选 CID 参数，历史读取以存储和事件为准。 / Personal receipts predate the optional payer CID; use storage and events for historical reads.
+pub fn receipts_available(metadata: &subxt::Metadata) -> bool {
+    metadata.pallet_by_index(23).is_some_and(|pallet| {
+        pallet.name() == PALLET
+            && pallet.storage().is_some_and(|storage| {
+                ["Payments", "PaymentsByRecipientSubject", "PersonalRecipientsByAccount"]
+                    .iter().all(|name| storage.entry_by_name(name).is_some())
+            })
+            && pallet.event_variants().is_some_and(|events| {
+                events.iter().any(|event| event.name == "PaymentUpdated"
+                    && event.fields.iter().map(|field| field.name.as_deref())
+                        .eq([Some("agreement_id"), Some("period"), Some("status")]))
+            })
+    })
 }
 
 #[derive(Clone, Serialize)]
@@ -198,7 +213,9 @@ pub async fn payment(
     id: Hash,
     period: u64,
 ) -> Result<Option<citizenpay::Payment<Hash>>, String> {
-    ensure_legacy(view)?;
+    if !receipts_available(&view.metadata()) {
+        return Err("当前最终块缺少公民付回执存储".into());
+    }
     view.storage()
         .fetch(&storage(
             PALLET,
@@ -210,6 +227,18 @@ pub async fn payment(
         .map(|value| {
             citizenpay::Payment::<Hash>::decode_all(&mut value.encoded()).map_err(|e| e.to_string())
         })
+        .transpose()
+}
+
+pub async fn credited_personal_recipient(
+    view: &FinalizedChainView,
+    account: Hash,
+) -> Result<Option<Vec<u8>>, String> {
+    view.storage()
+        .fetch(&storage(PALLET, "PersonalRecipientsByAccount", vec![Value::from_bytes(account)]))
+        .await
+        .map_err(|error| error.to_string())?
+        .map(|value| Vec::<u8>::decode_all(&mut value.encoded()).map_err(|error| error.to_string()))
         .transpose()
 }
 

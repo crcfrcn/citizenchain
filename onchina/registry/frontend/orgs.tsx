@@ -13,7 +13,7 @@ import { Alert, Button, Checkbox, Descriptions, Form, Input, InputNumber, Modal,
 import { notice, normalizeNoticeText } from '@gmb/onchina-platform/controls/notice';
 import { CID_MODAL_Z_INDEX } from '@gmb/onchina-platform/controls/modalStack';
 import { InstitutionAccountTabs, InstitutionFundsPanel } from '@gmb/onchina-platform/accounts/AccountManageSection';
-import { SearchOutlined } from '@ant-design/icons';
+import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { listCidTowns } from '@gmb/onchina-platform/codes/api';
 import type { CidCityItem, CidTownItem, CidMetaResult } from '@gmb/onchina-platform/codes/api';
 import { loadCachedCidCities, institutionDetailCacheKey, readCachedInstitutionDetail, writeCachedInstitutionDetail } from '@gmb/onchina-platform/codes/cache';
@@ -65,15 +65,15 @@ export async function prepareRegisterInstitutionRoles(
 
 /** 只保存已签名会话的恢复所需字段；重试使用同一请求和签名，不重新prepare。 / Only save the fields required to restore the signed session; try to use the same request and signature again without re-prepare. */
 export type InstitutionRegistrationMode = 'registration' | 'governance';
-export type PendingInstitutionRegistration = { mode: InstitutionRegistrationMode; personCid:string; walletEpoch:string; roleCode:string; actorInstitutionCid:string; requestId: string; cidNumber: string; accountId: string; signature: string; expected: InstitutionRegistrationInput; reviewedBlockNumber: number };
+export type PendingInstitutionRegistration = { mode: InstitutionRegistrationMode; personCid:string; walletEpoch:string; actorInstitutionCid:string; requestId: string; cidNumber: string; accountId: string; signature: string; expected: InstitutionRegistrationInput; reviewedBlockNumber: number };
 function receiptKey(auth: AdminAuth, cid: string, mode: InstitutionRegistrationMode): string {
-  return `institution-registration:${auth.personCid}:${auth.institutionCidNumber}:${auth.roleCode}:${cid}:${mode}`;
+  return `institution-registration:${auth.personCid}:${auth.institutionCidNumber}:${cid}:${mode}`;
 }
 export function readRegistrationReceipt(auth: AdminAuth, cid: string, mode: InstitutionRegistrationMode = 'registration'): PendingInstitutionRegistration | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(receiptKey(auth, cid, mode)) ?? 'null') as PendingInstitutionRegistration | null;
     if (value) ensureRoleInput(value.expected);
-    if (!value || value.mode !== mode || value.cidNumber !== cid || value.expected?.cidNumber !== cid || !Number.isSafeInteger(value.reviewedBlockNumber) || value.personCid !== auth.personCid || value.roleCode !== auth.roleCode || value.actorInstitutionCid !== auth.institutionCidNumber || !value.walletEpoch ||
+    if (!value || value.mode !== mode || value.cidNumber !== cid || value.expected?.cidNumber !== cid || !Number.isSafeInteger(value.reviewedBlockNumber) || value.personCid !== auth.personCid || value.actorInstitutionCid !== auth.institutionCidNumber || !value.walletEpoch ||
       !/^institution-governance-[a-zA-Z0-9-]+$/.test(value.requestId) || !/^0x[0-9a-fA-F]{128}$/.test(value.signature)) return null;
     return value;
   } catch { return null; }
@@ -110,11 +110,11 @@ export async function runInstitutionRegistration({ auth, cidNumber, input, pendi
     if (prepared.cidNumber !== cidNumber || !Number.isFinite(prepared.expiresAt) || !prepared.requestId || !prepared.signRequest || prepared.expiresAt * 1000 <= Date.now()) throw new Error('签名请求目标不匹配或已过期');
     const signed = await sign(prepared.requestId, prepared.signRequest); check();
     if (signed.accountId.toLowerCase() !== auth.accountId.toLowerCase() || !/^0x[0-9a-fA-F]{128}$/.test(signed.signature)) throw new Error('签名钱包或签名格式与当前管理员不一致');
-    receipt = { mode, personCid:auth.personCid,walletEpoch:auth.walletEpoch,roleCode:auth.roleCode,actorInstitutionCid:auth.institutionCidNumber, requestId: prepared.requestId, cidNumber, accountId: signed.accountId, signature: signed.signature,
+    receipt = { mode, personCid:auth.personCid,walletEpoch:auth.walletEpoch,actorInstitutionCid:auth.institutionCidNumber, requestId: prepared.requestId, cidNumber, accountId: signed.accountId, signature: signed.signature,
       expected: structuredClone(input), reviewedBlockNumber: fresh.blockNumber };
     remember(receipt);
   }
-  if (receipt.mode !== mode || receipt.cidNumber !== cidNumber || receipt.expected.cidNumber !== cidNumber || receipt.personCid !== auth.personCid || receipt.roleCode !== auth.roleCode || receipt.actorInstitutionCid !== auth.institutionCidNumber) throw new Error('原签名会话不属于当前身份或目标');
+  if (receipt.mode !== mode || receipt.cidNumber !== cidNumber || receipt.expected.cidNumber !== cidNumber || receipt.personCid !== auth.personCid || receipt.actorInstitutionCid !== auth.institutionCidNumber) throw new Error('原签名会话不属于当前身份或目标');
   check();
   let result;
   try { result = await submitChainSign(auth, receipt.requestId, receipt.accountId, receipt.signature); }
@@ -147,10 +147,12 @@ export function checkFullName(
   cityName?: string,
   field: NameField = 'fullName',
   signal?: AbortSignal,
+  provinceName?: string,
 ): Promise<{ exists: boolean }> {
   const params = new URLSearchParams({ fullName, field });
   if (subjectProperty) params.set('subjectProperty', subjectProperty);
   if (cityName) params.set('cityName', cityName);
+  if (provinceName) params.set('provinceName', provinceName);
   return adminRequest(`/api/institutions/check-cid-full-name?${params}`, auth, { signal });
 }
 
@@ -193,7 +195,7 @@ export function InstitutionConfigurationModal({ auth, cidNumber, open, onClose, 
   const pendingRef = useRef<PendingInstitutionRegistration | null>(null);
   const [busy, setBusy] = useState(false);
   const [closedRecovery, setClosedRecovery] = useState(false);
-  const context = `${auth.accessToken}|${auth.personCid}|${auth.walletEpoch}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCode}|${cidNumber}|${open}`;
+  const context = `${auth.accessToken}|${auth.personCid}|${auth.walletEpoch}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCodes.join()}|${cidNumber}|${open}`;
   const current = useRef(context); current.current = context;
   const operation = useRef<AbortController | null>(null);
   const { signChain, chainSignModal } = useChainSign('首次岗位治理配置签名');
@@ -232,7 +234,7 @@ export function InstitutionConfigurationModal({ auth, cidNumber, open, onClose, 
           if (!option) throw new Error('请选择有效的业务权限');
           return option.permission;
         }), assignments: role.assignments }));
-      setReview(buildInstitutionConfiguration(snapshot, { initialRoles: mutations, initialThreshold: threshold }, actorRole ?? auth.roleCode));
+      setReview(buildInstitutionConfiguration(snapshot, { initialRoles: mutations, initialThreshold: threshold }, actorRole));
     } catch (failure) { notice.error(failure, '岗位配置校验失败'); }
   };
   const submit = async () => {
@@ -290,7 +292,7 @@ export function InstitutionConfigurationModal({ auth, cidNumber, open, onClose, 
         {error && <Alert type="error" message="岗位配置读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>}
         {snapshot && !loading && <>
           {candidates.length === 1 ? <Typography.Paragraph>办理岗位：{candidates[0].roleName}</Typography.Paragraph> : <Form.Item label="办理岗位">
-            <Select aria-label="办理岗位" placeholder="请选择办理岗位名称" value={actorRole} disabled={!!review} onChange={setActorRole} options={candidates.map(r => ({ value: r.roleCode, label: r.roleName }))}/></Form.Item>}
+            <Select aria-label="办理岗位" placeholder="请选择办理岗位名称" value={actorRole ?? [...candidates].sort((a, b) => a.roleCode.localeCompare(b.roleCode))[0]?.roleCode} disabled={!!review} onChange={setActorRole} options={candidates.map(r => ({ value: r.roleCode, label: r.roleName }))}/></Form.Item>}
           {!candidates.length && <Alert type="warning" message="当前身份没有有效的登记办理岗位"/>}
           {review ? <><Descriptions column={1} bordered size="small"><Descriptions.Item label="机构阈值">{review.initialThreshold}</Descriptions.Item></Descriptions>
             {(review.roleMutations ?? []).map((role, index) => <Typography.Paragraph key={index}>创建岗位：{role.roleName}；席位：{role.seats}；权限：{role.permissions?.map(permissionLabel).join('、')}；任职：{role.assignments?.map(a => `${a.personCid} ${role.termRequired ? `${dateFromDay(a.termStart)}至${dateFromDay(a.termEnd)}` : '无任期'}`).join('、')}</Typography.Paragraph>)}</> : <>
@@ -333,7 +335,7 @@ export function InstitutionConfigurationPanel({ auth, cidNumber, canWrite, onSub
       }}>
       {error && <Alert type="error" message="岗位链状态读取失败" description={error} action={<Button onClick={() => setRevision(r => r + 1)}>重试</Button>}/>}
     </InstitutionFundsPanel>
-    {open && <InstitutionConfigurationModal key={`${auth.accessToken}|${auth.personCid}|${auth.walletEpoch}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCode}|${cidNumber}`} auth={auth} cidNumber={cidNumber} open
+    {open && <InstitutionConfigurationModal key={`${auth.accessToken}|${auth.personCid}|${auth.walletEpoch}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCodes.join()}|${cidNumber}`} auth={auth} cidNumber={cidNumber} open
       onClose={() => setOpen(false)} onSubmitted={() => { setRevision(r => r + 1); onSubmitted(); }}/>}
   </>;
 }
@@ -787,7 +789,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     nameRequests.current[field] = request;
     setNameChecks((checks) => ({ ...checks, [field]: { name, status: 'checking' } }));
     try {
-      const { exists } = await checkFullName(auth, name, currentSubjectProperty, city, field, request.signal);
+      const { exists } = await checkFullName(auth, name, currentSubjectProperty, city, field, request.signal, form.getFieldValue('provinceName'));
       if (!request.signal.aborted) {
         setNameChecks((checks) => ({ ...checks, [field]: { name, status: exists ? 'duplicate' : 'available' } }));
       }
@@ -2250,6 +2252,33 @@ export const GovListTable: React.FC<GovListTableProps> = ({
 // 直接展示本局机构列表和全国公开机构搜索。 / Display the local list and nationwide institution search.
 
 
+function InstitutionListActions({ value, onChange, onSearch, onCreate }: {
+  value: string;
+  onChange: (value: string) => void;
+  onSearch: (keyword: string) => void;
+  onCreate?: () => void;
+}) {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', alignItems: 'center', minWidth: 0 }}>
+      <Input.Search
+        aria-label="查询机构"
+        placeholder="请输入机构名称或身份CID号查询"
+        value={value}
+        allowClear
+        style={{ width: 460, maxWidth: 'min(100%, 65vw)' }}
+        onChange={event => {
+          const next = event.target.value;
+          onChange(next);
+          if (!next) onSearch('');
+        }}
+        onSearch={keyword => onSearch(keyword.trim())}
+        enterButton={<SearchOutlined aria-label="搜索" />}
+      />
+      {onCreate && <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>新增</Button>}
+    </div>
+  );
+}
+
 interface GovViewProps {
   auth: AdminAuth;
   cidMeta: CidMetaResult | null;
@@ -2293,22 +2322,12 @@ export const GovView: React.FC<GovViewProps> = ({ auth, resetToken = 0 }) => {
   }
 
   const extra = (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
-      <Input.Search
-        aria-label="查询机构"
-        placeholder="请输入机构名称或身份CID号查询"
-        value={searchInput}
-        allowClear
-        style={{ width: 315, maxWidth: '65vw' }}
-        onChange={event => {
-          setSearchInput(event.target.value);
-          if (!event.target.value) setCommittedSearch('');
-        }}
-        onSearch={value => setCommittedSearch(value.trim())}
-        enterButton={<SearchOutlined aria-label="搜索" />}
-      />
-      {scope.canWrite && <Button type="primary" onClick={() => setCreateOpen(true)}>新增机构</Button>}
-    </div>
+    <InstitutionListActions
+      value={searchInput}
+      onChange={setSearchInput}
+      onSearch={setCommittedSearch}
+      onCreate={scope.canWrite ? () => setCreateOpen(true) : undefined}
+    />
   );
 
   return (
@@ -2624,22 +2643,12 @@ export const EducationView: React.FC<EducationViewProps> = ({ auth }) => {
   }
 
   const extra = (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
-      <Input.Search
-        aria-label="查询机构"
-        placeholder="请输入机构名称或身份CID号查询"
-        value={searchInput}
-        allowClear
-        style={{ width: 315, maxWidth: '65vw' }}
-        onChange={event => {
-          setSearchInput(event.target.value);
-          if (!event.target.value) setCommittedSearch('');
-        }}
-        onSearch={value => setCommittedSearch(value.trim())}
-        enterButton={<SearchOutlined aria-label="搜索" />}
-      />
-      {scope.canWrite && <Button type="primary" onClick={() => setCreateOpen(true)}>新增机构</Button>}
-    </div>
+    <InstitutionListActions
+      value={searchInput}
+      onChange={setSearchInput}
+      onSearch={setCommittedSearch}
+      onCreate={scope.canWrite ? () => setCreateOpen(true) : undefined}
+    />
   );
 
   return (
@@ -2966,36 +2975,16 @@ export const PrivateTypePage: React.FC<PrivateTypePageProps> = ({
   const [searchInput, setSearchInput] = useState('');
   const [committedSearch, setCommittedSearch] = useState('');
 
-  const onSubmitSearch = () => {
-    setCommittedSearch(searchInput.trim());
-  };
-
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
         <strong>{title}</strong>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <IdentityCidInput
-            value={searchInput}
-            placeholder="请输入机构名称或身份CID号查询"
-            allowClear
-            style={{ width: 360, maxWidth: '42vw' }}
-            onChange={(e) => {
-              const v = e.target.value;
-              setSearchInput(v);
-              if (!v) setCommittedSearch('');
-            }}
-            onPressEnter={onSubmitSearch}
-            suffix={
-              <Button type="text" aria-label="搜索" onClick={onSubmitSearch} icon={<SearchOutlined />} />
-            }
-          />
-          {canWrite && (
-            <Button type="primary" onClick={() => setCreateOpen(true)}>
-              + 新增{PRIVATE_TYPE_LABEL[privateType]}
-            </Button>
-          )}
-        </div>
+        <InstitutionListActions
+          value={searchInput}
+          onChange={setSearchInput}
+          onSearch={setCommittedSearch}
+          onCreate={canWrite ? () => setCreateOpen(true) : undefined}
+        />
       </div>
 
       <PrivateListTable

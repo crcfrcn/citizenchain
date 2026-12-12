@@ -474,7 +474,7 @@ export function WorkspaceRouter({
   if (auth.setupRequired) return <PasskeySetup />;
   const entries = moduleEntries(auth);
   // 切换机构、岗位或模块时销毁旧页面状态，不能沿用上一业务页的未提交内容。 / Destroy the old page status when switching institutions, positions or modules, and cannot follow the unsubmitted content of the previous business page.
-  const workspaceKey = `${auth.institutionCidNumber}:${auth.personCid}:${auth.roleCode}:${auth.walletEpoch}:${selectedModule ?? ''}`;
+  const workspaceKey = `${auth.institutionCidNumber}:${auth.personCid}:${auth.roleCodes.join()}:${auth.walletEpoch}:${selectedModule ?? ''}`;
   const selector = entries.length > 1 ? <Select
     aria-label="业务模块"
     value={selectedModule ?? ''}
@@ -586,7 +586,8 @@ function AppInner() {
           ...auth,
           walletEpoch: checked.walletEpoch,
           personCid: checked.personCid,
-          roleCode: checked.roleCode,
+          roleCodes: checked.roleCodes,
+          scopeProvinceNames: checked.scopeProvinceNames,
           setupRequired: checked.setupRequired,
           accountId: checked.accountId,
           institutionCidNumber: checked.institutionCidNumber,

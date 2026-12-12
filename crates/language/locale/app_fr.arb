@@ -1894,7 +1894,7 @@
   "当前链：": "Chaîne actuelle : ",
   "剪裁全节点": "Nœud complet élagué",
   "保留全部主链历史，清理淘汰分叉。": "Conserve tout l’historique canonique et supprime les branches abandonnées.",
-  "保留最近512个最终块的数据，减少存储占用。": "Conserve les données des 512 derniers blocs finalisés pour réduire l’espace disque.",
+  "保留最近128个最终块的数据，减少存储占用。": "Conserve les données des 128 derniers blocs finalisés pour réduire l’espace disque.",
   "已保存，重启节点后生效。": "Enregistré. Prend effet au redémarrage du nœud.",
   "未运行": "Non démarré"
 }

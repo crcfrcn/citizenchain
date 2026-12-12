@@ -920,7 +920,7 @@ pub(crate) mod admin_entry {
         fn list_citizens_page(
             &self,
             cid_number: &str,
-            province_code: Option<&str>,
+            province_codes: Option<Vec<&'static str>>,
             city_code: Option<&str>,
             town_code: Option<&str>,
             cursor: Option<&str>,
@@ -1155,7 +1155,7 @@ pub(crate) mod admin_entry {
         fn list_citizens_page(
             &self,
             cid_number: &str,
-            province_code: Option<&str>,
+            province_codes: Option<Vec<&'static str>>,
             city_code: Option<&str>,
             town_code: Option<&str>,
             cursor: Option<&str>,
@@ -1163,7 +1163,6 @@ pub(crate) mod admin_entry {
         ) -> Result<PageResult<CitizenRow>, String> {
             let cursor = decode_db_page_cursor(cursor)?;
             let cid_number = cid_number.to_owned();
-            let province_code = province_code.map(str::to_string);
             let city_code = city_code.map(str::to_string);
             let town_code = town_code.map(str::to_string);
             self.with_client(move |conn| {
@@ -1189,7 +1188,7 @@ pub(crate) mod admin_entry {
                                ON s.province_code = c.province_code
                               AND s.cid_number = c.cid_number
                               AND s.record_kind = 'CITIZEN'
-                             WHERE ($1::text IS NULL OR c.province_code = $1)
+                             WHERE ($1::text[] IS NULL OR c.province_code = ANY($1))
                                AND ($2::text IS NULL OR c.city_code = $2)
                                AND ($7::text IS NULL OR c.town_code = $7)
                                AND ($3::text = '' OR c.cid_number = $3)
@@ -1201,7 +1200,7 @@ pub(crate) mod admin_entry {
                              ORDER BY c.created_at DESC, COALESCE(c.row_id, 0) DESC
                              LIMIT $6",
                         &[
-                            &province_code,
+                            &province_codes,
                             &city_code,
                             &cid_number,
                             &cursor_created_at,
@@ -2678,7 +2677,7 @@ pub(crate) mod handler {
         }).into_response()
     }
 
-    type CitizenQueryScope = (Option<&'static str>, Option<&'static str>, Option<&'static str>);
+    type CitizenQueryScope = (Option<Vec<&'static str>>, Option<&'static str>, Option<&'static str>);
 
     fn citizen_query_scope(
         ctx: &onchina::authentication::login::AdminAuthContext,
@@ -2692,19 +2691,19 @@ pub(crate) mod handler {
             return Ok((None, None, None));
         }
         let invalid_scope = || api_error(StatusCode::FORBIDDEN, 1003, "当前岗位辖区无效");
-        let province = scope.locked_province_name.as_deref().ok_or_else(invalid_scope)?;
-        let province_code = onchina::codes::china::province_code_by_name(province)
-            .ok_or_else(invalid_scope)?;
+        let provinces = scope.provinces.iter().map(|name| onchina::codes::china::province_code_by_name(name))
+            .collect::<Option<Vec<_>>>().filter(|codes| !codes.is_empty()).ok_or_else(invalid_scope)?;
         let Some(city) = scope.locked_city_name.as_deref() else {
-            return Ok((Some(province_code), None, None));
+            return Ok((Some(provinces), None, None));
         };
+        let province = scope.locked_province_name.as_deref().ok_or_else(invalid_scope)?;
         let city_code = onchina::codes::china::city_code_by_name(province, city)
             .ok_or_else(invalid_scope)?;
         let town_code = scope.locked_town_name.as_deref()
             .map(|town| onchina::codes::china::town_code_by_name(province, city, town)
                 .ok_or_else(invalid_scope))
             .transpose()?;
-        Ok((Some(province_code), Some(city_code), town_code))
+        Ok((Some(provinces), Some(city_code), town_code))
     }
 
     #[derive(Debug, serde::Deserialize)]
@@ -3284,7 +3283,6 @@ pub(crate) mod occupy {
     const CID_GENERATE_MAX_RETRY: u32 = 1000;
     /// 用户账户授权按链上 Timestamp.Now 签发 300 秒，给服务端/链出块时钟偏差留余量。 / The user account is authorized to issue 300 seconds according to Timestamp.Now on the chain, leaving a margin for the server/chain block clock deviation.
     const AUTHORIZATION_TTL_SECS: u64 = 300;
-    /// 首次绑定授权只接受 revision=0；成功占号后链上写入 revision=1。 / The first binding authorization only accepts revision=0; after successfully occupying the number, write revision=1 on the chain.
 
     pub(crate) const PURPOSE_CITIZEN_OCCUPY: &str = "CITIZEN_OCCUPY";
     /// 占号 pending:发号后、用户占号签名收集前的占位会话(call_data 尚未构建)。 / Pending: The placeholding session after the number is issued and before the user's signature is collected (call_data has not been built yet).
@@ -3511,11 +3509,7 @@ pub(crate) mod occupy {
         out
     }
 
-    /// occupy_cid(actor_cid_number, actor_role_code, cid_number, account_id, expires_at, citizen_signature)
-    ///
-    /// 占即绑:居住地/承诺哈希不再是 call 参数(commitment 链上算 blake2_256(account_id), / Occupy and bind: Place of residence/commitment hash is no longer a call parameter (commitment chain calculates blake2_256(account_id),
-    /// 居住地去地域)。`account_id` = AccountId32,32 裸字节(无长度前缀); / Go to the area of residence). `account_id` = AccountId32,32 naked bytes (no length prefix);
-    /// `occupy_signature` = 用户对 `CidOccupyAuthorization` 的签名,BoundedVec。 / `occupy_signature` = the user's signature of `CidOccupyAuthorization`,BoundedVec.
+    /// 占号调用编码三个固定顺序的账户和对应钱包对同一授权的签名。 / Encode the three ordered accounts and their signatures over the same occupancy authorization.
     fn encode_occupy_cid_call(
         actor_cid_number: &str,
         actor_role_code: &str,
@@ -3583,7 +3577,7 @@ pub(crate) mod occupy {
         out
     }
 
-    /// 验新账户换绑签名；authorization 锁定链、旧/新账户、revision 与过期时间。 / Check the new account to change the binding signature; authorization pinned chain, old/new account, revision and expiration time.
+    /// 验证新账户对链、CID、位置、新旧账户、当前钱包列表及期限的授权。 / Verify the new account signature over the chain, CID, slot, old and new accounts, current wallet list, and expiry.
     fn verify_registrar_rebind_signature(
         account_id: &str,
         authorization: &[u8],
@@ -3780,8 +3774,7 @@ pub(crate) mod occupy {
     pub(crate) struct PrepareCitizenRebindOutput {
         pub(crate) request_id: String,
         pub(crate) cid_number: String,
-        /// 新钱包域签名请求二维码；b.d 锁定链、CID、当前账户、revision 和过期时间， / New wallet domain signature request QR code; b.d pinned chain, CID, current account, revision and expiration time,
-        /// new_account_id 槽留零，钱包选定本账户后填入并签名。 / Keep the coin in the new_account_id slot, and fill in and sign after selecting this account in the wallet.
+        /// 向指定的新钱包发送完整换绑授权二维码，载荷已包含目标账户。 / Send the complete rebinding request to the designated new wallet with the target account already in the payload.
         pub(crate) wallet_sign_request: String,
         pub(crate) expires_at: i64,
     }
@@ -3827,7 +3820,7 @@ pub(crate) mod occupy {
     // 请求处理函数。 / ──── handlers ────
 
     /// 建档占号 prepare(第一段):校验 + onchina 服务端 `cid_seed` 发号;不建 call、不落档案。 / Build a file to occupy the number prepare (the first paragraph): check + onchina server `cid_seed` issue the number; do not build a call, do not drop the file.
-    /// 返回 cid_number,供前端向用户展示带链、revision=0 和过期时间约束的占号授权二维码。 / Return cid_number for the front-end to show the user the number authorization QR code with chain, revision=0 and expiration time constraints.
+    /// 返回 CID 和三个钱包对同一首次绑定授权的签名请求。 / Return the CID and three requests to sign the same initial binding authorization.
     pub(crate) async fn prepare_citizen_occupy(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -3840,6 +3833,18 @@ pub(crate) mod occupy {
         if let Err(resp) = ensure_registry_admin(&ctx) {
             return resp;
         }
+        let roles: Vec<_> = ctx.roles.iter().filter(|role| role.province.is_some()).cloned().collect();
+        if roles.is_empty() {
+            return api_error(StatusCode::FORBIDDEN, 1003, "当前登录无办理权限");
+        }
+        let ctx = match onchina::authentication::login::select_permission_role(
+            &state, &ctx.with_roles(roles),
+            Some(entitybase::business_action::MODULE_CITIZEN_IDENTITY),
+            Some(entitybase::business_action::ACTION_OCCUPY_CID), None,
+        ).await {
+            Ok(ctx) => ctx,
+            Err(response) => return response,
+        };
         let validated = match validate_citizen_input(&ctx, &input) {
             Ok(v) => v,
             Err(resp) => return resp,
@@ -3856,7 +3861,7 @@ pub(crate) mod occupy {
         let account_ids = accounts.map(|account| format!("0x{}", hex::encode(account)));
         let seed = cid_seed(&validated);
 
-        // 发号:本地投影查重后，从同一 finalized 快照确认登记、绑定和 revision 都不存在。 / Issue number: After the local projection is checked, it is confirmed that registration, binding and revision do not exist from the same finalized snapshot.
+        // 本地查重后，在最终区块确认候选 CID 尚未登记。 / After the local duplicate check, confirm that the candidate CID is absent at a finalized block.
         // 链上首次绑定不提供旧证明兼容或同账户续用；任何已登记状态都必须换候选号。 / The first binding on the chain does not provide the old certificate of compatibility or renewal with the account; any registered status must be changed to the candidate number.
         let mut chosen: Option<(String, FinalizedCidBinding, u64)> = None;
         for nonce in 0..CID_GENERATE_MAX_RETRY {
@@ -3962,7 +3967,7 @@ pub(crate) mod occupy {
             return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "占号会话落库失败");
         }
 
-        // account_id 槽以 32 字节零占位；钱包必须解析完整模板并在原槽位填入所选账户。 / The account_id slot occupies the place with 32 bytes; the wallet must parse the complete template and fill in the selected account in the original slot.
+        // 三个定向请求共享包含完整有序钱包名单的占号授权。 / The three directed requests share one authorization with the complete ordered wallet list.
         let authorization = encode_cid_occupy_authorization(
             &genesis_hash,
             cid_number.as_str(),
@@ -4153,7 +4158,7 @@ pub(crate) mod occupy {
             &accounts,
             authorization_expires_at,
         );
-        // 链、CID、账户、revision=0、过期时间任一变化都会导致验签失败。 / Any change in chain, CID, account, revision=0, and expiration time will lead to signature verification failure.
+        // 三个签名都必须覆盖同一个首次绑定授权。 / All three signatures must cover the same initial binding authorization.
         let mut signatures = Vec::with_capacity(3);
         for (account, signature) in account_ids.iter().zip(&input.signatures) {
             if !verify_occupy_signature(account, &authorization, signature) {
@@ -4417,8 +4422,7 @@ pub(crate) mod occupy {
         .into_response()
     }
 
-    /// 换绑第二段:复核 finalized 当前账户/revision 未变化 → 验新账户换绑签名 → / The second paragraph of binding: review finalized current account/revision has not changed → check the new account binding signature →
-    /// 构造 registrar_rebind_cid call → prepare_signing → 会话转正。 / Construct registrar_rebind_cid call → prepare_signing → session to regular.
+    /// 复核最终块钱包列表并验证新账户签名后，为注册局准备换绑交易。 / Recheck the finalized wallet list and the new wallet signature before preparing the registrar transaction.
     pub(crate) async fn submit_citizen_rebind(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -5235,7 +5239,7 @@ pub(crate) mod authorization {
                 .map_err(chain_read_error)?
                 .into_iter()
                 .filter(|assignment| {
-                    assignment.role_code == ctx.role_code
+                    ctx.roles.iter().any(|role| role.code == assignment.role_code)
                         && role_in_scope(
                             identity.cid_number.as_bytes(),
                             assignment.role_code.as_bytes(),

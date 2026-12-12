@@ -470,7 +470,7 @@ function RepresentativeVotePanel({ auth }: LegislationViewProps) {
   const { signChain, chainSignModal } = useChainSign('代表机构表决链交易签名');
 
   const vote = async (approve: boolean) => {
-    if (proposalId === null || !voterRoleCode.trim()) return;
+    if (proposalId === null) return;
     setSubmitting(true);
     try {
       const prepared = await castRepresentativeVote(
@@ -513,7 +513,7 @@ function RepresentativeVotePanel({ auth }: LegislationViewProps) {
         <Button
           type="primary"
           loading={submitting}
-          disabled={proposalId === null || !voterRoleCode.trim()}
+          disabled={proposalId === null}
           onClick={() => vote(true)}
         >
           赞成
@@ -521,7 +521,7 @@ function RepresentativeVotePanel({ auth }: LegislationViewProps) {
         <Button
           danger
           loading={submitting}
-          disabled={proposalId === null || !voterRoleCode.trim()}
+          disabled={proposalId === null}
           onClick={() => vote(false)}
         >
           反对

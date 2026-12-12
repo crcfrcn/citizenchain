@@ -3,7 +3,8 @@
 use axum::{http::StatusCode, response::Response};
 use onchina::{
     api_error,
-    authentication::{login::validate_selected_permission, personal::RecipientSession},
+    authentication::{login::{AdminAuthContext, select_permission_role}, personal::RecipientSession},
+    chain_identity::PersonalWallets,
     chain_runtime::FinalizedChainView,
     AppState,
 };
@@ -22,6 +23,7 @@ pub struct Merchant {
     pub cid: String,
     pub kind: Kind,
     pub account: Hash,
+    pub wallets: Option<PersonalWallets>,
     pub view: FinalizedChainView,
 }
 
@@ -38,12 +40,7 @@ impl Merchant {
         if self.compatible() {
             return Ok(());
         }
-        let message = if self.kind == Kind::Personal {
-            "个人主钱包的付款和终止接口待协议联调"
-        } else {
-            "当前最终块尚未提供可用的公民付接口"
-        };
-        Err(api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, message))
+        Err(api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, "当前收款方暂不支持该公民付操作"))
     }
 }
 
@@ -61,28 +58,28 @@ pub fn storage_error(error: String) -> Response {
     )
 }
 
-fn verified_personal_main(
+pub fn personal_pay_account(cid: &[u8]) -> Option<Hash> {
+    primitives::account_derive::derive_personal_pay_account(cid, primitives::core_const::CC58_FORMAT)
+}
+
+fn verified_personal_recipient(
     person: &onchina::authentication::personal::PersonalIdentity,
-    binding: Option<(String, Hash)>,
-) -> Option<Hash> {
-    binding.and_then(|(cid, main)| {
-        (cid == person.cid && chain::hex_id(&main) == person.main_wallet).then_some(main)
-    })
+    binding: Option<(String, PersonalWallets)>,
+) -> Option<(Hash, PersonalWallets)> {
+    let (cid, wallets) = binding?;
+    if cid != person.cid || chain::hex_id(&wallets.main) != person.main_wallet {
+        return None;
+    }
+    Some((personal_pay_account(cid.as_bytes())?, wallets))
 }
 
 pub async fn merchant(state: &AppState, session: &RecipientSession) -> Result<Merchant, Response> {
     if let RecipientSession::Institution(actor) = session {
-        validate_selected_permission(
-            state,
-            actor,
-            Some(entitybase::business_action::MODULE_CITIZENPAY),
-            Some(entitybase::business_action::ACTION_CITIZENPAY_OPERATE),
-        )
-        .await?;
+        operator(state, actor).await?;
     }
 
     let view = FinalizedChainView::connect().await.map_err(chain_error)?;
-    let (cid, kind, account) = match session {
+    let (cid, kind, account, wallets) = match session {
         RecipientSession::Personal(person) => {
             if person.genesis_hash != chain::hex_id(&view.genesis()) {
                 return Err(api_error(
@@ -92,17 +89,17 @@ pub async fn merchant(state: &AppState, session: &RecipientSession) -> Result<Me
                 ));
             }
             let wallet = chain::parse_id(&person.wallet).map_err(chain_error)?;
-            let current = onchina::chain_identity::read_personal_wallet_at(&view.storage(), wallet)
+            let current = onchina::chain_identity::read_personal_wallets_at(&view.storage(), wallet)
                 .await
                 .map_err(chain_error)?;
-            let Some(main) = verified_personal_main(person, current) else {
+            let Some((account, wallets)) = verified_personal_recipient(person, current) else {
                 return Err(api_error(
                     StatusCode::UNAUTHORIZED,
                     2002,
                     "个人钱包绑定已变更或失效，请重新登录",
                 ));
             };
-            (person.cid.clone(), Kind::Personal, main)
+            (person.cid.clone(), Kind::Personal, account, Some(wallets))
         }
         RecipientSession::Institution(actor) => {
             let account = chain::institution_account(
@@ -116,6 +113,7 @@ pub async fn merchant(state: &AppState, session: &RecipientSession) -> Result<Me
                 actor.institution_cid_number.clone(),
                 Kind::Institution,
                 account,
+                None,
             )
         }
     };
@@ -123,8 +121,19 @@ pub async fn merchant(state: &AppState, session: &RecipientSession) -> Result<Me
         cid,
         kind,
         account,
+        wallets,
         view,
     })
+}
+
+pub async fn operator(state: &AppState, actor: &AdminAuthContext) -> Result<AdminAuthContext, Response> {
+    select_permission_role(
+        state,
+        actor,
+        Some(entitybase::business_action::MODULE_CITIZENPAY),
+        Some(entitybase::business_action::ACTION_CITIZENPAY_OPERATE),
+        None,
+    ).await
 }
 
 #[cfg(test)]

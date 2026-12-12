@@ -140,7 +140,7 @@ Scarica il pacchetto di installazione e avvia il nodo nella home page per accede
 Le impostazioni offrono due modalità del nodo. La scelta viene salvata e applicata al successivo avvio del nodo.
 
 - **Archivio nodo completo (canon, predefinito)**: Conserva tutta la cronologia canonica e rimuove le diramazioni abbandonate.
-- **Nodo completo potato (pruned)**: Conserva i dati degli ultimi 512 blocchi finalizzati per ridurre lo spazio su disco.
+- **Nodo completo potato (pruned)**: Conserva i dati degli ultimi 128 blocchi finalizzati per ridurre lo spazio su disco.
 
 I servizi di interoperabilità che forniscono prove complete dello stato storico devono usare nodi completi di archivio.
 

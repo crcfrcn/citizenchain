@@ -140,7 +140,7 @@ Baixe o pacote de instalação e inicie o nó na página inicial para entrar no 
 As configurações oferecem dois modos de nó. A seleção é salva e aplicada na próxima inicialização do nó.
 
 - **Arquivo de nó completo (canon, padrão)**: Mantém todo o histórico canônico e remove as ramificações descartadas.
-- **Nó completo podado (pruned)**: Mantém os dados dos últimos 512 blocos finalizados para reduzir o uso de disco.
+- **Nó completo podado (pruned)**: Mantém os dados dos últimos 128 blocos finalizados para reduzir o uso de disco.
 
 Serviços de interoperabilidade que fornecem provas completas do estado histórico devem usar nós completos de arquivo.
 

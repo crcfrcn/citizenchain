@@ -277,10 +277,13 @@ pub mod handler {
         ctx: &AdminAuthContext,
         session: &ChainSignSession,
     ) -> Result<(), axum::response::Response> {
-        if let Some((actor, role)) = validate_institution_write(&session.call_data)
+        let role = session.context["origin_role_code"].as_str();
+        if let Some((actor, encoded_role)) = validate_institution_write(&session.call_data)
             .map_err(|e| api_error(StatusCode::GONE, 1005, e))?
         {
-            if actor != ctx.institution_cid_number.as_bytes() || role != ctx.role_code.as_bytes() {
+            if actor != ctx.institution_cid_number.as_bytes()
+                || role.map(str::as_bytes) != Some(encoded_role.as_slice())
+            {
                 return Err(api_error(
                     StatusCode::FORBIDDEN,
                     1003,
@@ -290,7 +293,6 @@ pub mod handler {
         }
         if session.context["origin_wallet_epoch"].as_str() != Some(ctx.wallet_epoch.as_str())
             || session.context["origin_person_cid"].as_str() != Some(ctx.person_cid.as_str())
-            || session.context["origin_role_code"].as_str() != Some(ctx.role_code.as_str())
             || session.context["origin_institution_cid"].as_str()
                 != Some(ctx.institution_cid_number.as_str())
         {
@@ -300,8 +302,13 @@ pub mod handler {
                 "原人员绑定或所选岗位已变化",
             ));
         }
-        crate::authentication::login::validate_current_assignment(state, ctx).await?;
-        recheck_business_submit_authorization(state, ctx, session).await
+        let current = crate::authentication::login::current_context(state, ctx).await?;
+        let actor = match role {
+            Some(role) => current.for_role(role)
+                .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "原办理岗位已失效"))?,
+            None => current,
+        };
+        recheck_business_submit_authorization(state, &actor, session).await
     }
 
     /// 现有岗位、辖区和所属业务回调；统一钱包复核通过后才进入。 / The existing position, jurisdiction and affiliated business will be returned; only enter after the unified wallet review is passed.
@@ -902,7 +909,7 @@ pub mod handler {
     }
 
     /// 仅接受现行机构ABI；旧钱包操作及旧枚举布局不能广播或重提。 / Only the current institutional ABI is accepted; the operation of the old wallet and the layout of the old enumeration cannot be broadcasted or re-re-relised.
-    fn validate_institution_write(call: &[u8]) -> Result<Option<(Vec<u8>, Vec<u8>)>, &'static str> {
+    pub(super) fn validate_institution_write(call: &[u8]) -> Result<Option<(Vec<u8>, Vec<u8>)>, &'static str> {
         use codec::DecodeAll;
         if !matches!(call.first(), Some(30) | Some(31)) {
             return Ok(None);
@@ -1051,10 +1058,17 @@ pub mod session {
                     "origin_wallet_epoch".into(),
                     serde_json::json!(passkey.wallet_epoch),
                 );
-                context.insert(
-                    "origin_role_code".into(),
-                    serde_json::json!(passkey.role_code),
-                );
+                let explicit_role = context.get("actor_role_code").and_then(serde_json::Value::as_str);
+                let encoded = super::handler::validate_institution_write(&s.call_data)?;
+                let signed_role = encoded.as_ref()
+                    .map(|(_, role)| std::str::from_utf8(role))
+                    .transpose().map_err(|error| error.to_string())?;
+                if explicit_role.zip(signed_role).is_some_and(|(a, b)| a != b) {
+                    return Err("operation role does not match the encoded call".into());
+                }
+                if let Some(role) = explicit_role.or(signed_role) {
+                    context.insert("origin_role_code".into(), serde_json::json!(role));
+                }
                 context.insert(
                     "origin_binding_id".into(),
                     serde_json::json!(binding.binding_id),

@@ -29,7 +29,7 @@ macro_rules! registry_orgs_tests {
             let ctx = AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: onchina::testing::person_cid(),
-                role_code: "REGISTRAR".into(),
+                roles: vec![onchina::authentication::login::AdminRole { code: "REGISTRAR".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
                 account_id: format!("0x{}", "11".repeat(32)),
                 institution_cid_number: "test-institution".into(),
                 institution_code: "CREG".into(),

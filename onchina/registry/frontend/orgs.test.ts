@@ -8,7 +8,7 @@ import type { GovernanceState, InstitutionRegistrationInput } from '@gmb/onchina
 
 
 const regPerson=(n:number)=>`CN220-CTZN2-${String(198805200+n).padStart(9,'0')}-2026`;
-const regIdentity={personCid:regPerson(8),walletEpoch:'1',roleCode:'R_REGISTRAR',actorInstitutionCid:'ZS001-FRG07-249474503-2026'};
+const regIdentity={personCid:regPerson(8),walletEpoch:'1',roleCodes:['R_REGISTRAR'],scopeProvinceNames:['贵州省'],actorInstitutionCid:'ZS001-FRG07-249474503-2026'};
 
 describe('机构本地资料与照片写入', () => {
   it('保存资料和上传照片只取一次Passkey，不请求冷签prepare或commit', async () => {
@@ -549,7 +549,7 @@ describe('第5步通用页面与原投票语义', () => {
   it('公权私权详情共用中文岗位表单，旧岗位码与文本任职入口消失', async () => {
     const { buildInstitutionRoleGovernance } = await import('@gmb/onchina-platform/institutions/governance');
     const state = registrationState();
-    const auth = { ...regIdentity,roleCode:'R_GOV', accountId: regAccount(9), institutionCidNumber: state.cidNumber } as never;
+    const auth = { ...regIdentity,roleCodes:['R_GOV'], accountId: regAccount(9), institutionCidNumber: state.cidNumber } as never;
     const input = buildInstitutionRoleGovernance(auth, state, { assignments: [{roleCode:'R_BUSINESS',assignments:[{personCid:regPerson(2),termStart:0,termEnd:0}]}] });
     expect(input.actorRoleCode).toBe('R_GOV');
     expect(input).not.toHaveProperty('admins');
@@ -562,7 +562,7 @@ describe('第5步通用页面与原投票语义', () => {
     const { runInstitutionRegistration } = await import('./orgs');
     const { buildInstitutionRoleGovernance } = await import('@gmb/onchina-platform/institutions/governance');
     const state = registrationState();
-    const auth = { ...regIdentity,roleCode:'R_GOV', accessToken: 'self-governance', accountId: regAccount(9), institutionCidNumber: state.cidNumber } as never;
+    const auth = { ...regIdentity,roleCodes:['R_GOV'], accessToken: 'self-governance', accountId: regAccount(9), institutionCidNumber: state.cidNumber } as never;
     const input = buildInstitutionRoleGovernance(auth, state, { assignments: [{roleCode:'R_BUSINESS',assignments:[{personCid:regPerson(2),termStart:0,termEnd:0}]}] });
     let submitted = false;
     const bodies: { path: string; body: unknown }[] = [];
@@ -611,7 +611,7 @@ describe('第5步通用页面与原投票语义', () => {
     return new Response(JSON.stringify({code:0,data}));
   });
   const root=createRoot(document.getElementById('wallet-root')!);
-  const props={auth:{accessToken:'wallet-form',accountId:regAccount(8),institutionCidNumber:'ZS001-FRG07-249474503-2026'} as never,cidNumber:regCid,canWrite:true,onSubmitted:vi.fn()};
+  const props={auth:{...regIdentity,accessToken:'wallet-form',accountId:regAccount(8),institutionCidNumber:'ZS001-FRG07-249474503-2026'} as never,cidNumber:regCid,canWrite:true,onSubmitted:vi.fn()};
   try{
     await React.act(async()=>{root.render(React.createElement(InstitutionConfigurationPanel,props));});
     await React.act(async()=>{await new Promise(r=>setTimeout(r,30));});
@@ -652,6 +652,74 @@ describe('注册局机构浏览与读取失败', () => {
     const click = async (label: string) => { await React.act(async () => [...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === label)!.click()); await flush(); };
     return { React, root, RegistryView, auth, flush, click, dispose: async () => { await React.act(async () => root.unmount()); vi.doUnmock('./orgs'); dom.window.close(); vi.unstubAllGlobals(); vi.resetModules(); } };
   }
+  browserTest('八种机构列表共用 460 px 搜索框及新增按钮', async () => {
+    const c = await browser();
+    const pages = await import('./orgs');
+    const privateProps = {
+      auth: c.auth, provinceName: '贵州省', cityName: '贵阳市',
+      canWrite: true, onSelectInstitution: vi.fn(),
+    };
+    const views = [
+      ['/api/institutions/gov', c.React.createElement(pages.GovView, { auth: c.auth, cidMeta: null })],
+      ['/api/institutions/list', c.React.createElement(pages.EducationView, { auth: c.auth, cidMeta: null })],
+      ['/api/private/sole', c.React.createElement(pages.SolePage, privateProps)],
+      ['/api/private/partnership', c.React.createElement(pages.PartnershipPage, privateProps)],
+      ['/api/private/company', c.React.createElement(pages.CompanyPage, privateProps)],
+      ['/api/private/corporation', c.React.createElement(pages.CorporationPage, privateProps)],
+      ['/api/private/welfare', c.React.createElement(pages.WelfarePage, privateProps)],
+      ['/api/private/association', c.React.createElement(pages.AssociationPage, privateProps)],
+    ] as const;
+    const calls: URL[] = [];
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      calls.push(new URL(String(input), document.location.origin));
+      return new Response(JSON.stringify({ code: 0, data: { items: [], hasMore: false, pageSize: 20 } }));
+    });
+    const keyword = 'gZ018sfGq10000000012026';
+    const fill = async (input: HTMLInputElement, value: string) => {
+      await c.React.act(async () => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+    };
+    const added = () => [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent?.replace(/s/g, '') === '新增');
+    try {
+      for (const [path, view] of views) {
+        await c.React.act(async () => c.root.render(view));
+        await c.flush();
+        const search = document.querySelector<HTMLElement>('.ant-input-search')!;
+        const input = search.querySelector<HTMLInputElement>('input[aria-label="查询机构"]')!;
+        expect(search.style.width).toBe('460px');
+        expect(search.style.maxWidth).toContain('65vw');
+        expect(added()?.querySelector('.anticon-plus')).toBeTruthy();
+        expect(calls.some(url => url.pathname === path)).toBe(true);
+        await fill(input, keyword);
+        await c.React.act(async () => search.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
+        await c.flush();
+        expect(calls.at(-1)?.pathname).toBe(path);
+        expect(calls.at(-1)?.searchParams.get('q')).toBe(keyword);
+        await c.React.act(async () => search.querySelector<HTMLElement>('.ant-input-clear-icon')!.click());
+        await c.flush();
+        expect(input.value).toBe('');
+        expect(calls.at(-1)?.pathname).toBe(path);
+        expect(calls.at(-1)?.searchParams.get('q') ?? '').toBe('');
+      }
+      await c.React.act(async () => c.root.render(c.React.createElement(pages.SolePage, { ...privateProps, canWrite: false })));
+      await c.flush();
+      expect(added()).toBeUndefined();
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="查询机构"]')!;
+      await fill(input, '  示例机构  ');
+      await c.React.act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', {
+        key: 'Enter', code: 'Enter', bubbles: true,
+      })));
+      await c.flush();
+      expect(calls.at(-1)?.pathname).toBe('/api/private/sole');
+      expect(calls.at(-1)?.searchParams.get('q')).toBe('示例机构');
+    } finally {
+      fetcher.mockRestore();
+      await c.dispose();
+    }
+  }, 15_000);
   browserTest('目录失败明确重试，按游标分页，准确CID进入详情，不读人员名单', async () => {
     const c = await browser(); let failed = true;
     const requests: string[] = [];

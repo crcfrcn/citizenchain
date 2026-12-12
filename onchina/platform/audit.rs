@@ -70,10 +70,13 @@ pub async fn admin_list_audit_logs(
     }
     let target_cid = query.target_cid.unwrap_or_default().trim().to_string();
     let keyword = query.keyword.unwrap_or_default().trim().to_lowercase();
-    let province_code = ctx
-        .scope_province_name
-        .as_deref()
-        .and_then(crate::codes::china::province_code_by_name);
+    let scope = crate::authorization::get_visible_scope(&ctx);
+    let province_codes = scope.provinces.iter()
+        .map(|name| crate::codes::china::province_code_by_name(name))
+        .collect::<Option<Vec<_>>>();
+    let Some(province_codes) = province_codes.filter(|codes| scope.nationwide || !codes.is_empty()) else {
+        return api_error(StatusCode::FORBIDDEN, 1003, "audit scope unavailable");
+    };
     let city_code = match (
         ctx.scope_province_name.as_deref(),
         ctx.scope_city_name.as_deref(),
@@ -87,7 +90,7 @@ pub async fn admin_list_audit_logs(
             .query(
                 "SELECT row_id, action_kind, actor_account, target_cid, detail_json, created_at
                  FROM audit
-                 WHERE ($1::text IS NULL OR province_code = $1)
+                 WHERE ($8::boolean OR province_code = ANY($1::text[]))
                    AND ($2::text IS NULL OR city_code = $2)
                    AND ($3::text = '' OR action_kind = $3)
                    AND ($4::text = '' OR actor_account = $4)
@@ -102,13 +105,14 @@ pub async fn admin_list_audit_logs(
                  ORDER BY created_at DESC, row_id DESC
                  LIMIT $7",
                 &[
-                    &province_code,
+                    &province_codes,
                     &city_code,
                     &action,
                     &actor,
                     &target_cid,
                     &keyword,
                     &limit_i64,
+                    &scope.nationwide,
                 ],
             )
             .map_err(|e| format!("query audit logs failed: {e}"))?;

@@ -11,8 +11,8 @@ test('手机与桌面保留同一语言资源，菜单共用国家排序',()=>{
  const all=readCatalog(),catalog=readNodeCatalog(),languages=languagesFor(catalog);
  assert.equal(Object.keys(all.index.locales).length,116);
  assert.deepEqual(languages.map(x=>x.code),['zh-CN','zh-TW','en','de','fr','ja','ko','hi','th','id','ar','es','it','pt','ru','tr','vi']);
- assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,773);
- for(const key of ['剪裁全节点','保留全部主链历史，清理淘汰分叉。','保留最近512个最终块的数据，减少存储占用。','已保存，重启节点后生效。','未运行']){
+ assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,771);
+ for(const key of ['剪裁全节点','保留全部主链历史，清理淘汰分叉。','保留最近128个最终块的数据，减少存储占用。','已保存，重启节点后生效。','未运行']){
   assert.ok(all.index.node.keys.includes(key));
   assert.equal(typeof resourcesFor(catalog).en.translation[key],'string');
  }

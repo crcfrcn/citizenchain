@@ -74,6 +74,7 @@ macro_rules! database_fixtures {
                         #[cfg(test)]
                         role_permissions: Arc::new(Mutex::new(Vec::new())),
                         clients: Arc::new(clients),
+                        config: Arc::new(scoped),
                         next_client_idx: Arc::new(AtomicUsize::new(0)),
                     },
                     config,
@@ -111,6 +112,7 @@ macro_rules! database_fixtures {
                     #[cfg(test)]
                     role_permissions: Arc::new(Mutex::new(Vec::new())),
                     clients: Arc::new(Vec::new()),
+                    config: Arc::new(postgres::Config::new()),
                     next_client_idx: Arc::new(AtomicUsize::new(0)),
                 }
             }
@@ -509,9 +511,9 @@ pub mod testing {
             status: "ACTIVE".into(),
         };
         let session: AdminSession = serde_json::from_value(serde_json::json!({
-            "walletEpoch":"1","personCid":person_cid(),"roleCode":"REGISTRAR","accountId":actor,"institutionCode":"FRG","candidateId":"fixture-candidate",
+            "walletEpoch":"1","personCid":person_cid(),"accountId":actor,"institutionCode":"FRG",
             "institutionCidNumber":institution,"adminLevel":"NATIONAL","familyName":"测","givenName":"试",
-            "scopeProvinceName":"贵州省","scopeCityName":null,"scopeTownName":null,"shortName":"联邦注册局",
+            "shortName":"联邦注册局",
             "capabilities":modules::capability::EMPTY,
             "workspace":{"workspace_kind":"registry","workspace_title":"fixture","workspace_sections":[],"workspace_modules":[]},
             "setupRequired":setup_required,"expiresAt":(now+chrono::Duration::hours(1)).timestamp_millis(),"lastActiveAt":now.timestamp_millis()
@@ -525,7 +527,9 @@ pub mod testing {
             authentication::repo::insert_admin_session_conn(conn, &session)
         })
         .unwrap();
-        *db.role_snapshot.lock().unwrap() = Some(session.context());
+        *db.role_snapshot.lock().unwrap() = Some(session.context().with_roles(vec![crate::authentication::login::AdminRole {
+            code: "REGISTRAR".into(), province: Some("贵州省".into()), city: None, town: None,
+        }]));
         *db.role_permissions.lock().unwrap() = [
             (b"ins-reg".to_vec(), 0),
             (b"pub-mgmt".to_vec(), 3),
@@ -536,7 +540,7 @@ pub mod testing {
             |(module_tag, action_code)| entitybase::RoleBusinessPermission {
                 role_subject: entitybase::RoleSubject {
                     cid_number: session.institution_cid_number.as_bytes().to_vec(),
-                    role_code: session.role_code.as_bytes().to_vec(),
+                    role_code: b"REGISTRAR".to_vec(),
                 },
                 business_action_id: entitybase::BusinessActionId {
                     module_tag,
