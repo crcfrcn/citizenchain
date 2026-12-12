@@ -1043,14 +1043,14 @@
   "reviewActingInstitutionCid": "CID de la institución que realiza la operación",
   "reviewActingProvince": "Provincia que realiza la operación",
   "reviewDeletionBatch": "Lote de eliminación",
-  "reviewBindingRevision": "Versión de la vinculación",
+
   "reviewAddressCatalogVersion": "Versión del catálogo de direcciones",
   "reviewSexOnCitizenRecord": "Sexo en el registro ciudadano",
   "reviewPaymentConfigurationFingerprint": "Huella digital de la configuración de pagos",
   "reviewContactsAndRevisionsTo": "Contactos y revisiones que se eliminarán",
   "reviewEligibleVoterCount": "Número de votantes habilitados",
   "reviewExecutingNationalChain": "Cadena nacional que ejecuta la operación",
-  "reviewExpectedBindingRevision": "Versión esperada de la vinculación",
+
   "reviewPreRegistrationInstitutionFingerprint": "Huella digital del estado de la institución antes del registro",
   "reviewFeePolicy": "Política de comisiones",
   "reviewEstimatedFee": "Comisión estimada",
@@ -1127,7 +1127,7 @@
   "estimatedOnChainFee": "Comisión estimada en la cadena: {arg0} yuanes",
   "authenticationFailed": "Error de autenticación: {arg0}",
   " / 原岗位：": " / Rol anterior:",
-  " / 当前绑定版本：": " / Versión de vinculación actual:",
+
   " 个）": " )",
   " 人）": " personas)",
   " 元": " unidades",
@@ -1147,7 +1147,7 @@
   "%，已包含在报价内。": "%, ya incluido en la cotización.",
   "+ 添加清算行": "+ Añadir banco de liquidación",
   "/ 原岗位：": "/ Rol anterior: ",
-  "/ 当前绑定版本：": "/ Versión de vinculación actual: ",
+
   "/99 字节": "/99 bytes",
   "CC58 地址为空": "La dirección CC58 está vacía",
   "CC58 地址前缀无效，必须为 ": "Prefijo CC58 inválido; esperado ",

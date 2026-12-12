@@ -113,9 +113,6 @@ pub(crate) fn identity_binding(
             return Err(mismatch());
         }
     }
-    let revision = decoded::<u64>(read(
-        at, identity::BindingRevisionByCid::<runtime::Runtime>::hashed_key_for(cid),
-    )?)?.filter(|value| *value > 0).ok_or_else(mismatch)?;
     let cid = std::str::from_utf8(cid.as_slice()).map_err(|_| {
         jsonrpsee::types::ErrorObjectOwned::owned(-32010, "identity_state_unavailable", None::<()>)
     })?;
@@ -125,7 +122,6 @@ pub(crate) fn identity_binding(
             "cid_number": cid,
             "account_id": format!("0x{}", hex::encode(account.encode())),
             "accounts": accounts.map(|member| member.map(|account| format!("0x{}", hex::encode(account.encode())))),
-            "bind_rev": revision
         }),
     ))
 }

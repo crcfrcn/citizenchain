@@ -1,0 +1,114 @@
+//! 个人及机构共用的公民付收款后台。
+
+use axum::{
+    response::Response,
+    routing::{get, post},
+};
+use onchina::modules::{
+    self,
+    model::{ModuleBusiness, ModuleDescription, ModuleRoute},
+};
+use onchina::{
+    authentication::login::AdminAuthContext, transactions::session::ChainSignSession, AppState,
+};
+use std::sync::Arc;
+
+mod access;
+mod agreements;
+mod chain;
+mod projects;
+mod receipts;
+
+struct CitizenPay;
+
+#[async_trait::async_trait]
+impl ModuleBusiness for CitizenPay {
+    fn describe(&self) -> ModuleDescription {
+        modules::describe_module(
+            "citizenpay",
+            env!("CARGO_PKG_VERSION"),
+            "frontend/panel.tsx",
+            &["CitizenPayPanel"],
+            self.routes(),
+            vec![agreements::TERMINATE.into()],
+            vec![],
+            |_| None,
+        )
+    }
+
+    fn routes(&self) -> Vec<ModuleRoute> {
+        vec![
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/context",
+                &["GET"],
+                get(projects::context),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/projects",
+                &["GET", "POST"],
+                get(projects::list).post(projects::save),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/projects/{id}/request",
+                &["POST"],
+                post(projects::request),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/receipts",
+                &["GET"],
+                get(receipts::list),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/agreements",
+                &["GET"],
+                get(agreements::list),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/agreements/{id}",
+                &["GET"],
+                get(agreements::detail),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/agreements/{id}/terminate",
+                &["POST"],
+                post(agreements::terminate),
+            ),
+        ]
+    }
+
+    fn spawn_workers(&self, state: &AppState) {
+        receipts::start(state.clone());
+    }
+
+    fn validate_submit_context(&self, session: &ChainSignSession) -> Result<(), String> {
+        agreements::validate_session(session)
+    }
+
+    async fn recheck_submit(
+        &self,
+        state: &AppState,
+        ctx: &AdminAuthContext,
+        session: &ChainSignSession,
+    ) -> Result<(), Response> {
+        agreements::recheck(state, ctx, session).await
+    }
+
+    async fn safe_to_resubmit(&self, session: &ChainSignSession) -> bool {
+        agreements::target_pending(session).await
+    }
+}
+
+fn main() {
+    onchina::run_backend(Some(Arc::new(CitizenPay)));
+}
+
+#[cfg(test)]
+#[path = "tests/module.rs"]
+mod tests;

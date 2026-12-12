@@ -1012,7 +1012,7 @@
   "reviewPaymentAssetContract": "Έξυπνο συμβόλαιο του περιουσιακού στοιχείου πληρωμής",
   "reviewAssetOriginChainGenesis": "Κατακερματισμός γένεσης αλυσίδας προέλευσης περιουσιακών στοιχείων",
   "reviewPreviousHash": "Προηγούμενο κατακερματισμό",
-  "reviewBindingRevision": "Έκδοση σύνδεσης λογαριασμού",
+
   "reviewAddressCatalogHash": "Κατακερματισμός καταλόγου διευθύνσεων",
   "reviewAddressCatalogVersion": "Έκδοση καταλόγου διευθύνσεων",
   "reviewSexOnCitizenRecord": "Φύλο στο μητρώο πολιτών",
@@ -1024,7 +1024,7 @@
   "reviewEffectiveTimestamp": "Χρονοσήμανση έναρξης ισχύος",
   "reviewEligibleVoterCount": "Αριθμός εκλογέων με δικαίωμα ψήφου",
   "reviewExecutingNationalChain": "Εθνική αλυσίδα που εκτελεί την πράξη",
-  "reviewExpectedBindingRevision": "Αναμενόμενη έκδοση σύνδεσης λογαριασμού",
+
   "reviewExpectedPrice": "Αναμενόμενη τιμή",
   "reviewPreRegistrationInstitutionFingerprint": "Αποτύπωμα της κατάστασης του ιδρύματος πριν από την καταχώριση",
   "reviewVotingChamber": "Εκλογική αίθουσα",

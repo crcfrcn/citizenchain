@@ -167,7 +167,7 @@ fn cid_occupy_payload(cid: &identity::CidNumberBound, main: &AccountId, expires_
         genesis_hash: System::block_hash(0),
         cid_number: cid.clone(),
         accounts: cid_accounts(main),
-        expected_binding_revision: 0,
+        add_backups: false,
         expires_at,
     })
 }
@@ -188,7 +188,6 @@ fn sign_cid_registrar_rebind(
     cid_number: &identity::CidNumberBound,
     current_account_id: &AccountId,
     new_account_id: &AccountId,
-    expected_binding_revision: u64,
     expires_at: u64,
 ) -> identity::pallet::SignatureOf<Runtime> {
     let payload = codec::Encode::encode(&identity::CidRebindAuthorization {
@@ -197,7 +196,9 @@ fn sign_cid_registrar_rebind(
         slot: identity::CidSlot::Main,
         current_account_id: current_account_id.clone(),
         new_account_id: new_account_id.clone(),
-        expected_binding_revision,
+        accounts: Identity::binding_accounts(cid_number)
+            .map(|wallets| wallets.map(Some))
+            .unwrap_or_else(|| [Some(current_account_id.clone()), None, None]),
         expires_at,
     });
     sign_citizen_identity_message(
@@ -221,7 +222,6 @@ fn fixture_person(wallet: &AccountId, kind: &str) -> identity::CidNumberBound {
     let cid_number = test_cid_number(&raw);
     identity::AccountIdByCid::<Runtime>::insert(&cid_number, wallet);
     identity::CidByAccountId::<Runtime>::insert(wallet, &cid_number);
-    identity::BindingRevisionByCid::<Runtime>::insert(&cid_number, 1);
     identity::CidRegistry::<Runtime>::insert(&cid_number, identity::CidRecord {
         registrar_cid_number: Default::default(),
         commitment: [0u8; 32],
@@ -642,7 +642,7 @@ mod cases;
 
 mod security;
 
-mod migrations;
+mod historical_layout;
 
 mod performance;
 
@@ -682,9 +682,9 @@ fn unified_transaction_nonce_rejects_repeated_execution() {
     });
 }
 
-/// 真实Runtime和sr25519校验无期限授权，A→B→A后仍以绑定版本拒绝旧证明。 / Real Runtime and sr25519 check the indefinite authorization, and the old certificate is still rejected with the binding version after A→B→A.
+/// Runtime 校验 sr25519 签名和链上有效期，并拒绝钱包换回后重放已使用授权。
 #[test]
-fn unified_self_rebind_real_signatures_survive_clock_gap_but_not_binding_revision() {
+fn unified_self_rebind_real_signatures_expire_and_cannot_be_replayed_after_swap_back() {
     new_test_ext().execute_with(|| {
         let first = sr25519::Pair::from_seed(&[0x61; 32]);
         let second = sr25519::Pair::from_seed(&[0x62; 32]);
@@ -692,54 +692,64 @@ fn unified_self_rebind_real_signatures_survive_clock_gap_but_not_binding_revisio
         let b = AccountId::new(second.public().0);
         let cid = test_cid_number(&real_cid_number("unified-clock", "CTZN", "CN"));
         assert_ok!(self_occupy(a.clone(), cid.clone()));
-        let authorization =
-            |old: AccountId, target: AccountId, revision| identity::SelfRebindAuthorization {
+        let sign = |pair: &sr25519::Pair, target: &AccountId, expires_at| {
+            let accounts = Identity::binding_accounts(&cid).unwrap();
+            let payload = identity::SelfRebindAuthorization {
                 mode: identity::RebindMode::SelfSigned,
                 genesis_hash: System::block_hash(0),
                 cid_number: cid.clone(),
                 slot: identity::CidSlot::Main,
-                current_account_id: old,
-                new_account_id: target,
-                expected_binding_revision: revision,
+                current_account_id: accounts[0].clone(),
+                new_account_id: target.clone(),
+                accounts: accounts.map(Some),
+                expires_at,
             };
-        let old = sign_citizen_identity_message(
-            &first,
-            primitives::sign::OP_SIGN_CID_REBIND,
-            &codec::Encode::encode(&authorization(a.clone(), b.clone(), 1)),
-        );
-        Timestamp::set_timestamp(Timestamp::get() + 3_600_000);
+            sign_citizen_identity_message(
+                pair,
+                primitives::sign::OP_SIGN_CID_REBIND,
+                &codec::Encode::encode(&payload),
+            )
+        };
+        let expires_at = cid_authorization_expires_at();
+        let forward = sign(&first, &b, expires_at);
+        Timestamp::set_timestamp(Timestamp::get() + 1_000);
         assert_ok!(Identity::self_rebind_cid_account_id(
             RuntimeOrigin::signed(b.clone()),
             cid.clone(),
             identity::CidSlot::Main,
-            1,
-            old.clone(),
+            expires_at,
+            forward.clone(),
         ));
-        let back = sign_citizen_identity_message(
-            &second,
-            primitives::sign::OP_SIGN_CID_REBIND,
-            &codec::Encode::encode(&authorization(b.clone(), a.clone(), 2)),
-        );
+        assert_eq!(identity::CidByAccountId::<Runtime>::get(&a), None);
         assert_ok!(Identity::self_rebind_cid_account_id(
             RuntimeOrigin::signed(a.clone()),
             cid.clone(),
             identity::CidSlot::Main,
-            2,
-            back,
+            expires_at,
+            sign(&second, &a, expires_at),
         ));
-        assert_eq!(
-            identity::BindingRevisionByCid::<Runtime>::get(&cid),
-            Some(3)
+        assert_eq!(Identity::person_account(&cid), Some(a));
+        assert_eq!(identity::CidByAccountId::<Runtime>::get(&b), None);
+        assert_noop!(
+            Identity::self_rebind_cid_account_id(
+                RuntimeOrigin::signed(b.clone()),
+                cid.clone(),
+                identity::CidSlot::Main,
+                expires_at,
+                forward.clone(),
+            ),
+            identity::Error::<Runtime>::RebindAuthorizationConsumed
         );
+        Timestamp::set_timestamp(expires_at * 1_000);
         assert_noop!(
             Identity::self_rebind_cid_account_id(
                 RuntimeOrigin::signed(b),
-                cid,
+                cid.clone(),
                 identity::CidSlot::Main,
-                1,
-                old,
+                expires_at,
+                forward,
             ),
-            identity::Error::<Runtime>::BindingRevisionMismatch
+            identity::Error::<Runtime>::CidAuthorizationExpired
         );
     });
 }

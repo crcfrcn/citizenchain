@@ -136,6 +136,25 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
                   PRIMARY KEY (genesis_hash, person_cid)
               )",
     },
+    SchemaChange {
+        target: SchemaVersion { version: 10, tables: 30, columns: 231 },
+        sql: "CREATE TABLE payproject (
+            chain_genesis TEXT NOT NULL, owner_cid TEXT NOT NULL, project_id TEXT NOT NULL,
+            project_name TEXT NOT NULL, amount_fen TEXT NOT NULL, payment_mode TEXT NOT NULL,
+            revision_no BIGINT NOT NULL CHECK (revision_no > 0),
+            PRIMARY KEY (chain_genesis, owner_cid, project_id)
+        );
+        CREATE TABLE payreceipt (
+            chain_genesis TEXT NOT NULL, owner_cid TEXT NOT NULL, payment_id TEXT NOT NULL,
+            period_index NUMERIC(20) NOT NULL, recipient_account TEXT NOT NULL,
+            block_height BIGINT NOT NULL, block_hash TEXT NOT NULL, receipt_data JSONB NOT NULL,
+            PRIMARY KEY (chain_genesis, owner_cid, payment_id, period_index, block_height)
+        );
+        CREATE INDEX bypayreceipt ON payreceipt(chain_genesis, owner_cid, block_height DESC, payment_id DESC, period_index DESC);
+        CREATE TABLE paycursor (
+            chain_genesis TEXT PRIMARY KEY, block_height BIGINT NOT NULL, block_hash TEXT NOT NULL
+        )",
+    },
 ];
 
 fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {

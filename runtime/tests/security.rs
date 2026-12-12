@@ -16,9 +16,8 @@ fn retired_square_index_cannot_decode_calls() {
 
 #[test]
 fn retired_square_leaves_due_renewals_and_balances_untouched() {
-    use crate::migrations::{add_key, prefix, storage_key};
     use codec::Encode;
-    use frame_support::traits::OnInitialize;
+    use frame_support::{storage::storage_prefix as prefix, traits::OnInitialize};
 
     new_test_ext().execute_with(|| {
         let now = Timestamp::get();
@@ -33,16 +32,22 @@ fn retired_square_leaves_due_renewals_and_balances_untouched() {
         assert_ok!(self_occupy(payer.clone(), active.clone()));
         assert_ok!(self_occupy(paused_payer.clone(), paused.clone()));
 
+        let storage_key = |table: &[u8], suffix: &[u8]| {
+            let mut key = prefix(b"Square", table).to_vec();
+            key.extend_from_slice(suffix);
+            key
+        };
         let mut legacy = Vec::new();
         for (cid, status, due) in [(active, 0u8, now), (paused, 4u8, now - 86_400_000)] {
             // 原 Subscriptions 键是 (CID, 平台枚举 0)。 / The former key was (CID, platform variant 0).
-            let subscription = (cid, 0u8);
-            let mut schedule = prefix(b"Square", b"RenewalSchedule").to_vec();
-            schedule.extend_from_slice(&due.to_be_bytes());
-            add_key(&mut schedule, &subscription);
+            let subscription = (cid, 0u8).encode();
+            let mut suffix = sp_io::hashing::blake2_128(&subscription).to_vec();
+            suffix.extend_from_slice(&subscription);
+            let mut schedule = storage_key(b"RenewalSchedule", &due.to_be_bytes());
+            schedule.extend_from_slice(&suffix);
             legacy.push((schedule, Vec::new()));
             legacy.push((
-                storage_key(b"Square", b"RenewalIndex", &subscription),
+                storage_key(b"RenewalIndex", &suffix),
                 due.encode(),
             ));
             let state = (
@@ -56,7 +61,7 @@ fn retired_square_leaves_due_renewals_and_balances_untouched() {
                 Option::<u8>::None,
             );
             legacy.push((
-                storage_key(b"Square", b"Subscriptions", &subscription),
+                storage_key(b"Subscriptions", &suffix),
                 state.encode(),
             ));
         }

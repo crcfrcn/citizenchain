@@ -1,30 +1,31 @@
 [package]
-# 单元测试与独立集成目标同目录，关闭扫描并显式注册全部集成目标。 / Unit test and independent integration target are in the same directory, turn off the scan and explicitly register all integrated targets.
+# 在同一目录显式注册单元和集成测试。 / Use one directory with explicit test targets.
 autotests = false
-name = "primitives"        # 全局常量模块 / Global constant module
-edition.workspace = true   # 默认 Rust 版本 / Default Rust version
-version.workspace = true   # 版本号 / Version number
-authors.workspace = true   # 作者 / Author
+name = "primitives" # 全链共享原语 / Shared chain primitives
+edition.workspace = true # Rust 版次 / Rust edition
+version.workspace = true # 包版本 / Package version
+authors.workspace = true # 作者 / Authors
 repository.workspace = true  #项目仓库 / Project repository
-license = "MIT"              # 授权协议 MIT / Authorization Agreement MIT
+license = "MIT" # 许可证 / License
 
 [dependencies]
-# 复用现有CC58正式登记，国家身份不再重复定义。 / Reuse the existing official CC58 registry as the identity source.
+# 使用 CC58 登记的国家身份。 / Use the national identity registered in CC58.
 cc58 = { version = "1", default-features = false }
-# SCALE 编解码 / SCALE CODING AND CODING
+qr-protocol = { path = "../../crates/protocol", default-features = false, features = ["signing"] }
+# SCALE 编解码 / SCALE codec
 codec = { workspace = true, default-features = false, features = ["derive"] }
 scale-info = { workspace = true, default-features = false, features = ["derive"] }
 hex-literal = "0.4"
 sp-api = { workspace = true }
 
-# Substrate 原语。 / Substrate primitives
+# Substrate 原语 / Substrate primitives
 sp-core = { workspace = true }
 sp-crypto-hashing = { workspace = true }
 sp-runtime = { workspace = true }
 sp-std = { workspace = true }
 frame-support = { workspace = true }
 
-# 仅金标导出/断言集成测试使用(tests/account_derive_golden.rs),需 std。 / Only golden fixtures export/assertions integrated test use (tests/account_derive_golden.rs), std is required.
+# 金标测试依赖标准库。 / Golden tests require std.
 [dev-dependencies]
 proptest = { workspace = true }
 serde_json = { workspace = true, default-features = false, features = ["std"] }

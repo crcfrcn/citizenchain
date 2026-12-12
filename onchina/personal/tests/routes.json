@@ -1,0 +1,13 @@
+[
+  {
+    "owner": "personal",
+    "group": "recipient",
+    "path": "/api/personal/profile",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "profile::get"
+    ]
+  }
+]

@@ -658,7 +658,7 @@
   "reviewArtifactSha": "Artefakt SHA-256",
   "reviewAssetDescription": "Opis aktywów",
   "reviewClearingBankCid": "Bank rozliczeniowy CID",
-  "reviewBindingRevision": "Rewizja wiążąca",
+
   "reviewDateOfBirth": "Data urodzenia",
   "reviewPlaceOfBirth": "Miejsce urodzenia",
   "reviewChallengeId": "Identyfikator wyzwania",
@@ -842,7 +842,7 @@
   "reviewItemCount": "Liczba elementów",
   "reviewDeletionBatch": "Partia usunięcia",
   "reviewChapterCount": "Liczba rozdziałów",
-  "reviewExpectedBindingRevision": "Oczekiwana wiążąca rewizja",
+
   "reviewPaymentAsset": "Aktywa płatnicze",
   "reviewProductToRelease": "Produkt do wydania",
   "reviewProvinceName": "Nazwa prowincji",

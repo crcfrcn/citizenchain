@@ -41,7 +41,7 @@ use frame_support::{
     traits::{
         fungible::{Balanced, Credit},
         ConstBool, ConstU128, ConstU32, ConstU64, ConstU8, Contains, EnsureOrigin, FindAuthor,
-        OnKilledAccount, OnRuntimeUpgrade, OnUnbalanced, StorageInstance, StoredMap,
+        OnKilledAccount, OnUnbalanced, StorageInstance, StoredMap,
         VariantCountOf,
     },
     Blake2_128Concat,
@@ -99,213 +99,6 @@ parameter_types! {
         .build();
     /// 公民币主链地址编号（CC58 前缀）：统一来源于 primitives 常量。 / Citizen coin main chain address number (CC58 prefix): uniformly derived from primitives constants.
     pub const CC58Prefix: u16 = primitives::core_const::CC58_FORMAT;
-}
-
-/// 现有链上的固定委员岗位权限由 Runtime 升级补齐。 / The authority of the fixed committee position on the existing chain is supplemented by Runtime upgrade.
-type SingleBlockMigrations = (
-    crate::migrations::RenamePallets,
-    crate::migrations::Institutions,
-    crate::migrations::genesis_registry::GenesisRegistry,
-    WidenProposalIds,
-    crate::migrations::GrandpaKeys,
-    crate::migrations::EvmBackfill,
-);
-
-pub struct WidenProposalIds;
-
-impl OnRuntimeUpgrade for WidenProposalIds {
-    fn on_runtime_upgrade() -> Weight {
-        let db = RocksDbWeight::get();
-        // 提案编号原地扩宽：复用现有升级入口与 VotingEngine 存储版本，不增模块或存储表。 / In-place expansion of the proposal number: reuse the existing upgrade entrance and VotingEngine storage version without adding modules or storage tables.
-        use codec::{DecodeAll, Encode};
-        use frame_support::{storage::{with_transaction, TransactionOutcome}, traits::StorageVersion,
-        };
-        let mut proposal_weight = db.reads(1);
-        if StorageVersion::get::<engingcore::Pallet<Runtime>>() == StorageVersion::new(0) {
-            let result: Result<Weight, sp_runtime::DispatchError> = with_transaction(|| {
-                let convert = || -> Result<Weight, sp_runtime::DispatchError> {
-                    let invalid = || sp_runtime::DispatchError::Other("提案编号旧布局校验失败");
-                    let mut updates = Vec::new();
-                    let mut bytes = 0u64;
-                    // 键：0 原键，1 首维 Blake2，2 首维 Twox，3 末维 Twox，4 年份索引。 / Key: 0 original key, 1 first dimension Blake2, 2 first dimension Twox, 3 last dimension Twox, 4 year index.
-                    // 值：0 原值，1 ID，2 ID 列表，3 展示号，4 清理任务，5 互斥锁， / Value: 0 original value, 1 ID, 2 ID list, 3 display number, 4 cleanup task, 5 mutual exclusion lock,
-                    // 6 法律版本，7 升级审计，8 GRANDPA 调度，9 年份，10 年内计数。 / 6 legal version, 7 upgrade audit, 8 GRANDPA scheduling, 9 years, count within 10 years.
-                    let layouts: &[(&[u8], &[u8], u8, u8)] = &[
-                    (b"VotingEngine", b"CurrentProposalYear", 0, 9),
-                    (b"VotingEngine", b"YearProposalCounter", 0, 10),
-                    (b"VotingEngine", b"NextProposalId", 0, 1),
-                    (b"VotingEngine", b"Proposals", 1, 0),
-                    (b"VotingEngine", b"CallbackExecutionScopes", 1, 0),
-                    (b"VotingEngine", b"ProposalsByExpiry", 0, 2),
-                    (b"VotingEngine", b"PendingProposalCleanups", 1, 0),
-                    (b"VotingEngine", b"AdminSnapshot", 1, 0),
-                    (b"VotingEngine", b"ProposalVotePlans", 1, 0),
-                    (b"VotingEngine", b"VoterSnapshot", 1, 0),
-                    (b"VotingEngine", b"InstitutionTicketCountSnapshot", 1, 0),
-                    (b"VotingEngine", b"ProposalData", 1, 0),
-                    (b"VotingEngine", b"ProposalOwner", 1, 0),
-                    (b"VotingEngine", b"ProposalPopulationSnapshots", 1, 0),
-                    (b"VotingEngine", b"ProposalExecutionRetryStates", 1, 0),
-                    (b"VotingEngine", b"PendingProposalExecutions", 1, 0),
-                    (b"VotingEngine", b"PendingTerminalFinalizations", 1, 0),
-                    (b"VotingEngine", b"TerminalFinalizationDeadLetters", 1, 0),
-                    (b"VotingEngine", b"AutoFinalizeRetryStates", 1, 0),
-                    (b"VotingEngine", b"AutoFinalizeDeadLetters", 1, 0),
-                    (b"VotingEngine", b"PendingExecutionRetryExpirations", 1, 0),
-                    (b"VotingEngine", b"PendingTerminalCleanups", 1, 0),
-                    (b"VotingEngine", b"ExecutionRetryDeadlines", 0, 2),
-                    (b"VotingEngine", b"ProposalObjectMeta", 1, 0),
-                    (b"VotingEngine", b"ProposalObject", 1, 0),
-                    (b"VotingEngine", b"ProposalMeta", 1, 0),
-                    (b"VotingEngine", b"ScheduledCleanups", 0, 4),
-                    (b"VotingEngine", b"PendingCleanupQueue", 0, 1),
-                    (b"VotingEngine", b"ActiveProposalsBySubject", 0, 2),
-                    (b"VotingEngine", b"InternalProposalMutexes", 0, 5),
-                    (b"VotingEngine", b"ProposalMutexBindings", 1, 0),
-                    (b"VotingEngine", b"ProposalDisplayId", 1, 3),
-                    (b"VotingEngine", b"ProposalsByCode", 3, 0),
-                    (b"VotingEngine", b"ProposalsByCid", 3, 0),
-                    (b"VotingEngine", b"ProposalsByOwner", 3, 0),
-                    (b"VotingEngine", b"ProposalsByYear", 4, 0),
-                    (b"InternalVote", b"InternalVotesByTicket", 1, 0),
-                    (b"InternalVote", b"InternalTallies", 1, 0),
-                    (b"InternalVote", b"InternalThresholdSnapshot", 1, 0),
-                    (b"InternalVote", b"PendingPersonalThresholds", 1, 0),
-                    (b"InternalVote", b"PendingPersonalAdminChangeThresholds", 1, 0,
-                        ),
-                    (b"InternalVote", b"InternalProposalRoles", 1, 0),
-                    (b"JointVote", b"JointVotesByTicket", 1, 0),
-                    (b"JointVote", b"JointInstitutionTallies", 1, 0),
-                    (b"JointVote", b"JointVotesByInstitution", 1, 0),
-                    (b"JointVote", b"JointTallies", 1, 0),
-                    (b"JointVote", b"ReferendumVotesByCid", 1, 0),
-                    (b"JointVote", b"ReferendumTallies", 1, 0),
-                    (b"ElectionVote", b"ElectionMetaStore", 1, 0),
-                    (b"ElectionVote", b"ElectionCandidates", 1, 0),
-                    (b"ElectionVote", b"PopularElectionVotesByCid", 1, 0),
-                    (b"ElectionVote", b"MutualElectionVotesByTicket", 1, 0),
-                    (b"ElectionVote", b"ElectionCandidateTallies", 1, 0),
-                    (b"ElectionVote", b"ElectionTallyStore", 1, 0),
-                    (b"ElectionVote", b"ElectionResults", 1, 0),
-                    (b"LegislationVote", b"RepresentativeMetas", 1, 0),
-                    (b"LegislationVote", b"LegislationMetas", 1, 0),
-                    (b"LegislationVote", b"RepresentativeTallies", 1, 0),
-                    (b"LegislationVote", b"RepresentativeVotesByTicket", 1, 0),
-                    (b"LegislationVote", b"LegReferendumTally", 1, 0),
-                    (b"LegislationVote", b"LegReferendumVotesByCid", 1, 0),
-                    (b"LegislationVote", b"LegOverrideSigns", 1, 0),
-                    (b"LegislationVote", b"LegGuardSigns", 1, 0),
-                    (b"Personal", b"PendingPersonalCreate", 1, 0),
-                    (b"Personal", b"PendingCloseProposal", 0, 1),
-                    (b"PublicEntity", b"InstitutionPendingClose", 0, 1),
-                    (b"PublicEntity", b"InstitutionPendingAdd", 0, 1),
-                    (b"PrivateEntity", b"InstitutionPendingClose", 0, 1),
-                    (b"PrivateEntity", b"InstitutionPendingAdd", 0, 1),
-                    (b"Multisig", b"SafetyFundProposalActions", 1, 0),
-                    (b"ResolutionIssue", b"Executed", 2, 0),
-                    (b"ResolutionIssue", b"EverExecuted", 2, 0),
-                    (b"GrandpaKeyChange", b"ActiveEmergencyRecoveryByInstitution", 0, 1,
-                        ),
-                    (b"GrandpaKeyChange", b"PendingGrandpaKeyChange", 0, 8),
-                    (b"Upgrade", b"LastRuntimeUpgradeAudit", 0, 7),
-                    (b"Legislation", b"LawVersions", 0, 6),
-                    ];
-                    for &(pallet, item, key_layout, value_layout) in layouts {
-                        let prefix = frame_support::storage::storage_prefix(pallet, item);
-                        let mut keys = Vec::new();
-                        if sp_io::storage::exists(&prefix) { keys.push(prefix.to_vec()); }
-                        let mut cursor = prefix.to_vec();
-                        while let Some(key) = sp_io::storage::next_key(&cursor) {
-                            if !key.starts_with(&prefix) { break; }
-                            cursor = key.clone();
-                            keys.push(key);
-                        }
-                        for old_key in keys {
-                            let raw = sp_io::storage::get(&old_key).ok_or_else(invalid)?;
-                            bytes = bytes.saturating_add((old_key.len() + raw.len()) as u64);
-                            let mut key = old_key.clone();
-                            if key_layout == 4 {
-                                if old_key.len() != 58 { return Err(invalid()); }
-                                let year = u16::decode_all(&mut &old_key[40..42]).map_err(|_| invalid())?;
-                                let id = u64::decode_all(&mut &old_key[50..58]).map_err(|_| invalid())?;
-                                if sp_io::hashing::twox_64(&old_key[40..42]) != old_key[32..40]
-                                    || sp_io::hashing::twox_64(&old_key[50..58]) != old_key[42..50] { return Err(invalid()); }
-                                key = prefix.to_vec();
-                                let year = u32::from(year).encode();
-                                let id = u128::from(id).encode();
-                                key.extend_from_slice(&sp_io::hashing::twox_64(&year)); key.extend(year);
-                                key.extend_from_slice(&sp_io::hashing::twox_64(&id)); key.extend(id);
-                            } else if key_layout != 0 {
-                                let hash_len = if key_layout == 1 { 16 } else { 8 };
-                                let start = if key_layout == 3 { old_key.len().checked_sub(16).ok_or_else(invalid)? } else { 32 };
-                                let end = start + hash_len + 8;
-                                if old_key.len() < end { return Err(invalid()); }
-                                let encoded = &old_key[start + hash_len..end];
-                                let id = u64::decode_all(&mut &encoded[..]).map_err(|_| invalid())?;
-                                let old_hash = if hash_len == 16 { sp_io::hashing::blake2_128(encoded).to_vec() } else { sp_io::hashing::twox_64(encoded).to_vec() };
-                                if old_hash != old_key[start..start + hash_len] { return Err(invalid()); }
-                                let encoded = u128::from(id).encode();
-                                key = old_key[..start].to_vec();
-                                if hash_len == 16 { key.extend_from_slice(&sp_io::hashing::blake2_128(&encoded)); }
-                                else { key.extend_from_slice(&sp_io::hashing::twox_64(&encoded)); }
-                                key.extend(encoded); key.extend_from_slice(&old_key[end..]);
-                            }
-                            let mut input = &raw[..];
-                            let value = match value_layout {
-                                0 => raw.to_vec(),
-                                1 => {
-                                    u128::from(u64::decode_all(&mut input).map_err(|_| invalid())?).encode()
-                                }
-                                2 => Vec::<u64>::decode_all(&mut input).map_err(|_| invalid())?.into_iter().map(u128::from).collect::<Vec<_>>().encode(),
-                                3 => { let (year, seq) = <(u16, u32)>::decode_all(&mut input).map_err(|_| invalid())?; (u32::from(year), u64::from(seq)).encode() }
-                                4 => { let (at, id) = <(BlockNumber, u64)>::decode_all(&mut input).map_err(|_| invalid())?; (at, u128::from(id)).encode() }
-                                5 => { let (id, count) = <(Option<u64>, u32)>::decode_all(&mut input).map_err(|_| invalid())?; (id.map(u128::from), count).encode() }
-                                6 => {
-                                    // 旧 LawVersion 尾部固定为 ID、发布时间、生效时间；正文规范字节不动。 / The tail of the old LawVersion is fixed as ID, release time and effective time; the body specification byte does not move.
-                                    let offset = raw.len().checked_sub(24).ok_or_else(invalid)?;
-                                    let id = u64::decode_all(&mut &raw[offset..offset + 8]).map_err(|_| invalid())?;
-                                    let mut out = raw[..offset].to_vec(); out.extend(u128::from(id).encode()); out.extend_from_slice(&raw[offset + 8..]);
-                                    legislation::pallet::LawVersion::<Runtime>::decode_all(&mut &out[..],
-                                    ).map_err(|_| invalid())?; out
-                                }
-                                7 | 8 => {
-                                    let offset = if value_layout == 8 {
-                                        <(Vec<u8>, AccountId, [u8; 32], [u8; 32], u64, u8)>::decode(&mut input).map_err(|_| invalid())?;
-                                        raw.len() - input.len()
-                                    } else { 0 };
-                                    let id = Option::<u64>::decode(&mut input).map_err(|_| invalid())?;
-                                    let mut out = raw[..offset].to_vec(); out.extend(id.map(u128::from).encode()); out.extend_from_slice(input); out
-                                }
-                                9 => u32::from(u16::decode_all(&mut input).map_err(|_| invalid())?).encode(),
-                                10 => {
-                                    u64::from(u32::decode_all(&mut input).map_err(|_| invalid())?).encode()
-                                }
-                                _ => return Err(invalid()),
-                            };
-                            if key != old_key && sp_io::storage::exists(&key) { return Err(invalid()); }
-                            updates.push((old_key, key, value));
-                        }
-                    }
-                    // 先收集再写入，禁止同前缀边遍历边插入；超预算时不提交任何转换。 / Collect first and then write. It is forbidden to insert the same prefix while traversing; do not submit any conversion when the budget is exceeded.
-                    let rows = updates.len() as u64;
-                    let weight = db.reads_writes(rows.saturating_mul(3).saturating_add(layouts.len() as u64 * 2), rows.saturating_mul(2).saturating_add(1),
-                        )
-                        .saturating_add(Weight::from_parts(1_000_000_000u64.saturating_add(bytes.saturating_mul(10_000)), bytes.saturating_mul(2).saturating_add(rows * 512),
-                        ));
-                    if weight.any_gt(RuntimeBlockWeights::get().max_block) { return Err(invalid()); }
-                    for (old, key, value) in &updates { if old != key { sp_io::storage::clear(old); } sp_io::storage::set(key, value); }
-                    StorageVersion::new(1).put::<engingcore::Pallet<Runtime>>();
-                    Ok(weight)
-                };
-                match convert() { Ok(weight) => TransactionOutcome::Commit(Ok(weight)), Err(error) => TransactionOutcome::Rollback(Err(error)),
-                }
-            });
-            // 新 Runtime 不能继续消费未转换的旧布局；失败使本次升级区块无效，禁止静默跳过。 / The new Runtime cannot continue to consume the old layout that has not been converted; failure makes this upgrade block invalid, and silent skipping is prohibited.
-            proposal_weight = proposal_weight.saturating_add(result.expect("提案编号原地转换必须完整成功"));
-        }
-
-        proposal_weight
-    }
 }
 
 pub fn is_stake_account(address: &AccountId) -> bool {
@@ -382,27 +175,15 @@ pub struct RuntimeCallFilter;
 
 impl Contains<RuntimeCall> for RuntimeCallFilter {
     fn contains(call: &RuntimeCall) -> bool {
-        // 机构存储尚未搬完时，禁止治理、任职及身份写入改变迁移证据。 / Before the institutional storage has been moved, it is forbidden to write governance, position and identity into the evidence of change of transfer.
-        // 保留现有转账和签名备注供非空区块推进有界续跑，不豁免空块规则。 / Keep the existing transfer and signature notes for non-empty blocks to promote bounded continuation, and do not exempt the empty block rules.
-        if crate::migrations::Institutions::pending() {
-            return matches!(call,
-                RuntimeCall::Timestamp(_)
-                    | RuntimeCall::System(frame_system::Call::remark { .. })
-                    | RuntimeCall::System(frame_system::Call::remark_with_event { .. })
-                    | RuntimeCall::Onchain(onchain::pallet::Call::transfer_with_remark { .. })
-            );
-        }
         match call {
             // 只开放 Ethereum 外层及验签转换后的执行入口；来源由 SetOrigin 校验。 / Only the execution entrance after the Ethereum outer layer and signature verification conversion is open; the source is verified by SetOrigin.
             // 普通合约不能借原生 dispatch 入口访问业务 pallet。 / Ordinary contracts cannot access the business pallet through the native dispatch entrance.
-            RuntimeCall::Revive(call) => {
-                !crate::evm_accounts::BackfillEvmAccounts::pending() && matches!(
+            RuntimeCall::Revive(call) => matches!(
                 call,
                 pallet_revive::Call::eth_transact { .. }
                     | pallet_revive::Call::eth_call { .. }
                     | pallet_revive::Call::eth_instantiate_with_code { .. }
-            )
-            }
+            ),
             RuntimeCall::AssetConversion(call) => exchange_call_assets_allowed(call),
             RuntimeCall::PoolAssets(_) => false,
             RuntimeCall::CrossChain(_) => true,
@@ -482,11 +263,9 @@ impl frame_system::Config for Runtime {
     // 即使 System 中的余额账户被回收，收款别名仍须保留。 / Receive aliases persist even when the System balance account is reaped.
     type OnNewAccount = crate::evm_accounts::EvmAccountMapping;
     type OnKilledAccount = SaveAccountNonce;
-    type PostInherents = crate::migrations::EvmBackfill;
-    // FRAME 的 OnlyInherents 模式与本链禁止空块冲突；有界迁移由 PostInherents 计费续跑。 / FRAME's OnlyInherents mode prohibits empty block conflicts with this chain; bounded migration is billed and continued by PostInherents.
     type MultiBlockMigrator = ();
     type MaxConsumers = frame_support::traits::ConstU32<16>;
-    type SingleBlockMigrations = SingleBlockMigrations;
+    type SingleBlockMigrations = ();
 }
 
 impl pallet_timestamp::Config for Runtime {
@@ -866,9 +645,6 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 | crosschain::Call::acknowledge { .. }
                 | crosschain::Call::refund { .. }) => FeeRoute::Free,
             RuntimeCall::CrossChain(_) => FeeRoute::Reject,
-            RuntimeCall::Revive(_) if crate::evm_accounts::BackfillEvmAccounts::pending() => {
-                FeeRoute::Reject
-            }
             // 金额只做严格整分转换，费用分类和计算仍走既有 signer_onchain_route。 / The amount is only strictly converted, and the cost classification and calculation still follow the existing signer_onchain_route.
             RuntimeCall::Revive(
                 pallet_revive::Call::eth_call { value, .. }
@@ -2286,7 +2062,7 @@ pub struct RuntimeCitizenPayAccounts;
 
 impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
     fn ready() -> bool {
-        !crate::migrations::Institutions::pending()
+        true
     }
 
     fn eligible_recipient(subject: &citizenpay::RecipientSubject, account: &AccountId) -> bool {

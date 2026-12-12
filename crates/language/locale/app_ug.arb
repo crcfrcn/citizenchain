@@ -741,9 +741,9 @@
   "reviewSwitchClearingBank": "تازىلاش بانكىسىنى ئالماشتۇرۇش",
   "reviewAccountPreservation": "ھېسابات ھايات قېلىش",
   "reviewAdministratorCount": "باشقۇرغۇچى سانى",
-  "reviewBindingRevision": "باغلاش نۇسخىسى",
+
   "reviewDestinationNationalChain": "نىشان دۆلەت زەنجىرى",
-  "reviewExpectedBindingRevision": "مۆلچەردىكى باغلىنىش نۇسخىسى",
+
   "reviewPaymentAsset": "پۇل تۆلەش مۈلكى",
   "reviewInstitutionAccount": "ئورگان ھېساباتى",
   "reviewTransferCount": "يۆتكىلىش قېتىم سانى",

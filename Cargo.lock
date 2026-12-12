@@ -11042,6 +11042,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "onchina-citizenpay"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "chrono",
+ "citizenpay",
+ "entitybase",
+ "hex",
+ "onchina",
+ "parity-scale-codec",
+ "postgres",
+ "primitives",
+ "runtime",
+ "serde",
+ "serde_json",
+ "subxt 0.43.1",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "onchina-judicial"
 version = "1.0.0"
 dependencies = [
@@ -11072,6 +11095,17 @@ dependencies = [
  "tower 0.5.3",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "onchina-personal"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "onchina",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -15019,6 +15053,7 @@ dependencies = [
  "hex-literal",
  "parity-scale-codec",
  "proptest",
+ "qr-protocol",
  "scale-info",
  "serde_json",
  "sp-api",
@@ -15406,6 +15441,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
  "thiserror 2.0.20",
 ]
 

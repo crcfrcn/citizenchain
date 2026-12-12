@@ -1,7 +1,9 @@
 {
   "parts": [
+    "citizenpay",
     "judicial",
     "legislation",
+    "personal",
     "platform",
     "private",
     "registry"
@@ -25,6 +27,14 @@
       "tests"
     ],
     "registry": [
+      "frontend",
+      "tests"
+    ],
+    "personal": [
+      "frontend",
+      "tests"
+    ],
+    "citizenpay": [
       "frontend",
       "tests"
     ]
@@ -357,7 +367,9 @@
     "registry": "registry/workspace.rs",
     "legislation": "legislation/workspace.rs",
     "private": "private/workspace.rs",
-    "judicial": "judicial/workspace.rs"
+    "judicial": "judicial/workspace.rs",
+    "personal": "personal/module.rs",
+    "citizenpay": "citizenpay/module.rs"
   },
   "capabilityCases": [
     {
@@ -405,6 +417,14 @@
     "judicial": {
       "path": "judicial/frontend",
       "name": "@gmb/onchina-judicial"
+    },
+    "personal": {
+      "path": "personal/frontend",
+      "name": "@gmb/onchina-personal"
+    },
+    "citizenpay": {
+      "path": "citizenpay/frontend",
+      "name": "@gmb/onchina-citizenpay"
     }
   },
   "packageRoots": {
@@ -514,6 +534,37 @@
       "package.json",
       "workspace.test.tsx",
       "workspace.tsx"
+    ],
+    "personal": [
+      "Cargo.toml",
+      "module.rs",
+      "profile.rs"
+    ],
+    "personal/frontend": [
+      ".npmrc",
+      "package-lock.json",
+      "package.json",
+      "workspace.test.tsx",
+      "workspace.tsx"
+    ],
+    "citizenpay": [
+      "Cargo.toml",
+      "access.rs",
+      "agreements.rs",
+      "chain.rs",
+      "module.rs",
+      "projects.rs",
+      "receipts.rs"
+    ],
+    "citizenpay/frontend": [
+      ".npmrc",
+      "agreements.tsx",
+      "package-lock.json",
+      "package.json",
+      "panel.test.tsx",
+      "panel.tsx",
+      "projects.tsx",
+      "receipts.tsx"
     ]
   }
 }

@@ -1,5 +1,6 @@
 [package]
 name = "qr-protocol"
+autotests = false
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -8,18 +9,39 @@ homepage.workspace = true
 license.workspace = true
 
 [lib]
-crate-type = ["rlib", "cdylib"]
+crate-type = ["rlib"]
 
 [features]
 default = ["registry", "transport"]
 registry = ["dep:base64", "dep:hex", "dep:serde", "dep:serde_json", "dep:serde_yaml", "dep:thiserror"]
+signing = ["dep:sp-crypto-hashing"]
 transport = ["dep:ur", "dep:minicbor", "dep:crc"]
 wasm = ["transport"]
 
-# 入口直接归属 crate/src，避免单文件包装目录；公开 crate/命令名称不变。 / The entrance belongs directly to crate/src, avoiding a single file packaging directory; the public crate/command name remains unchanged.
+[[test]]
+name = "codec"
+path = "test/codec.rs"
+
+[[test]]
+name = "golden_fixtures"
+path = "test/golden_fixtures.rs"
+
+[[test]]
+name = "registry_consistency"
+path = "test/registry_consistency.rs"
+
+[[test]]
+name = "repo_guard"
+path = "test/repo_guard.rs"
+
+[[test]]
+name = "transport"
+path = "test/transport.rs"
+
+# 保留既有导出命令名。 / Keep the existing export command name.
 [[bin]]
 name = "export_registry"
-path = "src/export_registry.rs"
+path = "src/export.rs"
 required-features = ["registry"]
 
 [dependencies]
@@ -29,6 +51,7 @@ serde = { workspace = true, features = ["std"], optional = true }
 serde_json = { workspace = true, optional = true }
 serde_yaml = { version = "0.9", optional = true }
 thiserror = { workspace = true, optional = true }
+sp-crypto-hashing = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false, optional = true }
 ur = { package = "keystone-ur", version = "=0.1.1", default-features = false, optional = true }
 minicbor = { version = "=0.19.1", features = ["alloc"], optional = true }
 crc = { version = "=3.3.0", optional = true }
@@ -36,23 +59,22 @@ crc = { version = "=3.3.0", optional = true }
 [lints]
 workspace = true
 
-[workspace]         # 公民链QR协议工具的独立Cargo工作空间 / Independent Cargo workspace of CitizenChain QR protocol tool
+[workspace] # 二维码协议工作区 / QR protocol workspace
 members = [
-    ".",       # QR_V1 协议、registry、生成器与跨端守卫唯一真源 / QR_V1 protocol, registry, generator and cross-end guard only true source
+    ".", # 共享协议和生成工具 / Shared protocol and generators
 ]
-# QR协议工具继续拥有独立workspace与原锁文件；不改变节点、Runtime及OnChina工作空间， / The QR protocol tool continues to have independent workspace and original lockfile files; it does not change the node, Runtime and OnChina workspace,
-# 禁止把其他产品或链内路径依赖自动吸入本workspace后错误继承package元数据。 / Do not automatically absorb other products or in-chain path dependencies into this workspace and incorrectly inherit package metadata.
-resolver = "2"      # 使用 Cargo 新版依赖解析器，减少 feature 冲突 / Use the new version of Cargo dependency parser to reduce feature conflicts
+# 协议包使用独立工作区和锁文件。 / The protocol package has its own workspace and lockfile.
+resolver = "2" # Cargo 解析器版本 / Cargo resolver version
 
-[workspace.package]                                                 # 元信息（作为整个仓库的默认元数据） / Meta information (as the default metadata of the entire repository)
-edition = "2021"                                                    # Rust 版本规范（2021 Edition） / Rust Version Specification (2021 Edition)
-version = "1.0.0"                                                   # 整个工作空间的统一版本号（子 crate 可继承或覆盖） / The unified version number of the entire workspace (sub-crate can be inherited or overwritten)
-authors = ["VoyagerRhett <chinanation@icloud.com>"]                # 作者信息 / Author's information
-repository = "https://github.com/crcfrcn/citizenchain"                   # 项目仓库地址 / Project repository address
-homepage = "https://github.com/crcfrcn/citizenchain"                     # 项目主页 / Project homepage
-license = "MIT"                                                     # 开源协议 / Open source protocol
+[workspace.package] # 共用包元数据 / Shared package metadata
+edition = "2021" # Rust 版次 / Rust edition
+version = "1.0.0" # 包版本 / Package version
+authors = ["VoyagerRhett <chinanation@icloud.com>"] # 作者 / Authors
+repository = "https://github.com/crcfrcn/citizenchain" # 源码仓库 / Source repository
+homepage = "https://github.com/crcfrcn/citizenchain" # 项目主页 / Project homepage
+license = "MIT" # 许可证 / License
 
-[workspace.lints.rust]                                              # 仓库级共享 Rust crate 统一规则 / Repository-level sharing Rust crate unified rules
+[workspace.lints.rust] # 工作区 Rust 检查 / Workspace Rust lints
 unsafe_code = "warn"
 
 [workspace.lints.clippy]
@@ -63,7 +85,7 @@ dbg_macro = "warn"
 todo = "warn"
 
 [workspace.dependencies]
-# 独立协议工具只声明实际继承的三项依赖，不复制节点或Runtime的依赖目录。 / The independent protocol tool only declares the three dependencies of the actual inheritance, and does not copy the dependent directory of the node or Runtime.
+# 工作区共用的依赖。 / Shared workspace dependencies.
 serde      = { version = "=1.0.229", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "=1.0.151", default-features = false, features = ["alloc"] }
 thiserror  = { version = "=2.0.20" }

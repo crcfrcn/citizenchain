@@ -576,7 +576,7 @@ const GOV_UNINORG_INSTITUTION_ONLY: ChoiceItem[] = [
 export const EDUCATION_UNIVERSITY_TYPE: EducationType = 'UNIVERSITY';
 
 /**
- * 教育入口提交前派生 institution_code（与 runtime/primitives/src/cid/code.rs 及 onchina/platform/orgs.rs 同源）。 / Derive institution_code before submitting an education form, aligned with runtime/primitives/src/cid/code.rs and onchina/platform/orgs.rs.
+ * 教育入口提交前派生 institution_code（与 runtime/primitives/cid/code.rs 及 onchina/platform/orgs.rs 同源）。 / Derive institution_code before submitting an education form, aligned with runtime/primitives/cid/code.rs and onchina/platform/orgs.rs.
  * @param subjectProperty UI 导航属性 G(公立)/S(私立)/F(分校) / @Param subjectProperty UI Navigation Attribute G(Public)/S(Private)/F(Branch School)
  * @param educationType   本部教育级别(大学走 GUN/SUN,中小初学走 GSCH/SFSC);分校忽略 / @Param educationType Education level of this department (university goes GUN/SUN, primary and secondary school goes GSCH/SFSC); branch ignores
  */

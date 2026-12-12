@@ -56,7 +56,7 @@ pub struct CidRebindAuthorization<Hash, AccountId> {
     pub slot: CidSlot,
     pub current_account_id: AccountId,
     pub new_account_id: AccountId,
-    pub expected_binding_revision: u64,
+    pub accounts: [Option<AccountId>; 3],
     pub expires_at: u64,
 }
 
@@ -68,7 +68,8 @@ pub struct SelfRebindAuthorization<Hash, AccountId> {
     pub slot: CidSlot,
     pub current_account_id: AccountId,
     pub new_account_id: AccountId,
-    pub expected_binding_revision: u64,
+    pub accounts: [Option<AccountId>; 3],
+    pub expires_at: u64,
 }
 
 #[derive(Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
@@ -76,7 +77,7 @@ pub struct CidOccupyAuthorization<Hash, AccountId> {
     pub genesis_hash: Hash,
     pub cid_number: CidNumberBound,
     pub accounts: [AccountId; 3],
-    pub expected_binding_revision: u64,
+    pub add_backups: bool,
     pub expires_at: u64,
 }
 
@@ -742,10 +743,17 @@ pub mod pallet {
     pub type CidByAccountId<T: Config> =
         StorageMap<_, Blake2_128Concat, T::AccountId, CidNumberBound, OptionQuery>;
 
-    /// CID 当前账户绑定的单调修订号；首次绑定为 1，每次换绑或吊销严格加 1。 / CID The monotonous revision number of the current account binding; the first binding is 1, and 1 is strictly added for each binding or cancellation.
+    /// 有效期内已经消费的换绑授权。以到期时间段索引，过期后分批清理。
     #[pallet::storage]
-    pub type BindingRevisionByCid<T: Config> =
-        StorageMap<_, Blake2_128Concat, CidNumberBound, u64, OptionQuery>;
+    pub type ConsumedRebindProofs<T: Config> =
+        StorageDoubleMap<_, Twox64Concat, u64, Blake2_128Concat, [u8; 32], (), OptionQuery>;
+
+    #[pallet::storage]
+    pub type RebindPruneBucket<T: Config> = StorageValue<_, u64, OptionQuery>;
+
+    /// 迁移期间分块清理退役的键空间，清空后移除此标记。
+    #[pallet::storage]
+    pub type RetiredBindingKeysPending<T: Config> = StorageValue<_, bool, ValueQuery>;
 
     /// CID 占号登记表:发号全局唯一的链上真源(占号先行,墓碑不删除)。 / CID account registration form: the only real source on the chain in the global issuance of the number (the account first, the tombstone is not deleted).
     #[pallet::storage]
@@ -888,7 +896,7 @@ pub mod pallet {
                 AccountIdByCid::<T>::insert(cid_number, account_id);
                 CidByAccountId::<T>::insert(account_id, cid_number);
                 <T::OnAccountRegistered as frame_support::traits::OnNewAccount<T::AccountId>>::on_new_account(account_id);
-                BindingRevisionByCid::<T>::insert(cid_number, 1);
+
             }
             // 创世登记全部是 Active(上面逐条断言过 CID 不重复),计数直接取条数。 / The creation registration is all Active (the assertions above are not repeated after CID), and the count is directly taken.
             CidCount::<T>::put(self.initial_cid_bindings.len() as u64);
@@ -917,18 +925,18 @@ pub mod pallet {
         CitizenIdentityRevoked {
             account_id: T::AccountId,
             cid_number: CidNumberBound,
-            binding_revision: u64,
+
         },
         CidOccupied {
             cid_number: CidNumberBound,
             registrar_cid_number: CidNumberBound,
-            binding_revision: u64,
+
         },
         /// 公民自助占号(匿名):本人自签占号 + 占即绑账户,无注册局、无公民档。 / Citizen self-service account (anonymous): I self-sign the account + occupy the account immediately, no registration office, no citizen file.
         CidSelfOccupied {
             cid_number: CidNumberBound,
             account_id: T::AccountId,
-            binding_revision: u64,
+
         },
         /// CID 完成换绑；业务数据仍由永久 CID 寻址。 / CID completes the rebinding; the business data is still addressed by the permanent CID.
         CidAccountIdRebound {
@@ -936,11 +944,11 @@ pub mod pallet {
             slot: CidSlot,
             previous_account_id: T::AccountId,
             new_account_id: T::AccountId,
-            binding_revision: u64,
+
         },
         CidRevoked {
             cid_number: CidNumberBound,
-            binding_revision: u64,
+
         },
         /// 四级人口已经完整推进至该 UTC+8 日期。 / The fourth-level population has been fully advanced to the UTC+8 date.
         PopulationDateReady { eligibility_date: u32 },
@@ -951,7 +959,7 @@ pub mod pallet {
         },
         CidBackupsBound {
             cid_number: CidNumberBound,
-            binding_revision: u64,
+
         },
     }
 
@@ -987,14 +995,9 @@ pub mod pallet {
         /// 自助换绑:该 CID 当前未绑定任何账户(号未占或已吊销)。 / Self-service binding: This CID is not currently bound to any account (the number is not occupied or has been revoked).
         NotBoundToAnyCid,
         DuplicateBindingAccount,
-        /// 换绑目标与当前绑定账户相同；绑定 revision 只记录真实变更。 / The binding target is the same as the current binding account; the binding revision only records the real changes.
         RebindAccountIdUnchanged,
-        /// 调用声明的绑定 revision 不是该 CID 当前 revision。 / The binding revision of the call declaration is not the current revision of the CID.
-        BindingRevisionMismatch,
-        /// 绑定 revision 不存在，说明 CID 绑定状态不完整。 / The binding revision does not exist, indicating that the CID binding status is incomplete.
-        BindingRevisionMissing,
-        /// 绑定 revision 已达上限，禁止静默饱和后继续换绑或吊销。 / Binding revision has reached the upper limit, and it is forbidden to continue to change or revoke after silent saturation.
-        BindingRevisionOverflow,
+        /// 本次换绑授权已经消费。
+        RebindAuthorizationConsumed,
         /// 换绑授权已过期，或 expires_at 不晚于当前链上时间。 / The binding authorization has expired, or expires_at is no later than the current time on the chain.
         CidAuthorizationExpired,
         /// CID 首次绑定或换绑授权有效期超过 600 秒。 / The validity of the first binding or rebinding authorization of CID is more than 600 seconds.
@@ -1027,12 +1030,25 @@ pub mod pallet {
 
     #[pallet::hooks]
     impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+        fn on_runtime_upgrade() -> Weight {
+            let prefix = Self::retired_binding_prefix();
+            let db = T::DbWeight::get();
+            if sp_io::storage::next_key(&prefix).is_some_and(|key| key.starts_with(&prefix)) {
+                Self::schedule_retired_binding_cleanup();
+                db.reads_writes(1, 1)
+            } else {
+                db.reads(1)
+            }
+        }
+
         /// Timestamp inherent 已在 `on_idle` 前写入；人口日期只在剩余权重内有界推进。 / Timestamp inherent has been written before `on_idle`; the population date is only bounded within the remaining weight.
         fn on_idle(
             _n: BlockNumberFor<T>,
             remaining_weight: frame_support::weights::Weight,
         ) -> frame_support::weights::Weight {
-            Self::process_population_maintenance(remaining_weight)
+            let retired = Self::clear_retired_binding_keys(remaining_weight);
+            let pruned = retired.saturating_add(Self::prune_consumed_rebind_proofs(remaining_weight.saturating_sub(retired)));
+            pruned.saturating_add(Self::process_population_maintenance(remaining_weight.saturating_sub(pruned)))
         }
     }
 
@@ -1322,8 +1338,6 @@ pub mod pallet {
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
             ensure!(!cid_number.is_empty(), Error::<T>::EmptyCidNumber);
-            // 重复吊销必须在任何身份、人口或 revision 写入前拒绝，避免已撤销 / Repeated revocation must be rejected before any identity, population or revision is written to avoid revocation.
-            // CID 再次推进绑定轮次。 / CID promotes the binding round again.
             Self::cid_for_registrar(&cid_number, &actor_cid_number, false)?;
             let account = AccountIdByCid::<T>::get(&cid_number).ok_or(Error::<T>::CidNotFound)?;
             let old = VotingIdentityByCid::<T>::get(&cid_number)
@@ -1338,19 +1352,17 @@ pub mod pallet {
                 4,
             )?;
 
-            // 在任何身份/人口 storage 写入前先验证 revision 可推进，避免失败留下半状态。 / Verify that the revision can be advanced before any identity/population storage is written to avoid failure and leave a semi-state.
-            let binding_revision = Self::next_binding_revision(&cid_number)?;
+
             let mut revoked = old.clone();
             revoked.citizen_status = CitizenStatus::Revoked;
             revoked.updated_at = frame_system::Pallet::<T>::block_number();
             Self::replace_voting_identity(cid_number.clone(), revoked, Some(old))?;
             CandidateIdentityByCid::<T>::remove(&cid_number);
-            // 身份吊销联动登记表墓碑并推进绑定 revision，旧轮次授权随即永久失效。 / Identity revocation linkage registration form tombstone and promote binding revision, and the old round authorization will be permanently invalidated.
-            Self::tombstone_cid_record(&cid_number, binding_revision);
+            Self::tombstone_cid_record(&cid_number);
             Self::deposit_event(Event::<T>::CitizenIdentityRevoked {
                 account_id: account,
                 cid_number,
-                binding_revision,
+
             });
             Ok(())
         }
@@ -1377,7 +1389,7 @@ pub mod pallet {
             Self::deposit_event(Event::<T>::CidSelfOccupied {
                 cid_number,
                 account_id,
-                binding_revision: 1,
+
             });
             Ok(())
         }
@@ -1389,7 +1401,6 @@ pub mod pallet {
             origin: OriginFor<T>,
             cid_number: CidNumberBound,
             backups: [T::AccountId; 2],
-            expected_binding_revision: u64,
             expires_at: u64,
             signatures: [SignatureOf<T>; 2],
         ) -> DispatchResult {
@@ -1400,25 +1411,20 @@ pub mod pallet {
                 !BackupAccountsByCid::<T>::contains_key(&cid_number),
                 Error::<T>::BackupAccountsAlreadyBound
             );
-            ensure!(expected_binding_revision > 0, Error::<T>::BindingRevisionMismatch);
-            Self::ensure_expected_binding_revision(&cid_number, expected_binding_revision)?;
-            let binding_revision = expected_binding_revision
-                .checked_add(1)
-                .ok_or(Error::<T>::BindingRevisionOverflow)?;
             let [first, second] = backups;
             let accounts = [main, first, second];
             let payload = Self::binding_authorization(
-                &cid_number, &accounts, expected_binding_revision, expires_at,
+                &cid_number, &accounts, true, expires_at,
             )?;
             for (backup, signature) in accounts[1..].iter().zip(&signatures) {
                 Self::ensure_occupy_signature(backup, &payload, signature)?;
             }
             let [_, first, second] = accounts;
             Self::register_backups(&cid_number, [first, second]);
-            BindingRevisionByCid::<T>::insert(&cid_number, binding_revision);
+
             Self::deposit_event(Event::<T>::CidBackupsBound {
                 cid_number,
-                binding_revision,
+
             });
             Ok(())
         }
@@ -1430,11 +1436,11 @@ pub mod pallet {
             origin: OriginFor<T>,
             cid_number: CidNumberBound,
             slot: CidSlot,
-            expected_binding_revision: u64,
+            expires_at: u64,
             current_account_signature: SignatureOf<T>,
         ) -> DispatchResult {
             let new_account_id = ensure_signed(origin)?;
-            let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id, expected_binding_revision)?;
+            let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id)?;
             let old = accounts[slot.index()]
                 .as_ref()
                 .ok_or(Error::<T>::CidAccountIdBindingMismatch)?;
@@ -1445,10 +1451,12 @@ pub mod pallet {
                 slot,
                 current_account_id: old.clone(),
                 new_account_id: new_account_id.clone(),
-                expected_binding_revision,
+                accounts: accounts.clone(),
+                expires_at,
             }.encode();
             Self::ensure_rebind_signature(old, &payload, &current_account_signature)?;
-            Self::apply_rebind(cid_number, slot, accounts, new_account_id, expected_binding_revision)
+            let proof = Self::check_rebind_proof(&payload, expires_at)?;
+            Self::apply_rebind(cid_number, slot, accounts, new_account_id, proof)
         }
 
         /// 注册局保留既有权限及辖区，新钱包授权。 / The registrar retains existing authority and scope; the new wallet authorizes.
@@ -1462,13 +1470,11 @@ pub mod pallet {
             cid_number: CidNumberBound,
             slot: CidSlot,
             new_account_id: T::AccountId,
-            expected_binding_revision: u64,
             expires_at: u64,
             new_account_signature: SignatureOf<T>,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
-            let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id, expected_binding_revision)?;
-            Self::ensure_cid_authorization_window(expires_at)?;
+            let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id)?;
             let authorized = match VotingIdentityByCid::<T>::get(&cid_number) {
                 Some(identity) => T::CitizenIdentityAuthority::can_manage_voting_identity(
                     &registrar,
@@ -1494,11 +1500,12 @@ pub mod pallet {
                 current_account_id: accounts[slot.index()].clone()
                     .ok_or(Error::<T>::CidAccountIdBindingMismatch)?,
                 new_account_id: new_account_id.clone(),
-                expected_binding_revision,
+                accounts: accounts.clone(),
                 expires_at,
             }.encode();
             Self::ensure_registrar_rebind_signature(&new_account_id, &payload, &new_account_signature)?;
-            Self::apply_rebind(cid_number, slot, accounts, new_account_id, expected_binding_revision)
+            let proof = Self::check_rebind_proof(&payload, expires_at)?;
+            Self::apply_rebind(cid_number, slot, accounts, new_account_id, proof)
         }
 
         /// 注册局提交占号，三个账户签署同一份授权。 / The registrar submits and all three accounts sign the same authorization.
@@ -1538,11 +1545,11 @@ pub mod pallet {
             cid_number: CidNumberBound,
             slot: CidSlot,
             new_account_id: T::AccountId,
-            expected_binding_revision: u64,
+            expires_at: u64,
             other_signature: SignatureOf<T>,
         ) -> DispatchResult {
             let signer = ensure_signed(origin)?;
-            let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id, expected_binding_revision)?;
+            let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id)?;
             let [Some(main), Some(first), Some(second)] = &accounts else {
                 return Err(Error::<T>::CidAccountIdBindingMismatch.into());
             };
@@ -1559,10 +1566,12 @@ pub mod pallet {
                 slot,
                 current_account_id: bound[index].clone(),
                 new_account_id: new_account_id.clone(),
-                expected_binding_revision,
+                accounts: accounts.clone(),
+                expires_at,
             }.encode();
             Self::ensure_rebind_signature(bound[other_index], &payload, &other_signature)?;
-            Self::apply_rebind(cid_number, slot, accounts, new_account_id, expected_binding_revision)
+            let proof = Self::check_rebind_proof(&payload, expires_at)?;
+            Self::apply_rebind(cid_number, slot, accounts, new_account_id, proof)
         }
 
         /// 吊销:登记表墓碑(Active→Revoked,永不复用);号已绑定链上身份 / Revocation: Registration form tombstone (Active→Revoked, never reused); the number has been bound to the identity on the chain
@@ -1597,15 +1606,14 @@ pub mod pallet {
                 ),
             };
             ensure!(authorized, Error::<T>::UnauthorizedRegistrar);
-            // 在身份/人口 storage 发生任何写入前验证 revision 可推进。 / Verification revision can be advanced before any writing occurs in identity/population storage.
-            let binding_revision = Self::next_binding_revision(&cid_number)?;
+
             if AccountIdByCid::<T>::contains_key(&cid_number) {
                 Self::revoke_bound_identity(&cid_number)?;
             }
-            Self::tombstone_cid_record(&cid_number, binding_revision);
+            Self::tombstone_cid_record(&cid_number);
             Self::deposit_event(Event::<T>::CidRevoked {
                 cid_number,
-                binding_revision,
+
             });
             Ok(())
         }
@@ -1649,11 +1657,8 @@ pub mod pallet {
             }
         }
 
-        /// 登记表墓碑:Active → Revoked，并严格推进绑定 revision。 / Registration form tombstone: Active → Revoked, and strictly promote the binding revision.
         ///
-        /// 调用方必须已完成 Active 状态及 revision 可推进的全部预检；本 helper / The caller must complete all the pre-inspections that can be promoted by Active status and revision; this helper
-        /// 在首个写入之后保持不可失败，确保身份、人口、登记表和 revision 原子落地。 / Maintain non-failure after the first write to ensure that the identity, population, registration form and revision are atomically landed.
-        fn tombstone_cid_record(cid_number: &CidNumberBound, binding_revision: u64) {
+        fn tombstone_cid_record(cid_number: &CidNumberBound) {
             CidRegistry::<T>::mutate(cid_number, |record| {
                 if let Some(record) = record {
                     debug_assert_eq!(record.status, CidRecordStatus::Active);
@@ -1664,7 +1669,7 @@ pub mod pallet {
                     CidCount::<T>::mutate(|count| *count = count.saturating_sub(1));
                 }
             });
-            BindingRevisionByCid::<T>::insert(cid_number, binding_revision);
+
         }
 
         /// A self-issued CID may acquire a registry only when an identity is first registered.
@@ -1712,7 +1717,7 @@ pub mod pallet {
                     Self::deposit_event(Event::<T>::CidOccupied {
                         cid_number: cid_number.clone(),
                         registrar_cid_number: registrar_cid_number.clone(),
-                        binding_revision: 1,
+
                     });
                     Ok(())
                 }
@@ -1941,21 +1946,20 @@ pub mod pallet {
             ensure!(
                 !CidRegistry::<T>::contains_key(cid_number)
                     && !AccountIdByCid::<T>::contains_key(cid_number)
-                    && !BackupAccountsByCid::<T>::contains_key(cid_number)
-                    && !BindingRevisionByCid::<T>::contains_key(cid_number),
+                    && !BackupAccountsByCid::<T>::contains_key(cid_number),
                 Error::<T>::CidAlreadyOccupied
             );
-            Self::binding_authorization(cid_number, accounts, 0, expires_at)
+            Self::binding_authorization(cid_number, accounts, false, expires_at)
         }
 
         fn binding_authorization(
             cid_number: &CidNumberBound,
             accounts: &[T::AccountId; 3],
-            expected_binding_revision: u64,
+            add_backups: bool,
             expires_at: u64,
         ) -> Result<Vec<u8>, DispatchError> {
             ensure!(Self::distinct_accounts(accounts), Error::<T>::DuplicateBindingAccount);
-            let first_free_slot = if expected_binding_revision == 0 { 0 } else { 1 };
+            let first_free_slot = usize::from(add_backups);
             for account in &accounts[first_free_slot..] {
                 ensure!(!CidByAccountId::<T>::contains_key(account), Error::<T>::AccountIdAlreadyBoundToAnotherCid);
             }
@@ -1964,7 +1968,7 @@ pub mod pallet {
                 genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
                 cid_number: cid_number.clone(),
                 accounts: accounts.clone(),
-                expected_binding_revision,
+                add_backups,
                 expires_at,
             }.encode())
         }
@@ -2018,7 +2022,7 @@ pub mod pallet {
             AccountIdByCid::<T>::insert(cid_number, &main);
             Self::register_binding_account(cid_number, &main);
             Self::register_backups(cid_number, [first, second]);
-            BindingRevisionByCid::<T>::insert(cid_number, 1);
+
             Ok(())
         }
 
@@ -2038,7 +2042,6 @@ pub mod pallet {
             cid_number: &CidNumberBound,
             slot: CidSlot,
             new_account_id: &T::AccountId,
-            expected_binding_revision: u64,
         ) -> Result<[Option<T::AccountId>; 3], DispatchError> {
             let main = AccountIdByCid::<T>::get(cid_number).ok_or(Error::<T>::NotBoundToAnyCid)?;
             Self::ensure_cid_occupied_active(cid_number)?;
@@ -2058,7 +2061,6 @@ pub mod pallet {
             ensure!(current != new_account_id, Error::<T>::RebindAccountIdUnchanged);
             ensure!(!accounts.iter().flatten().any(|account| account == new_account_id), Error::<T>::DuplicateBindingAccount);
             ensure!(!CidByAccountId::<T>::contains_key(new_account_id), Error::<T>::AccountIdAlreadyBoundToAnotherCid);
-            Self::ensure_expected_binding_revision(cid_number, expected_binding_revision)?;
             Ok(accounts)
         }
 
@@ -2067,9 +2069,8 @@ pub mod pallet {
             slot: CidSlot,
             mut accounts: [Option<T::AccountId>; 3],
             new_account_id: T::AccountId,
-            expected_binding_revision: u64,
+            proof: (u64, [u8; 32]),
         ) -> DispatchResult {
-            let binding_revision = expected_binding_revision.checked_add(1).ok_or(Error::<T>::BindingRevisionOverflow)?;
             let previous_account_id = accounts[slot.index()].replace(new_account_id.clone())
                 .ok_or(Error::<T>::CidAccountIdBindingMismatch)?;
             match slot {
@@ -2083,28 +2084,73 @@ pub mod pallet {
             }
             CidByAccountId::<T>::remove(&previous_account_id);
             Self::register_binding_account(&cid_number, &new_account_id);
-            BindingRevisionByCid::<T>::insert(&cid_number, binding_revision);
+
+            let (bucket, digest) = proof;
+            ConsumedRebindProofs::<T>::insert(bucket, digest, ());
+            RebindPruneBucket::<T>::mutate(|old| {
+                *old = Some(old.map_or(bucket, |old| old.min(bucket)));
+            });
             Self::deposit_event(Event::<T>::CidAccountIdRebound {
                 cid_number,
                 slot,
                 previous_account_id,
                 new_account_id,
-                binding_revision,
+
             });
             Ok(())
         }
 
-        fn ensure_expected_binding_revision(
-            cid_number: &CidNumberBound,
-            expected_binding_revision: u64,
-        ) -> DispatchResult {
-            let current = BindingRevisionByCid::<T>::get(cid_number)
-                .ok_or(Error::<T>::BindingRevisionMissing)?;
-            ensure!(
-                current == expected_binding_revision,
-                Error::<T>::BindingRevisionMismatch
-            );
-            Ok(())
+        fn check_rebind_proof(payload: &[u8], expires_at: u64) -> Result<(u64, [u8; 32]), DispatchError> {
+            Self::ensure_cid_authorization_window(expires_at)?;
+            let bucket = expires_at / MAX_CID_AUTHORIZATION_LIFETIME_SECS;
+            let digest = blake2_256(payload);
+            ensure!(!ConsumedRebindProofs::<T>::contains_key(bucket, digest), Error::<T>::RebindAuthorizationConsumed);
+            Ok((bucket, digest))
+        }
+
+        pub fn schedule_retired_binding_cleanup() {
+            RetiredBindingKeysPending::<T>::put(true);
+        }
+
+        fn retired_binding_prefix() -> [u8; 32] {
+            use frame_support::traits::PalletInfoAccess;
+
+            frame_support::storage::storage_prefix(Self::name().as_bytes(), b"BindingRevisionByCid")
+        }
+
+        fn clear_retired_binding_keys(remaining: Weight) -> Weight {
+            let db = T::DbWeight::get();
+            let chunk = db.reads_writes(18, 17).saturating_add(Weight::from_parts(20_000_000, 65_536));
+            if chunk.any_gt(remaining) { return Weight::zero(); }
+            if !RetiredBindingKeysPending::<T>::get() { return db.reads(1); }
+            let prefix = Self::retired_binding_prefix();
+            if matches!(sp_io::storage::clear_prefix(&prefix, Some(16)), sp_io::KillStorageResult::AllRemoved(_)) {
+                RetiredBindingKeysPending::<T>::kill();
+            }
+            chunk
+        }
+
+        fn prune_consumed_rebind_proofs(remaining: Weight) -> Weight {
+            let db = T::DbWeight::get();
+            let startup = db.reads(2).saturating_add(db.writes(1));
+            let step = Weight::from_parts(1_000_000, 6_144).saturating_add(db.reads_writes(2, 1));
+            if startup.saturating_add(step).any_gt(remaining) { return Weight::zero(); }
+            let Some(mut bucket) = RebindPruneBucket::<T>::get() else { return db.reads(1); };
+            let initial_bucket = bucket;
+            let live_bucket = <T::TimeProvider as frame_support::traits::UnixTime>::now().as_secs()
+                / MAX_CID_AUTHORIZATION_LIFETIME_SECS;
+            let mut spent = startup;
+            for _ in 0..16 {
+                if bucket >= live_bucket || spent.saturating_add(step).any_gt(remaining) { break; }
+                spent = spent.saturating_add(step);
+                if let Some(key) = ConsumedRebindProofs::<T>::iter_key_prefix(bucket).next() {
+                    ConsumedRebindProofs::<T>::remove(bucket, key);
+                } else {
+                    bucket = bucket.saturating_add(1);
+                }
+            }
+            if bucket != initial_bucket { RebindPruneBucket::<T>::put(bucket); }
+            spent
         }
 
         fn ensure_cid_authorization_window(expires_at: u64) -> DispatchResult {
@@ -2115,13 +2161,6 @@ pub mod pallet {
                 Error::<T>::CidAuthorizationLifetimeTooLong
             );
             Ok(())
-        }
-
-        fn next_binding_revision(cid_number: &CidNumberBound) -> Result<u64, DispatchError> {
-            BindingRevisionByCid::<T>::get(cid_number)
-                .ok_or(Error::<T>::BindingRevisionMissing)?
-                .checked_add(1)
-                .ok_or(Error::<T>::BindingRevisionOverflow.into())
         }
 
         fn identity_from_payload(

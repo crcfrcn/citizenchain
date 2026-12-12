@@ -1,4 +1,4 @@
-//! 宽整数参考值与随机边界补充固定费用、地域金标。 / Broad integer reference value and random boundary supplement fixed cost, geographical golden fixtures.
+//! 用宽整数参考和随机边界校验费用与地域。 / Check fees and regions against wide-integer references and randomized boundaries.
 use crate::{fee_policy::calculate_onchain_fee, genesis::LawRegion};
 use codec::{DecodeAll, Encode};
 use proptest::prelude::*;

@@ -688,7 +688,7 @@
   "reviewDeletionBatch": "తొలగింపు బ్యాచ్",
   "reviewPreviousHash": "మునుపటి హాష్",
   "reviewBillingPeriod": "బిల్లింగ్ వ్యవధి",
-  "reviewBindingRevision": "బైండింగ్ పునర్విమర్శ",
+
   "reviewDateOfBirth": "పుట్టిన తేదీ",
   "reviewPlaceOfBirth": "పుట్టిన ప్రదేశం",
   "reviewAddressCatalogHash": "చిరునామా కేటలాగ్ హాష్",
@@ -707,7 +707,7 @@
   "reviewPreviousDefaultAccount": "మునుపటి డిఫాల్ట్ ఖాతా",
   "reviewNodeCategory": "నోడ్ వర్గం",
   "reviewEffectiveTimestamp": "ప్రభావవంతమైన టైమ్‌స్టాంప్",
-  "reviewExpectedBindingRevision": "ఆశించిన బైండింగ్ పునర్విమర్శ",
+
   "reviewExpectedPrice": "ఆశించిన ధర",
   "reviewExpirationTime": "గడువు సమయం",
   "reviewFeePayerDetails": "ఫీజు చెల్లింపుదారు వివరాలు",

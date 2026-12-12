@@ -690,7 +690,7 @@
   "reviewDeletionBatch": "ഇല്ലാതാക്കൽ ബാച്ച്",
   "reviewPreviousHash": "മുമ്പത്തെ ഹാഷ്",
   "reviewBillingPeriod": "ബില്ലിംഗ് കാലയളവ്",
-  "reviewBindingRevision": "ബൈൻഡിംഗ് റിവിഷൻ",
+
   "reviewDateOfBirth": "ജനനത്തീയതി",
   "reviewPlaceOfBirth": "ജനന സ്ഥലം",
   "reviewAddressCatalogHash": "വിലാസ കാറ്റലോഗ് ഹാഷ്",
@@ -892,7 +892,7 @@
   "reviewVoteChoice": "വോട്ട് തിരഞ്ഞെടുക്കൽ",
   "reviewItemCount": "ഇനങ്ങളുടെ എണ്ണം",
   "reviewChapterCount": "അധ്യായങ്ങളുടെ എണ്ണം",
-  "reviewExpectedBindingRevision": "പ്രതീക്ഷിക്കുന്ന ബൈൻഡിംഗ് റിവിഷൻ",
+
   "reviewInstitutionAccount": "സ്ഥാപന അക്കൗണ്ട്",
   "reviewProductToRelease": "റിലീസ് ചെയ്യാനുള്ള ഉൽപ്പന്നം",
   "reviewProvinceName": "പ്രവിശ്യയുടെ പേര്",

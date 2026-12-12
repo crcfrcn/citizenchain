@@ -125,7 +125,7 @@ it('省级目录与原版完整样式一致，不继承其他卡片的居中和�
 
 // 卡片以一个人员岗位任职为单位，姓名、序号、真实绑定、席位及操作均保留。 / The card is based on the position of a person, and the name, serial number, real binding, seat and operation are all retained.
 it.each([{familyName:'合成',givenName:'人员',name:'合成人员'},{familyName:'',givenName:'',name:'姓名未填写'},{familyName:'  ',givenName:'\t',name:'姓名未填写'}])('岗位任职卡片显示$name并保留操作',({familyName,givenName,name})=>{
- const click=vi.fn();const {container,unmount}=render(<InstitutionAssignmentCard index={3} balanceFen="12345" action={<button onClick={click}>原操作</button>} assignment={{personCid:'fixture-person',accountId:accountId('01'),bindingRevision:'1',familyName,givenName,roleCode:'MEMBER',roleName:'委员',seats:19,termRequired:true,termStart:1,termEnd:2,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x0100',permissions:[],active:true,effective:true}}/>);
+ const click=vi.fn();const {container,unmount}=render(<InstitutionAssignmentCard index={3} balanceFen="12345" action={<button onClick={click}>原操作</button>} assignment={{personCid:'fixture-person',accountId:accountId('01'),familyName,givenName,roleCode:'MEMBER',roleName:'委员',seats:19,termRequired:true,termStart:1,termEnd:2,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x0100',permissions:[],active:true,effective:true}}/>);
  expect(container.textContent).toContain(name);expect(container.textContent).toContain('3. 委员');expect(container.textContent).toContain('fixture-person');expect(container.textContent).toContain('席位容量：19');expect(container.textContent).toContain('1970-01-02 至 1970-01-03');expect(container.textContent).toContain(accountIdToCc58(accountId('01')));expect(Array.from(container.querySelectorAll('p')).slice(-3).map(node=>node.textContent)).toEqual(['账户余额：123.45 元','身份CID号：fixture-person',`绑定账户：${accountIdToCc58(accountId('01'))}`]);fireEvent.click(within(container).getByRole('button',{name:'原操作'}));expect(click).toHaveBeenCalledOnce();unmount();
 });
 
@@ -207,9 +207,9 @@ function mockTransferInstitution(orgType: number) {
           payAccountId: orgType === 2 ? payAccountId : null,
           fundAccountId: orgType === 0 ? safetyFundAccountId : null,
           heAccountId: orgType === 0 ? heAccountId : null,
-          roles:[{roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:'委员',seats:19,active:true,termRequired:false,permissions:[{moduleTag:'multisig',actionCode:0,operation:0},{moduleTag:'multisig',actionCode:1,operation:0},{moduleTag:'gra-key',actionCode:1,operation:0},{moduleTag:'rt-upg',actionCode:0,operation:0}],assignments:[{personCid:'fixture-person',accountId:signerAccountId,bindingRevision:'1',familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00'}]}],
+          roles:[{roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:'委员',seats:19,active:true,termRequired:false,permissions:[{moduleTag:'multisig',actionCode:0,operation:0},{moduleTag:'multisig',actionCode:1,operation:0},{moduleTag:'gra-key',actionCode:1,operation:0},{moduleTag:'rt-upg',actionCode:0,operation:0}],assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00'}]}],
         };
-      case 'get_role_access':return[{cidNumber:transferCid,personCid:'fixture-person',roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',accountId:signerAccountId,bindingRevision:'1',activatedAtMs:1000}];
+      case 'get_role_access':return[{cidNumber:transferCid,personCid:'fixture-person',roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',accountId:signerAccountId,activatedAtMs:1000}];
       case 'get_institution_proposal_page': return { items: [], hasMore: false };
       case 'get_grandpa_key_change_status': return { pending: false };
       case 'get_pow_difficulty_params': return powParams;
@@ -658,7 +658,7 @@ it('协议升级的节点预检拒绝在二维码生成前展示，重试保留�
 function activationRequest(seconds=300){return {requestId:'role-request',requestJson:JSON.stringify({e:Math.floor(Date.now()/1000)+seconds}),expectedPayloadHash:'hash',payloadHex:'0x00'};}
 // 同一人兼任委员／董事和法代，页面仍只能激活指定的委员／董事岗位。 / If the same person is also a member/director and legal representative, the page can only activate the designated member/director position.
 function assignmentState(orgType=0){
- const person={personCid:'same-person',accountId:signerAccountId,bindingRevision:'1',familyName:'合成',givenName:'人员',termStart:0,termEnd:0,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00',active:true,effective:true};
+ const person={personCid:'same-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00',active:true,effective:true};
  return {cidNumber:'role-test',roles:[
   {roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:orgType===2?'董事':'委员',seats:19,active:true,termRequired:false,permissions:[],assignments:[{...person}]},
   {roleCode:'LR',roleName:'法定代表人',seats:1,active:true,termRequired:false,permissions:[],assignments:[{...person}]},
@@ -715,7 +715,7 @@ it('激活需验证成功才更新所选卡片；验证中防重复、不可关�
  expect(mocks.invoke).toHaveBeenCalledWith('verify_role_access',{requestId:'role-request',signerPublicKey:signerAccountId,expectedPayloadHash:'hash',payloadHex:'0x00',responseJson:'模拟签名响应'});
  fireEvent.click(within(dialog).getByRole('button',{name:'关闭激活'}));
  expect(screen.getByRole('dialog')).toBe(dialog);
- saved=[{cidNumber:'role-test',personCid:'same-person',roleCode:'COMMITTEE_MEMBER',accountId:signerAccountId,bindingRevision:'1',activatedAtMs:1}];
+ saved=[{cidNumber:'role-test',personCid:'same-person',roleCode:'COMMITTEE_MEMBER',accountId:signerAccountId,activatedAtMs:1}];
  await act(async()=>finish(saved[0]));
  await screen.findByText('激活成功');
  act(()=>{lateScan('迟到的重复响应');lateError('迟到的扫码错误');});
@@ -748,7 +748,7 @@ it('激活验证失败保留错误、不激活，关闭后生成全新请求而�
 });
 
 it('激活按签名请求实际到期倒计时，到期停止扫码，成功提示按原流程自动关闭',async()=>{
- mockAssignmentCalls(async c=>c==='get_institution_roles'?assignmentState():c==='get_role_access'?[]:c==='build_role_access_request'?activationRequest():{cidNumber:'role-test',personCid:'same-person',roleCode:'COMMITTEE_MEMBER',accountId:signerAccountId,bindingRevision:'1',activatedAtMs:1});
+ mockAssignmentCalls(async c=>c==='get_institution_roles'?assignmentState():c==='get_role_access'?[]:c==='build_role_access_request'?activationRequest():{cidNumber:'role-test',personCid:'same-person',roleCode:'COMMITTEE_MEMBER',accountId:signerAccountId,activatedAtMs:1});
  const view=render(<AssignmentsPage orgType={0} cidNumber="role-test" accountRef={{cidNumber:'role-test'}} onBack={()=>{}}/>);
  try{
   await screen.findAllByRole('button',{name:'激活'});
@@ -774,7 +774,7 @@ it('激活按签名请求实际到期倒计时，到期停止扫码，成功提�
 });
 
 it('无效激活请求不展示二维码，禁用岗位或无当前绑定不得激活，旧绑定记录不显示已激活',async()=>{
- mockAssignmentCalls(async c=>c==='get_institution_roles'?assignmentState():c==='get_role_access'?[{cidNumber:'role-test',personCid:'same-person',roleCode:'COMMITTEE_MEMBER',accountId:signerAccountId,bindingRevision:'0'}]:{...activationRequest(),requestJson:'{}'});
+ mockAssignmentCalls(async c=>c==='get_institution_roles'?assignmentState():c==='get_role_access'?[{cidNumber:'role-test',personCid:'same-person',roleCode:'COMMITTEE_MEMBER',accountId:'0x'+'5c'.repeat(32)}]:{...activationRequest(),requestJson:'{}'});
  const props={orgType:0,cidNumber:'role-test',accountRef:{cidNumber:'role-test'},onBack:()=>{}};
  const view=render(<AssignmentsPage {...props}/>);
  fireEvent.click((await screen.findAllByRole('button',{name:'激活'}))[0]);
@@ -787,7 +787,7 @@ it('无效激活请求不展示二维码，禁用岗位或无当前绑定不得�
  const button=(await screen.findAllByRole('button',{name:'激活'}))[0] as HTMLButtonElement;
  expect(button.disabled).toBe(true);const requests=mocks.invoke.mock.calls.filter(([c])=>c==='build_role_access_request').length;
  fireEvent.click(button);expect(mocks.invoke.mock.calls.filter(([c])=>c==='build_role_access_request')).toHaveLength(requests);disabled.unmount();
- const unbound=assignmentState();Object.assign(unbound.roles[0].assignments[0],{accountId:null,bindingRevision:null});
+ const unbound=assignmentState();Object.assign(unbound.roles[0].assignments[0],{accountId:null});
  mockAssignmentCalls(async c=>c==='get_institution_roles'?unbound:[]);
  const next=render(<AssignmentsPage {...props}/>);
  expect(((await screen.findAllByRole('button',{name:'激活'}))[0] as HTMLButtonElement).disabled).toBe(true);
@@ -802,7 +802,7 @@ function mockRosterInterface(orgType:number,state=assignmentState(orgType)){
   if(c==='get_governance_overview')return {nationalCouncils:[],provincialCouncils:[item],provincialBanks:[item]};
   if(c==='get_institution_detail')return {cidNumber:args.cidNumber,orgType,fullName:'合成机构',roles:state.roles,mainAccountId:signerAccountId,balanceFen:'0',internalThreshold:2,jointVoteWeight:1};
   if(c==='get_institution_roles')return {...state,cidNumber:args.cidNumber};
-  if(c==='get_role_access')return [{cidNumber:args.cidNumber,personCid:'same-person',roleCode:'LR',accountId:state.roles[1]?.assignments[0]?.accountId,bindingRevision:'1',activatedAtMs:1}];
+  if(c==='get_role_access')return [{cidNumber:args.cidNumber,personCid:'same-person',roleCode:'LR',accountId:state.roles[1]?.assignments[0]?.accountId,activatedAtMs:1}];
   if(c==='get_account_balances')return {[signerAccountId]:'12345'};
   if(c==='get_institution_proposal_page')return {items:[],hasMore:false};
   return null;
@@ -953,7 +953,7 @@ it.each([0,1,2])('类型%s卡片在余额后显示任职公民身份CID号，并
 
 it('共用岗位卡片无余额和绑定时仍显示正确的个人CID，保持字段顺序',()=>{
  const person=assignmentState().roles[0].assignments[0];
- const page=render(<InstitutionAssignmentCard assignment={{...person,accountId:null,bindingRevision:null,roleCode:'COMMITTEE_MEMBER',roleName:'委员',termRequired:false,seats:19,permissions:[]}}/>);
+ const page=render(<InstitutionAssignmentCard assignment={{...person,accountId:null,roleCode:'COMMITTEE_MEMBER',roleName:'委员',termRequired:false,seats:19,permissions:[]}}/>);
  expect(Array.from(page.container.querySelectorAll('p')).slice(-3).map(node=>node.textContent)).toEqual(['账户余额：—','身份CID号：same-person','绑定账户：无有效绑定']);page.unmount();
 });
 

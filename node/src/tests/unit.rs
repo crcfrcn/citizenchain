@@ -44,7 +44,6 @@ fn identity_binding_uses_finalized_snapshot_and_rejects_invalid_facts() {
     let backups = [runtime::AccountId::new([8; 32]), runtime::AccountId::new([9; 32])];
     let first_reverse = identity::CidByAccountId::<runtime::Runtime>::hashed_key_for(&backups[0]);
     let second_reverse = identity::CidByAccountId::<runtime::Runtime>::hashed_key_for(&backups[1]);
-    let revision_key = identity::BindingRevisionByCid::<runtime::Runtime>::hashed_key_for(&cid);
     let mut data = BTreeMap::from([
         (registry_key.clone(), registry.encode()),
         (forward_key.clone(), account.encode()),
@@ -52,7 +51,6 @@ fn identity_binding_uses_finalized_snapshot_and_rejects_invalid_facts() {
         (backup_key.clone(), backups.encode()),
         (first_reverse.clone(), cid.encode()),
         (second_reverse, cid.encode()),
-        (revision_key.clone(), 1u64.encode()),
     ]);
     let mut calls = 0;
     let value =
@@ -64,10 +62,10 @@ fn identity_binding_uses_finalized_snapshot_and_rejects_invalid_facts() {
         })
         .unwrap()
         .unwrap();
-    assert_eq!(calls, 7);
+    assert_eq!(calls, 6);
     assert_eq!(
         value,
-        serde_json::json!({"block":format!("0x{}","09".repeat(32)),"cid_number":std::str::from_utf8(cid.as_slice()).unwrap(),"account_id":format!("0x{}","07".repeat(32)),"accounts":[format!("0x{}","07".repeat(32)),format!("0x{}","08".repeat(32)),format!("0x{}","09".repeat(32))],"bind_rev":1})
+        serde_json::json!({"block":format!("0x{}","09".repeat(32)),"cid_number":std::str::from_utf8(cid.as_slice()).unwrap(),"account_id":format!("0x{}","07".repeat(32)),"accounts":[format!("0x{}","07".repeat(32)),format!("0x{}","08".repeat(32)),format!("0x{}","09".repeat(32))]})
     );
     for backup in &backups {
         assert!(crate::rpc::identity_binding(&cid, backup, info.genesis_hash, &info, |_at, key| Ok(data.get(&key).cloned())).unwrap().is_some());
@@ -82,7 +80,7 @@ fn identity_binding_uses_finalized_snapshot_and_rejects_invalid_facts() {
         })
         .unwrap()
         .unwrap();
-    assert_eq!(calls, 5);
+    assert_eq!(calls, 4);
     assert_eq!(main_only["accounts"], serde_json::json!([format!("0x{}", "07".repeat(32)), null, null]));
     assert!(crate::rpc::identity_binding(&cid, &backups[0], info.genesis_hash, &info, |_at, key| {
         Ok(data.get(&key).cloned())
@@ -92,7 +90,6 @@ fn identity_binding_uses_finalized_snapshot_and_rejects_invalid_facts() {
         first_reverse,
         forward_key.clone(),
         reverse_key.clone(),
-        revision_key.clone(),
     ] {
         let saved = data.remove(&key).unwrap();
         assert!(crate::rpc::identity_binding(
@@ -112,7 +109,6 @@ fn identity_binding_uses_finalized_snapshot_and_rejects_invalid_facts() {
         ),
         (backup_key, account.encode()),
         (reverse_key, b"CN220-CTZN2-198805202-2026".to_vec().encode()),
-        (revision_key, 0u64.encode()),
     ] {
         let saved = data.insert(key.clone(), bytes).unwrap();
         assert!(crate::rpc::identity_binding(

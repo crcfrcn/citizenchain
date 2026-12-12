@@ -1022,7 +1022,7 @@
   "reviewMinimumOutputAmount": "Suma minimă de primit",
   "reviewPaymentAssetContract": "Contractul inteligent al activului de plată",
   "reviewAssetDescription": "Descrierea bunului",
-  "reviewBindingRevision": "Versiunea asocierii contului",
+
   "reviewAddressCatalogHash": "Hashul catalogului de adrese",
   "reviewAddressCatalogVersion": "Versiunea catalogului de adrese",
   "reviewCitizenchainGenesisHash": "Hashul blocului de geneză CitizenChain",
@@ -1032,7 +1032,7 @@
   "reviewCurrentLinkedAccount": "Contul asociat actual",
   "reviewNodeCategory": "Categoria nodului",
   "reviewExecutingNationalChain": "Lanțul național care execută operațiunea",
-  "reviewExpectedBindingRevision": "Versiunea așteptată a asocierii contului",
+
   "reviewPreRegistrationInstitutionFingerprint": "Amprenta stării instituției dinainte de înregistrare",
   "reviewFeePolicy": "Politica de taxe",
   "reviewFullInstitutionNameIn281": "Numele complet al instituției în engleză",

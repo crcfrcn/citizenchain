@@ -688,7 +688,7 @@
   "reviewDeletionBatch": "Lot de suppression",
   "reviewPreviousHash": "Hachage précédent",
   "reviewBillingPeriod": "Période de facturation",
-  "reviewBindingRevision": "Révision contraignante",
+
   "reviewDateOfBirth": "Date de naissance",
   "reviewPlaceOfBirth": "Lieu de naissance",
   "reviewAddressCatalogHash": "Hachage du catalogue d''adresses",
@@ -893,7 +893,7 @@
   "reviewItemCount": "Nombre d''articles",
   "reviewChapterCount": "Nombre de chapitres",
   "reviewDestinationNationalChain": "Chaîne nationale de destination",
-  "reviewExpectedBindingRevision": "Révision contraignante attendue",
+
   "reviewInstitutionAccount": "Compte institutionnel",
   "reviewOffChainFeeRate": "Taux de frais hors chaîne",
   "reviewProductToRelease": "Produit à sortir",
@@ -1127,7 +1127,7 @@
   "estimatedOnChainFee": "Frais estimés sur la chaîne : {arg0} yuans",
   "yourDeviceDoesNot": "Votre appareil ne propose ni authentification biométrique ni code de déverrouillage. Le verrouillage de l’appareil ne peut donc pas être activé.",
   " / 原岗位：": " / Rôle précédent :",
-  " / 当前绑定版本：": " / Version de liaison actuelle :",
+
   " 个）": " )",
   " 人）": " personnes)",
   " 元": " unités",
@@ -1147,7 +1147,7 @@
   "%，已包含在报价内。": "%, déjà inclus dans le devis.",
   "+ 添加清算行": "+ Ajouter une banque de virement",
   "/ 原岗位：": "/ Rôle précédent : ",
-  "/ 当前绑定版本：": "/ Version de liaison actuelle : ",
+
   "/99 字节": "/99 octets",
   "CC58 地址为空": "L''adresse CC58 est vide",
   "CC58 地址前缀无效，必须为 ": "Préfixe CC58 invalide ; attendu ",

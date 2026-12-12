@@ -1,4 +1,4 @@
-//! CC58 注册表接入后，真实 SDK 必须原样编码冻结创世中的中国地址。 / After accessing the CC58 registry, the real SDK must code and freeze the Chinese address in Genesis as it is.
+//! 用真实 SDK 验证冻结中国创世地址。 / Verify frozen China genesis addresses with the actual SDK.
 
 use sp_core::crypto::{Cc58AddressFormat, Cc58Codec};
 

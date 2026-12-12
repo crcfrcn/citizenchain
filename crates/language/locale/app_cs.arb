@@ -1034,12 +1034,12 @@
   "reviewPaymentAssetContract": "Chytrá smlouva aktiva použitého k platbě",
   "reviewAssetDescription": "Popis majetku",
   "reviewAssetOriginChainGenesis": "Hash geneze řetězce původu aktiv",
-  "reviewBindingRevision": "Verze propojení účtu",
+
   "reviewSexOnCitizenRecord": "Pohlaví v registru občanů",
   "reviewDestinationNationalChain": "Řetězec cílové země",
   "reviewEffectiveTimestamp": "Čas nabytí účinnosti",
   "reviewExecutingNationalChain": "Řetězec země, v němž se operace provádí",
-  "reviewExpectedBindingRevision": "Očekávaná verze propojení účtu",
+
   "reviewPreRegistrationInstitutionFingerprint": "Otisk stavu instituce před registrací",
   "reviewGovernanceAction": "Správní akce",
   "reviewInitialGovernanceThreshold": "Počáteční prahová hodnota správy",

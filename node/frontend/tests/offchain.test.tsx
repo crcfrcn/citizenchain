@@ -27,10 +27,10 @@ vi.mock('../desktop/signing',()=>({CitizenSignatureModal:({open,onScan}:{open:bo
 
 it('同人同钱包的不同岗位分别选择，换绑失效的授权不出现',async()=>{
  const accountId='0x'+'01'.repeat(32);
- const roles=['R1','R2','R3'].map(roleCode=>({roleCode,roleName:roleCode,seats:1,active:true,termRequired:false,permissions:[{moduleTag:'offchain',actionCode:50,operation:0}],assignments:[{personCid:'person',accountId,bindingRevision:'2',active:true,effective:true}]}));
+ const roles=['R1','R2','R3'].map(roleCode=>({roleCode,roleName:roleCode,seats:1,active:true,termRequired:false,permissions:[{moduleTag:'offchain',actionCode:50,operation:0}],assignments:[{personCid:'person',accountId,active:true,effective:true}]}));
  mocks.invoke.mockImplementation(async(command:string)=>{
   if(command==='query_local_peer_id')return 'peer';
-  if(command==='get_role_access')return roles.map(r=>({cidNumber:'fixture',roleCode:r.roleCode,personCid:'person',accountId,bindingRevision:r.roleCode==='R3'?'1':'2'}));
+  if(command==='get_role_access')return roles.map(r=>({cidNumber:'fixture',roleCode:r.roleCode,personCid:'person',accountId:r.roleCode==='R3'?'0x'+'5c'.repeat(32):accountId}));
   if(command==='get_institution_roles')return {cidNumber:'fixture',roles};
  });
  const view=render(<ClearingBankDeclareNodePage cidNumber="fixture" fullName="合成机构" onBack={()=>{}} onSuccess={()=>{}}/>);
@@ -54,10 +54,10 @@ it('岗位读取失败明确显示错误且不提供可签名授权',async()=>{
 
 it('节点登记从岗位选择到构建及回执提交始终使用同一岗位',async()=>{
  const accountId='0x'+'01'.repeat(32);
- const roles=['R1','R2'].map(roleCode=>({roleCode,roleName:roleCode,seats:1,active:true,termRequired:false,permissions:[{moduleTag:'offchain',actionCode:50,operation:0}],assignments:[{personCid:'person',accountId,bindingRevision:'2',active:true,effective:true}]}));
+ const roles=['R1','R2'].map(roleCode=>({roleCode,roleName:roleCode,seats:1,active:true,termRequired:false,permissions:[{moduleTag:'offchain',actionCode:50,operation:0}],assignments:[{personCid:'person',accountId,active:true,effective:true}]}));
  mocks.invoke.mockImplementation(async(command:string)=>{
   if(command==='query_local_peer_id')return 'peer';
-  if(command==='get_role_access')return roles.map(r=>({cidNumber:'fixture',roleCode:r.roleCode,personCid:'person',accountId,bindingRevision:'2'}));
+  if(command==='get_role_access')return roles.map(r=>({cidNumber:'fixture',roleCode:r.roleCode,personCid:'person',accountId}));
   if(command==='get_institution_roles')return{cidNumber:'fixture',roles};
   if(command==='test_clearing_bank_endpoint_connectivity')return{allOk:true,checks:[]};
   if(command==='build_register_clearing_bank_request')return{requestId:'request',get requestJson() { return JSON.stringify({i:'fixture-request',e:Math.floor(Date.now()/1000)+300}); },expectedPayloadHash:'hash',signNonce:3,signBlockNumber:0};

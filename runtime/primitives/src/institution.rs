@@ -1,5 +1,4 @@
-//! 机构协议账户、资金操作权限、法定成员和代表人岗位约束。
-//! Institutional accounts, permitted funding actions, and statutory membership and roles.
+//! 机构账户、岗位和治理规则。 / Institution accounts, roles, and governance rules.
 
 use alloc::{vec, vec::Vec};
 use codec::{Decode, Encode, MaxEncodedLen};
@@ -14,39 +13,33 @@ use crate::cid::code::{
     SFGF, UNIN,
 };
 
-/// 机构账户资金动作枚举。 / Enumeration of institutional account funds.
-///
-/// 这里只描述“内部动钱”的执行动作,不描述提案、投票、管理员变更等纯治理动作。 / It only describes the execution action of "internal money movement", not the pure governance action such as proposal, voting, administrator change, etc.
+/// 机构资金执行动作。 / Institution fund operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode, TypeInfo, MaxEncodedLen)]
 pub enum InstitutionAssetAction {
-    /// 注册局创建机构时，从本机构明确资金账户划转非零初始余额。 / When the registry creates an institution, the non-zero initial balance shall be transferred from the institution's clear fund account.
+    /// 拨付机构的初始余额。 / Fund a new institution.
     InstitutionCreateFunding,
-    /// 机构多签转账执行:从 `main_account` 向外部收款地址转账,并扣手续费。 / The agency's multi-sign transfer execution: transfer money from `main_account` to the external collection address, and deduct the handling fee.
+    /// 执行多签转账并扣除手续费。 / Execute a multisig transfer and charge its fee.
     MultisigTransferExecute,
-    /// 多签账户关闭执行:把 `main_account` 的余额整体转出。 / Multi-sign account closure execution: transfer the balance of `main_account` as a whole.
+    /// 关闭多签账户并转出余额。 / Close a multisig account and transfer its balance.
     MultisigCloseExecute,
-    /// 国家储委会安全基金转账:从 `SAFETY_FUND_ACCOUNT` 向指定收款地址转账。 / National Reserve Commission safety fund transfer: transfer from `SAFETY_FUND_ACCOUNT` to the designated collection address.
+    /// 从国家储委会安全基金转账。 / Transfer from the National Reserve Committee safety fund.
     #[codec(index = 4)]
     NrcSafetyFundTransfer,
-    // ========== 清算行(L2)体系动作 ========== / ========= Liquidation line (L2) system action =========
-    /// L3 用户向清算行清算账户充值。source 为 L3 自持账户。 / L3 users recharge the clearing account of the clearing bank. The source is L3 self-owned account.
+    /// L3 自持账户向清算账户充值。 / Deposit from an L3 wallet into a clearing account.
     #[codec(index = 5)]
     L3DepositIn,
-    /// 清算账户向 L3 自持账户提现。source 为清算账户。 / Withdraw cash from the clearing account to the L3 self-held account. Source is the liquidation account.
+    /// 从清算账户提现到 L3 自持账户。 / Withdraw from a clearing account to an L3 wallet.
     #[codec(index = 6)]
     L3WithdrawOut,
-    /// 清算账户在扫码清算时扣款(本金 + 手续费)。source 为清算账户。 / The liquidation account will be deducted (principal + handling fee) when the code is scanned for liquidation. Source is the liquidation account.
+    /// 从清算账户扣除 L2 本金和手续费。 / Debit L2 principal and fees from a clearing account.
     #[codec(index = 7)]
     L2ClearingDebit,
-    /// 已按公民付业务授权的本金和费用。
+    /// 扣除已授权的公民付本金和费用。 / Debit authorized Citizen Pay principal and fees.
     #[codec(index = 8)]
     CitizenPayDebit,
 }
 
-/// 机构账户资金白名单检查器。 / Whitelist checker for institutional account funds.
-///
-/// 该接口只解决“哪些内部执行动作可以从哪些制度账户扣钱”。 / This interface only solves the problem of "which internal execution actions can be deducted from which system accounts".
-/// 外部签名权限、提案投票权限、地址注册权限仍由各自模块负责。 / External signature permissions, proposal voting permissions and address registration permissions are still the responsibility of their respective modules.
+/// 按资金源和执行动作检查支出权限。 / Check spending permission by source account and operation.
 pub trait InstitutionAsset<AccountId> {
     fn can_spend(source: &AccountId, action: InstitutionAssetAction) -> bool;
 }
@@ -57,13 +50,13 @@ impl<AccountId> InstitutionAsset<AccountId> for () {
     }
 }
 
-/// 所有机构共同强制的协议账户。 / Agreement accounts jointly enforced by all institutions.
+/// 机构通用协议账户。 / Common institution accounts.
 pub const COMMON_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
     InstitutionProtocolAccountKind::Pay,
 ];
 
-/// 国储会强制协议账户。 / National Reserve Committee compulsory agreement account.
+/// 国家储委会必需账户。 / Required National Reserve Committee accounts.
 pub const NRC_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
     InstitutionProtocolAccountKind::Pay,
@@ -71,38 +64,28 @@ pub const NRC_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::He,
 ];
 
-/// 省储行强制协议账户。 / Provincial Reserve Bank compulsory agreement account.
+/// 省储行必需账户。 / Required provincial reserve bank accounts.
 pub const PRB_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
     InstitutionProtocolAccountKind::Pay,
     InstitutionProtocolAccountKind::Stake,
 ];
 
-/// 清算行资格机构强制协议账户。 / Compulsory agreement account of the qualification institution of the clearing bank.
-///
-/// 在主账户、公民付账户之外多一个「清算账户」,承载扫码支付 L2 清算资金。 / In addition to the main account and Citizen Pay account, there is an "clearing account" to carry the payment of L2 liquidation funds by scanning the code.
-/// 适用于 `SFGF` 私法人股份公司,以及父级为 `SFGF` 的 `UNIN` 非法人分支机构; / Applicable to `SFGF` private legal joint stock company and `UNIN` incorporated branches whose parent is `SFGF`;
-/// 注册局登记该机构时自动派生并登记清算账户。 / When the registry registers the institution, it automatically derives and registers the clearing account.
+/// 股份公司及其非法人分支的协议账户。 / Protocol accounts for joint-stock companies and their unincorporated branches.
 pub const CORPORATION_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
     InstitutionProtocolAccountKind::Pay,
     InstitutionProtocolAccountKind::Clearing,
 ];
 
-/// 联邦安全局(FSC)强制协议账户。 / Federal Security Agency (FSC) mandatory agreement account.
-///
-/// 联邦安全局在主账户、公民付账户之外多一个「联邦公民安全基金」,由该局经投票引擎支出; / The Federal Security Service has an "Federal Citizen Safety Fund" in addition to the main account and Citizen Pay account, which is spent by the Bureau through the voting engine;
-/// 该基金为 FSC 专属,其他机构一律没有。 / The fund is exclusive to FSC, and other institutions do not have it.
+/// 联邦安全局的协议账户，含专属安全基金。 / Protocol accounts for the Federal Security Agency, including its dedicated safety fund.
 pub const FSC_PROTOCOL_ACCOUNT_KINDS: &[InstitutionProtocolAccountKind] = &[
     InstitutionProtocolAccountKind::Main,
     InstitutionProtocolAccountKind::Pay,
     InstitutionProtocolAccountKind::FederalCitizenSecurityFund,
 ];
 
-/// 清算账户资格的唯一父级判据:父级机构码是否私法人股份公司(`SFGF`)。 / The only parent judgment of the qualification of the liquidation account: whether the parent institution code is a private legal joint stock company (`SFGF`).
-///
-/// 机构码编码在 CID 内,纯字节判定、不读 storage。父级是否**已登记**由注册入口 / The institutional code is encoded in CID, pure byte judgment, no reading storage. Whether the parent level has ** been registered ** by the registration entrance
-/// 在 entity 层用 `Institutions` 另行校验,本模块只定规则。 / Use `Institutions` to check separately at the entity level, and this module only sets rules.
+/// 从父级 CID 判断股份公司类型。登记状态由调用方检查。 / Check the parent CID for the joint-stock code. Callers check registration.
 fn parent_is_joint_stock(parent_cid_number: Option<&[u8]>) -> bool {
     parent_cid_number
         .and_then(|raw| core::str::from_utf8(raw).ok())
@@ -110,17 +93,9 @@ fn parent_is_joint_stock(parent_cid_number: Option<&[u8]>) -> bool {
         == Some(SFGF)
 }
 
-/// 按制度顺序返回机构必须完整拥有的协议账户类别：第一个是主账户，第二个是公民付账户。 / Return the agreement account categories that the institution must have completely in the order of the system: the first is the main account, and the second is the Citizen Pay account.
-/// 公开账户列表应按这两个类别确定首两项。链上按账户名存储，哈希键遍历顺序不表示账户顺序。 / The first two items should be determined according to these two categories in the list of public accounts. It is stored according to the account name on the chain, and the hash key traversal order does not indicate the account order.
-///
-/// CID 与机构码必须互相匹配；不匹配时返回 `None`，调用方不得自行回落到普通机构规则。 / CID and the institution code must match each other; if it does not match, it will return `None`, and the caller shall not fall back to the ordinary institution rule by itself.
-///
-/// **清算账户资格(唯二)**:`SFGF` 私法人股份公司本身,以及**父级机构码为 `SFGF` 的 / **Clearing account qualification (only two)**: `SFGF` private legal entity joint stock company itself, and **the parent institution code is `SFGF`
-/// `UNIN` 非法人组织**(股份公司的非法人分支机构,如银行分支行)。其余机构一律没有 / `UNIN` unincorporated organization** (unincorporated branches of joint-stock companies, such as bank branches). None of the other institutions have it.
-/// 清算账户 —— 含 `SFGT` 个体经营、`SFGP` 无限合伙(两者是独立经营主体、无父级概念)、 / Liquidation account - including `SFGT` self-employment, `SFGP` unlimited partnership (both are independent business entities, no parental concept),
-/// 父级不是 `SFGF` 的 `UNIN`,以及全部公权与其他私权机构。 / The parent level is not the `UNIN` of `SFGF`, and all public rights and other private rights institutions.
-///
-/// `parent_cid_number` 只对 `UNIN` 有意义,其余机构码一律传 `None`。 / `parent_cid_number` is only meaningful to `UNIN`, and all other institutional codes are passed on to `None`.
+/// 按主账户、公民付账户在前的顺序返回必需账户。 / Return required accounts with Main and Pay first.
+/// CID 必须匹配机构码。 / The CID must match the institution code.
+/// 仅股份公司及其非法人分支配清算账户。 / Clearing accounts are reserved for joint-stock companies and their unincorporated branches.
 pub fn required_protocol_account_kinds(
     code: InstitutionCode,
     cid_number: &[u8],
@@ -132,24 +107,15 @@ pub fn required_protocol_account_kinds(
     Some(match code {
         NRC => NRC_PROTOCOL_ACCOUNT_KINDS,
         PRB => PRB_PROTOCOL_ACCOUNT_KINDS,
-        // 联邦安全局:唯一持有「联邦公民安全基金」的机构。 / Federal Security Agency: The only institution holding the "Federal Citizens' Safety Fund".
         FSC => FSC_PROTOCOL_ACCOUNT_KINDS,
-        // 股份公司本身。 / The joint stock company itself.
         SFGF => CORPORATION_PROTOCOL_ACCOUNT_KINDS,
-        // 股份公司的非法人分支机构:父级码必须是 SFGF 才配清算账户。 / The unincorporated branch of the joint stock company: the parent code must be SFGF to match the liquidation account.
         UNIN if parent_is_joint_stock(parent_cid_number) => CORPORATION_PROTOCOL_ACCOUNT_KINDS,
-        // 其余(含父级非 SFGF 的 UNIN)一律 {主, 费}，没有清算账户。 / The rest (including the parent-level non-SFGF UNIN) are all {main, fee} and have no clearing account.
         _ => COMMON_PROTOCOL_ACCOUNT_KINDS,
     })
 }
 
-/// 机构**允许**出现的协议账户集合（链上校验/节点守卫用）。 / The protocol account collection that the institution ** allows** to appear (for on-chain verification/node guard).
-///
-/// 与 `required_protocol_account_kinds` 的区别:后者是登记时**必须完整拥有**的集合 / Difference from `required_protocol_account_kinds`: The latter is a collection that **must be fully owned** at the time of registration
-/// (需要父级才能判定 `UNIN` 是否股份公司分支);本函数是校验既有链上状态时**允许出现** / (The parent level is required to determine whether `UNIN` is a joint stock company branch); this function is **allowed to appear when checking the existing on-chain status**
-/// 的集合。因为**链上不保存 `UNIN` 的父级**,守卫无从判定它是不是股份公司分支, / The collection of. Because **the parent level of `UNIN` is not saved on the chain**, the guard has no way to determine whether it is a branch of a joint stock company.
-/// 故 `UNIN` 的清算账户必须「可有可无」—— 两种账户集都得接受,否则会把合法的 / Therefore, the liquidation account of `UNIN` must be "dispensable" - both account sets must be accepted, otherwise the legal
-/// 银行分支行判成非法。其余机构码与 `required_protocol_account_kinds` 完全一致。 / The branch of the bank was found illegal. The rest of the institution codes are exactly the same as `required_protocol_account_kinds`.
+/// 校验链上账户时使用的允许集合。 / Allowed account kinds for on-chain validation.
+/// 链上未保存非法人组织的父级，故清算账户可选。 / Clearing is optional for unincorporated entities because their parent is unstored.
 pub fn allowed_protocol_account_kinds(
     code: InstitutionCode,
     cid_number: &[u8],
@@ -158,39 +124,37 @@ pub fn allowed_protocol_account_kinds(
         return None;
     }
     if code == UNIN {
-        // CORPORATION 集是 COMMON 集的超集,故可同时容纳「带清算账户的分支行」 / The CORPORATION set is a superset of the COMMON set, so it can accommodate "branch lines with clearing accounts" at the same time.
-        // 与「不带清算账户的普通非法人组织」。 / And "ordinary unincorporated organizations without a liquidation account".
         return Some(CORPORATION_PROTOCOL_ACCOUNT_KINDS);
     }
     required_protocol_account_kinds(code, cid_number, None)
 }
 
-/// 国家参议会法定成员岗位代码。 / The post code of the legal member of the National Council.
+/// 国家参议员岗位码。 / National senator role code.
 pub const ROLE_CODE_SENATOR: &[u8] = b"SENATOR";
-/// 国家众议会法定成员岗位代码。 / The post code of the legal member of the National Assembly.
+/// 国家众议员岗位码。 / National representative role code.
 pub const ROLE_CODE_REPRESENTATIVE: &[u8] = b"REPRESENTATIVE";
-/// 国家教委会法定委员岗位代码。 / The post code of the statutory member of the National Education Commission.
+/// 委员岗位码。 / Committee member role code.
 pub const ROLE_CODE_COMMITTEE_MEMBER: &[u8] = b"COMMITTEE_MEMBER";
-/// 每个机构永久且唯一的法定代表人岗位代码。该岗位设一席，可以依法空缺。 / The position code of the permanent and unique legal representative of each institution. There is a seat for this position, which can be vacant according to law.
+/// 法定代表人岗位码，设一席且可空缺。 / Legal representative role code, with one seat that may be vacant.
 pub const ROLE_CODE_LEGAL_REPRESENTATIVE: &[u8] = b"LR";
-/// 联邦安全局局长岗位代码（该局创世岗位之一，与自带的 LR 并存）。 / The post code of the Director of the Federal Security Agency (one of the first positions of the Bureau, coexisting with its own LR).
+/// 局长或董事岗位码，展示名称按机构区分。 / Director role code. Its display name depends on the institution.
 pub const ROLE_CODE_DIRECTOR: &[u8] = b"DIRECTOR";
 
-/// 法定成员岗位公开名称。 / The public name of the legal member position.
+/// 法定成员岗位名称。 / Statutory member role names.
 pub const ROLE_NAME_SENATOR: &[u8] = "参议员".as_bytes();
 pub const ROLE_NAME_REPRESENTATIVE: &[u8] = "众议员".as_bytes();
 pub const ROLE_NAME_COMMITTEE_MEMBER: &[u8] = "委员".as_bytes();
-/// 默认法定代表人岗位公开名称。 / The open name of the position of the legal representative by default.
+/// 法定代表人岗位名称。 / Legal representative role name.
 pub const ROLE_NAME_LEGAL_REPRESENTATIVE: &[u8] = "法定代表人".as_bytes();
-/// 联邦安全局局长岗位公开名称。 / The public name of the position of Director of the Federal Security Agency.
+/// 联邦安全局局长名称。 / Federal Security Agency director title.
 pub const ROLE_NAME_DIRECTOR: &[u8] = "局长".as_bytes();
 
-/// 岗位码是否为不可删除、停用、改码或改名的默认法定代表人岗位。 / Whether the post code is the default legal representative position that cannot be deleted, disabled, changed or renamed.
+/// 识别受保护的法定代表人岗位。 / Identify the protected legal representative role.
 pub fn is_legal_representative_role(role_code: &[u8]) -> bool {
     role_code == ROLE_CODE_LEGAL_REPRESENTATIVE
 }
 
-/// 国家级永久单例机构的精确创世身份。 / The precise creation identity of the national permanent single institution.
+/// 国家级单例机构的创世身份。 / Genesis identity of a national singleton.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SingletonInstitution {
     pub code: InstitutionCode,
@@ -198,7 +162,7 @@ pub struct SingletonInstitution {
     pub main_account: [u8; 32],
 }
 
-/// 指定机构的法定成员组成区间。 / The legal members of the designated institution constitute the interval.
+/// 机构法定成员岗位及人数范围。 / Statutory member role and headcount range.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct MemberCompositionSpec {
     pub institution: SingletonInstitution,
@@ -220,7 +184,7 @@ fn singleton_from_lf(code: InstitutionCode) -> SingletonInstitution {
     }
 }
 
-/// 六个国家级永久单例，身份直接引用创世 CID 常量表。 / Six national permanent single cases, the identity directly refers to the Genesis CID constant table.
+/// 六个国家级永久单例。 / The six permanent national singletons.
 pub fn singleton_institutions() -> Vec<SingletonInstitution> {
     let prs = &COUNTRY_ZF[0];
     let nsp = &COUNTRY_JC[0];
@@ -247,12 +211,12 @@ pub fn singleton_institutions() -> Vec<SingletonInstitution> {
     ]
 }
 
-/// 机构码是否属于只能由创世身份占用的六个国家级单例码。 / Does the institution code belong to the six national single codes that can only be occupied by the creation identity?
+/// 识别国家级单例机构码。 / Identify national singleton codes.
 pub fn is_permanent_singleton_code(code: &InstitutionCode) -> bool {
     matches!(*code, PRS | NLG | NSN | NRP | NSP | NED)
 }
 
-/// 按完整身份查询国家级永久单例；仅机构码相同不会命中。 / Query the national permanent single case according to the full identity; only the same institutional code will not be hit.
+/// 按机构码和 CID 查询国家级单例。 / Find a national singleton by code and CID.
 pub fn singleton_by_identity(
     code: InstitutionCode,
     cid_number: &[u8],
@@ -262,14 +226,14 @@ pub fn singleton_by_identity(
     })
 }
 
-/// 按 CID 查询国家级永久单例。 / Query the national permanent single case according to CID.
+/// 按 CID 查询国家级单例。 / Find a national singleton by CID.
 pub fn singleton_by_cid(cid_number: &[u8]) -> Option<SingletonInstitution> {
     singleton_institutions()
         .into_iter()
         .find(|institution| institution.cid_number.as_bytes() == cid_number)
 }
 
-/// 三个法定成员机构的人数区间和唯一成员岗位。 / The range of the number of people and the only member positions of the three legal member institutions.
+/// 三个机构的法定成员配置。 / Statutory membership rules for three institutions.
 pub fn member_composition_specs() -> Vec<MemberCompositionSpec> {
     vec![
         MemberCompositionSpec {
@@ -299,7 +263,7 @@ pub fn member_composition_specs() -> Vec<MemberCompositionSpec> {
     ]
 }
 
-/// 按完整身份查询法定成员组成约束。 / Inquire about the statutory members' composition constraints according to their full identity.
+/// 按机构码和 CID 查询成员规则。 / Find membership rules by code and CID.
 pub fn member_composition_by_identity(
     code: InstitutionCode,
     cid_number: &[u8],
@@ -309,12 +273,12 @@ pub fn member_composition_by_identity(
     })
 }
 
-/// 国家立法院由国家参议会和国家众议会组成，不额外冻结 NLG 自身岗位。 / The Legislative Yuan is composed of the National Council and the National House of Representatives, and does not freeze NLG's own posts.
+/// 国家立法院的两个组成机构。 / The two houses of the national legislature.
 pub fn national_legislature_components() -> [SingletonInstitution; 2] {
     [singleton_from_lf(NSN), singleton_from_lf(NRP)]
 }
 
-/// 注册局办理机构事务的辖区规则。调用者另校验发起岗位的有效任职和业务权限。 / The rules of the jurisdiction of the Registration Bureau for handling institutional affairs. The caller separately checks the valid position and business authority of the initiating position.
+/// 检查注册局岗位的辖区。调用方另验任职和权限。 / Check the registry role’s jurisdiction. Callers check appointment and authority.
 pub fn registry_role_in_scope(
     actor: &[u8],
     role: &[u8],
@@ -335,7 +299,7 @@ pub fn registry_role_in_scope(
         return false;
     }
     if code::is_fixed_governance_code(&code)
-        && crate::governance_skeleton::fixed_institution_by_identity(code, target).is_none()
+        && governance_skeleton::fixed_institution_by_identity(code, target).is_none()
     {
         return false;
     }
@@ -351,7 +315,7 @@ pub fn registry_role_in_scope(
     };
     if parts.institution == code::FRG {
         if actor
-            != crate::governance_skeleton::federal_registry_institution()
+            != governance_skeleton::federal_registry_institution()
                 .cid_number
                 .as_bytes()
         {
@@ -359,10 +323,10 @@ pub fn registry_role_in_scope(
         }
         if code == code::FRG {
             return code::PROVINCE_CODE_INFOS.iter().any(|p| {
-                crate::governance_skeleton::province_commissioner_role_code(p.province_code) == role
+                governance_skeleton::province_commissioner_role_code(p.province_code) == role
             });
         }
-        return crate::governance_skeleton::province_commissioner_role_code(province) == role;
+        return governance_skeleton::province_commissioner_role_code(province) == role;
     }
     parts.institution == *b"CREG"
         && code != *b"CREG"
@@ -374,7 +338,7 @@ pub fn registry_role_in_scope(
 }
 
 
-/// An unincorporated branch inherits the registered legal parent's geographic limits.
+/// 按已登记父机构的类型和辖区检查分支。 / Check a branch against its registered parent’s type and jurisdiction.
 pub fn institution_parent_covers(parent: &[u8], branch: &[u8]) -> bool {
     use crate::cid::{code, number};
     let Ok(parts) = number::parse_cid_number_parts_bytes(parent) else { return false; };
@@ -393,5 +357,267 @@ pub fn institution_parent_covers(parent: &[u8], branch: &[u8]) -> bool {
         Some(code::AdminLevel::National) => true,
         Some(code::AdminLevel::Province) => parent_scope.0 == branch_scope.0,
         _ => parent_scope == branch_scope,
+    }
+}
+
+/// 创世治理机构的固定岗位和席位。 / Fixed roles and seats of genesis institutions.
+pub mod governance_skeleton {
+    use alloc::{vec, vec::Vec};
+
+    use crate::cid::country::country_cb::COUNTRY_CB;
+    use crate::cid::country::country_ch::COUNTRY_CH;
+    use crate::cid::country::{country_sf::COUNTRY_SF, country_zf::COUNTRY_ZF};
+    use crate::cid::code::{
+        institution_code_from_cid_number, InstitutionCode, ProvinceCode, FRG, NJD, NRC, PRB, PRC,
+        PROVINCE_CODE_INFOS,
+    };
+    use crate::count_const::{
+        FRG_COMMISSIONER_SEATS, NJD_JUDICIAL_SEATS, NRC_COMMITTEE_SEATS, PRB_DIRECTOR_SEATS,
+        PRC_COMMITTEE_SEATS,
+    };
+    use super::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_NAME_LEGAL_REPRESENTATIVE};
+
+    pub use super::{ROLE_CODE_COMMITTEE_MEMBER, ROLE_CODE_DIRECTOR, ROLE_NAME_COMMITTEE_MEMBER};
+
+    /// 护宪大法官岗位名。 / Constitutional justice role name.
+    pub const ROLE_CONSTITUTION_GUARD: &[u8] = "护宪大法官".as_bytes();
+
+    /// 固定岗位授权码。 / Authorization codes for fixed roles.
+    pub const ROLE_CODE_CONSTITUTION_GUARD: &[u8] = b"CONSTITUTION_GUARD";
+    pub const ROLE_CODE_CHIEF_JUSTICE: &[u8] = b"CHIEF_JUSTICE";
+    pub const ROLE_CODE_DEPUTY_CHIEF_JUSTICE: &[u8] = b"DEPUTY_CHIEF_JUSTICE";
+    pub const ROLE_CODE_JUSTICE: &[u8] = b"JUSTICE";
+    pub const ROLE_CODE_PROVINCE_COMMISSIONER_PREFIX: &[u8] = b"PROVINCE_COMMISSIONER_";
+
+    /// 固定岗位公开名称。 / Public names of fixed roles.
+    pub const ROLE_NAME_DIRECTOR: &[u8] = "董事".as_bytes();
+    pub const ROLE_NAME_CHIEF_JUSTICE: &[u8] = "首席大法官".as_bytes();
+    pub const ROLE_NAME_DEPUTY_CHIEF_JUSTICE: &[u8] = "次席大法官".as_bytes();
+    pub const ROLE_NAME_JUSTICE: &[u8] = "大法官".as_bytes();
+
+    /// 用省码派生省专员岗位码。 / Derive a commissioner role code from a province code.
+    pub fn province_commissioner_role_code(province_code: ProvinceCode) -> Vec<u8> {
+        let mut out = Vec::with_capacity(ROLE_CODE_PROVINCE_COMMISSIONER_PREFIX.len() + 2);
+        out.extend_from_slice(ROLE_CODE_PROVINCE_COMMISSIONER_PREFIX);
+        out.extend_from_slice(&province_code);
+        out
+    }
+
+    /// 用省名派生省专员岗位名。 / Derive a commissioner title from a province name.
+    pub fn province_commissioner_role_name(province_name: &str) -> Vec<u8> {
+        let mut out = Vec::with_capacity(province_name.len() + "专员".len());
+        out.extend_from_slice(province_name.as_bytes());
+        out.extend_from_slice("专员".as_bytes());
+        out
+    }
+
+    /// NJD 护宪大法官固定席位数。 / Fixed constitutional justice seats in NJD.
+    pub const NJD_CONSTITUTION_GUARD_SEATS: u32 = 7;
+
+    /// 岗位和任职的有效状态编码。 / Active status codes for roles and appointments.
+    pub const ROLE_STATUS_ACTIVE: u8 = 0;
+    pub const ASSIGNMENT_STATUS_ACTIVE: u8 = 0;
+
+    /// 固定岗位及席位配置。 / Fixed role and seat specification.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub struct FixedRoleSpec {
+        /// 岗位码。 / Role code.
+        pub role_code: &'static [u8],
+        /// 公开岗位名。 / Public role name.
+        pub role_name: &'static [u8],
+        /// 席位数。 / Seat count.
+        pub seats: u32,
+    }
+
+    /// 受保护机构的创世配置。 / Genesis specification of a protected institution.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub struct FixedInstitution {
+        /// 机构码。 / Institution code.
+        pub code: InstitutionCode,
+        /// 创世主账户。 / Genesis main account.
+        pub main_account: [u8; 32],
+        /// 创世 CID。 / Genesis CID.
+        pub cid_number: &'static str,
+        /// 固定席位总数。 / Total fixed seats.
+        pub expected_len: u32,
+    }
+
+    /// 列出受保护的创世治理机构。 / List protected genesis institutions.
+    pub fn fixed_institutions() -> Vec<FixedInstitution> {
+        let mut out = Vec::new();
+        for node in COUNTRY_CB.iter() {
+            let Some(code) = institution_code_from_cid_number(node.cid_number) else {
+                continue;
+            };
+            if code == NRC {
+                out.push(FixedInstitution {
+                    code: NRC,
+                    main_account: node.main_account,
+                    cid_number: node.cid_number,
+                    expected_len: NRC_COMMITTEE_SEATS,
+                });
+            } else if code == PRC {
+                out.push(FixedInstitution {
+                    code: PRC,
+                    main_account: node.main_account,
+                    cid_number: node.cid_number,
+                    expected_len: PRC_COMMITTEE_SEATS,
+                });
+            }
+        }
+        for node in COUNTRY_CH.iter() {
+            if institution_code_from_cid_number(node.cid_number) == Some(PRB) {
+                out.push(FixedInstitution {
+                    code: PRB,
+                    main_account: node.main_account,
+                    cid_number: node.cid_number,
+                    expected_len: PRB_DIRECTOR_SEATS,
+                });
+            }
+        }
+        for node in COUNTRY_SF.iter() {
+            if institution_code_from_cid_number(node.cid_number) == Some(NJD) {
+                out.push(FixedInstitution {
+                    code: NJD,
+                    main_account: node.main_account,
+                    cid_number: node.cid_number,
+                    expected_len: NJD_JUDICIAL_SEATS,
+                });
+            }
+        }
+        // 每省设一个专员岗位，五席。 / Each province has one commissioner role with five seats.
+        out.push(federal_registry_institution());
+        out
+    }
+
+    /// 按机构码和 CID 查询受保护机构。 / Find a protected institution by code and CID.
+    pub fn fixed_institution_by_identity(
+        code: InstitutionCode,
+        cid_number: &[u8],
+    ) -> Option<FixedInstitution> {
+        fixed_institutions().into_iter().find(|institution| {
+            institution.code == code && institution.cid_number.as_bytes() == cid_number
+        })
+    }
+
+    /// 按 CID 查询受保护机构。 / Find a protected institution by CID.
+    pub fn fixed_institution_by_cid(cid_number: &[u8]) -> Option<FixedInstitution> {
+        fixed_institutions()
+            .into_iter()
+            .find(|institution| institution.cid_number.as_bytes() == cid_number)
+    }
+
+    /// 列出固定岗位。FRG 专员按省码派生。 / List fixed roles. FRG commissioner roles are derived from province codes.
+    pub fn fixed_role_specs(code: InstitutionCode) -> Vec<FixedRoleSpec> {
+        let mut roles = match code {
+            NRC | PRC => vec![FixedRoleSpec {
+                role_code: ROLE_CODE_COMMITTEE_MEMBER,
+                role_name: ROLE_NAME_COMMITTEE_MEMBER,
+                seats: if code == NRC {
+                    NRC_COMMITTEE_SEATS
+                } else {
+                    PRC_COMMITTEE_SEATS
+                },
+            }],
+            PRB => vec![FixedRoleSpec {
+                role_code: ROLE_CODE_DIRECTOR,
+                role_name: ROLE_NAME_DIRECTOR,
+                seats: PRB_DIRECTOR_SEATS,
+            }],
+            NJD => vec![
+                FixedRoleSpec {
+                    role_code: ROLE_CODE_CONSTITUTION_GUARD,
+                    role_name: ROLE_CONSTITUTION_GUARD,
+                    seats: NJD_CONSTITUTION_GUARD_SEATS,
+                },
+                FixedRoleSpec {
+                    role_code: ROLE_CODE_CHIEF_JUSTICE,
+                    role_name: ROLE_NAME_CHIEF_JUSTICE,
+                    seats: 1,
+                },
+                FixedRoleSpec {
+                    role_code: ROLE_CODE_DEPUTY_CHIEF_JUSTICE,
+                    role_name: ROLE_NAME_DEPUTY_CHIEF_JUSTICE,
+                    seats: 2,
+                },
+                FixedRoleSpec {
+                    role_code: ROLE_CODE_JUSTICE,
+                    role_name: ROLE_NAME_JUSTICE,
+                    seats: 5,
+                },
+            ],
+            _ => Vec::new(),
+        };
+        if matches!(code, NRC | PRC | PRB | NJD) {
+            roles.push(FixedRoleSpec {
+                role_code: ROLE_CODE_LEGAL_REPRESENTATIVE,
+                role_name: ROLE_NAME_LEGAL_REPRESENTATIVE,
+                seats: 1,
+            });
+        }
+        roles
+    }
+
+    /// 按机构码和岗位码查询席位数。 / Look up seats by institution and role code.
+    pub fn fixed_role_seats(code: InstitutionCode, role_code: &[u8]) -> Option<u32> {
+        if role_code == ROLE_CODE_LEGAL_REPRESENTATIVE {
+            return Some(1);
+        }
+        if code == FRG {
+            return PROVINCE_CODE_INFOS.iter().find_map(|province| {
+                (province_commissioner_role_code(province.province_code) == role_code)
+                    .then_some(FRG_COMMISSIONER_SEATS)
+            });
+        }
+        fixed_role_specs(code)
+            .into_iter()
+            .find(|role| role.role_code == role_code)
+            .map(|role| role.seats)
+    }
+
+    /// 按创世身份查询固定岗位席位数。 / Look up fixed role seats by genesis identity.
+    pub fn fixed_role_seats_by_identity(
+        code: InstitutionCode,
+        cid_number: &[u8],
+        role_code: &[u8],
+    ) -> Option<u32> {
+        fixed_institution_by_identity(code, cid_number)?;
+        fixed_role_seats(code, role_code)
+    }
+
+    /// 固定岗位须满席，法定代表人可空缺。 / Fixed roles require full staffing. The legal representative seat may be vacant.
+    pub fn fixed_role_assignment_bounds_by_identity(
+        code: InstitutionCode,
+        cid_number: &[u8],
+        role_code: &[u8],
+    ) -> Option<(u32, u32)> {
+        let seats = fixed_role_seats_by_identity(code, cid_number, role_code)?;
+        if role_code == ROLE_CODE_LEGAL_REPRESENTATIVE {
+            Some((0, 1))
+        } else {
+            Some((seats, seats))
+        }
+    }
+
+    /// 联邦注册局的固定机构配置。 / Fixed specification of the federal registry.
+    pub fn federal_registry_institution() -> FixedInstitution {
+        let node = COUNTRY_ZF
+            .iter()
+            .find(|node| institution_code_from_cid_number(node.cid_number) == Some(FRG))
+            .expect("COUNTRY_ZF must contain FRG");
+        FixedInstitution {
+            code: FRG,
+            main_account: node.main_account,
+            cid_number: node.cid_number,
+            expected_len: PROVINCE_CODE_INFOS.len() as u32 * FRG_COMMISSIONER_SEATS,
+        }
+    }
+
+    /// 列出各省专员席位数。 / List commissioner seats by province.
+    pub fn frg_province_groups() -> Vec<(ProvinceCode, u32)> {
+        PROVINCE_CODE_INFOS
+            .iter()
+            .map(|p| (p.province_code, FRG_COMMISSIONER_SEATS))
+            .collect()
     }
 }

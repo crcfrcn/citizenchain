@@ -941,7 +941,7 @@
   "reviewSwitchDefaultAccount": "Wissel verstekrekening",
   "reviewThreePartyCountersignature": "Drieparty-teenhandtekening",
   "reviewCreationThreshold": "Skeppingsdrempel",
-  "reviewExpectedBindingRevision": "Verwagte bindende hersiening",
+
   "reviewLawLevel": "Regsvlak",
   "reviewTierId": "Vlak ID",
   "reviewTierName": "Vlak naam",

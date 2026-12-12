@@ -1,4 +1,4 @@
-//! 验证服务RPC错误链、映射审计及阶段失败反馈。 / Verification service RPC error chain, mapping audit and stage failure feedback.
+//! 验证服务RPC错误链、初始化审计及阶段失败反馈。 / Verification service RPC error chain, initialization audit and stage failure feedback.
 
 use super::*;
 use codec::Decode;
@@ -14,13 +14,13 @@ use crate::service::mining_ready_transactions;
 use runtime;
 
 /// 每个用例独占临时审计目录，不读取或写入正式节点数据。 / Each use case monopolizes the temporary audit directory and does not read or write the official node data.
-struct MappingAuditDirectory(std::path::PathBuf);
+struct RuntimeInitializationAuditDirectory(std::path::PathBuf);
 
-impl MappingAuditDirectory {
+impl RuntimeInitializationAuditDirectory {
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
-            "gmb-mapping-audit-node-{}-{}-{}",
+            "gmb-initialization-audit-node-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -38,14 +38,14 @@ impl MappingAuditDirectory {
             .lines()
             .map(|line| {
                 let (prefix, status) = line.split_once("\tstatus=").unwrap();
-                assert!(prefix.ends_with("\taction=evm_mapping"));
+                assert!(prefix.ends_with("\taction=runtime_initialization"));
                 serde_json::from_str(status).unwrap()
             })
             .collect()
     }
 }
 
-impl Drop for MappingAuditDirectory {
+impl Drop for RuntimeInitializationAuditDirectory {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
@@ -172,44 +172,18 @@ fn mining_ready_transactions_blocks_during_major_sync() {
 }
 
 #[test]
-fn mapping_backfill_requires_a_valid_completion_marker() {
-    assert_eq!(mapping_cursor(None, Some(vec![1])).unwrap(), None);
-    assert_eq!(
-        mapping_cursor(Some(vec![1, 0]), None).unwrap(),
-        Some(vec![1, 0])
-    );
-    for (cursor, marker) in [
-        (None, None),
-        (None, Some(vec![0])),
-        (None, Some(vec![2])),
-        (None, Some(vec![1, 0])),
-        (Some(vec![]), None),
-        (Some(vec![1, 0]), Some(vec![1])),
-    ] {
-        assert!(mapping_cursor(cursor, marker).is_err());
-    }
-}
-
-#[test]
-fn mapping_backfill_waits_for_sync_finality_and_ordinary_transactions() {
-    assert!(mapping_idle(false, true, 0, 0));
-    assert!(!mapping_idle(true, true, 0, 0));
-    assert!(!mapping_idle(false, false, 0, 0));
-    assert!(!mapping_idle(false, true, 1, 0));
-    assert!(!mapping_idle(false, true, 0, 1));
+fn runtime_initialization_waits_for_sync_finality_and_ordinary_transactions() {
+    assert!(initialization_idle(false, true, 0, 0));
+    assert!(!initialization_idle(true, true, 0, 0));
+    assert!(!initialization_idle(false, false, 0, 0));
+    assert!(!initialization_idle(false, true, 1, 0));
+    assert!(!initialization_idle(false, true, 0, 1));
     // 原有挖矿门控仍禁止空池构造区块。 / The original mining gate control still prohibits the construction of empty pools.
     assert_eq!(mining_ready_transactions(0, false), 0);
 }
 
 #[test]
-fn mapping_backfill_stops_on_a_stuck_cursor_and_finishes_only_at_completion() {
-    assert!(mapping_progressed(&[1, 0], Some(vec![1, 0])).is_err());
-    assert!(!mapping_progressed(&[1, 0], Some(vec![1, 1])).unwrap());
-    assert!(mapping_progressed(&[1, 0], None).unwrap());
-}
-
-#[test]
-fn mapping_backfill_requires_success_of_its_exact_extrinsic() {
+fn runtime_initialization_requires_success_of_its_exact_extrinsic() {
     let metadata = runtime::Runtime::metadata_at_version(16).unwrap();
     let succeeded = |bytes: &[u8], index| {
         nodeguard::guard::runtime_policy::extrinsic_succeeded(bytes, metadata.as_slice(), index)
@@ -231,22 +205,22 @@ fn mapping_backfill_requires_success_of_its_exact_extrinsic() {
 }
 
 #[test]
-fn mapping_backfill_remarks_bind_to_the_exact_cursor() {
+fn runtime_initialization_remarks_bind_to_the_upgrade_snapshot() {
+    let first = [1; 32];
     let runtime::RuntimeCall::System(frame_system::Call::remark { remark }) =
-        mapping_remark(&[1, 0])
+        initialization_remark(&first)
     else {
         panic!("维护只能构造既有System.remark");
     };
-    assert_eq!(&remark[..20], b"evm-account-mapping:");
-    assert_eq!(&remark[20..], &blake2_256(&[1, 0]));
+    assert_eq!(remark.strip_prefix(b"runtime-initialization:"), Some(first.as_slice()));
     assert_ne!(
-        mapping_remark(&[1, 0]).encode(),
-        mapping_remark(&[1, 1]).encode()
+        initialization_remark(&first).encode(),
+        initialization_remark(&[2; 32]).encode()
     );
 }
 
 #[tokio::test]
-async fn mapping_backfill_waits_for_finality_instead_of_inclusion() {
+async fn runtime_initialization_waits_for_finality_instead_of_inclusion() {
     use sc_transaction_pool_api::TransactionStatus;
     let hash = runtime::Hash::repeat_byte(7);
     let stream = futures::stream::iter([
@@ -255,12 +229,12 @@ async fn mapping_backfill_waits_for_finality_instead_of_inclusion() {
         TransactionStatus::InBlock((hash, 1)),
         TransactionStatus::Finalized((hash, 1)),
     ]);
-    let directory = MappingAuditDirectory::new();
-    let mut audit = MappingAudit::new(directory.0.clone());
+    let directory = RuntimeInitializationAuditDirectory::new();
+    let mut audit = RuntimeInitializationAudit::new(directory.0.clone());
     audit.tx = Some(format!("{hash:?}"));
     audit.step("waiting_finality", serde_json::json!({}));
     assert_eq!(
-        mapping_finalized(Box::pin(stream), &mut audit)
+        initialization_finalized(Box::pin(stream), &mut audit)
             .await
             .unwrap(),
         (hash, 1)
@@ -287,13 +261,13 @@ async fn mapping_backfill_waits_for_finality_instead_of_inclusion() {
 }
 
 #[tokio::test]
-async fn mapping_backfill_retracted_transaction_waits_for_its_canonical_finality() {
+async fn runtime_initialization_retracted_transaction_waits_for_its_canonical_finality() {
     use sc_transaction_pool_api::TransactionStatus;
     let old = runtime::Hash::repeat_byte(7);
     let canonical = runtime::Hash::repeat_byte(8);
     let tx = format!("{:?}", runtime::Hash::repeat_byte(9));
-    let directory = MappingAuditDirectory::new();
-    let mut audit = MappingAudit::new(directory.0.clone());
+    let directory = RuntimeInitializationAuditDirectory::new();
+    let mut audit = RuntimeInitializationAudit::new(directory.0.clone());
     audit.tx = Some(tx.clone());
     audit.step("waiting_finality", serde_json::json!({}));
     let stream = futures::stream::iter([
@@ -306,7 +280,7 @@ async fn mapping_backfill_retracted_transaction_waits_for_its_canonical_finality
         TransactionStatus::Finalized((canonical, 2)),
     ]);
     assert_eq!(
-        mapping_finalized(Box::pin(stream), &mut audit)
+        initialization_finalized(Box::pin(stream), &mut audit)
             .await
             .unwrap(),
         (canonical, 2),
@@ -335,15 +309,15 @@ async fn mapping_backfill_retracted_transaction_waits_for_its_canonical_finality
 }
 
 #[tokio::test]
-async fn mapping_backfill_repeated_retractions_keep_the_same_pending_wait() {
+async fn runtime_initialization_repeated_retractions_keep_the_same_pending_wait() {
     use futures::StreamExt;
     use sc_transaction_pool_api::TransactionStatus;
     let old = runtime::Hash::repeat_byte(7);
     let next = runtime::Hash::repeat_byte(8);
-    let directory = MappingAuditDirectory::new();
+    let directory = RuntimeInitializationAuditDirectory::new();
     let base = directory.0.clone();
     let pending = async move {
-        let mut audit = MappingAudit::new(base);
+        let mut audit = RuntimeInitializationAudit::new(base);
         audit.tx = Some(format!("{:?}", runtime::Hash::repeat_byte(9)));
         audit.step("waiting_finality", serde_json::json!({}));
         let stream = futures::stream::iter([
@@ -354,7 +328,7 @@ async fn mapping_backfill_repeated_retractions_keep_the_same_pending_wait() {
             TransactionStatus::Retracted(next),
         ])
         .chain(futures::stream::pending());
-        mapping_finalized(Box::pin(stream), &mut audit).await
+        initialization_finalized(Box::pin(stream), &mut audit).await
     };
     // 同一次外层等待预算仍可取消 Future；撤块不能自行完成、退出或开启新等待。 / The same outer waiting budget can still cancel Future; the withdrawal cannot be completed, exited or started by itself.
     assert!(tokio::time::timeout(Duration::from_millis(10), pending)
@@ -379,7 +353,7 @@ async fn mapping_backfill_repeated_retractions_keep_the_same_pending_wait() {
 }
 
 #[tokio::test]
-async fn mapping_backfill_stops_on_terminal_rejection_or_unknown_result() {
+async fn runtime_initialization_stops_on_terminal_rejection_or_unknown_result() {
     use sc_transaction_pool_api::TransactionStatus;
     let hash = runtime::Hash::repeat_byte(7);
     for event in [
@@ -388,8 +362,8 @@ async fn mapping_backfill_stops_on_terminal_rejection_or_unknown_result() {
         TransactionStatus::Invalid,
         TransactionStatus::FinalityTimeout(hash),
     ] {
-        let directory = MappingAuditDirectory::new();
-        let mut audit = MappingAudit::new(directory.0.clone());
+        let directory = RuntimeInitializationAuditDirectory::new();
+        let mut audit = RuntimeInitializationAudit::new(directory.0.clone());
         audit.step("waiting_finality", serde_json::json!({}));
         let expected = format!("{event:?}");
         let stream = futures::stream::iter([
@@ -397,7 +371,7 @@ async fn mapping_backfill_stops_on_terminal_rejection_or_unknown_result() {
             TransactionStatus::Retracted(hash),
             event,
         ]);
-        let result = mapping_finalized(Box::pin(stream), &mut audit).await;
+        let result = initialization_finalized(Box::pin(stream), &mut audit).await;
         assert!(result.is_err());
         audit.finish(&result.map(|_| ()));
         drop(audit);
@@ -415,9 +389,9 @@ async fn mapping_backfill_stops_on_terminal_rejection_or_unknown_result() {
             .any(|r| r["phase"] == "cancelled" || r["phase"] == "complete"));
     }
     for events in [vec![], vec![TransactionStatus::Retracted(hash)]] {
-        let directory = MappingAuditDirectory::new();
-        let mut audit = MappingAudit::new(directory.0.clone());
-        let result = mapping_finalized(Box::pin(futures::stream::iter(events)), &mut audit).await;
+        let directory = RuntimeInitializationAuditDirectory::new();
+        let mut audit = RuntimeInitializationAudit::new(directory.0.clone());
+        let result = initialization_finalized(Box::pin(futures::stream::iter(events)), &mut audit).await;
         assert!(result.is_err());
         audit.finish(&result.map(|_| ()));
         assert_eq!(
@@ -426,12 +400,12 @@ async fn mapping_backfill_stops_on_terminal_rejection_or_unknown_result() {
         );
     }
     // 尚未最终确定的流保持等待，不能签发下一笔备注。 / The flow that has not been finalized will remain waiting and cannot issue the next note.
-    let pending_directory = MappingAuditDirectory::new();
+    let pending_directory = RuntimeInitializationAuditDirectory::new();
     let base = pending_directory.0.clone();
     let pending = async move {
-        let mut audit = MappingAudit::new(base);
+        let mut audit = RuntimeInitializationAudit::new(base);
         audit.step("waiting_finality", serde_json::json!({}));
-        mapping_finalized(Box::pin(futures::stream::pending()), &mut audit).await
+        initialization_finalized(Box::pin(futures::stream::pending()), &mut audit).await
     };
     assert!(tokio::time::timeout(Duration::from_millis(1), pending,)
         .await
@@ -445,16 +419,16 @@ async fn mapping_backfill_stops_on_terminal_rejection_or_unknown_result() {
 }
 
 #[test]
-fn mapping_backfill_audit_keeps_wait_conditions_and_cancellation_distinct() {
-    let directory = MappingAuditDirectory::new();
+fn runtime_initialization_audit_keeps_wait_conditions_and_cancellation_distinct() {
+    let directory = RuntimeInitializationAuditDirectory::new();
     {
-        let mut audit = MappingAudit::new(directory.0.clone());
+        let mut audit = RuntimeInitializationAudit::new(directory.0.clone());
         let snapshot = serde_json::json!({
             "syncing": false, "best": runtime::Hash::repeat_byte(1),
             "finalized": runtime::Hash::repeat_byte(2), "bestHeight": 127,
             "finalizedHeight": 127, "ready": 0, "future": 1,
         });
-        assert!(!mapping_idle(false, false, 0, 1));
+        assert!(!initialization_idle(false, false, 0, 1));
         audit.wait(snapshot.clone());
         audit.wait(snapshot.clone());
         let records = directory.records();
@@ -489,10 +463,10 @@ fn mapping_backfill_audit_keeps_wait_conditions_and_cancellation_distinct() {
 }
 
 #[test]
-fn mapping_backfill_audit_distinguishes_panic_from_cancellation() {
-    let directory = MappingAuditDirectory::new();
+fn runtime_initialization_audit_distinguishes_panic_from_cancellation() {
+    let directory = RuntimeInitializationAuditDirectory::new();
     let result = std::panic::catch_unwind(|| {
-        let mut audit = MappingAudit::new(directory.0.clone());
+        let mut audit = RuntimeInitializationAudit::new(directory.0.clone());
         audit.step("checking_result", serde_json::json!({}));
         panic!("合成维护任务panic");
     });
@@ -504,10 +478,10 @@ fn mapping_backfill_audit_distinguishes_panic_from_cancellation() {
 }
 
 #[test]
-fn mapping_backfill_audit_records_completion_and_multiline_failure() {
+fn runtime_initialization_audit_records_completion_and_multiline_failure() {
     for result in [Ok(()), Err("固定错误\n第二行\t字段".to_owned())] {
-        let directory = MappingAuditDirectory::new();
-        let mut audit = MappingAudit::new(directory.0.clone());
+        let directory = RuntimeInitializationAuditDirectory::new();
+        let mut audit = RuntimeInitializationAudit::new(directory.0.clone());
         audit.step(
             "checking_progress",
             serde_json::json!({"complete": result.is_ok()}),
@@ -530,21 +504,21 @@ fn mapping_backfill_audit_records_completion_and_multiline_failure() {
 }
 
 #[tokio::test]
-async fn mapping_backfill_audit_write_failure_preserves_original_result() {
+async fn runtime_initialization_audit_write_failure_preserves_original_result() {
     use sc_transaction_pool_api::TransactionStatus;
-    let directory = MappingAuditDirectory::new();
+    let directory = RuntimeInitializationAuditDirectory::new();
     let base = directory.0.join("missing");
-    let mut audit = MappingAudit::new(base.clone());
+    let mut audit = RuntimeInitializationAudit::new(base.clone());
     audit.step("waiting_finality", serde_json::json!({}));
     let hash = runtime::Hash::repeat_byte(9);
     let status = futures::stream::iter([TransactionStatus::Finalized((hash, 1))]);
     assert_eq!(
-        mapping_finalized(Box::pin(status), &mut audit)
+        initialization_finalized(Box::pin(status), &mut audit)
             .await
             .unwrap(),
         (hash, 1)
     );
-    let result = mapping_finalized(
+    let result = initialization_finalized(
         Box::pin(futures::stream::iter([TransactionStatus::Invalid])),
         &mut audit,
     )
@@ -594,7 +568,7 @@ fn boot_and_finality_roles_require_both_sdk_canonical_settings() {
 fn explicit_finality_pruning_is_rejected_before_opening_the_ledger() {
     use sc_cli::CliConfiguration;
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let directory = MappingAuditDirectory::new();
+    let directory = RuntimeInitializationAuditDirectory::new();
     let cli = crate::cli::Cli::parse_archive_from([
         std::ffi::OsStr::new("node"),
         std::ffi::OsStr::new("--base-path"),
@@ -856,63 +830,46 @@ fn ethereum_index_work_and_failure_do_not_block_the_single_native_worker() {
 }
 
 #[test]
-fn institution_maintenance_state_errors_never_become_completion() {
-    use crate::service::institution_progress;
-    assert!(institution_progress(|_| Ok(None)).unwrap().is_none());
-    assert!(institution_progress(|_| Err("读取失败".into())).is_err());
-    assert!(institution_progress(|key| Ok(
-        (key == b":citizenchain:entity-migration:progress:v1").then(|| vec![255])
-    ))
-    .is_err());
-    assert!(institution_progress(|key| Ok(
-        (key == b":citizenchain:entity-migration:result:v1").then(|| vec![])
-    ))
-    .is_err());
-}
-
-#[test]
 fn runtime_upgrade_maintenance_triggers_initialization_then_stops() {
-    use crate::service::runtime_upgrade_cursor;
+    use crate::service::runtime_upgrade_snapshot;
     use codec::Encode;
     let mut current = runtime::VERSION;
     current.spec_version = 10;
     let mut previous = current.clone();
     previous.spec_version = 9;
     let raw = frame_system::LastRuntimeUpgradeInfo::from(previous.clone()).encode();
-    let pending = runtime_upgrade_cursor(Ok(Some(raw.clone())), |last| {
+    let pending = runtime_upgrade_snapshot(Ok(Some(raw.clone())), |last| {
         Ok(last.map(|value| value.was_upgraded(&current)).unwrap_or(true))
     }).unwrap().unwrap();
-    assert_eq!(pending.len(), 33);
-    assert_eq!(pending[0], 0, "首块使用原机构维护备注路径");
-    assert!(runtime_upgrade_cursor(Ok(Some(raw)), |last| {
+    assert_eq!(pending, blake2_256(&Some(raw.clone()).encode()));
+    assert!(runtime_upgrade_snapshot(Ok(Some(raw)), |last| {
         Ok(last.unwrap().was_upgraded(&previous))
     }).unwrap().is_none(), "尚未升级时不触发备注");
     let initialized = frame_system::LastRuntimeUpgradeInfo::from(current.clone()).encode();
-    let after = runtime_upgrade_cursor(Ok(Some(initialized)), |last| {
+    let after = runtime_upgrade_snapshot(Ok(Some(initialized)), |last| {
         Ok(last.unwrap().was_upgraded(&current))
     }).unwrap();
     assert!(after.is_none(), "初始化完成后不重复触发");
-    assert!(mapping_progressed(&pending, after).unwrap());
-    assert!(runtime_upgrade_cursor(Ok(None), |last| {
+    assert!(runtime_upgrade_snapshot(Ok(None), |last| {
         Ok(last.map(|value| value.was_upgraded(&current)).unwrap_or(true))
     }).unwrap().is_some(), "缺少首次初始化记录时沿用SDK判断");
 }
 
 #[test]
 fn runtime_upgrade_maintenance_read_errors_never_submit() {
-    use crate::service::runtime_upgrade_cursor;
+    use crate::service::runtime_upgrade_snapshot;
     use codec::Encode;
-    assert!(runtime_upgrade_cursor(Err("读取失败".into()), |_| {
+    assert!(runtime_upgrade_snapshot(Err("读取失败".into()), |_| {
         panic!("存储读取失败不能进入升级判断")
     }).is_err());
     let mut trailing = frame_system::LastRuntimeUpgradeInfo::from(runtime::VERSION).encode();
     trailing.push(0);
     for raw in [vec![255], trailing] {
-        assert!(runtime_upgrade_cursor(Ok(Some(raw)), |_| {
+        assert!(runtime_upgrade_snapshot(Ok(Some(raw)), |_| {
             panic!("损坏或尾随字节不能进入升级判断")
         }).is_err());
     }
-    assert!(runtime_upgrade_cursor(Ok(Some(
+    assert!(runtime_upgrade_snapshot(Ok(Some(
         frame_system::LastRuntimeUpgradeInfo::from(runtime::VERSION).encode()
     )), |_| Err("Runtime版本读取失败".into())).is_err());
 }
@@ -920,35 +877,21 @@ fn runtime_upgrade_maintenance_read_errors_never_submit() {
 #[test]
 fn pending_maintenance_requires_exact_known_transaction_and_snapshot() {
     use crate::service::pending_maintenance;
-    let good = serde_json::json!({"hash":format!("0x{}","11".repeat(32)),"from":757,"cursor":format!("00{}","22".repeat(32))});
+    let good = serde_json::json!({"hash":format!("0x{}","11".repeat(32)),"from":757});
     assert_eq!(
         pending_maintenance(&serde_json::to_vec(&good).unwrap())
             .unwrap()
             .1,
         757
     );
-    for field in ["hash", "from", "cursor"] {
+    for field in ["hash", "from"] {
         let mut bad = good.clone();
         bad.as_object_mut().unwrap().remove(field);
         assert!(pending_maintenance(&serde_json::to_vec(&bad).unwrap()).is_err());
     }
     let mut bad = good.clone();
-    bad["cursor"] = serde_json::json!("02");
+    bad["from"] = serde_json::json!(u64::MAX);
     assert!(pending_maintenance(&serde_json::to_vec(&bad).unwrap()).is_err());
-}
-
-// 来自已核对最终块0xbb9bf93aa5ee00dd4084d5b085fa9af1b82a5deb591611277a719afa958a124f的公开不透明进度，不复制游标结构。 / From the checked final block 0xbb9bf93aa5ee00dd4084d5b085fa9af1b82a5deb591611277a719afa958a124f open and non-transparent progress, do not copy the cursor structure.
-#[test]
-fn institution_maintenance_uses_owned_runtime_validator_and_detects_stall() {
-    let raw=hex::decode("000179013fdf0b7e6001a27b1f4c2913ca162bf712dec7a3b586af00e7521974205e2036182e1e1881dfca99a361b90192d3b664685a4a3036382d43474f564c2d3533353634333535332d32303236e34d779621eb58fc1dac4213d790bcfa084c520000000000000000000000000000000000000000000000000000000000000000000000000000000000000000").unwrap();
-    let cursor = crate::service::institution_progress(|key| {
-        Ok((key == b":citizenchain:entity-migration:progress:v1").then(|| raw.clone()))
-    })
-    .unwrap()
-    .unwrap();
-    assert_eq!(cursor.len(), 33);
-    assert_eq!(cursor[0], 0);
-    assert!(mapping_progressed(&cursor, Some(cursor.clone())).is_err());
 }
 
 #[test]
@@ -1328,34 +1271,4 @@ fn crosschain_max_authority_header_batch_fits_normal_transaction_budget() {
         weight.all_lte(maximum),
         "授权和执行两次证明预算必须容纳最大权威及头部批次: {weight:?} > {maximum:?}"
     );
-}
-
-#[test]
-fn institution_names_completion_is_not_a_new_v1_migration_or_a_forged_completion() {
-    use crate::service::institution_progress;
-    use codec::Encode;
-    let version = |name: &[u8]| nodedesktop::storage::prefix(name, b":__STORAGE_VERSION__:");
-    let mut state = std::collections::BTreeMap::from([
-        (
-            b":citizenchain:entity-migration:result:v1".to_vec(),
-            [0u64; 5].encode(),
-        ),
-        (
-            b":citizenchain:institution-names:result:v2".to_vec(),
-            [0u64; 2].encode(),
-        ),
-        (version(b"PublicEntity"), 2u16.encode()),
-        (version(b"PrivateEntity"), 2u16.encode()),
-    ]);
-    assert!(institution_progress(|k| Ok(state.get(k).cloned()))
-        .unwrap()
-        .is_none());
-    state.insert(
-        b":citizenchain:institution-names:progress:v2".to_vec(),
-        vec![255],
-    );
-    assert!(institution_progress(|k| Ok(state.get(k).cloned())).is_err());
-    state.remove(b":citizenchain:institution-names:progress:v2".as_slice());
-    state.insert(version(b"PublicEntity"), 1u16.encode());
-    assert!(institution_progress(|k| Ok(state.get(k).cloned())).is_err());
 }

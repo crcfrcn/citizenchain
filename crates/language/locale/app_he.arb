@@ -988,7 +988,7 @@
   "reviewAssetOriginChainGenesis": "גיבוב בלוק הראשית של שרשרת המקור של הנכס",
   "reviewDeletionBatch": "מחיקת אצווה",
   "reviewPreviousHash": "גיבוב קודם",
-  "reviewBindingRevision": "גרסת קישור החשבון",
+
   "reviewAddressCatalogHash": "Hash של קטלוג כתובת",
   "reviewChapterCount": "ספירת פרקים",
   "reviewSexOnCitizenRecord": "מין במרשם האזרחים",
@@ -998,7 +998,7 @@
   "reviewEligibleVoterCount": "ספירת בעלי זכות הבחירה",
   "reviewExecutingNationalChain": "השרשרת הלאומית המבצעת את הפעולה",
   "reviewExecutiveInstitutionCid": "מוסד מנהל CID",
-  "reviewExpectedBindingRevision": "גרסת קישור החשבון הצפויה",
+
   "reviewPreRegistrationInstitutionFingerprint": "טביעת אצבע של מצב המוסד לפני הרישום",
   "reviewFullInstitutionNameIn281": "שם המוסד המלא באנגלית",
   "reviewFullInstitutionNameIn282": "שם המוסד המלא בסינית",

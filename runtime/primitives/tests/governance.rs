@@ -1,4 +1,4 @@
-//! 验证受保护机构治理骨架、法定岗位及账户和人数约束。 / Verify the governance skeleton, legal positions, accounts and number constraints of protected institutions.
+//! 验证固定岗位、法定成员和协议账户规则。 / Verify fixed roles, statutory membership, and protocol accounts.
 
 mod governance_skeleton {
     #![allow(clippy::expect_used)]
@@ -6,7 +6,6 @@ mod governance_skeleton {
     use crate::count_const::*;
     use crate::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE;
 
-    // 测试代码沿用 expect() 断言(工作区 expect_used=warn 面向生产码;测试内 expect 是惯用法)。 / The test code uses expect() assertions (working area expect_used=warn for production code; expect in the test is the usual usage).
 
     use crate::governance_skeleton::*;
 
@@ -108,7 +107,7 @@ mod governance_skeleton {
 
     #[test]
     fn njd_guard_seats_is_seven() {
-        // 4/7 终审的「7」;与创世 role-by-index 0..=6 一致。 / 4/7 "7" of the final judgment; and creation role-by-index 0.. =6 consistent.
+        // 核对护宪终审的七个席位。 / Verify the seven constitutional review seats.
         assert_eq!(NJD_CONSTITUTION_GUARD_SEATS, 7);
     }
 
@@ -228,7 +227,7 @@ mod institution_constraints {
         );
     }
 
-    /// 清算账户资格唯二：SFGF 本身、以及父级为 SFGF 的 UNIN；其余一律无清算账户。 / There are only two qualifications for clearing accounts: SFGF itself and UNIN, which is the parent SFGF; the rest have no clearing accounts.
+    /// 仅股份公司及其非法人分支有清算账户。 / Only joint-stock companies and their unincorporated branches have clearing accounts.
     #[test]
     fn clearing_account_only_for_joint_stock_and_its_unincorporated_branch() {
         const SFGF_CID: &[u8] = b"GD001-SFGF0-123456789-2026";
@@ -243,35 +242,35 @@ mod institution_constraints {
             kinds.contains(&InstitutionProtocolAccountKind::Clearing)
         };
 
-        // ① 股份公司本身。 / 1 The joint stock company itself.
+        // 股份公司。 / Joint-stock company.
         assert!(has_clearing(required_protocol_account_kinds(
             SFGF, SFGF_CID, None
         )));
-        // ② 父级为 SFGF 的非法人分支机构。 / 2 The parent level is an unincorporated branch of SFGF.
+        // 股份公司的非法人分支。 / Unincorporated branch of a joint-stock company.
         assert!(has_clearing(required_protocol_account_kinds(
             UNIN,
             UNIN_CID,
             Some(SFGF_CID)
         )));
 
-        // 父级不是股份公司的 UNIN：无清算账户。 / UNIN, which is not a joint stock company at the parent level: no liquidation account.
+        // 非股份公司的分支无清算账户。 / Other branches have no clearing account.
         assert!(!has_clearing(required_protocol_account_kinds(
             UNIN,
             UNIN_CID,
             Some(SFLP_CID)
         )));
-        // 无父级的 UNIN：无清算账户。 / No parent-level UNIN: no clearing account.
+        // 无父级的非法人组织无清算账户。 / An unincorporated entity without a parent has no clearing account.
         assert!(!has_clearing(required_protocol_account_kinds(
             UNIN, UNIN_CID, None
         )));
-        // 个体经营 / 无限合伙是独立经营主体、无父级概念：无清算账户。 / Self-employed / unlimited partnership is an independent business entity with no parent concept: no liquidation account.
+        // 个体和合伙独立经营，无清算账户。 / Sole proprietors and partnerships have no clearing account.
         assert!(!has_clearing(required_protocol_account_kinds(
             *b"SFGT", SFGT_CID, None
         )));
         assert!(!has_clearing(required_protocol_account_kinds(
             *b"SFGP", SFGP_CID, None
         )));
-        // 普通私法人：无清算账户。 / Ordinary private legal person: no liquidation account.
+        // 其他私法人无清算账户。 / Other private legal entities have no clearing account.
         assert!(!has_clearing(required_protocol_account_kinds(
             *b"SFLP", SFLP_CID, None
         )));

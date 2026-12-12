@@ -17,9 +17,9 @@ import type { Wallet } from "../onchain/types";
 // 使用本产品 scanner 原锁的组件测试工具；执行真实组件与 IPC 参数，不发送生产交易。 / Use the component test tool of this product scanner original lockfile; execute real components and IPC parameters, and do not send production transactions.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import accountCode from '../../../crates/protocol/tests/account_id_code.json';
-import userContact from '../../../crates/protocol/tests/user_contact.json';
-import userTransfer from '../../../crates/protocol/tests/user_transfer.json';
+import accountCode from '../../../crates/protocol/test/account_id_code.json';
+import userContact from '../../../crates/protocol/test/user_contact.json';
+import userTransfer from '../../../crates/protocol/test/user_transfer.json';
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),

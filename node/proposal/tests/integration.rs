@@ -169,12 +169,7 @@ fn fixture_map(
                         p.as_bytes().to_vec().encode(),
                         wallet.encode(),
                     ),
-                    (
-                        "BindingRevisionByCid",
-                        p.as_bytes().to_vec().encode(),
-                        7u64.encode(),
-                    ),
-                    (
+                        (
                         "CidByAccountId",
                         wallet.encode(),
                         p.as_bytes().to_vec().encode(),
@@ -201,7 +196,6 @@ fn fixture_map(
             role_code: role.into(),
             account_id: format!("0x{}", "11".repeat(32)),
             person_cid: first,
-            binding_revision: "7".into(),
         },
     )
 }
@@ -235,10 +229,8 @@ fn frozen_person_and_false_vote_survive_current_binding_changes() {
             .find(|v| v.person_cid.as_deref() == Some(&binding.person_cid))
             .unwrap();
         a.account_id = Some(format!("0x{}", "33".repeat(32)));
-        a.binding_revision = Some("8".into());
         assert!(crate::vote::current_binding(a, &binding).is_err());
         binding.account_id = a.account_id.clone().unwrap();
-        binding.binding_revision = "8".into();
         assert!(crate::vote::current_binding(a, &binding).is_ok());
         assert_eq!(
             crate::vote::frozen_ticket(&view, &binding).unwrap().vote,
@@ -247,12 +239,11 @@ fn frozen_person_and_false_vote_survive_current_binding_changes() {
     }
 }
 #[test]
-fn missing_current_binding_does_not_erase_frozen_person_or_fabricate_a_version() {
+fn missing_current_binding_does_not_erase_frozen_person() {
     let (view, binding) = frozen_fixture(0, false);
     let voter = crate::vote::frozen_ticket(&view, &binding).unwrap();
     assert_eq!(voter.vote, Some(false));
     assert!(voter.account_id.is_none());
-    assert!(voter.binding_revision.is_none());
     assert!(crate::vote::current_binding(voter, &binding).is_err());
 }
 #[test]
@@ -284,7 +275,7 @@ fn historical_terminal_wallet_facts_are_read_without_inventing_person_or_version
     assert!(view.roles[0]
         .voters
         .iter()
-        .all(|v| v.person_cid.is_none() && v.binding_revision.is_none()));
+        .all(|v| v.person_cid.is_none()));
     assert!(crate::vote::ensure_open(&view).is_err());
 }
 #[test]

@@ -735,7 +735,7 @@
   "reviewPreviousHash": "变更前哈希",
   "reviewRecipientAccount": "收款账户",
   "reviewBillingPeriod": "计费周期",
-  "reviewBindingRevision": "绑定版本",
+
   "reviewDateOfBirth": "出生日期",
   "reviewPlaceOfBirth": "出生地",
   "reviewAddressCatalogHash": "地址库哈希",
@@ -762,7 +762,7 @@
   "reviewExecutingNationalChain": "执行国家链",
   "reviewExecutionFeePayerDetails": "执行费付款说明",
   "reviewExecutiveInstitutionCid": "行政机构CID",
-  "reviewExpectedBindingRevision": "预期绑定版本",
+
   "reviewExpectedPrice": "预期价格",
   "reviewPreRegistrationInstitutionFingerprint": "登记前机构状态指纹",
   "reviewExpirationTime": "过期时间",
@@ -1187,7 +1187,7 @@
   "%，已包含在报价内。": "%，已包含在报价内。",
   "+ 添加清算行": "+ 添加清算行",
   "/ 原岗位：": "/ 原岗位：",
-  "/ 当前绑定版本：": "/ 当前绑定版本：",
+
   "/99 字节": "/99 字节",
   "LP费率": "LP费率",
   "RPC 端口": "RPC 端口",
@@ -1920,7 +1920,7 @@
   " 票 / 反对 ": " 票 / 反对 ",
   "（通过线 ": "（通过线 ",
   " / 原岗位：": " / 原岗位：",
-  " / 当前绑定版本：": " / 当前绑定版本：",
+
   "票 / 反对 ": "票 / 反对 ",
   "地址已保存，但链上绑定失败：{{v0}}": "地址已保存，但链上绑定失败：{v0}",
   "{{v0}}席位数据不可用": "{v0}席位数据不可用",

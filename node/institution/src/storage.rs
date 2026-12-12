@@ -62,7 +62,7 @@ fn storage_key(pallet: &str, item: &str, keys: &[Vec<u8>]) -> String {
 pub fn person_binding(
     person: &str,
     read: &mut impl FnMut(&str) -> Result<Option<String>, String>,
-) -> Result<Option<(String, String)>, String> {
+) -> Result<Option<String>, String> {
     if person.trim() != person {
         return Err("人员CID不是规范原值".into());
     }
@@ -88,23 +88,15 @@ pub fn person_binding(
     else {
         return Ok(None);
     };
-    let revision = get("BindingRevisionByCid", person.as_bytes().to_vec().encode())?
-        .map(|v| decode_exact::<u64>(&v, "BindingRevisionByCid"))
-        .transpose()?
-        .filter(|r| *r > 0)
-        .ok_or("有效人员缺少真实绑定版本")?;
     let reverse = get("CidByAccountId", wallet.encode())?
         .map(|v| decode_exact::<Vec<u8>>(&v, "CidByAccountId"))
         .transpose()?;
     if reverse.as_deref() != Some(person.as_bytes()) {
         return Err("人员绑定双向索引不一致".into());
     }
-    Ok(Some((
-        format!("0x{}", hex::encode(wallet)),
-        revision.to_string(),
-    )))
+    Ok(Some(format!("0x{}", hex::encode(wallet))))
 }
-pub fn person_binding_at(person: &str, at: &str) -> Result<Option<(String, String)>, String> {
+pub fn person_binding_at(person: &str, at: &str) -> Result<Option<String>, String> {
     person_binding(person, &mut |key| {
         nodeclient::query::fetch_storage_at(key, at)
     })
@@ -333,8 +325,7 @@ pub fn fetch_roles_at(cid: &str, at: &str) -> Result<Option<InstitutionRolesStat
             })?;
             assignments.push(InstitutionAssignmentInfo {
                 person_cid: person,
-                account_id: binding.as_ref().map(|b| b.0.clone()),
-                binding_revision: binding.map(|b| b.1),
+                account_id: binding,
                 family_name,
                 given_name,
                 term_start: a.term_start,

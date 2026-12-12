@@ -14,8 +14,8 @@ void main() {
     );
     final genesis = List<int>.generate(32, (index) => 0x49 ^ index);
     final tail = <int>[
-      0, 4, 0, 0, // immortal era, nonce, zero tip, metadata mode
-      1, 0, 0, 0, 8, 0, 0, 0, // spec version, transaction version
+      0, 4, 0, 0, // 永续期、nonce、零小费、元数据模式 / Immortal era, nonce, zero tip, metadata mode
+      1, 0, 0, 0, 8, 0, 0, 0, // 规范版本、交易版本 / Spec version, transaction version
       ...genesis, ...genesis, 0,
     ];
     final suffix = tail.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();

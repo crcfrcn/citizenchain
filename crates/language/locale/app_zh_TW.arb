@@ -665,7 +665,7 @@
   "reviewBaseUnitsDecimalsUnknown": "{arg0} 最小單位（精度未確定）",
   "reviewBaseUnitsUsingDecimals": "{arg0} {arg1}（{arg2} 最小單位，按本地登記精度{arg3}位）",
   "reviewBillingPeriod": "計費週期",
-  "reviewBindingRevision": "綁定版本",
+
   "reviewBurnBaseUnitsOf": "資產 #{arg0} 從 {arg1} 銷毀 {arg2} raw",
   "reviewCancelApprovedProposal": "取消已通過提案",
   "reviewCancelApprovedProposalThat": "取消已通過但不可執行的提案 #{arg0}",
@@ -727,7 +727,7 @@
   "reviewExecutionFeePayerDetails": "執行費付款說明",
   "reviewExecutiveInstitutionCid": "行政機構CID",
   "reviewExecutiveSignature": "行政簽署",
-  "reviewExpectedBindingRevision": "預期綁定版本",
+
   "reviewExpectedPrice": "預期價格",
   "reviewExpirationTime": "過期時間",
   "reviewFeePayerDetails": "費用付款說明",
@@ -1146,7 +1146,7 @@
   "uiActivated": "已啟用",
   "uiActivationFailed": "啟用失敗",
   " / 原岗位：": " / 原崗位：",
-  " / 当前绑定版本：": " / 當前綁定版本：",
+
   " 个）": " 個）",
   " 人）": " 人）",
   " 元": " 元",
@@ -1166,7 +1166,7 @@
   "%，已包含在报价内。": "%，已包含在報價內。",
   "+ 添加清算行": "+ 添加清算行",
   "/ 原岗位：": "/ 原崗位：",
-  "/ 当前绑定版本：": "/ 當前綁定版本：",
+
   "/99 字节": "/99 字節",
   "CC58 地址为空": "CC58 地址為空",
   "CC58 地址前缀无效，必须为 ": "CC58 地址前綴無效，必須為 ",

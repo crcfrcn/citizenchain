@@ -10,7 +10,7 @@ const root=resolve(import.meta.dirname,'../../..');
 const onchina=join(root,'onchina');
 const layout=JSON.parse(readFileSync(join(import.meta.dirname,'layout.json'),'utf8'));
 const expected=JSON.parse(readFileSync(join(import.meta.dirname,'routes.json'),'utf8'));
-for(const owner of ['registry','legislation','private'])expected.routes.push(...JSON.parse(readFileSync(join(onchina,owner,'tests/routes.json'),'utf8')));
+for(const owner of ['registry','legislation','private','personal','citizenpay'])expected.routes.push(...JSON.parse(readFileSync(join(onchina,owner,'tests/routes.json'),'utf8')));
 let metadata;
 function cargoMetadata(){return metadata??=JSON.parse(execFileSync(process.env.CARGO||'cargo',['metadata','--no-deps','--format-version','1','--locked','--offline'],{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024,env:{...process.env,CARGO_NET_OFFLINE:'true'}}));}
 const source=path=>readFileSync(join(onchina,path),'utf8');
@@ -38,7 +38,7 @@ function definitionOwners(kind,name){
  return files(onchina).filter(file=>file.endsWith('.rs')&&pattern.test(readFileSync(file,'utf8'))).map(file=>relative(onchina,file).split(sep).join('/'));
 }
 
-test('五个Cargo包、测试根和真实入口与结构夹具一致',()=>{
+test('Cargo包、测试根和真实入口与结构夹具一致',()=>{
  assert.deepEqual(readdirSync(onchina,{withFileTypes:true}).filter(entry=>entry.isDirectory()).map(entry=>entry.name).sort(),layout.parts);
  assert.deepEqual(readdirSync(onchina,{withFileTypes:true}).filter(entry=>entry.isFile()).map(entry=>entry.name).sort(),layout.rootFiles);
  for(const [part,expectedFunctions]of Object.entries(layout.functions)){
@@ -130,10 +130,13 @@ test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致
  const text=source('platform/http.rs');
  const actual=Object.keys(layout.moduleTargets).flatMap(owner=>routeRecords(source(routeSource(owner)),owner));
  assert.deepEqual(ordered(actual),ordered(expected.routes));
- const admin=[...text.matchAll(/\.route_layer\(\s*middleware::from_fn_with_state\(\s*state\.clone\(\),\s*([\w:]+)/gu)].map(value=>value[1]);
+ const layers=[...text.matchAll(/(admin|recipient) = \1\.route_layer\(\s*middleware::from_fn_with_state\(\s*state\.clone\(\),\s*([\w:]+)/gu)];
+ const admin=layers.filter(value=>value[1]==='admin').map(value=>value[2]);
+ const recipient=layers.filter(value=>value[1]==='recipient').map(value=>value[2]);
  const global=[...text.matchAll(/\.layer\(\s*middleware::from_fn_with_state\(\s*state\.clone\(\),\s*([\w:]+)/gu)].map(value=>value[1]);
  global.push(...[...text.matchAll(/\.layer\((build_cors_layer)\(\)\)/gu)].map(value=>value[1]));
  assert.deepEqual(admin,expected.adminMiddleware);
+ assert.deepEqual(recipient,expected.recipientMiddleware);
  assert.deepEqual(global,expected.globalMiddleware);
 });
 
@@ -144,9 +147,9 @@ test('仓库消费者不再引用退役输入，Runtime继续使用既有冻结�
   const text=readFileSync(file,'utf8');
   for(const pattern of layout.consumerPatterns)assert.doesNotMatch(text,new RegExp(pattern,'u'),relative(root,file));
  }
- const area=readFileSync(join(root,'runtime/primitives/src/country/area.rs'),'utf8');
+ const area=readFileSync(join(root,'runtime/primitives/country/area.rs'),'utf8');
  assert.match(area,/include_bytes!\("area_data\.bin"\)/u);
- assert.ok(statSync(join(root,'runtime/primitives/src/country/area_data.bin')).size>0);
+ assert.ok(statSync(join(root,'runtime/primitives/country/area_data.bin')).size>0);
  // 只断言退役工具不存在，不重建或改写冻结产物。 / Only assertions decommissioned tools do not exist, and do not rebuild or rewrite frozen artifacts.
  for(const name of ['gen_area_data.py','rederive_accounts.py'])assert.equal(existsSync(join(root,'runtime/primitives',name)),false);
 });

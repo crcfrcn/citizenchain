@@ -1,0 +1,29 @@
+[package]
+name = "onchina-personal"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+license = "MIT"
+publish = false
+autotests = false
+
+[[bin]]
+name = "onchina-personal"
+path = "module.rs"
+
+[package.metadata.onchina]
+frontend = "frontend"
+
+[lints]
+workspace = true
+
+[dependencies]
+onchina = { path = "../platform" }
+axum = "=0.8.9"
+async-trait = "=0.1.92"
+
+[dev-dependencies]
+tokio = { version = "=1.53.1", features = ["macros", "rt"] }
+serde_json = "=1.0.151"

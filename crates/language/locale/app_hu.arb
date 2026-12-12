@@ -998,14 +998,14 @@
   "reviewAssetDescription": "Eszköz leírása",
   "reviewAssetOriginChainGenesis": "Az eszköz eredeti láncának genezisblokkjához tartozó hash",
   "reviewDeletionBatch": "Törlés köteg",
-  "reviewBindingRevision": "A fióktársítás verziója",
+
   "reviewChapterCount": "Fejezetszám",
   "reviewFinalDeploymentConfigurationSha": "Végső telepítési konfiguráció SHA-256",
   "reviewContactsAndRevisionsTo": "Törölendő névjegyek és változatok",
   "reviewEffectiveTimestamp": "A hatálybalépés időbélyege",
   "reviewEligibleVoterCount": "A szavazásra jogosultak száma",
   "reviewExecutingNationalChain": "A műveletet végrehajtó ország lánca",
-  "reviewExpectedBindingRevision": "A fióktársítás várt verziója",
+
   "reviewPreRegistrationInstitutionFingerprint": "Az intézmény regisztráció előtti állapotának ujjlenyomata",
   "reviewExpirationTime": "Lejárati idő",
   "reviewFullInstitutionNameIn281": "Az intézmény teljes neve angolul",

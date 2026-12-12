@@ -1040,13 +1040,13 @@
   "reviewAssetDescription": "मालमत्तेचे वर्णन",
   "reviewAssetOriginChainGenesis": "मालमत्ता मूळ चेन जेनेसिस हॅश",
   "reviewDeletionBatch": "हटवणे बॅच",
-  "reviewBindingRevision": "बंधनकारक पुनरावृत्ती",
+
   "reviewCitizenchainGenesisHash": "CitizenChain उत्पत्ति हॅश",
   "reviewChapterCount": "अध्याय संख्या",
   "reviewSexOnCitizenRecord": "नागरिकांच्या रेकॉर्डवरील लिंग",
   "reviewExecutingNationalChain": "राष्ट्रीय साखळी कार्यान्वित करणे",
   "reviewExecutiveInstitutionCid": "कार्यकारी संस्था CID",
-  "reviewExpectedBindingRevision": "अपेक्षित बंधनकारक पुनरावृत्ती",
+
   "reviewEstimatedFee": "अंदाजित फी",
   "reviewFullInstitutionNameIn281": "इंग्रजीमध्ये संपूर्ण संस्थेचे नाव",
   "reviewFullInstitutionNameIn282": "चिनी भाषेत संपूर्ण संस्थेचे नाव",

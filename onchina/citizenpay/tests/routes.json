@@ -1,0 +1,81 @@
+[
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/context",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "projects::context"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/projects",
+    "methods": [
+      "get",
+      "post"
+    ],
+    "handlers": [
+      "projects::list",
+      "projects::save"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/projects/{id}/request",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "projects::request"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/receipts",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "receipts::list"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/agreements",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "agreements::list"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/agreements/{id}",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "agreements::detail"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/agreements/{id}/terminate",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "agreements::terminate"
+    ]
+  }
+]

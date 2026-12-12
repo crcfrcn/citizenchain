@@ -677,7 +677,7 @@
   "reviewClearingBankCid": "Clearingbank CID",
   "reviewPreviousHash": "Vorige hasj",
   "reviewBillingPeriod": "Factureringsperiode",
-  "reviewBindingRevision": "Bindende herziening",
+
   "reviewDateOfBirth": "Geboortedatum",
   "reviewPlaceOfBirth": "Geboorteplaats",
   "reviewAddressCatalogHash": "Adrescatalogus-hash",
@@ -699,7 +699,7 @@
   "reviewEffectiveTimestamp": "Effectieve tijdstempel",
   "reviewEligibleVoterCount": "Aantal kiesgerechtigden",
   "reviewExecutiveInstitutionCid": "Uitvoerende instelling CID",
-  "reviewExpectedBindingRevision": "Verwachte bindende herziening",
+
   "reviewExpectedPrice": "Verwachte prijs",
   "reviewExpirationTime": "Vervaltijd",
   "reviewEstimatedFee": "Geschatte vergoeding",

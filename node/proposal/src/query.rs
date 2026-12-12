@@ -771,8 +771,7 @@ pub(crate) fn read_frozen_vote_view(
                 };
                 voters.push(FrozenVoter {
                     person_cid: Some(person),
-                    account_id: binding.as_ref().map(|b| b.0.clone()),
-                    binding_revision: binding.map(|b| b.1),
+                    account_id: binding,
                     vote,
                     vote_error,
                 });
@@ -826,7 +825,6 @@ pub(crate) fn read_frozen_vote_view(
                     voters.push(FrozenVoter {
                         person_cid: None,
                         account_id: Some(format!("0x{}", hex::encode(wallet))),
-                        binding_revision: None,
                         vote,
                         vote_error,
                     });

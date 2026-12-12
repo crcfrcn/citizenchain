@@ -697,7 +697,7 @@
   "reviewClearingBankCid": "Clearingbank CID",
   "reviewPreviousHash": "Vorheriger Hash",
   "reviewBillingPeriod": "Abrechnungszeitraum",
-  "reviewBindingRevision": "Verbindliche Überarbeitung",
+
   "reviewDateOfBirth": "Geburtsdatum",
   "reviewPlaceOfBirth": "Geburtsort",
   "reviewAddressCatalogHash": "Adresskatalog-Hash",
@@ -1047,7 +1047,7 @@
   "reviewSexOnCitizenRecord": "Geschlecht laut Bürgerregister",
   "reviewExecutingNationalChain": "Nationale Blockchain, auf der der Vorgang ausgeführt wird",
   "reviewExecutiveInstitutionCid": "CID der Exekutivinstitution",
-  "reviewExpectedBindingRevision": "Erwartete Version der Kontoverknüpfung",
+
   "reviewPreRegistrationInstitutionFingerprint": "Fingerabdruck des Zustands der Institution vor der Registrierung",
   "reviewPaymentAsset": "Zur Zahlung verwendeter Vermögenswert",
   "reviewLawId": "Gesetzeskennung",
@@ -1127,7 +1127,7 @@
   "signingUnavailableNoValid": "Signieren nicht möglich. Es ist kein gültiges Wallet verknüpft.",
   "activateTheInstitutionS": "Aktivieren Sie zuerst das Signatur-Wallet der Institution. Ob Sie einen Vorschlag einreichen dürfen, wird anhand der CID auf der Blockchain und des Amtscodes geprüft.",
   " / 原岗位：": " / Vorherige Rolle:",
-  " / 当前绑定版本：": " / Aktuelle Bindungsversion:",
+
   " 个）": " )",
   " 人）": " Menschen)",
   " 元": " Einheiten",
@@ -1147,7 +1147,7 @@
   "%，已包含在报价内。": "%, bereits im Angebot enthalten.",
   "+ 添加清算行": "+ Clearingbank hinzufügen",
   "/ 原岗位：": "/ Vorherige Rolle: ",
-  "/ 当前绑定版本：": "/ Aktuelle Bindungsversion: ",
+
   "/99 字节": "/99 Byte",
   "CC58 地址为空": "Die CC58-Adresse ist leer",
   "CC58 地址前缀无效，必须为 ": "Ungültiger CC58-Präfix; erwartet ",

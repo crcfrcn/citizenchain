@@ -509,6 +509,7 @@ pub(crate) fn build_routes(state: AppState) -> Router {
     let mut public = Router::new();
     let mut auth = Router::new();
     let mut admin = Router::new();
+    let mut recipient = Router::new();
     let mut app = Router::new();
     let mut routes = if host {
         platform_routes()
@@ -533,6 +534,7 @@ pub(crate) fn build_routes(state: AppState) -> Router {
         let router = match route.description.group.as_str() {
             "auth" => &mut auth,
             "admin" => &mut admin,
+            "recipient" => &mut recipient,
             "app" => &mut app,
             _ => &mut public,
         };
@@ -567,6 +569,7 @@ pub(crate) fn build_routes(state: AppState) -> Router {
             let router = match route.group.as_str() {
                 "auth" => &mut auth,
                 "admin" => &mut admin,
+            "recipient" => &mut recipient,
                 "app" => &mut app,
                 _ => &mut public,
             };
@@ -579,7 +582,14 @@ pub(crate) fn build_routes(state: AppState) -> Router {
         state.clone(),
         authentication::login::require_admin_session_middleware,
     ));
+    if recipient.has_routes() {
+        recipient = recipient.route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            authentication::personal::require_recipient_session,
+        ));
+    }
     let mut router = Router::new()
+        .merge(recipient)
         .merge(public)
         .merge(auth)
         .merge(admin)

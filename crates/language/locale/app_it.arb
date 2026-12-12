@@ -905,7 +905,7 @@
   "walletPettyWalletBalanceOff": "Saldo del piccolo portafoglio (banca di compensazione fuori catena)",
   "reviewSigningAdministratorWallet": "Portafoglio dell’amministratore firmatario",
   " / 原岗位：": " / Ruolo precedente:",
-  " / 当前绑定版本：": " / Versione di vincolo corrente:",
+
   " 个）": " )",
   " 人）": " persone)",
   " 元": " unità",
@@ -925,7 +925,7 @@
   "%，已包含在报价内。": "%, già incluso nel preventivo.",
   "+ 添加清算行": "+ Aggiungi banca di regolamento",
   "/ 原岗位：": "/ Ruolo precedente: ",
-  "/ 当前绑定版本：": "/ Versione di vincolo corrente: ",
+
   "/99 字节": "/99 byte",
   "CC58 地址为空": "L''indirizzo CC58 è vuoto",
   "CC58 地址前缀无效，必须为 ": "Prefisso CC58 non valido; previsto ",
@@ -1940,7 +1940,7 @@
   "reviewPaymentAssetContract": "Smart contract dell’asset di pagamento",
   "reviewAssetOriginChainGenesis": "Hash del blocco di genesi della catena di origine dell’asset",
   "reviewDeletionBatch": "Lotto di eliminazione",
-  "reviewBindingRevision": "Versione dell’associazione",
+
   "reviewAddressCatalogHash": "Hash del catalogo degli indirizzi",
   "reviewChallengeId": "ID sfida",
   "reviewSexOnCitizenRecord": "Sesso registrato nei registri cittadini",
@@ -1953,7 +1953,7 @@
   "reviewNodeCategory": "Categoria del nodo",
   "reviewEligibleVoterCount": "Conteggio degli elettori idonei",
   "reviewExecutingNationalChain": "Catena nazionale che esegue l’operazione",
-  "reviewExpectedBindingRevision": "Versione prevista dell’associazione",
+
   "reviewFeePolicy": "Politica tariffaria",
   "reviewFullInstitutionNameIn281": "Nome completo dell’istituto in inglese",
   "reviewFullInstitutionNameIn282": "Nome completo dell’istituto in cinese",

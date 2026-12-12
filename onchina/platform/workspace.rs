@@ -71,6 +71,7 @@ pub mod manifest {
             WorkspaceKind::Legislation => "立法机构工作台",
             WorkspaceKind::Public => "公权机构工作台",
             WorkspaceKind::Unincorporated => "非法人机构工作台",
+            WorkspaceKind::Personal => "个人工作台",
         };
         short_name
             .map(str::trim)
@@ -149,6 +150,7 @@ pub enum WorkspaceKind {
     Legislation,
     Public,
     Unincorporated,
+    Personal,
 }
 
 /// 当前准确机构实例可挂载的专属业务模块。 / The exclusive business module that can be mounted in the current accurate institutional instance.

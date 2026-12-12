@@ -1,31 +1,25 @@
-//! 账户地址派生唯一真源。 / The account address is derived from the only true source.
-//! preimage = `GMB || op_tag || cc58_le || payload`,结果为 32 字节 AccountId。 / Preimage = `GMB || op_tag || cc58_le || payload`, the result is 32 bytes AccountId.
+//! 账户地址为域分隔原文的 32 字节哈希。 / Account IDs are 32-byte hashes of domain-separated inputs.
+//! 原文为 GMB、操作标签、CC58 小端值和载荷。 / The input is GMB, the operation tag, little-endian CC58, and the payload.
 
 use crate::cid::number::parse_cid_number_parts;
-use crate::core_const::GMB; // 域共享(签名也用) / Domain sharing (signature is also used)
+use crate::core_const::GMB; // 签名与地址共用域前缀 / Shared signing and address domain prefix
 use sp_crypto_hashing::blake2_256;
 use sp_std::vec::Vec;
 
-// op_tag 字节空间分区(全仓唯一权威)。派生与签名共用 `GMB || op_tag || …` 做域分离, / Authoritative repository-wide partition of the op_tag byte space. Derivation and signing share `GMB || op_tag || …` for domain separation,
-// 两侧取值绝不得相撞: / The values on both sides must not collide:
-//   0x00-0x0F  地址派生块 A(本文件) / 0x00-0x0F Address Derivation Block A (this file)
-//   0x10-0x1D  签名域(`crate::sign`,本文件禁止使用) / 0x10-0x1D signature domain (`crate::sign`, this document prohibits use)
-//   0x1E-0xFF  未分配保留;块 A 用尽后从 0x20 起开派生块 B / 0x1E-0xFF not allocated to reserve; after block A is exhausted, open the derivative block B from 0x20
-//
-// 新增协议账户只取"当前最大 + 1"的空号。新增 tag 只占用从未用过的号,不改变任何既有 / Only the empty number of "current maximum + 1" is taken for the new agreement account. The new tag only occupies the account that has never been used, and does not change any existing
-// 地址,因此**今后不需要也不允许再次重编号**;`OP_NAME` 永久钉死 0x00 绝不移动。 / Address, so ** does not need and is not allowed to be renumbered again in the future**; `OP_NAME` permanently pin 0x00 and never move.
-pub const OP_NAME: u8 = 0x00; // CID 机构自定义命名账户(永久冻结) · input: cid_number || account_name / CID institution custom name account (permanent freeze) · input: cid_number || account_name
-pub const OP_MAIN: u8 = 0x01; // 所有机构主账户 · input: cid_number / Main account for every institution · input: cid_number
-pub const OP_PAY: u8 = 0x02; // 所有机构公民付账户 · input: cid_number / All institutions Citizen Pay account · input: cid_number
-pub const OP_STAKE: u8 = 0x03; // 永久质押 · input: cid_number / Permanent staking · input: cid_number
-pub const OP_SAFETY: u8 = 0x04; // 安全基金 · input: cid_number / Safety fund · input: cid_number
-pub const OP_HE: u8 = 0x05; // 两和基金 · input: cid_number / Reconciliation Fund · input: cid_number
-pub const OP_PERSONAL: u8 = 0x06; // 个人多签账户 · input: creator_32 || account_name / Individual multi-sign account · input: creator_32 || account_name
-pub const OP_CLEARING: u8 = 0x07; // 清算账户(私法人股份公司专属) · input: cid_number / Liquidation account (exclusive to private legal person joint stock company) · input: cid_number
-pub const OP_FCSF: u8 = 0x08; // 联邦公民安全基金(联邦安全局 FSC 专属) · input: cid_number / Federal Citizens Safety Fund (Federal Security Agency FSC Exclusive) · input: cid_number
-pub const OP_CITIZENPAY: u8 = 0x09; // 个人公民付账户，payload 为规范的公民或居民 CID。 · For individual citizen accounts, the payload must be a valid citizen or resident CID.
+// 地址派生使用 0x00–0x0F，新增标签须避开签名域。 / Address derivation uses 0x00–0x0F. New tags must avoid signing domains.
+// 现有编号固定，OP_NAME 始终为 0x00。 / Existing tags are fixed, with OP_NAME at 0x00.
+pub const OP_NAME: u8 = 0x00; // 机构自定义账户，载荷为 CID 和账户名 / Custom institution account with CID and name
+pub const OP_MAIN: u8 = 0x01; // 机构主账户，载荷为 CID / Main account with CID payload
+pub const OP_PAY: u8 = 0x02; // 机构公民付账户，载荷为 CID / Citizen Pay account with CID payload
+pub const OP_STAKE: u8 = 0x03; // 永久质押账户，载荷为 CID / Permanent stake account with CID payload
+pub const OP_SAFETY: u8 = 0x04; // 安全基金，载荷为 CID / Safety fund with CID payload
+pub const OP_HE: u8 = 0x05; // 两和基金，载荷为 CID / Reconciliation fund with CID payload
+pub const OP_PERSONAL: u8 = 0x06; // 个人多签，载荷为创建者和账户名 / Personal multisig with creator and name
+pub const OP_CLEARING: u8 = 0x07; // 合资格清算账户，载荷为 CID / Eligible clearing account with CID payload
+pub const OP_FCSF: u8 = 0x08; // 联邦安全局专属安全基金，载荷为 CID / FSC safety fund with CID payload
+pub const OP_CITIZENPAY: u8 = 0x09; // 个人公民付，载荷为规范公民或居民 CID / Personal Citizen Pay with a canonical citizen or resident CID
 
-/// 机构账户受限保留名唯一字面源。 / The institutional account is restricted to keep the unique literal source of the name.
+/// 机构账户保留名称。 / Reserved institution account names.
 pub const RESERVED_NAME_MAIN_STR: &str = "主账户";
 pub const RESERVED_NAME_PAY_STR: &str = "公民付账户";
 pub const RESERVED_NAME_STAKE_STR: &str = "永久质押";
@@ -42,7 +36,7 @@ pub const RESERVED_NAME_HE: &[u8] = RESERVED_NAME_HE_STR.as_bytes();
 pub const RESERVED_NAME_CLEARING: &[u8] = RESERVED_NAME_CLEARING_STR.as_bytes();
 pub const RESERVED_NAME_FCSF: &[u8] = RESERVED_NAME_FCSF_STR.as_bytes();
 
-/// 全部受限保留名。 / All reserved names are restricted.
+/// 全部保留名称。 / All reserved names.
 pub const RESERVED_ACCOUNT_NAMES: [&[u8]; 7] = [
     RESERVED_NAME_MAIN,
     RESERVED_NAME_PAY,
@@ -53,10 +47,7 @@ pub const RESERVED_ACCOUNT_NAMES: [&[u8]; 7] = [
     RESERVED_NAME_FCSF,
 ];
 
-/// 机构协议账户类别。 / Institutional agreement account category.
-///
-/// 这里只表达协议账户的业务角色，不携带 CID，也不作为独立机构身份。 / It only expresses the business role of the agreement account, does not carry CID, and does not act as an independent institution.
-/// 每个机构需要哪些协议账户由 `institution_constraints` 唯一决定。 / Which agreement accounts each institution needs is solely determined by `institution_constraints`.
+/// 机构协议账户类别。机构所需类别由 institution_constraints 定义。 / Protocol account kinds. Institution requirements are defined in institution_constraints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum InstitutionProtocolAccountKind {
     Main,
@@ -64,16 +55,13 @@ pub enum InstitutionProtocolAccountKind {
     Stake,
     SafetyFund,
     He,
-    /// 清算账户:仅清算行资格机构自动拥有,承载扫码支付 L2 清算资金。 / Liquidation account: Only the qualified institution of the clearing bank is automatically owned, and carries the scanning payment of L2 liquidation funds.
-    /// 资格唯二 = `SFGF` 私法人股份公司,以及父级机构码为 `SFGF` 的 `UNIN` / Only two qualifications = `SFGF` private legal person joint stock company, and `UNIN` with parent institution code `SFGF`
-    /// 非法人分支机构;单源 `institution_constraints::required_protocol_account_kinds`。 / Incorporated branch; single source `institution_constraints::required_protocol_account_kinds`.
+    /// 股份公司及合资格分支的 L2 清算账户。 / L2 clearing account for joint-stock companies and eligible branches.
     Clearing,
-    /// 联邦公民安全基金:仅联邦安全局(`FSC`)专属,由该局经投票引擎支出。 / Federal Citizens' Safety Fund: Exclusive to the Federal Security Agency (`FSC`), which is funded by the Bureau through the voting engine.
-    /// 单源 `institution_constraints::required_protocol_account_kinds`。 / Single source `institution_constraints::required_protocol_account_kinds`.
+    /// 联邦安全局专属安全基金，支出须经投票。 / FSC-only safety fund with vote-authorized spending.
     FederalCitizenSecurityFund,
 }
 
-/// 是否为禁止注册的制度专属保留名。 / Whether to reserve the name exclusively for the system that prohibits registration.
+/// 检查名称是否禁止自定义注册。 / Check whether a name is reserved from custom registration.
 pub fn is_forbidden_account_name(name: &[u8]) -> bool {
     name == RESERVED_NAME_STAKE
         || name == RESERVED_NAME_SAFETYFUND
@@ -82,7 +70,7 @@ pub fn is_forbidden_account_name(name: &[u8]) -> bool {
         || name == RESERVED_NAME_FCSF
 }
 
-/// op_tag 与 payload schema 的唯一映射。 / The unique mapping of op_tag and payload schema.
+/// 账户派生类型及其载荷。 / Account derivation kinds and their payloads.
 #[derive(Clone, Copy, Debug)]
 pub enum AccountKind<'a> {
     InstitutionMain {
@@ -117,7 +105,7 @@ pub enum AccountKind<'a> {
 }
 
 impl<'a> AccountKind<'a> {
-    /// 账户种类对应的 op_tag。 / The op_tag corresponding to the account type.
+    /// 返回派生操作标签。 / Return the derivation tag.
     pub const fn op_tag(&self) -> u8 {
         match self {
             AccountKind::InstitutionMain { .. } => OP_MAIN,
@@ -132,7 +120,7 @@ impl<'a> AccountKind<'a> {
         }
     }
 
-    /// 返回机构协议账户类别；自定义机构账户和个人多签账户返回 `None`。 / Return to the institutional agreement account category; custom institutional account and personal multi-sign account return `None`.
+    /// 返回协议账户类别，自定义账户和个人多签返回 None。 / Return the protocol kind or None for custom and personal multisig accounts.
     pub const fn institution_protocol_kind(&self) -> Option<InstitutionProtocolAccountKind> {
         match self {
             AccountKind::InstitutionMain { .. } => Some(InstitutionProtocolAccountKind::Main),
@@ -152,12 +140,12 @@ impl<'a> AccountKind<'a> {
         }
     }
 
-    /// 只有机构自定义命名账户允许进入机构账户关闭流程。 / Only the institution's custom named account is allowed to enter the institutional account closure process.
+    /// 机构关闭流程只接受自定义账户。 / Institution closure accepts custom accounts only.
     pub const fn is_closable_institution_account(&self) -> bool {
         matches!(self, AccountKind::InstitutionNamed { .. })
     }
 
-    /// payload 字段拼装。 / Payload field assembly.
+    /// 拼接派生载荷。 / Assemble the derivation payload.
     fn payload(&self) -> Vec<u8> {
         match self {
             AccountKind::InstitutionMain { cid_number }
@@ -190,18 +178,17 @@ impl<'a> AccountKind<'a> {
         }
     }
 
-    /// 账户地址唯一派生入口。 / The account address is the only derivative entrance.
+    /// 派生账户地址。 / Derive an account address.
     pub fn derive(&self, cc58: u16) -> [u8; 32] {
         derive_account_id(self.op_tag(), cc58, &self.payload())
     }
 }
 
-/// 由规范的 CTZN 或 NATP CID 派生固定的个人公民付地址。
-///
-/// 地址输入只包含 CID 和链的 CC58 前缀。CID 的链上有效状态由调用方校验。
+/// 以规范公民或居民 CID 和链前缀派生个人公民付地址。 / Derive a personal Citizen Pay address from a canonical citizen or resident CID and chain prefix.
+/// 调用方负责核验 CID 的链上状态。 / Callers verify on-chain CID status.
 pub fn derive_personal_pay_account(cid_number: &[u8], cc58: u16) -> Option<[u8; 32]> {
     let cid = core::str::from_utf8(cid_number).ok()?;
-    // CID 解析器允许去除空白，派生地址只接受规范原文。
+    // 地址派生要求 CID 原文规范。 / Derivation requires canonical CID bytes.
     if cid.trim() != cid {
         return None;
     }
@@ -222,7 +209,7 @@ fn derive_account_id(op_tag: u8, cc58: u16, payload: &[u8]) -> [u8; 32] {
     blake2_256(&preimage)
 }
 
-/// 协议账户类别对应的唯一保留名。 / The unique reserved name corresponding to the agreement account category.
+/// 返回协议账户的保留名称。 / Return the reserved name for a protocol account.
 pub const fn institution_protocol_account_name(
     kind: InstitutionProtocolAccountKind,
 ) -> &'static [u8] {
@@ -237,7 +224,7 @@ pub const fn institution_protocol_account_name(
     }
 }
 
-/// 按账户名识别协议账户类别；普通自定义账户返回 `None`。 / Identify the protocol account category by account name; ordinary custom accounts return `None`.
+/// 只识别协议账户的保留名称。 / Recognize reserved names of protocol accounts.
 pub fn institution_protocol_kind_by_name(name: &[u8]) -> Option<InstitutionProtocolAccountKind> {
     if name == RESERVED_NAME_MAIN {
         return Some(InstitutionProtocolAccountKind::Main);
@@ -263,7 +250,7 @@ pub fn institution_protocol_kind_by_name(name: &[u8]) -> Option<InstitutionProto
     None
 }
 
-/// 机构账户名到派生种类的路由。 / The route from the institutional account name to the derived type.
+/// 从机构账户名选择派生类型。 / Select a derivation kind from the account name.
 pub fn institution_kind_by_name<'a>(
     cid_number: &'a [u8],
     name: &'a [u8],
@@ -298,12 +285,12 @@ pub fn institution_kind_by_name<'a>(
     })
 }
 
-/// 公民付账户由固定地址识别。登记使用原有索引，无需写入存量键。
+/// 按派生地址识别公民付账户，沿用登记索引。 / Identify Citizen Pay by its derived address and reuse the registration index.
 pub fn is_institution_pay_account(cid_number: &[u8], account_id: &[u8], cc58: u16) -> bool {
     AccountKind::InstitutionPay { cid_number }.derive(cc58) == account_id
 }
 
-/// account_name 是否可作为机构自定义命名账户注册。 / Can account_name be registered as an institution's custom named account?
+/// 判断能否登记自定义机构账户名。 / Check if a custom institution account name can be registered.
 pub fn is_registrable_custom_name(name: &[u8]) -> bool {
     !name.is_empty()
         && name != RESERVED_NAME_MAIN

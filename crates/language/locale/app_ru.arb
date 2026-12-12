@@ -655,7 +655,7 @@
   "reviewCurrentLinkedAccount": "Текущий связанный аккаунт",
   "reviewNodeCategory": "Категория узла",
   "reviewEffectiveTimestamp": "Эффективная временная метка",
-  "reviewExpectedBindingRevision": "Ожидаемый пересмотр привязки",
+
   "reviewExpectedPrice": "Ожидаемая цена",
   "reviewEstimatedFee": "Ориентировочная плата",
   "reviewGenesisHash": "Генезис хеш",
@@ -849,7 +849,7 @@
   "reviewSwapExactInputAmount": "Обмен с фиксированной суммой к оплате",
   "reviewSwapExactOutputAmount": "Обмен с фиксированной суммой к получению",
   " / 原岗位：": " / Предыдущая роль:",
-  " / 当前绑定版本：": " / Текущая связывающая версия:",
+
   " 个）": " )",
   " 人）": " люди)",
   " 元": " единицы",
@@ -869,7 +869,7 @@
   "%，已包含在报价内。": "%, уже включено в предложение.",
   "+ 添加清算行": "+ Добавить очистку банка",
   "/ 原岗位：": "/ Предыдущая роль: ",
-  "/ 当前绑定版本：": "/ Текущая связывающая версия: ",
+
   "/99 字节": "/99 байт",
   "CC58 地址为空": "Адрес CC58 пуст",
   "CC58 地址前缀无效，必须为 ": "Некорректный префикс CC58; ожидается ",
@@ -1759,7 +1759,7 @@
   "reviewPaymentAssetContract": "Смарт-контракт платёжного актива",
   "reviewAssetOriginChainGenesis": "Хеш блока генезиса исходной сети актива",
   "reviewDeletionBatch": "Пакет данных для удаления",
-  "reviewBindingRevision": "Версия привязки",
+
   "reviewAddressCatalogHash": "Хеш каталога адресов",
   "reviewAddressCatalogVersion": "Версия каталога адресов",
   "reviewChallengeId": "Идентификатор проверочного запроса",

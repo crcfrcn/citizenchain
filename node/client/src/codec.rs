@@ -74,6 +74,14 @@ impl RuntimeStorage {
         let mut prefixes = Vec::new();
         for (index, name) in Self::names(compiled.as_slice())? {
             if let Some(owner) = actual.get(&index) {
+                // 23 号先后用于旧发行模块和公民付。旧发行保留该历史区块的物理键归属。
+                // Index 23 was reused for Citizen Pay. Historical issuance keeps its own storage namespace.
+                if matches!(
+                    (index, name.as_str(), owner.as_str()),
+                    (23, "CitizenPay", "OnchainIssuance" | "OnchainIssue")
+                ) {
+                    continue;
+                }
                 let source = sp_crypto_hashing::twox_128(name.as_bytes());
                 let target = sp_crypto_hashing::twox_128(owner.as_bytes());
                 if source != target {

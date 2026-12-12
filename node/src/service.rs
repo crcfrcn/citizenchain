@@ -95,7 +95,6 @@ where
         }
     }
 }
-use sp_crypto_hashing::twox_128;
 use sp_keystore::Keystore;
 use sp_storage::StorageKey;
 use std::sync::Arc;
@@ -201,11 +200,8 @@ fn mining_ready_transactions(ready: usize, is_major_syncing: bool) -> usize {
     }
 }
 
-const MAPPING_PROGRESS: &[u8] = b":citizenchain:evm-account-mapping:progress:v1";
-const MAPPING_COMPLETE: &[u8] = b":citizenchain:evm-account-mapping:v1";
-
 /// 只记录维护任务的事实，不参与等待、超时、验签、提交或退出判断。 / Only record the facts of maintenance tasks, and do not participate in waiting, timeout, signature verification, submission or exit judgment.
-struct MappingAudit {
+struct RuntimeInitializationAudit {
     base: std::path::PathBuf,
     phase: &'static str,
     tx: Option<String>,
@@ -214,7 +210,7 @@ struct MappingAudit {
     finished: bool,
 }
 
-impl MappingAudit {
+impl RuntimeInitializationAudit {
     fn new(base: std::path::PathBuf) -> Self {
         let audit = Self {
             base,
@@ -236,10 +232,10 @@ impl MappingAudit {
         })
         .to_string();
         if let Err(error) =
-            nodedesktop::security::append_audit_log_at(&self.base, "evm_mapping", &status)
+            nodedesktop::security::append_audit_log_at(&self.base, "runtime_initialization", &status)
         {
             // 日志写入失败不改变原有维护任务的返回值和退出规则。 / Failure to write the log does not change the return value and exit rule of the original maintenance task.
-            log::error!("EVM维护审计写入失败: {error}");
+            log::error!("Runtime初始化审计写入失败: {error}");
         }
     }
 
@@ -270,7 +266,7 @@ impl MappingAudit {
     }
 }
 
-impl Drop for MappingAudit {
+impl Drop for RuntimeInitializationAudit {
     fn drop(&mut self) {
         if !self.finished {
             // TaskManager 关闭会取消 Future；取消与维护函数主动报错分别记录。 / When TaskManager is closed, Future will be canceled; the active error of the cancellation and maintenance function will be recorded separately.
@@ -284,76 +280,14 @@ impl Drop for MappingAudit {
     }
 }
 
-/// 游标只按原字节比较，不复制 Runtime 私有的阶段或账户迭代实现。 / The cursor is only compared by the original byte, and does not copy the private stage or account iteration of Runtime.
-fn mapping_cursor(
-    progress: Option<Vec<u8>>,
-    complete: Option<Vec<u8>>,
-) -> Result<Option<Vec<u8>>, String> {
-    match (progress, complete.as_deref()) {
-        (None, Some([1])) => Ok(None),
-        (Some(cursor), None) if !cursor.is_empty() => Ok(Some(cursor)),
-        _ => Err("EVM回填游标或完成标记异常，维护任务停止".into()),
-    }
-}
-
-fn mapping_idle(syncing: bool, best_is_finalized: bool, ready: usize, future: usize) -> bool {
+fn initialization_idle(syncing: bool, best_is_finalized: bool, ready: usize, future: usize) -> bool {
     !syncing && best_is_finalized && ready == 0 && future == 0
 }
 
-fn mapping_progressed(before: &[u8], after: Option<Vec<u8>>) -> Result<bool, String> {
-    match after {
-        None => Ok(true),
-        Some(after) if after != before => Ok(false),
-        Some(_) => Err("EVM回填游标未推进，可能存在映射冲突，停止且不重发".into()),
-    }
-}
-
-fn read_mapping_cursor(
-    client: &nodeclient::types::FullClient,
-    at: runtime::Hash,
-) -> Result<Option<Vec<u8>>, String> {
-    let read = |key: &[u8]| {
-        client
-            .storage(at, &StorageKey(key.to_vec()))
-            .map(|value| value.map(|value| value.0))
-            .map_err(|error| format!("读取EVM回填状态失败: {error}"))
-    };
-    mapping_cursor(read(MAPPING_PROGRESS)?, read(MAPPING_COMPLETE)?)
-}
-
-/// 状态解释归Runtime；节点只比较不透明读取快照，不复制迁移游标结构。 / The state explanation belongs to Runtime; the node only reads snapshots opaquely and does not copy the migration cursor structure.
-fn institution_progress(
-    read: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, String>,
-) -> Result<Option<Vec<u8>>, String> {
-    let reads = std::cell::RefCell::new(std::collections::BTreeMap::new());
-    let errors = std::cell::RefCell::new(None);
-    let state = runtime::guard_migration_state(|key| match read(key) {
-        Ok(raw) => {
-            reads.borrow_mut().insert(key.to_vec(), raw.clone());
-            raw
-        }
-        Err(error) => {
-            *errors.borrow_mut() = Some(error.to_string());
-            None
-        }
-    })
-    .map_err(|e| format!("机构迁移状态非法: {e:?}"))?;
-    if let Some(error) = errors.into_inner() {
-        return Err(error);
-    }
-    if state == runtime::MigrationState::Running {
-        let mut cursor = vec![0];
-        cursor.extend_from_slice(&blake2_256(&reads.into_inner().encode()));
-        return Ok(Some(cursor));
-    }
-    Ok(None)
-}
-
-/// 首个升级初始化块沿用SDK判断及原维护备注，不等待尚未创建的机构进度。 / Use the SDK upgrade decision and existing maintenance remark before institution progress exists.
-fn runtime_upgrade_cursor(
+fn runtime_upgrade_snapshot(
     raw: Result<Option<Vec<u8>>, String>,
     upgraded: impl FnOnce(Option<&frame_system::LastRuntimeUpgradeInfo>) -> Result<bool, String>,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Option<[u8; 32]>, String> {
     use codec::DecodeAll;
     let raw = raw?;
     let last = raw
@@ -364,24 +298,14 @@ fn runtime_upgrade_cursor(
     if !upgraded(last.as_ref())? {
         return Ok(None);
     }
-    let mut cursor = vec![0];
-    cursor.extend_from_slice(&blake2_256(&raw.encode()));
-    Ok(Some(cursor))
+    Ok(Some(blake2_256(&raw.encode())))
 }
 
-fn read_maintenance_cursor(
-    client: &nodeclient::types::FullClient,
+fn read_runtime_upgrade_snapshot(
+    client: &FullClient,
     at: runtime::Hash,
-) -> Result<Option<Vec<u8>>, String> {
-    if let Some(cursor) = institution_progress(|key| {
-        client
-            .storage(at, &StorageKey(key.to_vec()))
-            .map(|v| v.map(|v| v.0))
-            .map_err(|e| e.to_string())
-    })? {
-        return Ok(Some(cursor));
-    }
-    if let Some(cursor) = runtime_upgrade_cursor(
+) -> Result<Option<[u8; 32]>, String> {
+    runtime_upgrade_snapshot(
         client
             .storage(
                 at,
@@ -393,19 +317,17 @@ fn read_maintenance_cursor(
             let current = client.runtime_api().version(at).map_err(|e| e.to_string())?;
             Ok(last.map(|value| value.was_upgraded(&current)).unwrap_or(true))
         },
-    )? {
-        return Ok(Some(cursor));
-    }
-    read_mapping_cursor(client, at).map(|cursor| {
-        cursor.map(|raw| {
-            let mut v = vec![1];
-            v.extend(raw);
-            v
-        })
-    })
+    )
 }
 
-const MAINTENANCE_PENDING: &[u8] = b":citizenchain:maintenance:pending:v1";
+fn verify_runtime_initialized(client: &FullClient, at: runtime::Hash) -> Result<(), String> {
+    if read_runtime_upgrade_snapshot(client, at)?.is_some() {
+        return Err("首块备注已确认，但Runtime尚未初始化".into());
+    }
+    Ok(())
+}
+
+const RUNTIME_INITIALIZATION_PENDING: &[u8] = b":citizenchain:runtime-initialization:pending:v1";
 
 /// 未决标记只归节点已有aux数据库，不写链上业务状态。 / The outstanding mark only belongs to the node's existing aux database, and does not write the business status on the chain.
 fn maintenance_marker(
@@ -416,16 +338,16 @@ fn maintenance_marker(
     if let Some(value) = value {
         let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
         client
-            .insert_aux(&[(MAINTENANCE_PENDING, bytes.as_slice())], &[])
+            .insert_aux(&[(RUNTIME_INITIALIZATION_PENDING, bytes.as_slice())], &[])
             .map_err(|e| e.to_string())
     } else {
         client
-            .insert_aux(&[], &[MAINTENANCE_PENDING])
+            .insert_aux(&[], &[RUNTIME_INITIALIZATION_PENDING])
             .map_err(|e| e.to_string())
     }
 }
 
-fn pending_maintenance(raw: &[u8]) -> Result<(String, u32, Vec<u8>), String> {
+fn pending_maintenance(raw: &[u8]) -> Result<(String, u32), String> {
     let pending: serde_json::Value = serde_json::from_slice(raw).map_err(|_| "维护未决记录损坏")?;
     let hash = pending
         .get("hash")
@@ -440,13 +362,7 @@ fn pending_maintenance(raw: &[u8]) -> Result<(String, u32, Vec<u8>), String> {
         .and_then(|v| v.as_u64())
         .and_then(|v| u32::try_from(v).ok())
         .ok_or("维护起点损坏")?;
-    let cursor = pending
-        .get("cursor")
-        .and_then(|v| v.as_str())
-        .and_then(|v| hex::decode(v).ok())
-        .filter(|v| v.first() == Some(&0) && v.len() == 33 || v.first() == Some(&1) && v.len() > 1)
-        .ok_or("维护快照损坏")?;
-    Ok((hash, from, cursor))
+    Ok((hash, from))
 }
 
 /// 重启只核验已有最终结果；未知、失败或缺少哈希均停止，绝不补签重发。 / Restart only to verify the final result; unknown, failed or missing hashes will be stopped, and will never be re-signed and reissued.
@@ -454,12 +370,12 @@ fn recover_maintenance(client: &nodeclient::types::FullClient) -> Result<(), Str
     use sc_client_api::{AuxStore, BlockBackend};
     use sp_runtime::traits::Header;
     let Some(raw) = client
-        .get_aux(MAINTENANCE_PENDING)
+        .get_aux(RUNTIME_INITIALIZATION_PENDING)
         .map_err(|e| e.to_string())?
     else {
         return Ok(());
     };
-    let (hash, from, before) = pending_maintenance(&raw)?;
+    let (hash, from) = pending_maintenance(&raw)?;
     // 重启核对也有界，未找到不能占用后台线程无限追扫历史。 / There is also a boundary for restarting the check. If you can't find the background thread, you can't occupy the unlimited tracking history.
     let end = client.info().finalized_number.min(from.saturating_add(32));
     for number in from.saturating_add(1)..=end {
@@ -495,7 +411,7 @@ fn recover_maintenance(client: &nodeclient::types::FullClient) -> Result<(), Str
                 metadata.as_slice(),
                 index as u32,
             )?;
-            mapping_progressed(&before, read_maintenance_cursor(client, block)?)?;
+            verify_runtime_initialized(client, block)?;
             return maintenance_marker(client, None);
         }
     }
@@ -503,17 +419,17 @@ fn recover_maintenance(client: &nodeclient::types::FullClient) -> Result<(), Str
 }
 
 /// 普通 V5 备注仍经过完整签名、资源、权限与交易池检查。 / Ordinary V5 notes are still checked for complete signatures, resources, permissions and trading pools.
-fn mapping_remark(cursor: &[u8]) -> runtime::RuntimeCall {
-    let mut remark = b"evm-account-mapping:".to_vec();
-    remark.extend_from_slice(&blake2_256(cursor));
+fn initialization_remark(snapshot: &[u8; 32]) -> runtime::RuntimeCall {
+    let mut remark = b"runtime-initialization:".to_vec();
+    remark.extend_from_slice(snapshot);
     runtime::RuntimeCall::System(frame_system::Call::remark { remark })
 }
 
-async fn mapping_finalized(
+async fn initialization_finalized(
     mut status: std::pin::Pin<
         Box<sc_transaction_pool_api::TransactionStatusStream<runtime::Hash, runtime::Hash>>,
     >,
-    audit: &mut MappingAudit,
+    audit: &mut RuntimeInitializationAudit,
 ) -> Result<(runtime::Hash, usize), String> {
     use futures::StreamExt;
     use sc_transaction_pool_api::TransactionStatus;
@@ -534,14 +450,14 @@ async fn mapping_finalized(
     Err("维护备注状态流结束，结果不明，停止且不重发".into())
 }
 
-/// 仅桌面进程接线；先自动推进机构迁移，再接续原EVM回填，每次等待一笔真实备注最终确定。 / Only the desktop process is wired; first automatically promote the mechanism migration, and then continue to fill in the original EVM, and wait for a real note to be finally confirmed each time.
-async fn run_mapping_backfill(
+/// 无业务交易时，桌面节点用普通签名备注产生升级后的首个非空块。 / On idle chains, desktop nodes use a signed remark for the first non-empty block after a Runtime upgrade.
+async fn run_runtime_initialization(
     client: Arc<nodeclient::types::FullClient>,
     pool: Arc<sc_transaction_pool::TransactionPoolHandle<Block, nodeclient::types::FullClient>>,
     keystore: sp_keystore::KeystorePtr,
     miner_signing: Arc<Mutex<()>>,
     syncing: Arc<dyn Fn() -> bool + Send + Sync>,
-    audit: &mut MappingAudit,
+    audit: &mut RuntimeInitializationAudit,
 ) -> Result<(), String> {
     use sc_transaction_pool_api::TransactionPool;
 
@@ -556,7 +472,7 @@ async fn run_mapping_backfill(
             "bestHeight": info.best_number, "finalizedHeight": info.finalized_number,
             "ready": status.ready, "future": status.future,
         });
-        if !mapping_idle(
+        if !initialization_idle(
             syncing,
             info.best_hash == info.finalized_hash,
             status.ready,
@@ -566,53 +482,34 @@ async fn run_mapping_backfill(
             continue;
         }
         audit.last_wait = None;
-        audit.step("checking_cursor", snapshot);
+        audit.step("checking_upgrade", snapshot);
         recover_maintenance(&client)?;
-        let Some(before) = read_maintenance_cursor(&client, info.finalized_hash)? else {
-            log::info!("EVM回填无需继续，桌面维护任务结束");
+        let Some(snapshot) = read_runtime_upgrade_snapshot(&client, info.finalized_hash)? else {
             return Ok(());
         };
-        audit.tx = None;
-        audit.last_status = None;
-        audit.step(
-            "submitting",
-            serde_json::json!({
-                "cursor": hex::encode(blake2_256(&before)),
-                "kind": if before.first()==Some(&0) {"institutions"} else {"evm_mapping"},
-            }),
-        );
-        maintenance_marker(
-            &client,
-            Some(&serde_json::json!({"from":info.finalized_number,"cursor":hex::encode(&before)})),
-        )?;
-        let call = if before.first() == Some(&0) {
-            let mut remark = b"entity-migration:".to_vec();
-            remark.extend_from_slice(&before[1..]);
-            runtime::RuntimeCall::System(frame_system::Call::remark { remark })
-        } else {
-            mapping_remark(&before[1..])
-        };
+        audit.step("submitting", serde_json::json!({"upgrade": hex::encode(snapshot)}));
+        maintenance_marker(&client, Some(&serde_json::json!({"from": info.finalized_number})))?;
         let (hash, status) = crate::rpc::submit_powr_signed_tx(
             &client,
             &pool,
             &keystore,
             &miner_signing,
-            call,
+            initialization_remark(&snapshot),
             None,
             None,
         )
         .map_err(|error| format!("维护备注入池失败，停止且不重发: {error}"))?;
-        log::info!("桌面EVM回填维护备注已提交: {hash}");
+        log::info!("Runtime首块初始化备注已提交: {hash}");
         maintenance_marker(
             &client,
             Some(
-                &serde_json::json!({"hash":hash,"from":info.finalized_number,"cursor":hex::encode(&before)}),
+                &serde_json::json!({"hash": hash, "from": info.finalized_number}),
             ),
         )?;
         audit.tx = Some(hash);
         audit.step("waiting_finality", serde_json::json!({}));
         let (finalized, index) =
-            tokio::time::timeout(Duration::from_secs(3_600), mapping_finalized(status, audit))
+            tokio::time::timeout(Duration::from_secs(3_600), initialization_finalized(status, audit))
                 .await
                 .map_err(|_| "维护备注一小时内未最终确认，结果不明，停止且不重发".to_string())??;
 
@@ -620,10 +517,11 @@ async fn run_mapping_backfill(
             "checking_result",
             serde_json::json!({"block": finalized, "index": index}),
         );
-        let mut key = twox_128(b"System").to_vec();
-        key.extend_from_slice(&twox_128(b"Events"));
         let events = client
-            .storage(finalized, &StorageKey(key))
+            .storage(
+                finalized,
+                &StorageKey(nodeguard::guard::runtime_policy::storage_key::events()),
+            )
             .map_err(|error| format!("读取维护备注执行结果失败: {error}"))?
             .ok_or("维护备注最终块缺少事件")?;
         let header = client
@@ -639,19 +537,9 @@ async fn run_mapping_backfill(
             metadata.as_slice(),
             index as u32,
         )?;
-        audit.step("checking_progress", serde_json::json!({"block": finalized}));
-        let after = read_maintenance_cursor(&client, finalized)?;
-        let cursor = after.as_deref().map(|bytes| hex::encode(blake2_256(bytes)));
-        let complete = mapping_progressed(&before, after)?;
+        verify_runtime_initialized(&client, finalized)?;
         maintenance_marker(&client, None)?;
-        audit.step(
-            "progress",
-            serde_json::json!({"cursor": cursor, "complete": complete}),
-        );
-        if complete {
-            log::info!("EVM映射回填已全部完成，桌面维护任务结束");
-            return Ok(());
-        }
+        return Ok(());
     }
 }
 
@@ -926,8 +814,8 @@ pub(crate) fn new_full_with_network_reader(
 ) -> Result<TaskManager, ServiceError> {
     ensure_archive_role(&config)?;
     // 复用现有桌面接线识别本机任务，不增加服务器或外部RPC入口。 / Reuse the existing desktop wiring to identify local tasks without adding server or external RPC entrances.
-    let desktop_mapping = local_network.is_some();
-    let mapping_base = config.base_path.path().to_path_buf();
+    let desktop_initialization = local_network.is_some();
+    let initialization_base = config.base_path.path().to_path_buf();
     // 先装载可信 RPC 证书并取走端点，禁止上游 spawn_tasks 同时开启明文监听。 / First, load the trusted RPC certificate and remove the endpoint, and prohibit the upstream spawn_tasks from opening plaintext monitoring at the same time.
     // 进程内 RpcHandlers 仍正常创建，CLI 和桌面共用本服务入口。 / RpcHandlers is still created normally in the process, and CLI and desktop share the service entrance.
     let rpc_endpoints = config.rpc.addr.take().unwrap_or_default();
@@ -1139,7 +1027,7 @@ pub(crate) fn new_full_with_network_reader(
     }
 
     if let Some(rpc_tls) = rpc_tls {
-        // 原生TLS立即监听。Ethereum初始化、回填及同步独立，不能阻止节点就绪或关闭原生RPC。 / Native TLS listens immediately. Ethereum initialization, backfilling and synchronization are independent, which cannot prevent nodes from being ready or turning off native RPC.
+        // 原生 TLS 立即监听，Ethereum 索引初始化和同步在独立任务中运行。 / Native TLS starts immediately. Ethereum indexing and synchronization run in independent tasks.
         let native = (*rpc_handlers.handle()).clone();
         let (modules, updates) = tokio::sync::watch::channel(native.clone());
         let rpc_client = client.clone();
@@ -1203,16 +1091,16 @@ pub(crate) fn new_full_with_network_reader(
     // 本链制度要求"安装全节点软件即可参与挖矿"，不再依赖 authority 角色开关。 / This chain system requires "installing full-node software to participate in mining" and no longer relies on authority role switches.
     ensure_powr_key(&keystore)?;
 
-    if desktop_mapping {
+    if desktop_initialization {
         let client = client.clone();
         let pool = transaction_pool.clone();
         let keystore = keystore.clone();
         let sync = sync_service.clone();
         task_manager
             .spawn_handle()
-            .spawn_blocking("evm-mapping-backfill", None, async move {
-                let mut audit = MappingAudit::new(mapping_base);
-                let result = run_mapping_backfill(
+            .spawn_blocking("runtime-initialization", None, async move {
+                let mut audit = RuntimeInitializationAudit::new(initialization_base);
+                let result = run_runtime_initialization(
                     client,
                     pool,
                     keystore,
@@ -1224,7 +1112,7 @@ pub(crate) fn new_full_with_network_reader(
                 audit.finish(&result);
                 if let Err(error) = result {
                     // 维护失败只停止此任务，保留正常节点与全部共识安全检查。 / If the maintenance fails, only this task will be stopped, and the normal node and all consensus security checks will be kept.
-                    log::error!("桌面EVM回填维护停止: {error}");
+                    log::error!("Runtime首块初始化任务停止: {error}");
                 }
             });
     }

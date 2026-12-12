@@ -73,7 +73,6 @@ pub(crate) fn selected_access(
         person_cid: person.into(),
         role_code: role.into(),
         account_id: account.into(),
-        binding_revision: a.binding_revision.clone().ok_or("人员绑定版本缺失")?,
         activated_at_ms: 0,
     })
 }

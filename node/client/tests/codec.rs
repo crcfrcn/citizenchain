@@ -93,6 +93,35 @@ fn entity_layout_follows_value_type_even_when_pallet_names_change() {
 }
 
 #[test]
+fn reusing_pallet_index_does_not_merge_issuance_and_citizen_pay_storage() {
+    let metadata = runtime::Runtime::metadata_at_version(16).unwrap();
+    let historical_layout = |name: &str| {
+        let RuntimeMetadata::V16(mut view) = decode_runtime_metadata(metadata.as_slice()).unwrap()
+        else {
+            unreachable!("requested V16 metadata");
+        };
+        let issuance = view.pallets.iter_mut().find(|pallet| pallet.index == 23).unwrap();
+        issuance.name = name.into();
+        issuance.storage.as_mut().unwrap().prefix = name.into();
+        let bytes = RuntimeMetadataPrefixed(META_RESERVED, RuntimeMetadata::V16(view)).encode();
+        RuntimeStorage::from_metadata(&bytes).unwrap()
+    };
+    let former = historical_layout("OnchainIssuance");
+    let renamed = historical_layout("OnchainIssue");
+    let version = |name: &[u8]| nodedesktop::storage::prefix(name, b":__STORAGE_VERSION__:");
+    let old = version(b"OnchainIssuance");
+    let new = version(b"OnchainIssue");
+    let citizen_pay = version(b"CitizenPay");
+    let value = 0u16.encode();
+    let raw = BTreeMap::from([(old.clone(), None), (new.clone(), Some(value.clone()))]);
+    let read = |key: &[u8]| Ok((key == old).then(|| value.clone()));
+
+    let changes = former.transition_changes(&renamed, &raw, read).unwrap();
+    assert_eq!(changes, raw);
+    assert!(!changes.contains_key(&citizen_pay));
+}
+
+#[test]
 fn verified_prefix_move_is_not_an_immutable_write_but_ordinary_same_value_write_remains() {
     let original = runtime::Runtime::metadata_at_version(16).unwrap();
     let mut metadata = decode_runtime_metadata(original.as_slice()).unwrap();

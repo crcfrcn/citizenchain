@@ -1,4 +1,4 @@
-//! 以跨端黄金向量验证SCALE整数和字符串编码。 / Verify SCALE integer and string encoding with cross-end gold vector.
+//! 用跨端金标验证 SCALE 编码。 / Verify SCALE with cross-client golden vectors.
 
 use codec::{Compact, Encode};
 
@@ -9,11 +9,7 @@ const FIXTURE_PATH: &str = concat!(
 
 const UPDATE_ENV: &str = "SCALE_GOLDEN_UPDATE";
 
-/// `u64_le` 向量的上界。 / The upper bound of the `u64_le` vector.
-///
-/// 两端上界本就不同:TS 有 `Number.isSafeInteger` 守卫(2^53-1),Dart `int` 为 64 位 / The upper bounds at both ends are different: TS has `Number.isSafeInteger` guard (2^53-1), and Dart `int` is 64 bits.
-/// 有符号(2^63-1)。向量取二者交集,超过 2^53-1 会让 TS 侧恒红。实际字段(时间戳、 / There is a symbol (2^63-1). If the vector takes the intersection of the two, more than 2^53-1 will make the TS side always red. Actual field (time stamp,
-/// binding_revision)远小于此，该差异暂不构成问题,但向量不得跨过这条线。 / binding_revision) is much smaller than this, and the difference does not constitute a problem for the time being, but the vector must not cross this line.
+/// u64 金标上限取 JavaScript 安全整数 2^53−1。 / The u64 vectors stop at JavaScript’s safe integer limit of 2^53−1.
 const U64_SAFE_MAX: u64 = (1u64 << 53) - 1;
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -30,36 +26,35 @@ fn load_fixture() -> serde_json::Value {
     serde_json::from_str(&raw).expect("金标 fixture 不是合法 JSON")
 }
 
-/// compact<u32> 取值:三档分支(< 2^6 / < 2^14 / < 2^30)的两侧边界各取一对。 / Compact<u32> Take the value: Take a pair on each side of the two sides of the three-speed branch (< 2^6 / < 2^14 / < 2^30).
-/// 每一对跨越一次字节数跳变,手写实现把 `<` 写成 `<=` 立即暴露。 / Each pair crosses a byte number jump, and the handwriting implementation writes `<` as `<=` immediately exposed.
+/// 覆盖 2^6 和 2^14 两侧及 2^30 上限。 / Cover both sides of 2^6 and 2^14 and the upper limit at 2^30.
 fn compact_values() -> Vec<u32> {
     vec![
         0,
         1,
-        63, // 1 字节上界 / 1 byte upper boundary
-        64, // 2 字节下界 / 2 bytes lower boundary
+        63, // 单字节上限 / One-byte maximum
+        64, // 双字节下限 / Two-byte minimum
         255,
-        16_383, // 2 字节上界 / 2 byte upper boundary
-        16_384, // 4 字节下界 / 4-byte lower boundary
+        16_383, // 双字节上限 / Two-byte maximum
+        16_384, // 四字节下限 / Four-byte minimum
         65_535,
-        (1u32 << 30) - 1, // 4 字节上界(各端手写实现的支持上限) / 4-byte upper limit (support limit for handwriting at each end)
+        (1u32 << 30) - 1, // 四字节上限 / Four-byte maximum
     ]
 }
 
-/// SCALE 字符串取值:长度前缀跨档 + UTF-8 字节数 ≠ 字符数。 / SCALE string value: length prefix cross-file + UTF-8 number of bytes ≠ number of characters.
+/// 覆盖长度边界和多字节 UTF-8。 / Cover length boundaries and multibyte UTF-8.
 fn string_values() -> Vec<String> {
     vec![
         String::new(),
         "a".to_string(),
-        "x".repeat(63),                           // 长度前缀 1 字节上界 / Length prefix 1 byte upper bound
-        "x".repeat(64),                           // 长度前缀 2 字节下界 / Length prefix 2 bytes lower bound
-        "中华民族联邦共和国".to_string(),         // 每字符 3 字节 / 3 bytes per character
-        "公民🧪链".to_string(),                   // 含 4 字节中性 Unicode 码点 / Contains 4-byte neutral Unicode code points
-        "CN220-CTZN2-198805200-2026".to_string(), // 真实 CID 形态 / Real CID form
+        "x".repeat(63), // 单字节长度前缀上限 / One-byte length prefix maximum
+        "x".repeat(64), // 双字节长度前缀下限 / Two-byte length prefix minimum
+        "中华民族联邦共和国".to_string(), // 字符各占三字节 / Three bytes per character
+        "公民🧪链".to_string(), // 含四字节字符 / Includes a four-byte character
+        "CN220-CTZN2-198805200-2026".to_string(), // CID 样例 / CID example
     ]
 }
 
-/// u64 小端取值:字节序 + JS 安全整数边界。 / U64 small end value: byte order + JS secure integer boundary.
+/// 覆盖小端字节序和 JS 安全整数上限。 / Cover little-endian order and JavaScript’s safe integer limit.
 fn u64_values() -> Vec<u64> {
     vec![
         0,
@@ -72,7 +67,7 @@ fn u64_values() -> Vec<u64> {
     ]
 }
 
-/// 生成当前真值。返回 (compact, string, u64) 三组 JSON 数组。 / Generate the current true value. Return (compact, string, u64) three groups of JSON arrays.
+/// 生成紧凑整数、字符串和 u64 三组金标。 / Generate compact integer, string, and u64 vectors.
 fn compute_vectors() -> (
     Vec<serde_json::Value>,
     Vec<serde_json::Value>,
@@ -91,7 +86,7 @@ fn compute_vectors() -> (
     let strings = string_values()
         .into_iter()
         .map(|value| {
-            // Rust `String` 的 Encode 即 `Compact(len) ++ utf8`,与各端 scaleString 同构。 / The Encode of Rust `String` is `Compact(len) ++ utf8`, which is isomorphic with scaleString at each end.
+            // 字符串编码为紧凑字节长度加 UTF-8。 / Strings encode as a compact byte length followed by UTF-8.
             let encoded = value.encode();
             serde_json::json!({
                 "value": value,
@@ -104,7 +99,7 @@ fn compute_vectors() -> (
     let u64s = u64_values()
         .into_iter()
         .map(|value| {
-            // SCALE 对 u64 的 Encode 就是小端 8 字节,与各端 u64Le 同构。 / The Encode of SCALE for u64 is a small end of 8 bytes, which is ecomorphic to each end u64Le.
+            // SCALE u64 为八字节小端。 / SCALE u64 uses eight little-endian bytes.
             let encoded = value.encode();
             assert_eq!(
                 encoded,
@@ -170,9 +165,7 @@ fn scale_codec_golden_vectors() {
 
 #[test]
 fn compact_encoding_flags_match_the_two_bit_mode() {
-    // 独立于向量表的第二道锁:按 SCALE 规范推导,不看上面的取值集合。 / The second lock independent of the vector table: derived according to the SCALE specification, do not look at the value set above.
-    // compact 用低 2 位标记字节数(0b00=1B / 0b01=2B / 0b10=4B), / Compact mark the number of bytes with low 2 bits (0b00=1B / 0b01=2B / 0b10=4B),
-    // 手写实现最常见的错误就是这两位或移位写错。 / The most common error in handwriting implementation is these two or shift writing errors.
+    // 按规范独立检查低两位的编码模式。 / Independently verify the mode in the low two bits.
     for value in compact_values() {
         let encoded = Compact(value).encode();
         let mode = encoded[0] & 0b11;
@@ -200,8 +193,7 @@ fn compact_encoding_flags_match_the_two_bit_mode() {
 
 #[test]
 fn scale_string_is_compact_len_then_utf8() {
-    // 字符串编码 = compact(字节长度) ++ utf8。这里断言"长度前缀用的是**字节**数 / String encoding = compact (byte length) ++ utf8. Here, the prefix assertions "length" is used for **bytes**
-    // 而非字符数"——中文与 emoji 用例专门覆盖这一点,各端若误用字符数会立即暴露。 / Not the number of characters" - Chinese and emoji use cases specifically cover this point. If the number of characters is misused at each end, it will be exposed immediately.
+    // 中英文及多字节用例按 UTF-8 字节数编码长度。 / Encode lengths as UTF-8 byte counts for all string samples.
     for value in string_values() {
         let encoded = value.encode();
         let prefix = Compact(value.len() as u32).encode();

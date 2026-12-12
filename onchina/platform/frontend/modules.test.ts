@@ -245,6 +245,25 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
     await loader.initializeModules();
     for (const asset of assets) {
       for (const name of asset.exports) expect(typeof loader.moduleView(asset.id, name)).toBe('function');
+      if (asset.id === 'personal' || asset.id === 'citizenpay') {
+        if (asset.id === 'personal') {
+          expect(asset.workspace).toBe('PersonalWorkspace');
+          const View = loader.moduleView<Record<string, unknown>>('personal', 'PersonalWorkspace');
+          const auth = { accessToken: 'personal-module-fixture', cid: 'personal-cid', wallet: 'login-wallet',
+            mainWallet: 'main-wallet', genesisHash: 'registered-chain' };
+          const html = renderToString(React.createElement(View, { auth }));
+          expect(html).toContain('个人信息');
+          expect(html).toContain('公民付');
+          expect(html).toContain('main-wallet');
+        } else {
+          expect(asset.workspace).toBeNull();
+          const View = loader.moduleView<Record<string, unknown>>('citizenpay', 'CitizenPayPanel');
+          const html = renderToString(React.createElement(View, { accessToken: 'recipient-module-fixture' }));
+          expect(html).not.toContain('创建收款项目');
+        }
+        expect(sandbox.OnChinaPlatform.react).toBe(React);
+        continue;
+      }
       const golden = layout.capabilityCases.find(item => item.owner === asset.id);
       if (!golden) throw new Error('缺少模块工作台金标');
       const capabilities = { ...EMPTY_CAPABILITIES };

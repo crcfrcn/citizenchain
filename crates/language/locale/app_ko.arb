@@ -641,7 +641,7 @@
   "reviewClearingBankCid": "청산은행 CID",
   "reviewPreviousHash": "이전 해시",
   "reviewBillingPeriod": "청구기간",
-  "reviewBindingRevision": "바인딩 개정",
+
   "reviewDateOfBirth": "생년월일",
   "reviewPlaceOfBirth": "출생지",
   "reviewAddressCatalogHash": "주소 카탈로그 해시",
@@ -1020,7 +1020,7 @@
   "reviewEffectiveTimestamp": "발효 시각",
   "reviewExecutingNationalChain": "작업을 실행하는 국가의 체인",
   "reviewExecutiveInstitutionCid": "행정 기관의 CID",
-  "reviewExpectedBindingRevision": "예상 계정 연결 버전",
+
   "reviewPreRegistrationInstitutionFingerprint": "등록 전 기관 상태의 지문",
   "reviewGovernanceAction": "운영 관련 조치",
   "reviewVotingChamber": "표결원",
@@ -1127,7 +1127,7 @@
   "readTheOnChain": "제출하기 전에 온체인 수수료를 확인하세요",
   "yourDeviceDoesNot": "이 기기는 생체인증이나 기기 잠금 코드를 지원하지 않아 기기 잠금을 활성화할 수 없습니다.",
   " / 原岗位：": " / 이전 역할:",
-  " / 当前绑定版本：": " / 현재 바인딩 버전:",
+
   " 个）": " )",
   " 人）": " 사람들)",
   " 元": " 단위",
@@ -1147,7 +1147,7 @@
   "%，已包含在报价内。": "%, 이미 견적에 포함되어 있습니다.",
   "+ 添加清算行": "+ 은행 정산 추가",
   "/ 原岗位：": "/ 이전 역할: ",
-  "/ 当前绑定版本：": "/ 현재 바인딩 버전: ",
+
   "/99 字节": "/99바이트",
   "CC58 地址为空": "CC58 주소가 비어 있습니다.",
   "CC58 地址前缀无效，必须为 ": "유효하지 않은 CC58 접두사; 예상됨 ",

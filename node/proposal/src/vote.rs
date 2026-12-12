@@ -58,7 +58,6 @@ pub(crate) fn current_binding(
     binding: &FrozenVoteBinding,
 ) -> Result<(), String> {
     if voter.account_id.as_deref() != Some(binding.account_id.as_str())
-        || voter.binding_revision.as_deref() != Some(binding.binding_revision.as_str())
     {
         return Err("人员当前绑定已变化，原签名不能重提".into());
     }
@@ -110,10 +109,6 @@ fn prepare_binding(
         role_code: role.into(),
         account_id: wallet.into(),
         person_cid: voter.person_cid.clone().ok_or("历史钱包快照不可发新票")?,
-        binding_revision: voter
-            .binding_revision
-            .clone()
-            .ok_or("人员当前绑定版本缺失")?,
     };
     if frozen_ticket(&view, &binding)?.vote.is_some() {
         return Err("该冻结票据已经投票".into());

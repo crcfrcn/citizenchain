@@ -565,7 +565,7 @@ pub mod chain_runtime {
         "personal multisig is not supported by OnChina";
 
     /// 授权查询的所有数据均固定在同一个最终块。 / All the data of the authorized query is fixed in the same final block.
-    pub(crate) struct FinalizedChainView {
+    pub struct FinalizedChainView {
         pub(crate) rpc: LegacyRpcMethods<PolkadotConfig>,
         pub(crate) client: OnlineClient<PolkadotConfig>,
         pub(crate) block_hash: subxt::utils::H256,
@@ -614,7 +614,7 @@ pub mod chain_runtime {
     }
 
     impl FinalizedChainView {
-        pub(crate) async fn connect() -> Result<Self, String> {
+        pub async fn connect() -> Result<Self, String> {
             Self::connect_at(None).await
         }
 
@@ -649,7 +649,41 @@ pub mod chain_runtime {
             })
         }
 
-        pub fn storage(&self) -> ChainStorage {
+        pub fn block_height(&self) -> u32 {
+            self.block_number
+        }
+
+        pub fn hash(&self) -> [u8; 32] {
+            self.block_hash.0
+        }
+
+        pub fn genesis(&self) -> [u8; 32] {
+            self.client.genesis_hash().0
+        }
+
+        pub fn metadata(&self) -> subxt::Metadata {
+            self.client.metadata()
+        }
+
+        /// Resolve a canonical historical block under this verified finalized head.
+        pub async fn at_height(&self, height: u32) -> Result<Self, String> {
+            if height > self.block_number {
+                return Err("requested block is not finalized".into());
+            }
+            let hash = self.rpc.chain_get_block_hash(Some(height.into())).await
+                .map_err(|e| e.to_string())?.ok_or("finalized block unavailable")?;
+            let view = Self::connect_at(Some(hash.0)).await?;
+            if view.genesis() != self.genesis() || view.block_height() != height {
+                return Err("finalized history does not match the selected chain".into());
+            }
+            Ok(view)
+        }
+
+        pub async fn events(&self) -> Result<subxt::events::Events<PolkadotConfig>, String> {
+            self.client.events().at(self.block_hash).await.map_err(|e| e.to_string())
+        }
+
+            pub fn storage(&self) -> ChainStorage {
             ChainStorage::new(&self.client, self.block_hash)
         }
 
@@ -1309,7 +1343,7 @@ pub mod chain_runtime {
         institution_accounts_lookup_at(institution_code, cid_number, &finalized).await
     }
 
-    pub(crate) async fn institution_accounts_lookup_at(
+    pub async fn institution_accounts_lookup_at(
         institution_code: &[u8; 4],
         cid_number: &str,
         finalized: &FinalizedChainView,

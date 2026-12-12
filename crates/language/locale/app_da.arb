@@ -946,7 +946,7 @@
   "reviewItemCount": "Vareantal",
   "reviewPaymentAssetContract": "Kontrakt om betalingsaktiver",
   "reviewChapterCount": "Kapitelantal",
-  "reviewExpectedBindingRevision": "Forventet bindende revision",
+
   "reviewOffChainFeeRate": "Gebyrsats uden for kæden",
   "reviewProductToRelease": "Produkt til frigivelse",
   "reviewTierId": "Niveau-id",
@@ -1050,7 +1050,7 @@
   "reviewAllocationCount": "Tildelingsantal",
   "reviewVoteChoice": "Afgivet stemme",
   "reviewPreviousHash": "Tidligere hash",
-  "reviewBindingRevision": "Version af tilknytningen",
+
   "reviewAddressCatalogHash": "Adressekatalog-hash",
   "reviewAddressCatalogVersion": "Adressekatalogversion",
   "reviewSexOnCitizenRecord": "Køn i borgerregisteret",

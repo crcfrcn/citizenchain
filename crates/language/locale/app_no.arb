@@ -727,7 +727,7 @@
   "reviewNodeCategory": "Nodekategori",
   "reviewDestinationNationalChain": "Destinasjon nasjonal kjede",
   "reviewExecutiveInstitutionCid": "Utøvende institusjon CID",
-  "reviewExpectedBindingRevision": "Forventet bindende revisjon",
+
   "reviewExpectedPrice": "Forventet pris",
   "reviewPreRegistrationInstitutionFingerprint": "Forhåndsregistrering institusjon fingeravtrykk",
   "reviewExpirationTime": "Utløpstid",
@@ -1043,7 +1043,7 @@
   "reviewAssetOriginChainGenesis": "Hashen til genesisblokken på kjeden der eiendelen ble utstedt",
   "reviewDeletionBatch": "Gruppe som skal slettes",
   "reviewPreviousHash": "Forrige hash",
-  "reviewBindingRevision": "Versjon av tilknytningen",
+
   "reviewAddressCatalogHash": "Adressekataloghash",
   "reviewAddressCatalogVersion": "Adressekatalogversjon",
   "reviewCitizenchainGenesisHash": "Hashen til genesisblokken for CitizenChain",

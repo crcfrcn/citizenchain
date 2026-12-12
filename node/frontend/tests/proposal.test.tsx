@@ -37,7 +37,7 @@ it.each([0, 1])('提案类型 %i 只允许链上确认未投票的人员岗位�
           meta: { proposalId: '7', kind, stage: kind, status: 0, subjectCidNumbers: [cidNumber] },
           voterRoleSubjects: [{ cidNumber, roleCode }],
           frozenVoteView: { genesisHash: '0xchain', blockHash: '0xfinal', blockNumber: '5', endBlock: '100', kind, stage: kind, status: 0, actorCidNumber: cidNumber, scopeError: null,
-            roles: [{ cidNumber, roleCode, error: null, voters: accounts.map(accountId => ({ personCid:'person-'+accountId,accountId, bindingRevision: '1', vote: votes.get(accountId) ?? null, voteError: accountId === failed ? '合成RPC失败' : null })) }] },
+            roles: [{ cidNumber, roleCode, error: null, voters: accounts.map(accountId => ({ personCid:'person-'+accountId,accountId, vote: votes.get(accountId) ?? null, voteError: accountId === failed ? '合成RPC失败' : null })) }] },
         };
       case 'get_proposal_display': return null;
       case 'get_institution_roles': return {cidNumber,roles:[]};
@@ -56,7 +56,7 @@ it.each([0, 1])('提案类型 %i 只允许链上确认未投票的人员岗位�
   });
 
   render(<ProposalDetailPage proposalId={"7"} cidNumber={cidNumber}
-    roleSigners={accounts.map((accountId) => ({personCid:'person-'+accountId,roleCode,bindingRevision:'1',permissions:[], accountId, roleName: '' }))}
+    roleSigners={accounts.map((accountId) => ({personCid:'person-'+accountId,roleCode,permissions:[], accountId, roleName: '' }))}
     onBack={() => {}} />);
   await screen.findByRole('heading', { name: '管理员投票状态（4 人）' });
   expect(screen.getAllByText('未填写')).toHaveLength(4);
@@ -118,7 +118,7 @@ it.each(['transferDetail', 'safetyFundDetail', 'runtimeUpgradeDetail'])(
 );
 
 const oldWallet = '0x' + '11'.repeat(32);
-const frozenBinding = { genesisHash: 'chain-A', proposalId: '7', cidNumber: 'original-CID', roleCode: 'OLD_ROLE', personCid:'fixture-person',accountId: oldWallet, bindingRevision: '9007199254740993' };
+const frozenBinding = { genesisHash: 'chain-A', proposalId: '7', cidNumber: 'original-CID', roleCode: 'OLD_ROLE', personCid:'fixture-person',accountId: oldWallet };
 const fixtureB64 = (value: number, length: number) => btoa(String.fromCharCode(...Array(length).fill(value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const oldWalletQr = fixtureB64(0x11,32);
 const originalExpiresAt = Math.floor(Date.now()/1000)+300;
@@ -130,7 +130,7 @@ function renderFrozenFlow(onSuccess=vi.fn(),onClose=vi.fn()) {
   return { ...render(<VoteSigningFlow proposalId="7" proposalKind={0} cidNumber={frozenBinding.cidNumber}
     roleSigners={[{...frozenBinding,roleName:'原岗位',permissions:[]}]} frozenTicket={frozenBinding} onClose={onClose} onSuccess={onSuccess} />), onSuccess, onClose };
 }
-it('响应丢失保留原人员绑定版本、nonce、调用及签名，恢复不重新准备且不伪造hash', async () => {
+it('响应丢失保留原人员、钱包、nonce、调用及签名，恢复不重新准备且不伪造hash', async () => {
   let attempts=0;
   mocks.invoke.mockImplementation(async (command:string) => {
     if(command==='build_vote_request') return originalRequest;
@@ -179,15 +179,15 @@ it('同人跨岗位保留两张冻结票，前端外传钱包不能改写冻结�
   const cid='original-CID';
   mocks.invoke.mockImplementation(async (c:string) => {
     if(c==='get_proposal_display') return null;
-    if(c==='get_proposal_detail') return {meta:{proposalId:'7',kind:0,stage:0,status:0,actorCidNumber:cid,subjectCidNumbers:[cid]},voterRoleSubjects:[],frozenVoteView:{genesisHash:'A',blockHash:'final',blockNumber:'1',endBlock:'100',kind:0,stage:0,status:0,scopeError:null,actorCidNumber:cid,roles:[{cidNumber:cid,roleCode:'ROLE_1',error:null,voters:[{personCid:'fixture-person',accountId:oldWallet,bindingRevision:'1',vote:false,voteError:null}]},{cidNumber:cid,roleCode:'ROLE_2',voters:[{personCid:'fixture-person',accountId:oldWallet,bindingRevision:null,vote:null,voteError:null}],error:'人员当前绑定缺失'}]}};
-    if(c==='get_institution_roles')return {cidNumber:cid,roles:[{roleCode:'ROLE_1',roleName:'委员',assignments:[{personCid:'new-person',accountId:'0x'+'33'.repeat(32),bindingRevision:'1',familyName:'新',givenName:'任'}]}]};
+    if(c==='get_proposal_detail') return {meta:{proposalId:'7',kind:0,stage:0,status:0,actorCidNumber:cid,subjectCidNumbers:[cid]},voterRoleSubjects:[],frozenVoteView:{genesisHash:'A',blockHash:'final',blockNumber:'1',endBlock:'100',kind:0,stage:0,status:0,scopeError:null,actorCidNumber:cid,roles:[{cidNumber:cid,roleCode:'ROLE_1',error:null,voters:[{personCid:'fixture-person',accountId:oldWallet,vote:false,voteError:null}]},{cidNumber:cid,roleCode:'ROLE_2',voters:[{personCid:'fixture-person',accountId:null,vote:null,voteError:null}],error:'人员当前绑定缺失'}]}};
+    if(c==='get_institution_roles')return {cidNumber:cid,roles:[{roleCode:'ROLE_1',roleName:'委员',assignments:[{personCid:'new-person',accountId:'0x'+'33'.repeat(32),familyName:'新',givenName:'任'}]}]};
     if(c==='get_account_balances')return {};
     throw new Error('非预期调用');
   });
-  render(<ProposalDetailPage proposalId="7" cidNumber={cid} roleSigners={[{personCid:'new-person',bindingRevision:'1',roleCode:'ROLE_1',permissions:[],accountId:'0x'+'33'.repeat(32),roleName:'新任'}]} onBack={()=>{}} />);
+  render(<ProposalDetailPage proposalId="7" cidNumber={cid} roleSigners={[{personCid:'new-person',roleCode:'ROLE_1',permissions:[],accountId:'0x'+'33'.repeat(32),roleName:'新任'}]} onBack={()=>{}} />);
   await screen.findByRole('heading',{name:'管理员投票状态（1 人）'});
   expect(document.querySelectorAll('.proposal-detail-vote-grid > .institution-assignment-card')).toHaveLength(2);
-  expect(screen.getAllByText(accountIdToCc58(oldWallet))).toHaveLength(2);
+  expect(screen.getAllByText(accountIdToCc58(oldWallet))).toHaveLength(1);
   expect(screen.queryByText(accountIdToCc58('0x'+'33'.repeat(32)))).toBeNull();
   expect(screen.queryByText('新任')).toBeNull();
   expect(screen.queryByRole('button',{name:'投票'})).toBeNull();
@@ -210,12 +210,12 @@ it('切换提案后丢弃旧提案迟到结果', async () => {
 function cardProposal(cid='card-cid',id='7'){
  return {meta:{proposalId:id,kind:0,stage:0,status:0,actorCidNumber:cid,subjectCidNumbers:[cid]},voterRoleSubjects:[],fullName:cid,
  frozenVoteView:{genesisHash:'chain',blockHash:'final',blockNumber:'1',endBlock:'100',kind:0,stage:0,status:0,scopeError:null,actorCidNumber:cid,
- roles:[{cidNumber:cid,roleCode:'COMMITTEE_MEMBER',error:null,voters:[{personCid:'person-1',accountId:oldWallet,bindingRevision:'1',vote:null,voteError:null}]}]}};
+ roles:[{cidNumber:cid,roleCode:'COMMITTEE_MEMBER',error:null,voters:[{personCid:'person-1',accountId:oldWallet,vote:null,voteError:null}]}]}};
 }
 function cardRoles(cid='card-cid'){
  return {cidNumber:cid,roles:[{roleCode:'COMMITTEE_MEMBER',roleName:'委员',seats:19,termRequired:false,assignments:[
-  {personCid:'person-1',accountId:oldWallet,bindingRevision:'1',familyName:'合成',givenName:'委员',assignmentSourceLabel:'创世',assignmentSourceRef:'0xdeadbeef',termStart:0,termEnd:0},
-  {personCid:'extra-current',accountId:'0x'+'33'.repeat(32),bindingRevision:'1',familyName:'额外',givenName:'现任',assignmentSourceLabel:'注册局',termStart:0,termEnd:0},
+  {personCid:'person-1',accountId:oldWallet,familyName:'合成',givenName:'委员',assignmentSourceLabel:'创世',assignmentSourceRef:'0xdeadbeef',termStart:0,termEnd:0},
+  {personCid:'extra-current',accountId:'0x'+'33'.repeat(32),familyName:'额外',givenName:'现任',assignmentSourceLabel:'注册局',termStart:0,termEnd:0},
  ]}]};
 }
 it('投票详情恢复原卡片资料、方形序号和右侧操作，现任目录不能增加原票据',async()=>{
@@ -241,8 +241,8 @@ it('展示资料读取失败仍保留原投票卡片及资格，缺失余额显�
  expect(view.container.querySelector('.institution-assignment-account')?.textContent).toContain('账户余额:—');
  expect(screen.queryByText('0.00 元')).toBeNull();view.unmount();
 });
-it('姓名只匹配同一人员与绑定版本，不能用同钱包现任或旧绑定填充',async()=>{
- const roles=cardRoles();roles.roles[0].assignments[0].bindingRevision='2';
+it('姓名只匹配同一人员与当前钱包',async()=>{
+ const roles=cardRoles();roles.roles[0].assignments[0].accountId='0x'+'42'.repeat(32);
  mocks.invoke.mockImplementation(async(c:string)=>c==='get_proposal_detail'?cardProposal():c==='get_institution_roles'?roles:c==='get_account_balances'?{[oldWallet]:'0'}:null);
  const view=render(<ProposalDetailPage proposalId="7" cidNumber="card-cid" roleSigners={[]} onBack={()=>{}}/>);
  await screen.findByText('0.00 元');expect(screen.queryByText('合成委员')).toBeNull();expect(screen.getByText('未填写')).toBeTruthy();
@@ -294,7 +294,7 @@ it('投票详情恢复原四列自适应卡片与方形序号样式',()=>{
 
 
 it('原票据没有个人CID时身份CID号显示未知，不用账户或现任CID替代',async()=>{
- const data=cardProposal();Object.assign(data.frozenVoteView.roles[0].voters[0],{personCid:null,bindingRevision:null});
+ const data=cardProposal();Object.assign(data.frozenVoteView.roles[0].voters[0],{personCid:null});
  mocks.invoke.mockImplementation(async(c:string)=>c==='get_proposal_detail'?data:c==='get_institution_roles'?cardRoles():c==='get_account_balances'?{[oldWallet]:'0'}:null);
  const page=render(<ProposalDetailPage proposalId="7" cidNumber="card-cid" roleSigners={[]} onBack={()=>{}}/>);
  await screen.findByText('0.00 元');

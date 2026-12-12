@@ -1000,7 +1000,7 @@
   "reviewAssetDescription": "சொத்து விளக்கம்",
   "reviewClearingBankCid": "க்ளியர் பேங்க் CID",
   "reviewDeletionBatch": "நீக்குதல் தொகுதி",
-  "reviewBindingRevision": "பிணைப்பு திருத்தம்",
+
   "reviewAddressCatalogHash": "முகவரி அட்டவணை ஹாஷ்",
   "reviewAddressCatalogVersion": "முகவரி பட்டியல் பதிப்பு",
   "reviewChapterCount": "அத்தியாய எண்ணிக்கை",
@@ -1011,7 +1011,7 @@
   "reviewDestinationNationalChain": "இலக்கு தேசிய சங்கிலி",
   "reviewExecutingNationalChain": "தேசிய சங்கிலியை செயல்படுத்துதல்",
   "reviewExecutiveInstitutionCid": "நிர்வாக நிறுவனம் CID",
-  "reviewExpectedBindingRevision": "எதிர்பார்க்கப்படும் பிணைப்பு திருத்தம்",
+
   "reviewPreRegistrationInstitutionFingerprint": "முன் பதிவு நிறுவன கைரேகை",
   "reviewFeePolicy": "கட்டணக் கொள்கை",
   "reviewFullInstitutionNameIn": "உள்ளூர் மொழியில் முழு நிறுவனத்தின் பெயர்",

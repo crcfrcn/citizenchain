@@ -1,8 +1,9 @@
+import { moduleView } from './modules';
 import React from 'react';
 import type { AdminAuth } from './auth';
 import type { PrepareInstitutionChainOutput, InstitutionAccount, MultisigChainStatus } from './orgs';
 import { adminRequest, ApiError } from './http';
-import { Button, Popconfirm, Table, Tag, Form, Input, Modal, Typography, Alert, Card, Descriptions, Select, Space } from 'antd';
+import { Button, Popconfirm, Table, Tag, Form, Input, Modal, Typography, Alert, Card, Descriptions, Select, Space, Tabs } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { tryEncodeCc58, IdentityCidText } from './codes';
 import { useEffect, useState, Fragment, useRef } from 'react';
@@ -359,6 +360,40 @@ export type AccountManageSectionProps = {
   auth: AdminAuth;
 };
 
+export function InstitutionAccountTabs({ auth, cidNumber, children }: {
+  auth: AdminAuth;
+  cidNumber: string;
+  children: React.ReactNode;
+}) {
+  const key = `${auth.accessToken}:${auth.roleCode}:${cidNumber}`;
+  const [authorized, setAuthorized] = useState('');
+  let Panel: React.ComponentType<{ accessToken: string; institutionAuth: AdminAuth }> | undefined;
+  if (cidNumber && auth.institutionCidNumber === cidNumber) {
+    try {
+      Panel = moduleView('citizenpay', 'CitizenPayPanel');
+    } catch {
+      // The account list remains usable if the shared module is unavailable.
+    }
+  }
+  const available = Boolean(Panel);
+  useEffect(() => {
+    if (!available) return;
+    const abort = new AbortController();
+    adminRequest<{ cid: string; kind: string }>('/api/citizenpay/context', auth, { signal: abort.signal })
+      .then(scope => {
+        if (!abort.signal.aborted && scope.kind === 'institution' && scope.cid === cidNumber) setAuthorized(key);
+      }).catch(() => {
+        if (!abort.signal.aborted) setAuthorized('');
+      });
+    return () => abort.abort();
+  }, [available, key, auth, cidNumber]);
+  if (!Panel || key !== authorized) return <>{children}</>;
+  return <Tabs key={key} items={[
+    { key: 'accounts', label: '账户列表', children },
+    { key: 'citizenpay', label: '公民付', children: <Panel accessToken={auth.accessToken} institutionAuth={auth} /> },
+  ]} />;
+}
+
 export function AccountManageSection({ auth }: AccountManageSectionProps) {
   const [cidNumber, setCidNumber] = useState('');
   const [fullName, setFullName] = useState('');
@@ -438,7 +473,9 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
           maxLength={64}
           style={{ maxWidth: 320 }}
         />
-        <AccountList accounts={accounts} loading={loading} canDelete onDelete={onDeleteAccount} />
+        <InstitutionAccountTabs auth={auth} cidNumber={cidNumber}>
+          <AccountList accounts={accounts} loading={loading} canDelete onDelete={onDeleteAccount} />
+        </InstitutionAccountTabs>
       </Space>
       <CreateAccountModal
         auth={auth}

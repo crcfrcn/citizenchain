@@ -1,5 +1,4 @@
-# QR_V1 扫码展示字段中文名唯一真源。 / QR_V1 Scan the code to display the unique true source of the Chinese name of the field.
-# decoder 输出字段必须在这里登记；未登记时扫码端红色拒绝。 / Register every decoder output field here; the scanner must reject unregistered fields with a red status.
+# 登记审阅字段的中文名。扫码端拒绝未登记字段。 / Register Chinese review labels. Scanners reject unregistered fields.
 
 - field_key: account_id
   field_label_zh: 账户
@@ -33,8 +32,6 @@
   field_label_zh: 投票意见
 - field_key: beneficiary_account_id
   field_label_zh: 收款账户
-- field_key: binding_revision
-  field_label_zh: 绑定版本
 - field_key: catalog_hash
   field_label_zh: 地址库哈希
 - field_key: catalog_version
@@ -107,8 +104,6 @@
   field_label_zh: 目标服务器 IP
 - field_key: task_id
   field_label_zh: 控制台任务编号
-- field_key: expected_binding_revision
-  field_label_zh: 预期绑定版本
 - field_key: current_account_id
   field_label_zh: 当前绑定账户
 - field_key: current_default_account_id
@@ -284,7 +279,7 @@
 - field_key: recovery_hash
   field_label_zh: 本次申请随机摘要
 
-# 统一机构登记call 9的状态锁及显式初始化配置。 / Unified institutional registration call 9 status lock and explicit initialization configuration.
+# 机构登记调用 9 的状态锁与初始化字段。 / State lock and initialization fields for institution registration call 9.
 - field_key: expected_state_hash
   field_label_zh: 登记前机构状态指纹
 - field_key: initial_threshold

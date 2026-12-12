@@ -291,8 +291,8 @@ fn revoke_identity_marks_status_and_removes_effective_population() {
             &citizen_cid_number("REVOKE")
         )));
         assert_eq!(
-            BindingRevisionByCid::<Test>::get(cid(&citizen_cid_number("REVOKE"))),
-            Some(2)
+            AccountIdByCid::<Test>::get(cid(&citizen_cid_number("REVOKE"))),
+            Some(1)
         );
         assert_eq!(CountryVotingCount::<Test>::get(), 0);
         assert!(Identity::voting_subject(&1, &town_scope()).is_none());
@@ -300,7 +300,7 @@ fn revoke_identity_marks_status_and_removes_effective_population() {
         let cid_number = cid(&citizen_cid_number("REVOKE"));
         let identity_before = VotingIdentityByCid::<Test>::get(&cid_number);
         let record_before = CidRegistry::<Test>::get(&cid_number);
-        let revision_before = BindingRevisionByCid::<Test>::get(&cid_number);
+        let wallets_before = Identity::binding_accounts(&cid_number);
         assert_noop!(
             Identity::revoke_identity(
                 RuntimeOrigin::signed(100),
@@ -316,8 +316,8 @@ fn revoke_identity_marks_status_and_removes_effective_population() {
         );
         assert_eq!(CidRegistry::<Test>::get(&cid_number), record_before);
         assert_eq!(
-            BindingRevisionByCid::<Test>::get(&cid_number),
-            revision_before
+            Identity::binding_accounts(&cid_number),
+            wallets_before
         );
         assert_eq!(CountryVotingCount::<Test>::get(), 0);
     });

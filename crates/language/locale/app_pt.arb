@@ -1020,7 +1020,7 @@
   "reviewActingProvince": "Província que realiza a operação",
   "reviewActingRoleCode": "Código do cargo que realiza a operação",
   "reviewDeletionBatch": "Lote de exclusão",
-  "reviewBindingRevision": "Versão da vinculação",
+
   "reviewAddressCatalogHash": "Hash do catálogo de endereços",
   "reviewAddressCatalogVersion": "Versão do catálogo de endereços",
   "reviewSexOnCitizenRecord": "Sexo no registro do cidadão",
@@ -1030,7 +1030,7 @@
   "reviewCurrentLinkedAccount": "Conta vinculada atual",
   "reviewEligibleVoterCount": "Número de eleitores habilitados",
   "reviewExecutingNationalChain": "Cadeia nacional que executa a operação",
-  "reviewExpectedBindingRevision": "Versão esperada da vinculação",
+
   "reviewPreRegistrationInstitutionFingerprint": "Impressão digital do estado da instituição antes do registro",
   "reviewExpirationTime": "Data e hora de expiração",
   "reviewFullInstitutionNameIn281": "Nome completo da instituição em inglês",
@@ -1127,7 +1127,7 @@
   "estimatedOnChainFee": "Taxa estimada na cadeia: {arg0} yuans",
   "yourDeviceDoesNot": "Este dispositivo não oferece autenticação biométrica nem código de desbloqueio. O Bloqueio do dispositivo não pode ser ativado.",
   " / 原岗位：": " / Função anterior:",
-  " / 当前绑定版本：": " / Versão de vinculação atual:",
+
   " 个）": " )",
   " 人）": " pessoas)",
   " 元": " unidades",
@@ -1147,7 +1147,7 @@
   "%，已包含在报价内。": "%, já incluído na cotação.",
   "+ 添加清算行": "+ Adicionar banco de limpeza",
   "/ 原岗位：": "/ Função anterior: ",
-  "/ 当前绑定版本：": "/ Versão de vinculação atual: ",
+
   "/99 字节": "/99 bytes",
   "CC58 地址为空": "O endereço CC58 está vazio",
   "CC58 地址前缀无效，必须为 ": "Prefixo CC58 inválido; esperado ",

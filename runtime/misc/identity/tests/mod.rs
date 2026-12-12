@@ -320,13 +320,20 @@ fn valid_signature() -> pallet::SignatureOf<Test> {
     b"valid".to_vec().try_into().expect("signature should fit")
 }
 
-// 自助换绑与注册局换绑分别编码，只有注册局保留expires_at。 / Self-service binding and registry binding are coded separately, and only the registry retains expires_at.
+fn signed_wallets(cid_number: &CidNumberBound) -> [Option<u64>; 3] {
+    let main = AccountIdByCid::<Test>::get(cid_number);
+    let [first, second] = BackupAccountsByCid::<Test>::get(cid_number)
+        .map(|accounts| accounts.map(Some))
+        .unwrap_or([None, None]);
+    [main, first, second]
+}
+
 fn self_rebind_signature(
     signer_account_id: u64,
     cid_number: &[u8],
     current_account_id: u64,
     new_account_id: u64,
-    expected_binding_revision: u64,
+    expires_at: u64,
 ) -> pallet::SignatureOf<Test> {
     let payload = SelfRebindAuthorization {
         mode: RebindMode::SelfSigned,
@@ -335,7 +342,8 @@ fn self_rebind_signature(
         slot: CidSlot::Main,
         current_account_id,
         new_account_id,
-        expected_binding_revision,
+        accounts: signed_wallets(&cid(cid_number)),
+        expires_at,
     }
     .encode();
     rebind_signature_bytes(&signer_account_id, &payload)
@@ -354,7 +362,6 @@ fn rebind_authorization(
     cid_number: &[u8],
     current_account_id: u64,
     new_account_id: u64,
-    expected_binding_revision: u64,
     expires_at: u64,
 ) -> CidRebindAuthorization<<Test as frame_system::Config>::Hash, u64> {
     CidRebindAuthorization {
@@ -363,7 +370,7 @@ fn rebind_authorization(
         slot: CidSlot::Main,
         current_account_id,
         new_account_id,
-        expected_binding_revision,
+        accounts: signed_wallets(&cid(cid_number)),
         expires_at,
     }
 }
@@ -373,14 +380,12 @@ fn rebind_signature(
     cid_number: &[u8],
     current_account_id: u64,
     new_account_id: u64,
-    expected_binding_revision: u64,
     expires_at: u64,
 ) -> pallet::SignatureOf<Test> {
     let payload = rebind_authorization(
         cid_number,
         current_account_id,
         new_account_id,
-        expected_binding_revision,
         expires_at,
     )
     .encode();
@@ -412,7 +417,7 @@ fn occupy_signature(
         genesis_hash: System::block_hash(0),
         cid_number: cid(cid_number),
         accounts,
-        expected_binding_revision: 0,
+        add_backups: false,
         expires_at,
     }.encode();
     accounts.map(|account| {
@@ -479,7 +484,7 @@ fn town_scope() -> PopulationScope {
 
 // ─── CidCount 有效 CID 计数 ───────────────────────────────────────── / ─── CidCount Effective CID Count ──────────────────────────────────
 
-// ───────────────── 身份写入防重放：版本 / 时间窗 ───────────────── / ─────────────── Identity written to prevent replay: version / time window ───────────────
+// ───────────────── CID 授权用途、钱包名单与有效时间 ───────────────── / ─────────────── CID authorization scope, wallet roster, and validity ───────────────
 
 mod authorization;
 mod population;

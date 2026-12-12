@@ -1,27 +1,39 @@
-//! 组织QR_V1码型、动作、中文字段及签名判定的宿主协议真源。 / The host protocol source of truth for QR_V1 code types, actions, Chinese field names, and signing decisions.
+//! 签名与 QR_V1 协议。 / Signing and QR_V1 protocol.
+
+#![cfg_attr(not(any(feature = "registry", feature = "transport")), no_std)]
+
+#[cfg(feature = "signing")]
+extern crate alloc;
 
 #[cfg(feature = "registry")]
-pub mod codec;
-#[cfg(feature = "registry")]
-pub mod decision;
-#[cfg(feature = "registry")]
-pub mod export;
+pub mod qr;
 #[cfg(feature = "registry")]
 pub mod registry;
+#[cfg(any(feature = "registry", feature = "signing"))]
+pub mod sign;
 #[cfg(feature = "transport")]
 pub mod transport;
-#[cfg(feature = "transport")]
-pub mod wasm;
 
 #[cfg(feature = "registry")]
-pub use codec::{
-    b64_to_prefixed_hex, bytes_to_b64, decode_node_deploy_intent, encode_node_deploy_intent,
-    node_deploy_signing_preimage, public_key_b64, validate_qr_value, CodecError,
-    NodeDeployIntent, NodeDeployKind, NODE_DEPLOY_SIGNING_DOMAIN, PUBLIC_KEY_BYTES, QR_V1,
+pub use qr as codec;
+#[cfg(feature = "registry")]
+pub use qr as decision;
+#[cfg(feature = "registry")]
+pub use registry as export;
+#[cfg(feature = "transport")]
+pub use transport::wasm;
+
+#[cfg(feature = "registry")]
+pub use qr::{
+    b64_to_prefixed_hex, bytes_to_b64, public_key_b64, validate_qr_value, CodecError,
+    SignDecision, SignNormal, SignReject, PUBLIC_KEY_BYTES, QR_V1,
     SIGNATURE_BYTES,
 };
 #[cfg(feature = "registry")]
-pub use decision::{SignDecision, SignNormal, SignReject};
+pub use sign::{
+    decode_node_deploy_intent, encode_node_deploy_intent, node_deploy_signing_preimage,
+    NodeDeployIntent, NodeDeployKind, NODE_DEPLOY_SIGNING_DOMAIN,
+};
 #[cfg(feature = "registry")]
 pub use registry::{
     action_by_code, action_by_key, field_label_zh, kind_by_code, kinds, reject_reason_zh,

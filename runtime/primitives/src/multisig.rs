@@ -1,4 +1,4 @@
-//! 多签治理跨 pallet 共用 trait 与轻量类型。 / Multi-sign governance cross-pallet shared trait and lightweight type.
+//! 多签共用的账户校验、配置和快照。 / Shared multisig account checks, configuration, and snapshots.
 
 use codec::{Decode, Encode, MaxEncodedLen};
 use frame_support::pallet_prelude::DecodeWithMemTracking;
@@ -6,12 +6,11 @@ use scale_info::TypeInfo;
 use sp_runtime::Debug;
 use sp_std::vec::Vec;
 
-/// 个人成员名册及冻结投票快照的唯一人数上限，与机构岗位人数无关。 / The only upper limit of the individual member roster and the frozen voting snapshot has nothing to do with the number of institutional positions.
+/// 个人多签名册与投票快照共用的人数上限。 / Shared limit for personal multisig rosters and vote snapshots.
 pub const MAX_PERSONAL_ADMINS: u32 = 64;
 
-// 地址校验与资金保护抽象。 / Address verification and fund protection abstraction.
 
-/// 账户地址合法性校验。 / Verify the legitimacy of the account address.
+/// 检查账户是否合法。 / Check whether the account is valid.
 pub trait AccountValidator<AccountId> {
     fn is_valid(address: &AccountId) -> bool;
 }
@@ -22,7 +21,7 @@ impl<AccountId> AccountValidator<AccountId> for () {
     }
 }
 
-/// 制度保留账户校验。 / The system retains account verification.
+/// 检查账户是否为制度保留地址。 / Check whether the address is reserved.
 pub trait ReservedAccountGuard<AccountId> {
     fn is_reserved(address: &AccountId) -> bool;
 }
@@ -33,7 +32,7 @@ impl<AccountId> ReservedAccountGuard<AccountId> for () {
     }
 }
 
-/// 转出源地址保护。 / Transfer the source address protection.
+/// 检查账户是否受保护。 / Check whether the account is protected.
 pub trait ProtectedSourceChecker<AccountId> {
     fn is_protected(address: &AccountId) -> bool;
 }
@@ -44,9 +43,8 @@ impl<AccountId> ProtectedSourceChecker<AccountId> for () {
     }
 }
 
-// 多签账户管理员配置类型。 / Multi-sign account administrator configuration type.
 
-/// 多签账户的管理员配置快照。 / The administrator configuration snapshot of the multi-sign account.
+/// 多签管理员配置。 / Multisig administrator configuration.
 #[derive(
     Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, MaxEncodedLen, PartialEq, Eq,
 )]
@@ -60,7 +58,7 @@ where
     pub threshold: u32,
 }
 
-/// 不带 BoundedVec 约束的 trait 返回快照。 / The trait without BoundedVec constraints returns a snapshot.
+/// 以普通向量返回的管理员配置快照。 / Administrator snapshot returned with an unbounded vector.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MultisigConfigSnapshot<AccountId> {
     pub admins: Vec<AccountId>,

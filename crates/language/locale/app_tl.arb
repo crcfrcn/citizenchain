@@ -739,7 +739,7 @@
   "reviewStablecoinRecipientAddress": "Address ng tatanggap ng Stablecoin",
   "reviewCreatePersonalMultisigAdmins": "Gumawa ng personal na multisig na “{arg0}” ({arg1} mga admin, regular na threshold {arg2}, unanimous consent para sa pagpaparehistro, magdeposito {arg3} {arg4})",
   "reviewExpectedPrice": "Inaasahang presyo",
-  "reviewBindingRevision": "Nagbubuklod na rebisyon",
+
   "reviewCloseAsset": "Isara ang asset #{arg0}",
   "signingResponse": "Resulta ng lagda",
   "reviewCancelApprovedProposal": "Kanselahin ang naaprubahang panukala",
@@ -1066,7 +1066,7 @@
   "reviewContactsAndRevisionsTo": "Mga contact at rebisyon na tatanggalin",
   "reviewCurrentLinkedAccount": "Kasalukuyang naka-link na account",
   "reviewExecutingNationalChain": "Pambansang chain na nagsasagawa ng operasyon",
-  "reviewExpectedBindingRevision": "Inaasahang bersyon ng pag-link ng account",
+
   "reviewPreRegistrationInstitutionFingerprint": "Fingerprint ng estado ng institusyon bago mairehistro",
   "reviewFullInstitutionNameIn281": "Buong pangalan ng institusyon sa English",
   "reviewFullInstitutionNameIn282": "Buong pangalan ng institusyon sa Chinese",

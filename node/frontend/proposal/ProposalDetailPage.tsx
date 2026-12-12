@@ -35,11 +35,11 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
   const [displayMeta, setDisplayMeta] = useState<import('./types').ProposalDisplayMeta | null>(null);
   const epoch = useRef(0);
   const previousChain = useRef<string | null>(null);
-  const signersKey = JSON.stringify(externalSigners.map(s => [s.personCid, s.roleCode, s.accountId, s.bindingRevision]).sort());
+  const signersKey = JSON.stringify(externalSigners.map(s => [s.personCid, s.roleCode, s.accountId]).sort());
   const displayCid = externalCidNumber ?? info?.meta.actorCidNumber ?? info?.meta.subjectCidNumbers[0];
   const displayRoles = info?.frozenVoteView?.roles.filter(role => role.cidNumber === displayCid) ?? [];
   const displayKey = JSON.stringify([proposalId, displayCid, info?.frozenVoteView?.genesisHash,
-    displayRoles.map(role => [role.roleCode, role.voters.map(voter => [voter.personCid, voter.accountId, voter.bindingRevision])])]);
+    displayRoles.map(role => [role.roleCode, role.voters.map(voter => [voter.personCid, voter.accountId])])]);
   const [cardData, setCardData] = useState<{key:string; roles:InstitutionRolesState|null; balances:Record<string,string|null>; error:string|null}>({key:'', roles:null, balances:{}, error:null});
   // 现行任职只补齐同一人员的卡片资料；卡片数量、投票资格和状态仍只取原票据。 / The current position only completes the card information of the same person; the number of cards, voting qualifications and status are still only taken from the original ticket.
   useEffect(() => {
@@ -69,9 +69,9 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
       setInfo(data); setError(null);
       // 只在原票据明确记录同一选择时清理待确认签名。 / Only clear the signature to be confirmed when the original bill clearly records the same choice.
       for (const role of data.frozenVoteView?.roles ?? []) for (const voter of role.voters) {
-        if (!voter.personCid || !voter.accountId || voter.bindingRevision == null || voter.voteError || voter.vote == null) continue;
+        if (!voter.personCid || !voter.accountId || voter.voteError || voter.vote == null) continue;
         const binding = { genesisHash: data.frozenVoteView!.genesisHash, proposalId,
-          cidNumber: role.cidNumber, roleCode: role.roleCode, accountId: voter.accountId, bindingRevision: voter.bindingRevision,personCid:voter.personCid! };
+          cidNumber: role.cidNumber, roleCode: role.roleCode, accountId: voter.accountId, personCid:voter.personCid! };
         const pending = readPendingFrozenVote(binding);
         if (pending?.approve === voter.vote) clearPendingFrozenVote(binding);
       }
@@ -197,9 +197,9 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
           {!roles.length && <p className="error">{t("原提案中没有该机构的冻结票据")}</p>}
           <div className="institution-row-grid proposal-detail-vote-grid">
             {roles.flatMap((role,roleIndex) => role.voters.map((voter,voterIndex) => {
-                const binding: FrozenVoteBinding | null = !voter.personCid||!voter.accountId||voter.bindingRevision == null ? null : {
+                const binding: FrozenVoteBinding | null = !voter.personCid||!voter.accountId ? null : {
                   genesisHash: view.genesisHash, proposalId, cidNumber: role.cidNumber,
-                  roleCode: role.roleCode, accountId: voter.accountId, bindingRevision: voter.bindingRevision,personCid:voter.personCid!,
+                  roleCode: role.roleCode, accountId: voter.accountId, personCid:voter.personCid!,
                 };
                 let pending: ReturnType<typeof readPendingFrozenVote> = null;
                 let pendingError = '';
@@ -208,7 +208,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
                   view.status === 0 && ((view.kind === 0 && view.stage === 0) || (view.kind === 1 && view.stage === 1)) &&
                   BigInt(view.blockNumber) <= BigInt(view.endBlock);
                 const profileRole = cardData.key === displayKey ? cardData.roles?.roles.find(item => item.roleCode === role.roleCode) : null;
-                const person = voter.personCid ? profileRole?.assignments.find(item => item.personCid === voter.personCid && item.accountId === voter.accountId && item.bindingRevision === voter.bindingRevision) : null;
+                const person = voter.personCid ? profileRole?.assignments.find(item => item.personCid === voter.personCid && item.accountId === voter.accountId) : null;
                 const name = person ? `${person.familyName}${person.givenName}`.trim() || '未填写' : '未填写';
                 const roleName = profileRole?.roleName ?? (role.roleCode === 'COMMITTEE_MEMBER' ? '委员' : role.roleCode === 'DIRECTOR' ? '董事' : '岗位未记录');
                 const day = (value:number) => {

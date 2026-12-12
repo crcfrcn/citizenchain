@@ -55,7 +55,6 @@ fn genesis_cid_binding_writes_active_registry_and_bidirectional_indexes() {
             assert_eq!(record.revoked_at, None);
             assert_eq!(AccountIdByCid::<Test>::get(&cid_number), Some(42));
             assert_eq!(CidByAccountId::<Test>::get(42), Some(cid_number.clone()));
-            assert_eq!(BindingRevisionByCid::<Test>::get(&cid_number), Some(1));
             assert!(!VotingIdentityByCid::<Test>::contains_key(&cid_number));
             assert!(!CandidateIdentityByCid::<Test>::contains_key(&cid_number));
         },
@@ -486,65 +485,6 @@ fn citizen_subject_rejects_revoked_identity_and_cid() {
 }
 
 #[test]
-fn revoke_identity_revision_preflight_failures_leave_state_unchanged() {
-    new_test_ext().execute_with(|| {
-        let cid_bytes = citizen_cid_number("REVOKE-REV");
-        occupy_tag("REVOKE-REV");
-        assert_ok!(Identity::register_voting_identity(
-            RuntimeOrigin::signed(100),
-            registrar_cid_number(),
-            registrar_role_code(),
-            voting_payload(1, &cid_bytes),
-            identity_version(&cid_bytes),
-            identity_expires_at(),
-            valid_signature(),
-        ));
-        let cid_number = cid(&cid_bytes);
-        let identity_before = VotingIdentityByCid::<Test>::get(&cid_number);
-        let record_before = CidRegistry::<Test>::get(&cid_number);
-        let population_before = CountryVotingCount::<Test>::get();
-
-        BindingRevisionByCid::<Test>::remove(&cid_number);
-        assert_noop!(
-            Identity::revoke_identity(
-                RuntimeOrigin::signed(100),
-                registrar_cid_number(),
-                registrar_role_code(),
-                cid_number.clone(),
-            ),
-            Error::<Test>::BindingRevisionMissing
-        );
-        assert_eq!(
-            VotingIdentityByCid::<Test>::get(&cid_number),
-            identity_before
-        );
-        assert_eq!(CidRegistry::<Test>::get(&cid_number), record_before);
-        assert_eq!(CountryVotingCount::<Test>::get(), population_before);
-
-        BindingRevisionByCid::<Test>::insert(&cid_number, u64::MAX);
-        assert_noop!(
-            Identity::revoke_identity(
-                RuntimeOrigin::signed(100),
-                registrar_cid_number(),
-                registrar_role_code(),
-                cid_number.clone(),
-            ),
-            Error::<Test>::BindingRevisionOverflow
-        );
-        assert_eq!(
-            VotingIdentityByCid::<Test>::get(&cid_number),
-            identity_before
-        );
-        assert_eq!(CidRegistry::<Test>::get(&cid_number), record_before);
-        assert_eq!(CountryVotingCount::<Test>::get(), population_before);
-        assert_eq!(
-            BindingRevisionByCid::<Test>::get(&cid_number),
-            Some(u64::MAX)
-        );
-    });
-}
-
-#[test]
 fn invalid_citizen_code_is_rejected() {
     new_test_ext().execute_with(|| {
         assert_noop!(
@@ -646,7 +586,6 @@ fn occupy_cid_binds_account_and_stays_anonymous() {
         // 占即绑:双向绑定成立。 / Occupy and tie: two-way binding is established.
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(7));
         assert_eq!(CidByAccountId::<Test>::get(7), Some(cid(&cid_bytes)));
-        assert_eq!(BindingRevisionByCid::<Test>::get(cid(&cid_bytes)), Some(1));
         // 登记记录:注册局 registrar + 空居住地(全国号)+ Active + commitment=blake2_256(账户)。 / Registration record: registry + empty residence (national number) + Active + commitment=blake2_256 (account).
         let rec = CidRegistry::<Test>::get(cid(&cid_bytes)).expect("record");
         assert_eq!(rec.registrar_cid_number, registrar_cid_number());
@@ -709,7 +648,7 @@ fn occupy_cid_rejects_replay_after_first_binding() {
             ),
             Error::<Test>::CidAlreadyOccupied
         );
-        // 另一账户抢占同 CID 同样由“只允许 revision=0 首次绑定”拒绝。 / Another account grabs the same CID and is also rejected by "only revision=0 first binding allowed".
+        // 已登记的 CID 拒绝再次占号。 / A registered CID cannot be claimed again.
         assert_noop!(
             Identity::occupy_cid(
                 RuntimeOrigin::signed(100),
@@ -773,8 +712,8 @@ fn revoke_cid_tombstones_and_revokes_bound_identity() {
             None
         );
         assert_eq!(
-            BindingRevisionByCid::<Test>::get(cid(&citizen_cid_number("RV-1"))),
-            Some(2)
+            CidByAccountId::<Test>::get(1),
+            Some(cid(&citizen_cid_number("RV-1")))
         );
         assert_eq!(
             VotingIdentityByCid::<Test>::get(cid(&citizen_cid_number("RV-1")))
@@ -820,65 +759,6 @@ fn revoke_cid_tombstones_and_revokes_bound_identity() {
                 valid_signature(),
             ),
             Error::<Test>::CidAlreadyRevoked
-        );
-    });
-}
-
-#[test]
-fn revoke_cid_revision_preflight_failures_leave_state_unchanged() {
-    new_test_ext().execute_with(|| {
-        let cid_bytes = citizen_cid_number("RV-REV");
-        occupy_tag("RV-REV");
-        assert_ok!(Identity::register_voting_identity(
-            RuntimeOrigin::signed(100),
-            registrar_cid_number(),
-            registrar_role_code(),
-            voting_payload(1, &cid_bytes),
-            identity_version(&cid_bytes),
-            identity_expires_at(),
-            valid_signature(),
-        ));
-        let cid_number = cid(&cid_bytes);
-        let identity_before = VotingIdentityByCid::<Test>::get(&cid_number);
-        let record_before = CidRegistry::<Test>::get(&cid_number);
-        let population_before = CountryVotingCount::<Test>::get();
-
-        BindingRevisionByCid::<Test>::remove(&cid_number);
-        assert_noop!(
-            Identity::revoke_cid(
-                RuntimeOrigin::signed(100),
-                registrar_cid_number(),
-                registrar_role_code(),
-                cid_number.clone(),
-            ),
-            Error::<Test>::BindingRevisionMissing
-        );
-        assert_eq!(
-            VotingIdentityByCid::<Test>::get(&cid_number),
-            identity_before
-        );
-        assert_eq!(CidRegistry::<Test>::get(&cid_number), record_before);
-        assert_eq!(CountryVotingCount::<Test>::get(), population_before);
-
-        BindingRevisionByCid::<Test>::insert(&cid_number, u64::MAX);
-        assert_noop!(
-            Identity::revoke_cid(
-                RuntimeOrigin::signed(100),
-                registrar_cid_number(),
-                registrar_role_code(),
-                cid_number.clone(),
-            ),
-            Error::<Test>::BindingRevisionOverflow
-        );
-        assert_eq!(
-            VotingIdentityByCid::<Test>::get(&cid_number),
-            identity_before
-        );
-        assert_eq!(CidRegistry::<Test>::get(&cid_number), record_before);
-        assert_eq!(CountryVotingCount::<Test>::get(), population_before);
-        assert_eq!(
-            BindingRevisionByCid::<Test>::get(&cid_number),
-            Some(u64::MAX)
         );
     });
 }

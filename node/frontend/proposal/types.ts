@@ -86,8 +86,8 @@ export type ProposalFullInfo = MultisigTransferProposalDetails & {
 };
 
 // 原提案的完整票据身份；版本使用字符串，避免JS整数精度丢失。 / The identity of the complete bill of the original proposal; the version uses strings to avoid the loss of JS integer accuracy.
-export type FrozenVoteBinding = { genesisHash: string; proposalId: string; cidNumber: string; roleCode: string; accountId: string; personCid: string; bindingRevision: string };
-export type FrozenVoter = { personCid:string|null; accountId: string|null; bindingRevision: string | null; vote: boolean | null; voteError: string | null };
+export type FrozenVoteBinding = { genesisHash: string; proposalId: string; cidNumber: string; roleCode: string; accountId: string; personCid: string };
+export type FrozenVoter = { personCid:string|null; accountId: string|null; vote: boolean | null; voteError: string | null };
 export type FrozenRoleSnapshot = { cidNumber: string; roleCode: string; error: string | null; voters: FrozenVoter[] };
 export type FrozenVoteView = { proposalId:string; genesisHash: string; blockHash: string; blockNumber: string; endBlock: string; kind: number; stage: number; status: number; actorCidNumber: string | null; scopeError: string | null; roles: FrozenRoleSnapshot[] };
 export type ProposalVoteSubmitResult = { txHash: string | null; observed: boolean };

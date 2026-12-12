@@ -974,7 +974,7 @@
   "reviewAssetDescription": "Maelezo ya mali",
   "reviewAssetOriginChainGenesis": "Heshi ya bloku ya mwanzo ya mnyororo uliotoa mali",
   "reviewDeletionBatch": "Kundi la kufuta",
-  "reviewBindingRevision": "Toleo la muunganisho wa akaunti",
+
   "reviewAddressCatalogHash": "Heshi ya katalogi ya anwani",
   "reviewAddressCatalogVersion": "Toleo la katalogi",
   "reviewCitizenchainGenesisHash": "Heshi ya bloku ya mwanzo ya CitizenChain",
@@ -986,7 +986,7 @@
   "reviewEffectiveTimestamp": "Muda wa kuanza kutumika",
   "reviewExecutingNationalChain": "Mnyororo wa nchi unaotekeleza operesheni",
   "reviewExecutiveInstitutionCid": "Taasisi ya utendaji CID",
-  "reviewExpectedBindingRevision": "Toleo linalotarajiwa la muunganisho wa akaunti",
+
   "reviewPreRegistrationInstitutionFingerprint": "Alama ya utambulisho ya hali ya taasisi kabla ya usajili",
   "reviewExpirationTime": "Muda wa kumalizika muda wake",
   "reviewFullInstitutionNameIn281": "Jina kamili la taasisi kwa Kiingereza",

@@ -1,5 +1,5 @@
 //! Rust host链交易签名材料唯一真源；原公开名称与SCALE字节保持。 / The sole source of truth for Rust host chain-transaction signing material; retain the existing public names and SCALE bytes.
-//! QR/op_tag业务签名域仍由runtime/primitives拥有。 / runtime/primitives continues to own the QR/op_tag business signing domains.
+//! QR 签名域由协议库定义，通过 primitives::sign 提供给链端。 / The protocol library defines QR signing domains and exposes them to the chain through primitives::sign.
 
 mod material;
 pub use material::{

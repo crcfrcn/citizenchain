@@ -23,6 +23,8 @@ members = [
     "onchina/legislation",
     "onchina/private",
     "onchina/judicial",
+    "onchina/personal",
+    "onchina/citizenpay",
     "crates/harness",             # 区块链真实验收与坏块构造测试工具（非生产路径） / Blockchain real acceptance and bad block construction test tool (non-production path)
     "crates/private",             # 节点与链上中国共用的私密文件写入 / Private file writing shared by the node and China on the chain
     "crates/signing",                  # Rust host 端链交易签名材料唯一真源 / The only true source of Rust host end-chain transaction signature materials

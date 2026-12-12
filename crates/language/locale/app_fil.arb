@@ -698,7 +698,7 @@
   "reviewAssetDescription": "Paglalarawan ng asset",
   "reviewPreviousHash": "Nakaraang hash",
   "reviewBillingPeriod": "Panahon ng pagsingil",
-  "reviewBindingRevision": "Nagbubuklod na rebisyon",
+
   "reviewDateOfBirth": "Petsa ng kapanganakan",
   "reviewPlaceOfBirth": "Lugar ng kapanganakan",
   "reviewAddressCatalogHash": "Hash ng katalogo ng address",
@@ -1066,7 +1066,7 @@
   "reviewContactsAndRevisionsTo": "Mga contact at rebisyon na tatanggalin",
   "reviewCurrentLinkedAccount": "Kasalukuyang naka-link na account",
   "reviewExecutingNationalChain": "Pambansang chain na nagsasagawa ng operasyon",
-  "reviewExpectedBindingRevision": "Inaasahang bersyon ng pag-link ng account",
+
   "reviewPreRegistrationInstitutionFingerprint": "Fingerprint ng estado ng institusyon bago mairehistro",
   "reviewFullInstitutionNameIn281": "Buong pangalan ng institusyon sa English",
   "reviewFullInstitutionNameIn282": "Buong pangalan ng institusyon sa Chinese",

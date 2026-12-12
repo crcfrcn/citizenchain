@@ -1,4 +1,4 @@
-//! 以冻结向量验证账户派生，支持显式更新所属黄金样例。 / Verify the account derived from the frozen vector, and support the explicit update of the gold sample to which it belongs.
+//! 用冻结向量核对账户派生，允许显式更新样例。 / Check account derivation against frozen vectors with opt-in updates.
 
 use primitives::account_derive::{derive_personal_pay_account, AccountKind};
 use primitives::core_const::{GMB, CC58_FORMAT};
@@ -10,7 +10,7 @@ const FIXTURE_PATH: &str = concat!(
 
 const UPDATE_ENV: &str = "ACCOUNT_DERIVE_UPDATE";
 
-// 极简 hex 编解码。 / Minimalist hex coding and decoding.
+// 十六进制辅助函数。 / Hex helpers.
 
 fn hex_encode(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -28,10 +28,7 @@ fn hex_decode(s: &str) -> Vec<u8> {
         .collect()
 }
 
-/// 解析 规范形式的 account_id 文本:小写 `0x` + 64 位十六进制。 / Parse the account_id text in the standardized form: lowercase `0x` + 64-bit hexadecimal.
-///
-/// 这里**强制**要求 `0x` 前缀而非宽容接受:金标 fixture 里的账户字段一律走规范 / Here **compulsory** requires `0x` prefix instead of tolerance: account fields in golden fixtures fixture are all standardized.
-/// 形式,写成裸 hex 应当当场失败,而不是被静默接受后与 Dart 侧产生格式分叉。 / Form, written as naked hex should fail on the spot, instead of being silently accepted and generating a format fork with the Dart side.
+/// 账户 ID 必须是 0x 加 64 位小写十六进制。 / Account IDs require 0x followed by 64 lowercase hex digits.
 fn hex_decode_32(s: &str) -> [u8; 32] {
     let body = s
         .strip_prefix("0x")
@@ -43,9 +40,9 @@ fn hex_decode_32(s: &str) -> [u8; 32] {
     out
 }
 
-// 用 account_derive 唯一入口派生向量。 / Use account_derive to derive the vector from the only entrance.
+// 调用统一账户派生入口。 / Use the shared account derivation entry point.
 
-/// 解析向量并计算地址。 / Analyze the vector and calculate the address.
+/// 读取向量并派生地址。 / Read a vector and derive its address.
 fn derive_vector(v: &serde_json::Value) -> [u8; 32] {
     let kind = v["kind"].as_str().expect("向量缺少 kind");
     let cid = v.get("cid_number").and_then(|x| x.as_str());
@@ -106,7 +103,7 @@ fn load_fixture() -> serde_json::Value {
     serde_json::from_str(&raw).expect("金标 fixture 不是合法 JSON")
 }
 
-/// 查询 china_*.rs 字面地址常量。 / Query the china_*.rs literal address constant.
+/// 查找国家目录中的字面地址。 / Look up literal addresses in the national catalog.
 fn country_literal(cid: &str, kind: &str) -> Option<[u8; 32]> {
     use primitives::cid::country::country_cb::{COUNTRY_CB, NRC_HE_ACCOUNT, SAFETY_FUND_ACCOUNT};
     use primitives::cid::country::country_ch::COUNTRY_CH;
@@ -153,7 +150,7 @@ fn country_literal(cid: &str, kind: &str) -> Option<[u8; 32]> {
 
 #[test]
 fn account_derive_golden_vectors() {
-    // fixture 头部必须与链端常量一致。 / The fixture head must be consistent with the chain end constant.
+    // 金标头部必须匹配链端常量。 / Fixture headers must match chain constants.
     let mut fixture = load_fixture();
     assert_eq!(
         fixture["cc58_format"].as_u64(),
@@ -191,7 +188,7 @@ fn account_derive_golden_vectors() {
         let kind = v["kind"].as_str().unwrap();
         let cid = v.get("cid_number").and_then(|x| x.as_str()).unwrap_or("");
 
-        // country 来源必须等于源码字面常量。 / The source of country must be equal to the literal constant of the source code.
+        // 国家目录地址必须匹配源码常量。 / National catalog vectors must match source constants.
         if let Some(lit) = country_literal(cid, kind) {
             assert_eq!(
                 computed, lit,
@@ -199,9 +196,7 @@ fn account_derive_golden_vectors() {
             );
         }
 
-        // 账户标识规范:account_id 的规范文本形式 = 小写 `0x` + 64 位十六进制。 / Account identification specification: the standard text form of account_id = small `0x` + 64-bit hexadecimal.
-        // 金标 fixture 直接以规范形式落盘，Dart 侧 `accountIdText()` 可逐字节对比， / Golden fixtures fixture is directly in the form of specifications, and the Dart side `accountIdText()` can be compared by byte,
-        // 两端不再各自处理前缀（少一处能悄悄分叉的地方）。 / The two ends no longer handle prefixes separately (one less place where it can be quietly forked).
+        // 保存规范账户文本，供 Dart 逐字节比较。 / Store canonical account text for bytewise comparison in Dart.
         let computed_text = format!("0x{computed_hex}");
 
         if update {
@@ -234,7 +229,7 @@ fn account_derive_golden_vectors() {
 fn personal_pay_requires_a_canonical_citizen_or_resident_cid() {
     use primitives::cid::number::parse_cid_number_parts_bytes;
 
-    // 两个合法的非收款类别，单独证明拒绝是类别约束。
+    // 用两个合法的非收款类别验证类别限制。 / Use two valid nonrecipient codes to verify the category restriction.
     for cid in [
         b"CN220-SMTPX-198805200-2026".as_slice(),
         b"LN001-NRC0G-944805165-2026".as_slice(),

@@ -36,7 +36,7 @@ export function AssignmentsPage({cidNumber,orgType,accountRef,onBack}:{cidNumber
  const roleCode=orgType===2?'DIRECTOR':'COMMITTEE_MEMBER';
  const role=state?.roles.find(r=>r.roleCode===roleCode);
  const rows=role?assignmentRows([role]):[];
- const isActivated=(a:AssignmentRow)=>!!role?.active&&a.effective&&access.some(x=>x.cidNumber===cidNumber&&x.personCid===a.personCid&&x.roleCode===a.roleCode&&x.accountId===a.accountId&&x.bindingRevision===a.bindingRevision);
+ const isActivated=(a:AssignmentRow)=>!!role?.active&&a.effective&&access.some(x=>x.cidNumber===cidNumber&&x.personCid===a.personCid&&x.roleCode===a.roleCode&&x.accountId===a.accountId);
  useEffect(()=>{let active=true;++epoch.current;pending.current=false;setState(null);setAccess([]);setError(null);setLoading(true);setRequest(null);setSelected(null);setBusy(false);setStep('idle');setActivationError(null);setBalances({});setBalanceError(null);
   if(accountRef.cidNumber!==cidNumber){setError('机构目标不一致');setLoading(false);return()=>{active=false;++epoch.current;};}
   Promise.all([rolesApi.getInstitutionRoles(accountRef),rolesApi.getRoleAccess(cidNumber,accountRef)]).then(([s,a])=>{if(active){if(s&&s.cidNumber!==cidNumber)throw new Error('机构响应目标不一致');const office=s?.roles.find(r=>r.roleCode===roleCode);if(!office||!Number.isSafeInteger(office.seats)||office.seats<=0)throw new Error(t("{{v0}}席位数据不可用", {v0: officeName}));setState(s);setAccess(a);

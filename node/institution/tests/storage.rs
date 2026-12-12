@@ -80,31 +80,19 @@ fn bindings() -> BTreeMap<String, String> {
             format!("0x{}", hex::encode(wallet.encode())),
         ),
         (
-            k("BindingRevisionByCid", p.as_bytes().to_vec().encode()),
-            format!("0x{}", hex::encode(1u64.encode())),
-        ),
-        (
             k("CidByAccountId", wallet.encode()),
             format!("0x{}", hex::encode(p.as_bytes().to_vec().encode())),
         ),
     ])
 }
 #[test]
-fn person_binding_requires_active_record_positive_revision_and_reverse_index() {
+fn person_binding_requires_active_record_and_reverse_index() {
     let p = person();
     let mut rows = bindings();
     assert_eq!(
         person_binding(&p, &mut |k| Ok(rows.get(k).cloned())).unwrap(),
-        Some((format!("0x{}", "07".repeat(32)), "1".into()))
+        Some(format!("0x{}", "07".repeat(32)))
     );
-    let key = nodeclient::query::map_key(
-        "Identity",
-        "BindingRevisionByCid",
-        &p.as_bytes().to_vec().encode(),
-    );
-    rows.insert(key.clone(), format!("0x{}", hex::encode(0u64.encode())));
-    assert!(person_binding(&p, &mut |k| Ok(rows.get(k).cloned())).is_err());
-    rows = bindings();
     rows.remove(&nodeclient::query::map_key(
         "Identity",
         "CidByAccountId",

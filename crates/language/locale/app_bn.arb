@@ -540,7 +540,7 @@
   "reviewAssetOriginChainGenesis": "অ্যাসেট অরিজিন চেইন জেনেসিস হ্যাশ",
   "reviewClearingBankCid": "ক্লিয়ারিং ব্যাঙ্ক CID",
   "reviewBillingPeriod": "বিলিং সময়কাল",
-  "reviewBindingRevision": "বাইন্ডিং রিভিশন",
+
   "reviewDateOfBirth": "জন্ম তারিখ",
   "reviewPlaceOfBirth": "জন্মস্থান",
   "reviewAddressCatalogHash": "ঠিকানা ক্যাটালগ হ্যাশ",
@@ -1039,7 +1039,7 @@
   "reviewContactsAndRevisionsTo": "মুছে ফেলার জন্য পরিচিতি এবং সংশোধন",
   "reviewEligibleVoterCount": "যোগ্য ভোটার গণনা",
   "reviewExecutingNationalChain": "কাজটি সম্পাদনকারী দেশের চেইন",
-  "reviewExpectedBindingRevision": "অ্যাকাউন্ট সংযোগের প্রত্যাশিত সংস্করণ",
+
   "reviewExpectedPrice": "প্রত্যাশিত মূল্য",
   "reviewExpirationTime": "মেয়াদ শেষ হওয়ার সময়",
   "reviewEstimatedFee": "আনুমানিক ফি",

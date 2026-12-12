@@ -3882,10 +3882,7 @@
   "@reviewBillingPeriod": {
     "description": "计费周期"
   },
-  "reviewBindingRevision": "Binding revision",
-  "@reviewBindingRevision": {
-    "description": "绑定版本"
-  },
+
   "reviewDateOfBirth": "Date of birth",
   "@reviewDateOfBirth": {
     "description": "出生日期"
@@ -3990,10 +3987,7 @@
   "@reviewExecutiveInstitutionCid": {
     "description": "行政机构CID"
   },
-  "reviewExpectedBindingRevision": "Expected binding revision",
-  "@reviewExpectedBindingRevision": {
-    "description": "预期绑定版本"
-  },
+
   "reviewExpectedPrice": "Expected price",
   "@reviewExpectedPrice": {
     "description": "预期价格"
@@ -5956,7 +5950,7 @@
   "%，已包含在报价内。": "%, already included in the quote.",
   "+ 添加清算行": "+ Add clearing bank",
   "/ 原岗位：": "/ Previous role: ",
-  "/ 当前绑定版本：": "/ Current binding version: ",
+
   "/99 字节": "/99 bytes",
   "LP费率": "LP fee rate",
   "RPC 端口": "RPC port",
@@ -6689,7 +6683,7 @@
   " 票 / 反对 ": " approvals / rejections ",
   "（通过线 ": "(approval threshold ",
   " / 原岗位：": " / Previous role:",
-  " / 当前绑定版本：": " / Current binding version:",
+
   "票 / 反对 ": "approvals / rejections ",
   "地址已保存，但链上绑定失败：{{v0}}": "Address saved, but on-chain binding failed: {v0}",
   "{{v0}}席位数据不可用": "Seat data unavailable for {v0}",

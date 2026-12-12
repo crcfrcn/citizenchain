@@ -484,5 +484,8 @@
   "globalMiddleware": [
     "global_rate_limit_middleware",
     "build_cors_layer"
+  ],
+  "recipientMiddleware": [
+    "authentication::personal::require_recipient_session"
   ]
 }

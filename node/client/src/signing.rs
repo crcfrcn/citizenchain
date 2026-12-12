@@ -335,10 +335,9 @@ fn resolve_recipient_account_id_with_rpc(
     )?;
     match mapped {
         Value::Null => {
-            // 回填期间缺失映射的账户可能是历史原生账户。原生业务交易仍在推进迁移时，绝不能把它改成另一个回退收款账户。
-            // During backfill, a missing mapping may be an old native account.
-            // Never turn it into a different fallback recipient while native
-            // business transactions continue to advance the migration.
+            // 从创世同步时，本地最终块可能仍处在历史回填期间，不能把尚未索引的原生账户解析成回退账户。
+            // While syncing from genesis, a historical finalized block can still be in the backfill window.
+            // A missing alias in that state cannot safely be resolved to the fallback account.
             let progress = rpc(
                 "state_getStorage",
                 serde_json::json!([

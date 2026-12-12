@@ -1,4 +1,4 @@
-//! 核对内置机构各类保留账户与统一派生原语的逐字节一致性。 / Check the byte-by-byte consistency of various reserved accounts of the built-in institution and the unified derived original language.
+//! 逐字节核对内置保留账户地址。 / Verify built-in reserved addresses byte for byte.
 
 mod derive {
 
@@ -125,7 +125,7 @@ mod derive {
     fn builtin_institution_name_have_runtime_digest() {
         let digest = crate::cid::country::builtin_institution_name_digest();
         assert_ne!(digest, [0u8; 32], "内置机构名称六字段 runtime 指纹不可为空");
-        // 名称常量与原件核对后，通过所属公开实现取得的独立测试金标。 / After checking the name constant with the original, the independent test golden fixtures obtained through the public realization of the affiliation.
+        // 用公开实现生成的独立名称金标。 / Independent name vectors from the public implementation.
         assert_eq!(
             digest,
             hex_literal::hex!("acfffaa508910808b57cbbd85533057d1d344953080f526211b11c6707b1f52d"),
@@ -190,14 +190,14 @@ mod country_ch {
 
     #[test]
     fn citizens_sum_matches_genesis_total() {
-        // 省储行人口总和必须等于创世人口。 / Provincial Reserve Bank The sum of the population must be equal to the creation population.
+        // 省储行人口总数等于创世人口。 / Provincial reserve bank populations sum to the genesis population.
         let citizens_sum: u64 = COUNTRY_CH.iter().map(|n| n.citizens_number).sum();
         assert_eq!(citizens_sum, GENESIS_CITIZEN_MAX);
     }
 
     #[test]
     fn stake_sum_matches_population_basis() {
-        // 创立发行按每人 10_000 分汇总。 / The establishment and distribution are summarized at 10_000 points per person.
+        // 按每人 10,000 分核对创世发行。 / Verify genesis issuance at 10,000 fen per person.
         let citizens_sum: u128 = COUNTRY_CH.iter().map(|n| n.citizens_number as u128).sum();
         let stake_sum: u128 = COUNTRY_CH.iter().map(|n| n.stake_amount).sum();
         assert_eq!(stake_sum, citizens_sum * 10_000u128);
@@ -209,7 +209,7 @@ mod country_ch {
 
     #[test]
     fn all_china_ch_main_accounts_are_unique() {
-        // 省储行主账户必须唯一。 / Provincial Reserve Bank main account must be unique.
+        // 省储行主账户须唯一。 / Provincial reserve bank main accounts must be unique.
         let mut addrs: Vec<[u8; 32]> = COUNTRY_CH.iter().map(|n| n.main_account).collect();
         let total = addrs.len();
         addrs.sort();
@@ -261,7 +261,7 @@ mod area {
     }
 }
 
-/// 通过所属公开枚举导出完整名称，只写调用方明确交付的本轮输出。 / Export six-field names through the owner iterator to an explicit task output.
+/// 只向显式指定的路径导出机构名称。 / Export institution names only to an explicitly supplied path.
 #[test]
 fn export_institution_names() {
     let Some(path) = std::env::var_os("CITIZEN_NAMES_OUTPUT") else {

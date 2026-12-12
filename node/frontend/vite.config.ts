@@ -25,7 +25,7 @@ export function developmentTLS(cert: string | undefined, key: string | undefined
 
 export function qrWasmDefinition() {
   const target = join(root, 'target/build/qr');
-  execFileSync(process.env.CARGO || 'cargo', ['build', '--locked', '--release', '--manifest-path',
+  execFileSync(process.env.CARGO || 'cargo', ['rustc', '--lib', '--crate-type', 'cdylib', '--locked', '--release', '--manifest-path',
     join(root, 'crates/protocol/Cargo.toml'), '--no-default-features', '--features', 'wasm', '--target', 'wasm32-unknown-unknown'],
     {cwd: root, env: {...process.env, CARGO_TARGET_DIR: target}, stdio: 'inherit'});
   return JSON.stringify(readFileSync(join(target, 'wasm32-unknown-unknown/release/qr_protocol.wasm')).toString('base64'));

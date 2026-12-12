@@ -1358,13 +1358,13 @@ fn native_remark(client: &Arc<FullClient>, nonce: u32) -> OpaqueExtrinsic {
 /// 同一矿工的维护与热钱包提交共用锁，真实V5验证和交易池nonce不得互相覆盖。 / The maintenance of the same miner and the hot wallet submission share the lock, and the real V5 verification and the trading pool nonce shall not overwrite each other.
 #[cfg(feature = "runtime-tests")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn mapping_backfill_v5_pool_nonce_and_signing_are_shared() {
+async fn runtime_initialization_v5_pool_nonce_and_signing_are_shared() {
     use codec::Decode;
     use sc_transaction_pool_api::{InPoolTransaction, TransactionPool};
     use sp_keystore::Keystore;
     use sp_runtime::{generic::Preamble, traits::ExtensionVariant};
 
-    let config = test_config("mapping-backfill", tokio::runtime::Handle::current());
+    let config = test_config("runtime-initialization", tokio::runtime::Handle::current());
     let root = config.base_path.path().to_path_buf();
     let partial = crate::service::testing::new_partial_for_test(&config).unwrap();
     let keystore = partial.keystore_container.keystore();
@@ -1374,7 +1374,7 @@ async fn mapping_backfill_v5_pool_nonce_and_signing_are_shared() {
     let signing = Arc::new(std::sync::Mutex::new(()));
     let mut submissions = Vec::new();
     for remark in [
-        b"mapping maintenance".to_vec(),
+        b"runtime initialization".to_vec(),
         b"ordinary miner remark".to_vec(),
     ] {
         let client = partial.client.clone();
@@ -1421,7 +1421,7 @@ async fn mapping_backfill_v5_pool_nonce_and_signing_are_shared() {
         }
     })
     .await
-    .expect("回填定向测试任务和数据库必须先释放");
+    .expect("初始化测试的任务和数据库必须先释放");
     drop(config);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -4009,6 +4009,123 @@ async fn native_batch_success_fees_over_real_tls_wasm() {
     })
     .await
     .unwrap();
+    drop(config);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// 使用真实 PoW 导入和 GRANDPA 投票核验候选 Runtime 的钱包解绑及恢复。
+#[cfg(feature = "runtime-tests")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn citizen_wallet_rebindings_finalize_over_real_node_consensus() {
+    use codec::DecodeAll;
+    use sc_client_api::StorageProvider;
+
+    let mut config = test_config("citizen-wallet-finality", tokio::runtime::Handle::current());
+    config.role = Role::Authority;
+    let root = config.base_path.path().to_path_buf();
+    let wallets = [1, 2, 3, 4].map(|seed| sr25519::Pair::from_seed(&[seed; 32]));
+    let accounts = wallets.each_ref().map(|wallet| sp_runtime::AccountId32::new(wallet.public().0));
+    config.chain_spec = Box::new(chain_spec_with_accounts(
+        &accounts.clone().map(|account| (account, 1_000_000)),
+    ));
+    let cid: identity::CidNumberBound = b"CN220-CTZN2-198805200-2026".to_vec().try_into().unwrap();
+    let mut storage = config.chain_spec.as_storage_builder().build_storage().unwrap();
+    let cid_record = identity::CidRecord {
+        registrar_cid_number: Default::default(),
+        commitment: [0; 32],
+        residence_province_code: Default::default(),
+        residence_city_code: Default::default(),
+        status: identity::CidRecordStatus::Active,
+        registered_at: 1u32,
+        revoked_at: None,
+    };
+    storage.top.insert(identity::CidRegistry::<runtime::Runtime>::hashed_key_for(&cid), cid_record.encode());
+    storage.top.insert(identity::AccountIdByCid::<runtime::Runtime>::hashed_key_for(&cid), accounts[0].encode());
+    storage.top.insert(identity::BackupAccountsByCid::<runtime::Runtime>::hashed_key_for(&cid),
+        [accounts[1].clone(), accounts[2].clone()].encode());
+    for account in &accounts[..3] {
+        storage.top.insert(identity::CidByAccountId::<runtime::Runtime>::hashed_key_for(account), cid.encode());
+    }
+    config.chain_spec.set_storage(storage);
+    let trust = nodeguard::guard::testing::TestGenesisIdentity::from_chain_spec(config.chain_spec.as_ref()).unwrap();
+    let genesis_state = nodeguard::guard::testing::TestGenesisIdentity::genesis_state(config.chain_spec.as_ref());
+    let partial = crate::service::testing::new_partial_for_test(&config).unwrap();
+    let raw = sc_consensus_pow::PowBlockImport::new(
+        partial.other.0.clone(), partial.client.clone(),
+        nodemining::pow::SimplePow::new(partial.client.clone()), 0, partial.select_chain.clone(),
+        |_, ()| async { Ok((sp_timestamp::InherentDataProvider::from_system_time(),)) },
+    );
+    let guarded = nodeguard::guard::NodeGuard::new_for_test(
+        raw, partial.client.clone(), partial.backend.clone(), trust, genesis_state.clone(),
+    );
+    let importer = nodeguard::constitution::guard::ConstitutionGuard::new(
+        guarded, partial.client.clone(), partial.backend.clone(), genesis_state,
+    );
+    let credentials = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let http = reqwest::Client::builder().https_only(true).no_proxy()
+        .add_root_certificate(reqwest::Certificate::from_der(credentials.cert.der().as_ref()).unwrap())
+        .timeout(Duration::from_secs(15)).build().unwrap();
+    let (url, server) = serve(&partial, &credentials).await;
+    let mut node = start_test_network(&mut config, partial, true);
+    node.start_finality();
+
+    let genesis = node.client.info().genesis_hash;
+    let metadata = rpc(&http, &url, "state_getMetadata", serde_json::json!([genesis])).await;
+    let bytes = hex::decode(metadata.as_str().unwrap().trim_start_matches("0x")).unwrap();
+    assert!(!bytes.windows(20).any(|part| part == b"BindingRevisionByCid"));
+    let event_key = sp_storage::StorageKey([
+        sp_crypto_hashing::twox_128(b"System"), sp_crypto_hashing::twox_128(b"Events"),
+    ].concat());
+    for (height, old, new) in [(1, 1usize, 3usize), (2, 3, 1)] {
+        let timestamp = 1_782_950_406_000u64 + u64::from(height) * 6_000;
+        let expires_at = timestamp / 1_000 + 300;
+        let slot = identity::CidSlot::First;
+        let authorization = identity::SelfRebindAuthorization {
+            mode: identity::RebindMode::SelfSigned,
+            genesis_hash: genesis, cid_number: cid.clone(), slot,
+            current_account_id: accounts[old].clone(), new_account_id: accounts[new].clone(),
+            accounts: [Some(accounts[0].clone()), Some(accounts[old].clone()), Some(accounts[2].clone())],
+            expires_at,
+        };
+        let message = primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_REBIND, &authorization.encode());
+        let call = runtime::RuntimeCall::Identity(identity::Call::self_rebind_cid_account_id {
+            cid_number: cid.clone(), slot, expires_at,
+            current_account_signature: wallets[old].sign(&message).0.to_vec().try_into().unwrap(),
+        });
+        let tx = chain_signing::build_signed_extrinsic_with_pair(
+            call, genesis, 0, runtime::VERSION.spec_version, runtime::VERSION.transaction_version,
+            &wallets[new],
+        );
+        let tx = OpaqueExtrinsic::try_from_encoded_extrinsic(&tx.encode()).unwrap();
+        let block = proposal(&node.client, node.client.info().best_hash, vec![tx], timestamp);
+        let hash = block.post_hash();
+        assert!(matches!(importer.import_block(block).await.unwrap(), ImportResult::Imported(_)));
+        wait_finalized(&node, hash, height).await;
+        assert_eq!(rpc(&http, &url, "chain_getFinalizedHead", serde_json::json!([])).await, serde_json::json!(hash));
+        let value = node.client.storage(hash, &event_key).unwrap().unwrap();
+        let events = Vec::<frame_system::EventRecord<runtime::RuntimeEvent, sp_core::H256>>::decode_all(&mut value.0.as_slice()).unwrap();
+        assert!(events.iter().any(|event| matches!(&event.event,
+            runtime::RuntimeEvent::Identity(identity::Event::CidAccountIdRebound {
+                cid_number, previous_account_id, new_account_id, ..
+            }) if cid_number == &cid && previous_account_id == &accounts[old] && new_account_id == &accounts[new])));
+        let reverse = |index: usize| node.client.storage(hash, &sp_storage::StorageKey(
+            identity::CidByAccountId::<runtime::Runtime>::hashed_key_for(&accounts[index]),
+        )).unwrap();
+        assert!(reverse(old).is_none());
+        assert_eq!(reverse(new).unwrap().0, cid.encode());
+        println!("CID rebind GRANDPA finalized height={height}, hash={hash:#x}");
+    }
+
+    server.abort();
+    let _ = server.await;
+    drop(importer);
+    let backend = Arc::downgrade(&node.backend);
+    let tasks = node.stop();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !tasks.running_tasks().is_empty() || backend.upgrade().is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
     drop(config);
     std::fs::remove_dir_all(root).unwrap();
 }

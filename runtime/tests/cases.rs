@@ -134,7 +134,7 @@ fn first_party_metadata_keeps_registered_indices_and_signed_calls() {
     );
 
     let metadata = Runtime::metadata_ir();
-    for (_, name, _) in crate::migrations::renamed_pallets() {
+    for (_, name) in crate::historical_layout::renamed_pallets() {
         let pallet = metadata
             .pallets
             .iter()
@@ -2046,12 +2046,10 @@ fn runtime_fee_router_treats_proposals_as_operations_not_votes() {
 
 #[test]
 fn multisig_reserved_checker_rejects_stake_and_pay_accounts() {
-    let stake = AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].stake_account);
-    assert!(RuntimeReservedAccountGuard::is_reserved(&stake));
-
-    let pay_account =
-        AccountId::new(primitives::cid::country::country_ch::COUNTRY_CH[0].pay_account);
-    assert!(RuntimeReservedAccountGuard::is_reserved(&pay_account));
+    new_test_ext().execute_with(|| {
+        assert!(RuntimeReservedAccountGuard::is_reserved(&stake_account()));
+        assert!(RuntimeReservedAccountGuard::is_reserved(&reserved_pay_account()));
+    });
 }
 
 #[test]
@@ -2474,7 +2472,7 @@ fn registration_accepts_all_three_wallets_and_rewards_the_main_account() {
                     genesis_hash: System::block_hash(0),
                     cid_number: cid.clone(),
                     accounts: accounts.clone(),
-                    expected_binding_revision: 0,
+                    add_backups: false,
                     expires_at,
                 };
                 let sign = |message: &[u8], index| -> identity::SignatureOf<Runtime> {
@@ -2739,7 +2737,6 @@ fn runtime_registrar_rebind_preserves_candidate_cid_and_enforces_residence_scope
             &citizen_cid_number,
             &current_account_id,
             &new_account_id,
-            1,
             expires_at,
         );
 
@@ -2755,7 +2752,6 @@ fn runtime_registrar_rebind_preserves_candidate_cid_and_enforces_residence_scope
                 citizen_cid_number.clone(),
                 identity::CidSlot::Main,
                 new_account_id.clone(),
-                1,
                 expires_at,
                 new_account_signature.clone(),
             ),
@@ -2774,7 +2770,6 @@ fn runtime_registrar_rebind_preserves_candidate_cid_and_enforces_residence_scope
             citizen_cid_number.clone(),
             identity::CidSlot::Main,
             new_account_id.clone(),
-            1,
             expires_at,
             new_account_signature,
         ));
@@ -2785,10 +2780,6 @@ fn runtime_registrar_rebind_preserves_candidate_cid_and_enforces_residence_scope
         assert_eq!(
             identity::CidByAccountId::<Runtime>::get(&current_account_id),
             None
-        );
-        assert_eq!(
-            identity::BindingRevisionByCid::<Runtime>::get(&citizen_cid_number),
-            Some(2)
         );
         assert_eq!(
             identity::VotingIdentityByCid::<Runtime>::get(&citizen_cid_number),
@@ -2835,7 +2826,7 @@ fn runtime_cid_registers_backups_that_have_not_sent_a_transaction() {
             genesis_hash: System::block_hash(0),
             cid_number: cid.clone(),
             accounts: accounts.clone(),
-            expected_binding_revision: 0,
+            add_backups: false,
             expires_at,
         };
         let message = primitives::sign::signing_message(
@@ -2949,37 +2940,41 @@ fn stake_account_is_completely_blocked() {
 }
 
 #[test]
-fn reserved_multisig_only_allows_transfer_and_close() {
-    let account = reserved_main_account();
-    assert!(RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::MultisigTransferExecute
-    ));
-    assert!(RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::MultisigCloseExecute
-    ));
-    assert!(!RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::L2ClearingDebit
-    ));
+fn reserved_main_account_allows_transfer_and_close_and_rejects_clearing_debit() {
+    new_test_ext().execute_with(|| {
+        let account = reserved_main_account();
+        assert!(RuntimeInstitutionAsset::can_spend(
+            &account,
+            InstitutionAssetAction::MultisigTransferExecute
+        ));
+        assert!(RuntimeInstitutionAsset::can_spend(
+            &account,
+            InstitutionAssetAction::MultisigCloseExecute
+        ));
+        assert!(!RuntimeInstitutionAsset::can_spend(
+            &account,
+            InstitutionAssetAction::L2ClearingDebit
+        ));
+    });
 }
 
 #[test]
 fn reserved_pay_account_rejects_asset_spending() {
-    let account = reserved_pay_account();
-    assert!(!RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::MultisigTransferExecute
-    ));
-    assert!(!RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::MultisigCloseExecute
-    ));
-    assert!(!RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::L2ClearingDebit
-    ));
+    new_test_ext().execute_with(|| {
+        let account = reserved_pay_account();
+        assert!(!RuntimeInstitutionAsset::can_spend(
+            &account,
+            InstitutionAssetAction::MultisigTransferExecute
+        ));
+        assert!(!RuntimeInstitutionAsset::can_spend(
+            &account,
+            InstitutionAssetAction::MultisigCloseExecute
+        ));
+        assert!(!RuntimeInstitutionAsset::can_spend(
+            &account,
+            InstitutionAssetAction::L2ClearingDebit
+        ));
+    });
 }
 
 #[test]
@@ -4338,113 +4333,6 @@ fn evm_account_creation_weights_cover_fee_rewards_and_background_payouts() {
         Weight::from_parts(original_joint.ref_time(), 0).saturating_add(allocation_budget),
         "mapping proof budget must survive the existing callback proof reset",
     );
-}
-
-/// 最终确认区块 107 的旧提案 0 原始键值；直接内嵌，禁止生成额外夹具文件。 / Finally confirm the original key value of the old proposal 0 of block 107; directly embedded, prohibiting the generation of additional fixtures files.
-#[test]
-fn proposal_id_upgrade_preserves_existing_proposal_and_migrates_constitution_encoding() {
-    use codec::Encode;
-    use frame_support::traits::{OnRuntimeUpgrade, StorageVersion};
-    new_test_ext().execute_with(|| {
-        let old_rows: Vec<(String, String)> = serde_json::from_str(r#"[["0x940b0e4fbd2321a3969f62ab78f429108acca8665c54f33eb487a1d7f3b59c25","0xea07"],["0x940b0e4fbd2321a3969f62ab78f42910ef71665d8dae6a883da700b7f4e11259","0x01000000"],["0x940b0e4fbd2321a3969f62ab78f429102f58f30b61a6ff2e8c744b01d7249e0c","0x0100000000000000"],["0x940b0e4fbd2321a3969f62ab78f4291088c2f7188c6fdd1dffae2fa0d171f440c804ce198ec337e3dc762bdd1a09aece0000000000000000","0x000003014e52430001684c4e3030312d4e524330472d3934343830353136352d32303236017c0c099ee4df10c5bd3f618ddf132b6d15390fa27d2c1369f70aeb6b5f3907e504684c4e3030312d4e524330472d3934343830353136352d3230323658000000781c0000"],["0x940b0e4fbd2321a3969f62ab78f42910ac1871b31bf1a157b8c41a711a1b7f5d05dcc4600dd6efb06e6cddee227c8945791c0000","0x040000000000000000"],["0x940b0e4fbd2321a3969f62ab78f42910113cc4a45cdac965b8536c3bb68b3105c804ce198ec337e3dc762bdd1a09aece0000000000000000","0x206d756c746973696700000000206d756c746973696700684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245520400684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d42455200f90f939f2c16af0b247be325c97200de7d28cb0912d607c305942861a4c2ef68"],["0x940b0e4fbd2321a3969f62ab78f42910be6e08c284900d6188163af99c8f32abc804ce198ec337e3dc762bdd1a09aece0000000000000000272eb39721706017a72568b4dbfa1bf500684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d424552","0x4c2837cdcbf8876af4cbea8bd2a2025cf978a10cd82d7c2abf1dc75ed753046702089083a3cc675ecd00992888ea5f07a1a33a75aae6028b8b9647e322cca4446d92f660e7847590e0ec2477292c08a2a636eb434e8e90d046f50aee9e46950c02b8178d5bd83863384a434978d60690a0d1878b378fef0e871d1c055e22a90677240a846236c82599cb3579b4a3f603bfa154c9e1fcc2148de7f87976fdcad5031853095cb03fa48f31d79664de8a6b6d5dcbb0a1df4c849d984aea94cb38b838c2ac72d5a5ded1bd353e3f8b9e12e4cc26b3a964abc86f3d36fedf7aa7801041e4af7f1dd82567cbef1c27e10fc17fc4c51db98856a3c13043ff85bfb2c96171b214e383f128cb490205848fa14d81461269b4a3f6e4ca9a1c7c931f5f1ec9675040647c9dc3b24a91068781d2bac726df955480d94a0c3e535b0f3cc661297beef25f0dc68a1e1e250d61ea431c3e9b17ad1a1da79a05dffe4649e086fa9c3800339746be531077a625d4cae0c9ed8a6d96822f1c1a1ab1d5230b1f3614a8420ce3e7c321eae667130725a2ed824d793944dcf940755a65f6e1ce88a4c1a95134b8ac7127c63ecc5023d68a5cee90383624a588a376def423ee0af888ba96642edb16bf528f3ff1495f1a78be229efe506538db8f122f1a676f59209711b7636c5cd20ac500c37a7204d8137101259edfa84499ce1b05b5e9a6a6adc17d040336450c6c0a2bf7e8efade878819d9d64a8358123ec2dc6af00420e96a3734706ac1e28c5926304e9277e015b48b947c7f4fac939374f1e906849bfd89cd43d41749f82ecf2d2efda27a1965c0de91224bd3c1ceda2dfbe349027b1e368a51a72"],["0x940b0e4fbd2321a3969f62ab78f42910d1eed86c0f3b72780c5e625e0afb9e1ec804ce198ec337e3dc762bdd1a09aece000000000000000034d0a423b5e137e95e7bc919c6e5d546684c4e3030312d4e524330472d3934343830353136352d32303236","0x13000000"],["0x940b0e4fbd2321a3969f62ab78f42910e54f94641d7d44c0c1ea4675a3af0d57c804ce198ec337e3dc762bdd1a09aece0000000000000000","0xb9026d756c746973696701684c4e3030312d4e524330472d3934343830353136352d323032367c0c099ee4df10c5bd3f618ddf132b6d15390fa27d2c1369f70aeb6b5f3907e5bdd95642f8ea916a02859dcb8d6cd563474bc03ceeeeeeeeeeeeeeeeeeeeeeeea086010000000000000000000000000064e6b58be696b07761736de79a84e4bba5e5a4aae585bce5aeb92837cdcbf8876af4cbea8bd2a2025cf978a10cd82d7c2abf1dc75ed753046702"],["0x940b0e4fbd2321a3969f62ab78f42910cb8f88266dcb33b7dc4054c2c56a9b12c804ce198ec337e3dc762bdd1a09aece0000000000000000","0x206d756c7469736967"],["0x940b0e4fbd2321a3969f62ab78f4291081b9aa7d67184f022ad57b3022119a34c804ce198ec337e3dc762bdd1a09aece0000000000000000","0x580000000166000000"],["0x940b0e4fbd2321a3969f62ab78f429101d0e4850dc45d8460af68508684ecb98bb1bdbcacd6ac9340000000000000000","0xc75400000000000000000000"],["0x940b0e4fbd2321a3969f62ab78f429106e5b6ee014398d36aaf08160d086afbd0f9a1987a75d08a737fd09a13db7e35200684c4e3030312d4e524330472d3934343830353136352d32303236","0x00"],["0x940b0e4fbd2321a3969f62ab78f42910c3b7e8ee9a87e612aff0da100757ddc0c804ce198ec337e3dc762bdd1a09aece0000000000000000","0xea0700000000"],["0x940b0e4fbd2321a3969f62ab78f429108c68a587d1a776a2be607a371f00993a0ceac3169ca8a02a4e524300bb1bdbcacd6ac9340000000000000000","0x"],["0x940b0e4fbd2321a3969f62ab78f42910b7a345e83b2ef8ae370992f95123a1a2fcc2ecb4f16cb890684c4e3030312d4e524330472d3934343830353136352d32303236bb1bdbcacd6ac9340000000000000000","0x"],["0x940b0e4fbd2321a3969f62ab78f4291022bcf5038ca8f3a8212dbf8e0e2ec224aa2fef6e3e773278206d756c7469736967bb1bdbcacd6ac9340000000000000000","0x"],["0x940b0e4fbd2321a3969f62ab78f42910885776b620ebedb3f2ef1522c9c3af21a204d8aae77d8e94ea07bb1bdbcacd6ac9340000000000000000","0x"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece0000000000000000238312960aab452b33cd5e380194c1aa01684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245526c5cd20ac500c37a7204d8137101259edfa84499ce1b05b5e9a6a6adc17d0403","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece00000000000000004467409fd24db031db310e3f8e7c89cb01684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245521853095cb03fa48f31d79664de8a6b6d5dcbb0a1df4c849d984aea94cb38b838","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece000000000000000048c098b9038a38d63a5318030b95449d01684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d424552240a846236c82599cb3579b4a3f603bfa154c9e1fcc2148de7f87976fdcad503","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece000000000000000049bbb60cf6d57d556707fccd3668404901684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245525040647c9dc3b24a91068781d2bac726df955480d94a0c3e535b0f3cc661297b","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece00000000000000005f41013016e5db192dff1b1d476474de01684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d424552e4af7f1dd82567cbef1c27e10fc17fc4c51db98856a3c13043ff85bfb2c96171","0x00"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece00000000000000008714e5f670127fafe96abb10f138211f01684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d424552eef25f0dc68a1e1e250d61ea431c3e9b17ad1a1da79a05dffe4649e086fa9c38","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece000000000000000089a971a82676e62395892a2ce29580f401684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245522edb16bf528f3ff1495f1a78be229efe506538db8f122f1a676f59209711b763","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece0000000000000000924d852def22ce3da3002f6cb32fc97e01684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245520ce3e7c321eae667130725a2ed824d793944dcf940755a65f6e1ce88a4c1a951","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece0000000000000000a6903b89ba63b7042c2bb96bd887b85501684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d424552089083a3cc675ecd00992888ea5f07a1a33a75aae6028b8b9647e322cca4446d","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece0000000000000000b7a7f6cfb70923f50dac63f298cc526f01684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d42455200339746be531077a625d4cae0c9ed8a6d96822f1c1a1ab1d5230b1f3614a842","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece0000000000000000b9d75cc88465724491fd34e170ccfe4001684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d424552b8178d5bd83863384a434978d60690a0d1878b378fef0e871d1c055e22a90677","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece0000000000000000cbb10ef529157b52087708e36f53678201684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d42455234b8ac7127c63ecc5023d68a5cee90383624a588a376def423ee0af888ba9664","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece0000000000000000d6f0ab9f69e4ba1353b3d58964d95c1401684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d42455292f660e7847590e0ec2477292c08a2a636eb434e8e90d046f50aee9e46950c02","0x00"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece0000000000000000e3bf27f157da89a410e1b931356768a301684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d424552b214e383f128cb490205848fa14d81461269b4a3f6e4ca9a1c7c931f5f1ec967","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cde3c3fe6496d9716810203b024b48195ec804ce198ec337e3dc762bdd1a09aece0000000000000000f43fce72c9723a3f251ada340cce4bef01684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245522837cdcbf8876af4cbea8bd2a2025cf978a10cd82d7c2abf1dc75ed753046702","0x01"],["0xc2c566f58c1a6eb3a58088f5662cf9cda352da679dea4257d0e569b8f20f350ec804ce198ec337e3dc762bdd1a09aece0000000000000000","0x0d00000002000000"],["0xc2c566f58c1a6eb3a58088f5662cf9cd199451d5eede742a4124c82f7e6f1838c804ce198ec337e3dc762bdd1a09aece0000000000000000","0x0d000000"],["0xc2c566f58c1a6eb3a58088f5662cf9cdc4852d3215287c04cb1af4612942a2a0c804ce198ec337e3dc762bdd1a09aece0000000000000000","0x00"]]"#).unwrap();
-        for (key, value) in &old_rows { sp_io::storage::set(&hex::decode(&key[2..]).unwrap(), &hex::decode(&value[2..]).unwrap()); }
-        let law_key = legislation::LawVersions::<Runtime>::hashed_key_for(0u64, 1u32);
-        let law_before = legislation::LawVersions::<Runtime>::get(0, 1).unwrap();
-        let law_new = sp_io::storage::get(&law_key).unwrap();
-        // 创世占位 ID 仍为 0；仅还原旧版尾部编码，正文全部采用真实创世配置。 / The place ID of Genesis is still 0; only the old version of the tail code is restored, and the text is all real Genesis configuration.
-        let offset = law_new.len() - 32;
-        let mut law_old = law_new[..offset].to_vec(); law_old.extend(0u64.encode()); law_old.extend_from_slice(&law_new[offset + 16..]);
-        assert_eq!(law_old.len(), 226_673);
-        assert_eq!(hex::encode(sp_io::hashing::sha2_256(&law_old)), "185dc5e62bd6832ae45c5349717b23336de24184d78a33034ad28115c6ad9602");
-        sp_io::storage::set(&law_key, &law_old);
-        let accounts_before = frame_system::Account::<Runtime>::iter().collect::<Vec<_>>();
-        let issuance_before = Balances::total_issuance();
-        StorageVersion::new(0).put::<engingcore::Pallet<Runtime>>();
-        WidenProposalIds::on_runtime_upgrade();
-        assert_eq!(StorageVersion::get::<engingcore::Pallet<Runtime>>(), StorageVersion::new(1));
-        assert_eq!(engingcore::NextProposalId::<Runtime>::get(), 1u128);
-        assert_eq!(engingcore::CurrentProposalYear::<Runtime>::get(), 2026u32);
-        assert_eq!(engingcore::YearProposalCounter::<Runtime>::get(), 1u64);
-        let display = engingcore::ProposalDisplayId::<Runtime>::get(0u128).unwrap();
-        assert_eq!((display.year, display.seq_in_year), (2026u32, 0u64));
-        assert_eq!(engingcore::Proposals::<Runtime>::get(0u128).unwrap().status, engingcore::STATUS_EXECUTED);
-        let raw_count = |pallet: &[u8], item: &[u8]| {
-            let mut prefix = frame_support::storage::storage_prefix(pallet, item).to_vec();
-            prefix.extend(sp_io::hashing::blake2_128(&0u128.encode()));
-            prefix.extend(0u128.encode());
-            let mut key = prefix.clone();
-            let mut count = 0;
-            while let Some(next) = sp_io::storage::next_key(&key) {
-                if !next.starts_with(&prefix) { break; }
-                count += 1;
-                key = next;
-            }
-            count
-        };
-        assert_eq!(raw_count(b"InternalVote", b"InternalVotesByTicket"), 15);
-        let tally = internalvote::InternalTallies::<Runtime>::get(0u128);
-        assert_eq!((tally.yes, tally.no), (13, 2));
-        assert_eq!(internalvote::InternalThresholdSnapshot::<Runtime>::get(0u128), Some(13));
-        assert_eq!(engingcore::ProposalsByExpiry::<Runtime>::get(7289).as_slice(), &[0u128]);
-        let cleanup = engingcore::ScheduledCleanups::<Runtime>::get(0u64).unwrap();
-        assert_eq!((cleanup.cleanup_at, cleanup.proposal_id), (21703, 0u128));
-        assert!(engingcore::ProposalsByYear::<Runtime>::contains_key(2026u32, 0u128));
-        assert!(engingcore::ProposalsByCode::<Runtime>::contains_key(*b"NRC\0", 0u128));
-        let cid: engingcore::types::CidNumber = b"LN001-NRC0G-944805165-2026".to_vec().try_into().unwrap();
-        assert!(engingcore::ProposalsByCid::<Runtime>::contains_key(&cid, 0u128));
-        let owner: frame_support::BoundedVec<u8, <Runtime as engingcore::Config>::MaxModuleTagLen> = b"multisig".to_vec().try_into().unwrap();
-        assert!(engingcore::ProposalsByOwner::<Runtime>::contains_key(&owner, 0u128));
-        assert_eq!(raw_count(b"VotingEngine", b"VoterSnapshot"), 1);
-        assert_eq!(engingcore::RoleVoters::<Runtime>::iter_prefix(0u128).count(), 0);
-        assert_eq!(engingcore::InstitutionTicketCountSnapshot::<Runtime>::iter_prefix(0u128).next().unwrap().1, 19);
-
-        let migrated_law = sp_io::storage::get(&law_key).unwrap();
-        assert_eq!(migrated_law.len(), 226_681);
-        assert_eq!(hex::encode(sp_io::hashing::sha2_256(&migrated_law)), "3aa33246151c36fa538e1df3ee5f3fe488f0a39de283600be74cd3e7121529c1");
-        assert_eq!(&migrated_law[..offset], &law_old[..offset]);
-        assert_eq!(&migrated_law[offset..offset + 16], &0u128.encode());
-        assert_eq!(&migrated_law[offset + 16..], &law_old[offset + 8..]);
-        assert_eq!(migrated_law, law_new);
-        assert_eq!(legislation::LawVersions::<Runtime>::get(0, 1).unwrap().encode(), law_before.encode());
-        assert_eq!(frame_system::Account::<Runtime>::iter().collect::<Vec<_>>(), accounts_before);
-        assert_eq!(Balances::total_issuance(), issuance_before);
-        // 原始主记录、业务载荷、快照及投票值必须逐字节保留，并删除旧 ID 键。 / The original master record, service load, snapshot and vote value must be retained by byte, and the old ID key must be deleted.
-        for name in ["Proposals", "ProposalData", "ProposalVotePlans", "ProposalOwner", "ProposalMeta"] {
-            let prefix = frame_support::storage::storage_prefix(b"VotingEngine", name.as_bytes());
-            let mut old_key = prefix.to_vec(); old_key.extend(sp_io::hashing::blake2_128(&0u64.encode())); old_key.extend(0u64.encode());
-            let mut new_key = prefix.to_vec(); new_key.extend(sp_io::hashing::blake2_128(&0u128.encode())); new_key.extend(0u128.encode());
-            let expected = old_rows.iter().find(|(k, _)| *k == format!("0x{}", hex::encode(&old_key))).unwrap();
-            assert!(!sp_io::storage::exists(&old_key));
-            assert_eq!(sp_io::storage::get(&new_key).unwrap().to_vec(), hex::decode(&expected.1[2..]).unwrap());
-        }
-        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        WidenProposalIds::on_runtime_upgrade();
-        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
-        assert_eq!(engingcore::Pallet::<Runtime>::allocate_proposal_id().unwrap(), 1u128);
-        let display = engingcore::ProposalDisplayId::<Runtime>::get(1u128).unwrap();
-        assert_eq!((display.year, display.seq_in_year), (2026u32, 1u64));
-    });
-}
-
-#[test]
-fn proposal_id_upgrade_rejects_invalid_old_layout_without_partial_writes() {
-    use frame_support::traits::{OnRuntimeUpgrade, StorageVersion};
-    new_test_ext().execute_with(|| {
-        StorageVersion::new(0).put::<engingcore::Pallet<Runtime>>();
-        sp_io::storage::set(
-            &engingcore::CurrentProposalYear::<Runtime>::hashed_key(),
-            &2026u16.to_le_bytes(),
-        );
-        sp_io::storage::set(
-            &engingcore::NextProposalId::<Runtime>::hashed_key(),
-            &[1, 2, 3],
-        );
-        let before = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        assert!(
-            std::panic::catch_unwind(|| WidenProposalIds::on_runtime_upgrade()).is_err()
-        );
-        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), before);
-    });
 }
 
 #[test]

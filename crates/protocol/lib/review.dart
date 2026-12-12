@@ -1,5 +1,4 @@
-// 公民App与公民钱包共用的纯Dart审阅实现；动作和字段来自公共登记表。
-// Shared pure-Dart review implementation; actions and labels come from the protocol registry.
+// App 与钱包共用的离线审阅。 / Shared offline review for the app and wallet.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -9,8 +8,7 @@ import 'package:pointycastle/digests/blake2b.dart';
 import 'model.dart';
 export 'model.dart';
 
-// 只承载公开链资料和产品公开地址接口，不持有账户秘密或启动链节点。
-// Carries public chain facts and address formatting only; no keys or node lifecycle.
+// 公开链资料与地址格式化。 / Public chain metadata and address formatting.
 const int maxQrRequestLifetimeSeconds = 300;
 
 abstract interface class ReviewNetwork {
@@ -25,9 +23,7 @@ abstract interface class ReviewNetwork {
   String get title;
 }
 
-/// 翻译静态审阅文案及有序公开参数；动态地址、金额和用户文本单独传入。
-/// UI translation of static review text and its ordered public arguments.
-/// Dynamic addresses, amounts and user text are supplied separately.
+/// 静态文案翻译使用有序参数。动态值单独传入。 / Translate static text with ordered arguments. Pass dynamic values separately.
 typedef ReviewTranslation =
     String Function(String message, List<String> values);
 
@@ -85,7 +81,7 @@ class SignReviewRequest {
       '0x${payloadBytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join()}';
 }
 
-/// 离线签名验证结果。 / Offline signature verification results.
+/// 离线验签结果。 / Offline verification result.
 class OfflineSignVerification {
   const OfflineSignVerification({
     required this.decoded,
@@ -102,16 +98,13 @@ class OfflineSignVerification {
   final String? rejectReason;
   final ReviewNetwork? network;
 
-  /// 跨链接收地址按目标链资料显示；未知时保留账户hex。 / Cross-chain receivers use destination metadata, retaining account hex when unknown.
+  /// 按目标链显示地址。未知链保留十六进制。 / Format by destination chain. Use hex when the chain is unknown.
   final ReviewNetwork? recipientNetwork;
 
   bool get canSign => status == SignDecisionStatus.normal;
 }
 
-/// 公民钱包扫码签名只允许两种终态。 / CitizenWallet scan signature only allows two final states.
-///
-/// normal = 绿色,允许签名；reject = 红色,禁止签名。 / Normal = green, signature allowed; reject = red, signature is prohibited.
-/// 不再保留“动作不匹配/解码失败”等独立状态,原因统一放入 rejectReason。 / Independent states such as "action mismatch/decoding failure" are no longer retained, and the reason is uniformly put into rejectReason.
+/// 审阅终态为允许或拒绝，失败原因写入 rejectReason。 / Review either approves or rejects. Store failures in rejectReason.
 enum SignDecisionStatus { normal, reject }
 
 class QrActions {
@@ -139,8 +132,7 @@ class QrActions {
   static int get clearingDecrypt => _code('clearing_decrypt');
   static int get runtimeUpgradeHash => _code('runtime_upgrade_hash');
 
-  /// 广场账户链下动作：Hot 由 CitizenApp 本机签名，Cold 由 CitizenWallet / Square account under-chain action: Hot is signed by CitizenApp, Cold is signed by CitizenWallet
-  /// 严格解码后签名；两端使用同一个 0x1D 签名域。 / Strictly decode and sign; use the same 0x1D signature domain at both ends.
+  /// 广场冷热签名共用 0x1D 域。 / Hot and cold Square signatures share domain 0x1D.
   static int get squareAccountAction => _code('square_account_action');
 
   static int get transferWithRemark => _code('transfer');
@@ -160,7 +152,7 @@ class QrActions {
   static int get revokeIdentity => _code('revoke_identity');
   static int get occupyCid => _code('occupy_cid');
   static int get adminRebindCidAccountId =>
-      _code('admin_rebind_cid_account_id');
+      _code('registrar_rebind_cid');
   static int get revokeCid => _code('revoke_cid');
   static int get proposeRuntimeUpgrade => _code('propose_runtime_upgrade');
   static int get developerDirectUpgrade => _code('developer_direct_upgrade');
@@ -208,7 +200,7 @@ class QrActions {
   static int get castPopularVote => _code('cast_popular_vote');
   static int get castMutualVote => _code('cast_mutual_vote');
 
-  // 注册局地址目录 Address(33 = 0x21) / Registry Address Directory Address(33 = 0x21)
+  // 地址目录模块 33。 / Address directory pallet 33.
   static int get setAddressCatalogVersion =>
       _code('set_address_catalog_version');
   static int get setAddressName => _code('set_address_name');
@@ -216,26 +208,25 @@ class QrActions {
   static int get setAddress => _code('set_address');
   static int get removeAddress => _code('remove_address');
 
-  // 立法院 Legislation(25 = 0x19) / Legislative Yuan Legislation(25 = 0x19)
+  // 立法院模块 25。 / Legislation pallet 25.
   static int get proposeEnactLaw => _code('propose_enact_law');
   static int get proposeAmendLaw => _code('propose_amend_law');
   static int get proposeRepealLaw => _code('propose_repeal_law');
 
-  // 立法投票 LegislationVote(26 = 0x1a) / Legislative Vote LegislationVote(26 = 0x1a)
+  // 立法投票模块 26。 / Legislation voting pallet 26.
   static int get castRepresentativeVote => _code('cast_representative_vote');
   static int get castLegislationReferendum => _code('cast_referendum_vote');
   static int get executiveSign => _code('executive_sign');
   static int get overrideSign => _code('override_sign');
   static int get guardVote => _code('guard_vote');
 
-  /// 链交易动作统一按 `(pallet_index << 8) | call_index` 生成。 / The chain transaction action is generated according to `(pallet_index << 8) | call_index`.
+  /// 交易动作码高字节为 pallet，低字节为 call。 / The action code packs pallet in the high byte and call in the low byte.
   static int chain(int palletIndex, int callIndex) =>
       ((palletIndex & 0xff) << 8) | (callIndex & 0xff);
 
   static bool isChainAction(int action) => action >= 0x0100;
 
-  /// 注册局首次绑定/换绑的域签名：b.u 留空，d 是带零账户槽的完整授权模板； / The domain signature bound/rebound by the registry for the first time: b.u is left blank, d is the complete authorization template with zero account slot;
-  /// 钱包严格解析后原位填入本账户，再按对应 op_tag 签名。 / After the wallet is strictly analyzed, fill in the account in place, and then sign according to the corresponding op_tag.
+  /// 注册局授权留空 b.u，并在 d 的零值槽填入所选账户。 / Registrar templates leave b.u empty and the wallet fills the zero account slot in d.
   static bool isSelfAccountDomainAction(int action) =>
       action == citizenOccupy || action == citizenRebind;
 
@@ -245,12 +236,12 @@ class QrActions {
   static bool isRuntimeHashOnly(int action) =>
       GeneratedQrActionRegistry.isHashOnlyAction(action);
 
-  /// QR 数字动作码对应的 registry 唯一动作名；解码器据此限定无 pallet 前缀的域。 / The unique action name of the registry corresponding to the QR digital action code; the decoder limits the domain without the pallet prefix accordingly.
+  /// 通过公共登记表查找数字动作。 / Resolve numeric actions through the shared registry.
   static String? actionKeyForCode(int action) =>
       GeneratedQrActionRegistry.actionKeyForCode(action);
 
   static int fromDecodedAction(String action) {
-    // 公民参选身份确认复用 a=2 的公民身份签名域，具体身份等级由 payload 字段展示。 / The citizenship signature domain of a=2 is used to confirm the identity of citizens, and the specific identity level is displayed by the payload field.
+    // 参选身份复用动作 2，等级取自载荷。 / Candidacy reuses action 2 and shows the level from the payload.
     if (action == 'citizen_candidate_identity') {
       return citizenIdentity;
     }
@@ -261,143 +252,124 @@ class QrActions {
 class PalletRegistry {
   const PalletRegistry._();
 
-  // 新坐标从公共生成表读取，不维护第二套28／29号动作表。 / Read new coordinates from the generated source instead of a second action table.
+  // 兑换和跨链坐标取自生成表。 / Swap and cross-chain coordinates come from the generated registry.
   static int get crosschainPallet =>
       GeneratedQrActionRegistry.actionCodeForKey('crosschain_send')! >> 8;
   static int get assetConversionPallet =>
       GeneratedQrActionRegistry.actionCodeForKey('swap_exact_in')! >> 8;
 
-  // 链上交易模块（4）。 / ---- Onchain (4) ----
+  // 链上交易模块 4。 / Onchain pallet 4.
   static const int onchainPallet = 4;
   static const int transferWithRemarkCall = 0;
 
-  // ---- VotingEngine (9) · 引擎核心 ---- / ---- VotingEngine (9) · Engine Core ----
-  // 仅承载 lifecycle extrinsic:finalize_proposal / retry_passed_proposal / / Only carry lifecycle extrinsic:finalize_proposal / retry_passed_proposal /
-  // cancel_passed_proposal。mode-specific 投票 extrinsic 在 InternalVote(20) / / cancel_passed_proposal. Mode-specific voting extrinsic in InternalVote(20) /
-  // JointVote(21) sub-pallet。
+  // VotingEngine 负责终态、重试和取消，投票由子模块处理。 / VotingEngine handles finalization, retry, and cancellation. Sub-pallets handle voting.
   static const int votingEnginePallet = 9;
 
-  /// `finalize_proposal(proposal_id)` — 任意人触发终态执行(无需签投票)。 / `finalize_proposal(proposal_id)` - any person triggers the final execution (no need to sign and vote).
+  /// 任何人可触发提案终态执行。 / Anyone can trigger proposal finalization.
   static const int finalizeProposalCall = 3;
 
-  /// `retry_passed_proposal(proposal_id)` — 已通过提案的手动执行入口。 / `retry_passed_proposal(proposal_id)` — The manual execution entrance that has passed the proposal.
+  /// 手动重试已通过提案。 / Retry an approved proposal.
   static const int retryPassedProposalCall = 4;
 
-  /// `cancel_passed_proposal(proposal_id, reason)` — 已通过但确认不可执行的提案取消入口。 / `cancel_passed_proposal(proposal_id, reason)` - the cancellation entrance of the proposal that has been approved but confirmed to be unenforceable.
+  /// 取消已通过但无法执行的提案。 / Cancel an approved proposal that cannot execute.
   static const int cancelPassedProposalCall = 5;
 
-  // ---- Identity (10) · 公民链上身份 ---- / ---- Identity (10) · Identity on CitizenChain ----
+  // 公民身份模块 10。 / Identity pallet 10.
   static const int identityPallet = 10;
 
-  /// `register_voting_identity(actor_cid_number, payload, citizen_signature)`。
+  /// 登记投票身份。 / Register voting identity.
   static const int registerVotingIdentityCall = 0;
 
-  /// `upgrade_to_candidate_identity(actor_cid_number, payload, citizen_signature)`。
+  /// 升级参选身份。 / Upgrade to candidate identity.
   static const int upgradeToCandidateIdentityCall = 1;
 
-  /// `update_voting_identity(actor_cid_number, payload, citizen_signature)`。
+  /// 更新投票身份。 / Update voting identity.
   static const int updateVotingIdentityCall = 2;
 
-  /// `update_candidate_identity(actor_cid_number, payload, citizen_signature)`。
+  /// 更新参选身份。 / Update candidate identity.
   static const int updateCandidateIdentityCall = 3;
 
-  /// `revoke_identity(actor_cid_number, cid_number)`。
+  /// 注销身份。 / Revoke identity.
   static const int revokeIdentityCall = 4;
 
-  /// `self_occupy_cid(cid_number)`；绑定账户签完整交易，自付费并取得匿名身份。 / `self_occupy_cid(cid_number)`; bind the account to sign the complete transaction, pay for it yourself and obtain an anonymous identity.
+  /// 绑定账户签完整交易并自付占号费。 / The binding account signs the full reservation and pays the fee.
   static const int selfOccupyCidCall = 5;
 
-  /// `occupy_cid(actor_cid_number, actor_role_code, cid_number, account_id, expires_at, citizen_signature)`
-  /// — 注册局代办「占即绑」；内层 citizen_signature 由用户选择的新账户签名， / — The registry office handles "occupy and bind"; the inner citizen_signature is signed by the new account selected by the user,
-  /// 外层 extrinsic 才由注册局管理员账户签名。 / The outer layer extrinsic is signed by the administrator account of the registry.
+  /// 代办占号由新账户签授权，注册局管理员签外层交易。 / The new account signs the authorization. The registrar signs the outer transaction.
   static const int occupyCidCall = 6;
 
-  /// `admin_rebind_cid_account_id(actor_cid_number, actor_role_code, cid_number, new_account_id,
-  /// expected_binding_revision, expires_at, new_account_signature)`
-  /// — 注册局按匿名/实名辖区规则为 CID 换绑钱包账户。链上 call 7 由已删的批量占号顶替。 / — The registry changes the wallet account for CID according to the rules of anonymous/real-name jurisdiction. On-chain call 7 is replaced by a deleted batch account.
+  /// 注册局按辖区为 CID 换绑钱包。 / Registrars rebind CID wallets within their jurisdiction.
   static const int adminRebindCidAccountIdCall = 7;
 
-  /// `revoke_cid(actor_cid_number, cid_number)`
-  /// — 注册局吊销 CID 号(墓碑,永不复用；外层 extrinsic 由注册局管理员签名)。 / - The registry cancels the CID number (tombstone, never reused; the outer layer extrinsic is signed by the administrator of the registry).
+  /// 注册局签署 CID 吊销交易，被吊销号码永久保留。 / A registrar signs the revocation. Revoked numbers stay reserved.
   static const int revokeCidCall = 8;
 
-  /// 匿名公民号自助换绑；新账户签交易，原账户授权由Runtime独立验签。 / Anonymous citizen account self-service binding; new account signing transaction, the original account is authorized by Runtime independent signature verification.
+  /// 自助换绑由新账户签交易，Runtime 另验旧账户授权。 / The new account signs the transaction. Runtime separately verifies the old account.
   static const int selfRebindCidAccountIdCall = 9;
 
-  // ---- InternalVote sub-pallet (20) · 内部投票管理员一人一票 ---- / ---- InternalVote sub-pallet (20) · One vote per person for internal voting administrator ----
+  // 内部投票模块 20，管理员每人一票。 / InternalVote pallet 20 gives each administrator one vote.
   static const int internalVotePallet = 20;
 
-  /// `cast(proposal_id, approve)`。
+  /// 投出内部表决票。 / Cast an internal vote.
   static const int internalVoteCall = 0;
 
-  // ---- JointVote sub-pallet (21) · 联合投票(内部投票阶段 + 联合公投)---- / ---- JointVote sub-pallet (21) · Joint voting (internal voting stage + joint referendum)----
+  // 联合投票模块 21，含岗位表决和公投。 / JointVote pallet 21 covers role voting and referendums.
   static const int jointVotePallet = 21;
 
-  /// `cast_role_vote(proposal_id, cid_number, voter_role_code, approve)` — 联合投票岗位投票阶段。 / `cast_role_vote(proposal_id, cid_number, voter_role_code, approve)` - the voting stage of the joint voting post.
+  /// 按机构岗位参与联合投票。 / Cast a joint role vote.
   static const int jointVoteCall = 0;
 
-  /// `cast_referendum(proposal_id, approve)` — 联合公投阶段,链上按账户读取公民身份。 / `cast_referendum(proposal_id, approve)` - In the joint referendum stage, citizens are read by account on the chain.
+  /// 公投以签名账户查询公民身份。 / Resolve referendum citizenship by signer account.
   static const int castReferendumCall = 1;
 
-  // call_index 2 永久留洞：联合提案创建时由引擎内联生成全国人口快照。 / call_index 2 Permanent hole: When the joint proposal is created, the engine inline generates a snapshot of the national population.
+  // 人口快照随提案创建，保留调用号 2。 / Creation captures the population snapshot. Call 2 stays reserved.
 
-  // ---- ElectionVote sub-pallet (22) · 普选/互选投票 ---- / ---- ElectionVote sub-pallet (22) · Universal sufrage/mutual voting ----
+  // 选举模块 22，负责普选和互选。 / ElectionVote pallet 22 handles popular and mutual elections.
   static const int electionVotePallet = 22;
 
-  /// `cast_popular_vote(proposal_id, candidate_subject)`。
+  /// 投出公民普选票。 / Cast a popular-election vote.
   static const int castPopularVoteCall = 2;
 
-  /// `cast_mutual_vote(proposal_id, voter_role_code, candidate_subject)`。
+  /// 投出岗位互选票。 / Cast a mutual-election vote.
   static const int castMutualVoteCall = 3;
 
-  // ---- 业务 pallet:仅承载提案创建入口 ---- / ---- Business pallet: only carry the proposal creation entrance ----
-  //
-  // 投票统一走 `InternalVote(20).cast(0)`,手动重试/取消统一走 / Vote to go `InternalVote(20).cast(0)`, manually retry/cancel the unified go
-  // `VotingEngine(9).retry_passed_proposal(4)` / `cancel_passed_proposal(5)`。
+  // 业务模块创建提案。模块 20 表决，模块 9 重试或取消。 / Business pallets propose, pallet 20 votes, and pallet 9 retries or cancels.
 
-  // ---- Multisig (17) ----
-  // call_index 3/4/5 留洞不复用。 / call_index 3/4/5 Leave a hole and do not reuse.
+  // 多签转账模块 17，保留调用号 3、4、5。 / Multisig pallet 17 reserves calls 3, 4, and 5.
   static const int multisigPallet = 17;
   static const int proposeTransferCall = 0;
   static const int proposeSafetyFundCall = 1;
 
-  // ---- 协议升级 Upgrade (12) ---- / ---- Protocol Upgrade (12) ----
+  // 协议升级模块 12。 / Upgrade pallet 12.
   static const int upgradePallet = 12;
   static const int proposeRuntimeUpgradeCall = 0;
   static const int developerDirectUpgradeCall = 2;
 
-  // ---- PublicEntity (30) / PrivateEntity (31) ----
-  // 公权机构与私权机构登记管理分别由两个 pallet 承载。 / The registration and management of public authorities and private authorities is carried by two pallets respectively.
+  // 公权与私权实体分别使用模块 30 和 31。 / Public and private entities use pallets 30 and 31.
   static const int publicEntityPallet = 30;
   static const int privateEntityPallet = 31;
   static const int proposeCloseInstitutionCall = 1;
-  // call_index 4 永久留洞：机构 pending 状态由投票引擎终态回调清理。 / call_index 4 permanent hole: the pending status of the institution is cleaned up by the voting engine's final callback.
+  // 投票回调清理待处理状态，调用号 4 保留。 / Vote callbacks clear pending state. Call 4 stays reserved.
 
-  // call_index 5 永久关闭：普通机构创建必须改由业务模块提交包含初始岗位、权限、 / call_index 5 Permanently closed: The creation of ordinary institutions must be submitted by the business module, including the initial position, permissions,
-  // 任职和投票规则的原子结果，不保留旧直接创建载荷。 / The atomic result of appointment and voting rules; do not retain the old direct-creation payload.
+  // 调用号 5 已停用，附初始治理配置的机构创建由业务模块负责。 / Call 5 is retired. Business modules create institutions with their initial governance configuration.
   static const int updateInstitutionInfoCall = 6;
   static const int addInstitutionAccountCall = 7;
   static const int proposeInstitutionGovernanceCall = 8;
   static const int registerInstitutionRolesCall = 9;
 
-  /// 普通机构原生权限及共同阈值政策。 / The original authority and common threshold policy of ordinary institutions.
+  /// 普通机构的权限与阈值规则。 / Authority and threshold rules for ordinary institutions.
   static const int proposeInstitutionPolicyCall = 11;
 
-  // ---- Personal (7) · 个人多签生命周期与成员治理 ---- / ---- Personal (7) · Personal multi-sign lifecycle and member governance ----
-  // 个人多签独立 pallet,MODULE_TAG = b"per-mgmt", / Individual multi-sign independent pallet,MODULE_TAG = b"per-mgmt",
-  // ACTION enum 独立命名空间(ACTION_CREATE=0/ACTION_CLOSE=1)。 / ACTION enum independent namespace (ACTION_CREATE=0/ACTION_CLOSE=1).
-  // propose_create(account_name, admins, regular_threshold, amount):
-  // admins_len由名单长度派生，普通阈值允许1..N，创建仍须全员通过。 / Admins_len is derived from the length of the list, and the ordinary threshold allows 1.. N, the creation still needs to be approved by all employees.
+  // 个人多签模块 7。普通阈值为 1 至成员数，开户须全员通过。 / Personal multisig pallet 7 allows thresholds from one to the member count and requires unanimity to open.
   static const int personalPallet = 7;
   static const int proposeCreatePersonalCall = 0;
   static const int proposeClosePersonalCall = 1;
-  // call_index 2 永久留洞：个人多签 pending 状态由投票引擎终态回调清理。 / call_index 2 permanent hole: the pending status of the individual's multiple signatures is cleaned up by the voting engine's final callback.
+  // 投票回调清理待处理状态，调用号 2 保留。 / Vote callbacks clear pending state. Call 2 stays reserved.
 
   static const int proposePersonalAdminSetChangeCall = 3;
-  // pallet 29 已关闭，不保留个人成员调用入口。 / Pallet 29 has been closed, and the individual member call entrance is not retained.
+  // 个人成员变更归个人多签模块。 / Personal multisig owns member changes.
 
-  // ---- Destroy (13) ----
-  // call_index 1 留洞不复用。 / call_index 1 Leave a hole and do not reuse.
+  // 销毁模块 13，调用号 1 保留。 / Destroy pallet 13 reserves call 1.
   static const int destroyPallet = 13;
   static const int proposeDestroyCall = 0;
 
@@ -406,40 +378,33 @@ class PalletRegistry {
         callIndex == proposePersonalAdminSetChangeCall;
   }
 
-  // GRANDPA密钥模块（15）。 / ---- GrandpaKey (15) ----
+  // GRANDPA 密钥模块 15。 / GrandpaKey pallet 15.
   static const int grandpaKeyPallet = 15;
   static const int proposeEmergencyGrandpaKeyRecoveryCall = 0;
   static const int scheduleGrandpaKeyRotationCall = 1;
 
-  // ---- FullnodeIssue (6) · 有意不登记 ---- / ---- FullnodeIssue (6) · Intentionally not to register ----
-  // 链端 pallet_index=6 承载 bind_reward_account(0) / rebind_reward_account(1), / Chain end pallet_index=6 carry bind_reward_account(0) / rebind_reward_account(1),
-  // 由矿工(citizenchain 桌面全节点)用其 PoW 热钥自签绑定奖励账户,不经冷钱包扫码冷签。 / The miner (citizenchain desktop full node) uses its PoW hot key to self-sign and bind the reward account, and scan the code without the cold wallet.
-  // 故此处刻意不登记该 pallet/call——冷钱包扫到它会按两色严格模式判为无法识别而红拒(拒签), / Therefore, deliberately do not register the pallet/call here - the cold wallet scans that it will be judged as unrecognizable according to the two-color strict mode and red refusal (reject),
-  // 属预期行为(冷钱包不签矿工绑定交易),不是遗漏。 / It is an expected behavior (the cold wallet does not sign the miner binding transaction), which is not an omission.
+  // 矿工用 PoW 热钥绑定奖励账户，冷钱包拒签模块 6 的绑定请求。 / Miners bind reward accounts with their PoW hot key. Cold wallets reject pallet 6 binding requests.
 
-  // ---- ResolutionIssue (8) ----
+  // 决议发行模块 8。 / ResolutionIssue pallet 8.
   static const int resolutionIssuePallet = 8;
   static const int proposeIssuanceCall = 0;
 
-  // ---- Legislation (25) · 立法院(立法/修法/废法发起)---- / ---- Legislation (25) · Legislative Yuan (Initiated by Legislation/Amendment/Abolition)----
-  // 法律结构化上链(章>节>条>款),发起类提案 QR 由节点端生成,冷钱包仅解码核对。 / Legally structured on-chain (chapter>section>article>section), the QR of initiating proposals is generated by the node end, and the cold wallet is only decoded and checked.
-  // 投票/签署统一走 LegislationVote(26),本 pallet 仅承载 3 条 propose_X。 / Vote/sign unified LegislationVote(26), this pallet only carries 3 propose_X.
+  // 立法院模块 25 发起立法、修法和废法。 / Legislation pallet 25 proposes laws, amendments, and repeals.
   static const int legislationPallet = 25;
   static const int proposeEnactLawCall = 0;
   static const int proposeAmendLawCall = 1;
   static const int proposeRepealLawCall = 2;
 
-  // ---- LegislationVote (26) · 立法专属投票引擎 ---- / ---- LegislationVote (26) · Legislative exclusive voting engine ----
-  // 立法投票阶段：代表机构表决 / 特别案公投 / 行政签署 / 三人会签 / 护宪终审。 / Legislative voting stage: voting by the representative body / referendum on special cases / administrative signature / three-person signature / constitutional protection final judgment.
+  // 立法投票模块 26，负责表决、公投、签署、会签和护宪终审。 / LegislationVote pallet 26 handles votes, referendums, signatures, cosignatures, and review.
   static const int legislationVotePallet = 26;
-  // call_index 0 永久留洞：特别案提案创建时由引擎按 actor CID 内联生成快照。 / call_index 0 permanent hole: When the special case proposal is created, the engine generates a snapshot according to the actor CID inline.
+  // 特别案创建时生成快照，调用号 0 保留。 / Special proposals capture a snapshot at creation. Call 0 stays reserved.
   static const int castRepresentativeVoteCall = 1;
   static const int castLegislationReferendumCall = 2;
   static const int executiveSignCall = 3;
   static const int overrideSignCall = 4;
   static const int guardVoteCall = 5;
 
-  // ---- Offchain (19) · 清算行 L2 体系 ---- / ---- Offchain (19) · Clearing line L2 system ----
+  // L2 清算模块 19。 / L2 clearing pallet 19.
   static const int offchainPallet = 19;
   static const int bindClearingBankCall = 30;
   static const int depositCall = 31;
@@ -452,7 +417,7 @@ class PalletRegistry {
   static const int updateClearingBankEndpointCall = 51;
   static const int unregisterClearingBankCall = 52;
 
-  // ---- Address (33) · 注册局地址目录 ---- / ---- Address (33) · Registry Address Catalog ----
+  // 地址目录模块 33。 / Address directory pallet 33.
   static const int addressPallet = 33;
   static const int setAddressCatalogVersionCall = 0;
   static const int setAddressNameCall = 1;
@@ -460,40 +425,27 @@ class PalletRegistry {
   static const int setAddressCall = 3;
   static const int removeAddressCall = 4;
 
-  // Revive(35) 不登记冷签动作。现有 sr25519/QR_V1 不能提交 Ethereum 包装或 / Revive(35) does not register the cold signature action. The existing sr25519/QR_V1 cannot be submitted to Ethereum packaging or
-  // SetOrigin 转换入口；普通 call/upload/map_account 亦不属于本钱包签名范围。 / SetOrigin conversion entrance; ordinary call/upload/map_account is also not within the scope of this wallet signature.
-  // 未识别请求必须红色拒签，禁止仅因存在 pallet35 就按原生交易签名。 / Unidentified requests must be rejected in red, and it is forbidden to sign according to the original transaction just because of the existence of pallet35.
+  // 冷钱包拒签未登记的 Revive 请求。 / Cold wallets reject unregistered Revive requests.
 
 }
 
-// 表示并分类公民链机构码，供离线治理权限审阅使用。 / Indicate and classify the CitizenChain institution code for offline governance authority review.
 
-/// 机构码(CID institution_code)冷钱包端表示与治理分类，由本文件 InstitutionCode 定义。 / InstitutionCode in this file defines the cold-wallet representation and governance classification of CID institution_code values.
-///
-/// (铁律): / (Iron Law):
-/// 本文件逐字镜像链端 `primitives::cid::code`(同一套 104 码)。链上治理用 / This file mirrors the chain terminal `primitives::cid::code` (the same set of 104 codes). For on-chain management
-/// 4 字节 `institution_code`([u8;4] 原始码字节,3 字符码右补 `0`)。 / 4 bytes `institution_code`([u8;4] source code byte, 3 character code right supplement `0`).
-/// 冷钱包离线解码用本文件的纯函数从机构码派生治理分类 / Cold wallet offline decoding uses the pure function of this file to derive governance classification from the institutional code.
-/// (是不是固定治理档 / 个人多签 / 机构账户),绝不另立第二套分类。 / (Is it a fixed governance file/individual multi-signature/institutional account), never set up a second set of classification.
-///
-/// 字节表示:机构码是 3~4 个大写 ASCII 字符,统一用 4 字节,3 字符码右补 `0`: / Byte representation: The institutional code is 3 to 4 capital ASCII characters, 4 bytes are uniformly used, and the 3 character code is right supplemented with `0`:
-///   NRC → [78,82,67,0]  CGOV → [67,71,79,86]  PMUL → [80,77,85,76]
+/// 镜像链端机构码，供冷钱包离线分类。三字符码右补零至四字节。 / Mirror Runtime institution codes for offline review. Pad three-character codes to four bytes.
 class InstitutionCode {
   const InstitutionCode._();
-  // 治理相关机构码常量(4 字节,3 字符码末位补 0) / Governance-related institutional code constants (4 bytes, 3 character code last bit supplement 0)
-  /// 国家储委会(固定治理档)。"NRC\0"。 / National Reserve Commission (fixed governance file). NRC\0".
+  // 治理机构码。 / Governance institution codes.
+  /// 国家储委会。 / National Reserve Committee.
   static const List<int> nrc = [78, 82, 67, 0];
 
-  /// 省公民储备委员会(固定治理档)。"PRC\0"。 / Provincial Citizen Reserve Committee (fixed governance file). PRC\0".
+  /// 省储委会。 / Provincial Reserve Committee.
   static const List<int> prc = [80, 82, 67, 0];
 
-  /// 省公民储备银行(固定治理档)。"PRB\0"。 / Provincial Citizen Reserve Bank (fixed governance file)." PRB\0".
+  /// 省储行。 / Provincial Reserve Bank.
   static const List<int> prb = [80, 82, 66, 0];
 
-  /// 个人多签账户(不发号,仅链上/后端分类常量)。"PMUL"。 / Individual multi-sign account (no number, only on-chain/back-end classification constant). PMUL".
+  /// 个人多签 PMUL 不发 CID。 / Personal multisig PMUL has no CID.
   static const List<int> pmul = [80, 77, 85, 76];
-  // 字节 ↔ 字符串 / Byte ↔ String
-  /// 取前 4 字节,去掉尾部 0 字节,UTF-8 → 大写字符串。 / Take the first 4 bytes, remove the last 0 bytes, UTF-8 → capital string.
+  /// 读取前四字节并去掉尾部零。 / Read the first four bytes and strip trailing zeros.
   static String codeToString(List<int> bytes) {
     var end = bytes.length < 4 ? bytes.length : 4;
     while (end > 0 && bytes[end - 1] == 0) {
@@ -507,7 +459,7 @@ class InstitutionCode {
         .toUpperCase();
   }
 
-  /// 字符串机构码 → 4 字节(右补 0,超 4 截断)。 / String mechanism code → 4 bytes (right supplement 0, more than 4 truncated).
+  /// 机构码补零或截断为四字节。 / Pad or truncate the institution code to four bytes.
   static List<int> codeBytes(String code) {
     final raw = utf8.encode(code.toUpperCase());
     final out = Uint8List(4);
@@ -517,30 +469,29 @@ class InstitutionCode {
     return out;
   }
 
-  // 机构码分类清单(与链端 PUBLIC/PRIVATE/UNINCORPORATED 同源) / Organization code classification list (same source as the chain-end PUBLIC/PRIVATE/UNINCORPORATED)
-  /// 公权法人机构码(A 国家级 38 + B 省级 17 + C 市级 17 + D 镇级 14 + 公立大学/学校 2)= 88。 / Public legal person code (A national level 38 + B provincial level 17 + C municipal level 17 + D town level 14 + public university/school 2) = 88.
+  /// 88 个公权法人码。 / The 88 public legal entity codes.
   static const Set<String> _publicLegalCodes = <String>{
-    // A 国家级单体(38) / A National Monomer (38)
+    // A 组国家级。 / Group A, national.
     'PRS', 'FSC', 'FIB', 'FSS', 'FPR', 'FRG', 'MFA', 'MDF',
     'ARM', 'NAV', 'AIR', 'SPF', 'JOS', 'ARC', 'NVC', 'AFC',
     'SFC', 'MHS', 'NGB', 'NGC', 'MCW', 'FDA', 'MHU', 'MAG',
     'MCM', 'MFT', 'MEN', 'MTR', 'NLG', 'NSN', 'NRP', 'NJD',
     'NSP', 'FAC', 'FAU', 'FIV', 'NED', 'NRC',
-    // B 省级类型(17) / B Provincial type (17)
+    // B 组省级。 / Group B, provincial.
     'PGV', 'PLG', 'PSN', 'PRP', 'PJD', 'PSP', 'PRC', 'PRB',
     'PDF', 'PHS', 'PCW', 'PHU', 'PAG', 'PCM', 'PFT', 'PEN',
     'PTR',
-    // C 市级类型(17) / C Municipal type (17)
+    // C 组市级。 / Group C, city.
     'CGOV', 'CLEG', 'CSUP', 'CJUD', 'CEDU', 'CSLF', 'CDEF', 'CHSC', 'CCWF',
     'CHUD', 'CAGR', 'CCOM', 'CFIN', 'CENR', 'CTRN', 'CREG', 'CPOL',
-    // D 镇级类型(14) / D Town-level type (14)
+    // D 组镇级。 / Group D, town.
     'TGOV', 'TCWF', 'THUD', 'TAGR', 'TFIN', 'TDEF', 'THSC', 'TCOM', 'TENR',
     'TTRN', 'TPOL', 'TSLF', 'TSUP', 'TJUD',
-    // 公立大学 / 公立学校 / Public universities / public schools
+    // 公立大学和学校。 / Public universities and schools.
     'GUN', 'GSCH',
   };
 
-  /// 私权法人机构码(有限合伙/股权/股份/公益/注册协会 + 私立/教会大学/学校)= 9。 / Private legal person code (limited partnership/equity/shares/public welfare/registered association + private/church university/school) = 9.
+  /// 9 个私权法人码。 / The nine private legal entity codes.
   static const Set<String> _privateLegalCodes = <String>{
     'SFLP',
     'SFGQ',
@@ -553,14 +504,13 @@ class InstitutionCode {
     'JSCH',
   };
 
-  /// 非法人机构码(个体经营/无限合伙/非法人组织)= 3。 / Unincorporated organization code (self-employed/unlimited partnership/unincorporated organization) = 3.
+  /// 3 个非法人码。 / The three unincorporated entity codes.
   static const Set<String> _unincorporatedCodes = <String>{
     'SFGT',
     'SFGP',
     'UNIN',
   };
-  // 治理策略派生(纯函数,冷钱包唯一分类来源) / Derivation of governance strategy (pure function, the only classification source of cold wallet)
-  /// 是否为固定治理档机构码(国家储委会/省储委会/省储行/联邦注册局/国家司法院)。 / Whether it is a fixed governance file institution code (National Reserve Commission/Provincial Reserve Bank/Provincial Reserve Bank/Federal Registry/National Court of Justice).
+  /// 识别固定治理机构。 / Identify fixed-governance institutions.
   static bool isFixedGovernance(String code) {
     return code == 'NRC' ||
         code == 'PRC' ||
@@ -569,25 +519,22 @@ class InstitutionCode {
         code == 'NJD';
   }
 
-  /// 是否为个人多签账户机构码(PMUL)。 / Whether to sign the account institution code (PMUL) for an individual.
+  /// 识别个人多签码 PMUL。 / Identify personal multisig code PMUL.
   static bool isPersonal(String code) {
     return code == 'PMUL';
   }
 
-  /// 是否为公权法人机构码。 / Whether it is a public legal entity code.
+  /// 识别公权法人。 / Identify public legal entities.
   static bool isPublicLegal(String code) => _publicLegalCodes.contains(code);
 
-  /// 是否为私权法人机构码。 / Whether it is a private legal person code.
+  /// 识别私权法人。 / Identify private legal entities.
   static bool isPrivateLegal(String code) => _privateLegalCodes.contains(code);
 
-  /// 是否为非法人机构码。 / Whether it is an unincorporated institution code.
+  /// 识别非法人。 / Identify unincorporated entities.
   static bool isUnincorporated(String code) =>
       _unincorporatedCodes.contains(code);
 
-  /// 是否为机构账户机构码(公权/私权/非法人法人实体,经实体生命周期模块注册多签)。 / Whether it is an institutional account institution code (public rights/private rights/incorporated legal entities, registered through the entity lifecycle module).
-  ///
-  /// 个人/个人多签不算机构账户; / Individual/personal multi-signature does not count as an institutional account;
-  /// 固定治理档(NRC/PRC/PRB/FRG/NJD)是 china 内建创世账户,走固定治理路径,也不算机构账户。 / Fixed governance file (NRC/PRC/PRB/FRG/NJD) is a china built-in Genesis account. If you take a fixed governance path, it is not an institutional account.
+  /// 机构账户包含公权、私权和非法人类型，固定治理机构另行处理。 / Institution accounts include public, private, and unincorporated entities. Fixed governance is handled separately.
   static bool isInstitution(String code) {
     if (isFixedGovernance(code)) {
       return false;
@@ -597,13 +544,12 @@ class InstitutionCode {
         _unincorporatedCodes.contains(code);
   }
 
-  /// 是否为注册多签动态阈值账户机构码(个人多签 或 机构账户)。 / Whether it is a registered multi-sign dynamic threshold account institution code (individual multi-sign or institutional account).
-  /// 固定治理档不在内。镜像链端 `is_registered_multisig_code`。 / The fixed governance file is not in it. Mirror chain terminal `is_registered_multisig_code`.
+  /// 动态阈值适用于注册机构账户和个人多签。 / Dynamic thresholds apply to registered institution accounts and personal multisig.
   static bool isRegisteredMultisig(String code) {
     return isPersonal(code) || isInstitution(code);
   }
 
-  /// 机构码人机展示标签:固定治理档/个人多签特化为中文名,其余返回码字符串本身。 / Organization code man-machine display label: fixed governance file/personal multi-sign specialization into Chinese name, and the rest returns the code string itself.
+  /// 优先显示固定治理及个人多签中文名，其他类型显示原码。 / Display Chinese labels for fixed governance and personal multisig, otherwise the code.
   static String codeLabel(String code) {
     switch (code) {
       case 'NRC':
@@ -624,10 +570,7 @@ class InstitutionCode {
   }
 }
 
-/// payload_hex 中 call data 的解码结果。 / The decoding result of call data in payload_hex.
-///
-/// 离线设备用此结果向用户展示交易详情，并把解出的动作与 / The offline device uses this result to show the transaction details to the user, and the solved action and
-/// QR_V1 `b.a` 数字动作码交叉比对。 / QR_V1 `b.a` digital action code cross-comparion.
+/// 离线解码结果供审阅和 QR 动作交叉校验。 / Offline decoded fields support review and QR action validation.
 class DecodedPayload {
   const DecodedPayload({
     required this.action,
@@ -636,25 +579,20 @@ class DecodedPayload {
     Map<String, String>? reviewFields,
   }) : reviewFields = reviewFields ?? fields;
 
-  /// 动作标识，供本地动作码表映射和确认页展示使用。 / Action identification is used for local action code table mapping and confirmation page display.
+  /// 动作标识。 / Action identifier.
   final String action;
 
-  /// 一句话摘要。 / A summary of one sentence.
+  /// 审阅摘要。 / Review summary.
   final String summary;
 
-  /// 结构化机器字段，用于从 payload 独立验真。 / Structured machine fields are used to verify independently from payload.
+  /// 用于独立校验的原始字段。 / Raw fields for independent validation.
   final Map<String, String> fields;
 
-  /// 用户确认页展示字段。 / The user confirmation page displays the field.
-  ///
-  /// `fields` 保留独立验真的机器字段(账户为 0x hex 公钥,供跨端逐字节验真); / `fields` retains the machine field for independent verification (the account is 0x hex public key, for cross-terminal byte-by-byte authentication);
-  /// `reviewFields` 只放人能判断的中文业务信息。到 UI 层由 signing/labels.dart 统一 / reviewFields contains only business information that users can assess in Chinese; signing/labels.dart consistently handles the UI conversion
-  /// 把账户字段(`account_id`/`*_account_id`)的 hex 渲染成 CC58 地址 —— 人看的 / Render the hex of the account field (`account_id`/`*_account_id`) into a CC58 address - people see
-  /// 地方一律 CC58,hex 公钥只给系统用;`*_public_key`/`*_hash` 按明确标注保持 hex。 / All places are CC58, hex public key is only for the system; `*_public_key`/`*_hash` maintain hex according to the clear label.
+  /// 界面将账户字段显示为 CC58，公钥和哈希字段保留十六进制。 / Display account fields in CC58 and preserve hex for public keys and hashes.
   final Map<String, String> reviewFields;
 }
 
-/// 完整 Substrate `SigningPayload` 尾部携带的链身份与交易编码版本。 / Complete Substrate `SigningPayload` tail carries the chain identity and transaction code version.
+/// SigningPayload 尾部声明链身份和编码版本。 / The SigningPayload tail declares chain identity and encoding versions.
 class SigningPayloadContext {
   const SigningPayloadContext({
     required this.genesisHash,
@@ -667,52 +605,35 @@ class SigningPayloadContext {
   final int transactionVersion;
 }
 
-/// 注册局首次绑定/换绑域签名 QR 中的完整授权模板。 / The complete authorization template in the QR of the registry's first binding/re-binding domain signature.
-///
-/// 生成端把待绑定账户槽写成 32 字节零；钱包只能在严格解码全部字段且无尾字节后， / The generation end writes the account slot to be bound as a 32-byte coin; the wallet can only be strictly decoded after all the fields and there are no tail bytes,
-/// 把所选账户填回原槽位。禁止恢复已经删除的末尾拼接载荷。 / Fill in the selected account back to the original slot. It is forbidden to restore the deleted end splicing load.
+/// 注册局授权模板用 32 字节零值表示待填账户。须先完整解码再原位填入。 / Registrar templates use a 32-byte zero account slot. Decode the entire template before replacing it in place.
 class DecodedCidAccountAuthorizationTemplate {
   DecodedCidAccountAuthorizationTemplate._({
     required Uint8List payload,
     required this.genesisHash,
     required this.cidNumber,
     required this.currentAccountId,
-    required this.expectedBindingRevision,
+    required this.authorizedAccounts,
     required this.expiresAt,
-    required int accountOffset,
-  }) : _payload = Uint8List.fromList(payload),
-       _accountOffset = accountOffset;
+  }) : _payload = Uint8List.fromList(payload);
 
   final Uint8List _payload;
-  final int _accountOffset;
   final String genesisHash;
   final String cidNumber;
   final String? currentAccountId;
-  final int expectedBindingRevision;
+  final List<String> authorizedAccounts;
   final int expiresAt;
 
-  /// 用所选账户替换零槽并返回与 Runtime 授权结构逐字节一致的 SCALE。 / Replace the zero slot with the selected account and return the SCALE that is consistent with the Runtime authorization structure by byte.
-  ///
-  /// 换绑时新账户不得等于当前绑定账户；失败返回 null，调用端必须红色拒绝。 / When changing the binding, the new account shall not be equal to the current binding account; if it fails, null will be returned, and the caller must be rejected in red.
+  /// 仅返回原始授权。所选钱包必须出现在授权的签名者名单中。
   Uint8List? materialize(Uint8List accountId) {
-    if (accountId.length != 32) {
+    if (accountId.length != 32 ||
+        !authorizedAccounts.contains(PayloadDecoder._bytesToLowerHex(accountId))) {
       return null;
     }
-    final chainCurrentAccountId = currentAccountId;
-    if (chainCurrentAccountId != null &&
-        chainCurrentAccountId == PayloadDecoder._bytesToLowerHex(accountId)) {
-      return null;
-    }
-    final out = Uint8List.fromList(_payload);
-    out.setRange(_accountOffset, _accountOffset + 32, accountId);
-    return out;
+    return Uint8List.fromList(_payload);
   }
 }
 
-/// 个人多签成员的钱包端解码结果。 / The decoding result of the wallet end of the individual multi-signing member.
-///
-/// 字段名与 runtime、CitizenApp 完全一致；账户是唯一授权与去重 / The field name is exactly the same as runtime and CitizenApp; the account is the only authorized and de-weighted
-/// 字段，姓、名只在确认页按中文顺序合并显示。 / Fields, surname and first name are only displayed in Chinese order on the confirmation page.
+/// 个人多签按账户授权和去重，姓名仅供审阅。 / Personal multisig authorizes and deduplicates by account. Names are for review.
 typedef _DecodedAdminPerson = ({
   Uint8List accountBytes,
   String accountId,
@@ -720,19 +641,10 @@ typedef _DecodedAdminPerson = ({
   String givenName,
 });
 
-/// SCALE call data 解码器。 / SCALE call data decoder.
-///
-/// 根据 pallet_index + call_index 识别已知交易类型， / Identify known transaction types according to pallet_index + call_index,
-/// 从 call data 中提取关键字段并生成人可读摘要。 / Extract key fields from call data and generate human-readable abstracts.
-///
-/// 注意：此解码器工作在 call data 层面（即 SigningPayload.method）， / Note: This decoder works at the call data level (i.e. SigningPayload.method),
-/// 而非完整的 SigningPayload 编码。sign_request 中的 payload_hex / Instead of the complete SigningPayload encoding. payload_hex in sign_request
-/// 是完整的 SigningPayload 编码，call data 位于其头部。 / It is a complete SigningPayload encoding, and the call data is located at its head.
-///
-/// 目前仅支持高风险交易类型，不支持的返回 null。 / At present, only high-risk transaction types are supported, and null returns are not supported.
+/// 读取 SigningPayload 开头的 SCALE 调用并生成审阅字段。未知调用返回 null。 / Decode the SCALE call at the start of SigningPayload. Return null for unknown calls.
 class PayloadDecoder {
   /// CC58 地址前缀。 / CC58 address prefix.
-  // 同步解码的局部上下文，不读取地址显示偏好。 / Request-local decoding context.
+  // 解码上下文独立于地址显示偏好。 / Decode independently of display preferences.
   static final Object _contextKey = Object();
   static ReviewContext get _context =>
       Zone.current[_contextKey] as ReviewContext;
@@ -746,7 +658,7 @@ class PayloadDecoder {
       ? _bytesToLowerHex(Uint8List.fromList(account))
       : _context.encodeAddress(account, _network!.cc58Format!);
 
-  /// 固定审阅展示值统一来自 qr-protocol 生成表；decoder 只提供动态字段。 / The fixed review display value is unified from the qr-protocol generation table; decoder only provides dynamic fields.
+  /// 固定文案取自生成表，解码器提供动态字段。 / Fixed labels come from the generated table. The decoder provides dynamic fields.
   static String _reviewValue(String fieldKey, Map<String, String> values) {
     final template = GeneratedQrActionRegistry.fieldValueZhByKey[fieldKey];
     if (template == null) return '';
@@ -761,68 +673,45 @@ class PayloadDecoder {
     return _text(message, fields);
   }
 
-  /// 尝试从 payload_hex 中解码交易信息。 / Try to decode the transaction information from payload_hex.
-  ///
-  /// [payloadHex] 为完整 SigningPayload 编码的 hex 字符串。 / [payloadHex] a hex string encoded for the complete SigningPayload.
-  /// call data 从 payload 起始位置开始，以 pallet_index 和 call_index 为前两字节。 / Call data starts from the starting position of payload, with pallet_index and call_index as the first two bytes.
-  ///
-  /// 返回 null 表示无法识别或解码失败 → strict 模式下 Reject → 禁止签名。 / Returning null means unable to recognize or decoding failure → Reject → prohibit signature in strict mode.
-  // 二进制前缀域: / Binary prefix domain:
-  //   ROLE_ACCESS → 前 4 字节 GMB(3B) || 0x18 / ROLE_ACCESS → First 4 bytes GMB(3B) || 0x18
-  //   CLEARING_DECRYPT        → 前 4 字节 GMB(3B) || 0x19 / CLEARING_DECRYPT → First 4 bytes GMB(3B) || 0x19
-  // 这两个域签的是**原始可解析字节**:冷钱包对整段 payloadHex 直接 sr25519 签名, / These two domain signatures are **original parsable bytes**: cold wallet directly sr25519 to the whole payloadHex,
-  // 本 decoder 仅读 4 字节前缀跳过 + 按偏移取字段展示。与 / This decoder only reads the 4-byte prefix skip + display the field by offset. Give
-  // primitives::sign::signing_message(blake2_256(GMB||op_tag||SCALE)) 的哈希域 / Hash domain of primitives::sign::signing_message(blake2_256(GMB||op_tag||SCALE))
-  // 结构不同(它们不进 SIGN_OP_TAGS,不走 signingMessage)。 / The structure is different (they don't enter SIGN_OP_TAGS, don't go to signingMessage).
-  //
-  // 四方逐字节锁步(node 构造 / node 验签解析 / 本 decoder 解码 / CitizenApp 构造): / Four-way byte-by-byte locking step (node construction / node signature verification analysis / this decoder decoding / CitizenApp construction):
-  //   - citizenchain node: governance/roles/activation.rs(build/decode)、
-  //     transaction/.../settlement/admin_unlock.rs(build_challenge_payload)
-  //   - CitizenApp通过SDK的roleAccess/clearingDecrypt唯一编码原语构造。 / - CitizenApp is constructed through the roleAccess/clearingDecrypt unique encoding original language of SDK.
-  // 金标布局: citizenchain/runtime/primitives/tests/fixtures/ / Golden fixtures layout: citizenchain/runtime/primitives/tests/fixtures/
-  //   binary.json(本仓副本 test/signing/binary.json)。 / Binary.json (copy of this warehouse test/signing/binary.json).
-  //
-  // 前缀 = core_const::GMB(0x47 0x4D 0x42)|| op_tag(1B)。单源对齐 / Prefix = core_const::GMB(0x47 0x4D 0x42)|| op_tag(1B). Single-source alignment
-  // primitives::sign::binary_domain_prefix / BINARY_PREFIX_LEN。
+  /// 完整 SigningPayload 从 pallet 和 call 字节开始，无法解码则拒签。 / SigningPayload starts with pallet and call bytes. Reject undecodable payloads.
+  // 岗位和解密使用 GMB 加 0x18 或 0x19 前缀，签原始字节。 / Role and decryption requests use GMB plus 0x18 or 0x19 and sign raw bytes.
+  // 固定槽位与 Rust 协议原语及 binary.json 金标一致。 / Fixed offsets match the Rust protocol primitives and binary.json vectors.
 
-  /// 二进制前缀域 GMB 域分隔符(3 字节 ASCII),单源对齐 core_const::GMB。 / Binary prefix domain GMB domain separator (3 bytes ASCII), single source alignment core_const::GMB.
-  static const _gmbPrefix = [0x47, 0x4D, 0x42]; // "GMB"
+  /// 与链端共用的 GMB 域前缀。 / GMB domain prefix shared with Runtime.
+  static const _gmbPrefix = [0x47, 0x4D, 0x42]; // GMB 的 ASCII 字节 / ASCII bytes of GMB
 
-  /// 二进制前缀域统一前缀长度 = GMB(3B) + op_tag(1B) = 4(对齐 BINARY_PREFIX_LEN)。 / Binary prefix domain unified prefix length = GMB(3B) + op_tag(1B) = 4 (align BINARY_PREFIX_LEN).
+  /// GMB 加标签共四字节。 / GMB and its tag total four bytes.
   static const _binaryPrefixLen = 4;
 
-  /// 机构 CID 固定槽长度，与 primitives::core_const::CID_NUMBER_MAX_BYTES 对齐。 / Mechanism CID fixed slot length, aligned with primitives::core_const::CID_NUMBER_MAX_BYTES.
+  /// CID 固定槽为 32 字节。 / The CID slot is 32 bytes.
   static const _institutionCidSlotLen = 32;
 
-  /// 对齐 primitives::sign::ROLE_ACCESS_PAYLOAD_LEN。 / Align primitives::sign::ROLE_ACCESS_PAYLOAD_LEN.
+  /// 岗位授权载荷长度。 / Role authorization payload length.
   static const _roleAccessPayloadLen =
       _binaryPrefixLen + _institutionCidSlotLen + 4 + 1 + 32 + 8 + 16;
 
-  /// 对齐 primitives::sign::CLEARING_DECRYPT_PAYLOAD_LEN。 / Align primitives::sign::CLEARING_DECRYPT_PAYLOAD_LEN.
+  /// 解密授权载荷长度。 / Decryption authorization payload length.
   static const _clearingDecryptPayloadLen =
       _binaryPrefixLen + _institutionCidSlotLen + 32 + 8 + 16;
 
-  /// ROLE_ACCESS op_tag(对齐 OP_SIGN_ROLE_ACCESS)。 / ROLE_ACCESS op_tag (align OP_SIGN_ROLE_ACCESS).
+  /// 岗位授权标签。 / Role authorization tag.
   static const _opSignRoleAccess = 0x18;
 
-  /// CLEARING_DECRYPT op_tag(对齐 OP_SIGN_CLEARING_DECRYPT)。 / CLEARING_DECRYPT op_tag (align OP_SIGN_CLEARING_DECRYPT).
+  /// 解密授权标签。 / Decryption authorization tag.
   static const _opSignClearingDecrypt = 0x19;
 
-  /// ROLE_ACCESS 4 字节二进制前缀 GMB || 0x18。 / ROLE_ACCESS 4-byte binary prefix GMB || 0x18.
+  /// 岗位授权前缀为 GMB 加 0x18。 / Role authorization uses GMB plus 0x18.
   static final _roleAccessPrefix = Uint8List.fromList([
     ..._gmbPrefix,
     _opSignRoleAccess,
   ]);
 
-  /// CLEARING_DECRYPT 4 字节二进制前缀 GMB || 0x19。 / CLEARING_DECRYPT 4-byte binary prefix GMB || 0x19.
+  /// 解密授权前缀为 GMB 加 0x19。 / Decryption authorization uses GMB plus 0x19.
   static final _clearingDecryptPrefix = Uint8List.fromList([
     ..._gmbPrefix,
     _opSignClearingDecrypt,
   ]);
-  // 'onchina_admin_governance' 是链上中国岗位人员确认 payload 的业务域(JSON / 'onchina_admin_governance' is the business domain of Chinese position personnel on the chain to confirm payload (JSON
-  // envelope 的 domain 字段值),只用于**识别与展示**;签名字节另由 qr_signer 走 / The domain field value of envelope), is only used for **identification and display**; the signature byte is also used by qr_signer
-  // signing_message(OP_SIGN_ONCHINA_CONFIRM=0x20, 整段 JSON UTF-8) 构造。 / signing_message(OP_SIGN_ONCHINA_CONFIRM=0x20, whole JSON UTF-8) construction.
-  // 2026-08-06 之前这段 JSON 是裸文本直签,域分离只靠本字符串字段 —— 已收敛。 / Before 2026-08-06, this JSON was a naked text direct signature, and the domain separation only depended on this string field - it has converged.
+  // JSON 域只标识链上中国操作。完整 UTF-8 载荷按 0x20 域哈希后签署。 / The JSON domain identifies OnChina operations. Sign the full UTF-8 payload under hash domain 0x20.
   static const String _onchinaConfirmActionDomain = 'onchina_admin_governance';
 
   static DecodedPayload? _decodeContactsDelete(Uint8List raw) {
@@ -830,12 +719,10 @@ class PayloadDecoder {
       final text = utf8.decode(raw);
       final data = jsonDecode(text);
       if (data is! Map<String, dynamic> ||
-          data.length != 6 ||
+          data.length != 5 ||
           data['scope'] != 'citizenapp.contacts.delete.v1' ||
           data['cid_number'] is! String ||
           data['account_id'] is! String ||
-          data['bind_rev'] is! int ||
-          (data['bind_rev'] as int) <= 0 ||
           data['batch_id'] is! String ||
           !RegExp(r'^[0-9a-f]{32}$').hasMatch(data['batch_id'] as String) ||
           data['contacts'] is! List ||
@@ -870,7 +757,6 @@ class PayloadDecoder {
       final fields = <String, String>{
         'cid_number': data['cid_number'] as String,
         'account_id': data['account_id'] as String,
-        'binding_revision': '${data['bind_rev']}',
         'batch_id': data['batch_id'] as String,
         'contact_list': review.join('\n'),
       };
@@ -894,15 +780,14 @@ class PayloadDecoder {
   );
 
   static DecodedPayload? _decode(String payloadHex, {String? expectedAction}) {
-    // 先尝试解码非链上交易：岗位访问 / 清算解密 challenge。 / Try to decode non-on-chain transactions first: job access / liquidation decryption challenge.
+    // 先尝试解码链下授权。 / Try off-chain authorizations first.
     try {
       final raw = _hexToBytes(payloadHex);
       final adminAction = _decodeOnchinaConfirmAction(raw);
       if (adminAction != null) {
         return adminAction;
       }
-      // 该本机授权没有 pallet/call 前缀，必须由 QR_V1 已登记动作限定后再解码， / The local authorization has no pallet/call prefix, and must be decoded by QR_V1 registered action qualification.
-      // 防止长度恰好相同的链交易被误识别为默认账户切换。 / Prevent chain transactions of exactly the same length from being mistakenly identified as default account switching.
+      // 先核对登记动作，再解码没有 pallet 和 call 前缀的授权。 / Match the registered action before decoding authorizations without pallet and call bytes.
       if (expectedAction == 'contacts_delete') {
         return _decodeContactsDelete(raw);
       }
@@ -961,8 +846,7 @@ class PayloadDecoder {
           _hasPrefix(raw, _roleAccessPrefix)) {
         return _decodeRoleAccess(raw);
       }
-      // CLEARING_DECRYPT challenge = prefix(4) + cid_number(32) + signer_public_key(32)
-      //   + timestamp(8) + nonce(16)，长度由 primitives 单源常量锁定。 / + timestamp(8) + nonce(16), the length is pinned by the primitives single-source constant.
+      // 清算解密布局为前缀、CID、公钥、时间戳和 nonce。 / Clearing decryption encodes prefix, CID, public key, timestamp, and nonce.
       if (raw.length == _clearingDecryptPayloadLen &&
           _hasPrefix(raw, _clearingDecryptPrefix)) {
         return _decodeClearingDecrypt(raw);
@@ -972,13 +856,9 @@ class PayloadDecoder {
         return citizenIdentity;
       }
     } catch (_) {
-      // 非 challenge payload，继续正常解码。 / Non-da challenge payload, continue to decode normally.
     }
 
-    // 防误签由 strict 两色模式独家把关: / Anti-mistake signature is exclusively checked by strict two-color mode:
-    // - decoder 解析失败(任何分支不匹配返回 null) → Reject → 禁止签名 / - decoder parsing failure (any branch mismatch returns null) → Reject → Prohibit signature
-    // - 解析成功但 QR 动作码与 decoded.action 不一致 → Reject → 禁止签名 / - Parsing successful but the QR action code is inconsistent with decoded.action → Reject → Prohibit signature
-    // 不按 spec_version 锁布局,合法新 spec 可直接解码,布局变了 strict 模式自动拦截。 / Without locking the layout according to spec_version, the legal new spec can be directly decoded, and the layout changes to strict mode and automatically intercepts.
+    // 解析失败或动作不匹配即拒签。 / Reject decoding failures and action mismatches.
     try {
       final bytes = _hexToBytes(payloadHex);
       if (bytes.length < 2) {
@@ -988,7 +868,7 @@ class PayloadDecoder {
       final palletIndex = bytes[0];
       final callIndex = bytes[1];
 
-      // 动作坐标直接复用生成注册表，避免再手写27号映射。 / The action coordinates are directly reused to generate the registry to avoid handwriting the No. 27 mapping.
+      // 使用注册表中的资产动作坐标。 / Use asset action coordinates from the registry.
       final registeredAction = GeneratedQrActionRegistry.actionKeyForCode(
         (palletIndex << 8) | callIndex,
       );
@@ -1000,7 +880,7 @@ class PayloadDecoder {
         return _decodeUtility(bytes, registeredAction!);
       }
 
-      // 坐标只来自公共注册表；新动作不增加协议字段或链状态读取。 / Coordinates come only from the registry; these actions add no protocol fields or chain-state reads.
+      // 跨链动作坐标由公共注册表提供。 / The shared registry provides cross-chain coordinates.
       if (const {'citizenpay_once', 'citizenpay_start', 'citizenpay_terminate'}
           .contains(registeredAction)) {
         return _decodeCitizenPay(bytes, registeredAction!);
@@ -1015,19 +895,19 @@ class PayloadDecoder {
         return _decodeNationalSwap(bytes, registeredAction!);
       }
 
-      // 链上交易模块的带备注转账调用。 / Onchain / transfer_with_remark
+      // 带备注转账。 / Transfer with a remark.
       if (palletIndex == PalletRegistry.onchainPallet &&
           callIndex == PalletRegistry.transferWithRemarkCall) {
         return _decodeTransferWithRemark(bytes);
       }
 
-      // ── InternalVote sub-pallet (20) · 内部投票管理员一人一票 ── / ── InternalVote sub-pallet (20) · One vote per person for the internal voting administrator ──
+      // 内部投票模块 20。 / InternalVote pallet 20.
       if (palletIndex == PalletRegistry.internalVotePallet &&
           callIndex == PalletRegistry.internalVoteCall) {
         return _decodeInternalVote(bytes);
       }
 
-      // ── JointVote sub-pallet (21) · 联合投票(内部投票阶段 + 联合公投)── / —— JointVote sub-pallet (21) · Joint voting (internal voting stage + joint referendum)──
+      // 联合表决与公投。 / Joint role vote and referendum.
       if (palletIndex == PalletRegistry.jointVotePallet) {
         if (callIndex == PalletRegistry.jointVoteCall) {
           return _decodeJointVote(bytes);
@@ -1037,7 +917,7 @@ class PayloadDecoder {
         }
       }
 
-      // ── ElectionVote sub-pallet (22) · 公民普选/机构岗位互选 ── / ── ElectionVote sub-pallet (22) · Citizens' universal susurage/Institutional Post Mutual Election ──
+      // 公民普选及岗位互选。 / Popular and mutual elections.
       if (palletIndex == PalletRegistry.electionVotePallet) {
         if (callIndex == PalletRegistry.castPopularVoteCall) {
           return _decodeCastPopularVote(bytes);
@@ -1047,8 +927,7 @@ class PayloadDecoder {
         }
       }
 
-      // ── VotingEngine(9) · 引擎核心生命周期 extrinsic ── / ── VotingEngine(9) · Engine core lifecycle extrinsic ──
-      // 仅承载 finalize_proposal / retry_passed_proposal / cancel_passed_proposal。 / Only carry finalize_proposal / retry_passed_proposal / cancel_passed_proposal.
+      // 提案终态、重试和取消。 / Proposal finalization, retry, and cancellation.
       if (palletIndex == PalletRegistry.votingEnginePallet) {
         if (callIndex == PalletRegistry.finalizeProposalCall) {
           return _decodeFinalizeProposal(bytes);
@@ -1065,7 +944,7 @@ class PayloadDecoder {
         }
       }
 
-      // ── Identity(10) · 公民链上投票/参选身份注册 + 注册局占号/吊销 ── / ── Identity(10) · Vote on CitizenChain/Elegidate Identity Registration + Registry Account/Revocation ──
+      // 公民身份和 CID 办理。 / Citizenship and CID operations.
       if (palletIndex == PalletRegistry.identityPallet) {
         if (callIndex == PalletRegistry.selfOccupyCidCall || callIndex == 11) {
           return _decodeBindCall(bytes, existing: callIndex == 11);
@@ -1099,10 +978,7 @@ class PayloadDecoder {
         }
       }
 
-      // ── Multisig(17) ──
-      // 投票入口统一到 InternalVote::cast(20.0), / The voting entrance is unified to InternalVote::cast(20.0),
-      // 手动重试入口统一到 VotingEngine::retry_passed_proposal(9.4), / Manually retry the entrance to VotingEngine::retry_passed_proposal(9.4),
-      // 本 pallet 保留转账和安全基金提案。 / This pallet exposes transfer and safety fund proposals.
+      // 多签转账和安全基金提案。表决和重试由投票引擎负责。 / Multisig transfer and safety fund proposals. Voting and retry belong to the engine.
       if (palletIndex == PalletRegistry.multisigPallet) {
         if (callIndex == PalletRegistry.proposeTransferCall) {
           return _decodeProposeTransfer(bytes);
@@ -1112,15 +988,9 @@ class PayloadDecoder {
         }
       }
 
-      // ── 协议升级 Upgrade(12) ── / ── Protocol Upgrade(12) ──
-      // 路由分支删除:propose_runtime_upgrade / developer_direct_upgrade 的 / Route branch deletion: propose_runtime_upgrade / developer_direct_upgrade's
-      // call_data 含完整 WASM(600KB+),物理上塞不进 QR。server 在 QR 里只放 / call_data contains complete WASM (600KB+), which cannot be physically stuffed into QR. Server is only put in QR
-      // blake2_256(payload) = 32 字节哈希,decoder 拿不到 call_data,无法 / blake2_256(payload) = 32 byte hash, decoder can't get call_data, can't
-      // SCALE 解析。改走 OfflineSignService.verifyPayload 的"哈希直签例外": / SCALE analysis. Change the "Hash Direct Signing Exception" of OfflineSignService.verifyPayload:
-      // 用户在冷钱包屏幕上核对 32 字节哈希后放行。 / Users check the 32-byte hash on the cold wallet screen and release it.
+      // 升级二维码只接受 32 字节待签摘要。用户须核对摘要。 / Upgrade QR accepts only a 32-byte digest. The user must verify it.
 
-      // ── PublicEntity(30) / PrivateEntity(31) ──
-      // 公权机构与私权机构生命周期分别由两个 pallet 承载。 / The lifecycle of public power institutions and private power institutions is carried by two pallets respectively.
+      // 公权与私权实体的生命周期调用。 / Lifecycle calls for public and private entities.
       if (palletIndex == PalletRegistry.publicEntityPallet ||
           palletIndex == PalletRegistry.privateEntityPallet) {
         final isPublic = palletIndex == PalletRegistry.publicEntityPallet;
@@ -1129,8 +999,7 @@ class PayloadDecoder {
             ? 'propose_close_public_institution'
             : 'propose_close_private_institution';
         if (callIndex == PalletRegistry.proposeCloseInstitutionCall) {
-          // 机构 propose_close 携带注销凭证(nonce/签名/签发机构/签发管理员公钥), / Agency propose_close with cancellation certificate (nonce/signature/issuer/issuer public key),
-          // 比个人多签多 3 个 Vec + 2×32,需专用解码;个人多签仍走 66 字节 _decodeProposeClose。 / 3 more Vec + 2×32 than individuals, which need special decoding; individuals still go 66 bytes _decodeProposeClose.
+          // 机构关闭包含额外参数，使用独立解码器。 / Institution closure carries extra fields and uses its own decoder.
           return _decodeProposeCloseInstitution(
             bytes,
             action: closeAction,
@@ -1199,9 +1068,7 @@ class PayloadDecoder {
         }
       }
 
-      // ── Personal(7) ──
-      // 个人多签生命周期 pallet,MODULE_TAG = b"per-mgmt"。 / Personal multi-sign lifecycle pallet,MODULE_TAG = b"per-mgmt".
-      // ACTION enum 独立(ACTION_CREATE=0/ACTION_CLOSE=1),与实体生命周期模块互不干扰。 / ACTION enum is independent (ACTION_CREATE=0/ACTION_CLOSE=1), which does not interfere with the entity lifecycle module.
+      // 个人多签创建与关闭。 / Personal multisig creation and closure.
       if (palletIndex == PalletRegistry.personalPallet) {
         if (callIndex == PalletRegistry.proposeCreatePersonalCall) {
           return _decodeProposeCreatePersonal(bytes);
@@ -1215,31 +1082,26 @@ class PayloadDecoder {
         }
       }
 
-      // ── Personal(7) ──
-      // 个人成员变更归同一pallet，propose_admin_set_change(call_index=3)。 / Personal member changes belong to the same pallet, propose_admin_set_change(call_index=3).
+      // 个人多签成员变更使用调用号 3。 / Personal membership changes use call 3.
       if (PalletRegistry.isPersonalAdminSetChangeCall(palletIndex, callIndex)) {
         return _decodeProposeAdminSetChange(bytes);
       }
 
-      // ── ResolutionIssue(8) · 决议发行联合提案 ── / ── ResolutionIssue(8) · Resolution Issuance Joint Proposal ──
-      // 全国人口快照随联合提案创建由投票引擎内联生成。 / The national population snapshot is generated by the voting engine inline with the joint proposal.
+      // 决议发行创建时由投票引擎冻结人口快照。 / The engine freezes the population snapshot when an issuance proposal is created.
       if (palletIndex == PalletRegistry.resolutionIssuePallet) {
         if (callIndex == PalletRegistry.proposeIssuanceCall) {
           return _decodeProposeResolutionIssuance(bytes);
         }
       }
 
-      // ── Destroy(13) ──
-      // execute_destroy 走 VotingEngine::retry_passed_proposal。 / execute_destroy Go VotingEngine::retry_passed_proposal.
+      // 销毁执行由统一重试入口触发。 / The shared retry action executes destruction.
       if (palletIndex == PalletRegistry.destroyPallet) {
         if (callIndex == PalletRegistry.proposeDestroyCall) {
           return _decodeProposeDestroy(bytes);
         }
       }
 
-      // ── GrandpaKey(15) ──
-      // call 0 = 旧私钥不可用后的本机构内部投票恢复； / Call 0 = The internal voting of the institution is resumed after the old private key is not available;
-      // call 1 = 单个委员发起、旧/新 GRANDPA 私钥共同签名的正常更换。 / Call 1 = normal replacement initiated by a single committee member and jointly signed by the old/new GRANDPA private key.
+      // 调用 0 投票恢复，调用 1 由旧密钥和新密钥共同证明。 / Call 0 recovers by vote. Call 1 requires proofs from both keys.
       if (palletIndex == PalletRegistry.grandpaKeyPallet) {
         if (callIndex ==
             PalletRegistry.proposeEmergencyGrandpaKeyRecoveryCall) {
@@ -1250,7 +1112,7 @@ class PayloadDecoder {
         }
       }
 
-      // ── Offchain(19) · 清算行 L2 体系 ── / ── Offchain(19) · Clearing Bank L2 System ──
+      // L2 清算调用。 / L2 clearing calls.
       if (palletIndex == PalletRegistry.offchainPallet) {
         if (callIndex == PalletRegistry.bindClearingBankCall) {
           return _decodeInstitutionCidCall(
@@ -1296,13 +1158,12 @@ class PayloadDecoder {
         }
       }
 
-      // ── Address(33) · 注册局地址目录 ── / ── Address(33) · Directory of Address of the Registry ──
+      // 注册局地址调用。 / Registry address calls.
       if (palletIndex == PalletRegistry.addressPallet) {
         return _decodeAddressRegistryCall(bytes, callIndex);
       }
 
-      // ── Legislation(25) · 立法/修法/废法发起 ── / ── Legislation(25) · Initiation of legislation/law revision/law abolition ──
-      // 发起类 QR 由节点端生成(法律全文 SCALE 入 payload),冷钱包逐字段解码核对。 / The initiating class QR is generated by the node (legal full text SCALE into payload), and the cold wallet is decoded and checked field by field.
+      // 审阅立法、修法和废法的 SCALE 载荷。 / Review SCALE payloads for legislation, amendments, and repeals.
       if (palletIndex == PalletRegistry.legislationPallet) {
         if (callIndex == PalletRegistry.proposeEnactLawCall) {
           return _decodeProposeEnactLaw(bytes);
@@ -1315,9 +1176,7 @@ class PayloadDecoder {
         }
       }
 
-      // ── LegislationVote(26) · 立法专属投票引擎 ── / —— LegislationVote(26) · Legislative Exclusive Voting Engine ──
-      // 代表机构表决/公投/行政签署/三人会签/护宪终审走 proposal_id+approve； / Representative body vote/referendum/administrative signature/three-person signature/constitutional protection final judgment proposal_id+approve;
-      // 特别案人口作用域由投票引擎按 actor CID 推导。 / The population scope of the special case is derived by the voting engine according to the actor CID.
+      // 立法表决使用提案号和赞成标记，人口范围由引擎推导。 / Legislative votes use a proposal ID and approval flag. The engine derives voter scope.
       if (palletIndex == PalletRegistry.legislationVotePallet) {
         if (callIndex == PalletRegistry.castRepresentativeVoteCall) {
           return _decodeCastRepresentativeVote(bytes);
@@ -1354,7 +1213,7 @@ class PayloadDecoder {
     }
   }
 
-  /// 消费CitizenServe公开13行授权合同。离线信任快照随产品交付，不联网取配置。 / Consumer CitizenServe discloses 13 authorized contracts. Offline trust snapshots are delivered with the product, and the configuration is not networked.
+  /// 离线审阅使用产品附带的付款配置。 / Offline review uses the payment configuration shipped with the product.
   static DecodedPayload? _decodeTopup(Uint8List raw) {
     const keys = [
       'service_origin',
@@ -1397,7 +1256,7 @@ class PayloadDecoder {
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(values['recovery_hash']!)) {
       return null;
     }
-    // 公开付款配置快照来源为CitizenServe /api/topup/config；不能把任意合约标成稳定币。 / The source of the public payment configuration snapshot is CitizenServe /api/topup/config; any contract cannot be marked as stable currency.
+    // 稳定币合约取自公民服务端公开付款配置。 / Stablecoin contracts come from the public CitizenServe payment configuration.
     const rails = [
       [
         'USDC',
@@ -1466,11 +1325,8 @@ class PayloadDecoder {
     );
   }
 
-  /// 解码 CitizenApp 本机默认账户切换授权。 / Decode CitizenApp native default account switching authorization.
-  ///
-  /// SCALE 固定为 `genesis_hash(32) || current_default_account_id(32)` / SCALE is fixed as `genesis_hash(32) || current_default_account_id(32)`
-  /// `|| Vec<AccountId> || expires_at(u64 LE) || nonce(16)`。完整目标顺序必须无重复， / `|| Vec<AccountId> || expires_at(u64 LE) || nonce(16)`. The complete order of the target must not be repeated,
-  /// 第一项必须不同于原默认账户；载荷不允许出现 CID 或绑定版本字段。 / The first item must be different from the original default account; the load does not allow CID or binding version fields.
+  /// 默认账户切换签署完整新顺序。列表须去重，首项须更换。 / Sign the full new default-account order. Reject duplicates and require a different first account.
+  /// 原文为创世哈希、原默认账户、账户向量、到期时间和 16 字节 nonce。 / The preimage holds genesis hash, old default, account vector, expiry, and a 16-byte nonce.
   static DecodedPayload? _decodeSwitchDefaultAccount(Uint8List bytes) {
     const fixedPrefixLength = 64;
     const trailerLength = 24;
@@ -1508,8 +1364,7 @@ class PayloadDecoder {
     if (expiresAt <= 0) {
       return null;
     }
-    // 末尾 nonce 必须恰好 16 字节且已经由上面的总长度校验覆盖；它只防重放， / The last nonce must be exactly 16 bytes and has been covered by the total length check above; it only prevents playback,
-    // 不在确认页展示原始值。 / The original value is not displayed on the confirmation page.
+    // 16 字节 nonce 防重放，审阅页不展示原值。 / The 16-byte nonce prevents replay and remains hidden during review.
     final fields = <String, String>{
       'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
       'current_default_account_id': currentDefaultAccountId,
@@ -1527,7 +1382,7 @@ class PayloadDecoder {
     );
   }
 
-  /// 审阅短期设备授权与既有服务端账号找回两种 0x1C 用途。
+  /// 动作 0x1C 审阅设备授权和账号找回。 / Domain 0x1C reviews device authorization and account recovery.
   static DecodedPayload? _decodeMlsDeviceBind(Uint8List bytes) {
     if (bytes.isEmpty) return null;
     if (bytes.first == 1) return _decodeServiceUserLookup(bytes);
@@ -1746,7 +1601,7 @@ class PayloadDecoder {
     }
   }
 
-  // 新28／29号调用只解释签入字段；资料不足不猜币种、精度或费用。 / New index-28/29 calls explain signed fields without guessing missing assets, precision, or fees.
+  // 调用 28、29 只审阅签入字段。缺币种或费用资料时留空。 / Review only signed fields for calls 28 and 29. Leave unknown currency or fees unset.
   static String _registeredChain(String genesis) {
     final network = _context.networkByGenesis(genesis);
     return network == null
@@ -1888,7 +1743,7 @@ class PayloadDecoder {
   }
 
   static DecodedPayload? _decodeNationalSwap(Uint8List bytes, String action) {
-    // Vec两项必须使用标准Compact编码；Box不增加SCALE标签。 / A two-item Vec must use canonical Compact encoding; Box adds no SCALE tag.
+    // Vec 长度用 Compact。Box 不添加 SCALE 标签。 / Use Compact for vector length. Box adds no SCALE tag.
     if (bytes.length < 3 || bytes[2] != 8) {
       return null;
     }
@@ -1971,7 +1826,7 @@ class PayloadDecoder {
         (hasRemark ? BigInt.from(100) : BigInt.zero);
   }
 
-  // 完整解码每个普通转账子项，拒绝嵌套、未知调用、截断及非法UTF-8。 / Completely decode each ordinary transfer sub-item, rejecting nesting, unknown calls, truncation and illegal UTF-8.
+  // 逐项解码批量转账，拒绝嵌套、未知调用和损坏载荷。 / Decode each transfer. Reject nesting, unknown calls, and malformed payloads.
   static DecodedPayload? _decodeUtility(Uint8List bytes, String action) {
     var offset = 2;
     final (count, size) = _decodeCompactU32(bytes, offset);
@@ -2075,9 +1930,7 @@ class PayloadDecoder {
     );
   }
 
-  // Onchain(4) / transfer_with_remark(0)
-  // 格式：[0x04][0x00][beneficiary_account_id:AccountId32][amount:u128_le] / Format: [0x04][0x00][beneficiary_account_id:AccountId32][amount:u128_le]
-  //      [remark:BoundedVec<u8>]
+  // 链上转账 4.0 包含收款账户、小端 u128 金额和有界备注。 / Onchain 4.0 encodes recipient, little-endian u128 amount, and bounded remark.
   static DecodedPayload? _decodeCitizenPay(Uint8List bytes, String action) {
     final terminating = action == 'citizenpay_terminate';
     final recurring = action == 'citizenpay_start';
@@ -2131,7 +1984,7 @@ class PayloadDecoder {
         if (interval > 1) return null;
         fields['citizenpay_interval'] = _text(interval == 0 ? '按月' : '按年');
       }
-      offset += 32; // 唯一授权编号
+      offset += 32; // 唯一授权号 / Unique authorization ID
       final expires = _readU64Le(bytes, offset);
       if (expires <= 0) return null;
       offset += 8;
@@ -2177,23 +2030,23 @@ class PayloadDecoder {
   }
 
   static DecodedPayload? _decodeTransferWithRemark(Uint8List bytes) {
-    // 2 (pallet+call) + 32 (AccountId) + 16 (u128) + 至少 1 (Vec len) / 2 (pallet+call) + 32 (AccountId) + 16 (u128) + at least 1 (Vec len)
+    // 最短布局为调用头、账户、金额和备注长度。 / Minimum layout: call header, account, amount, and remark length.
     if (bytes.length < 51) {
       return null;
     }
 
     var offset = 2;
 
-    // 收款地址 32 bytes / Receiving address 32 bytes
+    // 32 字节收款账户。 / 32-byte recipient account.
     final toAccountId = bytes.sublist(offset, offset + 32);
     offset += 32;
     final toAddress = _address(toAccountId.toList());
 
-    // amount: u128 little-endian（分） / Amount: u128 little-endian (points)
+    // 小端 u128 金额，单位为分。 / Little-endian u128 amount in fen.
     final amountFen = _readU128Le(bytes, offset);
     offset += 16;
 
-    // 备注字段remark：有界字节向量BoundedVec<u8>。 / remark: BoundedVec<u8>
+    // 备注为有界字节向量。 / The remark is a bounded byte vector.
     final (remarkLen, remarkLenSize) = _decodeCompactU32(bytes, offset);
     if (remarkLenSize == 0 || remarkLen > 99 || amountFen <= BigInt.zero) {
       return null;
@@ -2236,11 +2089,8 @@ class PayloadDecoder {
     );
   }
 
-  // Multisig(17) / propose_transfer(0)
-  // 格式：[0x11][0x00][actor_cid_number:Option<CidNumber>] / Format: [0x11][0x00][actor_cid_number:Option<CidNumber>]
-  //      [proposer_role_code:Option<RoleCode>][funding_account_id:AccountId32]
-  //      [beneficiary_account_id:AccountId32][amount:u128][remark:Vec]。
-  // Some(CID) 是机构账户交易；None 是个人多签交易，禁止用账户反推机构身份。 / Some (CID) is an institutional account transaction; None is an individual multi-signing transaction, and it is forbidden to use the account to push back the institutional identity.
+  // 多签转账 17.0 含可选机构 CID 和岗位、资金及收款账户、金额和备注。 / Multisig 17.0 encodes optional institution CID and role, funding and recipient accounts, amount, and remark.
+  // 有 CID 为机构交易，无 CID 为个人多签。 / A CID denotes an institution transfer. None denotes personal multisig.
   static DecodedPayload? _decodeProposeTransfer(Uint8List bytes) {
     if (bytes.length < 2 + 1 + 32 + 32 + 16 + 1) {
       return null;
@@ -2270,17 +2120,17 @@ class PayloadDecoder {
       Uint8List.fromList(fundingAccountBytes),
     );
 
-    // beneficiary_account_id:32 bytes（无 MultiAddress 前缀） / beneficiary_account_id:32 bytes (no MultiAddress prefix)
+    // 直接读取 32 字节收款账户。 / Read the raw 32-byte recipient account.
     final beneficiaryId = bytes.sublist(offset, offset + 32);
     offset += 32;
     final beneficiary = _bytesToLowerHex(Uint8List.fromList(beneficiaryId));
 
-    // amount: u128 little-endian（16 字节） / Amount: u128 little-endian (16 bytes)
+    // 小端 u128 金额。 / Little-endian u128 amount.
     final amountFen = _readU128Le(bytes, offset);
     offset += 16;
     final amountYuan = _fenToYuan(amountFen);
 
-    // 备注字段remark：字节向量Vec<u8>。 / remark: Vec<u8>
+    // 备注字节向量。 / Remark byte vector.
     final (remarkLen, remarkLenSize) = _decodeCompactU32(bytes, offset);
     if (remarkLenSize == 0) {
       return null;
@@ -2333,14 +2183,7 @@ class PayloadDecoder {
     );
   }
 
-  // 业务 pallet 的 finalize_X / vote_X 全部下线, / The finalize_X / vote_X of the business pallet are all offline,
-  // 冷钱包统一通过 `_decodeInternalVote` 解码一人一票的投票 payload。 / The cold wallet uniformly decodes the voting payload of one person and one vote through `_decodeInternalVote`.
-  // InternalVote(20) / cast(0)
-  // 格式：[0x14][0x00][proposal_id:u128_le][ticket_claim][approve:bool] / Format: [0x14][0x00][proposal_id:u128_le][ticket_claim][approve:bool]
-  //
-  // 统一入口：机构治理、个人多签、决议销毁、共识密钥及多签转账的 / Unified entrance: institutional governance, personal multi-signing, resolution destruction, consensus key and multi-signing transfer
-  // 机构岗位选民/个人成员投票都走 InternalVote::cast(20.0)， / Institutional post voters/individual members vote on InternalVote::cast(20.0),
-  // 冷钱包不按业务 pallet 分路解码投票 payload。 / Cold wallets do not decode and vote payload according to business pallet.
+  // 内部表决 20.0 共用提案号、投票凭据和赞成位。 / Internal vote 20.0 shares the proposal ID, voter claim, and approval flag.
   static DecodedPayload? _decodeInternalVote(Uint8List bytes) {
     if (bytes.length < 20) {
       return null;
@@ -2386,12 +2229,9 @@ class PayloadDecoder {
     );
   }
 
-  // VotingEngine(9) / finalize_proposal(3)
-  // 格式：[0x09][0x03][proposal_id:u128_le] / Format: [0x09][0x03][proposal_id:u128_le]
-  //
-  // 任意账户触发终态执行,无需签投票语义。引擎核心 lifecycle extrinsic。 / Any account triggers the final execution without signing the voting semantics. Engine core lifecycle extrinsic.
+  // 调用 9.3 允许任意账户触发提案终态执行。 / Call 9.3 lets any account trigger proposal finalization.
   static DecodedPayload? _decodeFinalizeProposal(Uint8List bytes) {
-    // call_data: 2 + 16 = 18
+    // 调用头和 u128 提案号共 18 字节。 / The call header and u128 proposal ID total 18 bytes.
     if (bytes.length < 18 || !_hasValidSigningTail(bytes, 18)) {
       return null;
     }
@@ -2403,16 +2243,7 @@ class PayloadDecoder {
     );
   }
 
-  // VotingEngine模块9的取消已通过提案调用，调用索引为5。 / VotingEngine(9) / cancel_passed_proposal(5)
-  //
-  // 链端签名(统一取消入口,引擎核心 extrinsic): / Chain signature (unified cancellation entrance, engine core extrinsic):
-  //   pub fn cancel_passed_proposal(
-  //     origin,
-  //     proposal_id: u128,
-  //     _reason: BoundedVec<u8, MaxProposalDataLen>,
-  //   )
-  //
-  // SCALE布局：模块0x09、调用0x05、128位小端提案编号，以及Compact<u32>编码的原因长度和原因字节。 / SCALE: [0x09][0x05][proposal_id:u128_le][Compact<u32> reason_len + reason_bytes]
+  // 取消提案 9.5 编码 u128 提案号和有界原因。 / Proposal cancellation 9.5 encodes a u128 proposal ID and a bounded reason.
   static DecodedPayload? _decodeCancelPassedProposal(Uint8List bytes) {
     if (bytes.length < 19) {
       return null;
@@ -2420,7 +2251,7 @@ class PayloadDecoder {
     final proposalId = _readU128Le(bytes, 2);
     var offset = 18;
 
-    // _reason: BoundedVec<u8> — 空 reason 也带 1 字节 Compact(0) 前缀。 / _Reason: BoundedVec<u8> — Empty reason also has a 1-byte Compact(0) prefix.
+    // 空原因仍带 Compact(0) 长度。 / An empty reason still encodes a Compact(0) length.
     final (reasonLen, reasonLenSize) = _decodeCompactU32(bytes, offset);
     if (reasonLenSize == 0) {
       return null;
@@ -2448,8 +2279,7 @@ class PayloadDecoder {
     );
   }
 
-  // JointVote(21) / cast_role_vote(0)
-  // 格式：[0x15][0x00][proposal_id:u128_le][cid_number][voter_role_code][approve] / Format: [0x15][0x00][proposal_id:u128_le][cid_number][voter_role_code][approve]
+  // 联合岗位投票 21.0 读取提案号、CID、岗位和赞成位。 / Joint role vote 21.0 reads proposal ID, CID, role, and approval.
   static DecodedPayload? _decodeJointVote(Uint8List bytes) {
     if (bytes.length < 20) {
       return null;
@@ -2492,8 +2322,7 @@ class PayloadDecoder {
     );
   }
 
-  // JointVote(21) / cast_referendum(1)
-  // 格式：[0x15][0x01][proposal_id:u128_le][approve:bool] / Format: [0x15][0x01][proposal_id:u128_le][approve:bool]
+  // 联合公投 21.1 读取提案号和赞成位。 / Joint referendum 21.1 reads proposal ID and approval.
   static DecodedPayload? _decodeCastReferendum(Uint8List bytes) {
     if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) {
       return null;
@@ -2519,9 +2348,7 @@ class PayloadDecoder {
     );
   }
 
-  // ElectionVote模块22的全民投票调用，调用索引为2。 SCALE布局：模块22、调用2、128位提案编号，以及由CID和账户组成的候选主体。
-  // ElectionVote(22) / cast_popular_vote(2)
-  // SCALE:[22][2][proposal_id:u128][candidate_subject(cid_number+account_id)]。
+  // 普选 22.2 读取提案号及候选人的 CID 和账户。 / Popular vote 22.2 reads proposal ID and the candidate’s CID and account.
   static DecodedPayload? _decodeCastPopularVote(Uint8List bytes) {
     if (bytes.length < 51) {
       return null;
@@ -2545,9 +2372,7 @@ class PayloadDecoder {
     );
   }
 
-  // ElectionVote模块22的相互投票调用，调用索引为3。 SCALE布局：模块22、调用3、128位提案编号、投票岗位码和候选主体。
-  // ElectionVote(22) / cast_mutual_vote(3)
-  // SCALE:[22][3][proposal_id:u128][voter_role_code][candidate_subject]。
+  // 互选 22.3 另读取投票人岗位码。 / Mutual vote 22.3 also reads the voter’s role code.
   static DecodedPayload? _decodeCastMutualVote(Uint8List bytes) {
     if (bytes.length < 52) {
       return null;
@@ -2577,7 +2402,7 @@ class PayloadDecoder {
     );
   }
 
-  /// 严格读取 `CitizenSubject { cid_number, account_id }`。 / Strictly read `CitizenSubject { cid_number, account_id }`.
+  /// 读取公民主体的 CID 和账户。 / Read a citizen subject’s CID and account.
   static (String, String, int)? _readCitizenSubject(
     Uint8List bytes,
     int offset,
@@ -2590,23 +2415,8 @@ class PayloadDecoder {
     return (cid.$1, _bytesToLowerHex(walletBytes), cid.$2 + 32);
   }
 
-  // 协议升级 Upgrade(12) / propose_runtime_upgrade(0) / developer_direct_upgrade(2) / Protocol Upgrade(12) / propose_runtime_upgrade(0) / developer_direct_upgrade(2)
-  //
-  // 无 SCALE decoder: / No SCALE decoder:
-  //   - call_data 含完整 WASM(600KB+),物理上塞不进 QR / - call_data contains complete WASM (600KB+), physically cannot be stuffed into QR
-  //   - server signing.rs 对这两个 action 在 QR 里只放 blake2_256(payload) / - server signing.rs only put blake2_256(payload) in QR for these two actions
-  //     = 32 字节哈希,decoder 拿不到完整 call_data / = 32 byte hash, decoder can't get the complete call_data
-  //   - wasm_bytes 不在 QR 里,故 decoder 无法复算 sha256(wasm_bytes) / - wasm_bytes is not in QR, so decoder cannot reproduce sha256(wasm_bytes)
-  //
-  // 走 OfflineSignService.verifyPayload 的"哈希直签例外": / Go to OfflineSignService.verifyPayload's "Hash Direct Signing Exception":
-  //   - 收到 32 字节 payload + QR 动作码 ∈ {两个 wasm 升级 action} / - Receive 32-byte payload + QR action code ∈ {two wasm upgrade action}
-  //   - 用户在冷钱包屏幕上核对桌面 app 显示的 WASM 哈希后放行, / - Users check the WASM hash displayed by the desktop app on the cold wallet screen and release it,
-  //     签的就是这份 WASM 哈希。 / Signed is this WASM hash.
-  // 本机岗位授权（非链上交易，二进制前缀域） / Local position authorization (non-on-chain transaction, binary prefix domain)
-  // 格式：prefix(4B = GMB||0x18) + cid_number(32B,右补零) / Format: prefix(4B = GMB||0x18) + cid_number(32B, right fill in zero)
-  //      + institution_code([u8;4]) + kind(u8) + signer_public_key(32B)
-  //      + timestamp(8B, u64 LE) + nonce(16B) = 97B。
-  // CID是机构唯一主键，签名账户仍按固定原字段读取。 / CID is the only primary key of the institution, and the signature account is still read according to the fixed original field.
+  // 升级扫码仅提供 32 字节摘要。 / Upgrade scans provide only a 32-byte digest.
+  // 岗位授权原文为 GMB 加 0x18、32 字节 CID、机构码、类别、公钥、时间戳和 nonce，共 97 字节。 / Role authorization uses GMB plus 0x18, a 32-byte CID, institution code, kind, key, timestamp, and nonce, totaling 97 bytes.
   static DecodedPayload? _decodeRoleAccess(Uint8List bytes) {
     if (bytes.length != _roleAccessPayloadLen) {
       return null;
@@ -2652,9 +2462,7 @@ class PayloadDecoder {
     );
   }
 
-  /// 岗位权限载荷中的机构码必须与 CID 核心段一致。 / The institution code in the post authority payload must be consistent with the CID core segment.
-  ///
-  /// 这里只核对 CID 内嵌的 3/4 字符机构码，不复制链端校验和与盈利属性规则。 / Here, only the 3/4-character mechanism code embedded in CID is checked, and the chain-end checksum and profit attribute rules are not copied.
+  /// 核对载荷机构码与 CID 内嵌机构码。 / Match the payload’s institution code against the code embedded in the CID.
   static bool _cidContainsInstitutionCode(String cidNumber, String code) {
     final segments = cidNumber.split('-');
     return _isStructuredInstitutionCid(cidNumber) &&
@@ -2663,7 +2471,7 @@ class PayloadDecoder {
         segments[1].startsWith(code);
   }
 
-  /// 只镜像 CID 的固定分段/字符布局；完整校验和仍由链端唯一实现裁决。 / Only mirror the fixed segment/character layout of CID; the complete checksum is still ruled by the chain end.
+  /// 离线检查 CID 布局，链上负责完整校验和。 / Check CID layout offline and verify its full checksum on-chain.
   static bool _isStructuredInstitutionCid(String cidNumber) {
     if (!RegExp(
       r'^[A-Z0-9]{5}-[A-Z0-9]{5}-[0-9]{9}-[0-9]{4,10}$',
@@ -2672,16 +2480,13 @@ class PayloadDecoder {
     }
     final text = cidNumber.split('-').last;
     final year = int.tryParse(text);
-    // 年份为 u32；至少四位补零，保留旧 CID，拒绝越界及新增的歧义前导零。 / The year is u32; at least four digits make up for zeros, keep the old CID, and refuse to cross the boundary and add ambiguous leading zeros.
+    // 年份为 u32，至少四位，拒绝多余前导零。 / Years are u32 with at least four digits and no extra leading zeros.
     return year != null &&
         year <= 0xffffffff &&
         year.toString().padLeft(4, '0') == text;
   }
 
-  // 清算解密授权（非链上交易，二进制前缀域）。 / Clearing decryption authorization (non-on-chain transactions, binary prefix domains).
-  // 格式：prefix(4B = GMB||0x19) + cid_number(32B,右补零) / Format: prefix(4B = GMB||0x19) + cid_number(32B, right to zero)
-  //      + signer_public_key(32B)
-  //      + timestamp(8B, u64 LE) + nonce(16B)。旧 48B 槽位不兼容并直接拒绝。 / + timestamp(8B, u64 LE) + nonce(16B). The old 48B slot is incompatible and directly rejected.
+  // 解密授权用 GMB 加 0x19，后接 32 字节 CID、公钥、时间戳和 nonce。 / Clearing authorization uses GMB plus 0x19, then a 32-byte CID, key, timestamp, and nonce.
   static DecodedPayload? _decodeClearingDecrypt(Uint8List bytes) {
     if (bytes.length != _clearingDecryptPayloadLen) {
       return null;
@@ -2703,7 +2508,7 @@ class PayloadDecoder {
     );
   }
 
-  /// 严格读取右补零的 32 字节机构 CID 槽。 / Strictly read the 32-byte institutional CID slot with the right filling zero.
+  /// 读取右补零的 32 字节 CID。 / Read a zero-padded 32-byte CID.
   static (String, int)? _readFixedInstitutionCidSlot(
     Uint8List bytes,
     int offset,
@@ -2724,9 +2529,7 @@ class PayloadDecoder {
     return (cidNumber, offset + _institutionCidSlotLen);
   }
 
-  // 公权机构模块30或私权机构模块31的资料更新调用，调用索引为6。 SCALE顺序：机构CID、机构全称、机构简称、操作人CID和操作人岗位码。
-  // PublicEntity(30) / PrivateEntity(31) / update_institution_info(6)
-  // SCALE: cid_number + full_name + short_name + full_name_zh + short_name_zh + full_name_en + short_name_en + actor_cid_number + actor_role_code。
+  // 调用 30.6 或 31.6 读取机构 CID、六字段名称、操作人 CID 和岗位码。 / Call 30.6 or 31.6 reads institution CID, six name fields, actor CID, and role code.
   static DecodedPayload? _decodeInstitutionRegistration(
     Uint8List bytes,
     String action,
@@ -2868,9 +2671,7 @@ class PayloadDecoder {
     );
   }
 
-  // 公权机构模块30或私权机构模块31的增加机构账户提案，调用索引为7。 SCALE顺序：机构CID、由有界字节向量组成的账户名列表，以及提案人岗位码。
-  // PublicEntity(30) / PrivateEntity(31) / propose_add_institution_account(7)
-  // SCALE: cid_number + account_names:Vec<BoundedVec<u8>> + proposer_role_code。
+  // 调用 30.7 或 31.7 读取机构 CID、账户名列表和提案岗位。 / Call 30.7 or 31.7 reads institution CID, account names, and proposer role.
   static DecodedPayload? _decodeAddInstitutionAccount(
     Uint8List bytes, {
     required String action,
@@ -2924,7 +2725,7 @@ class PayloadDecoder {
     );
   }
 
-  // PublicEntity(30) / PrivateEntity(31)：call8是治理结构，call9是独立岗位登记结构。 / PublicEntity(30) / PrivateEntity(31): call8 is the governance structure, and call9 is the independent job registration structure.
+  // 公权或私权机构治理提案。 / Public or private institution governance proposal.
   static DecodedPayload? _decodeProposeInstitutionGovernance(
     Uint8List bytes, {
     required String action,
@@ -2967,7 +2768,7 @@ class PayloadDecoder {
     );
   }
 
-  /// 完整审阅call11，权限替换、共同阈值、岗位及状态指纹均来自签名字节。 / Review call11 completely. Permission replacement, common thresholds, position and status fingerprints all come from signature bytes.
+  /// 从调用 11 的签名字节审阅阈值、岗位、权限和状态指纹。 / Review thresholds, roles, permissions, and fingerprint from signed call 11.
   static DecodedPayload? _decodeInstitutionPolicy(
     Uint8List bytes, {
     required String action,
@@ -3046,7 +2847,7 @@ class PayloadDecoder {
     );
   }
 
-  // 登记只含role_mutations、assignment_changes；没有旧治理枚举或法代Option槽。 / The registration only contains role_mutations and assignment_changes; there is no old governance enumeration or legal generation Option slot.
+  // 登记载荷只包含岗位变更和任职变更。 / Registration carries role and assignment changes.
   static DecodedPayload? _decodeRegisterInstitutionRoles(
     Uint8List bytes, {
     required String action,
@@ -3126,26 +2927,14 @@ class PayloadDecoder {
     );
   }
 
-  // 决议发行模块8的发行提案调用，调用索引为0。 / ResolutionIssue(8) / propose_issuance(0)
-  //
-  // 链端签名: / Chain signature:
-  //   pub fn propose_issuance(
-  //     origin,
-  //     actor_cid_number: CidNumber,
-  //     proposer_role_code: RoleCode,
-  //     reason: ReasonOf<T>,                  // BoundedVec<u8>
-  //     total_amount: BalanceOf<T>,           // u128 LE
-  //     allocations: AllocationOf<T>,
-  //         // BoundedVec<{ recipient: AccountId32, amount: u128 }>
-  //   )
-  //
-  // 全国人口快照随联合提案创建由投票引擎内联生成，本交易只携带发行内容。 / The national population snapshot is generated by the voting engine inline with the creation of the joint proposal, and this transaction only carries the published content.
+  // 决议发行 8.0 读取操作人、岗位、理由、总额和分配向量。 / Issuance 8.0 reads actor, role, reason, total, and allocations.
+  // 人口快照由投票引擎在建案时生成。 / The voting engine creates the population snapshot with the proposal.
   static DecodedPayload? _decodeProposeResolutionIssuance(Uint8List bytes) {
     if (bytes.length < 3) {
       return null;
     }
     var offset =
-        2; // 跳过 pallet_index + call_index / Skip pallet_index + call_index
+        2; // 跳过调用头 / Skip the call header
 
     final actorRead = _readCidNumber(bytes, offset);
     if (actorRead == null) {
@@ -3160,7 +2949,7 @@ class PayloadDecoder {
     }
     offset = roleRead.$2;
 
-    // reason: Vec<u8>
+    // 发行理由为字节向量。 / The reason is a byte vector.
     final (reasonLen, reasonLenSize) = _decodeCompactU32(bytes, offset);
     if (reasonLenSize == 0) {
       return null;
@@ -3178,14 +2967,14 @@ class PayloadDecoder {
     }
     offset += reasonLen;
 
-    // total_amount: u128 LE(16B 非 Compact) / total_amount: u128 LE(16B non-Compact)
+    // 总额为小端 u128。 / Total amount is little-endian u128.
     if (offset + 16 > bytes.length) {
       return null;
     }
     final totalAmountFen = _readU128Le(bytes, offset);
     offset += 16;
 
-    // 分配列表是有界向量；每项包含32字节收款账户和16字节金额。 / allocations: BoundedVec<{ recipient(32) + amount(16) }>
+    // 每个分配项有 32 字节账户和 16 字节金额。 / Each allocation has a 32-byte account and 16-byte amount.
     final (allocLen, allocLenSize) = _decodeCompactU32(bytes, offset);
     offset += allocLenSize;
     if (offset + allocLen * 48 > bytes.length) {
@@ -3216,17 +3005,14 @@ class PayloadDecoder {
     );
   }
 
-  // Personal(7) / propose_create(0)
-  // 格式：[7][0][BoundedVec account_name][BoundedVec<Admin> admins][u32 regular_threshold][u128 amount] / Format: [7][0][BoundedVec account_name][BoundedVec<Admin> admins][u32 regular_threshold][u128 amount]
-  // 个人多签独立 pallet,MODULE_TAG = b"per-mgmt"。 / Individual multi-sign independent pallet, MODULE_TAG = b"per-mgmt".
-  // 机构生命周期模块 call=3 留洞不复用。 / Mechanism lifecycle module call=3 leave holes and do not reuse.
+  // 个人多签创建 7.0 读取名称、管理员、普通阈值和金额。 / Personal multisig creation 7.0 reads name, admins, threshold, and amount.
   static DecodedPayload? _decodeProposeCreatePersonal(Uint8List bytes) {
     if (bytes.length < 2 + 1 + 1 + 32 * 2 + 16) {
       return null;
     }
     var offset = 2;
 
-    // 账户名字段account_name：有界字节向量。 / account_name: BoundedVec<u8>
+    // 账户名为有界字节向量。 / The account name is a bounded byte vector.
     final (accountNameLen, accountNameLenSize) = _decodeCompactU32(
       bytes,
       offset,
@@ -3271,7 +3057,7 @@ class PayloadDecoder {
       return null;
     }
 
-    // 金额字段amount：u128。 / amount: u128
+    // 金额为 u128。 / The amount is u128.
     final amountFen = _readU128Le(bytes, offset);
     final amountYuan = _fenToYuan(amountFen);
 
@@ -3306,10 +3092,7 @@ class PayloadDecoder {
     );
   }
 
-  // 公权机构模块30或私权机构模块31的关闭机构提案，调用索引为1。 / PublicEntity(30) / PrivateEntity(31) / propose_close_*_institution(1)
-  /// 机构自定义账户关闭提案。 / Institutional custom account closure proposal.
-  /// SCALE:actor_cid_number + proposer_role_code + institution_account_id
-  /// + beneficiary_account_id。
+  /// 机构关闭 30.1 或 31.1 读取操作人、岗位、机构账户和收款账户。 / Institution closure 30.1 or 31.1 reads actor, role, institution account, and recipient.
   static DecodedPayload? _decodeProposeCloseInstitution(
     Uint8List bytes, {
     required String action,
@@ -3360,7 +3143,7 @@ class PayloadDecoder {
     required String action,
     required String summaryLabel,
   }) {
-    // call_data: 2 + 32 + 32 = 66
+    // 调用头和两个账户共 66 字节。 / Header and two accounts total 66 bytes.
     if (bytes.length < 66 || !_hasValidSigningTail(bytes, 66)) {
       return null;
     }
@@ -3378,10 +3161,7 @@ class PayloadDecoder {
     );
   }
 
-  // Multisig(17) / propose_safety_fund(1)
-  // 格式：[17][1][actor_cid_number:CidNumber][proposer_role_code:RoleCode] / Format: [17][1][actor_cid_number:CidNumber][proposer_role_code:RoleCode]
-  //      [institution_account_id:32][beneficiary_account_id:32]
-  //      [amount:u128][BoundedVec remark]
+  // 安全基金转账 17.1 读取操作人、岗位、基金账户、收款账户、金额和备注。 / Safety fund transfer 17.1 reads actor, role, fund account, recipient, amount, and remark.
   static DecodedPayload? _decodeProposeSafetyFund(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
@@ -3451,9 +3231,7 @@ class PayloadDecoder {
     );
   }
 
-  // Destroy(13) / propose_destroy(0)
-  // 格式：[13][0][actor_cid_number:CidNumber][proposer_role_code:RoleCode] / Format: [13][0][actor_cid_number:CidNumber][proposer_role_code:RoleCode]
-  //      [institution_account_id:AccountId32][amount:u128]
+  // 销毁 13.0 读取操作人、岗位、机构账户及金额。 / Destruction 13.0 reads actor, role, institution account, and amount.
   static DecodedPayload? _decodeProposeDestroy(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
@@ -3504,11 +3282,7 @@ class PayloadDecoder {
     );
   }
 
-  // Personal(7.3)只变更个人成员；机构成员按entity岗位任职合同处理。 / Personal (7.3) only changes individual members; institutional members are handled according to the entity position contract.
-  // 禁止把个人账户布局复用于机构CID。 / It is forbidden to reuse the layout of personal accounts with institutional CID.
-  // 格式：[pallet][call][institution_code:[u8;4]][account:AccountId32] / Format: [pallet][call][institution_code:[u8;4]][account:AccountId32]
-  //       [Compact<N>][admins:N*(account_id+family_name+given_name)]
-  //       [new_threshold:u32_le]
+  // 调用 7.3 只变更个人多签成员，读取账户、成员名单及新阈值。 / Call 7.3 changes personal multisig members and reads the account, roster, and new threshold.
   static DecodedPayload? _decodeProposeAdminSetChange(Uint8List bytes) {
     if (bytes.length < 75) {
       return null;
@@ -3575,10 +3349,8 @@ class PayloadDecoder {
     );
   }
 
-  // GRANDPA密钥模块15。 调用0顺序：CID、岗位码、新公钥、u64序号、u32到期值和64字节新密钥签名。 调用1顺序：CID、岗位码、新公钥、u64序号、u32到期值、64字节旧密钥签名和64字节新密钥签名。
-  // GrandpaKey(15):
-  // call 0 = cid + role + new_public_key + nonce:u64 + expires:u32 + new_sig:64
-  // call 1 = cid + role + new_public_key + nonce:u64 + expires:u32 + old_sig:64 + new_sig:64
+  // GRANDPA 恢复和换钥都绑定 CID、岗位、新公钥、序号与期限。 / GRANDPA recovery and rotation bind CID, role, new key, nonce, and expiry.
+  // 调用 0 验新钥签名，调用 1 另验旧钥签名。 / Call 0 carries the new-key proof. Call 1 also carries the old-key proof.
   static DecodedPayload? _decodeGrandpaKeyChange(
     Uint8List bytes, {
     required bool emergencyRecovery,
@@ -3636,20 +3408,8 @@ class PayloadDecoder {
     );
   }
 
-  // Legislation(25) 立法全文章节(章>节>条>款)SCALE 跳读 + 摘要统计。 / Legislation(25) Legislative full-text chapter (chapter>section>article>section) SCALE skip reading + summary statistics.
-  //
-  // 布局逐字段对齐 legislation-yuan 的链上编码： / Layout field-by-field alignment of legislation-yuan's on-chain code:
-  //   ChaptersOf = Compact(count) + 每个 Chapter / ChaptersOf = Compact(count) + Each Chapter
-  //   Chapter  = number:u32_le + title:BoundedVec<u8> + title_en:Option<BoundedVec<u8>>
-  //            + sections:Compact(count)+Section[]
-  //   Section  = number:u32_le + title + title_en + articles:Compact(count)+Article[]
-  //   Article  = number:u32_le + title + title_en + body:BoundedVec<u8>
-  //            + body_en:Option<BoundedVec<u8>> + clauses:Compact(count)+Clause[]
-  //   Clause   = number:u32_le + text:BoundedVec<u8> + text_en:Option<BoundedVec<u8>>
-  //
-  // 字段序以链端 SCALE 布局为准，本端独立完成展示摘要解码。 / The field order is subject to the SCALE layout of the chain end, and this end independently completes the display summary decoding.
-  // propose 解码只需「章数 / 条数」摘要,不逐条展开正文(QR 已是节点端构造的全文)。 / The decoding of propose only needs a summary of "number of chapters / number of bars", and does not expand the text one by one (QR is already the full text of the node-end construction).
-  /// 跳过一个 `BoundedVec<u8>`(Compact 前缀 + 字节),返回新 offset;失败返回 -1。 / Skip a `BoundedVec<u8>` (Compact prefix + byte) and return a new offset; fail to return -1.
+  // 按链端 SCALE 顺序遍历章、节、条和款，统计章数和条数。 / Walk chapters, sections, articles, and clauses in SCALE order to count chapters and articles.
+  /// 跳过有界字节向量，失败返回 -1。 / Skip a bounded byte vector or return -1.
   static int _skipBoundedBytes(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return -1;
@@ -3665,8 +3425,7 @@ class PayloadDecoder {
     return offset;
   }
 
-  /// 读取 UTF-8 `BoundedVec<u8>`，成功返回文本与新偏移。 / Read UTF-8 `BoundedVec<u8>` and successfully return the text and new offset.
-  /// 名称必须满足Runtime的128字节、UTF-8及空白/控制字符限制。
+  /// 读取有界 UTF-8 文本。名称须符合链端的 128 字节和字符约束。 / Read bounded UTF-8 text and enforce the 128-byte name and character rules.
   static (String, int)? _readInstitutionName(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return null;
@@ -3699,7 +3458,7 @@ class PayloadDecoder {
     return (utf8.decode(bytes.sublist(start, end), allowMalformed: true), end);
   }
 
-  /// 跳过 `Option<BoundedVec<u8>>`(1 tag 字节 + Some 时载荷),返回新 offset;失败返回 -1。 / Skip `Option<BoundedVec<u8>>`(1 tag byte + Some time load), return a new offset; fail to return -1.
+  /// 跳过可选有界字节向量，失败返回 -1。 / Skip an optional bounded byte vector or return -1.
   static int _skipOptionBoundedBytes(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return -1;
@@ -3708,14 +3467,14 @@ class PayloadDecoder {
     offset += 1;
     if (tag == 0) {
       return offset;
-    } // 可选值为空：None。 / None
+    } // 空值 / None
     if (tag != 1) {
-      return -1; // 非法 Option tag → 红色拒签 / Illegal Option tag → Red visa refusal
+      return -1; // 非法可选标签 / Invalid option tag
     }
     return _skipBoundedBytes(bytes, offset);
   }
 
-  /// 立法全文章节摘要(章数/条数)。返回 (新 offset, 章数, 条数);失败 offset = -1。 / Summary of the chapters of the full text of the legislation (number of chapters/number of articles). Return (new offset, number of chapters, number of bars); failure offset = -1.
+  /// 返回终止偏移、章数和条数。失败时偏移为 -1。 / Return final offset and chapter and article counts. Failure uses offset -1.
   static (int, int, int) _scanChapters(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return (-1, 0, 0);
@@ -3728,12 +3487,12 @@ class PayloadDecoder {
     var articleTotal = 0;
 
     for (var c = 0; c < chapterCount; c++) {
-      // 章编号字段Chapter.number：u32。 / Chapter.number: u32
+      // 章编号为 u32。 / The chapter number is u32.
       if (offset + 4 > bytes.length) {
         return (-1, 0, 0);
       }
       offset += 4;
-      // 章标题及其英文标题。 / Chapter.title + title_en
+      // 本地和英文章标题。 / Local and English chapter titles.
       offset = _skipBoundedBytes(bytes, offset);
       if (offset < 0) {
         return (-1, 0, 0);
@@ -3742,7 +3501,7 @@ class PayloadDecoder {
       if (offset < 0) {
         return (-1, 0, 0);
       }
-      // 节列表 / sections
+      // 节列表。 / Sections.
       final (sectionCount, sectionCountSize) = _decodeCompactU32(bytes, offset);
       if (sectionCountSize == 0) {
         return (-1, 0, 0);
@@ -3753,7 +3512,7 @@ class PayloadDecoder {
         if (offset + 4 > bytes.length) {
           return (-1, 0, 0);
         }
-        offset += 4; // 节编号 / Section.number
+        offset += 4; // 节编号 / Section number
         offset = _skipBoundedBytes(bytes, offset);
         if (offset < 0) {
           return (-1, 0, 0);
@@ -3775,20 +3534,20 @@ class PayloadDecoder {
           if (offset + 4 > bytes.length) {
             return (-1, 0, 0);
           }
-          offset += 4; // 条编号 / Article.number
-          offset = _skipBoundedBytes(bytes, offset); // 标题。 / title
+          offset += 4; // 条编号 / Article number
+          offset = _skipBoundedBytes(bytes, offset); // 本地标题 / Local title
           if (offset < 0) {
             return (-1, 0, 0);
           }
-          offset = _skipOptionBoundedBytes(bytes, offset); // title_en
+          offset = _skipOptionBoundedBytes(bytes, offset); // 英文标题 / English title
           if (offset < 0) {
             return (-1, 0, 0);
           }
-          offset = _skipBoundedBytes(bytes, offset); // 正文 / body
+          offset = _skipBoundedBytes(bytes, offset); // 本地正文 / Local text
           if (offset < 0) {
             return (-1, 0, 0);
           }
-          offset = _skipOptionBoundedBytes(bytes, offset); // body_en
+          offset = _skipOptionBoundedBytes(bytes, offset); // 英文正文 / English text
           if (offset < 0) {
             return (-1, 0, 0);
           }
@@ -3805,12 +3564,12 @@ class PayloadDecoder {
             if (offset + 4 > bytes.length) {
               return (-1, 0, 0);
             }
-            offset += 4; // 款编号 / Clause.number
-            offset = _skipBoundedBytes(bytes, offset); // 内容 / text
+            offset += 4; // 款编号 / Clause number
+            offset = _skipBoundedBytes(bytes, offset); // 本地款文 / Local clause
             if (offset < 0) {
               return (-1, 0, 0);
             }
-            offset = _skipOptionBoundedBytes(bytes, offset); // text_en
+            offset = _skipOptionBoundedBytes(bytes, offset); // 英文款文 / English clause
             if (offset < 0) {
               return (-1, 0, 0);
             }
@@ -3822,8 +3581,7 @@ class PayloadDecoder {
     return (offset, chapterCount, articleTotal);
   }
 
-  /// 院序列 Houses = Compact(count) + count×CidNumber。 / Houses = Compact(count) + count×CidNumber.
-  /// 立法院组成只保存机构 CID，不允许机构账户充当机构身份。 / The Legislative Yuan consists of only the CID of the institution, and the institution account is not allowed to act as an institution.
+  /// 议院列表保存机构 CID。 / The house list stores institution CIDs.
   static (int, List<String>) _scanHouses(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return (-1, const []);
@@ -3848,7 +3606,7 @@ class PayloadDecoder {
     return (offset, cidNumbers);
   }
 
-  /// 表决类型 5 类(对齐 legislation-yuan VoteType 枚举索引)。 / Vote type category 5 (align legislation-yuan VoteType enumeration index).
+  /// 表决种类使用链端五个枚举索引。 / Vote types use the five Runtime enum indices.
   static String? _voteTypeLabel(int index) {
     switch (index) {
       case 0:
@@ -3862,11 +3620,11 @@ class PayloadDecoder {
       case 4:
         return '特别案（强制公投）';
       default:
-        return null; // 越界枚举 → 红色拒签 / Boundary enumeration → Red visa refusal
+        return null; // 拒绝未知枚举值 / Reject unknown enum values
     }
   }
 
-  /// 法律层级 4 类(对齐 legislation-yuan Tier 枚举索引)。 / Legal hierarchy 4 (align legislation-yuan Tier enumeration index).
+  /// 法律层级沿用链端四个枚举值。 / Law tiers use the four Runtime enum values.
   static String? _tierLabel(int index) {
     switch (index) {
       case 0:
@@ -3882,19 +3640,14 @@ class PayloadDecoder {
     }
   }
 
-  // 立法模块25的制定法律提案，调用索引为0。 SCALE顺序：模块25、调用0、u8法律层级、由两字节省代码和小端u16市代码组成的地域、议院CID列表、操作人CID、提案人岗位码、行政机构CID、可选立法机构CID、u8投票类型、标题、英文标题、章列表和小端u64生效时间。
-  // Legislation(25) / propose_enact_law(0)
-  // SCALE: [25][0][tier:u8][region:province[2]+city:u16_le][houses:Vec<CidNumber>]
-  //        [actor_cid_number][proposer_role_code][executive_cid_number]
-  //        [legislature_cid_number:Option<CidNumber>]
-  //        [vote_type:u8][title][title_en][chapters][effective_at:u64_le]
+  // 制定法律 25.0 审阅法律层级、地区、议院、授权主体、表决方式和正文。 / Legislation 25.0 reviews tier, region, houses, authorization, vote type, and text.
   static DecodedPayload? _decodeProposeEnactLaw(Uint8List bytes) {
     if (bytes.length < 3) {
       return null;
     }
     var offset = 2;
 
-    // tier: u8 枚举(立法入口禁止新立宪法,tier=0 视为非法 payload)。 / Tier: u8 enumeration (the legislative entrance prohibits the establishment of a new constitution, and tier=0 is regarded as illegal payload).
+    // 制定法律拒绝宪法层级 0。 / New legislation rejects constitutional tier 0.
     if (offset >= bytes.length) {
       return null;
     }
@@ -3904,7 +3657,7 @@ class PayloadDecoder {
       return null;
     }
 
-    // 固定四字节地域；不把字母省码变成整数，不对非法值使用默认值。 / Fixed four-byte region; do not turn the alphabetic code into an integer, and do not use default values for illegal values.
+    // 地域固定四字节，非法值不回落为默认地域。 / Regions are four bytes. Reject invalid regions without fallback.
     if (offset + 4 > bytes.length) {
       return null;
     }
@@ -3924,7 +3677,7 @@ class PayloadDecoder {
               (tierIndex == 3 ? cityNumber.toString().padLeft(3, '0') : '');
     offset += 4;
 
-    // 议院列表。 / houses
+    // 议院 CID 列表。 / House CIDs.
     final (afterHouses, houseCidNumbers) = _scanHouses(bytes, offset);
     if (afterHouses < 0) {
       return null;
@@ -3952,7 +3705,7 @@ class PayloadDecoder {
     }
     offset = legislatureRead.$2;
 
-    // vote_type: u8 枚举 / vote_type: u8 enumeration
+    // 表决类型为 u8。 / Vote type is u8.
     if (offset >= bytes.length) {
       return null;
     }
@@ -3962,7 +3715,7 @@ class PayloadDecoder {
       return null;
     }
 
-    // 标题字段title：有界字节向量。 / title: BoundedVec<u8>
+    // 标题为有界字节向量。 / Title is a bounded byte vector.
     final (titleLen, titleLenSize) = _decodeCompactU32(bytes, offset);
     if (titleLenSize == 0) {
       return null;
@@ -3977,13 +3730,13 @@ class PayloadDecoder {
     );
     offset += titleLen;
 
-    // 英文标题字段title_en：可选有界字节向量。 / title_en: Option<BoundedVec<u8>>
+    // 英文标题为可选有界字节向量。 / English title is an optional bounded byte vector.
     offset = _skipOptionBoundedBytes(bytes, offset);
     if (offset < 0) {
       return null;
     }
 
-    // chapters 摘要 / Chapters Summary
+    // 统计章和条。 / Count chapters and articles.
     final (afterChapters, chapterCount, articleTotal) = _scanChapters(
       bytes,
       offset,
@@ -3993,7 +3746,7 @@ class PayloadDecoder {
     }
     offset = afterChapters;
 
-    // effective_at: u64 LE unix 毫秒。 / effective_at: u64 LE unix milliseconds.
+    // 生效时间为小端 u64 Unix 毫秒。 / Effective time is little-endian u64 Unix milliseconds.
     if (offset + 8 > bytes.length) {
       return null;
     }
@@ -4020,7 +3773,7 @@ class PayloadDecoder {
         'tier': tierLabel,
         'vote_type': voteTypeLabel,
         'scope_code':
-            regionText, // 复用原确认页字段及标签，省市保持原码。 / Reuse the original confirmation page fields and labels, and keep the original code in provinces and cities.
+            regionText, // 保留省市原码 / Preserve original province and city codes
         'houses': houseCidNumbers.join('、'),
         'actor_cid_number': actorRead.$1,
         'proposer_role_code': roleRead.$1,
@@ -4034,11 +3787,7 @@ class PayloadDecoder {
     );
   }
 
-  // 立法模块25的修法提案，调用索引为1。 SCALE顺序：模块25、调用1、小端u64法律编号、操作人CID、提案人岗位码、行政机构CID、可选立法机构CID、u8投票类型、标题、英文标题、章列表和小端u64生效时间。
-  // Legislation(25) / propose_amend_law(1)
-  // SCALE: [25][1][law_id:u64_le][actor_cid_number][proposer_role_code][executive_cid_number]
-  //        [legislature_cid_number:Option<CidNumber>][vote_type:u8][title]
-  //        [title_en][chapters][effective_at:u64_le]
+  // 修法 25.1 绑定法律编号、授权主体、表决方式、修订正文及生效时间。 / Amendment 25.1 binds the law ID, authorization, vote type, revised text, and effective time.
   static DecodedPayload? _decodeProposeAmendLaw(Uint8List bytes) {
     if (bytes.length < 10) {
       return null;
@@ -4145,10 +3894,7 @@ class PayloadDecoder {
     );
   }
 
-  // 立法模块25的废法提案，调用索引为2。 SCALE顺序：模块25、调用2、小端u64法律编号、操作人CID、提案人岗位码、行政机构CID、可选立法机构CID和u8投票类型。
-  // Legislation(25) / propose_repeal_law(2)
-  // SCALE: [25][2][law_id:u64_le][actor_cid_number][proposer_role_code][executive_cid_number]
-  //        [legislature_cid_number:Option<CidNumber>][vote_type:u8]
+  // 废法 25.2 绑定法律编号、授权主体和表决方式。 / Repeal 25.2 binds the law ID, authorization, and vote type.
   static DecodedPayload? _decodeProposeRepealLaw(Uint8List bytes) {
     if (bytes.length < 10) {
       return null;
@@ -4210,15 +3956,13 @@ class PayloadDecoder {
     );
   }
 
-  // LegislationVote(26) 签署类通用:proposal_id:u128_le + approve:bool。 / LegislationVote(26) Signing class general:proposal_id:u128_le + approve:bool.
-  // 行政签署(3)/三人会签(4)/护宪终审(5) 同形。 / Administrative signature (3)/three-person signature (4)/constitutional protection final judgment (5) the same shape.
-  // SCALE: [26][call][proposal_id:u128_le][approve:bool]
+  // 行政签署、会签和护宪终审共用 u128 提案号及赞成位。 / Executive signature, cosignature, and review share a u128 proposal ID and approval flag.
   static DecodedPayload? _decodeProposalApprove(
     Uint8List bytes, {
     required String action,
     required String summaryTemplate,
   }) {
-    // call_data: 2 + 16 + 1 = 19
+    // 调用头、提案号和赞成位共 19 字节。 / Header, proposal ID, and approval total 19 bytes.
     if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) {
       return null;
     }
@@ -4241,9 +3985,7 @@ class PayloadDecoder {
     );
   }
 
-  // 立法投票模块26的代表投票调用，调用索引为1。 SCALE顺序：模块26、调用1、小端u128提案编号、投票人岗位码和赞成与否。
-  // LegislationVote(26) / cast_representative_vote(1)
-  // SCALE: [26][1][proposal_id:u128_le][voter_role_code:RoleCode][approve]
+  // 代表表决 26.1 读取提案号、岗位码和赞成位。 / Representative vote 26.1 reads proposal ID, role, and approval.
   static DecodedPayload? _decodeCastRepresentativeVote(Uint8List bytes) {
     if (bytes.length < 21) {
       return null;
@@ -4277,9 +4019,7 @@ class PayloadDecoder {
     );
   }
 
-  // 立法投票模块26的公民公投调用，调用索引为2。 SCALE顺序：模块26、调用2、小端u128提案编号和布尔型赞成标记。
-  // LegislationVote(26) / cast_referendum_vote(2)
-  // SCALE: [26][2][proposal_id:u128_le][approve:bool]
+  // 公投 26.2 读取提案号和赞成位。 / Referendum 26.2 reads proposal ID and approval.
   static DecodedPayload? _decodeCastLegislationReferendum(Uint8List bytes) {
     if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) {
       return null;
@@ -4305,16 +4045,10 @@ class PayloadDecoder {
     );
   }
 
-  // Identity 公民同意授权，即钱包签名覆盖的完整字节。 / Identity citizens agree to authorize, that is, the full byte covered by the wallet signature.
-  // SCALE: CitizenIdentityAuthorization {
-  //   genesis_hash: [u8; 32],
-  //   payload: VotingIdentityPayload | CandidateIdentityPayload,
-  //   expected_identity_version: u64,
-  //   expires_at: u64
-  // }
+  // 公民授权签署创世哈希、身份载荷、当前版本和期限。 / Citizen authorization signs genesis hash, identity payload, expected version, and expiry.
   static DecodedPayload? _decodeCitizenIdentityPayload(Uint8List bytes) {
     const genesisHashLen = 32;
-    const trailerLen = 16; // expected_identity_version(8) + expires_at(8)
+    const trailerLen = 16; // 版本与期限各 8 字节 / Version and expiry are eight bytes each
     if (bytes.length <= genesisHashLen + trailerLen) {
       return null;
     }
@@ -4358,10 +4092,7 @@ class PayloadDecoder {
     );
   }
 
-  // 身份模块10的登记投票身份调用，调用索引为0。 SCALE顺序：模块10、调用0、操作人CID、操作人岗位码、投票身份载荷，以及字节向量形式的公民签名。
-  // Identity(10) / register_voting_identity(0)
-  // SCALE: [10][0][actor_cid_number:CidNumber][actor_role_code:RoleCode]
-  //        [VotingIdentityPayload][citizen_signature:Vec]。
+  // 投票身份登记 10.0 读取操作人、岗位、公民载荷和签名。 / Voting identity registration 10.0 reads actor, role, citizen payload, and signature.
   static DecodedPayload? _decodeRegisterVotingIdentity(Uint8List bytes) {
     return _decodeVotingIdentityCall(
       bytes,
@@ -4400,7 +4131,7 @@ class PayloadDecoder {
     }
     offset = payload.next;
 
-    // 防重放两标量紧跟 payload：expected_identity_version(8) + expires_at(8)。 / Anti-replay two scalars closely follow payload: expected_identity_version(8) + expires_at(8).
+    // 载荷后追加两个 u64 防重放值。 / Two u64 replay-protection fields follow the payload.
     if (offset + 16 > bytes.length) {
       return null;
     }
@@ -4443,10 +4174,7 @@ class PayloadDecoder {
     );
   }
 
-  // 身份模块10的升级竞选身份调用，调用索引为1。 SCALE顺序：模块10、调用1、操作人CID、操作人岗位码、竞选身份载荷，以及字节向量形式的公民签名。
-  // Identity(10) / upgrade_to_candidate_identity(1)
-  // SCALE: [10][1][actor_cid_number:CidNumber][actor_role_code:RoleCode]
-  //        [CandidateIdentityPayload][citizen_signature:Vec]。
+  // 升级竞选身份 10.1 读取操作人、岗位、参选载荷和签名。 / Candidate upgrade 10.1 reads actor, role, candidate payload, and signature.
   static DecodedPayload? _decodeUpgradeToCandidateIdentity(Uint8List bytes) {
     return _decodeCandidateIdentityCall(
       bytes,
@@ -4485,7 +4213,7 @@ class PayloadDecoder {
     }
     offset = payload.next;
 
-    // 防重放两标量紧跟 payload：expected_identity_version(8) + expires_at(8)。 / Anti-replay two scalars closely follow payload: expected_identity_version(8) + expires_at(8).
+    // 载荷后追加两个 u64 防重放值。 / Two u64 replay-protection fields follow the payload.
     if (offset + 16 > bytes.length) {
       return null;
     }
@@ -4528,8 +4256,7 @@ class PayloadDecoder {
     );
   }
 
-  // Identity(10) / revoke_identity(4)
-  // SCALE:actor_cid_number + actor_role_code + 被吊销的公民 cid_number。 / SCALE: actor_cid_number + actor_role_code + revoked citizen cid_number.
+  // 身份注销 10.4 读取操作人、岗位及被注销 CID。 / Identity revocation 10.4 reads actor, role, and revoked CID.
   static DecodedPayload? _decodeRevokeIdentity(Uint8List bytes) {
     final actorRead = _readCidNumber(bytes, 2);
     if (actorRead == null) {
@@ -4554,21 +4281,18 @@ class PayloadDecoder {
     );
   }
 
-  /// 主账户签署外层交易，两副账户签署完整绑定名单。 / The main account signs the transaction, and both backups sign the full binding.
+  /// 主账户签交易，两个副账户签授权。 / The main account signs the transaction. Both backups sign the authorization.
   static DecodedPayload? _decodeBindCall(Uint8List bytes, {required bool existing}) {
     final cid = _readCidNumber(bytes, 2);
     if (cid == null || !_isAnonymousCid(cid.$1) ||
         bytes[2] != (cid.$1.length << 2) ||
         (!existing && !_validSelfOccupyChecksum(cid.$1))) { return null; }
     var offset = cid.$2;
-    if (offset + 64 + 8 + (existing ? 8 : 0) > bytes.length) return null;
+    if (offset + 64 + 8 > bytes.length) return null;
     final first = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
     final second = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
     if (first == second) return null;
     offset += 64;
-    final revision = existing ? _readUnsignedU64(bytes, offset) : BigInt.zero;
-    if (existing && !_validRebindRevision(revision)) return null;
-    if (existing) offset += 8;
     final expiry = _readUnsignedU64(bytes, offset);
     final end = _readProofs(bytes, offset + 8, 2);
     if (expiry == BigInt.zero || end == null || !_hasValidSigningTail(bytes, end)) return null;
@@ -4578,7 +4302,6 @@ class PayloadDecoder {
       fields: {
         'cid_number': cid.$1,
         'backup_accounts': '$first / $second',
-        'expected_binding_revision': revision.toString(),
         'expires_at': expiry.toString(),
       },
     );
@@ -4598,75 +4321,100 @@ class PayloadDecoder {
   static DecodedPayload? _decodeBindingConsent(Uint8List bytes) {
     final cid = _readCidNumber(bytes, 32);
     if (cid == null || !_isAnonymousCid(cid.$1) ||
-        bytes[32] != (cid.$1.length << 2)) { return null; }
+        bytes[32] != (cid.$1.length << 2)) return null;
     final offset = cid.$2;
-    if (offset + 112 != bytes.length) return null;
+    if (offset + 105 != bytes.length || bytes[offset + 96] > 1) return null;
     final accounts = [for (var index = 0; index < 3; index++)
       _bytesToLowerHex(bytes.sublist(offset + index * 32, offset + (index + 1) * 32))];
-    if (accounts.toSet().length != 3) return null;
-    final revision = _readUnsignedU64(bytes, offset + 96);
-    final expiry = _readUnsignedU64(bytes, offset + 104);
-    if (expiry == BigInt.zero || (revision != BigInt.zero && !_validRebindRevision(revision))) return null;
+    if (accounts.toSet().length != 3 || accounts.any(_isZeroWallet)) return null;
+    final addBackups = bytes[offset + 96] == 1;
+    final expiry = _readUnsignedU64(bytes, offset + 97);
+    if (expiry == BigInt.zero) return null;
     return DecodedPayload(
       action: 'citizen_occupy',
-      summary: revision == BigInt.zero ? '注册公民 CID 钱包授权' : '绑定副账户授权',
+      summary: addBackups ? '绑定副账户授权' : '注册公民 CID 钱包授权',
       fields: {
         'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
         'cid_number': cid.$1,
         'account_id': accounts.first,
         'backup_accounts': accounts.skip(1).join(' / '),
-        'expected_binding_revision': revision.toString(),
+        'mode': addBackups ? 'backups' : 'occupy',
+        'expires_at': expiry.toString(),
+      },
+      reviewFields: {
+        'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
+        'cid_number': cid.$1,
+        'account_id': accounts.first,
+        'backup_accounts': accounts.skip(1).join(' / '),
         'expires_at': expiry.toString(),
       },
     );
   }
 
-  static DecodedPayload? _decodeRegistrarConsent(Uint8List bytes) {
-    final cid = _readCidNumber(bytes, 32);
+  static bool _isZeroWallet(String account) =>
+      account == '0x'.padRight(66, '0');
+
+  /// 解析换绑时签入的三个钱包位置。主钱包必须存在，两个副钱包须同时存在或为空。
+  static ({List<String?> accounts, int next})? _readWalletRoster(Uint8List bytes, int offset) {
+    final accounts = <String?>[];
+    for (var index = 0; index < 3; index++) {
+      if (offset >= bytes.length) return null;
+      final flag = bytes[offset++];
+      if (flag == 0) {
+        accounts.add(null);
+        continue;
+      }
+      if (flag != 1 || offset + 32 > bytes.length) return null;
+      final account = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      if (_isZeroWallet(account) || accounts.contains(account)) return null;
+      accounts.add(account);
+      offset += 32;
+    }
+    if (accounts[0] == null || (accounts[1] == null) != (accounts[2] == null)) return null;
+    return (accounts: accounts, next: offset);
+  }
+
+  static Map<String, String>? _readRebindConsent(Uint8List bytes, int genesisOffset) {
+    final cidOffset = genesisOffset + 32;
+    final cid = _readCidNumber(bytes, cidOffset);
     if (cid == null || !_isAnonymousCid(cid.$1) ||
-        bytes[32] != (cid.$1.length << 2)) { return null; }
-    final offset = cid.$2;
-    if (offset + 81 != bytes.length || bytes[offset] > 2) return null;
-    final current = _bytesToLowerHex(bytes.sublist(offset + 1, offset + 33));
-    final target = _bytesToLowerHex(bytes.sublist(offset + 33, offset + 65));
-    final revision = _readUnsignedU64(bytes, offset + 65);
-    final expiry = _readUnsignedU64(bytes, offset + 73);
-    if (current == target || !_validRebindRevision(revision) || expiry == BigInt.zero) return null;
-    return DecodedPayload(
-      action: 'citizen_rebind', summary: '注册局换绑钱包授权',
-      fields: {
-        'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
-        'cid_number': cid.$1,
-        'slot': '${bytes[offset] + 1}',
-        'current_account_id': current,
-        'new_account_id': target,
-        'expected_binding_revision': revision.toString(),
-        'expires_at': expiry.toString(),
-      },
+        bytes[cidOffset] != (cid.$1.length << 2)) return null;
+    var offset = cid.$2;
+    if (offset + 65 > bytes.length || bytes[offset] > 2) return null;
+    final slot = bytes[offset++];
+    final current = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    final target = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
+    final roster = _readWalletRoster(bytes, offset + 64);
+    if (roster == null || roster.next + 8 != bytes.length ||
+        roster.accounts[slot] != current || roster.accounts.contains(target) ||
+        _isZeroWallet(target)) return null;
+    final expiry = _readUnsignedU64(bytes, roster.next);
+    if (expiry == BigInt.zero) return null;
+    return {
+      'genesis_hash': _bytesToLowerHex(bytes.sublist(genesisOffset, cidOffset)),
+      'cid_number': cid.$1,
+      'slot': '${slot + 1}',
+      'current_account_id': current,
+      'new_account_id': target,
+      'account_id': roster.accounts[0]!,
+      if (roster.accounts[1] != null)
+        'backup_accounts': roster.accounts.skip(1).join(' / '),
+      'expires_at': expiry.toString(),
+    };
+  }
+
+  static DecodedPayload? _decodeRegistrarConsent(Uint8List bytes) {
+    final fields = _readRebindConsent(bytes, 0);
+    return fields == null ? null : DecodedPayload(
+      action: 'citizen_rebind', summary: '注册局换绑钱包授权', fields: fields,
     );
   }
 
   static DecodedPayload? _decodeCidRebind(Uint8List bytes) {
     if (bytes.length < 34 || (bytes.first != 1 && bytes.first != 2)) return null;
-    final cid = _readCidNumber(bytes, 33);
-    if (cid == null || !_isAnonymousCid(cid.$1) ||
-        bytes[33] != (cid.$1.length << 2)) { return null; }
-    var offset = cid.$2;
-    if (offset + 73 != bytes.length || bytes[offset] > 2) return null;
-    final slot = bytes[offset++];
-    final current = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
-    final target = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
-    final revision = _readUnsignedU64(bytes, offset + 64);
-    if (current == target || !_validRebindRevision(revision)) return null;
+    final review = _readRebindConsent(bytes, 1);
+    if (review == null) return null;
     final dual = bytes.first == 2;
-    final review = {
-      'genesis_hash': _bytesToLowerHex(bytes.sublist(1, 33)),
-      'cid_number': cid.$1,
-      'slot': '${slot + 1}',
-      'current_account_id': current,
-      'new_account_id': target,
-      'expected_binding_revision': revision.toString(),
-    };
     return DecodedPayload(
       action: 'cid_rebind',
       summary: dual ? '双签更换授权' : '自签更换授权',
@@ -4684,8 +4432,8 @@ class PayloadDecoder {
     final slot = bytes[offset++];
     final target = dual ? _bytesToLowerHex(bytes.sublist(offset, offset + 32)) : null;
     if (dual) offset += 32;
-    final revision = _readUnsignedU64(bytes, offset);
-    if (!_validRebindRevision(revision)) return null;
+    final expiry = _readUnsignedU64(bytes, offset);
+    if (expiry == BigInt.zero) return null;
     final end = _readProofs(bytes, offset + 8, 1);
     if (end == null || !_hasValidSigningTail(bytes, end)) return null;
     return DecodedPayload(
@@ -4695,7 +4443,7 @@ class PayloadDecoder {
         'cid_number': cid.$1,
         'slot': '${slot + 1}',
         'new_account_id': ?target,
-        'expected_binding_revision': revision.toString(),
+        'expires_at': expiry.toString(),
       },
     );
   }
@@ -4704,7 +4452,7 @@ class PayloadDecoder {
       _isStructuredInstitutionCid(value) &&
       RegExp(r'^CN[0-9]{3}-(CTZN|NATP)[0-9]-').hasMatch(value);
 
-  // 保留自助注册的四字符机构码校验位检查。 / Preserve the checksum check for self-registration.
+  // 自助注册检查四字符机构码的校验位。 / Self-registration checks the four-character institution code’s check digit.
   static bool _validSelfOccupyChecksum(String cid) {
     final parts = cid.split('-');
     final input = '${parts[0]}${parts[1].substring(0, 4)}${parts[2]}${parts[3]}';
@@ -4724,14 +4472,7 @@ class PayloadDecoder {
     return value;
   }
 
-  static bool _validRebindRevision(BigInt value) =>
-      value > BigInt.zero && value < (BigInt.one << 64) - BigInt.one;
-
-  // Identity(10) / occupy_cid(6) · 注册局代办占号。 / Identity(10) / occupy_cid(6) · The registration bureau occupies the account on behalf of you.
-  // 内层 citizen_signature 由用户选择的新账户签名，外层 extrinsic 才由注册局管理员签名。 / The inner citizen_signature is signed by the new account selected by the user, and the outer extrinsic is signed by the registry administrator.
-  // SCALE: [10][6][actor_cid_number:CidNumber][actor_role_code:RoleCode][cid_number:CidNumber]
-  //        [account_id:[u8;32]][expires_at:u64 LE][occupy_signature:Vec<u8>(Compact(64)+64B)]
-  // 逐字节对齐链端 runtime/misc/identity/src/lib.rs::occupy_cid(占即绑)。 / Matches runtime/misc/identity/src/lib.rs::occupy_cid byte for byte (claim and bind in one call).
+  // 代办占号 10.6 读取授权和新账户签名。注册局负责外层交易签名。 / Registrar reservation 10.6 reads authorization and new-account signature. The registrar signs the outer transaction.
   static DecodedPayload? _decodeOccupyCid(Uint8List bytes) {
     return _decodeOccupyOrRebind(
       bytes,
@@ -4741,20 +4482,17 @@ class PayloadDecoder {
     );
   }
 
-  // Identity(10) / registrar_rebind_cid(7) · 注册局为 CID 换绑钱包账户。 / Identity (10) / registrar_rebind_cid (7): the registrar rebinds a CID to a wallet account.
-  // SCALE:…cid + new_account_id[32] + expected_binding_revision:u64 LE
-  //       + expires_at:u64 LE + new_account_signature:Vec。
-  // 逐字节对齐链端 runtime/misc/identity/src/lib.rs::registrar_rebind_cid。 / Matches runtime/misc/identity/src/lib.rs::registrar_rebind_cid byte for byte.
+  // 代办换绑 10.7 绑定新账户、当前版本、期限和新账户签名。 / Registrar rebinding 10.7 binds the new account, revision, expiry, and new-account signature.
   static DecodedPayload? _decodeAdminRebindCidAccountId(Uint8List bytes) {
     return _decodeOccupyOrRebind(
       bytes,
-      action: 'admin_rebind_cid_account_id',
+      action: 'registrar_rebind_cid',
       summaryPrefix: '注册局换绑钱包账户',
       isRebind: true,
     );
   }
 
-  /// occupy_cid / admin_rebind_cid_account_id 的公共前缀解码；两者尾部按最终 call 区分。 / The public prefix of occupy_cid / admin_rebind_cid_account_id is decoded; the end of the two is distinguished by the final call.
+  /// 注册局代办占号。 / Registrar-assisted reservation.
   static DecodedPayload? _decodeOccupyOrRebind(
     Uint8List bytes, {
     required String action,
@@ -4795,17 +4533,6 @@ class PayloadDecoder {
       offset += 64;
     }
 
-    var expectedBindingRevision = 0;
-    if (isRebind) {
-      if (offset + 8 > bytes.length) {
-        return null;
-      }
-      expectedBindingRevision = _readU64Le(bytes, offset);
-      if (expectedBindingRevision <= 0) {
-        return null;
-      }
-      offset += 8;
-    }
     if (offset + 8 > bytes.length) {
       return null;
     }
@@ -4815,7 +4542,7 @@ class PayloadDecoder {
     }
     offset += 8;
 
-    // occupy_signature / new_account_signature:BoundedVec = Compact(len=64) ++ 64 字节。 / occupy_signature / new_account_signature:BoundedVec = Compact(len=64) ++ 64 bytes.
+    // 占号授权签名。 / Reservation authorization signature.
     final end = _readProofs(bytes, offset, isRebind ? 1 : 3);
     if (end == null || !_hasCallDataEnd(bytes, end)) {
       return null;
@@ -4823,7 +4550,7 @@ class PayloadDecoder {
 
     final accountHex = _bytesToLowerHex(
       accountId,
-    ); // 已含 0x 前缀 / Contains 0x prefix
+    ); // 已有 0x 前缀 / Already 0x-prefixed
     final accountField = isRebind ? 'new_account_id' : 'account_id';
     return DecodedPayload(
       action: action,
@@ -4835,7 +4562,6 @@ class PayloadDecoder {
         accountField: accountHex,
         if (isRebind) 'slot': '${slot + 1}',
         if (!isRebind) 'backup_accounts': backups.join(' / '),
-        'expected_binding_revision': expectedBindingRevision.toString(),
         'expires_at': expiresAt.toString(),
       },
       reviewFields: <String, String>{
@@ -4843,15 +4569,12 @@ class PayloadDecoder {
         'actor_role_code': roleRead.$1,
         'cid_number': cidNumber,
         accountField: accountHex,
-        'expected_binding_revision': expectedBindingRevision.toString(),
         'expires_at': expiresAt.toString(),
       },
     );
   }
 
-  // Identity(10) / revoke_cid(8) · 注册局吊销 CID 号(注册局签名)。 / Identity(10) / revoke_cid(8) · Registrar revokes the CID number (registrar's signature).
-  // SCALE: [10][8][actor_cid_number:CidNumber][actor_role_code:RoleCode][cid_number:CidNumber]
-  // 逐字节对齐链端 runtime/misc/identity/src/lib.rs::revoke_cid。 / Matches runtime/misc/identity/src/lib.rs::revoke_cid byte for byte.
+  // CID 吊销 10.8 读取操作人、岗位和被吊销 CID。 / CID revocation 10.8 reads actor, role, and revoked CID.
   static DecodedPayload? _decodeRevokeCid(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
@@ -4903,7 +4626,7 @@ class PayloadDecoder {
       return null;
     }
     offset = afterCid;
-    // 投票载荷不含年龄:account_id(32) + valid_from(4) + valid_until(4) + status(1)。 / The voting load does not include age: account_id(32) + valid_from(4) + valid_until(4) + status(1).
+    // 投票载荷包含账户、有效期和状态。 / Voting payload contains account, validity dates, and status.
     if (offset + 32 + 4 + 4 + 1 > bytes.length) {
       return null;
     }
@@ -5040,7 +4763,7 @@ class PayloadDecoder {
       return null;
     }
 
-    // birth_date: u32 YYYYMMDD(LE),CandidateIdentityPayload 末字段。 / birth_date: u32 YYYYMMDD(LE), CandidateIdentityPayload last field.
+    // 参选载荷末字段为小端 u32 出生日期 YYYYMMDD。 / The candidate payload ends with a little-endian u32 YYYYMMDD birth date.
     if (offset + 4 > bytes.length) {
       return null;
     }
@@ -5077,19 +4800,13 @@ class PayloadDecoder {
     );
   }
 
-  // 通用:只取 proposal_id: u128_le 的引擎重试/取消类 call。 / General: Only take the engine retry/cancel class call with proposal_id: u128_le.
-  //
-  // 链端若干引擎重试/取消调用签名完全一致: / Several engines on the chain side retry/cancel the call signatures are exactly the same:
-  //     pub fn <name>(origin, proposal_id: u128) -> DispatchResult
-  // SCALE 编码恒为 `[pallet_idx][call_idx][proposal_id:u128_le]` = 18 bytes。 / SCALE encoding is always `[pallet_idx][call_idx][proposal_id:u128_le]` = 18 bytes.
-  //
-  // 所有这类 call 由扫码端从 payload 解出 proposal_id,再按 QR 动作码确认场景。 / All such calls are solved by the scanning end to solve the proposal_id from the payload, and then confirm the scene according to the QR action code.
+  // 共用重试解码只读取小端 u128 提案号。具体动作由扫码请求指定。 / The shared retry decoder reads only a little-endian u128 proposal ID. The QR request specifies the action.
   static DecodedPayload? _decodeProposalIdOnly(
     Uint8List bytes, {
     required String action,
     required String summaryTemplate,
   }) {
-    // call_data: 2 + 16 = 18
+    // 调用头加提案号共 18 字节。 / Header and proposal ID total 18 bytes.
     if (bytes.length < 18 || !_hasValidSigningTail(bytes, 18)) {
       return null;
     }
@@ -5101,8 +4818,7 @@ class PayloadDecoder {
     );
   }
 
-  // Offchain(19) / bind_clearing_bank(30), switch_bank(33)
-  // 格式：[19][call][InstitutionCidNumber]。 / Format: [19][call][InstitutionCidNumber].
+  // 链下交易 19 读取机构 CID。 / Offchain pallet 19 reads the institution CID.
   static DecodedPayload? _decodeInstitutionCidCall(
     Uint8List bytes, {
     required String action,
@@ -5120,8 +4836,7 @@ class PayloadDecoder {
     );
   }
 
-  // 链下交易模块19的存入和提取调用，索引分别为31和32。 / Offchain(19) / deposit(31), withdraw(32)
-  // 格式：[19][call][Compact<u128> amount] / Format: [19][call][Compact<u128> amount]
+  // 存入和提取 19.31、19.32 使用 Compact u128 金额。 / Deposits and withdrawals 19.31 and 19.32 use Compact u128 amounts.
   static DecodedPayload? _decodeAmountOnlyCall(
     Uint8List bytes, {
     required String action,
@@ -5145,8 +4860,7 @@ class PayloadDecoder {
     );
   }
 
-  // Offchain(19) / register_clearing_bank(50)
-  // 格式：[19][50][actor_cid_number][actor_role_code][peer_id][rpc_domain][u16 rpc_port] / Format: [19][50][actor_cid_number][actor_role_code][peer_id][rpc_domain][u16 rpc_port]
+  // 清算登记 19.50 读取操作人、岗位和节点端点。 / Clearing registration 19.50 reads actor, role, and node endpoint.
   static DecodedPayload? _decodeRegisterClearingBank(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
@@ -5194,8 +4908,7 @@ class PayloadDecoder {
     );
   }
 
-  // Offchain(19) / update_clearing_bank_endpoint(51)
-  // 格式：[19][51][actor_cid_number][actor_role_code][new_domain][u16 new_port] / Format: [19][51][actor_cid_number][actor_role_code][new_domain][u16 new_port]
+  // 清算端点更新 19.51 读取操作人、岗位、新域名和端口。 / Clearing endpoint update 19.51 reads actor, role, new domain, and port.
   static DecodedPayload? _decodeUpdateClearingBankEndpoint(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
@@ -5237,8 +4950,7 @@ class PayloadDecoder {
     );
   }
 
-  // Offchain(19) / unregister_clearing_bank(52)
-  // 格式：[19][52][actor_cid_number][actor_role_code] / Format: [19][52][actor_cid_number][actor_role_code]
+  // 取消清算登记 19.52 读取操作人和岗位。 / Clearing deregistration 19.52 reads actor and role.
   static DecodedPayload? _decodeUnregisterClearingBank(Uint8List bytes) {
     final actorRead = _readCidNumber(bytes, 2);
     if (actorRead == null) {
@@ -5258,10 +4970,7 @@ class PayloadDecoder {
     );
   }
 
-  // 链下交易模块19的二级费率提案，调用索引为40。 SCALE顺序：操作人CID、操作人岗位码、机构账户和u32新费率（基点）。
-  // Offchain(19) / propose_l2_fee_rate(40)
-  // SCALE:actor_cid_number + actor_role_code + institution_account_id
-  // + new_rate_bp:u32。
+  // 清算费率提案 19.40 读取操作人、岗位、机构账户和新基点费率。 / Rate proposal 19.40 reads actor, role, institution account, and new rate in basis points.
   static DecodedPayload? _decodeProposeL2FeeRate(Uint8List bytes) {
     final actorRead = _readCidNumber(bytes, 2);
     if (actorRead == null) {
@@ -5300,7 +5009,7 @@ class PayloadDecoder {
     );
   }
 
-  // Address(33) / call 0..=4。所有调用以 actor CID + 岗位码开头。 / Address (33) / call 0..=4. Every call starts with the actor CID and role code.
+  // 地址目录模块 33。 / Address directory pallet 33.
   static DecodedPayload? _decodeAddressRegistryCall(
     Uint8List bytes,
     int callIndex,
@@ -5412,22 +5121,16 @@ class PayloadDecoder {
     );
   }
 
-  // 广场模块34的发帖调用，调用索引为0。 SCALE顺序：帖子编号、u8帖子类型、32字节内容哈希和存储回执编号。
-  // 工具方法 / Tools and methods
-  /// SigningPayload 扩展尾固定段:spec_version(4) + tx_version(4) / SigningPayload Extended Tail Fixed Segment: spec_version(4) + tx_version(4)
-  /// + genesis_hash(32) + birth_hash(32) + CheckMetadataHash None(1)。
+  /// 签名载荷固定尾部含两个版本、创世哈希、出生块哈希和元数据哈希空值。 / The signing tail contains two versions, genesis and birth hashes, and a None metadata hash.
   static const int _signingTailFixedLen = 73;
 
-  /// 从完整 `SigningPayload` 固定尾部读取官方字段。 / Read the official field from the complete `SigningPayload` fixed tail.
-  ///
-  /// `spec_version` 仅供展示；调用方必须独立校验 [genesisHash] 和 / `spec_version` is for display only; the caller must independently verify [genesisHash] and
-  /// [transactionVersion]。返回 null 表示不是完整合法的 immortal 签名尾。 / [transactionVersion]. Returning null means that it is not a complete and legal immortal signature tail.
+  /// 读取 immortal 签名尾。调用方须另核创世哈希和交易版本。 / Read the immortal signing tail. Callers verify genesis hash and transaction version separately.
   static SigningPayloadContext? readSigningPayloadContext(Uint8List bytes) {
     if (bytes.length < 2 + 1 + 1 + 1 + _signingTailFixedLen) {
       return null;
     }
     final fixedStart = bytes.length - _signingTailFixedLen;
-    // fixedStart 前一字节是 CheckMetadataHash mode=Disabled。 / The previous byte of fixedStart is CheckMetadataHash mode=Disabled.
+    // 固定尾部前为禁用元数据哈希标志。 / Disabled metadata hashing precedes the fixed tail.
     if (fixedStart < 1 || bytes[fixedStart - 1] != 0x00) {
       return null;
     }
@@ -5449,26 +5152,19 @@ class PayloadDecoder {
     );
   }
 
-  /// 校验 call_data 在 [callEnd] 处结束,其后是合法的 SigningPayload 扩展尾。 / Check call_data ends at [callEnd], followed by the legal SigningPayload extension tail.
-  ///
-  /// QR 的 payload_hex 是完整 SigningPayload,call_data 永远不会顶到末尾; / QR's payload_hex is complete SigningPayload, and call_data will never reach the end;
-  /// 尾部布局与节点端 build_signing_payload / CitizenApp polkadart 编码一致: / The tail layout is consistent with the node-end build_signing_payload / CitizenApp polkadart coding:
-  /// era(0x00 immortal,P-SIGN-001) + `Compact<nonce>` + `Compact<tip=0>`
-  /// + mode(0x00) + 固定 73 字节(末字节 Option::None=0x00,immortal 下 / + mode(0x00) + fixed 73 bytes (last byte Option::None=0x00,immortal under
-  /// birth hash 必等于 genesis hash)。 / Birth hash must be equal to genesis hash).
-  /// 所有链上 extrinsic 分支统一以此判定 call_data 边界:既接受真实 payload, / All extrinsic branches on the chain are unified to determine the call_data boundary: both accept the real payload,
-  /// 又防止在 call_data 后夹带任意字节骗签。 / And prevent any bytes from being scammed after call_data.
+  /// 在 callEnd 后检查 immortal era、nonce、零 tip、禁用模式和 73 字节固定尾部。 / After callEnd, check immortal era, nonce, zero tip, disabled mode, and the 73-byte fixed tail.
+  /// 出生块哈希须等于创世哈希，且尾部必须完整消费。 / Birth hash must equal genesis hash, and parsing must consume the whole tail.
   static bool _hasValidSigningTail(Uint8List bytes, int callEnd) {
     if (callEnd < 2 || callEnd >= bytes.length) {
       return false;
     }
     var offset = callEnd;
-    // CheckEra: immortal 单字节 0x00。 / CheckEra: immortal single byte 0x00.
+    // immortal era 编码为 0x00。 / Immortal era uses 0x00.
     if (bytes[offset] != 0x00) {
       return false;
     }
     offset += 1;
-    // CheckNonce签名扩展：以Compact<u32>编码交易序号。 / CheckNonce: Compact<u32>
+    // nonce 使用 Compact u32。 / Nonce uses Compact u32.
     final (nonceValue, nonceSize) = _decodeCompactBigInt(bytes, offset);
     if (nonceValue == null ||
         nonceSize == 0 ||
@@ -5484,14 +5180,14 @@ class PayloadDecoder {
       return false;
     }
     offset += nonceSize;
-    // ChargeTransactionPayment签名扩展：以Compact<u128>编码小费。 / ChargeTransactionPayment: Compact<u128> tip
+    // tip 使用 Compact u128。 / Tip uses Compact u128.
     final (tipValue, tipSize) = _decodeCompactBigInt(bytes, offset);
-    // tip 不属于五类交易费；冷钱包必须在签名前拒绝任何非零 tip。 / Tip does not belong to the five types of transaction fees; cold wallets must reject any non-zero tip before signing.
+    // 签名前拒绝非零 tip。 / Reject nonzero tips before signing.
     if (tipValue == null || tipSize != 1 || tipValue != BigInt.zero) {
       return false;
     }
     offset += tipSize;
-    // CheckMetadataHash签名扩展：模式为Disabled，即0x00。 / CheckMetadataHash: mode=Disabled(0x00)
+    // 元数据哈希禁用模式为 0x00。 / Disabled metadata hashing uses 0x00.
     if (offset >= bytes.length || bytes[offset] != 0x00) {
       return false;
     }
@@ -5502,7 +5198,7 @@ class PayloadDecoder {
     return readSigningPayloadContext(bytes) != null;
   }
 
-  /// OnChina 部分 QR 直接携带裸 call_data；完整 SigningPayload 仍走严格尾部校验。 / OnChina part of QR directly carries naked call_data; the complete SigningPayload still goes through strict tail verification.
+  /// 部分 OnChina 请求带裸调用，完整载荷仍校验尾部。 / Some OnChina requests carry bare calls. Full payloads still validate the tail.
   static bool _hasCallDataEnd(Uint8List bytes, int callEnd) {
     return callEnd == bytes.length || _hasValidSigningTail(bytes, callEnd);
   }
@@ -5526,12 +5222,12 @@ class PayloadDecoder {
     return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
   }
 
-  /// 0x 小写 hex。 / 0x in small case hex.
+  /// 小写 0x 十六进制。 / Lowercase 0x hex.
   static String _bytesToLowerHex(Uint8List bytes) {
     return '0x${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}';
   }
 
-  /// Unix 秒 → 本机时区 `YYYY-MM-DD HH:mm`。 / Unix seconds → Local time zone `YYYY-MM-DD HH:mm`.
+  /// Unix 秒转本地日期和时间。 / Convert Unix seconds to local date and time.
   static String _formatUnixSeconds(int seconds) {
     final local = DateTime.fromMillisecondsSinceEpoch(
       seconds * 1000,
@@ -5544,12 +5240,8 @@ class PayloadDecoder {
         '${local.minute.toString().padLeft(2, '0')}';
   }
 
-  /// 严格解码产品正式发布授权。 / Strictly decode the official release authorization of products.
-  ///
-  /// SCALE 布局固定为：product_id、platform、version_tag 三个字符串，20 字节 / SCALE layout is fixed as: product_id, platform, version_tag three strings, 20 bytes
-  /// source_sha，32 字节 artifact_sha256；独立公民服务端动作码17再跟随32字节最终Wrangler配置SHA-256； / source_sha, 32-byte artifact_sha256; independent CitizenServe action code 17 and then follow 32-bytes to finally configure Wrangler SHA-256;
-  /// 然后是previous_deployment_id字符串， / Then there is the previous_deployment_id string,
-  /// expires_at:u64 LE，nonce:[u8;32]。必须消费全部字节，防止尾部夹带字段。 / expires_at:u64 LE, nonce:[u8;32]. All bytes must be consumed to prevent the tail from being entamped.
+  /// 发布授权绑定产品、平台、版本、源码、产物、回滚、期限和 nonce。 / Release approval binds product, platform, version, source, artifact, rollback, expiry, and nonce.
+  /// 公民服务端动作 17 另含 Wrangler 配置哈希。拒绝尾随字节。 / CitizenServe action 17 adds the Wrangler config hash. Reject trailing bytes.
   static DecodedPayload? _decodePublishAuthorization(
     Uint8List bytes, {
     bool citizenserveCloudflare = false,
@@ -5572,11 +5264,10 @@ class PayloadDecoder {
     }
     offset = version.$2;
 
-    // 钱包自身不提供独立发布冷签，只接受这里明确登记的其他产品端。 / The wallet itself does not provide independent release of cold signatures, and only accepts other products clearly registered here.
+    // 钱包只接受已登记的其他产品发布授权。 / The wallet accepts release approvals only for other registered products.
     const productPlatforms = <String, Set<String>>{
       'citizenapp': {'ios', 'android'},
-      // 产品端与部署供应商必须分离：公民网的端是 web，Cloudflare Pages / The product end must be separated from the deployment supplier: the end of the citizen network is web, Cloudflare Pages
-      // 只是部署实现；公民服务端的正式端才是 cloudflare。 / It's just a deployment implementation; the official end of CitizenServe is cloudflare.
+      // 公民网使用 web，公民服务端使用 cloudflare。 / CitizenWeb uses web. CitizenServe uses cloudflare.
       'citizenweb': {'web'},
       'tuyulove': {'ios', 'android'},
       'tuyuserve': {'cloudflare'},
@@ -5589,8 +5280,7 @@ class PayloadDecoder {
       return null;
     }
 
-    // 中文注释：冷钱包审阅必须显示产品唯一中文名；这里只做闭集映射， / Chinese comment: Cold wallet review must show the unique Chinese name of the product; only closed set mapping is done here,
-    // 不接受调用端提供展示文案，避免签名内容与用户看到的产品身份分离。 / Do not accept the display copy provided by the caller to avoid separating the signature content from the product identity seen by the user.
+    // 产品中文名从固定表读取。 / Resolve Chinese product names from the fixed catalog.
     const productNamesZh = <String, String>{
       'citizenapp': '公民',
       'citizenserve': '公民服务端',
@@ -5667,7 +5357,7 @@ class PayloadDecoder {
     );
   }
 
-  /// 节点部署格式2与共享协议逐字节一致；只审阅包的平台、版本、哈希及本次身份授权。 / The node deployment format 2 is consistent with the shared protocol by byte; only review the platform, version, hash and identity authorization of the package.
+  /// 按共享格式 2 审阅部署目标、授权、版本和产物哈希。 / Review deployment target, authorization, version, and artifact hash using shared format 2.
   static DecodedPayload? _decodeNodeDeployAuthorization(Uint8List bytes) {
     const product = 'citizenchain';
     final productBytes = utf8.encode(product);
@@ -5759,7 +5449,7 @@ class PayloadDecoder {
     );
   }
 
-  /// 32 字节账户/公钥 bytes → CitizenChain CC58 地址。 / 32 byte account/ public key bytes → CitizenChain CC58 address.
+  /// 将 32 字节账户编码为 CC58。 / Encode a 32-byte account as CC58.
   static String _bytesToCc58(Uint8List bytes) {
     return _address(bytes.toList());
   }
@@ -5787,10 +5477,7 @@ class PayloadDecoder {
     );
   }
 
-  /// 读取 little-endian u64。 / Read little-endian u64.
-  ///
-  /// 注意：Dart int 在 native 平台为 64 位，在 Web 平台为 53 位。 / Note: Dart int is 64 bits on the native platform and 53 bits on the Web platform.
-  /// 此方法仅适用于 Flutter mobile（native），Web 环境下大 u64 值会溢出。 / This method is only applicable to Flutter mobile (native), and large u64 values will overflow in the Web environment.
+  /// 读取小端 u64，供原生 Dart 使用。 / Read little-endian u64 on native Dart.
   static int _readU64Le(Uint8List bytes, int offset) {
     var value = 0;
     for (var i = 7; i >= 0; i--) {
@@ -5816,7 +5503,7 @@ class PayloadDecoder {
 
   static int _minimumRegularThreshold(int adminsLen) => 1;
 
-  /// 个人多签管理员集合变更阈值合法性。 / Individual multi-sign administrators set to change the threshold legality.
+  /// 校验个人多签成员变更阈值。 / Validate the threshold for personal multisig membership changes.
   static bool _validAdminChangeThreshold(
     String code,
     int adminsLen,
@@ -5847,7 +5534,7 @@ class PayloadDecoder {
     };
   }
 
-  /// 解码 SCALE `Compact<BigInt>`，返回 (值, 消耗字节数)。 / Decode SCALE `Compact<BigInt>` and return (value, number of bytes consumed).
+  /// 解码 SCALE Compact<BigInt> 并返回消耗字节数。 / Decode SCALE Compact<BigInt> and return bytes consumed.
   static (BigInt?, int) _decodeCompactBigInt(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return (null, 0);
@@ -5888,13 +5575,13 @@ class PayloadDecoder {
     }
   }
 
-  /// 解码 SCALE `Compact<u32>`，返回 (值, 消耗字节数)。 / Decode SCALE `Compact<u32>` and return (value, number of bytes consumed).
+  /// 解码 SCALE Compact<u32> 并返回消耗字节数。 / Decode SCALE Compact<u32> and return bytes consumed.
   static (int, int) _decodeCompactU32(Uint8List bytes, int offset) {
     final (value, size) = _decodeCompactBigInt(bytes, offset);
     return (value?.toInt() ?? 0, size);
   }
 
-  /// 解码 SCALE `Vec<u8>` 并按 UTF-8 转字符串。 / Decode SCALE `Vec<u8>` and convert the string according to UTF-8.
+  /// 读取 SCALE 字节向量并解码 UTF-8。 / Decode a SCALE byte vector as UTF-8.
   static (String?, int) _readUtf8Vec(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return (null, offset);
@@ -5914,7 +5601,7 @@ class PayloadDecoder {
     return (text, offset + len);
   }
 
-  /// 严格读取链上 `RoleCode`：非空、最多 64 字节且必须是合法 UTF-8。 / Strictly read `RoleCode` on the chain: non-empty, up to 64 bytes and must be legal UTF-8.
+  /// 岗位码必须为非空 UTF-8，最多 64 字节。 / Role codes require nonempty UTF-8 up to 64 bytes.
   static (String, int)? _readRoleCode(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return null;
@@ -5953,10 +5640,7 @@ class PayloadDecoder {
     return (role.$1, role.$2);
   }
 
-  /// 严格解码统一的 `Vec<Admin>`。 / Strictly decode the unified `Vec<Admin>`.
-  ///
-  /// 个人成员的SCALE顺序为account_id、family_name、given_name；姓名仅作备注。 / The SCALE order of individual members is account_id, family_name, given_name; the name is only a note.
-  /// 个人成员按账户去重，不含人员CID字段。 / Individual members are de-weighted by account, excluding personnel CID fields.
+  /// 成员编码顺序为账户、姓、名，按账户去重。 / Decode each member as account, family name, and given name. Deduplicate by account.
   static (List<_DecodedAdminPerson>, int)? _readAdminPersons(
     Uint8List bytes,
     int offset, {
@@ -6002,7 +5686,7 @@ class PayloadDecoder {
     return (List<_DecodedAdminPerson>.unmodifiable(admins), offset);
   }
 
-  /// 管理员姓、名各自最多 128 字节；公权资料当前允许为空。 / The administrator's surname and first name can be up to 128 bytes each; the public information is currently allowed to be empty.
+  /// 姓和名各最多 128 字节，公权资料允许为空。 / Each name part allows up to 128 bytes. Public records may leave them empty.
   static (String, int)? _readAdminName(
     Uint8List bytes,
     int offset, {
@@ -6048,7 +5732,7 @@ class PayloadDecoder {
         .join('、');
   }
 
-  /// 两个真实结构共用向量布局；只有治理结构在末尾包含法代Option。 / The two real structures share the vector layout; only the governance structure contains the legal generation Option at the end.
+  /// 两种结构共用向量布局，治理结构末尾附可选法代。 / Both structures share the vector layout. Governance appends an optional legal representative.
   static (String, int, int)? _readRoleGovernance(
     Uint8List bytes,
     int offset, {
@@ -6100,7 +5784,7 @@ class PayloadDecoder {
     );
   }
 
-  /// Create按Runtime顺序读取名称、任期要求、seats、权限和人员CID任职。 / Create reads the name, term requirements, seats, permissions and personnel CID positions in Runtime order.
+  /// 按 Runtime 顺序读取岗位名称、任期、席位、权限和 CID 任职。 / Read names, term, seats, permissions, and CID assignments in Runtime order.
   static (int, int)? _readRoleMutations(
     Uint8List bytes,
     int offset, {
@@ -6237,7 +5921,7 @@ class PayloadDecoder {
     return (count, offset);
   }
 
-  /// 同一岗位内以person_cid去重；签名钱包不属于任职载荷。 / In the same position, use person_cid to remove weight; the signature wallet does not belong to the service load.
+  /// 同岗任职按人员 CID 去重。 / Deduplicate assignments by person CID within each role.
   static (int, int)? _readAssignmentTargets(
     Uint8List bytes,
     int offset, {
@@ -6285,7 +5969,7 @@ class PayloadDecoder {
       }
       final reference = bytes.sublist(offset, offset + refLength);
       offset += refLength;
-      // 登记仅允许新Registry空引用或保留已有来源；链状态真实性仍由Runtime核验。 / Registration is only allowed to empty references or retain existing sources; the authenticity of the chain status is still verified by Runtime.
+      // 登记允许新注册局空引用或沿用原来源。链状态由 Runtime 核验。 / Registration allows an empty new registry reference or the existing source. Runtime verifies state.
       if (registration &&
           ((!retainedAllowed && (source != 1 || refLength != 0)) ||
               (retainedAllowed && refLength == 0 && source != 1))) {
@@ -6378,7 +6062,7 @@ class PayloadDecoder {
     return ('法定代表人：${family.$1}${given.$1}，${person.$1}', person.$2);
   }
 
-  /// 离线端校验人员CID的公开类型与布局；完整CID绑定及授权仍由Runtime裁决。 / The public type and layout of the CID of the offline verification personnel; the complete CID binding and authorization are still ruled by Runtime.
+  /// 离线核验人员 CID 类型和布局，Runtime 核验绑定和授权。 / Review person CID type and layout offline. Runtime verifies binding and authorization.
   static (String, int)? _readPersonCid(
     Uint8List bytes,
     int offset, {
@@ -6395,8 +6079,7 @@ class PayloadDecoder {
     return cid;
   }
 
-  /// 严格读取有界UTF-8字段。 / Strictly decode bounded UTF-8 fields.
-  /// 非法 UTF-8、越界长度或截断一律拒绝，禁止展示替换字符后继续签名。 / Illegal UTF-8, cross-border length or truncation are all rejected, and it is forbidden to continue signing after displaying replacement characters.
+  /// 拒绝越界、截断和非法 UTF-8。 / Reject out-of-bounds lengths, truncation, and invalid UTF-8.
   static (String, int)? _readStrictBoundedUtf8(
     Uint8List bytes,
     int offset, {
@@ -6418,101 +6101,36 @@ class PayloadDecoder {
     }
   }
 
-  /// 严格读取 `CidOccupyAuthorization` 模板: / Strictly read the `CidOccupyAuthorization` template:
-  /// genesis_hash + cid_number + account_id(零槽) + revision=0 + expires_at。 / genesis_hash + cid_number + account_id (zero slot) + revision=0 + expires_at.
   static DecodedCidAccountAuthorizationTemplate?
   readCidOccupyAuthorizationTemplate(Uint8List bytes) {
-    if (bytes.length < 33 || (bytes[32] & 0x03) != 0) {
-      return null;
-    }
-    var offset = 32;
-    final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) {
-      return null;
-    }
-    offset = cidRead.$2;
-    final accountOffset = offset;
-    if (!_hasZeroAccountSlot(bytes, accountOffset)) {
-      return null;
-    }
-    offset += 32;
-    if (offset + 16 != bytes.length) {
-      return null;
-    }
-    final expectedBindingRevision = _readU64Le(bytes, offset);
-    offset += 8;
-    final expiresAt = _readU64Le(bytes, offset);
-    if (expectedBindingRevision != 0 || expiresAt <= 0) {
-      return null;
-    }
+    final decoded = _decodeBindingConsent(bytes);
+    if (decoded == null || decoded.fields['mode'] != 'occupy') return null;
+    final fields = decoded.fields;
+    final expiry = int.tryParse(fields['expires_at']!);
+    if (expiry == null || expiry <= 0) return null;
     return DecodedCidAccountAuthorizationTemplate._(
-      payload: bytes,
-      genesisHash: _bytesToLowerHex(bytes.sublist(0, 32)),
-      cidNumber: cidRead.$1,
-      currentAccountId: null,
-      expectedBindingRevision: expectedBindingRevision,
-      expiresAt: expiresAt,
-      accountOffset: accountOffset,
+      payload: bytes, genesisHash: fields['genesis_hash']!,
+      cidNumber: fields['cid_number']!, currentAccountId: null,
+      authorizedAccounts: [fields['account_id']!, ...fields['backup_accounts']!.split(' / ')],
+      expiresAt: expiry,
     );
   }
 
-  /// 严格读取 `CidRebindAuthorization` 模板: / Strictly read the `CidRebindAuthorization` template:
-  /// genesis_hash + cid_number + current_account_id + new_account_id(零槽) + revision + expires_at。 / genesis_hash + cid_number + current_account_id + new_account_id (zero slot) + revision + expires_at.
   static DecodedCidAccountAuthorizationTemplate?
   readCidRebindAuthorizationTemplate(Uint8List bytes) {
-    if (bytes.length < 65 || (bytes[32] & 0x03) != 0) {
-      return null;
-    }
-    var offset = 32;
-    final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) {
-      return null;
-    }
-    offset = cidRead.$2;
-    if (offset + 32 > bytes.length) {
-      return null;
-    }
-    final currentAccountId = bytes.sublist(offset, offset + 32);
-    offset += 32;
-    final accountOffset = offset;
-    if (!_hasZeroAccountSlot(bytes, accountOffset)) {
-      return null;
-    }
-    offset += 32;
-    if (offset + 16 != bytes.length) {
-      return null;
-    }
-    final expectedBindingRevision = _readU64Le(bytes, offset);
-    offset += 8;
-    final expiresAt = _readU64Le(bytes, offset);
-    if (expectedBindingRevision <= 0 || expiresAt <= 0) {
-      return null;
-    }
+    final fields = _readRebindConsent(bytes, 0);
+    if (fields == null) return null;
+    final expiry = int.tryParse(fields['expires_at']!);
+    if (expiry == null || expiry <= 0) return null;
     return DecodedCidAccountAuthorizationTemplate._(
-      payload: bytes,
-      genesisHash: _bytesToLowerHex(bytes.sublist(0, 32)),
-      cidNumber: cidRead.$1,
-      currentAccountId: _bytesToLowerHex(currentAccountId),
-      expectedBindingRevision: expectedBindingRevision,
-      expiresAt: expiresAt,
-      accountOffset: accountOffset,
+      payload: bytes, genesisHash: fields['genesis_hash']!,
+      cidNumber: fields['cid_number']!, currentAccountId: fields['current_account_id']!,
+      authorizedAccounts: [fields['new_account_id']!], expiresAt: expiry,
     );
   }
 
-  static bool _hasZeroAccountSlot(Uint8List bytes, int offset) {
-    if (offset + 32 > bytes.length) {
-      return false;
-    }
-    for (var index = offset; index < offset + 32; index++) {
-      if (bytes[index] != 0) {
-        return false;
-      }
-    }
-    return true;
-  }
 
-  /// 解码机构/公民 CID。CID 是最多 32 字节的非空 ASCII，所有机构交易都显式携带， / Decoding agency/citizen CID. CID is a non-empty ASCII with a maximum of 32 bytes, and all institutional transactions are explicitly carried.
-  /// 离线端不得从机构账户反推或回落出一个 CID。 / The offline side shall not push back or drop a CID from the institutional account.
+  /// CID 须为非空 ASCII，最多 32 字节，并从载荷显式读取。 / Read a nonempty ASCII CID up to 32 bytes directly from the payload.
   static (String, int)? _readCidNumber(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return null;
@@ -6533,7 +6151,7 @@ class PayloadDecoder {
     return (ascii.decode(raw), end);
   }
 
-  /// 解码 `Option<CidNumber>`；只接受规范的 0/1 判别值。 / Decode `Option<CidNumber>`; only accept the standardized 0/1 discrimination value.
+  /// 可选 CID 只接受 0 或 1 标签。 / Optional CIDs accept only tags 0 and 1.
   static (String?, int)? _readOptionalCidNumber(Uint8List bytes, int offset) {
     if (offset >= bytes.length) {
       return null;
@@ -6552,9 +6170,7 @@ class PayloadDecoder {
     return (cidRead.$1, cidRead.$2);
   }
 
-  /// 岗位访问凭证的机构 kind 与机构码是否匹配。 / Whether the institution kind of the job access certificate matches the institution code.
-  ///
-  /// 固定二进制合同仅接受 0 公权机构、1 私权机构；个人多签不能授权机构岗位。 / Fixed binary contracts only accept 0 public authority institutions and 1 private authority agency; individuals who sign too much cannot authorize institutional positions.
+  /// 岗位凭证只接受公权类别 0 和私权类别 1。 / Role credentials accept public kind 0 and private kind 1.
   static bool _roleAccessKindMatchesCode(String code, int kind) {
     if (InstitutionCode.isPublicLegal(code) ||
         InstitutionCode.isFixedGovernance(code)) {
@@ -6563,7 +6179,7 @@ class PayloadDecoder {
     if (InstitutionCode.isPrivateLegal(code)) {
       return kind == 1;
     }
-    // 非法人机构由上层明确路由到公权或私权实体，两个机构 kind 都合法。 / Unincorporated institutions are clearly routed from the upper level to public or private entities, and both institutions are legal.
+    // 非法人实体可由上层路由到任一机构类别。 / Higher layers may route unincorporated entities to either institution kind.
     if (InstitutionCode.isUnincorporated(code)) {
       return kind == 0 || kind == 1;
     }
@@ -6582,7 +6198,7 @@ class PayloadDecoder {
     return true;
   }
 
-  /// 分 → 元字符串（带千分位）。 / Division → metastring (with thousandth places).
+  /// 将分显示为带千分位的元。 / Format fen as grouped yuan.
   static String _fenToYuan(BigInt fen) {
     final decimals = _network?.tokenDecimals;
     if (decimals == null) {
@@ -6600,7 +6216,7 @@ class PayloadDecoder {
         : '$negative$whole.${(value % factor).toString().padLeft(decimals, '0')}';
   }
 
-  /// 截断地址显示。 / The truncated address display.
+  /// 缩短地址显示。 / Shorten addresses for display.
   static String _truncateAddress(String addr) {
     if (addr.length <= 16) {
       return addr;
@@ -6617,7 +6233,7 @@ class QrReviewService {
     String? accountId,
   }) {
     final body = request;
-    // 审阅页也核对所选账户，避免直到确认签名才发现错账户。 / Check the selected account during review, before confirmation.
+    // 审阅时核对所选账户。 / Verify the selected account during review.
     if (accountId != null && accountId != body.signerAccountId) {
       return OfflineSignVerification(
         decoded: null,
@@ -6663,7 +6279,7 @@ class QrReviewService {
         ),
       );
     }
-    // Runtime 升级只在 QR 中携带 32B 待签摘要,原始 WASM call_data 留在生成端 session。 / The Runtime upgrade only carries the 32B to-sign summary in the QR, and the original WASM call_data is left in the generation session.
+    // 升级二维码携带 32 字节待签摘要。Wasm 调用留在发起端。 / Upgrade QR carries a 32-byte signing digest. The Wasm call stays with the requester.
     if (QrActions.isRuntimeHashOnly(body.action)) {
       if (body.payloadBytes.length == 32) {
         return OfflineSignVerification(
@@ -6690,7 +6306,7 @@ class QrReviewService {
       );
     }
 
-    // 目标链来自请求本身；绝不从账户地址显示设置推断。 / Resolve from request, never display preference.
+    // 目标链由请求确定。 / The request determines the destination chain.
     final payloadContext = QrActions.isChainAction(body.action)
         ? PayloadDecoder.readSigningPayloadContext(body.payloadBytes)
         : null;
@@ -6764,7 +6380,7 @@ class QrReviewService {
       }
     }
 
-    // 同钱包兑换到账不能转给别人；跨链同账户转账属于不同账本，允许。 / Same-wallet swaps cannot redirect proceeds; identical accounts across different ledgers are allowed.
+    // 同钱包兑换的收款方必须是付款账户。 / Same-wallet swaps must pay back to the funding account.
     if (const {'swap_exact_in', 'swap_exact_out'}.contains(decoded.action) &&
         decoded.fields['recipient_account_id'] != body.signerAccountId) {
       return OfflineSignVerification(
@@ -6787,25 +6403,30 @@ class QrReviewService {
       );
     }
 
-    // 自助换绑不携带链上期限；二维码会话仍由parseRequest与签名前复核到期时间。 / Self-service binding does not carry an on-chain period; the QR code session is still reviewed by parseRequest and the expiration time before signing.
-    if (body.action == QrActions.cidRebind &&
-        (decoded.fields['mode'] == 'dual'
-            ? decoded.fields['current_account_id'] == body.signerAccountId ||
-                decoded.fields['new_account_id'] == body.signerAccountId
-            : decoded.fields['current_account_id'] != body.signerAccountId)) {
-      return OfflineSignVerification(
-        decoded: decoded,
-        status: SignDecisionStatus.reject,
-        actionLabel: qrActionLabel,
-        rejectReason: context.formatText("换绑授权的当前账户与签名账户不一致，已拒绝签名"),
-      );
+    if (body.action == QrActions.cidRebind) {
+      final fields = decoded.fields;
+      final expiry = BigInt.tryParse(fields['expires_at'] ?? '');
+      final eligible = fields['mode'] == 'dual'
+          ? body.signerAccountId != fields['current_account_id'] &&
+              [fields['account_id'], ...?fields['backup_accounts']?.split(' / ')]
+                  .contains(body.signerAccountId)
+          : fields['current_account_id'] == body.signerAccountId;
+      if (!eligible || expiry == null ||
+          expiry <= BigInt.from(DateTime.now().millisecondsSinceEpoch ~/ 1000)) {
+        return OfflineSignVerification(
+          decoded: decoded,
+          status: SignDecisionStatus.reject,
+          actionLabel: qrActionLabel,
+          rejectReason: '换绑签名账户或授权期限不符',
+        );
+      }
     }
 
     if (QrActions.isSelfAccountDomainAction(body.action)) {
       final expiry = BigInt.tryParse(decoded.fields['expires_at'] ?? '');
       final signerAllowed = body.action == QrActions.citizenOccupy
           ? [
-              if (decoded.fields['expected_binding_revision'] == '0')
+              if (decoded.fields['mode'] == 'occupy')
                 decoded.fields['account_id'],
               ...?decoded.fields['backup_accounts']?.split(' / '),
             ]
@@ -6851,8 +6472,7 @@ class QrReviewService {
         );
       }
       final contextFields = <String, String>{
-        // 自助占号的 RuntimeCall 不含账户参数；外层请求指定实际签名/绑定账户。 / RuntimeCall of self-occupying number does not include account parameters; the outer request specifies the actual signature/binding account.
-        // signParsedRequest 仍须逐字比较用户所选账户，展示不能代替该校验。 / signParsedRequest still needs to compare the user's selected account word by word, and the display cannot replace the verification.
+        // 自助占号的签名账户来自外层请求，签名前须核对所选账户。 / Self-reservation gets the signer from the request. Verify the selected account before signing.
         if (const {
           'transfer',
           'batch',
@@ -6867,7 +6487,7 @@ class QrReviewService {
         if (decoded.action == 'self_occupy_cid' ||
             decoded.action.startsWith('citizenpay_'))
           'account_id': body.signerAccountId,
-        // call9的新账户来自交易origin，不能伪造为call参数或展示旧账户。 / The new account of call9 comes from the transaction origin and cannot be forged as a call parameter or display the old account.
+        // 调用 9 的新账户来自交易来源。 / Call 9 takes the new account from the transaction origin.
         if (decoded.action == 'self_rebind_cid_account_id')
           'new_account_id': body.signerAccountId,
         'genesis_hash': signingContext.genesisHash,
@@ -6884,7 +6504,7 @@ class QrReviewService {
         },
       );
     } else {
-      // 自定义签名域保留原请求创世哈希，不套用中国链或地址显示网络。 / Preserve the request genesis.
+      // 签名域沿用请求中的创世哈希。 / Use the request’s genesis hash for domain signing.
       final payloadGenesisHash = decoded.fields['genesis_hash'];
       if (payloadGenesisHash != null &&
           !ReviewContext.isGenesisHash(payloadGenesisHash)) {
@@ -7032,8 +6652,7 @@ class QrReviewService {
   }
 }
 
-/// 共同的待签原文。链交易仍交各端账户绑定的V5签名原语处理，域签名按既有金标构造。
-/// Shared signing preimage; chain payloads still use each backend's account-bound V5 primitive.
+/// 返回待签原文。链交易用各端账户绑定的 V5 原语。 / Build the signing preimage. Chain transactions use the client’s account-bound V5 primitive.
 Uint8List qrSigningBytes(
   SignReviewRequest request, {
   required String accountId,

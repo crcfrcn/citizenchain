@@ -848,7 +848,7 @@
   "reviewSigningAdministratorWallet": "محفظة المسؤول الموقّع",
   "reviewSwapExactInputAmount": "مبادلة بمبلغ دفع ثابت",
   " / 原岗位：": " / الدور السابق:",
-  " / 当前绑定版本：": " / النسخة الحالية القابلة للطباعة:",
+
   " 个）": ")",
   " 人）": " الناس)",
   " 元": " وحدات",
@@ -868,7 +868,7 @@
   "%，已包含在报价内。": "٪، مدرجة بالفعل في السعر.",
   "+ 添加清算行": "+ إضافة بنك التصفية",
   "/ 原岗位：": "/ الدور السابق: ",
-  "/ 当前绑定版本：": "/ النسخة الحالية القابلة للطباعة: ",
+
   "/99 字节": "/99 بايت",
   "CC58 地址为空": "عنوان CC58 فارغ",
   "CC58 地址前缀无效，必须为 ": "بادئة CC58 غير صالحة؛ متوقع ",
@@ -1755,7 +1755,7 @@
   "reviewAssetOriginChainGenesis": "تجزئة كتلة التأسيس في السلسلة التي صدر عليها الأصل",
   "reviewDeletionBatch": "دفعة الحذف",
   "reviewPreviousHash": "قيمة التجزئة السابقة",
-  "reviewBindingRevision": "إصدار ربط الحساب",
+
   "reviewAddressCatalogHash": "تجزئة دليل العناوين",
   "reviewCitizenchainGenesisHash": "تجزئة كتلة تأسيس CitizenChain",
   "reviewChapterCount": "عدد الفصول",
@@ -1767,7 +1767,7 @@
   "reviewDestinationNationalChain": "السلسلة الوطنية المستقبلة",
   "reviewExecutingNationalChain": "السلسلة الوطنية المنفّذة للعملية",
   "reviewExecutiveInstitutionCid": "المعرّف CID للهيئة التنفيذية",
-  "reviewExpectedBindingRevision": "الإصدار المتوقع لربط الحساب",
+
   "reviewPreRegistrationInstitutionFingerprint": "بصمة حالة المؤسسة قبل التسجيل",
   "reviewExpirationTime": "موعد انتهاء الصلاحية",
   "reviewFeePolicy": "سياسة احتساب الرسوم",

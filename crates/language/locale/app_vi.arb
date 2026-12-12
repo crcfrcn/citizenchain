@@ -814,7 +814,7 @@
   "reviewSwapExactInputAmount": "Hoán đổi với số tiền trả cố định",
   "reviewSwapExactOutputAmount": "Hoán đổi với số tiền nhận cố định",
   " / 原岗位：": " / Vai trò trước đây:",
-  " / 当前绑定版本：": " / Phiên bản ràng buộc hiện tại:",
+
   " 个）": " )",
   " 人）": " mọi người)",
   " 元": " đơn vị",
@@ -834,7 +834,7 @@
   "%，已包含在报价内。": "%, đã được bao gồm trong báo giá.",
   "+ 添加清算行": "+ Thêm ngân hàng thanh toán",
   "/ 原岗位：": "/ Vai trò trước đây: ",
-  "/ 当前绑定版本：": "/ Phiên bản ràng buộc hiện tại: ",
+
   "/99 字节": "/99 byte",
   "CC58 地址为空": "Địa chỉ CC58 trống",
   "CC58 地址前缀无效，必须为 ": "Tiền tố CC58 không hợp lệ; mong đợi ",
@@ -1743,7 +1743,7 @@
   "reviewDeletionBatch": "Xóa hàng loạt",
   "reviewPreviousHash": "Băm trước",
   "reviewBillingPeriod": "Kỳ thanh toán",
-  "reviewBindingRevision": "Phiên bản liên kết tài khoản",
+
   "reviewAddressCatalogHash": "Băm danh mục địa chỉ",
   "reviewAddressCatalogVersion": "Phiên bản danh mục địa chỉ",
   "reviewCitizenchainGenesisHash": "CitizenChain hàm băm khởi nguyên",
@@ -1756,7 +1756,7 @@
   "reviewEffectiveTimestamp": "Dấu thời gian hiệu quả",
   "reviewExecutingNationalChain": "Chuỗi quốc gia thực hiện thao tác",
   "reviewExecutiveInstitutionCid": "Cơ quan điều hành CID",
-  "reviewExpectedBindingRevision": "Phiên bản liên kết tài khoản dự kiến",
+
   "reviewExpectedPrice": "Giá dự kiến",
   "reviewPreRegistrationInstitutionFingerprint": "Dấu vân tay trạng thái tổ chức trước khi đăng ký",
   "reviewEstimatedFee": "Phí ước tính",

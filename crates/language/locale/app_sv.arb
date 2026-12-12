@@ -679,7 +679,7 @@
   "reviewClearingBankCid": "Clearingbank CID",
   "reviewPreviousHash": "Tidigare hash",
   "reviewBillingPeriod": "Faktureringsperiod",
-  "reviewBindingRevision": "Bindande revidering",
+
   "reviewDateOfBirth": "Födelsedatum",
   "reviewPlaceOfBirth": "Födelseort",
   "reviewChallengeId": "Utmanings-ID",
@@ -924,7 +924,7 @@
   "reviewMinimumOutputAmount": "Minsta utmatningsmängd",
   "reviewItemCount": "Antal föremål",
   "reviewChapterCount": "Antal kapitel",
-  "reviewExpectedBindingRevision": "Förväntad bindande revidering",
+
   "reviewProvinceName": "Provinsens namn",
   "reviewTierId": "Nivå-ID",
   "reviewTierName": "Nivånamn",

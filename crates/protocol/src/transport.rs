@@ -1,4 +1,4 @@
-//! 统一二维码传输参数、UR编码、喷泉码恢复和完整性检查；不改变业务或签名字节。 / Unify QR transport parameters, UR encoding, fountain-code recovery, and integrity checks without changing business logic or signed bytes.
+//! QR 分帧、恢复和完整性检查。 / QR framing, recovery, and integrity checks.
 
 use crc::{Crc, CRC_32_ISO_HDLC};
 
@@ -10,7 +10,7 @@ pub const QUIET_ZONE: usize = 4;
 pub const MAX_VERSION: usize = 20;
 pub const IDLE_MS: u64 = 300_000;
 pub const MAX_FRAME_BYTES: usize = 2048;
-// 宿主传输容纳塔塔既有大请求；各产品仍执行自身更严格的业务上限。 / The host transmission accommodates Tata's existing large requests; each product still implements its own stricter business ceiling.
+// 宿主设置各自的业务大小上限。 / Hosts enforce their own payload size limits.
 pub const MAX_MESSAGE_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_PARTS: usize = (MAX_MESSAGE_BYTES + 9).div_ceil(FRAGMENT_BYTES);
 pub fn profile() -> String {
@@ -20,7 +20,7 @@ pub fn profile() -> String {
 const UR_TYPE: &str = "citizen";
 const CRC: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
 
-// 平台只提供单调时钟；超时重置和恢复规则仍只在公共核心实现。 / The platform only provides monotonous clocks; timeout reset and recovery rules are still only implemented in the public core.
+// 平台提供单调时钟。 / The platform supplies a monotonic clock.
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
 extern "C" { fn qr_now_ms() -> f64; }
@@ -52,7 +52,7 @@ fn message_text(bytes: &[u8]) -> Result<String, String> {
     String::from_utf8(text.to_vec()).map_err(|_| "二维码消息不是UTF-8".into())
 }
 
-/// 短消息只显示一张；长消息持续产生新的冗余帧，不循环固定片段。 / Only one short message is displayed; long messages continue to generate new redundant frames and do not loop fixed fragments.
+/// 短消息用单帧，长消息持续生成冗余帧。 / Short messages use one frame. Long messages generate redundancy.
 pub struct Encoder {
     single: Option<String>,
     fountain: Option<ur::Encoder>,
@@ -63,7 +63,7 @@ impl Encoder {
     pub fn new(text: &str) -> Result<Self, String> {
         let message = cbor_message(text)?;
         let frame = ur::encode(&message, UR_TYPE).to_ascii_uppercase();
-        // Model 2版本20/M可容纳970个字母数字字符；静态判定与400字节分片独立。 / Model 2 version 20/M can accommodate 970 alphanumeric characters; static judgment is independent of 400-byte fragmentation.
+        // 单帧上限为 970 个字母数字字符。 / The static frame limit is 970 alphanumeric characters.
         if frame.len() <= 970 {
             return Ok(Self { single: Some(frame), fountain: None, sequence: 0 });
         }
@@ -76,7 +76,7 @@ impl Encoder {
 
     pub fn next_frame(&mut self) -> Result<String, String> {
         if let Some(frame) = &self.single { return Ok(frame.clone()); }
-        // 所选上游URI解析器使用u16序号；不能产生接收方无法解析的帧。 / The selected upstream URI parser uses u16 sequence numbers; do not generate frames the receiver cannot parse.
+        // 序号须在上游 u16 范围内。 / Sequence numbers must fit the upstream u16 limit.
         if self.sequence >= u16::MAX as usize { return Err("二维码播放会话已结束，请重新打开".into()); }
         self.sequence += 1;
         let frame = self.fountain.as_mut().ok_or("二维码编码器已关闭")?
@@ -90,7 +90,7 @@ impl Encoder {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Metadata { count: usize, length: usize, checksum: u32, fragment: usize }
 
-/// 进度只是估计值；只有恢复、CRC及消息封装全部核验后才返回完整消息。 / The progress is only an estimate; the full message will only be returned after recovery, CRC and message encapsulation are all verified.
+/// 通过恢复、CRC 和封装检查才交付完整消息。 / Deliver a message after recovery, CRC, and envelope checks.
 #[derive(Debug, PartialEq)]
 pub struct Received { pub progress: u8, pub text: Option<String> }
 
@@ -149,7 +149,7 @@ impl Decoder {
             self.updated = Some(now);
             return Ok(Received { progress: self.fountain.progress().min(99), text: None });
         }
-        // 限制每个窗口的有效处理预算，重复或恶意输入不能无限积累状态。 / Bound each window's effective processing budget so repeated or malicious input cannot accumulate unbounded state.
+        // 限制处理窗口内的有效帧数。 / Limit accepted frames per processing window.
         if self.received >= MAX_PARTS * 4 { return Err("二维码接收会话超限，请重新扫描".into()); }
         self.fountain.receive(&frame).map_err(|error| format!("二维码恢复失败：{error}"))?;
         self.seen.insert(sequence, digest);
@@ -167,5 +167,117 @@ impl Decoder {
             return Ok(Received { progress: 100, text: Some(text) });
         }
         Ok(Received { progress: self.fountain.progress().min(99), text: None })
+    }
+}
+
+/// 宿主和浏览器共用有界会话。 / Bounded sessions shared by hosts and browsers.
+pub mod wasm {
+    use std::collections::BTreeMap;
+    use std::sync::{Mutex, OnceLock};
+    use super::{profile, Decoder, Encoder, MAX_FRAME_BYTES, MAX_MESSAGE_BYTES};
+
+    enum Session { Encode(Encoder), Decode(Decoder) }
+    struct Entry { session: Session, pending: Option<Vec<u8>> }
+    #[derive(Default)]
+    struct Store { next: u32, entries: BTreeMap<u32, Entry> }
+    static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
+    fn store() -> &'static Mutex<Store> { STORE.get_or_init(|| Mutex::new(Store::default())) }
+
+    pub fn create(mode: u32, input: &[u8]) -> Result<u32, String> {
+        let session = match mode {
+            1 => Session::Encode(Encoder::new(std::str::from_utf8(input).map_err(|_| "二维码消息不是UTF-8")?)?),
+            2 if input.is_empty() => Session::Decode(Decoder::default()),
+            _ => return Err("二维码会话类型无效".into()),
+        };
+        let mut owner = store().lock().map_err(|_| "二维码会话不可用")?;
+        if owner.entries.len() >= 128 { return Err("二维码会话数量超限".into()); }
+        owner.next = owner.next.checked_add(1).ok_or("二维码会话编号耗尽")?;
+        let handle = owner.next;
+        owner.entries.insert(handle, Entry { session, pending: None });
+        Ok(handle)
+    }
+
+    pub fn release(handle: u32) { if let Ok(mut owner) = store().lock() { owner.entries.remove(&handle); } }
+
+    /// 首字节区分接收、帧、消息、配置或错误，次字节携带进度或动画标志。 / The first byte tags the result. The second carries progress or the animation flag.
+    pub fn step(handle: u32, input: &[u8], capacity: usize) -> Result<Vec<u8>, usize> {
+        if handle == 0 {
+            let mut value = vec![3, 0]; value.extend_from_slice(profile().as_bytes());
+            return if capacity < value.len() { Err(value.len()) } else { Ok(value) };
+        }
+        let Ok(mut owner) = store().lock() else { return Ok(vec![255, 0]); };
+        let Some(entry) = owner.entries.get_mut(&handle) else { return Ok(vec![255, 0]); };
+        if entry.pending.is_none() {
+            let result: Result<Vec<u8>, String> = (|| match &mut entry.session {
+                Session::Encode(encoder) => {
+                    if !input.is_empty() { return Err("编码会话不接受扫描输入".into()); }
+                    let mut value = vec![1, u8::from(encoder.animated())];
+                    value.extend_from_slice(encoder.next_frame()?.as_bytes()); Ok(value)
+                }
+                Session::Decode(decoder) => {
+                    let raw = std::str::from_utf8(input).map_err(|_| "二维码帧不是UTF-8")?;
+                    let received = decoder.receive(raw)?;
+                    let mut value = vec![if received.text.is_some() { 2 } else { 0 }, received.progress];
+                    if let Some(text) = received.text { value.extend_from_slice(text.as_bytes()); }
+                    Ok(value)
+                }
+            })();
+            entry.pending = Some(result.unwrap_or_else(|error| { let mut value = vec![255, 0]; value.extend_from_slice(error.as_bytes()); value }));
+        }
+        let value = entry.pending.as_ref().expect("刚准备的输出必须存在");
+        if capacity < value.len() { return Err(value.len()); }
+        Ok(entry.pending.take().expect("已核对的输出必须存在"))
+    }
+
+    /// C 和 Wasm 调用方须提供有效指针及长度。 / C and Wasm callers must supply valid pointers and lengths.
+    pub unsafe fn open(mode: u32, input: *const u8, length: usize) -> u32 {
+        if length > MAX_MESSAGE_BYTES || input.is_null() && length != 0 { return 0; }
+        let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(input, length) } };
+        create(mode, bytes).unwrap_or(0)
+    }
+
+    /// 缓冲不足返回负的所需长度，重试复用缓存结果。 / Return negative required capacity and reuse the cached result on retry.
+    pub unsafe fn copy(handle: u32, input: *const u8, length: usize, output: *mut u8, capacity: usize) -> isize {
+        if length > MAX_FRAME_BYTES || input.is_null() && length != 0 || output.is_null() && capacity != 0 { return -1; }
+        let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(input, length) } };
+        match step(handle, bytes, capacity) {
+            Err(required) => -(required as isize),
+            Ok(value) => { if !value.is_empty() { unsafe { std::ptr::copy_nonoverlapping(value.as_ptr(), output, value.len()); } } value.len() as isize }
+        }
+    }
+
+    // 为调用方导出指定的会话入口。 / Export session functions under caller-specified names.
+    #[macro_export]
+    macro_rules! export_transport {
+        ($open:ident, $step:ident, $close:ident) => {
+            #[no_mangle]
+            pub unsafe extern "C" fn $open(mode: u32, input: *const u8, length: usize) -> u32 {
+                std::panic::catch_unwind(|| unsafe { $crate::wasm::open(mode, input, length) }).unwrap_or(0)
+            }
+            #[no_mangle]
+            pub unsafe extern "C" fn $step(handle: u32, input: *const u8, length: usize, output: *mut u8, capacity: usize) -> isize {
+                std::panic::catch_unwind(|| unsafe { $crate::wasm::copy(handle, input, length, output, capacity) }).unwrap_or(-1)
+            }
+            #[no_mangle]
+            pub extern "C" fn $close(handle: u32) { $crate::wasm::release(handle); }
+        };
+    }
+
+    #[cfg(feature = "wasm")]
+    crate::export_transport!(qr_open, qr_step, qr_close);
+
+    #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
+    #[no_mangle]
+    pub extern "C" fn qr_alloc(length: usize) -> *mut u8 {
+        if length == 0 || length > MAX_MESSAGE_BYTES + 2048 { return std::ptr::null_mut(); }
+        Box::into_raw(vec![0u8; length].into_boxed_slice()).cast::<u8>()
+    }
+
+    #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
+    #[no_mangle]
+    pub unsafe extern "C" fn qr_free(pointer: *mut u8, length: usize) {
+        if !pointer.is_null() && length > 0 && length <= MAX_MESSAGE_BYTES + 2048 {
+            drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(pointer, length)) });
+        }
     }
 }

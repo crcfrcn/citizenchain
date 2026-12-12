@@ -20,7 +20,6 @@ fn fixture() -> InstitutionRolesState {
     let a = InstitutionAssignmentInfo {
         person_cid: person("CTZN", "one"),
         account_id: Some(format!("0x{}", "11".repeat(32))),
-        binding_revision: Some("1".into()),
         family_name: String::new(),
         given_name: String::new(),
         term_start: 0,
@@ -117,18 +116,17 @@ fn access_matches_exact_person_role_wallet_and_true_binding() {
         role_code: "R1".into(),
         person_cid: a.person_cid.clone(),
         account_id: a.account_id.clone().unwrap(),
-        binding_revision: "1".into(),
         activated_at_ms: 1000,
     };
     assert!(s.matches_access(&access));
-    for field in ["person", "role", "institution", "wallet", "revision"] {
+    for field in ["person", "role", "institution", "wallet"] {
         let mut changed = access.clone();
         match field {
             "person" => changed.person_cid = person("CTZN", "two"),
             "role" => changed.role_code = "R2".into(),
             "institution" => changed.cid_number = "other".into(),
             "wallet" => changed.account_id = format!("0x{}", "22".repeat(32)),
-            _ => changed.binding_revision = "2".into(),
+            _ => unreachable!(),
         };
         assert!(!s.matches_access(&changed), "{field}");
     }
@@ -174,11 +172,10 @@ fn local_access_requires_identity_fields_without_admin_version() {
         role_code: "R1".into(),
         person_cid: person("CTZN", "one"),
         account_id: format!("0x{}", "11".repeat(32)),
-        binding_revision: "1".into(),
         activated_at_ms: 1000,
     };
     let raw = serde_json::to_value(a).unwrap();
-    for key in ["personCid", "roleCode", "bindingRevision"] {
+    for key in ["personCid", "roleCode", "accountId"] {
         let mut bad = raw.clone();
         bad.as_object_mut().unwrap().remove(key);
         assert!(serde_json::from_value::<RoleAccess>(bad).is_err());

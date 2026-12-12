@@ -937,7 +937,7 @@
   "reviewNonce": "एक बार उपयोग होने वाली यादृच्छिक संख्या",
   "reviewSigningAdministratorWallet": "हस्ताक्षर करने वाले व्यवस्थापक का वॉलेट",
   " / 原岗位：": " / पिछला भूमिका:",
-  " / 当前绑定版本：": " / वर्तमान बाध्यकारी संस्करण:",
+
   " 个）": " )",
   " 人）": " लोग)",
   " 元": " इकाइयाँ",
@@ -957,7 +957,7 @@
   "%，已包含在报价内。": "%, पहले से ही उद्धरण में शामिल है।",
   "+ 添加清算行": "+ क्लियरिंग बैंक जोड़ें",
   "/ 原岗位：": "/ पिछला भूमिका: ",
-  "/ 当前绑定版本：": "/ वर्तमान बाध्यकारी संस्करण: ",
+
   "/99 字节": "/99 बाइट्स",
   "CC58 地址为空": "CC58 पता खाली है",
   "CC58 地址前缀无效，必须为 ": "अमान्य CC58 उपसर्ग; अपेक्षित ",
@@ -1797,7 +1797,7 @@
   "reviewArtifactSha": "बिल्ड आर्टिफ़ैक्ट का SHA-256 हैश",
   "reviewAssetDescription": "संपत्ति का विवरण",
   "reviewAssetOriginChainGenesis": "संपत्ति की मूल चेन के जेनेसिस ब्लॉक का हैश",
-  "reviewBindingRevision": "खाता लिंक का संस्करण",
+
   "reviewSexOnCitizenRecord": "नागरिक रजिस्टर में दर्ज लिंग",
   "reviewFinalDeploymentConfigurationSha": "अंतिम डिप्लॉयमेंट कॉन्फ़िगरेशन का SHA-256 हैश",
   "reviewContactsAndRevisionsTo": "हटाए जाने वाले संपर्क और संस्करण",
@@ -1805,7 +1805,7 @@
   "reviewDestinationNationalChain": "प्राप्तकर्ता देश की चेन",
   "reviewExecutingNationalChain": "कार्रवाई करने वाले देश की चेन",
   "reviewExecutiveInstitutionCid": "कार्यकारी संस्था का CID",
-  "reviewExpectedBindingRevision": "खाता लिंक का अपेक्षित संस्करण",
+
   "reviewPreRegistrationInstitutionFingerprint": "पंजीकरण से पहले संस्था की स्थिति का डिजिटल फ़िंगरप्रिंट",
   "reviewExpirationTime": "समाप्ति का समय",
   "reviewFullInstitutionNameIn281": "अंग्रेज़ी में संस्था का पूरा नाम",

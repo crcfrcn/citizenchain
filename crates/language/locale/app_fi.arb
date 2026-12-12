@@ -794,7 +794,7 @@
   "reviewAccountPreservation": "Tilin säilyttäminen",
   "reviewVoteChoice": "Äänestysvalinta",
   "reviewItemCount": "Kohteiden määrä",
-  "reviewBindingRevision": "Sitova versio",
+
   "reviewCreationThreshold": "Luomisen kynnys",
   "reviewProductToRelease": "Vapautettava tuote",
   "reviewLawLevel": "Lain taso",
@@ -993,7 +993,7 @@
   "reviewEligibleVoterCount": "Äänioikeutettujen määrä",
   "reviewExecutingNationalChain": "Toiminnon suorittava kansallinen ketju",
   "reviewExecutiveInstitutionCid": "Toimeenpaneva toimielin CID",
-  "reviewExpectedBindingRevision": "Tililiitännän odotettu versio",
+
   "reviewPreRegistrationInstitutionFingerprint": "Organisaation rekisteröintiä edeltävän tilan sormenjälki",
   "reviewExpirationTime": "Vanhenemisaika",
   "reviewFeePolicy": "Maksupolitiikka",

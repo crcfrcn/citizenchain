@@ -1006,7 +1006,7 @@ pub(crate) fn validate_description(value: &ModuleDescription) -> Result<(), Stri
 fn route_keys(routes: &[RouteDescription]) -> Result<BTreeSet<(String, String)>, String> {
     let mut keys = BTreeSet::new();
     for route in routes {
-        if !matches!(route.group.as_str(), "auth" | "admin" | "public" | "app")
+        if !matches!(route.group.as_str(), "auth" | "admin" | "public" | "app" | "recipient")
             || !route.path.starts_with("/api/")
             || route.methods.is_empty()
             || route.body_limit == 0

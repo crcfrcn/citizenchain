@@ -637,7 +637,7 @@
   "reviewDeletionBatch": "Kustutamise partii",
   "reviewPreviousHash": "Eelmine räsi",
   "reviewBillingPeriod": "Arveldusperiood",
-  "reviewBindingRevision": "Siduv redaktsioon",
+
   "reviewDateOfBirth": "Sünnikuupäev",
   "reviewPlaceOfBirth": "Sünnikoht",
   "reviewCitizenchainGenesisHash": "CitizenChain geneesi räsi",
@@ -845,7 +845,7 @@
   "reviewChapterCount": "Peatükkide arv",
   "reviewCreationThreshold": "Loomise lävi",
   "reviewDestinationNationalChain": "Sihtkoha riiklik kett",
-  "reviewExpectedBindingRevision": "Eeldatav siduv redaktsioon",
+
   "reviewLawId": "Seaduse ID",
   "reviewOperationTarget": "Operatsiooni sihtmärk",
   "reviewLawLevel": "Seaduse tase",

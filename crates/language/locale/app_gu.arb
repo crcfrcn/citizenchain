@@ -1054,7 +1054,7 @@
   "reviewExactOutputAmount": "ચોક્કસ આઉટપુટ રકમ",
   "reviewPaymentAssetContract": "ચુકવણી સંપત્તિ કરાર",
   "reviewDeletionBatch": "કાઢી નાખવાની બેચ",
-  "reviewBindingRevision": "બંધનકર્તા પુનરાવર્તન",
+
   "reviewAddressCatalogVersion": "સરનામું સૂચિ સંસ્કરણ",
   "reviewCitizenchainGenesisHash": "CitizenChain ઉત્પત્તિ હેશ",
   "reviewSexOnCitizenRecord": "નાગરિક રેકોર્ડ પર સેક્સ",
@@ -1063,7 +1063,7 @@
   "reviewEligibleVoterCount": "લાયક મતદારોની ગણતરી",
   "reviewExecutingNationalChain": "રાષ્ટ્રીય સાંકળ ચલાવવી",
   "reviewExecutiveInstitutionCid": "કાર્યકારી સંસ્થા CID",
-  "reviewExpectedBindingRevision": "અપેક્ષિત બંધનકર્તા પુનરાવર્તન",
+
   "reviewEstimatedFee": "અંદાજિત ફી",
   "reviewFullInstitutionNameIn281": "અંગ્રેજીમાં સંપૂર્ણ સંસ્થાનું નામ",
   "reviewFullInstitutionNameIn282": "ચાઇનીઝમાં સંપૂર્ણ સંસ્થાનું નામ",

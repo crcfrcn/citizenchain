@@ -14,7 +14,6 @@ pub struct InstitutionRolePermissionInfo {
 pub struct InstitutionAssignmentInfo {
     pub person_cid: String,
     pub account_id: Option<String>,
-    pub binding_revision: Option<String>,
     pub family_name: String,
     pub given_name: String,
     pub term_start: u32,
@@ -45,7 +44,7 @@ pub struct InstitutionRolesState {
     pub block_hash: String,
     pub roles: Vec<InstitutionRoleInfo>,
 }
-/// 本机选择的人员任职；真实绑定版本来自identity，不是机构钱包世代。 / The personnel selected by this machine serve; the real binding version comes from identity, not the generation of institutional wallets.
+/// 本机选择的人员、机构及岗位。使用时复核当前钱包和任职。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RoleAccess {
@@ -53,7 +52,6 @@ pub struct RoleAccess {
     pub role_code: String,
     pub person_cid: String,
     pub account_id: String,
-    pub binding_revision: String,
     pub activated_at_ms: u64,
 }
 impl InstitutionRolesState {
@@ -72,7 +70,6 @@ impl InstitutionRolesState {
                     && a.active
                     && a.effective
                     && a.account_id.is_some()
-                    && a.binding_revision.is_some()
             })
     }
     pub fn permits(
@@ -99,7 +96,6 @@ impl InstitutionRolesState {
                 .current_assignment(&access.person_cid, &access.role_code)
                 .is_some_and(|a| {
                     a.account_id.as_deref() == Some(&access.account_id)
-                        && a.binding_revision.as_deref() == Some(&access.binding_revision)
                 })
     }
 }

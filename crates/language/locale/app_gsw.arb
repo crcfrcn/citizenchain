@@ -508,7 +508,7 @@
   "reviewDeletionBatch": "Löschstapel",
   "reviewPreviousHash": "Vorherige Hash",
   "reviewBillingPeriod": "Abrechnigsziitruum",
-  "reviewBindingRevision": "Verknüpfigsrevision",
+
   "reviewDateOfBirth": "Geburtsdatum",
   "reviewPlaceOfBirth": "Geburtsort",
   "reviewAddressCatalogHash": "Adresskatalog-Hash",
@@ -535,7 +535,7 @@
   "reviewExecutingNationalChain": "Nationali Blockchain für d Usfüehrig",
   "reviewExecutionFeePayerDetails": "Aagabe zum Zahler vo de Usfüehrigsgebühr",
   "reviewExecutiveInstitutionCid": "CID vo de vollziehende Institution",
-  "reviewExpectedBindingRevision": "Erwarteti Verknüpfigsrevision",
+
   "reviewExpectedPrice": "Erwartete Priis",
   "reviewPreRegistrationInstitutionFingerprint": "Prüefwert vo de Institution vor de Registrierig",
   "reviewExpirationTime": "Ablaufziit",

@@ -702,7 +702,7 @@
   "reviewPreviousDefaultAccount": "以前のデフォルトアカウント",
   "reviewNodeCategory": "ノードカテゴリ",
   "reviewExecutionFeePayerDetails": "実行手数料の支払者の詳細",
-  "reviewExpectedBindingRevision": "予想されるバインディングのリビジョン",
+
   "reviewExpectedPrice": "予想価格",
   "reviewFullInstitutionNameIn282": "中国語での完全な機関名",
   "reviewGenesisHash": "ジェネシスハッシュ",
@@ -1001,7 +1001,7 @@
   "reviewExactInputAmount": "固定の支払数量",
   "reviewExactOutputAmount": "固定の受取数量",
   "reviewDeletionBatch": "削除対象の一括処理",
-  "reviewBindingRevision": "アカウント紐付けのバージョン",
+
   "reviewCityCode": "市のコード",
   "reviewPaymentConfigurationFingerprint": "支払い設定のフィンガープリント",
   "reviewContactsAndRevisionsTo": "削除する連絡先とリビジョン",
@@ -1127,7 +1127,7 @@
   "readTheOnChain": "提出前にチェーン上の手数料を確認",
   "yourDeviceDoesNot": "この端末は生体認証と端末のパスコードに対応していないため、端末ロックを有効にできません。",
   " / 原岗位：": " / 前の役割：",
-  " / 当前绑定版本：": " / 現在のバインドバージョン：",
+
   " 个）": " )",
   " 人）": " 人々)",
   " 元": " 単位",
@@ -1147,7 +1147,7 @@
   "%，已包含在报价内。": "%、すでに見積もりに含まれています。",
   "+ 添加清算行": "+ クリーニングバンクを追加する",
   "/ 原岗位：": "/ 前の役割： ",
-  "/ 当前绑定版本：": "/ 現在のバインドバージョン： ",
+
   "/99 字节": "/99バイト",
   "CC58 地址为空": "CC58のアドレスが空です",
   "CC58 地址前缀无效，必须为 ": "無効なCC58プレフィックス; 予想される ",

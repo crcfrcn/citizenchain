@@ -1,4 +1,4 @@
-//! 单元测试唯一入口；独立集成目标由Cargo显式注册。 / The only entrance to unit testing; the independent integration target is explicitly registered by Cargo.
+//! 单元测试入口，集成测试由 Cargo 单独登记。 / Unit-test entry point. Cargo lists integration tests separately.
 #[path = "country.rs"]
 mod country;
 #[path = "cid.rs"]

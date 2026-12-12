@@ -12,15 +12,16 @@ pub mod apis;
 mod benchmarks;
 pub mod configs;
 mod evm_accounts;
-mod migrations;
+#[cfg(feature = "std")]
+mod historical_layout;
 
-// 迁移物理布局仅由Runtime解释，节点通过这些只读接口核验永久事实。 / The migration physical layout is only interpreted by Runtime, and the node verites the permanent facts through these read-only interfaces.
-pub use migrations::{
+#[cfg(feature = "std")]
+pub use historical_layout::{
     guard_assignments, guard_entity_names, guard_entity_versions, guard_institution,
     guard_institution_layout, guard_institution_state_layout, guard_entity_migration_state,
     guard_member_conversion, guard_migration_state,
     guard_migration_target, guard_migration_transition, guard_partial_assignments,
-    guard_retired_key, guard_role, renamed_pallets, InstitutionLayout, MigrationPerson, MigrationState,
+    guard_retired_key, guard_role, InstitutionLayout, MigrationPerson, MigrationState,
 };
 
 extern crate alloc;
@@ -437,9 +438,6 @@ impl pallet_revive::evm::runtime::EthExtra for EthExtraImpl {
     }
 }
 
-/// Runtime upgrade migrations 集合；元组按执行顺序排列。 / Runtime upgrade migrations collection; tups are arranged in execution order.
-pub type Migrations = ();
-
 /// Executive 负责向各模块派发调用。 / Executive: handles dispatch to the various modules.
 pub type Executive = frame_executive::Executive<
     Runtime,
@@ -447,7 +445,7 @@ pub type Executive = frame_executive::Executive<
     frame_system::ChainContext<Runtime>,
     Runtime,
     AllPalletsWithSystem,
-    Migrations,
+    (),
 >;
 
 // 组合先前已配置的 FRAME Pallet，构建 Runtime。 / Create the runtime by composing the FRAME pallets that were previously configured.

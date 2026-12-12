@@ -680,7 +680,7 @@
   "reviewDeletionBatch": "حذف کرنے کا بیچ",
   "reviewPreviousHash": "پچھلا ہیش",
   "reviewBillingPeriod": "بلنگ کی مدت",
-  "reviewBindingRevision": "پابند نظرثانی",
+
   "reviewDateOfBirth": "تاریخ پیدائش",
   "reviewPlaceOfBirth": "جائے پیدائش",
   "reviewAddressCatalogHash": "ایڈریس کیٹلاگ ہیش",
@@ -1033,7 +1033,7 @@
   "reviewEligibleVoterCount": "ووٹ دینے کے اہل افراد کی تعداد",
   "reviewExecutingNationalChain": "کارروائی انجام دینے والے ملک کی چین",
   "reviewExecutiveInstitutionCid": "ایگزیکٹو ادارہ CID",
-  "reviewExpectedBindingRevision": "کھاتے کے ربط کا متوقع ورژن",
+
   "reviewEstimatedFee": "تخمینی فیس",
   "reviewFullInstitutionNameIn282": "چینی زبان میں ادارے کا مکمل نام",
   "reviewIdentityType": "شناخت کی قسم",

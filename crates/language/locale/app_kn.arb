@@ -684,7 +684,7 @@
   "reviewDeletionBatch": "ಅಳಿಸುವಿಕೆ ಬ್ಯಾಚ್",
   "reviewPreviousHash": "ಹಿಂದಿನ ಹ್ಯಾಶ್",
   "reviewBillingPeriod": "ಬಿಲ್ಲಿಂಗ್ ಅವಧಿ",
-  "reviewBindingRevision": "ಬೈಂಡಿಂಗ್ ಪರಿಷ್ಕರಣೆ",
+
   "reviewDateOfBirth": "ಹುಟ್ಟಿದ ದಿನಾಂಕ",
   "reviewPlaceOfBirth": "ಹುಟ್ಟಿದ ಸ್ಥಳ",
   "reviewAddressCatalogHash": "ವಿಳಾಸ ಕ್ಯಾಟಲಾಗ್ ಹ್ಯಾಶ್",
@@ -877,7 +877,7 @@
   "reviewRegisterVotingIdentity": "ಮತದಾನದ ಗುರುತನ್ನು ನೋಂದಾಯಿಸಿ",
   "reviewRepresentativeInstitutionVote": "ಪ್ರತಿನಿಧಿ ಸಂಸ್ಥೆ ಮತ",
   "reviewInstitutionAccountNames": "ಸಂಸ್ಥೆಯ ಖಾತೆಯ ಹೆಸರುಗಳು",
-  "reviewExpectedBindingRevision": "ನಿರೀಕ್ಷಿತ ಬೈಂಡಿಂಗ್ ಪರಿಷ್ಕರಣೆ",
+
   "reviewInstitutionAccount": "ಸಂಸ್ಥೆಯ ಖಾತೆ",
   "reviewProvinceName": "ಪ್ರಾಂತ್ಯದ ಹೆಸರು",
   "reviewLawLevel": "ಕಾನೂನು ಮಟ್ಟ",

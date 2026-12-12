@@ -828,7 +828,7 @@
   "reviewSwapExactInputAmount": "แลกเปลี่ยนโดยกำหนดจำนวนที่จ่าย",
   "reviewSwapExactOutputAmount": "แลกเปลี่ยนโดยกำหนดจำนวนที่ได้รับ",
   " / 原岗位：": " / บทบาทก่อนหน้า:",
-  " / 当前绑定版本：": " / เวอร์ชันการผูกพันปัจจุบัน:",
+
   " 个）": " )",
   " 人）": " คน)",
   " 元": " หน่วย",
@@ -848,7 +848,7 @@
   "%，已包含在报价内。": "%, ได้รวมอยู่ในใบเสนอราคาแล้ว",
   "+ 添加清算行": "+ เพิ่มธนาคารที่ทำการเคลียร์เงิน",
   "/ 原岗位：": "/ บทบาทก่อนหน้า: ",
-  "/ 当前绑定版本：": "/ เวอร์ชันการผูกพันปัจจุบัน: ",
+
   "/99 字节": "/99 ไบต์",
   "CC58 地址为空": "ที่อยู่ CC58 ว่างเปล่า",
   "CC58 地址前缀无效，必须为 ": "คำนำหน้า CC58 ไม่ถูกต้อง; คาดว่าจะเกิดขึ้น ",
@@ -1747,7 +1747,7 @@
   "reviewAssetOriginChainGenesis": "แฮชบล็อกกำเนิดของเชนที่ออกสินทรัพย์",
   "reviewClearingBankCid": "ธนาคารหักบัญชี CID",
   "reviewDeletionBatch": "ชุดการลบ",
-  "reviewBindingRevision": "เวอร์ชันการเชื่อมโยงบัญชี",
+
   "reviewAddressCatalogHash": "แฮชสมุดรายชื่อที่อยู่",
   "reviewCitizenchainGenesisHash": "แฮชบล็อกกำเนิดของ CitizenChain",
   "reviewChallengeId": "รหัสความท้าทาย",
@@ -1759,7 +1759,7 @@
   "reviewEligibleVoterCount": "จำนวนผู้มีสิทธิ์ลงคะแนน",
   "reviewExecutingNationalChain": "เชนประเทศที่ดำเนินการ",
   "reviewExecutiveInstitutionCid": "สถาบันบริหาร CID",
-  "reviewExpectedBindingRevision": "เวอร์ชันการเชื่อมโยงบัญชีที่คาดไว้",
+
   "reviewFullInstitutionNameIn281": "ชื่อสถาบันเต็มเป็นภาษาอังกฤษ",
   "reviewFullInstitutionNameIn282": "ชื่อเต็มสถาบันเป็นภาษาจีน",
   "reviewGenesisHash": "แฮชบล็อกกำเนิด",

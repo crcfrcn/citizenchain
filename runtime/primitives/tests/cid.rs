@@ -1,4 +1,4 @@
-//! 验证CID号码、年份边界和账户派生的协议一致性。 / Verify the consistency of the CID number, year boundary and the agreement derived from the account.
+//! 验证 CID 格式、年份和账户派生。 / Verify CID format, years, and account derivation.
 
 mod code {
 
@@ -186,7 +186,7 @@ mod number {
 
     #[test]
     fn roundtrip_three_char_layout() {
-        // 3 字符码 roundtrip。 / 3 character code roundtrip.
+        // 三位机构码往返。 / Round trip a three-character code.
         let code = gen("NRC", "0", "广东省", "荔湾市");
         let parts = parse_cid_number_parts(&code).expect("must parse");
         assert_eq!(parts.institution, code::NRC);
@@ -207,7 +207,7 @@ mod number {
 
     #[test]
     fn person_cid_parses_but_has_no_scope() {
-        // 人主体 CID(公民/居民/智能人):CN 前缀号段能生成+解析,但不产出省/市作用域(fail-closed)。 / Human subject CID (citizen/resident/intelligent person): CN prefix segment can generate + analyze, but does not produce provincial/municipal scope (fail-closed).
+        // 个人 CID 可往返解析，且没有省市作用域。 / Person CIDs round-trip without province or city scope.
         for institution in ["CTZN", "NATP", "SMTP"] {
             let code = generate_cid_number(GenerateCidNumberInput {
                 public_key: "0xabcd",
@@ -232,7 +232,7 @@ mod number {
 
     #[test]
     fn roundtrip_four_char_profit() {
-        // 4 字符盈利码 roundtrip。 / 4-character profit code roundtrip.
+        // 四位营利机构码往返。 / Round trip a four-character for-profit code.
         let code = gen("SFGQ", "1", "广东省", "荔湾市");
         let parts = parse_cid_number_parts(&code).expect("must parse");
         assert_eq!(parts.institution, *b"SFGQ");
@@ -242,7 +242,7 @@ mod number {
 
     #[test]
     fn roundtrip_four_char_nonprofit() {
-        // 4 字符非盈利码 roundtrip。 / 4 characters non-profit code roundtrip.
+        // 四位非营利机构码往返。 / Round trip a four-character nonprofit code.
         let code = gen("CGOV", "0", "广东省", "荔湾市");
         let parts = parse_cid_number_parts(&code).expect("must parse");
         assert_eq!(parts.institution, *b"CGOV");
@@ -252,14 +252,14 @@ mod number {
 
     #[test]
     fn all_codes_roundtrip_generate_parse() {
-        // 全部发号码都必须生成、解析一致。 / All sending numbers must be generated and parsed consistently.
+        // 所有发号类型均可往返解析。 / Round trip every code that issues CIDs.
         for institution_code in code::ALL_CODES {
             if institution_code == code::PMUL {
                 continue;
             }
             let number = generate_cid_number(GenerateCidNumberInput {
                 public_key: "0xfeed",
-                // 固定策略会忽略 p1。 / The fixed policy will ignore p1.
+                // 固定盈利策略忽略 p1。 / Fixed profit policies ignore p1.
                 p1: "1",
                 province_code: "GD",
                 province_name: "广东省",
@@ -311,7 +311,7 @@ mod number {
 
     #[test]
     fn rejects_legacy_format() {
-        // 旧版号必须校验失败。 / The old version must fail to verify.
+        // 拒绝旧版号。 / Reject legacy numbers.
         assert!(validate_cid_number_format("LN001-NRC05-944805165-2026").is_err());
         assert!(validate_cid_number_format("GFR-AH001-ZF0X-898100720-2026").is_err());
     }
@@ -319,9 +319,9 @@ mod number {
     #[test]
     fn rejects_tampered_checksum() {
         let code = gen("NRC", "0", "广东省", "荔湾市");
-        // 篡改校验位。 / Tamper with the check bit.
+        // 替换校验字符。 / Replace the check character.
         let chars: Vec<char> = code.chars().collect();
-        // 第二段最后一位是校验位。 / The last one in the second paragraph is the verification bit.
+        // 第二段末位是校验字符。 / The second segment ends with its check character.
         let parts: Vec<&str> = code.split('-').collect();
         let seg2 = parts[1];
         let bad_checksum = if seg2.ends_with('0') { '1' } else { '0' };
@@ -333,7 +333,7 @@ mod number {
             parts[2],
             parts[3]
         );
-        let _ = chars; // 抑制未使用变量告警。 / silence
+        let _ = chars; // 标记变量已使用 / Mark the variable as used
         assert!(validate_cid_number_format(&tampered).is_err());
     }
 }
@@ -444,9 +444,7 @@ mod official_derive {
 
     #[test]
     fn genesis_institution_numbers_are_globally_unique() {
-        // 全量创世机构号必须全局唯一:常量直铸(296 公权)+ 私权基金会 + 模板派生(49,297) / The full number of Genesis institutions must be unique in the whole situation: constant direct casting (296 public rights) + private rights foundation + template derivative (49,297)
-        // 三者跨集合、集合内都不得重号。派生号一旦与某常量机构撞号,会在 publicentity / The three should not be doubled across the collection and in the collection. Once the derivative number collides with a constant institution, it will be in publicentity.
-        // 存储里静默覆盖;故在此显式断言,不依赖「机构码族不相交」的隐式推理。 / Silent overlay in storage; therefore, explicit assertions here do not rely on the implicit reasoning of "institutional code families do not intersect".
+        // 常量机构与派生机构的创世 CID 全局唯一，避免覆盖链上记录。 / Genesis CIDs must be unique across constant and derived institutions to prevent storage overwrites.
         use crate::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
         use crate::cid::country::country_cb::COUNTRY_CB;
         use crate::cid::country::country_ch::COUNTRY_CH;
@@ -458,7 +456,7 @@ mod official_derive {
 
         let mut seen = BTreeSet::<String>::new();
 
-        // 先放入常量机构号(7 张公权表 + 私权基金会),逐条断言常量之间不重复。 / First, put in the constant institution number (7 public power sheets + private rights foundation), and do not duplicate each assertions constant.
+        // 先核对常量机构之间的唯一性。 / First check uniqueness among constant institutions.
         for cid in COUNTRY_CB
             .iter()
             .map(|n| n.cid_number)
@@ -473,7 +471,7 @@ mod official_derive {
             assert!(seen.insert(cid.to_string()), "常量创世机构号 {cid} 重复");
         }
 
-        // 再枚举全部派生机构号,断言与常量及彼此都不重号。 / Then enumerate all the derived institution numbers, assertions and constants and each other are not repeated.
+        // 核对派生 CID 与目录中的所有 CID 均不冲突。 / Check each derived CID against the entire catalog.
         for_each_public_institution(|item| {
             let cid = item.cid_number;
             assert!(
@@ -503,7 +501,7 @@ mod generator {
 
     #[test]
     fn all_person_codes_are_country_prefixed_not_province() {
-        // 人主体(公民 CTZN / 居民 NATP / 智能人 SMTP)统一去地域化:R5 = 本国码 + 号码高 3 位。 / Human subjects use the selected country code plus three high number digits.
+        // 三类个人 CID 均使用所选国家码。 / All three person codes use the selected country code.
         for institution in ["CTZN", "NATP", "SMTP"] {
             let code = gen(institution, "1");
             let r5 = code.split('-').next().expect("r5 segment");
@@ -530,7 +528,7 @@ mod generator {
 
     #[test]
     fn person_cid_needs_no_province() {
-        // 自助占号无居住地:人主体号段只吃公钥/码/年,省市留空也能生成(区别于机构码)。 / Self-service account without residence: the main number segment only eats public key/code/year, and the province and city can also be generated if it is left blank (different from the institutional code).
+        // 个人占号可在省市字段为空时生成。 / Person CIDs can be generated without province or city fields.
         for institution in ["CTZN", "NATP", "SMTP"] {
             let code = generate_cid_number(GenerateCidNumberInput {
                 public_key: "0xabcd",
@@ -549,8 +547,7 @@ mod generator {
 
     #[test]
     fn citizen_cid_number_golden() {
-        // 人主体 CID 号段金标(model B dev //0 公钥,CTZN,2026 年)。CN 前缀 + 12 位号段: / Main body CID segment golden fixtures (model B dev //0 public key, CTZN, 2026). CN prefix + 12-digit segment:
-        // R5[2:5] 高 3 位 + N9 低 9 位共同构成 1e12/年容量。逐字节钉死,防生成规则漂移。 / R5[2:5] high 3 bits + N9 low 9 bits together constitute 1e12/year capacity. Nailed by byte, anti-generation rule drift.
+        // 逐字节校验 2026 年 CTZN 金标的国家码和十二位号段。 / Check the country code and twelve-digit serial in the 2026 CTZN golden vector.
         let code = generate_cid_number(GenerateCidNumberInput {
             public_key: "0x2afba9278e30ccf6a6ceb3a8b6e336b70068f045c666f2e7f4f9cc5f47db8972",
             p1: "1",
@@ -600,7 +597,7 @@ mod generator {
 fn cid_u32_year_preserves_legacy_numbers_and_derived_accounts() {
     use crate::account_derive::AccountKind;
     use crate::cid::generator::{generate_cid_number, GenerateCidNumberInput};
-    // 独立按修改前协议固定的旧号金标，覆盖四位补零、三字符码及四字符码。 / Independently according to the old number golden fixtures fixed in the protocol before modification, it covers four-digit zero, three-character code and four-character code.
+    // 旧版金标覆盖四位年份补零和两种机构码长度。 / Legacy vectors cover padded four-digit years and both code lengths.
     let legacy = [
         ("CTZN", 0u32, "CN601-CTZN9-143904391-0000"),
         ("CTZN", 1u32, "CN506-CTZN5-734108721-0001"),

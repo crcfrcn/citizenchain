@@ -679,7 +679,7 @@
   "reviewClearingBankCid": "ਕਲੀਅਰਿੰਗ ਬੈਂਕ CID",
   "reviewPreviousHash": "ਪਿਛਲਾ ਹੈਸ਼",
   "reviewBillingPeriod": "ਬਿਲਿੰਗ ਮਿਆਦ",
-  "reviewBindingRevision": "ਬਾਈਡਿੰਗ ਰੀਵਿਜ਼ਨ",
+
   "reviewDateOfBirth": "ਜਨਮ ਮਿਤੀ",
   "reviewPlaceOfBirth": "ਜਨਮ ਸਥਾਨ",
   "reviewAddressCatalogHash": "ਪਤਾ ਕੈਟਾਲਾਗ ਹੈਸ਼",
@@ -1049,7 +1049,7 @@
   "reviewDestinationNationalChain": "ਮੰਜ਼ਿਲ ਰਾਸ਼ਟਰੀ ਲੜੀ",
   "reviewExecutingNationalChain": "ਰਾਸ਼ਟਰੀ ਲੜੀ ਨੂੰ ਚਲਾਉਣਾ",
   "reviewExecutiveInstitutionCid": "ਕਾਰਜਕਾਰੀ ਸੰਸਥਾ CID",
-  "reviewExpectedBindingRevision": "ਬਾਈਡਿੰਗ ਸੰਸ਼ੋਧਨ ਦੀ ਉਮੀਦ ਹੈ",
+
   "reviewEstimatedFee": "ਅਨੁਮਾਨਿਤ ਫੀਸ",
   "reviewFullInstitutionNameIn281": "ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਸੰਸਥਾ ਦਾ ਪੂਰਾ ਨਾਮ",
   "reviewGenesisHash": "ਉਤਪਤ ਹੈਸ਼",

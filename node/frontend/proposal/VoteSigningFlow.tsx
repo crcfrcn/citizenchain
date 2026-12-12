@@ -22,7 +22,7 @@ export function readPendingFrozenVote(binding: FrozenVoteBinding): PendingFrozen
   const raw = window.localStorage.getItem(pendingKey(binding));
   if (!raw) return null;
   const value = JSON.parse(raw) as PendingFrozenVote;
-  if (!value.binding?.personCid || !/^[1-9][0-9]*$/.test(value.binding.bindingRevision) || 'walletRevision' in value.binding || pendingKey(value.binding) !== pendingKey(binding) || typeof value.response !== 'string' ||
+  if (!value.binding?.personCid || !/^0x[0-9a-f]{64}$/.test(value.binding.accountId) || pendingKey(value.binding) !== pendingKey(binding) || typeof value.response !== 'string' ||
       typeof value.approve !== 'boolean' || !value.request?.requestId) throw new Error('原签名记录损坏，请保留记录核查');
   return value;
 }
@@ -133,7 +133,7 @@ export function VoteSigningFlow({ proposalId, proposalKind, roleSigners, cidNumb
 
         {step === 'select' && (
           <div className="vote-signing-body">
-            {frozenTicket && <p>{t("本次签名钱包：")}{accountIdToCc58(frozenTicket.accountId)} {t("/ 原岗位：")}{frozenTicket.roleCode} {t("/ 当前绑定版本：")}{frozenTicket.bindingRevision}{t("。须使用此钱包签名。")}</p>}
+            {frozenTicket && <p>{t("本次签名钱包：")}{accountIdToCc58(frozenTicket.accountId)} {t("/ 原岗位：")}{frozenTicket.roleCode}{t("。须使用此钱包签名。")}</p>}
             {roleSigners.length > 1 && !frozenTicket && (
               <div className="vote-signing-field">
                 <label>{t("选择人员岗位")}</label>

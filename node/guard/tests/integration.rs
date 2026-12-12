@@ -1070,7 +1070,7 @@ fn wasm_rejection_identifies_outer_transactions_using_execution_metadata() {
     assert_eq!(runtime_policy::upgrade_indices(&[body[0].clone(), body[2].clone()], &metadata, None).unwrap(), Vec::<usize>::new());
 }
 
-/// 隔离创世使用已有公民和NRC岗位，配置测试任职并绑定公开Alice密钥。 / Configure an isolated NRC assignment for an existing citizen using public Alice.
+/// 隔离创世为公开 Alice 测试账户设置 NRC 任职以及所需的投票和竞选资格。
 fn upgrade_test_config(handle: tokio::runtime::Handle) -> (Configuration, Vec<u8>, Vec<u8>) {
     let mut config = test_config(handle);
     let storage = config.chain_spec.as_storage_builder().build_storage().unwrap();
@@ -1086,6 +1086,25 @@ fn upgrade_test_config(handle: tokio::runtime::Handle) -> (Configuration, Vec<u8
         identity::CidByAccountId::<runtime::Runtime>::remove(previous);
         identity::AccountIdByCid::<runtime::Runtime>::insert(&person, &alice);
         identity::CidByAccountId::<runtime::Runtime>::insert(&alice, &person);
+        identity::VotingIdentityByCid::<runtime::Runtime>::insert(&person, identity::VotingIdentity {
+            passport_valid_from: 19700101,
+            passport_valid_until: 29991231,
+            citizen_status: identity::CitizenStatus::Normal,
+            residence_province_code: Default::default(),
+            residence_city_code: Default::default(),
+            residence_town_code: Default::default(),
+            updated_at: 0,
+        });
+        identity::CandidateIdentityByCid::<runtime::Runtime>::insert(&person, identity::CandidateIdentity {
+            birth_province_code: Default::default(),
+            birth_city_code: Default::default(),
+            birth_town_code: Default::default(),
+            family_name: b"Fixture".to_vec().try_into().unwrap(),
+            given_name: b"Candidate".to_vec().try_into().unwrap(),
+            citizen_sex: identity::CitizenSex::Male,
+            birth_date: 20000101,
+            updated_at: 0,
+        });
         let mut assignments = publicentity::InstitutionRoleAssignments::<runtime::Runtime>::get(&cid, &role);
         assignments.try_push(entitybase::InstitutionAssignment {
             cid_number: cid.clone(), person_cid: person.to_vec().try_into().unwrap(), role_code: role.clone(),

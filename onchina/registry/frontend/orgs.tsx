@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { Alert, Button, Checkbox, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Spin, Typography, AutoComplete, Col, Row, Card, Tag, Table } from 'antd';
 import { notice, normalizeNoticeText } from '@gmb/onchina-platform/controls/notice';
 import { CID_MODAL_Z_INDEX } from '@gmb/onchina-platform/controls/modalStack';
-import { InstitutionFundsPanel } from '@gmb/onchina-platform/accounts/AccountManageSection';
+import { InstitutionAccountTabs, InstitutionFundsPanel } from '@gmb/onchina-platform/accounts/AccountManageSection';
 import { SearchOutlined } from '@ant-design/icons';
 import { listCidTowns } from '@gmb/onchina-platform/codes/api';
 import type { CidCityItem, CidTownItem, CidMetaResult } from '@gmb/onchina-platform/codes/api';
@@ -1887,7 +1887,9 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
   const accountListSection = (
       // 注册局详情页账户列表只读:能看不能增删,增删归机构自己的工作台。 / The account list on the details page of the registry is read-only: it can be seen and cannot be added or deleted. The addition and deletion belongs to the agency's own workbench.
       <Card type="inner" title={`账户列表(${accounts.length})`}>
-        <AccountList accounts={accounts} loading={loading} canDelete={false} />
+        <InstitutionAccountTabs auth={auth} cidNumber={inst.cidNumber}>
+          <AccountList accounts={accounts} loading={loading} canDelete={false} />
+        </InstitutionAccountTabs>
       </Card>
   );
 
@@ -2013,7 +2015,9 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
     const accountListSection = (
       // 注册局详情页账户列表只读:能看不能增删,增删归机构自己的工作台。 / The account list on the details page of the registry is read-only: it can be seen and cannot be added or deleted. The addition and deletion belongs to the agency's own workbench.
       <Card type="inner" title={`账户列表(${accounts.length})`}>
-        <AccountList accounts={accounts} loading={loading} canDelete={false} />
+        <InstitutionAccountTabs auth={auth} cidNumber={inst.cidNumber}>
+          <AccountList accounts={accounts} loading={loading} canDelete={false} />
+        </InstitutionAccountTabs>
       </Card>
     );
 

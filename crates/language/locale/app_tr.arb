@@ -668,7 +668,7 @@
   "reviewClearingBankCid": "Takas bankası CID",
   "reviewPreviousHash": "Önceki karma",
   "reviewBillingPeriod": "Fatura dönemi",
-  "reviewBindingRevision": "Bağlayıcı revizyon",
+
   "reviewDateOfBirth": "Doğum tarihi",
   "reviewPlaceOfBirth": "Doğum yeri",
   "reviewAddressCatalogHash": "Adres kataloğu karması",
@@ -684,7 +684,7 @@
   "reviewEffectiveTimestamp": "Etkili zaman damgası",
   "reviewEligibleVoterCount": "Uygun seçmen sayısı",
   "reviewExecutionFeePayerDetails": "Uygulama ücretini ödeyenin bilgileri",
-  "reviewExpectedBindingRevision": "Beklenen bağlayıcı revizyon",
+
   "reviewExpectedPrice": "Beklenen fiyat",
   "reviewPreRegistrationInstitutionFingerprint": "Ön kayıt kurumu parmak izi",
   "reviewFeePayerDetails": "Ücreti ödeyenin bilgileri",
@@ -884,7 +884,7 @@
   "reviewSwapExactInputAmount": "Ödenecek tutarı sabitleyerek takas et",
   "reviewSwapExactOutputAmount": "Alınacak tutarı sabitleyerek takas et",
   " / 原岗位：": " / Önceki rol:",
-  " / 当前绑定版本：": " / Mevcut bağlayıcı sürüm:",
+
   " 个）": " )",
   " 人）": " insanlar)",
   " 元": " birimler",
@@ -904,7 +904,7 @@
   "%，已包含在报价内。": "%, zaten teklife dahil edilmiştir.",
   "+ 添加清算行": "+ Banka temizleme ekle",
   "/ 原岗位：": "/ Önceki rol: ",
-  "/ 当前绑定版本：": "/ Mevcut bağlayıcı sürüm: ",
+
   "/99 字节": "/99 bayt",
   "CC58 地址为空": "CC58 adresi boş",
   "CC58 地址前缀无效，必须为 ": "Geçersiz CC58 ön eki; beklenen ",

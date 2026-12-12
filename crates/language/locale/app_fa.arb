@@ -990,7 +990,7 @@
   "reviewAssetDescription": "شرح دارایی",
   "reviewAssetOriginChainGenesis": "هش پیدایش زنجیره دارایی",
   "reviewDeletionBatch": "دسته حذف",
-  "reviewBindingRevision": "نسخهٔ پیوند حساب",
+
   "reviewChapterCount": "تعداد فصل",
   "reviewSexOnCitizenRecord": "جنسیت در سابقه شهروندی",
   "reviewContactsAndRevisionsTo": "مخاطبین و ویرایش هایی که باید حذف شوند",
@@ -999,7 +999,7 @@
   "reviewEffectiveTimestamp": "مهر زمانی موثر",
   "reviewEligibleVoterCount": "تعداد رأی‌دهندگان واجد شرایط",
   "reviewExecutingNationalChain": "اجرای زنجیره ملی",
-  "reviewExpectedBindingRevision": "نسخهٔ مورد انتظار پیوند حساب",
+
   "reviewPreRegistrationInstitutionFingerprint": "اثر انگشت وضعیت مؤسسه پیش از ثبت",
   "reviewEstimatedFee": "هزینه تخمینی",
   "reviewFullInstitutionNameIn281": "نام کامل موسسه به زبان انگلیسی",

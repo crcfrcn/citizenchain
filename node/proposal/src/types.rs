@@ -205,7 +205,7 @@ pub struct UserVoteStatus {
     pub joint_vote: Option<bool>,
 }
 
-/// 只读最终块冻结人员票据；账户与identity绑定版本只表达当前签名绑定。 / A read-only view of personnel voting tickets frozen at a finalized block; the account and identity binding revision describe only the current signing binding.
+/// 只读最终块的冻结人员票据及当前签名钱包。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrozenVoteView {
@@ -234,7 +234,6 @@ pub struct FrozenRoleSnapshot {
 pub struct FrozenVoter {
     pub person_cid: Option<String>,
     pub account_id: Option<String>,
-    pub binding_revision: Option<String>,
     pub vote: Option<bool>,
     pub vote_error: Option<String>,
 }
@@ -254,7 +253,6 @@ pub struct FrozenVoteBinding {
     pub role_code: String,
     pub account_id: String,
     pub person_cid: String,
-    pub binding_revision: String,
 }
 
 impl FrozenVoteBinding {

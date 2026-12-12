@@ -192,6 +192,8 @@ macro_rules! module_fixtures {
                 include_str!("../legislation/tests/capabilities.json"),
                 include_str!("../private/tests/capabilities.json"),
                 include_str!("../judicial/tests/capabilities.json"),
+                include_str!("../personal/tests/capabilities.json"),
+                include_str!("../citizenpay/tests/capabilities.json"),
             ] {
                 values.extend(serde_json::from_str::<Vec<serde_json::Value>>(text).unwrap());
             }

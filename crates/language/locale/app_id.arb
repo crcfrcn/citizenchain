@@ -887,7 +887,7 @@
   "reviewSwapExactInputAmount": "Tukar dengan jumlah pembayaran tetap",
   "reviewSwapExactOutputAmount": "Tukar dengan jumlah penerimaan tetap",
   " / 原岗位：": " / Peran sebelumnya:",
-  " / 当前绑定版本：": " / Versi binding saat ini:",
+
   " 个）": " )",
   " 人）": " orang)",
   " 元": " unit",
@@ -907,7 +907,7 @@
   "%，已包含在报价内。": "%, sudah termasuk dalam penawaran.",
   "+ 添加清算行": "+ Tambahkan bank pembersihan",
   "/ 原岗位：": "/ Peran sebelumnya: ",
-  "/ 当前绑定版本：": "/ Versi binding saat ini: ",
+
   "/99 字节": "/99 byte",
   "CC58 地址为空": "Alamat CC58 kosong",
   "CC58 地址前缀无效，必须为 ": "Awal CC58 tidak valid; diharapkan ",
@@ -1797,14 +1797,14 @@
   "reviewAssetOriginChainGenesis": "Hash blok genesis rantai asal aset",
   "reviewClearingBankCid": "CID bank kliring",
   "reviewDeletionBatch": "Kelompok data yang akan dihapus",
-  "reviewBindingRevision": "Versi penautan akun",
+
   "reviewCitizenchainGenesisHash": "Hash blok genesis CitizenChain",
   "reviewSexOnCitizenRecord": "Jenis kelamin dalam catatan warga",
   "reviewContentHash": "Hash konten",
   "reviewCurrentLinkedAccount": "Akun yang tertaut saat ini",
   "reviewExecutingNationalChain": "Rantai negara yang menjalankan operasi",
   "reviewExecutiveInstitutionCid": "CID lembaga eksekutif",
-  "reviewExpectedBindingRevision": "Versi penautan akun yang diharapkan",
+
   "reviewFullInstitutionNameIn282": "Nama lengkap lembaga dalam bahasa Mandarin",
   "reviewGenesisHash": "Hash blok genesis",
   "reviewGovernanceAction": "Tindakan tata kelola",

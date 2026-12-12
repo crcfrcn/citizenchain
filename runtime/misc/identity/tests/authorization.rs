@@ -1,8 +1,56 @@
-//! 验证CID授权编码和自助换绑的真实签名、账户及状态边界。 / Verify the real signature, account and status boundaries of CID authorization code and self-service binding.
+//! 验证 CID 授权编码、钱包名单和派发边界。 / Checks CID authorization encoding, wallet rosters, and dispatch guards.
 
 use super::*;
 
-/// 四端共同签名协议的字段声明顺序就是 SCALE 顺序；任何重排都必须让本测试失败。 / The field declaration order of the four-end co-signature protocol is the SCALE order; any rearrow must make this test fail.
+#[test]
+fn upgrade_retires_old_binding_keys_in_chunks_and_keeps_wallet_bindings() {
+    use codec::Encode;
+    use frame_support::{traits::PalletInfoAccess, weights::Weight, Blake2_128Concat, StorageHasher};
+
+    let mut state = new_test_ext();
+    let (cid, keys) = state.execute_with(|| {
+        let cid = cid(&citizen_cid_number("retired-binding"));
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid.clone()));
+        let prefix = frame_support::storage::storage_prefix(
+            Identity::name().as_bytes(),
+            b"BindingRevisionByCid",
+        );
+        let keys = (0..17)
+            .map(|index| {
+                let legacy_cid = cid_number_for_retirement(index);
+                [prefix.as_slice(), Blake2_128Concat::hash(&legacy_cid.encode()).as_slice()].concat()
+            })
+            .collect::<Vec<_>>();
+        for key in &keys {
+            sp_io::storage::set(key, &1u64.to_le_bytes());
+        }
+        Identity::on_runtime_upgrade();
+        assert!(RetiredBindingKeysPending::<Test>::get());
+        (cid, keys)
+    });
+    state.commit_all().unwrap();
+    state.execute_with(|| {
+        Identity::on_idle(1, Weight::MAX);
+        assert_eq!(keys.iter().filter(|key| sp_io::storage::get(key).is_some()).count(), 1);
+        assert!(RetiredBindingKeysPending::<Test>::get());
+    });
+    state.commit_all().unwrap();
+    state.execute_with(|| {
+        Identity::on_idle(2, Weight::MAX);
+        assert!(keys.iter().all(|key| sp_io::storage::get(key).is_none()));
+        assert!(!RetiredBindingKeysPending::<Test>::get());
+        let wallets = Identity::binding_accounts(&cid).unwrap();
+        for wallet in wallets {
+            assert_eq!(CidByAccountId::<Test>::get(wallet), Some(cid.clone()));
+        }
+    });
+}
+
+fn cid_number_for_retirement(index: u8) -> CidNumberBound {
+    cid(&citizen_cid_number(&format!("retired-binding-{index}")))
+}
+
+/// 共享签名载荷按约定的 SCALE 字段顺序编码。 / Shared signing payloads use the canonical SCALE field order.
 #[test]
 fn cid_authorization_scale_contract_keeps_canonical_field_order() {
     use codec::Encode;
@@ -11,6 +59,7 @@ fn cid_authorization_scale_contract_keeps_canonical_field_order() {
     let cid_number: CidNumberBound = b"CID-AUTH".to_vec().try_into().expect("authorization CID");
     let current_account_id = [0x22u8; 32];
     let new_account_id = [0x33u8; 32];
+    let accounts = [Some(current_account_id), None, None];
 
     let rebind = CidRebindAuthorization {
         genesis_hash,
@@ -18,7 +67,7 @@ fn cid_authorization_scale_contract_keeps_canonical_field_order() {
         slot: CidSlot::Main,
         current_account_id,
         new_account_id,
-        expected_binding_revision: 7,
+        accounts,
         expires_at: 8,
     };
     assert_eq!(
@@ -29,7 +78,7 @@ fn cid_authorization_scale_contract_keeps_canonical_field_order() {
             CidSlot::Main,
             current_account_id,
             new_account_id,
-            7u64,
+            accounts,
             8u64,
         )
             .encode()
@@ -42,7 +91,8 @@ fn cid_authorization_scale_contract_keeps_canonical_field_order() {
         slot: CidSlot::Main,
         current_account_id,
         new_account_id,
-        expected_binding_revision: 7,
+        accounts,
+        expires_at: 7,
     };
     assert_eq!(
         self_rebind.encode(),
@@ -53,7 +103,8 @@ fn cid_authorization_scale_contract_keeps_canonical_field_order() {
             CidSlot::Main,
             current_account_id,
             new_account_id,
-            7u64
+            accounts,
+            7u64,
         )
             .encode()
     );
@@ -62,12 +113,12 @@ fn cid_authorization_scale_contract_keeps_canonical_field_order() {
         genesis_hash,
         cid_number: cid_number.clone(),
         accounts: [current_account_id, new_account_id, [0x44; 32]],
-        expected_binding_revision: 0,
+        add_backups: false,
         expires_at: 9,
     };
     assert_eq!(
         occupy.encode(),
-        (genesis_hash, cid_number, [current_account_id, new_account_id, [0x44; 32]], 0u64, 9u64).encode()
+        (genesis_hash, cid_number, [current_account_id, new_account_id, [0x44; 32]], false, 9u64).encode()
     );
 }
 
@@ -81,14 +132,14 @@ fn self_rebind_cid_account_id_moves_binding_to_new_account_id() {
             RuntimeOrigin::signed(2),
             cid(&cid_bytes),
             CidSlot::Main,
-            1,
-            self_rebind_signature(1, &cid_bytes, 1, 2, 1,),
+            rebind_expires_at(),
+            self_rebind_signature(1, &cid_bytes, 1, 2, rebind_expires_at()),
         ));
         // 换绑后：CID 绑定新账户 2，此前账户 1 的反向索引清除。 / After changing the binding: CID binds the new account 2, and the reverse index of the previous account 1 is cleared.
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(2));
         assert_eq!(CidByAccountId::<Test>::get(2), Some(cid(&cid_bytes)));
         assert_eq!(CidByAccountId::<Test>::get(1), None);
-        assert_eq!(BindingRevisionByCid::<Test>::get(cid(&cid_bytes)), Some(2));
+
         assert_eq!(Identity::person_cid(&1), None);
         assert_eq!(Identity::person_cid(&2), Some(cid(&cid_bytes)));
         assert_eq!(Identity::person_account(&cid(&cid_bytes)), Some(2));
@@ -103,7 +154,7 @@ fn self_rebind_cid_account_id_rejects_unoccupied_cid() {
                 RuntimeOrigin::signed(2),
                 cid(&citizen_cid_number("rebind_none")),
                 CidSlot::Main,
-                1,
+                rebind_expires_at(),
                 valid_signature(),
             ),
             Error::<Test>::NotBoundToAnyCid
@@ -122,7 +173,7 @@ fn self_rebind_cid_account_id_rejects_invalid_current_account_signature() {
                 RuntimeOrigin::signed(2),
                 cid(&cid_bytes),
                 CidSlot::Main,
-                1,
+                rebind_expires_at(),
                 bad_sig,
             ),
             Error::<Test>::InvalidRebindSignature
@@ -143,8 +194,8 @@ fn self_rebind_cid_account_id_rejects_new_account_bound_to_another_cid() {
                 RuntimeOrigin::signed(2),
                 cid(&cid_a),
                 CidSlot::Main,
-                1,
-                self_rebind_signature(1, &cid_a, 1, 2, 1,),
+                rebind_expires_at(),
+                self_rebind_signature(1, &cid_a, 1, 2, rebind_expires_at()),
             ),
             Error::<Test>::AccountIdAlreadyBoundToAnotherCid
         );
@@ -167,9 +218,9 @@ fn wallet_rebind_keeps_voting_identity() {
             valid_signature(),
         ));
         let identity = VotingIdentityByCid::<Test>::get(&number);
-        let proof = self_rebind_signature(1, &cid_bytes, 1, 2, 1);
+        let proof = self_rebind_signature(1, &cid_bytes, 1, 2, rebind_expires_at());
         assert_ok!(Identity::self_rebind_cid_account_id(
-            RuntimeOrigin::signed(2), number.clone(), CidSlot::Main, 1, proof,
+            RuntimeOrigin::signed(2), number.clone(), CidSlot::Main, rebind_expires_at(), proof,
         ));
         assert_eq!(VotingIdentityByCid::<Test>::get(&number), identity);
         let [_, first, second] = test_accounts(1);
@@ -187,6 +238,7 @@ fn dual_rebind_requires_both_retained_accounts_and_changes_only_one_slot() {
         let number = cid(&citizen_cid_number("dual"));
         assert_ok!(self_occupy(RuntimeOrigin::signed(1), number.clone()));
         let [_, first, second] = test_accounts(1);
+        let expires_at = rebind_expires_at();
         let authorization = |mode, slot, current_account_id: u64| SelfRebindAuthorization {
             mode,
             genesis_hash: System::block_hash(0),
@@ -194,7 +246,8 @@ fn dual_rebind_requires_both_retained_accounts_and_changes_only_one_slot() {
             slot,
             current_account_id,
             new_account_id: 7,
-            expected_binding_revision: 1,
+            accounts: signed_wallets(&number),
+            expires_at,
         };
         let payload = authorization(RebindMode::DualSigned, CidSlot::Main, 1).encode();
         let signature = |account, payload: &[u8]| {
@@ -202,29 +255,29 @@ fn dual_rebind_requires_both_retained_accounts_and_changes_only_one_slot() {
         };
         let proof = signature(first, &payload);
         assert_noop!(Identity::dual_rebind_cid_account_id(
-            RuntimeOrigin::signed(1), number.clone(), CidSlot::Main, 7, 1, proof.clone(),
+            RuntimeOrigin::signed(1), number.clone(), CidSlot::Main, 7, rebind_expires_at(), proof.clone(),
         ), Error::<Test>::CidAccountIdBindingMismatch);
         assert_noop!(Identity::dual_rebind_cid_account_id(
-            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, 7, 1, signature(second, &payload),
+            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, 7, rebind_expires_at(), signature(second, &payload),
         ), Error::<Test>::InvalidRebindSignature);
         assert_noop!(Identity::dual_rebind_cid_account_id(
-            RuntimeOrigin::signed(second), number.clone(), CidSlot::First, 7, 1, proof.clone(),
+            RuntimeOrigin::signed(second), number.clone(), CidSlot::First, 7, rebind_expires_at(), proof.clone(),
         ), Error::<Test>::InvalidRebindSignature);
         assert_noop!(Identity::dual_rebind_cid_account_id(
-            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, 7, 1,
+            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, 7, rebind_expires_at(),
             signature(first, &authorization(RebindMode::SelfSigned, CidSlot::Main, 1).encode()),
         ), Error::<Test>::InvalidRebindSignature);
         assert_noop!(Identity::dual_rebind_cid_account_id(
-            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, first, 1, proof.clone(),
+            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, first, rebind_expires_at(), proof.clone(),
         ), Error::<Test>::DuplicateBindingAccount);
         assert_ok!(Identity::dual_rebind_cid_account_id(
-            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, 7, 1, proof.clone(),
+            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, 7, rebind_expires_at(), proof.clone(),
         ));
         assert_eq!(Identity::binding_accounts(&number), Some([7, first, second]));
         assert!(Identity::cid_for_signer(&1).is_none());
         assert_noop!(Identity::dual_rebind_cid_account_id(
-            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, 8, 1, proof,
-        ), Error::<Test>::BindingRevisionMismatch);
+            RuntimeOrigin::signed(second), number.clone(), CidSlot::Main, 8, rebind_expires_at(), proof,
+        ), Error::<Test>::InvalidRebindSignature);
     });
 }
 
@@ -267,7 +320,7 @@ fn legacy_cid_binds_both_backups_in_one_transaction() {
             genesis_hash: System::block_hash(0),
             cid_number: number.clone(),
             accounts: [1_u64, 2, 3],
-            expected_binding_revision: 1,
+            add_backups: true,
             expires_at: expires,
         };
         let proofs = |authorization: &CidOccupyAuthorization<_, u64>| {
@@ -280,49 +333,46 @@ fn legacy_cid_binds_both_backups_in_one_transaction() {
             })
         };
         let signatures = proofs(&authorization);
-        let bind = |submitter, backups, revision, expires_at, signatures| {
+        let bind = |submitter, backups, expires_at, signatures| {
             Identity::bind_backups(
                 RuntimeOrigin::signed(submitter),
                 number.clone(),
                 backups,
-                revision,
                 expires_at,
                 signatures,
             )
         };
-        assert_noop!(bind(2, [2, 3], 1, expires, signatures.clone()), Error::<Test>::CidAccountIdBindingMismatch);
-        assert_noop!(bind(1, [2, 2], 1, expires, signatures.clone()), Error::<Test>::DuplicateBindingAccount);
-        assert_noop!(bind(1, [1, 3], 1, expires, signatures.clone()), Error::<Test>::DuplicateBindingAccount);
-        assert_noop!(bind(1, [2, 4], 1, expires, signatures.clone()), Error::<Test>::AccountIdAlreadyBoundToAnotherCid);
-        assert_noop!(bind(1, [2, 3], 0, expires, signatures.clone()), Error::<Test>::BindingRevisionMismatch);
-        assert_noop!(bind(1, [2, 3], 2, expires, signatures.clone()), Error::<Test>::BindingRevisionMismatch);
-        assert_noop!(bind(1, [2, 3], 1, test_time_secs(), signatures.clone()), Error::<Test>::CidAuthorizationExpired);
-        assert_noop!(bind(1, [3, 2], 1, expires, signatures.clone()), Error::<Test>::InvalidOccupySignature);
+        assert_noop!(bind(2, [2, 3], expires, signatures.clone()), Error::<Test>::CidAccountIdBindingMismatch);
+        assert_noop!(bind(1, [2, 2], expires, signatures.clone()), Error::<Test>::DuplicateBindingAccount);
+        assert_noop!(bind(1, [1, 3], expires, signatures.clone()), Error::<Test>::DuplicateBindingAccount);
+        assert_noop!(bind(1, [2, 4], expires, signatures.clone()), Error::<Test>::AccountIdAlreadyBoundToAnotherCid);
+        assert_noop!(bind(1, [2, 3], test_time_secs(), signatures.clone()), Error::<Test>::CidAuthorizationExpired);
+        assert_noop!(bind(1, [3, 2], expires, signatures.clone()), Error::<Test>::InvalidOccupySignature);
         assert_noop!(
-            bind(1, [2, 3], 1, expires, [signatures[0].clone(), signatures[0].clone()]),
+            bind(1, [2, 3], expires, [signatures[0].clone(), signatures[0].clone()]),
             Error::<Test>::InvalidOccupySignature
         );
         let registration_proof = CidOccupyAuthorization {
-            expected_binding_revision: 0,
+            add_backups: false,
             ..authorization.clone()
         };
-        assert_noop!(bind(1, [2, 3], 1, expires, proofs(&registration_proof)), Error::<Test>::InvalidOccupySignature);
+        assert_noop!(bind(1, [2, 3], expires, proofs(&registration_proof)), Error::<Test>::InvalidOccupySignature);
         let other_chain_proof = CidOccupyAuthorization {
             genesis_hash: sp_core::H256::repeat_byte(7),
             ..authorization
         };
-        assert_noop!(bind(1, [2, 3], 1, expires, proofs(&other_chain_proof)), Error::<Test>::InvalidOccupySignature);
+        assert_noop!(bind(1, [2, 3], expires, proofs(&other_chain_proof)), Error::<Test>::InvalidOccupySignature);
         assert!(BackupAccountsByCid::<Test>::get(&number).is_none());
         assert!(CidByAccountId::<Test>::get(2).is_none());
         assert!(CidByAccountId::<Test>::get(3).is_none());
 
         let record = CidRegistry::<Test>::get(&number);
-        assert_ok!(bind(1, [2, 3], 1, expires, signatures.clone()));
+        assert_ok!(bind(1, [2, 3], expires, signatures.clone()));
         assert_eq!(Identity::binding_accounts(&number), Some([1, 2, 3]));
-        assert_eq!(BindingRevisionByCid::<Test>::get(&number), Some(2));
+
         assert_eq!(CidRegistry::<Test>::get(&number), record);
         assert_eq!(CidCount::<Test>::get(), 2);
-        assert_noop!(bind(1, [2, 3], 2, expires, signatures), Error::<Test>::BackupAccountsAlreadyBound);
+        assert_noop!(bind(1, [2, 3], expires, signatures), Error::<Test>::BackupAccountsAlreadyBound);
     });
 }
 
@@ -332,21 +382,21 @@ fn main_only_cid_allows_main_rebind_but_not_backup_or_dual_rebind() {
     let number = cid(&bytes);
     new_test_ext_with_cid_bindings(vec![(number.clone(), 1, registrar_cid_number())])
         .execute_with(|| {
-            let proof = self_rebind_signature(1, &bytes, 1, 2, 1);
+            let proof = self_rebind_signature(1, &bytes, 1, 2, rebind_expires_at());
             assert_noop!(
                 Identity::self_rebind_cid_account_id(
-                    RuntimeOrigin::signed(2), number.clone(), CidSlot::First, 1, proof.clone(),
+                    RuntimeOrigin::signed(2), number.clone(), CidSlot::First, rebind_expires_at(), proof.clone(),
                 ),
                 Error::<Test>::CidAccountIdBindingMismatch
             );
             assert_noop!(
                 Identity::dual_rebind_cid_account_id(
-                    RuntimeOrigin::signed(1), number.clone(), CidSlot::Main, 2, 1, proof.clone(),
+                    RuntimeOrigin::signed(1), number.clone(), CidSlot::Main, 2, rebind_expires_at(), proof.clone(),
                 ),
                 Error::<Test>::CidAccountIdBindingMismatch
             );
             assert_ok!(Identity::self_rebind_cid_account_id(
-                RuntimeOrigin::signed(2), number.clone(), CidSlot::Main, 1, proof,
+                RuntimeOrigin::signed(2), number.clone(), CidSlot::Main, rebind_expires_at(), proof,
             ));
             assert_eq!(Identity::person_account(&number), Some(2));
             assert!(CidByAccountId::<Test>::get(1).is_none());
@@ -354,32 +404,34 @@ fn main_only_cid_allows_main_rebind_but_not_backup_or_dual_rebind() {
             let expires = rebind_expires_at();
             assert_ok!(Identity::registrar_rebind_cid(
                 RuntimeOrigin::signed(100), registrar_cid_number(), registrar_role_code(),
-                number.clone(), CidSlot::Main, 3, 2, expires,
-                rebind_signature(3, &bytes, 2, 3, 2, expires),
+                number.clone(), CidSlot::Main, 3, expires,
+                rebind_signature(3, &bytes, 2, 3, expires),
             ));
             assert_eq!(Identity::person_account(&number), Some(3));
             assert!(CidByAccountId::<Test>::get(2).is_none());
             assert!(BackupAccountsByCid::<Test>::get(&number).is_none());
-            assert_eq!(BindingRevisionByCid::<Test>::get(&number), Some(3));
         });
 }
 
 #[test]
-fn self_rebind_rejects_wrong_revision_same_account_and_cross_chain_signature() {
+fn self_rebind_rejects_wrong_roster_same_account_and_cross_chain_signature() {
     new_test_ext().execute_with(|| {
         let cid_bytes = citizen_cid_number("rebind-guards");
         assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&cid_bytes)));
-        let signature = self_rebind_signature(1, &cid_bytes, 1, 2, 1);
+        let signature = self_rebind_signature(1, &cid_bytes, 1, 2, rebind_expires_at());
 
+        let number = cid(&cid_bytes);
+        let [_, first, second] = test_accounts(1);
+        BackupAccountsByCid::<Test>::insert(&number, [second, first]);
         assert_noop!(
             Identity::self_rebind_cid_account_id(
                 RuntimeOrigin::signed(2),
                 cid(&cid_bytes),
                 CidSlot::Main,
-                2,
+                rebind_expires_at(),
                 signature.clone(),
             ),
-            Error::<Test>::BindingRevisionMismatch
+            Error::<Test>::InvalidRebindSignature
         );
 
         assert_noop!(
@@ -387,19 +439,20 @@ fn self_rebind_rejects_wrong_revision_same_account_and_cross_chain_signature() {
                 RuntimeOrigin::signed(1),
                 cid(&cid_bytes),
                 CidSlot::Main,
-                1,
-                self_rebind_signature(1, &cid_bytes, 1, 1, 1,),
+                rebind_expires_at(),
+                self_rebind_signature(1, &cid_bytes, 1, 1, rebind_expires_at()),
             ),
             Error::<Test>::RebindAccountIdUnchanged
         );
 
+        BackupAccountsByCid::<Test>::insert(&number, [first, second]);
         frame_system::BlockHash::<Test>::insert(0, sp_core::H256::repeat_byte(9));
         assert_noop!(
             Identity::self_rebind_cid_account_id(
                 RuntimeOrigin::signed(2),
                 cid(&cid_bytes),
                 CidSlot::Main,
-                1,
+                rebind_expires_at(),
                 signature,
             ),
             Error::<Test>::InvalidRebindSignature
@@ -408,26 +461,28 @@ fn self_rebind_rejects_wrong_revision_same_account_and_cross_chain_signature() {
 }
 
 #[test]
-fn self_rebind_rejects_a_historical_authorization_after_two_later_rotations() {
+fn self_rebind_rejects_a_consumed_authorization_after_swap_back() {
     new_test_ext().execute_with(|| {
         let cid_bytes = citizen_cid_number("rebind-replay");
         assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&cid_bytes)));
-        let historical = self_rebind_signature(1, &cid_bytes, 1, 2, 1);
+        let expires_at = rebind_expires_at();
+        let historical = self_rebind_signature(1, &cid_bytes, 1, 2, expires_at);
         assert_ok!(Identity::self_rebind_cid_account_id(
             RuntimeOrigin::signed(2),
             cid(&cid_bytes),
             CidSlot::Main,
-            1,
+            expires_at,
             historical.clone(),
         ));
         assert_ok!(Identity::self_rebind_cid_account_id(
             RuntimeOrigin::signed(1),
             cid(&cid_bytes),
             CidSlot::Main,
-            2,
-            self_rebind_signature(2, &cid_bytes, 2, 1, 2,),
+            expires_at,
+            self_rebind_signature(2, &cid_bytes, 2, 1, expires_at),
         ));
-        assert_eq!(BindingRevisionByCid::<Test>::get(cid(&cid_bytes)), Some(3));
+
+        assert_eq!(Identity::person_account(&cid(&cid_bytes)), Some(1));
         assert_eq!(System::sufficients(&1), 0);
         assert_eq!(System::sufficients(&2), 0);
         assert_eq!(Identity::person_cid(&2), None);
@@ -437,11 +492,40 @@ fn self_rebind_rejects_a_historical_authorization_after_two_later_rotations() {
                 RuntimeOrigin::signed(2),
                 cid(&cid_bytes),
                 CidSlot::Main,
-                1,
+                expires_at,
                 historical,
             ),
-            Error::<Test>::BindingRevisionMismatch
+            Error::<Test>::RebindAuthorizationConsumed
         );
+    });
+}
+
+#[test]
+fn unused_unexpired_signature_checks_current_wallets_after_swap_back() {
+    new_test_ext().execute_with(|| {
+        let cid_bytes = citizen_cid_number("unused-proof");
+        let number = cid(&cid_bytes);
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), number.clone()));
+        let expires_at = rebind_expires_at();
+        let unused = self_rebind_signature(1, &cid_bytes, 1, 3, expires_at);
+        assert_ok!(Identity::self_rebind_cid_account_id(
+            RuntimeOrigin::signed(2), number.clone(), CidSlot::Main, expires_at,
+            self_rebind_signature(1, &cid_bytes, 1, 2, expires_at),
+        ));
+        assert_eq!(CidByAccountId::<Test>::get(1), None);
+        assert_noop!(Identity::self_rebind_cid_account_id(
+            RuntimeOrigin::signed(3), number.clone(), CidSlot::Main, expires_at, unused.clone(),
+        ), Error::<Test>::InvalidRebindSignature);
+        assert_ok!(Identity::self_rebind_cid_account_id(
+            RuntimeOrigin::signed(1), number.clone(), CidSlot::Main, expires_at,
+            self_rebind_signature(2, &cid_bytes, 2, 1, expires_at),
+        ));
+        assert_ok!(Identity::self_rebind_cid_account_id(
+            RuntimeOrigin::signed(3), number.clone(), CidSlot::Main, expires_at, unused,
+        ));
+        assert_eq!(Identity::person_account(&number), Some(3));
+        assert_eq!(CidByAccountId::<Test>::get(1), None);
+        assert_eq!(CidByAccountId::<Test>::get(2), None);
     });
 }
 
@@ -460,14 +544,13 @@ fn registrar_rebind_cid_moves_binding_to_new_account_id() {
             cid(&cid_bytes),
             CidSlot::Main,
             2,
-            1,
             expires_at,
-            rebind_signature(2, &cid_bytes, 1, 2, 1, expires_at),
+            rebind_signature(2, &cid_bytes, 1, 2, expires_at),
         ));
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(2));
         assert_eq!(CidByAccountId::<Test>::get(2), Some(cid(&cid_bytes)));
         assert_eq!(CidByAccountId::<Test>::get(1), None);
-        assert_eq!(BindingRevisionByCid::<Test>::get(cid(&cid_bytes)), Some(2));
+
         assert_eq!(Identity::person_cid(&1), None);
         assert_eq!(Identity::person_cid(&2), Some(cid(&cid_bytes)));
         assert_eq!(Identity::person_account(&cid(&cid_bytes)), Some(2));
@@ -485,7 +568,6 @@ fn registrar_rebind_cid_rejects_unoccupied_cid() {
                 cid(&citizen_cid_number("adm_none")),
                 CidSlot::Main,
                 2,
-                1,
                 rebind_expires_at(),
                 valid_signature(),
             ),
@@ -520,9 +602,8 @@ fn registrar_rebind_cid_rebinds_civic_cid_with_scoped_registrar() {
             cid(&cid_bytes),
             CidSlot::Main,
             2,
-            1,
             expires_at,
-            rebind_signature(2, &cid_bytes, 1, 2, 1, expires_at),
+            rebind_signature(2, &cid_bytes, 1, 2, expires_at),
         ));
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(2));
         // 投票、候选资料始终按 CID 存储；换绑只替换当前签名账户，不迁移或改写资料。 / Voting and candidate materials are always stored according to CID; rebinding only replaces the current signature account, and does not migrate or rewrite information.
@@ -562,9 +643,8 @@ fn registrar_rebind_cid_rejects_unauthorized_registrar() {
                 cid(&cid_bytes),
                 CidSlot::Main,
                 2,
-                1,
                 expires_at,
-                rebind_signature(2, &cid_bytes, 1, 2, 1, expires_at),
+                rebind_signature(2, &cid_bytes, 1, 2, expires_at),
             ),
             Error::<Test>::UnauthorizedRegistrar
         );
@@ -584,7 +664,6 @@ fn registrar_rebind_cid_rejects_invalid_new_signature() {
                 cid(&citizen_cid_number("adm2")),
                 CidSlot::Main,
                 2,
-                1,
                 rebind_expires_at(),
                 bad_sig,
             ),
@@ -594,13 +673,16 @@ fn registrar_rebind_cid_rejects_invalid_new_signature() {
 }
 
 #[test]
-fn registrar_rebind_rejects_stale_expired_same_account_and_cross_chain_authorizations() {
+fn registrar_rebind_rejects_wrong_roster_expired_same_account_and_cross_chain_authorizations() {
     new_test_ext().execute_with(|| {
         let cid_bytes = citizen_cid_number("adm-guards");
         occupy_tag_as("adm-guards", 1);
         let expires_at = rebind_expires_at();
-        let signature = rebind_signature(2, &cid_bytes, 1, 2, 1, expires_at);
+        let signature = rebind_signature(2, &cid_bytes, 1, 2, expires_at);
 
+        let number = cid(&cid_bytes);
+        let [_, first, second] = test_accounts(1);
+        BackupAccountsByCid::<Test>::insert(&number, [second, first]);
         assert_noop!(
             Identity::registrar_rebind_cid(
                 RuntimeOrigin::signed(100),
@@ -608,13 +690,14 @@ fn registrar_rebind_rejects_stale_expired_same_account_and_cross_chain_authoriza
                 registrar_role_code(),
                 cid(&cid_bytes),
                 CidSlot::Main,
-                2,
                 2,
                 expires_at,
                 signature.clone(),
             ),
-            Error::<Test>::BindingRevisionMismatch
+            Error::<Test>::InvalidRegistrarRebindSignature
         );
+        BackupAccountsByCid::<Test>::insert(&number, [first, second]);
+        let expired_signature = rebind_signature(2, &cid_bytes, 1, 2, test_time_secs());
         assert_noop!(
             Identity::registrar_rebind_cid(
                 RuntimeOrigin::signed(100),
@@ -623,9 +706,8 @@ fn registrar_rebind_rejects_stale_expired_same_account_and_cross_chain_authoriza
                 cid(&cid_bytes),
                 CidSlot::Main,
                 2,
-                1,
                 test_time_secs(),
-                signature.clone(),
+                expired_signature,
             ),
             Error::<Test>::CidAuthorizationExpired
         );
@@ -637,9 +719,8 @@ fn registrar_rebind_rejects_stale_expired_same_account_and_cross_chain_authoriza
                 cid(&cid_bytes),
                 CidSlot::Main,
                 1,
-                1,
                 expires_at,
-                rebind_signature(1, &cid_bytes, 1, 1, 1, expires_at),
+                rebind_signature(1, &cid_bytes, 1, 1, expires_at),
             ),
             Error::<Test>::RebindAccountIdUnchanged
         );
@@ -653,14 +734,13 @@ fn registrar_rebind_rejects_stale_expired_same_account_and_cross_chain_authoriza
                 cid(&cid_bytes),
                 CidSlot::Main,
                 2,
-                1,
                 expires_at,
                 signature,
             ),
             Error::<Test>::InvalidRegistrarRebindSignature
         );
         assert_eq!(AccountIdByCid::<Test>::get(cid(&cid_bytes)), Some(1));
-        assert_eq!(BindingRevisionByCid::<Test>::get(cid(&cid_bytes)), Some(1));
+
     });
 }
 
@@ -680,9 +760,8 @@ fn registrar_rebind_cid_rejects_new_account_bound_to_another_cid() {
                 cid(&cid_bytes),
                 CidSlot::Main,
                 2,
-                1,
                 expires_at,
-                rebind_signature(2, &cid_bytes, 1, 2, 1, expires_at),
+                rebind_signature(2, &cid_bytes, 1, 2, expires_at),
             ),
             Error::<Test>::AccountIdAlreadyBoundToAnotherCid
         );
@@ -794,8 +873,8 @@ fn revoked_cid_rejects_self_and_registrar_rebind_without_state_changes() {
         let cid_bytes = citizen_cid_number("RV-REBIND");
         occupy_tag_as("RV-REBIND", 1);
         let expires_at = rebind_expires_at();
-        let previous_self_authorization = self_rebind_signature(1, &cid_bytes, 1, 2, 1);
-        let previous_admin_authorization = rebind_signature(2, &cid_bytes, 1, 2, 1, expires_at);
+        let previous_self_authorization = self_rebind_signature(1, &cid_bytes, 1, 2, rebind_expires_at());
+        let previous_admin_authorization = rebind_signature(2, &cid_bytes, 1, 2, expires_at);
 
         assert_ok!(Identity::revoke_cid(
             RuntimeOrigin::signed(100),
@@ -805,14 +884,14 @@ fn revoked_cid_rejects_self_and_registrar_rebind_without_state_changes() {
         ));
         let cid_number = cid(&cid_bytes);
         let record_before = CidRegistry::<Test>::get(&cid_number);
-        assert_eq!(BindingRevisionByCid::<Test>::get(&cid_number), Some(2));
+
 
         assert_noop!(
             Identity::self_rebind_cid_account_id(
                 RuntimeOrigin::signed(2),
                 cid_number.clone(),
                 CidSlot::Main,
-                1,
+                expires_at,
                 previous_self_authorization,
             ),
             Error::<Test>::CidAlreadyRevoked
@@ -825,7 +904,6 @@ fn revoked_cid_rejects_self_and_registrar_rebind_without_state_changes() {
                 cid_number.clone(),
                 CidSlot::Main,
                 2,
-                1,
                 expires_at,
                 previous_admin_authorization,
             ),
@@ -836,7 +914,7 @@ fn revoked_cid_rejects_self_and_registrar_rebind_without_state_changes() {
         assert_eq!(AccountIdByCid::<Test>::get(&cid_number), Some(1));
         assert_eq!(CidByAccountId::<Test>::get(1), Some(cid_number.clone()));
         assert_eq!(CidByAccountId::<Test>::get(2), None);
-        assert_eq!(BindingRevisionByCid::<Test>::get(&cid_number), Some(2));
+
     });
 }
 
@@ -902,22 +980,27 @@ fn citizen_identity_authorization_scale_contract_is_stable() {
     });
 }
 
-/// 内层授权不受链时间推进影响，二维码到期由签名会话处理。 / The inner authorization is not affected by the progress of chain time, and the expiration of the QR code is handled by the signature session.
+/// 链时间达到签名截止时，即使钱包名单未变也拒绝换绑。
 #[test]
-fn self_rebind_authorization_has_no_chain_clock_deadline() {
+fn self_rebind_rejects_an_expired_signature_for_the_current_wallets() {
     new_test_ext().execute_with(|| {
-        let id = citizen_cid_number("no-clock");
-        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&id)));
-        let proof = self_rebind_signature(1, &id, 1, 2, 1);
-        TEST_TIME_SECS.with(|clock| clock.set(test_time_secs() + 3600));
-        System::set_block_number(10000);
-        assert_ok!(Identity::self_rebind_cid_account_id(
-            RuntimeOrigin::signed(2),
-            cid(&id),
-            CidSlot::Main,
-            1,
-            proof,
-        ));
-        assert_eq!(BindingRevisionByCid::<Test>::get(cid(&id)), Some(2));
+        let id = citizen_cid_number("expired-wallet");
+        let number = cid(&id);
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), number.clone()));
+        let expires_at = rebind_expires_at();
+        let proof = self_rebind_signature(1, &id, 1, 2, expires_at);
+        TEST_TIME_SECS.with(|clock| clock.set(expires_at));
+        assert_noop!(
+            Identity::self_rebind_cid_account_id(
+                RuntimeOrigin::signed(2),
+                number.clone(),
+                CidSlot::Main,
+                expires_at,
+                proof,
+            ),
+            Error::<Test>::CidAuthorizationExpired
+        );
+        assert_eq!(AccountIdByCid::<Test>::get(&number), Some(1));
+        assert_eq!(CidByAccountId::<Test>::get(2), None);
     });
 }

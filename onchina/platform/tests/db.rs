@@ -258,7 +258,7 @@ macro_rules! db_tests {
 
         fn original_rows(conn: &mut postgres::Client) -> Vec<(String, Vec<serde_json::Value>)> {
             conn.query("SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace
-        AND relkind IN ('r','p') AND NOT relispartition AND relname NOT IN ('wallet') ORDER BY relname", &[]).unwrap()
+        AND relkind IN ('r','p') AND NOT relispartition AND relname NOT IN ('payproject','payreceipt','paycursor','wallet') ORDER BY relname", &[]).unwrap()
                 .into_iter().map(|row| {
                     let name: String = row.get(0);
                     // Compare the original subject columns across schema upgrades.
@@ -641,7 +641,7 @@ macro_rules! db_tests {
                     (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                         &[],
                     ).map_err(|e| e.to_string())?;
-                    for (index,expected) in [27_i64,213,50,7,301].into_iter().enumerate() {
+                    for (index,expected) in [30_i64,231,51,7,301].into_iter().enumerate() {
                         assert_eq!(counts.get::<_,i64>(index),expected);
                     }
                     for table in ["admin","member","replay","request","nonce","private"] {

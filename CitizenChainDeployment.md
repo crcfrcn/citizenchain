@@ -37,7 +37,7 @@
 
 ### 第3条　国家代码与链标识<br>Article 3. Country Code and Chain Identity
 
-- [ ] 在 `runtime/primitives/src/cid/code.rs` 的现有 `COUNTRY_CODE` 选择本国两位大写代码，例如 `*b"US"`。这是本Fork唯一的国家选择值；`COUNTRY_INFO` 自动引用该国CC58登记的六字段国家名称，不再手工维护另一套名称。<br>Select the national two-letter uppercase `COUNTRY_CODE`, for example `*b"US"`, in `runtime/primitives/src/cid/code.rs`. This is the fork’s only country selector. `COUNTRY_INFO` references the six registered CC58 name fields instead of maintaining another set of names.
+- [ ] 在 `runtime/primitives/cid/code.rs` 的现有 `COUNTRY_CODE` 选择本国两位大写代码，例如 `*b"US"`。这是本Fork唯一的国家选择值；`COUNTRY_INFO` 自动引用该国CC58登记的六字段国家名称，不再手工维护另一套名称。<br>Select the national two-letter uppercase `COUNTRY_CODE`, for example `*b"US"`, in `runtime/primitives/cid/code.rs`. This is the fork’s only country selector. `COUNTRY_INFO` references the six registered CC58 name fields instead of maintaining another set of names.
 
 - [ ] 在CC58登记本国链名、链ID、协议ID、链类型、国家名称、地址前缀、币种符号、精度、官网、签名算法及创世哈希。现有 `COUNTRY_ENTRY` 及 `core.rs` 直接读取所选条目，不在消费者重复填写。链规是登记资料的交付副本，生成时整体复用登记字段、加载时核对；实际算法能力与实际块0哈希仍须验收。介绍及网站不参与跨链准入。<br>Register the national name, chain ID, protocol ID, chain type, country names, address prefix, currency symbol, precision, website, signature algorithms and genesis hash in CC58. Existing `COUNTRY_ENTRY` and `core.rs` read that entry directly without duplicate consumer settings. The specification delivers registered metadata: generation reuses the registered fields and loading validates them. Actual algorithm support and the actual block-0 hash still require verification. Description and website remain outside cross-chain admission.
 
@@ -50,12 +50,12 @@
 | 类型 / Type | 必查文件 / Required file | 本国处理 / National action |
 |---|---|---|
 | 必改 / Required | `chains/citizenchain-xx.json`；核对 `node/src/chain.rs` / Verify `node/src/chain.rs` | 在本国冻结链规设置本国 `bootNodes`；同步本国properties及公开机构目录；加载器严格核对链规与本国登记派生身份及协议参数。 / Set national bootNodes in the national frozen specification. The generator copies all registered properties from CC58, and the loader checks national properties against that registration and actual protocol support. |
-| 核对 / Verify | `runtime/primitives/src/cid/generator.rs`、`node/guard/src/lifecycle.rs` | 人主体CID生成和校验均复用COUNTRY_CODE所选国码，无需再次替换CN字符串；本国身份数据仍按制度准备。 / Person-CID generation and validation use the selected COUNTRY_CODE without another CN-string edit; prepare national identity data under national rules. |
+| 核对 / Verify | `runtime/primitives/cid/generator.rs`、`node/guard/src/lifecycle.rs` | 人主体CID生成和校验均复用COUNTRY_CODE所选国码，无需再次替换CN字符串；本国身份数据仍按制度准备。 / Person-CID generation and validation use the selected COUNTRY_CODE without another CN-string edit; prepare national identity data under national rules. |
 | 必改 / Required | `runtime/genesis/src/config.rs` | 按第14条提供并读取本国初始化资料。 / Supply and load national initialization data under Article 14. |
 | 必改 / Required | `CitizenChainWhitepaper.md`、`runtime/public/legislation/src/constitution.scale` | 按第9条根据本国现状修订白皮书和公民宪法，采用本国语言为主、中文为辅的双语内容，并同步实际实现与展示。 / Under Article 9, adapt the whitepaper and Citizen Constitution to national conditions, using the national language as primary and Chinese as supplementary, and align the implementation and presentation. |
 | 必改 / Required | `runtime/src/apis.rs`、`runtime/primitives/src/genesis.rs` | 处理新链创世哈希自引用并冻结本国哈希、状态根。 / Resolve the new-chain genesis-hash self-reference and freeze the national hash and state root. |
 | 必改 / Required | `node/guard/src/guard.rs` | `baseline_key`、`read_baseline`、`baseline_entries` 按本国创世真实存储名读取基准。 / Read baselines from actual national genesis storage names in `baseline_key`, `read_baseline`, and `baseline_entries`. |
-| 制度变更时改 / Change with national rules | `runtime/primitives/src/constitution.rs`、`node/guard/src/constitution.rs` | 设置本国修宪公投比例、护宪人数、核心章范围和宪法记录格式。 / Set national referendum ratios, constitutional-review thresholds, core-chapter scope, and constitutional record formats. |
+| 制度变更时改 / Change with national rules | `runtime/primitives/src/genesis.rs`、`node/guard/src/constitution.rs` | 设置本国修宪公投比例、护宪人数、核心章范围和宪法记录格式。 / Set national referendum ratios, constitutional-review thresholds, core-chapter scope, and constitutional record formats. |
 | 地址变更时改 / Change with address settings | `node/desktop/src/validation.rs`、`runtime/primitives/src/account.rs` | 核对客户端提示与协议账户派生；国别和地址前缀变化后重新生成并核对本国账户表。 / Check client messages and protocol-account derivation; regenerate and verify national account tables after country or prefix changes. |
 | 配套修改 / Supporting changes | `runtime/primitives/tests/`、`runtime/tests/`、`node/src/tests/` | 更新国别、地址、机构、创世和制度测试样本，审查金标差异并保留协议兼容断言。 / Update country, address, institution, genesis, and governance fixtures; review golden changes and retain protocol-compatibility assertions. |
 
@@ -65,7 +65,7 @@
 
 ### 第5条　行政区与身份目录<br>Article 5. Administrative Regions and Identity Directories
 
-- [ ] 替换 `runtime/primitives/src/cid/code.rs`、`runtime/primitives/src/country/`、`runtime/primitives/src/cid/official.rs` 中的本国区划、机构目录和 CID 规则，核对数组长度、地区数量及派生结果。<br>Replace administrative regions, institution directories, and CID rules in `runtime/primitives/src/cid/code.rs`, `runtime/primitives/src/country/`, `runtime/primitives/src/cid/official.rs`, and `runtime/primitives/src/cid/official.rs`. Verify array lengths, region counts, and derived results.
+- [ ] 替换 `runtime/primitives/cid/code.rs`、`runtime/primitives/country/`、`runtime/primitives/cid/official.rs` 中的本国区划、机构目录和 CID 规则，核对数组长度、地区数量及派生结果。<br>Replace administrative regions, institution directories, and CID rules in `runtime/primitives/cid/code.rs`, `runtime/primitives/country/`, `runtime/primitives/cid/official.rs`, and `runtime/primitives/cid/official.rs`. Verify array lengths, region counts, and derived results.
 
 - [ ] 部署机构服务时，替换 `onchina/platform/codes/china.sqlite`、`onchina/platform/codes/mod.rs` 及注册局相关区划调用点，核对链上地址目录哈希和机构辖区规则。<br>When deploying institution services, replace `onchina/platform/codes/china.sqlite`, `onchina/platform/codes/mod.rs`, and related registry region consumers. Verify the on-chain address-directory hash and institutional jurisdiction rules.
 
@@ -75,11 +75,11 @@
 
 ### 第7条　席位、阈值与升级权限<br>Article 7. Seats, Thresholds, and Upgrade Authority
 
-- [ ] 在 `runtime/primitives/src/count.rs`、`runtime/primitives/src/skeleton.rs`、`runtime/votingengine/`、`runtime/src/configs.rs` 设置本国席位、内部阈值、联合票重、通过条件和时限，同步投票及权限消费点。<br>Configure national seats, internal thresholds, joint voting weights, approval conditions, and time limits in `runtime/primitives/src/count.rs`, `runtime/primitives/src/skeleton.rs`, `runtime/votingengine/`, and `runtime/src/configs.rs`. Update the voting and permission consumers accordingly.
+- [ ] 在 `runtime/primitives/src/count.rs`、`runtime/primitives/src/institution.rs`、`runtime/votingengine/`、`runtime/src/configs.rs` 设置本国席位、内部阈值、联合票重、通过条件和时限，同步投票及权限消费点。<br>Configure national seats, internal thresholds, joint voting weights, approval conditions, and time limits in `runtime/primitives/src/count.rs`, `runtime/primitives/src/institution.rs`, `runtime/votingengine/`, and `runtime/src/configs.rs`. Update the voting and permission consumers accordingly.
 
 - [ ] 在 `runtime/genesis/src/lib.rs`、`runtime/governance/upgrade/src/lib.rs` 确认开发期和运行期阶段设置、开发升级权限及正式升级流程。<br>Confirm development and operational phase settings, development upgrade authority, and the formal upgrade procedure in `runtime/genesis/src/lib.rs` and `runtime/governance/upgrade/src/lib.rs`.
 
-修宪规则沿用 `runtime/primitives/src/constitution.rs` 中的 `referendum_passed` 和 `CONSTITUTION_GUARD_APPROVAL_THRESHOLD` 等现有定义；各国按本国制度设置参与比例、通过比例及护宪人数，并同步宪法正文、席位和测试。<br>Use existing definitions such as referendum_passed and CONSTITUTION_GUARD_APPROVAL_THRESHOLD in runtime/primitives/src/constitution.rs. Each country sets participation, approval, and constitutional-review thresholds under its own rules and aligns constitutional text, seats, and tests.
+修宪规则沿用 `runtime/primitives/src/genesis.rs` 中的 `referendum_passed` 和 `CONSTITUTION_GUARD_APPROVAL_THRESHOLD` 等现有定义；各国按本国制度设置参与比例、通过比例及护宪人数，并同步宪法正文、席位和测试。<br>Use existing definitions such as referendum_passed and CONSTITUTION_GUARD_APPROVAL_THRESHOLD in runtime/primitives/src/genesis.rs. Each country sets participation, approval, and constitutional-review thresholds under its own rules and aligns constitutional text, seats, and tests.
 
 ### 第8条　发行、销毁与费用<br>Article 8. Issuance, Destruction, and Fees
 

@@ -1017,7 +1017,7 @@
   "reviewAddressNameCode": "Kod nama alamat",
   "reviewVoteChoice": "Pilihan undi",
   "reviewDeletionBatch": "Kumpulan pemadaman",
-  "reviewBindingRevision": "Versi pemautan akaun",
+
   "reviewAddressCatalogHash": "Hash katalog alamat",
   "reviewSexOnCitizenRecord": "Jantina dalam rekod warganegara",
   "reviewFinalDeploymentConfigurationSha": "Cincang SHA-256 bagi konfigurasi penggunaan akhir",
@@ -1026,7 +1026,7 @@
   "reviewEffectiveTimestamp": "Cap masa mula berkuat kuasa",
   "reviewEligibleVoterCount": "Kiraan pengundi yang layak",
   "reviewExecutingNationalChain": "Rantaian negara yang menjalankan operasi",
-  "reviewExpectedBindingRevision": "Versi pemautan akaun yang dijangka",
+
   "reviewPreRegistrationInstitutionFingerprint": "Cap jari keadaan institusi sebelum pendaftaran",
   "reviewEstimatedFee": "Anggaran bayaran",
   "reviewFullInstitutionNameIn281": "Nama institusi penuh dalam bahasa Inggeris",

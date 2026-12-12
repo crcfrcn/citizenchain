@@ -1,8 +1,8 @@
-//! 私有费用取整算法与公开费率的原单元测试。 / The original unit test of the private cost consolidation algorithm and the public rate.
+//! 验证费用公式、取整和分账。 / Check fee formulas, rounding, and distribution.
 
 use super::*;
 
-/// 链上手续费三方分账必须等于 100%。 / The three-party split of the on-chain handling fee must be equal to 100%.
+/// 三方分账合计为 100%。 / The three shares sum to 100%.
 #[test]
 fn onchain_fee_percents_sum_to_100() {
     assert_eq!(
@@ -11,13 +11,13 @@ fn onchain_fee_percents_sum_to_100() {
     );
 }
 
-/// 投票统一价为 1 元。 / The unified price of voting is 1 yuan.
+/// 每次投票收取 1 元。 / Each vote costs one yuan.
 #[test]
 fn shared_fee_equals_one_yuan() {
     assert_eq!(FLAT_FEE, 100);
 }
 
-/// 链下费率上下限合法。 / The upper and lower limits of the off-chain rate are legal.
+/// 校验链下费率范围。 / Validate the off-chain rate range.
 #[test]
 fn offchain_rate_bounds_consistent() {
     assert!(
@@ -26,13 +26,13 @@ fn offchain_rate_bounds_consistent() {
     );
 }
 
-/// 链上费率必须大于 0。 / The on-chain rate must be greater than 0.
+/// 链上费率必须为正。 / The on-chain rate must be positive.
 #[test]
 fn onchain_rate_positive() {
     assert!(ONCHAIN_FEE_RATE.deconstruct() > 0);
 }
 
-/// tip 永远为零，任何非零输入必须由收费执行器直接拒绝。 / Tip is always zero, and any non-zero input must be directly rejected by the toll executor.
+/// 只允许零 tip。 / Only a zero tip is allowed.
 #[test]
 fn transaction_tip_is_disabled() {
     assert_eq!(TRANSACTION_TIP, 0);
@@ -55,7 +55,7 @@ fn onchain_fee_handles_u128_max_without_distortion() {
     );
 }
 
-/// 链下费率 Perbill 到 bp 的换算保持稳定。 / The conversion of the off-chain rate Perbill to bp remains stable.
+/// 校验 Perbill 到基点的换算。 / Verify conversion from Perbill to basis points.
 #[test]
 fn offchain_perbill_to_bp_conversion_stable() {
     assert_eq!(OFFCHAIN_FEE_RATE_MIN.deconstruct() / 100_000, 1);
@@ -72,7 +72,7 @@ fn transfer_fee_goldens_and_per_item_rounding() {
     assert!(calculate_transfer_fee(u128::MAX,true)>0);
 }
 
-/// LP费独立于转账费，默认千分之一。 / LP fees are independent of transfer fees and default to one per thousand.
+/// LP 费独立按千分之一计。 / The separate LP fee is one per thousand.
 #[test]
 fn exchange_lp_fee_is_one_per_thousand() {
     assert_eq!(EXCHANGE_LP_FEE.deconstruct(), 1_000);
@@ -80,7 +80,7 @@ fn exchange_lp_fee_is_one_per_thousand() {
     assert_eq!(ONCHAIN_MIN_FEE, 10);
 }
 
-/// 同面额跨链计费以发行精度对齐本币，极小额仍执行本链最低费。 / Nominal cross-chain fee bases align issuer precision, retaining the local minimum on tiny amounts.
+/// 换算同面额精度后按本链最低费计。 / Align face-value precision and apply the local minimum fee.
 #[test]
 fn crosschain_nominal_fee_bases_and_overflow_are_exact() {
     for (amount,issued,local,base,fee) in [
@@ -99,7 +99,7 @@ fn crosschain_nominal_fee_bases_and_overflow_are_exact() {
     assert_eq!(transfer_fee_base(1,2,19),None);
 }
 
-/// 费用金标同时供各国Fork与节点核对，不改变已有调用字节金标。 / Fee vectors are shared with forks and nodes without changing existing call encodings.
+/// 按共享金标核对费用。 / Compare fees with shared golden vectors.
 #[test]
 fn crosschain_fee_fixture_contracts() {
     let fixture:serde_json::Value=serde_json::from_str(include_str!("fixtures/call.json")).unwrap();

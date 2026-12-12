@@ -983,7 +983,7 @@
   "reviewAssetOriginChainGenesis": "Хеш генезис-блока вихідної мережі активу",
   "reviewDeletionBatch": "Пакет видалення",
   "reviewBillingPeriod": "Розрахунковий період",
-  "reviewBindingRevision": "Версія прив’язки",
+
   "reviewAddressCatalogHash": "Хеш каталогу адрес",
   "reviewAddressCatalogVersion": "Версія каталогу адрес",
   "reviewChallengeId": "ID виклику",
@@ -997,7 +997,7 @@
   "reviewEligibleVoterCount": "Кількість виборців, які мають право голосу",
   "reviewExecutingNationalChain": "Блокчейн країни, у якому виконується операція",
   "reviewExecutiveInstitutionCid": "Виконавча установа CID",
-  "reviewExpectedBindingRevision": "Очікувана версія прив’язки",
+
   "reviewPreRegistrationInstitutionFingerprint": "Відбиток стану установи до реєстрації",
   "reviewExpirationTime": "Час закінчення строку дії",
   "reviewEstimatedFee": "Орієнтовна комісія",
