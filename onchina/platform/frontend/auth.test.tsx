@@ -191,7 +191,7 @@ describe('三档鉴权的前端头部组装', () => {
   });
 });
 describe('实际业务认证', () => {
-const auth = {personCid:'fixture-person',bindingRevision:'1',roleCode:'REPRESENTATIVE',institutionCidNumber:'fixture-institution', accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
+const auth = {personCid:'fixture-person',walletEpoch:'1',roleCode:'REPRESENTATIVE',institutionCidNumber:'fixture-institution', accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
 it('直接治理commit取一次Passkey，普通grant commit不重复取', async () => {
     const { assertPasskey } = await import('./auth');
     const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 0, data: {} })));
@@ -209,7 +209,7 @@ it('直接治理commit取一次Passkey，普通grant commit不重复取', async 
   });
 });
 describe('实际业务认证', () => {
-const auth = {personCid:'fixture-person',bindingRevision:'1',roleCode:'REPRESENTATIVE',institutionCidNumber:'fixture-institution', accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
+const auth = {personCid:'fixture-person',walletEpoch:'1',roleCode:'REPRESENTATIVE',institutionCidNumber:'fixture-institution', accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
 it('Passkey被取消时不得发送业务写请求', async () => {
     const { assertPasskey } = await import('./auth');
     const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 0, data: {} })));
@@ -221,7 +221,7 @@ it('Passkey被取消时不得发送业务写请求', async () => {
   });
 });
 describe('机构治理真实请求', () => {
-const auth = {personCid:'fixture-person',bindingRevision:'1',roleCode:'REPRESENTATIVE',institutionCidNumber:'fixture-institution', accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
+const auth = {personCid:'fixture-person',walletEpoch:'1',roleCode:'REPRESENTATIVE',institutionCidNumber:'fixture-institution', accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
 it('机构治理准备等待一次Passkey，保留请求且失败不重试', async () => {
     const { assertPasskey } = await import('./auth');
     const { prepareInstitutionGovernance } = await import('./orgs');
@@ -290,10 +290,10 @@ describe('人员当前绑定和岗位登录存储', () => {
     const {readStoredAuth,writeStoredAuth}=await import('./auth');
     const values=new Map<string,string>();
     vi.stubGlobal('sessionStorage',{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v),removeItem:(k:string)=>values.delete(k)});
-    const complete={bindingRevision:'9007199254740993',personCid:'fixture-person',roleCode:'REGISTRAR',setupRequired:false,accessToken:'original-token',accountId:'0x'+'11'.repeat(32),institutionCidNumber:'original-CID',institutionCode:'FRG',familyName:'测',givenName:'试'};
+    const complete={walletEpoch:'9007199254740993',personCid:'fixture-person',roleCode:'REGISTRAR',setupRequired:false,accessToken:'original-token',accountId:'0x'+'11'.repeat(32),institutionCidNumber:'original-CID',institutionCode:'FRG',familyName:'测',givenName:'试'};
     try {
       writeStoredAuth(complete);expect(readStoredAuth()).toEqual(complete);
-      for(const bad of [{...complete,bindingRevision:undefined},{...complete,bindingRevision:0},{...complete,bindingRevision:'-1'},{...complete,bindingRevision:'18446744073709551616'},{...complete,personCid:undefined},{...complete,roleCode:undefined},{...complete,walletRevision:'0'}]) {
+      for(const bad of [{...complete,walletEpoch:undefined},{...complete,walletEpoch:0},{...complete,walletEpoch:'-1'},{...complete,walletEpoch:'340282366920938463463374607431768211456'},{...complete,personCid:undefined},{...complete,roleCode:undefined},{...complete,walletRevision:'0'}]) {
         values.set('onchina_admin_auth',JSON.stringify(bad));expect(readStoredAuth()).toBeNull();
       }
     }finally{vi.unstubAllGlobals();}

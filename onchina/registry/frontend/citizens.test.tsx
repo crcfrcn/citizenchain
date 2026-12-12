@@ -64,7 +64,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
   const account = (byte: string) => '0x' + byte.repeat(32);
   async function mount(options: {
     identity?: Level; failedBinding?: boolean; inactiveBinding?: boolean;
-    initialFailure?: boolean; delayedFirst?: boolean; stableRevision?: boolean; missingBackups?: boolean;
+    initialFailure?: boolean; delayedFirst?: boolean; stableWallet?: boolean; missingBackups?: boolean;
     canWrite?: boolean; underAge?: boolean; rejectAdmin?: boolean; conflictAt?: 'prepare' | 'complete';
   } = {}) {
     vi.resetModules();
@@ -114,9 +114,9 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     let release!: (level: Level) => void;
     const response = (data: unknown) => new Response(JSON.stringify({ code: 0, data }));
     const binding = (cid: string, level: Level) => ({ cidNumber: cid, cidStatus: 'ACTIVE',
-      bindingActive: !(reads > 1 && options.inactiveBinding), accountId: rebound ? wallets[0] : reads === 1 || options.stableRevision ? account('22') : account('33'),
+      bindingActive: !(reads > 1 && options.inactiveBinding), accountId: rebound ? wallets[0] : reads === 1 || options.stableWallet ? account('22') : account('33'),
       backups: options.missingBackups ? null : [wallets[1], wallets[2]],
-      bindingRevision: options.stableRevision ? 1 : reads, votingIdentity: level !== 'none', candidateIdentity: level === 'candidate',
+      votingIdentity: level !== 'none', candidateIdentity: level === 'candidate',
       finalizedBlockNumber: reads, finalizedBlockHash: 'fixture-block', genesisHash: 'fixture-genesis' });
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       const path = String(url);
@@ -145,7 +145,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       throw new Error('unexpected request: ' + path);
     });
     const auth = { setupRequired: false, accessToken: 'fixture-session', accountId: account('44'), institutionCidNumber: 'fixture-registry', institutionCode: 'FRG' };
-    const citizen = { cidNumber: 'fixture-citizen', accountId: account('22'), bindingRevision: 1, citizenBirthDate: options.underAge ? '2015-01-01' : '1990-01-01', citizenStatus: 'NORMAL', identityStatus: 'NORMAL', votingEligible: true };
+    const citizen = { cidNumber: 'fixture-citizen', accountId: account('22'), citizenBirthDate: options.underAge ? '2015-01-01' : '1990-01-01', citizenStatus: 'NORMAL', identityStatus: 'NORMAL', votingEligible: true };
     const onUpdated = vi.fn();
     const { createRoot } = await import('react-dom/client');
     const { CitizenDetailPage } = await import('./citizens');
@@ -209,7 +209,8 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       expect(document.querySelectorAll('.ant-descriptions table')).toHaveLength(2);
       for (const label of document.querySelectorAll<HTMLElement>('.ant-descriptions-item-label')) expect(label.style.width).toBe('120px');
       // 检查布局合同；jsdom不进行像素排版，不将DOM样式断言冒充实屏测量。 / Check the layout contract; jsdom does not carry out pixel typesetting, and does not measure the DOM style assertions to fill the screen.
-      expect(document.querySelectorAll('.citizen-details .ant-descriptions-row')).toHaveLength(18);
+      expect(document.querySelectorAll('.citizen-details .ant-descriptions-row')).toHaveLength(17);
+      expect(document.body.textContent).not.toContain('绑定版本');
       for (const cell of document.querySelectorAll<HTMLElement>('.citizen-details th, .citizen-details td')) {
         expect(cell.style.height).toBe('40px'); expect(cell.style.boxSizing).toBe('border-box');
         expect(cell.style.lineHeight).toBe('20px'); expect(cell.style.padding).toBe('8px 16px');
@@ -279,7 +280,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
   }, 15000);
   for (const target of ['投票身份', '竞选身份'] as const) {
     browserTest(`未上链选择${target}后蓝签名，沿用最新账户、公民授权、一次密钥和管理员冷签`, async () => {
-      const c = await mount({ stableRevision: true });
+      const c = await mount({ stableWallet: true });
       try {
         await c.choose(target);
         expect(c.action().disabled).toBe(false); expect(c.action().style.color).toBe('rgb(22, 119, 255)');
@@ -295,13 +296,13 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         expect(c.input().disabled).toBe(true);
         expect(c.action().textContent).toContain(level === 'candidate' ? '签名' : '更换');
         expect(c.action().disabled).toBe(level === 'candidate');
-        expect(c.row('绑定版本').textContent).toContain('1');
+        expect(document.body.textContent).not.toContain('绑定版本');
         expect(c.error).not.toHaveBeenCalled();
       } finally { await c.dispose(); }
     }, 15000);
   }
   browserTest('签名钱包选项只显示三个钱包地址', async () => {
-    const c = await mount({ stableRevision: true });
+    const c = await mount({ stableWallet: true });
     try {
       await c.choose('投票身份');
       await c.click('签名', '身份上链');
@@ -338,7 +339,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     } finally { await c.dispose(); }
   }, 15000);
   browserTest('投票身份红更换只解锁，选竞选后才蓝签名，完成后永久锁定该控件', async () => {
-    const c = await mount({ identity: 'voting', stableRevision: true });
+    const c = await mount({ identity: 'voting', stableWallet: true });
     try {
       expect(c.input().disabled).toBe(true); expect(c.action().className).toContain('ant-btn-dangerous');
       const reads = c.fetcher.mock.calls.length;
@@ -354,7 +355,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       await c.signIdentity(); await c.click('模拟公民回签');
       expect(c.row('身份上链').textContent).toContain('竞选身份');
       expect(c.input().disabled).toBe(true); expect(c.action().disabled).toBe(true);
-      expect(c.row('绑定版本').textContent).toContain('1');
+      expect(document.body.textContent).not.toContain('绑定版本');
       const count = c.writes().length; await c.signIdentity();
       expect(c.writes()).toHaveLength(count); expect(c.assertion).toHaveBeenCalledTimes(1);
     } finally { await c.dispose(); }

@@ -8,7 +8,7 @@ import type { GovernanceState, InstitutionRegistrationInput } from '@gmb/onchina
 
 
 const regPerson=(n:number)=>`CN220-CTZN2-${String(198805200+n).padStart(9,'0')}-2026`;
-const regIdentity={personCid:regPerson(8),bindingRevision:'1',roleCode:'R_REGISTRAR',actorInstitutionCid:'ZS001-FRG07-249474503-2026'};
+const regIdentity={personCid:regPerson(8),walletEpoch:'1',roleCode:'R_REGISTRAR',actorInstitutionCid:'ZS001-FRG07-249474503-2026'};
 
 describe('机构本地资料与照片写入', () => {
   it('保存资料和上传照片只取一次Passkey，不请求冷签prepare或commit', async () => {

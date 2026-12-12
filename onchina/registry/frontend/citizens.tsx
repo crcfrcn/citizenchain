@@ -44,7 +44,6 @@ export type CitizenRow = {
   citizenSex: CitizenSex;
   citizenBirthDate: string;
   accountId?: string | null;
-  bindingRevision: number;
   bindingBlockNumber?: number | null;
   bindingBlockHash?: string | null;
   citizenStatus: CitizenState;
@@ -285,7 +284,6 @@ export type FinalizedCitizenBinding = {
   bindingActive: boolean;
   accountId?: string | null;
   backups: [string, string] | null;
-  bindingRevision?: number | null;
   votingIdentity: boolean;
   candidateIdentity: boolean;
   registrarCidNumber?: string | null;
@@ -1171,7 +1169,7 @@ function CitizenDetailContent({
     typeof ageYears === 'number' &&
     ageYears >= 16;
 
-  // 竞选身份同时持有投票身份，必须优先按竞选处理；钱包版本不是身份等级版本。 / If the campaign status also holds the voting status, it must be handled first according to the campaign; the wallet version is not the identity level version.
+  // 竞选身份同时持有投票身份，优先按竞选身份处理。
   const actualIdentity = binding?.candidateIdentity ? 'candidate' : binding?.votingIdentity ? 'voting' : null;
   const choice = identityChoice?.source === (actualIdentity ?? 'none') ? identityChoice : null;
   const editingIdentity = actualIdentity === 'voting' && !!choice?.editing;
@@ -1212,7 +1210,6 @@ function CitizenDetailContent({
       const next: CitizenRow = {
         ...currentRef.current,
         accountId,
-        bindingRevision: binding.bindingRevision ?? 0,
         bindingBlockNumber: binding.finalizedBlockNumber,
         bindingBlockHash: binding.finalizedBlockHash,
       };
@@ -1517,7 +1514,6 @@ function CitizenDetailContent({
                   }}>{changingIdentity ? '更换' : '签名'}</Button>
               </div>
             </Descriptions.Item>
-            <Descriptions.Item label="绑定版本"><DetailValue value={current.bindingRevision || '-'} /></Descriptions.Item>
             <Descriptions.Item label="绑定区块号">
               <DetailValue value={current.bindingBlockNumber} />
             </Descriptions.Item>

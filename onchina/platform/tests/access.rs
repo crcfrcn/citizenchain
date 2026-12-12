@@ -68,7 +68,7 @@ macro_rules! access_tests {
             town: Option<&str>,
         ) -> AdminAuthContext {
             AdminAuthContext {
-                binding_revision: "1".into(),
+                wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
                 role_code: "REGISTRAR".into(),
                 account_id: "0x1111111111111111111111111111111111111111111111111111111111111111"

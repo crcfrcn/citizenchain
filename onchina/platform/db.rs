@@ -120,6 +120,22 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
                   END
               ) IS TRUE)",
     },
+    SchemaChange {
+        target: SchemaVersion { version: 9, tables: 27, columns: 213 },
+        sql: "DELETE FROM session WHERE payload_json ? 'bindingRevision';
+              ALTER TABLE credential RENAME COLUMN binding_revision TO wallet_epoch;
+              ALTER TABLE ceremony RENAME COLUMN binding_revision TO wallet_epoch;
+              ALTER TABLE assertion RENAME COLUMN binding_revision TO wallet_epoch;
+              ALTER TABLE citizen DROP COLUMN binding_revision;
+              CREATE TABLE wallet (
+                  genesis_hash BYTEA NOT NULL CHECK (octet_length(genesis_hash) = 32),
+                  person_cid TEXT NOT NULL,
+                  wallet_epoch TEXT NOT NULL UNIQUE CHECK (wallet_epoch ~ '^[1-9][0-9]{19,38}$'),
+                  checked_height BIGINT NOT NULL CHECK (checked_height BETWEEN 0 AND 4294967295),
+                  checked_hash BYTEA NOT NULL CHECK (octet_length(checked_hash) = 32),
+                  PRIMARY KEY (genesis_hash, person_cid)
+              )",
+    },
 ];
 
 fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {

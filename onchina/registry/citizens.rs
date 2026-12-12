@@ -217,10 +217,10 @@ pub(crate) mod admin_entry {
         onchain_tx_hash: &str,
         finalized: &FinalizedCitizenIdentity,
     ) -> Result<CitizenRecord, String> {
-        // 落库的账户与 revision 一律取自 finalized 链读快照,不取请求体、也不取本地投影: / The account and revision of the library are all taken from the finalized chain reading snapshot, without the request body or the local projection:
+        // 本地档案的账户和区块锚点均来自同一最终块。
         // 本地档案是链上绑定的投影,来源必须唯一。绑定无效(号未占/已吊销/无当前账户)时 / The local file is a projection bound on the chain, and the source must be unique. When the binding is invalid (the number is not occupied/revoked/no current account)
         // fail-closed 直接拒,绝不落一条 account_id 为空或指向旧账户的档案。 / Fail-closed directly reject, and never leave a file with account_id empty or pointing to the old account.
-        let Some((citizen_account_id, binding_revision)) = finalized.active_binding() else {
+        let Some(citizen_account_id) = finalized.active_binding() else {
             return Err("finalized CID 绑定无效".into());
         };
         // 账户与块哈希统一按规范账户文本落库:小写 0x + 十六进制。 / Account and block hash are unified according to the standard account text library: lowercase 0x + hexadecimal.
@@ -258,7 +258,6 @@ pub(crate) mod admin_entry {
             citizen_birth_date: citizen_birth_date.clone(),
             // 占即绑:占号阶段就绑定用户钱包账户(链上 occupy_cid 已绑)。 / Occupy and bind: bind the user's wallet account in the account stage (occupy_cid on the chain has been bound).
             account_id: Some(citizen_account_id),
-            binding_revision,
             binding_block_number: Some(i64::from(finalized.finalized_block_number)),
             binding_block_hash: Some(binding_block_hash),
             citizen_status: CitizenStatus::Normal,
@@ -426,7 +425,7 @@ pub(crate) mod admin_entry {
                     .query_opt(
                         "SELECT COALESCE(row_id, 0), cid_number, passport_no, family_name,
                             given_name, citizen_sex, birth_date, account_id,
-                            binding_revision, binding_block,
+                            binding_block,
                             binding_hash, citizen_status, voting_eligible,
                             valid_from, valid_until, status_at,
                             province_code, city_code, town_code,
@@ -466,6 +465,21 @@ pub(crate) mod admin_entry {
         }
     }
 
+    pub(crate) fn check_binding_observation(
+        current: &CitizenRecord,
+        height: Option<i64>,
+        hash: Option<&str>,
+        account: Option<&str>,
+    ) -> Result<(), String> {
+        if current.binding_block_number > height
+            || (current.binding_block_number.is_some() && current.binding_block_number == height
+                && (current.binding_block_hash.as_deref() != hash || current.account_id.as_deref() != account))
+        {
+            return Err(format!("CID {} finalized binding checkpoint conflict", current.cid_number));
+        }
+        Ok(())
+    }
+
     pub(crate) fn citizen_record_from_row(row: &postgres::Row) -> CitizenRecord {
         let id: i64 = row.get(0);
         CitizenRecord {
@@ -477,28 +491,27 @@ pub(crate) mod admin_entry {
             citizen_sex: row.get(5),
             citizen_birth_date: row.get(6),
             account_id: row.get(7),
-            binding_revision: u64::try_from(row.get::<_, i64>(8)).unwrap_or(0),
-            binding_block_number: row.get(9),
-            binding_block_hash: row.get(10),
-            citizen_status: citizen_status_from_db(row.get::<_, String>(11).as_str()),
-            voting_eligible: row.get(12),
-            passport_valid_from: row.get(13),
-            passport_valid_until: row.get(14),
-            status_updated_at: row.get(15),
-            province_code: row.get(16),
-            city_code: row.get(17),
-            town_code: row.get(18),
-            birth_province_code: row.get(19),
-            birth_city_code: row.get(20),
-            birth_town_code: row.get(21),
-            archive_hash: row.get(22),
-            onchain_tx_hash: row.get(23),
-            onchain_block_number: row.get(24),
-            onchain_at: row.get(25),
-            creator_account_id: row.get(26),
-            created_at: row.get(27),
-            updater_account_id: row.get(28),
-            updated_at: row.get(29),
+            binding_block_number: row.get(8),
+            binding_block_hash: row.get(9),
+            citizen_status: citizen_status_from_db(row.get::<_, String>(10).as_str()),
+            voting_eligible: row.get(11),
+            passport_valid_from: row.get(12),
+            passport_valid_until: row.get(13),
+            status_updated_at: row.get(14),
+            province_code: row.get(15),
+            city_code: row.get(16),
+            town_code: row.get(17),
+            birth_province_code: row.get(18),
+            birth_city_code: row.get(19),
+            birth_town_code: row.get(20),
+            archive_hash: row.get(21),
+            onchain_tx_hash: row.get(22),
+            onchain_block_number: row.get(23),
+            onchain_at: row.get(24),
+            creator_account_id: row.get(25),
+            created_at: row.get(26),
+            updater_account_id: row.get(27),
+            updated_at: row.get(28),
         }
     }
 
@@ -952,14 +965,12 @@ pub(crate) mod admin_entry {
             let citizen_status = citizen_status_text(&record.citizen_status);
             // 所有新增入口共用原子计数器；同一 CID 在同一事务中串行，既有 ID 永不改写。 / All new entrances share an atomic counter; the same CID is serialised in the same transaction, and the existing ID is never rewritten.
             Self::lock_citizen_conn(conn, &cid_number)?;
-            // 先检查修订号再更新 ids/subjects/护照索引，拒绝旧快照时整个事务均不得留下副作用。 / Check the revision number first and then update the ids/subjects/passport index. When rejecting the old snapshot, the whole transaction should not leave any side effects.
+            // 更新其他表之前先拒绝旧块和同高度冲突，确保事务无副作用。
             if let Some(current) = Self::find_citizen_by_cid_conn(conn, &cid_number)? {
-                if current.binding_revision > record.binding_revision
-                    || (current.binding_revision == record.binding_revision
-                        && current.account_id != record.account_id)
-                {
-                    return Err("citizen binding revision conflict".to_string());
-                }
+                check_binding_observation(
+                    &current, record.binding_block_number, record.binding_block_hash.as_deref(),
+                    record.account_id.as_deref(),
+                )?;
             }
             let existing_id = conn
                 .query_opt(
@@ -973,8 +984,6 @@ pub(crate) mod admin_entry {
                 Some(id) => id,
                 None => Self::allocate_citizen_id_conn(conn)?,
             };
-            let binding_revision = i64::try_from(record.binding_revision)
-                .map_err(|_| "citizen binding revision exceeds i64".to_string())?;
             Self::upsert_target_id_row(
                 conn,
                 cid_number.as_str(),
@@ -1016,7 +1025,7 @@ pub(crate) mod admin_entry {
                     "INSERT INTO citizen (
                 cid_number, passport_no, family_name, given_name,
                 citizen_sex, birth_date, province_code, city_code, row_id,
-                account_id, binding_revision, binding_block,
+                account_id, binding_block,
                 binding_hash, citizen_status, voting_eligible, valid_from,
                 valid_until, status_at, town_code, birth_province, birth_city,
                 birth_town, archive_hash, tx_hash, block_number, onchain_at,
@@ -1024,8 +1033,7 @@ pub(crate) mod admin_entry {
              ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
                 $11, $12, $13, $14, $15, $16, $17, $18, $19,
-                $20, $21, $22, $23, $24, $25, $26, $27, $28,
-                $29, $30
+                $20, $21, $22, $23, $24, $25, $26, $27, $28, $29
              )
              ON CONFLICT (province_code, cid_number) DO UPDATE SET
                 passport_no = EXCLUDED.passport_no,
@@ -1036,7 +1044,6 @@ pub(crate) mod admin_entry {
                 city_code = EXCLUDED.city_code,
                 row_id = EXCLUDED.row_id,
                 account_id = EXCLUDED.account_id,
-                binding_revision = EXCLUDED.binding_revision,
                 binding_block = EXCLUDED.binding_block,
                 binding_hash = EXCLUDED.binding_hash,
                 citizen_status = EXCLUDED.citizen_status,
@@ -1054,9 +1061,10 @@ pub(crate) mod admin_entry {
                 onchain_at = EXCLUDED.onchain_at,
                 updater_account = EXCLUDED.updater_account,
                 updated_at = EXCLUDED.updated_at
-             WHERE citizen.binding_revision < EXCLUDED.binding_revision
+             WHERE citizen.binding_block IS NULL OR citizen.binding_block < EXCLUDED.binding_block
                 OR (
-                    citizen.binding_revision = EXCLUDED.binding_revision
+                    citizen.binding_block IS NOT DISTINCT FROM EXCLUDED.binding_block
+                    AND citizen.binding_hash IS NOT DISTINCT FROM EXCLUDED.binding_hash
                     AND citizen.account_id IS NOT DISTINCT FROM EXCLUDED.account_id
                 )",
                     &[
@@ -1070,7 +1078,6 @@ pub(crate) mod admin_entry {
                         &city_code,
                         &id,
                         &record.account_id,
-                        &binding_revision,
                         &record.binding_block_number,
                         &record.binding_block_hash,
                         &citizen_status,
@@ -1168,7 +1175,7 @@ pub(crate) mod admin_entry {
                     .query(
                         "SELECT COALESCE(c.row_id, 0), c.cid_number, c.passport_no, c.family_name,
                                     c.given_name, c.citizen_sex, c.birth_date,
-                                    c.account_id, c.binding_revision,
+                                    c.account_id,
                                     c.binding_block,
                                     c.binding_hash,
                                     c.citizen_status, c.voting_eligible,
@@ -1300,9 +1307,6 @@ pub(crate) mod admin_entry {
                         &cid_number,
                         &session.account_id,
                         &tx_hash,
-                        snapshot
-                            .binding_revision
-                            .ok_or("finalized binding revision missing")?,
                         snapshot.finalized_block_number,
                         &format!("0x{}", hex::encode(snapshot.finalized_block_hash)),
                     )?;
@@ -1450,7 +1454,7 @@ pub(crate) mod chain_identity {
         pub(crate) binding_active: bool,
         pub(crate) account_id: Option<String>,
         pub(crate) backups: Option<[String; 2]>,
-        pub(crate) binding_revision: Option<u64>,
+
         pub(crate) voting_identity: bool,
         pub(crate) candidate_identity: bool,
         pub(crate) registrar_cid_number: Option<String>,
@@ -1493,7 +1497,7 @@ pub(crate) mod chain_identity {
         // 当前有效控制钱包；吊销后必须为空，禁止把旧账户继续展示成当前授权。 / The current effective control of the wallet; it must be empty after revocation, and it is forbidden to continue to display the old account as the current authorization.
         let active_binding = snapshot.active_binding();
         let binding_active = active_binding.is_some();
-        let account_id = active_binding.map(|(account_id, _)| format!("0x{}", hex::encode(account_id)));
+        let account_id = active_binding.map(|account_id| format!("0x{}", hex::encode(account_id)));
         let backups = if binding_active {
             snapshot.backups.map(|accounts| accounts.map(|account| format!("0x{}", hex::encode(account))))
         } else {
@@ -1508,7 +1512,7 @@ pub(crate) mod chain_identity {
                 binding_active,
                 account_id,
                 backups,
-                binding_revision: snapshot.binding_revision,
+
                 voting_identity: snapshot.voting.is_some(),
                 candidate_identity: snapshot.candidate.is_some(),
                 registrar_cid_number: snapshot
@@ -2005,7 +2009,7 @@ pub(crate) mod chain_identity {
                 .query_opt(
                     "SELECT COALESCE(row_id, 0), cid_number, passport_no, family_name,
                             given_name, citizen_sex, birth_date, account_id,
-                            binding_revision, binding_block,
+                            binding_block,
                             binding_hash, citizen_status, voting_eligible,
                             valid_from, valid_until, status_at,
                             province_code, city_code, town_code,
@@ -2084,7 +2088,7 @@ pub(crate) mod chain_identity {
                 "签名钱包已不在该公民当前绑定中，请重新选择钱包",
             )
         };
-        let (main, _) = snapshot.active_binding().ok_or_else(conflict)?;
+        let main = snapshot.active_binding().ok_or_else(conflict)?;
         let signer_account = parse_account_id_bytes(&signer.account_id).ok_or_else(conflict)?;
         if !(0..3).any(|slot| snapshot.account_at_slot(slot) == Some(signer_account)) {
             return Err(conflict());
@@ -3037,9 +3041,7 @@ pub(crate) mod model {
         pub(crate) citizen_birth_date: String,
         #[serde(default)]
         pub(crate) account_id: Option<String>,
-        /// finalized 当前绑定版本；0 只允许表示尚未上链的本地档案。 / Finalized current binding version; 0 only allows local files that have not been chained.
-        #[serde(default)]
-        pub(crate) binding_revision: u64,
+        /// 当前钱包绑定已核验的最终块。
         #[serde(default)]
         pub(crate) binding_block_number: Option<i64>,
         #[serde(default)]
@@ -3145,7 +3147,7 @@ pub(crate) mod model {
         pub(crate) citizen_sex: String,
         pub(crate) citizen_birth_date: String,
         pub(crate) account_id: Option<String>,
-        pub(crate) binding_revision: u64,
+
         pub(crate) binding_block_number: Option<i64>,
         pub(crate) binding_block_hash: Option<String>,
         pub(crate) citizen_status: CitizenStatus,
@@ -3207,7 +3209,7 @@ pub(crate) mod model {
             citizen_sex: record.citizen_sex.clone(),
             citizen_birth_date: record.citizen_birth_date.clone(),
             account_id: record.account_id.clone(),
-            binding_revision: record.binding_revision,
+
             binding_block_number: record.binding_block_number,
             binding_block_hash: record.binding_block_hash.clone(),
             citizen_status: record.citizen_status.clone(),
@@ -3283,7 +3285,6 @@ pub(crate) mod occupy {
     /// 用户账户授权按链上 Timestamp.Now 签发 300 秒，给服务端/链出块时钟偏差留余量。 / The user account is authorized to issue 300 seconds according to Timestamp.Now on the chain, leaving a margin for the server/chain block clock deviation.
     const AUTHORIZATION_TTL_SECS: u64 = 300;
     /// 首次绑定授权只接受 revision=0；成功占号后链上写入 revision=1。 / The first binding authorization only accepts revision=0; after successfully occupying the number, write revision=1 on the chain.
-    const OCCUPY_EXPECTED_BINDING_REVISION: u64 = 0;
 
     pub(crate) const PURPOSE_CITIZEN_OCCUPY: &str = "CITIZEN_OCCUPY";
     /// 占号 pending:发号后、用户占号签名收集前的占位会话(call_data 尚未构建)。 / Pending: The placeholding session after the number is issued and before the user's signature is collected (call_data has not been built yet).
@@ -3302,7 +3303,7 @@ pub(crate) mod occupy {
             cid_number: &str,
             account_id: &str,
             onchain_tx_hash: &str,
-            binding_revision: u64,
+
             binding_block_number: u32,
             binding_block_hash: &str,
         ) -> Result<u64, String>;
@@ -3322,38 +3323,24 @@ pub(crate) mod occupy {
             cid_number: &str,
             account_id: &str,
             onchain_tx_hash: &str,
-            binding_revision: u64,
+
             binding_block_number: u32,
             binding_block_hash: &str,
         ) -> Result<u64, String> {
             let cid_number = cid_number.to_string();
             let account_id = account_id.to_string();
             let onchain_tx_hash = onchain_tx_hash.to_string();
-            let binding_revision = i64::try_from(binding_revision)
-                .map_err(|_| "citizen binding revision exceeds i64".to_string())?;
-            let binding_block_number = i64::from(binding_block_number);
-            let binding_block_hash = binding_block_hash.to_string();
+            let block = i64::from(binding_block_number);
             Db::lock_citizen_conn(conn, &cid_number)?;
             conn.execute(
                 "UPDATE citizen
-                 SET account_id = NULL, citizen_status = 'REVOKED',
-                     binding_revision = $2, binding_block = $3,
-                     binding_hash = $4,
-                     status_at = extract(epoch from now())::bigint,
-                     tx_hash = $5, onchain_at = now(), updater_account = $6, updated_at = now()
-                 WHERE cid_number = $1
-                   AND (
-                       binding_revision < $2
-                       OR (binding_revision = $2 AND citizen_status = 'REVOKED')
-                   )",
-                &[
-                    &cid_number,
-                    &binding_revision,
-                    &binding_block_number,
-                    &binding_block_hash,
-                    &onchain_tx_hash,
-                    &account_id,
-                ],
+                 SET account_id=NULL,citizen_status='REVOKED',binding_block=$2,binding_hash=$3,
+                     status_at=extract(epoch from now())::bigint,tx_hash=$4,onchain_at=now(),
+                     updater_account=$5,updated_at=now()
+                 WHERE cid_number=$1 AND (binding_block IS NULL OR binding_block<$2
+                     OR (binding_block=$2 AND binding_hash=$3 AND account_id IS NULL
+                         AND citizen_status='REVOKED'))",
+                &[&cid_number,&block,&binding_block_hash,&onchain_tx_hash,&account_id],
             )
             .map_err(|e| format!("mark citizen revoked failed: {e}"))
         }
@@ -3369,42 +3356,23 @@ pub(crate) mod occupy {
             onchain_tx_hash: &str,
             finalized: &FinalizedCidBinding,
         ) -> Result<u64, String> {
-            let (citizen_account_id, binding_revision) = finalized
+            let citizen_account_id = finalized
                 .active_binding()
                 .ok_or_else(|| "finalized CID binding is not active".to_string())?;
             let cid_number = cid_number.to_string();
             let citizen_account_id = format!("0x{}", hex::encode(citizen_account_id));
             let registrar_account_id = registrar_account_id.to_string();
             let onchain_tx_hash = onchain_tx_hash.to_string();
-            let block = Some(i64::from(finalized.finalized_block_number));
-            let binding_revision = i64::try_from(binding_revision)
-                .map_err(|_| "citizen binding revision exceeds i64".to_string())?;
-            let binding_block_hash = format!("0x{}", hex::encode(finalized.finalized_block_hash));
+            let block = i64::from(finalized.finalized_block_number);
+            let hash = format!("0x{}", hex::encode(finalized.finalized_block_hash));
             Db::lock_citizen_conn(conn, &cid_number)?;
             conn.execute(
                 "UPDATE citizen
-                 SET account_id = $2, binding_revision = $3,
-                     binding_block = $4,
-                     binding_hash = $5, tx_hash = $6,
-                     block_number = $4, onchain_at = now(),
-                     updater_account = $7, updated_at = now()
-                 WHERE cid_number = $1
-                   AND (
-                       binding_revision < $3
-                       OR (
-                           binding_revision = $3
-                           AND (account_id IS NULL OR account_id = $2)
-                       )
-                   )",
-                &[
-                    &cid_number,
-                    &citizen_account_id,
-                    &binding_revision,
-                    &block,
-                    &binding_block_hash,
-                    &onchain_tx_hash,
-                    &registrar_account_id,
-                ],
+                 SET account_id=$2,binding_block=$3,binding_hash=$4,tx_hash=$5,
+                     block_number=$3,onchain_at=now(),updater_account=$6,updated_at=now()
+                 WHERE cid_number=$1 AND (binding_block IS NULL OR binding_block<$3
+                     OR (binding_block=$3 AND binding_hash=$4 AND account_id=$2))",
+                &[&cid_number,&citizen_account_id,&block,&hash,&onchain_tx_hash,&registrar_account_id],
             )
             .map_err(|e| format!("confirm citizen identity onchain failed: {e}"))
         }
@@ -3422,10 +3390,9 @@ pub(crate) mod occupy {
         genesis_hash: [u8; 32],
         slot: u8,
         expected_backups: Option<[[u8; 32]; 2]>,
-        /// 首次绑定为 None；换绑为交易提交前的绑定账户/revision。 / The first binding is None; the binding is the binding account/revision before the transaction is submitted.
-        current_binding: Option<([u8; 32], u64)>,
+        /// 换绑授权时核验过的主钱包和两个副钱包。
+        current_binding: Option<[Option<[u8; 32]>; 3]>,
         target_account_id: [u8; 32],
-        target_binding_revision: u64,
         /// 首次占号必须精确归因到本次注册局和账户承诺；换绑不改 CidRecord，故为 None。 / The first account must be accurately attributed to the registry and account commitment; the binding does not change CidRecord, so it is None.
         occupy_record: Option<(Vec<u8>, [u8; 32])>,
         authorization_expires_at: u64,
@@ -3461,24 +3428,24 @@ pub(crate) mod occupy {
                     && snapshot.commitment == Some(*commitment)
             }
         };
-        let binding = snapshot.account_at_slot(expectation.slot).zip(snapshot.binding_revision);
+        let accounts = snapshot.wallet_accounts();
+        let target_matches = match expectation.current_binding {
+            Some(mut expected) => {
+                expected[usize::from(expectation.slot)] = Some(expectation.target_account_id);
+                accounts == expected
+            }
+            None => snapshot.account_at_slot(0) == Some(expectation.target_account_id)
+                && snapshot.backups == expectation.expected_backups,
+        };
         if snapshot.cid_status == FinalizedCidStatus::Active
-            && binding
-                == Some((
-                    expectation.target_account_id,
-                    expectation.target_binding_revision,
-                ))
+            && target_matches
             && occupy_record_matches
-            && expectation.expected_backups.is_none_or(|accounts| snapshot.backups == Some(accounts))
         {
             return FinalizedTargetState::Confirmed;
         }
         let still_current = match expectation.current_binding {
             None => snapshot.is_unoccupied(),
-            Some(current) => {
-                snapshot.cid_status == FinalizedCidStatus::Active
-                    && binding == Some(current)
-            }
+            Some(current) => snapshot.cid_status == FinalizedCidStatus::Active && accounts == current,
         };
         if still_current
             && authorization_is_live(
@@ -3519,7 +3486,7 @@ pub(crate) mod occupy {
         for account in accounts {
             out.extend_from_slice(account);
         }
-        out.extend_from_slice(&OCCUPY_EXPECTED_BINDING_REVISION.to_le_bytes());
+        out.push(0); // CidOccupyAuthorization.add_backups = false.
         out.extend_from_slice(&expires_at.to_le_bytes());
         out
     }
@@ -3530,7 +3497,7 @@ pub(crate) mod occupy {
         slot: u8,
         current_account_id: &[u8; 32],
         new_account_id: &[u8; 32],
-        expected_binding_revision: u64,
+        accounts: &[Option<[u8; 32]>; 3],
         expires_at: u64,
     ) -> Vec<u8> {
         let mut out = Vec::new();
@@ -3539,7 +3506,7 @@ pub(crate) mod occupy {
         out.push(slot);
         out.extend_from_slice(current_account_id);
         out.extend_from_slice(new_account_id);
-        out.extend_from_slice(&expected_binding_revision.to_le_bytes());
+        out.extend_from_slice(&accounts.encode());
         out.extend_from_slice(&expires_at.to_le_bytes());
         out
     }
@@ -3573,7 +3540,7 @@ pub(crate) mod occupy {
         out
     }
 
-    /// 验用户首次绑定签名；authorization 必须由当前链创世哈希、revision=0 和过期时间构造。 / Verify the user's first binding signature; authorization must be constructed by the current chain creation hash, revision=0 and expiration time.
+    /// 验证首次绑定签名，授权绑定创世哈希、三钱包和截止时间。
     fn verify_occupy_signature(account_id: &str, authorization: &[u8], signature_hex: &str) -> bool {
         let message =
             primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_OCCUPY, authorization);
@@ -3591,7 +3558,7 @@ pub(crate) mod occupy {
     }
 
     /// registrar_rebind_cid(actor_cid_number, actor_role_code, cid_number, new_account_id,
-    /// expected_binding_revision, expires_at, new_account_signature)
+    /// slot, expires_at, new_account_signature)
     ///
     /// `new_account_signature` = 新账户对 `CidRebindAuthorization` 的签名,BoundedVec。 / `new_account_signature` = New account's signature of `CidRebindAuthorization`,BoundedVec.
     fn encode_registrar_rebind_cid_call(
@@ -3600,7 +3567,6 @@ pub(crate) mod occupy {
         cid_number: &str,
         slot: u8,
         new_account_id: &[u8; 32],
-        expected_binding_revision: u64,
         expires_at: u64,
         new_account_signature: &[u8],
     ) -> Vec<u8> {
@@ -3612,7 +3578,6 @@ pub(crate) mod occupy {
         append_bounded(&mut out, cid_number.as_bytes());
         out.push(slot);
         out.extend_from_slice(new_account_id);
-        out.extend_from_slice(&expected_binding_revision.to_le_bytes());
         out.extend_from_slice(&expires_at.to_le_bytes());
         append_bounded(&mut out, new_account_signature);
         out
@@ -3654,6 +3619,19 @@ pub(crate) mod occupy {
     fn parse_signature_bytes(signature_hex: &str) -> Option<[u8; 64]> {
         let raw = hex::decode(signature_hex.trim_start_matches("0x")).ok()?;
         raw.try_into().ok()
+    }
+
+    fn rebind_accounts(context: &serde_json::Value) -> Option<[Option<[u8; 32]>; 3]> {
+        let [main, first, second] = serde_json::from_value::<[Option<String>; 3]>(
+            context.get("wallet_accounts")?.clone(),
+        ).ok()?;
+        match (main.as_deref(), first.as_deref(), second.as_deref()) {
+            (Some(main), None, None) => Some([Some(parse_hex32(main)?), None, None]),
+            (Some(main), Some(first), Some(second)) => Some([
+                Some(parse_hex32(main)?), Some(parse_hex32(first)?), Some(parse_hex32(second)?),
+            ]),
+            _ => None,
+        }
     }
 
     fn rebind_slot(context: &serde_json::Value) -> Option<u8> {
@@ -3714,7 +3692,6 @@ pub(crate) mod occupy {
                 expected_backups: Some(expected_backups),
                 current_binding: None,
                 target_account_id,
-                target_binding_revision: 1,
                 occupy_record: Some((
                     actor_cid_number.as_bytes().to_vec(),
                     blake2_256(&target_account_id),
@@ -3722,36 +3699,20 @@ pub(crate) mod occupy {
                 authorization_expires_at,
             }
         } else {
-            let current_account_id = session
-                .context
-                .get("current_account_id")
-                .and_then(|value| value.as_str())
-                .and_then(parse_hex32)
-                .ok_or_else(|| "finalized rebind context missing current_account_id".to_string())?;
-            let current_binding_revision = session
-                .context
-                .get("expected_binding_revision")
-                .and_then(|value| value.as_u64())
-                .filter(|value| *value > 0)
-                .ok_or_else(|| {
-                    "finalized rebind context missing expected_binding_revision".to_string()
-                })?;
+            let current_binding = rebind_accounts(&session.context)
+                .ok_or("finalized rebind context missing wallet accounts")?;
             let target_account_id = session
                 .context
                 .get("new_account_id")
                 .and_then(|value| value.as_str())
                 .and_then(parse_hex32)
                 .ok_or_else(|| "finalized rebind context missing new_account_id".to_string())?;
-            let target_binding_revision = current_binding_revision
-                .checked_add(1)
-                .ok_or_else(|| "finalized rebind revision overflow".to_string())?;
             FinalizedBindingExpectation {
                 genesis_hash,
-                slot: rebind_slot(&session.context).ok_or_else(|| "finalized rebind slot missing".to_string())?,
+                slot: rebind_slot(&session.context).ok_or("finalized rebind slot missing")?,
                 expected_backups: None,
-                current_binding: Some((current_account_id, current_binding_revision)),
+                current_binding: Some(current_binding),
                 target_account_id,
-                target_binding_revision,
                 occupy_record: None,
                 authorization_expires_at,
             }
@@ -3986,7 +3947,6 @@ pub(crate) mod occupy {
                 "cid_number": cid_number,
                 "actor_role_code": actor_role_code,
                 "genesis_hash": format!("0x{}", hex::encode(genesis_hash)),
-                "expected_binding_revision": OCCUPY_EXPECTED_BINDING_REVISION,
                 "authorization_expires_at": authorization_expires_at,
                 "account_ids": account_ids,
             }),
@@ -4030,7 +3990,6 @@ pub(crate) mod occupy {
                 "cidNumber": cid_number,
                 "requestId": request_id,
                 "genesisHash": format!("0x{}", hex::encode(genesis_hash)),
-                "expectedBindingRevision": OCCUPY_EXPECTED_BINDING_REVISION,
                 "authorizationExpiresAt": authorization_expires_at,
                 "actorIp": actor_ip_from_headers(&headers),
             }),
@@ -4104,10 +4063,6 @@ pub(crate) mod occupy {
             .get("genesis_hash")
             .and_then(|v| v.as_str())
             .and_then(parse_hex32);
-        let expected_binding_revision = session
-            .context
-            .get("expected_binding_revision")
-            .and_then(|v| v.as_u64());
         let authorization_expires_at = session
             .context
             .get("authorization_expires_at")
@@ -4124,7 +4079,6 @@ pub(crate) mod occupy {
         };
         if cid_number.is_empty()
             || actor_role_code.is_empty()
-            || expected_binding_revision != Some(OCCUPY_EXPECTED_BINDING_REVISION)
         {
             delete_session_best_effort(
                 &state,
@@ -4347,7 +4301,7 @@ pub(crate) mod occupy {
 
         let issued_at = Utc::now();
         let expires_at = issued_at + Duration::seconds(SESSION_TTL_SECS);
-        let (current_account_id, expected_binding_revision) = match finalized.cid_status {
+        let current_account_id = match finalized.cid_status {
             FinalizedCidStatus::Missing => {
                 return api_error(
                     StatusCode::NOT_FOUND,
@@ -4358,13 +4312,12 @@ pub(crate) mod occupy {
             FinalizedCidStatus::Revoked => {
                 return api_error(StatusCode::CONFLICT, 1005, "链上 CID 已吊销,禁止换绑");
             }
-            FinalizedCidStatus::Active => match finalized.account_at_slot(slot).zip(finalized.binding_revision) {
+            FinalizedCidStatus::Active => match finalized.account_at_slot(slot) {
                 Some(binding) => binding,
                 None => {
                     tracing::error!(
                         cid_number = %cid_number,
                         has_account_id = finalized.account_id.is_some(),
-                        binding_revision = ?finalized.binding_revision,
                         "inconsistent active finalized CID binding state"
                     );
                     return api_error(
@@ -4386,6 +4339,7 @@ pub(crate) mod occupy {
                 "链上时间异常,无法签发换绑授权",
             );
         };
+        let accounts = finalized.wallet_accounts();
         let request_id = format!("citizen-rebind-{}", Uuid::new_v4());
         let session = ChainSignSession {
             request_id: request_id.clone(),
@@ -4401,7 +4355,7 @@ pub(crate) mod occupy {
                 "current_account_id": format!("0x{}", hex::encode(current_account_id)),
                 "new_account_id": target_hex,
                 "slot": slot,
-                "expected_binding_revision": expected_binding_revision,
+                "wallet_accounts": accounts.map(|value| value.map(|account| format!("0x{}", hex::encode(account)))),
                 "authorization_expires_at": authorization_expires_at,
             }),
             expires_at,
@@ -4422,7 +4376,7 @@ pub(crate) mod occupy {
             slot,
             &current_account_id,
             &target,
-            expected_binding_revision,
+            &accounts,
             authorization_expires_at,
         );
         let wallet_sign_request = match onchina::qr::build_sign_request_bytes(
@@ -4446,7 +4400,6 @@ pub(crate) mod occupy {
                 "requestId": request_id,
                 "genesisHash": format!("0x{}", hex::encode(finalized.genesis_hash)),
                 "currentAccountId": format!("0x{}", hex::encode(current_account_id)),
-                "expectedBindingRevision": expected_binding_revision,
                 "authorizationExpiresAt": authorization_expires_at,
                 "actorIp": actor_ip_from_headers(&headers),
             }),
@@ -4523,10 +4476,7 @@ pub(crate) mod occupy {
             .get("current_account_id")
             .and_then(|v| v.as_str())
             .and_then(parse_hex32);
-        let expected_binding_revision = session
-            .context
-            .get("expected_binding_revision")
-            .and_then(|v| v.as_u64());
+        let accounts = rebind_accounts(&session.context);
         let authorization_expires_at = session
             .context
             .get("authorization_expires_at")
@@ -4534,12 +4484,12 @@ pub(crate) mod occupy {
         let (
             Some(expected_genesis_hash),
             Some(current_account_id),
-            Some(expected_binding_revision),
+            Some(accounts),
             Some(authorization_expires_at),
         ) = (
             expected_genesis_hash,
             current_account_id,
-            expected_binding_revision,
+            accounts,
             authorization_expires_at,
         )
         else {
@@ -4550,7 +4500,7 @@ pub(crate) mod occupy {
             );
             return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "换绑会话数据损坏");
         };
-        if cid_number.is_empty() || actor_role_code.is_empty() || expected_binding_revision == 0 {
+        if cid_number.is_empty() || actor_role_code.is_empty() {
             delete_session_best_effort(
                 &state,
                 session.request_id.as_str(),
@@ -4581,7 +4531,7 @@ pub(crate) mod occupy {
                 "新钱包账户不能与当前绑定账户相同",
             );
         }
-        // submit 前再次读取同一 finalized 快照；当前账户/revision 任一变化都使挑战失效。 / Read the same finalized snapshot again before submit; any change in the current account/revision invalidates the challenge.
+        // 提交前核对当前三个位置与签发授权时一致。
         if session
             .context
             .get("origin_institution_cid")
@@ -4605,14 +4555,14 @@ pub(crate) mod occupy {
         if finalized.genesis_hash != expected_genesis_hash
             || finalized.cid_status != FinalizedCidStatus::Active
             || finalized.account_at_slot(slot) != Some(current_account_id)
-            || finalized.binding_revision != Some(expected_binding_revision)
+            || finalized.wallet_accounts() != accounts
             || (0..3).any(|position| finalized.account_at_slot(position) == Some(account_id_bytes))
         {
             delete_session_best_effort(&state, session.request_id.as_str(), "rebind state changed");
             return api_error(
                 StatusCode::CONFLICT,
                 1005,
-                "CID 当前账户或绑定 revision 已变化,请重新发起换绑",
+                "CID 当前钱包名单已变化，请重新发起换绑",
             );
         }
         if !authorization_is_live(finalized.chain_now_seconds, authorization_expires_at) {
@@ -4629,7 +4579,7 @@ pub(crate) mod occupy {
             slot,
             &current_account_id,
             &account_id_bytes,
-            expected_binding_revision,
+            &accounts,
             authorization_expires_at,
         );
         let data_handover_authorized = match (
@@ -4668,7 +4618,7 @@ pub(crate) mod occupy {
                 );
             }
         };
-        // 新钱包签名锁定链、当前/新账户、revision 与过期时间；当前账户签名只决定数据是否可交接。 / The new wallet signature pinned chain, current/new account, revision and expiration time; the current account signature only determines whether the data can be handed over.
+        // 新钱包授权绑定完整钱包名单。当前钱包的附加签名决定资料能否交接。
         if !verify_registrar_rebind_signature(
             account_id_hex.as_str(),
             &authorization,
@@ -4694,7 +4644,6 @@ pub(crate) mod occupy {
             cid_number.as_str(),
             slot,
             &account_id_bytes,
-            expected_binding_revision,
             authorization_expires_at,
             &new_account_signature_bytes,
         );

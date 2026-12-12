@@ -507,7 +507,7 @@ pub mod testing {
             status: "ACTIVE".into(),
         };
         let session: AdminSession = serde_json::from_value(serde_json::json!({
-            "bindingRevision":"1","personCid":person_cid(),"roleCode":"REGISTRAR","accountId":actor,"institutionCode":"FRG","candidateId":"fixture-candidate",
+            "walletEpoch":"1","personCid":person_cid(),"roleCode":"REGISTRAR","accountId":actor,"institutionCode":"FRG","candidateId":"fixture-candidate",
             "institutionCidNumber":institution,"adminLevel":"NATIONAL","familyName":"测","givenName":"试",
             "scopeProvinceName":"贵州省","scopeCityName":null,"scopeTownName":null,"shortName":"联邦注册局",
             "capabilities":modules::capability::EMPTY,

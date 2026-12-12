@@ -10,7 +10,7 @@ const state: GovernanceState = { cidNumber: 'fixture-institution', blockHash: '0
     proposerRoles:[{roleCode:'GOV',roleName:'治理委员'}],registrationRoles:[],registrationStateHash:'0x'+'ab'.repeat(32),governanceThreshold:2,
     roles: [role, { ...role, roleCode: 'LR', roleName: '法定代表人', fixed: true, assignmentLocked: true, seats:1,maxAssignments: 1 }],
     representative: { familyName: '测', givenName: '试', personCid: anchor } };
-const auth = { bindingRevision:'1', personCid:anchor,roleCode:'GOV',setupRequired: false, accessToken: 'fixture-session', accountId: signer, institutionCidNumber: state.cidNumber, institutionCode: 'SFGY', familyName: '测', givenName: '试' };
+const auth = { walletEpoch:'1', personCid:anchor,roleCode:'GOV',setupRequired: false, accessToken: 'fixture-session', accountId: signer, institutionCidNumber: state.cidNumber, institutionCode: 'SFGY', familyName: '测', givenName: '试' };
 describe('独立治理页载荷及身份边界', () => {
     it('发起岗位限定本次所选，任职直接使用人员CID，其他机构只读', () => {
         expect(governanceProposers(auth, state).map(r => r.roleCode)).toEqual(['GOV']);

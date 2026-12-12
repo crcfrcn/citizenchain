@@ -654,9 +654,9 @@ mod accounts {
         let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(funds_read_error)?;
         let proposal = crate::chain_runtime::funds_proposal(&view, cid, id, &ctx.person_cid).await.map_err(funds_read_error)?.ok_or_else(|| funds_error("资金提案不存在或已清理"))?;
         if !proposal.vote_roles.iter().any(|role| role.role_code == input.role_code && role.can_vote) { return Err(api_error(StatusCode::FORBIDDEN, 1003, "没有原提案的有效冻结票据或已投票")); }
-        let identity = crate::chain_identity::read_citizen_identity_at(&ctx.person_cid, Some(view.block_hash.0)).await.map_err(funds_read_error)?;
         let signer = funds_account(&ctx.account_id)?;
-        if identity.active_binding().is_none() || !(0..3).any(|slot| identity.account_at_slot(slot) == Some(signer)) { return Err(api_error(StatusCode::CONFLICT, 1005, "投票人员当前绑定已变化")); }
+        let binding = crate::chain_identity::read_personal_wallet_at(&view.storage(), signer).await.map_err(funds_read_error)?;
+        if binding.is_none_or(|(cid, _)| cid != ctx.person_cid) { return Err(api_error(StatusCode::CONFLICT, 1005, "投票人员当前绑定已变化")); }
         Ok(super::encode_funds_vote(id, input.role_code.as_bytes(), input.approve))
     }
     pub(crate) async fn prepare_funds_vote(State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>, Json(input): Json<FundsVoteInput>) -> axum::response::Response {
@@ -2539,7 +2539,6 @@ mod roles {
     pub struct InstitutionAssignmentView {
         pub person_cid: String,
         pub account_id: String,
-        pub binding_revision: String,
         pub family_name: String,
         pub given_name: String,
         pub role_code: String,
@@ -2591,31 +2590,11 @@ mod roles {
                 if signer.is_some_and(|s| !crate::crypto::pubkey::same_account_id(s, &account_id)) {
                     continue;
                 }
-                let revision = value::<u64>(
-                    view,
-                    "Identity",
-                    "BindingRevisionByCid",
-                    &[person.as_bytes()],
-                )
-                .await?
-                .ok_or("person binding revision missing")?;
-                // 姓名只作展示；没有投票/参选资料的合法人员仍可任职。 / Names are only displayed; legal personnel who do not have voting/candidate information can still serve.
-                let detail =
-                    crate::chain_identity::read_citizen_identity_at(&person, Some(view.block_hash.0))
-                        .await?;
-                let (family_name, given_name) = detail
-                    .candidate
-                    .map(|c| {
-                        (
-                            String::from_utf8_lossy(&c.family_name).into_owned(),
-                            String::from_utf8_lossy(&c.given_name).into_owned(),
-                        )
-                    })
-                    .unwrap_or_default();
+                let (family_name, given_name) =
+                    crate::chain_identity::read_candidate_name_at(&view.storage(), &person).await?;
                 result.push(InstitutionAssignmentView {
                     person_cid: person,
                     account_id,
-                    binding_revision: revision.to_string(),
                     family_name,
                     given_name,
                     role_code: String::from_utf8(code.clone()).map_err(|_| "role code is not UTF-8")?,

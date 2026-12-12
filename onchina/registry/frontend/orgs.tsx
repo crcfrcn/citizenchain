@@ -65,7 +65,7 @@ export async function prepareRegisterInstitutionRoles(
 
 /** 只保存已签名会话的恢复所需字段；重试使用同一请求和签名，不重新prepare。 / Only save the fields required to restore the signed session; try to use the same request and signature again without re-prepare. */
 export type InstitutionRegistrationMode = 'registration' | 'governance';
-export type PendingInstitutionRegistration = { mode: InstitutionRegistrationMode; personCid:string; bindingRevision:string; roleCode:string; actorInstitutionCid:string; requestId: string; cidNumber: string; accountId: string; signature: string; expected: InstitutionRegistrationInput; reviewedBlockNumber: number };
+export type PendingInstitutionRegistration = { mode: InstitutionRegistrationMode; personCid:string; walletEpoch:string; roleCode:string; actorInstitutionCid:string; requestId: string; cidNumber: string; accountId: string; signature: string; expected: InstitutionRegistrationInput; reviewedBlockNumber: number };
 function receiptKey(auth: AdminAuth, cid: string, mode: InstitutionRegistrationMode): string {
   return `institution-registration:${auth.personCid}:${auth.institutionCidNumber}:${auth.roleCode}:${cid}:${mode}`;
 }
@@ -73,7 +73,7 @@ export function readRegistrationReceipt(auth: AdminAuth, cid: string, mode: Inst
   try {
     const value = JSON.parse(sessionStorage.getItem(receiptKey(auth, cid, mode)) ?? 'null') as PendingInstitutionRegistration | null;
     if (value) ensureRoleInput(value.expected);
-    if (!value || value.mode !== mode || value.cidNumber !== cid || value.expected?.cidNumber !== cid || !Number.isSafeInteger(value.reviewedBlockNumber) || value.personCid !== auth.personCid || value.roleCode !== auth.roleCode || value.actorInstitutionCid !== auth.institutionCidNumber || !value.bindingRevision ||
+    if (!value || value.mode !== mode || value.cidNumber !== cid || value.expected?.cidNumber !== cid || !Number.isSafeInteger(value.reviewedBlockNumber) || value.personCid !== auth.personCid || value.roleCode !== auth.roleCode || value.actorInstitutionCid !== auth.institutionCidNumber || !value.walletEpoch ||
       !/^institution-governance-[a-zA-Z0-9-]+$/.test(value.requestId) || !/^0x[0-9a-fA-F]{128}$/.test(value.signature)) return null;
     return value;
   } catch { return null; }
@@ -110,7 +110,7 @@ export async function runInstitutionRegistration({ auth, cidNumber, input, pendi
     if (prepared.cidNumber !== cidNumber || !Number.isFinite(prepared.expiresAt) || !prepared.requestId || !prepared.signRequest || prepared.expiresAt * 1000 <= Date.now()) throw new Error('签名请求目标不匹配或已过期');
     const signed = await sign(prepared.requestId, prepared.signRequest); check();
     if (signed.accountId.toLowerCase() !== auth.accountId.toLowerCase() || !/^0x[0-9a-fA-F]{128}$/.test(signed.signature)) throw new Error('签名钱包或签名格式与当前管理员不一致');
-    receipt = { mode, personCid:auth.personCid,bindingRevision:auth.bindingRevision,roleCode:auth.roleCode,actorInstitutionCid:auth.institutionCidNumber, requestId: prepared.requestId, cidNumber, accountId: signed.accountId, signature: signed.signature,
+    receipt = { mode, personCid:auth.personCid,walletEpoch:auth.walletEpoch,roleCode:auth.roleCode,actorInstitutionCid:auth.institutionCidNumber, requestId: prepared.requestId, cidNumber, accountId: signed.accountId, signature: signed.signature,
       expected: structuredClone(input), reviewedBlockNumber: fresh.blockNumber };
     remember(receipt);
   }
@@ -193,7 +193,7 @@ export function InstitutionConfigurationModal({ auth, cidNumber, open, onClose, 
   const pendingRef = useRef<PendingInstitutionRegistration | null>(null);
   const [busy, setBusy] = useState(false);
   const [closedRecovery, setClosedRecovery] = useState(false);
-  const context = `${auth.accessToken}|${auth.personCid}|${auth.bindingRevision}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCode}|${cidNumber}|${open}`;
+  const context = `${auth.accessToken}|${auth.personCid}|${auth.walletEpoch}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCode}|${cidNumber}|${open}`;
   const current = useRef(context); current.current = context;
   const operation = useRef<AbortController | null>(null);
   const { signChain, chainSignModal } = useChainSign('首次岗位治理配置签名');
@@ -333,7 +333,7 @@ export function InstitutionConfigurationPanel({ auth, cidNumber, canWrite, onSub
       }}>
       {error && <Alert type="error" message="岗位链状态读取失败" description={error} action={<Button onClick={() => setRevision(r => r + 1)}>重试</Button>}/>}
     </InstitutionFundsPanel>
-    {open && <InstitutionConfigurationModal key={`${auth.accessToken}|${auth.personCid}|${auth.bindingRevision}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCode}|${cidNumber}`} auth={auth} cidNumber={cidNumber} open
+    {open && <InstitutionConfigurationModal key={`${auth.accessToken}|${auth.personCid}|${auth.walletEpoch}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCode}|${cidNumber}`} auth={auth} cidNumber={cidNumber} open
       onClose={() => setOpen(false)} onSubmitted={() => { setRevision(r => r + 1); onSubmitted(); }}/>}
   </>;
 }

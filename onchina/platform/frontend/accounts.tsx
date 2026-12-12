@@ -480,7 +480,7 @@ type FundsDialog = { kind: FundsKind; source: string; title: string };
 type PendingFunds = { requestId: string; accountId: string; signature: string };
 
 export function InstitutionFundsPanel(props: FundsPanelProps) {
-  return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.bindingRevision}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
+  return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
 }
 function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfiguration, children }: FundsPanelProps) {
   const isGovernance = layout === 'governance';

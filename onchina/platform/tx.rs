@@ -288,7 +288,7 @@ pub mod handler {
                 ));
             }
         }
-        if session.context["origin_binding_revision"].as_str() != Some(ctx.binding_revision.as_str())
+        if session.context["origin_wallet_epoch"].as_str() != Some(ctx.wallet_epoch.as_str())
             || session.context["origin_person_cid"].as_str() != Some(ctx.person_cid.as_str())
             || session.context["origin_role_code"].as_str() != Some(ctx.role_code.as_str())
             || session.context["origin_institution_cid"].as_str()
@@ -1048,8 +1048,8 @@ pub mod session {
                     serde_json::json!(passkey.person_cid),
                 );
                 context.insert(
-                    "origin_binding_revision".into(),
-                    serde_json::json!(passkey.binding_revision),
+                    "origin_wallet_epoch".into(),
+                    serde_json::json!(passkey.wallet_epoch),
                 );
                 context.insert(
                     "origin_role_code".into(),

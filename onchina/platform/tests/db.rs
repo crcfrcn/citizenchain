@@ -258,12 +258,18 @@ macro_rules! db_tests {
 
         fn original_rows(conn: &mut postgres::Client) -> Vec<(String, Vec<serde_json::Value>)> {
             conn.query("SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace
-        AND relkind IN ('r','p') AND NOT relispartition ORDER BY relname", &[]).unwrap()
+        AND relkind IN ('r','p') AND NOT relispartition AND relname NOT IN ('wallet') ORDER BY relname", &[]).unwrap()
                 .into_iter().map(|row| {
                     let name: String = row.get(0);
                     // Compare the original subject columns across schema upgrades.
                     let projection = if name == "subject" {
                         "to_jsonb(t) - ARRAY['full_name_zh', 'short_name_zh', 'full_name_en', 'short_name_en', 'registrar_cid']"
+                    } else if name == "citizen" {
+                        "to_jsonb(t) - 'binding_revision'"
+                    } else if matches!(name.as_str(), "credential" | "ceremony" | "assertion") {
+                        "to_jsonb(t) - ARRAY['binding_revision','wallet_epoch']
+                            || jsonb_build_object('wallet_epoch',
+                                COALESCE(to_jsonb(t)->'wallet_epoch',to_jsonb(t)->'binding_revision'))"
                     } else {
                         "to_jsonb(t)"
                     };
@@ -303,7 +309,8 @@ macro_rules! db_tests {
                 Db::init_current_schema(conn)?;
                 assert!(Db::schema_ready(conn)?);
                 assert_eq!(original_rows(conn), rows);
-                assert_eq!(original_objects(conn), objects, "禁止重建原表、分区或索引");
+                let original_objects_after = original_objects(conn);
+                assert!(objects.iter().all(|object| original_objects_after.contains(object)), "禁止重建原表、分区或索引");
                 let definitions = conn.query_one("SELECT
             (SELECT count(*) FROM pg_partition_tree('subject'::regclass) WHERE isleaf),
             count(*) FILTER (WHERE a.atttypid='text'::regtype AND NOT a.attnotnull AND NOT a.atthasdef)
@@ -487,7 +494,8 @@ macro_rules! db_tests {
                     assert_eq!(Db::schema_state(conn, &changes)?, Some(current.version + 2));
                     definitions.push(schema_definition(conn));
                     if existing {
-                        assert_eq!(original_objects(conn), objects);
+                        let migrated = original_objects(conn);
+                        assert!(objects.iter().all(|object| migrated.contains(object)));
                         let value: String = conn.query_one("SELECT display_name FROM subject WHERE cid_number='synthetic-public'", &[])
                             .map_err(|e| e.to_string())?.get(0);
                         assert_eq!(value, "保留机构全称");
@@ -633,7 +641,7 @@ macro_rules! db_tests {
                     (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                         &[],
                     ).map_err(|e| e.to_string())?;
-                    for (index,expected) in [26_i64,209,50,7,301].into_iter().enumerate() {
+                    for (index,expected) in [27_i64,213,50,7,301].into_iter().enumerate() {
                         assert_eq!(counts.get::<_,i64>(index),expected);
                     }
                     for table in ["admin","member","replay","request","nonce","private"] {

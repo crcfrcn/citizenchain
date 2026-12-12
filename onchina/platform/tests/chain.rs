@@ -21,7 +21,7 @@ macro_rules! chain_tests {
         }
 
         #[test]
-        fn active_binding_requires_positive_revision() {
+        fn active_binding_requires_current_account() {
             let snapshot = FinalizedCitizenIdentity {
                 genesis_hash: [0; 32],
                 identity_version: 0,
@@ -33,9 +33,9 @@ macro_rules! chain_tests {
                 commitment: Some([2; 32]),
                 residence_province_code: b"GD".to_vec(),
                 residence_city_code: b"001".to_vec(),
-                account_id: Some([3; 32]),
+                account_id: None,
                 backups: None,
-                binding_revision: Some(0),
+
                 voting: None,
                 candidate: None,
             };
@@ -57,7 +57,7 @@ macro_rules! chain_tests {
                 residence_city_code: b"001".to_vec(),
                 account_id: Some([3; 32]),
                 backups: None,
-                binding_revision: Some(3),
+
                 voting: None,
                 candidate: None,
             };
@@ -79,7 +79,7 @@ macro_rules! chain_tests {
                 residence_city_code: b"001".to_vec(),
                 account_id: Some([3; 32]),
                 backups: None,
-                binding_revision: Some(2),
+
                 voting: Some(FinalizedVotingIdentity {
                     passport_valid_from: 20260101,
                     passport_valid_until: 20360101,

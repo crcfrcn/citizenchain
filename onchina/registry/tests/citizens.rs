@@ -72,7 +72,7 @@ macro_rules! registry_citizens_tests {
                 residence_city_code: b"018".to_vec(),
                 account_id: Some([0x33; 32]),
                 backups: None,
-                binding_revision: Some(1),
+
                 identity_version: 0,
                 voting: None,
                 candidate: None,
@@ -269,7 +269,7 @@ macro_rules! registry_citizens_tests {
                 citizen_sex: String::new(),
                 citizen_birth_date: String::new(),
                 account_id: None,
-                binding_revision: 0,
+
                 binding_block_number: None,
                 binding_block_hash: None,
                 citizen_status: CitizenStatus::Normal,
@@ -346,7 +346,7 @@ macro_rules! registry_citizens_tests {
                 primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
             let ctx = onchina::authentication::login::AdminAuthContext {
-                binding_revision: "1".into(),
+                wallet_epoch: "1".into(),
                 person_cid: onchina::testing::person_cid(),
                 role_code: "REGISTRAR".into(),
                 account_id: format!("0x{}", "9c".repeat(32)),
@@ -410,7 +410,7 @@ macro_rules! registry_citizens_tests {
             assert!(!saved.passport_no.is_empty());
             assert!(saved.id > 0);
             let mut current = saved.clone();
-            current.binding_revision = 2;
+            current.binding_block_number = Some(2);
             current.account_id = Some(format!("0x{}", "33".repeat(32)));
             sandbox.db.upsert_citizen_row(&current).unwrap();
             let mut stale = saved;
@@ -423,7 +423,7 @@ macro_rules! registry_citizens_tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(reread.province_code, "GZ");
-            assert_eq!(reread.binding_revision, 2);
+            assert_eq!(reread.binding_block_number, Some(2));
             sandbox
                 .db
                 .with_client(|conn| {
@@ -773,7 +773,7 @@ macro_rules! registry_citizens_tests {
                 citizen_sex: "FEMALE".to_string(),
                 citizen_birth_date: "2000-01-01".to_string(),
                 account_id: Some(format!("0x{}", "ab".repeat(32))),
-                binding_revision: 1,
+
                 binding_block_number: Some(7),
                 binding_block_hash: Some(format!("0x{}", "11".repeat(32))),
                 citizen_status: CitizenStatus::Normal,
@@ -856,7 +856,7 @@ macro_rules! registry_citizens_tests {
         fn finalized_snapshot(
             cid_status: FinalizedCidStatus,
             account_id: Option<[u8; 32]>,
-            binding_revision: Option<u64>,
+
             chain_now_seconds: u64,
         ) -> FinalizedCidBinding {
             FinalizedCidBinding {
@@ -872,7 +872,6 @@ macro_rules! registry_citizens_tests {
                 residence_city_code: b"001".to_vec(),
                 account_id,
                 backups: None,
-                binding_revision,
                 identity_version: 0,
                 voting: None,
                 candidate: None,
@@ -898,18 +897,18 @@ macro_rules! registry_citizens_tests {
                 finalized_snapshot(
                     FinalizedCidStatus::Revoked,
                     Some(account_id),
-                    Some(4),
+
                     1_000
                 )
                 .active_binding(),
                 None
             );
             assert_eq!(
-                finalized_snapshot(FinalizedCidStatus::Active, Some(account_id), None, 1_000)
+                finalized_snapshot(FinalizedCidStatus::Active, None, 1_000)
                     .active_binding(),
                 None
             );
-            assert!(finalized_snapshot(FinalizedCidStatus::Missing, None, None, 1_000).is_unoccupied());
+            assert!(finalized_snapshot(FinalizedCidStatus::Missing, None, 1_000).is_unoccupied());
         }
 
         #[test]
@@ -920,9 +919,9 @@ macro_rules! registry_citizens_tests {
                 slot: 0,
                 expected_backups: None,
                 genesis_hash: [0xaau8; 32],
-                current_binding: Some((current_account_id, 7)),
+                current_binding: Some([Some(current_account_id), None, None]),
                 target_account_id: new_account_id,
-                target_binding_revision: 8,
+
                 occupy_record: None,
                 authorization_expires_at: 1_300,
             };
@@ -932,7 +931,7 @@ macro_rules! registry_citizens_tests {
                     &finalized_snapshot(
                         FinalizedCidStatus::Active,
                         Some(current_account_id),
-                        Some(7),
+
                         1_100,
                     ),
                     &expectation,
@@ -944,7 +943,7 @@ macro_rules! registry_citizens_tests {
                     &finalized_snapshot(
                         FinalizedCidStatus::Active,
                         Some(new_account_id),
-                        Some(8),
+
                         1_200,
                     ),
                     &expectation,
@@ -957,7 +956,7 @@ macro_rules! registry_citizens_tests {
                     &finalized_snapshot(
                         FinalizedCidStatus::Active,
                         Some(current_account_id),
-                        Some(7),
+
                         1_300,
                     ),
                     &expectation,
@@ -969,7 +968,7 @@ macro_rules! registry_citizens_tests {
                     &finalized_snapshot(
                         FinalizedCidStatus::Active,
                         Some([0x33u8; 32]),
-                        Some(8),
+
                         1_200,
                     ),
                     &expectation,
@@ -989,12 +988,12 @@ macro_rules! registry_citizens_tests {
                 genesis_hash: [0xaau8; 32],
                 current_binding: None,
                 target_account_id: account_id,
-                target_binding_revision: 1,
+
                 occupy_record: Some((registrar.clone(), commitment)),
                 authorization_expires_at: 1_300,
             };
             let mut snapshot =
-                finalized_snapshot(FinalizedCidStatus::Active, Some(account_id), Some(1), 1_200);
+                finalized_snapshot(FinalizedCidStatus::Active, Some(account_id), 1_200);
             snapshot.registrar_cid_number = Some(registrar);
             snapshot.commitment = Some(commitment);
             assert_eq!(
@@ -1037,7 +1036,7 @@ macro_rules! registry_citizens_tests {
             assert_eq!(hex::encode(out), expected);
         }
 
-        /// 换绑调用字节 golden:pallet 10 / call 7,锁定 revision/expires 的 LE 顺序。 / Change the LE order of the call byte golden:pallet 10 / call 7, pinned revision/expires.
+        /// 换绑调用字节金标覆盖 pallet 10、call 7、账户位置和截止时间。
         #[test]
         fn encode_registrar_rebind_cid_call_byte_golden() {
             let new_account_id = [0x11u8; 32];
@@ -1048,11 +1047,10 @@ macro_rules! registry_citizens_tests {
                 "C",
                 2,
                 &new_account_id,
-                0x1112_1314_1516_1718,
                 0x0102_0304_0506_0708,
                 &new_account_signature,
             );
-            // ... | new_account | revision LE | expires LE | Compact(sig len) | sig
+            // ... | new_account | expires LE | Compact(sig len) | sig
             let expected = concat!(
                 "0a07",
                 "0441",
@@ -1060,7 +1058,6 @@ macro_rules! registry_citizens_tests {
                 "0443",
                 "02",
                 "1111111111111111111111111111111111111111111111111111111111111111",
-                "1817161514131211",
                 "0807060504030201",
                 "10",
                 "22222222",
@@ -1129,7 +1126,7 @@ macro_rules! registry_citizens_tests {
             let cid = "CN330-NATP3-111111111-2026";
             let genesis_hash = [0xcdu8; 32];
             let current_account = [0x44u8; 32];
-            let expected_binding_revision = 7;
+            let accounts = [Some([0x77; 32]), Some([0x55; 32]), Some(current_account)];
             let expires_at = 1_800_000_000;
             let payload = encode_cid_rebind_authorization(
                 &genesis_hash,
@@ -1137,7 +1134,7 @@ macro_rules! registry_citizens_tests {
                 2,
                 &current_account,
                 &account,
-                expected_binding_revision,
+                &accounts,
                 expires_at,
             );
             let msg =
@@ -1156,7 +1153,7 @@ macro_rules! registry_citizens_tests {
                     2,
                     &current_account,
                     &account,
-                    expected_binding_revision,
+                    &accounts,
                     expires_at,
                 ),
                 encode_cid_rebind_authorization(
@@ -1165,7 +1162,7 @@ macro_rules! registry_citizens_tests {
                     2,
                     &[0x45u8; 32],
                     &account,
-                    expected_binding_revision,
+                    &accounts,
                     expires_at,
                 ),
                 encode_cid_rebind_authorization(
@@ -1174,7 +1171,7 @@ macro_rules! registry_citizens_tests {
                     2,
                     &current_account,
                     &account,
-                    expected_binding_revision + 1,
+                    &[accounts[0], Some([0x66; 32]), accounts[2]],
                     expires_at,
                 ),
                 encode_cid_rebind_authorization(
@@ -1183,7 +1180,7 @@ macro_rules! registry_citizens_tests {
                     2,
                     &current_account,
                     &account,
-                    expected_binding_revision,
+                    &accounts,
                     expires_at + 1,
                 ),
             ] {
@@ -1214,7 +1211,7 @@ macro_rules! registry_citizens_tests {
                 2,
                 &current_account,
                 &new_account,
-                7,
+                &[Some([1; 32]), Some([2; 32]), Some(current_account)],
                 1_800_000_000,
             );
             let current_message =

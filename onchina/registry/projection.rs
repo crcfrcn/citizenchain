@@ -37,7 +37,7 @@ pub(crate) struct ChainCitizen {
     pub(crate) city_code: String,
     pub(crate) town_code: String,
     pub(crate) account_id: Option<String>,
-    pub(crate) binding_revision: u64,
+
     pub(crate) binding_block_number: i64,
     pub(crate) binding_block_hash: String,
     /// citizen_status == Normal。
@@ -111,7 +111,7 @@ pub(crate) fn merge_citizen_record(
         // ── 链上来源列:投影权威 ── / ── Source column on the chain: Projection authority ──
         // 当前账户完全以 finalized 链快照为准；链上无有效账户时禁止回退本地旧账户。 / The current account is completely subject to the finalized chain snapshot; if there is no valid account on the chain, it is forbidden to return to the local old account.
         account_id: chain.account_id.clone(),
-        binding_revision: chain.binding_revision,
+
         binding_block_number: Some(chain.binding_block_number),
         binding_block_hash: Some(chain.binding_block_hash.clone()),
         citizen_status,
@@ -187,7 +187,7 @@ fn chain_citizen_from_detail(d: OnChainCitizenDetail) -> Result<ChainCitizen, St
         city_code: d.residence_city_code,
         town_code: d.residence_town_code,
         account_id: d.account_id.map(|a| format!("0x{}", hex::encode(a))),
-        binding_revision: d.binding_revision,
+
         binding_block_number: i64::from(d.binding_block_number),
         binding_block_hash: format!("0x{}", hex::encode(d.binding_block_hash)),
         status_normal: d.status_normal,
@@ -240,28 +240,16 @@ pub(crate) async fn project_citizen_by_cid_at(
     })
 }
 
-/// 防止旧 finalized 视图覆盖较新绑定；同 revision 的账户不一致同样是链/投影冲突。 / Prevent the old finalized view from overwriting the newer binding; inconsistency with the account of revision is also a chain/projection conflict.
+/// 防止过期或冲突的最终块覆盖本地投影。
 fn ensure_binding_projection_monotonic(
     chain: &ChainCitizen,
     existing: Option<&CitizenRecord>,
 ) -> Result<(), String> {
-    let Some(existing) = existing else {
-        return Ok(());
-    };
-    if existing.binding_revision > chain.binding_revision {
-        return Err(format!(
-            "CID {} binding revision regressed from {} to {}",
-            chain.cid_number, existing.binding_revision, chain.binding_revision
-        ));
-    }
-    if existing.binding_revision == chain.binding_revision
-        && existing.binding_revision > 0
-        && existing.account_id != chain.account_id
-    {
-        return Err(format!(
-            "CID {} account changed without binding revision advance",
-            chain.cid_number
-        ));
+    if let Some(existing) = existing {
+        super::citizens::admin_entry::check_binding_observation(
+            existing, Some(chain.binding_block_number), Some(chain.binding_block_hash.as_str()),
+            chain.account_id.as_deref(),
+        )?;
     }
     Ok(())
 }
@@ -700,9 +688,6 @@ pub(crate) mod genesis {
         if snapshot.cid_status == FinalizedCidStatus::Missing {
             return Err("genesis citizen CID is missing from finalized chain".to_string());
         }
-        let binding_revision = snapshot
-            .binding_revision
-            .ok_or_else(|| "genesis citizen binding revision missing".to_string())?;
         let audit_account_id = snapshot
             .account_id
             .ok_or_else(|| "genesis citizen account binding missing".to_string())?;
@@ -733,7 +718,6 @@ pub(crate) mod genesis {
             citizen_sex: String::new(),
             citizen_birth_date: String::new(),
             account_id: current_account_id,
-            binding_revision,
             binding_block_number: Some(i64::from(snapshot.finalized_block_number)),
             binding_block_hash: Some(finalized_block_hash),
             citizen_status: if snapshot.cid_status == FinalizedCidStatus::Active {

@@ -79,7 +79,7 @@ describe('机构资金治理沿用原岗位权限',()=>{
     const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(path)=>new Response(JSON.stringify({code:0,data:String(path).endsWith('/funds')?{cidNumber:cid,accounts:[],canTransfer:false,canSafety:false,minimumBalanceFen:'1',blockHash:'0x01'}:String(path).includes('/funds/proposals')?{items:[],nextCursor:null,blockHash:'0x01'}:[]})));
     const root=createRoot(document.getElementById('funds-legislation')!);
     try {
-      const auth={accessToken:'fixture',accountId:'0x'+'11'.repeat(32),institutionCidNumber:cid,institutionCode:'NPC',roleCode:'REPRESENTATIVE',personCid:'fixture-person',bindingRevision:'1',capabilities:{canProposeLegislation:true}} as never;
+      const auth={accessToken:'fixture',accountId:'0x'+'11'.repeat(32),institutionCidNumber:cid,institutionCode:'NPC',roleCode:'REPRESENTATIVE',personCid:'fixture-person',walletEpoch:'1',capabilities:{canProposeLegislation:true}} as never;
       await React.act(async()=>{root.render(React.createElement(LegislationView,{auth}));await new Promise(r=>setTimeout(r,35));});
       await React.act(async()=>{await new Promise(r=>setTimeout(r,35));});
       for(const label of ['转账'])expect([...document.querySelectorAll<HTMLButtonElement>('button')].find(button=>(button.textContent??'').replace(/\s/g,'')===label)?.disabled).toBe(true);

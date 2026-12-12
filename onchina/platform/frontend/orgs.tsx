@@ -802,7 +802,7 @@ export type InstitutionRegistrationDraft = { initialRoles?: InstitutionGovernanc
 export async function getOwnInstitution(auth: AdminAuth): Promise<InstitutionDetail> { return request('/api/admin/own-institution', { method: 'GET', headers: adminHeaders(auth) }); }
 const requests = new Map<string, Promise<GovernanceState>>();
 export function getGovernanceState(auth: AdminAuth, cidNumber: string): Promise<GovernanceState> {
-  const key = JSON.stringify([auth.accessToken, auth.personCid, auth.bindingRevision, auth.institutionCidNumber, auth.roleCode, cidNumber]);
+  const key = JSON.stringify([auth.accessToken, auth.personCid, auth.walletEpoch, auth.institutionCidNumber, auth.roleCode, cidNumber]);
   let pending = requests.get(key);
   if (!pending) { pending = adminRequest<GovernanceState>(`/api/institutions/${encodeURIComponent(cidNumber)}/governance`, auth).finally(() => requests.delete(key)); requests.set(key, pending); }
   return pending;
@@ -1204,7 +1204,7 @@ export function useGovernanceState({ auth, cidNumber }: GovernanceViewProps) {
                 setLoading(false);
         });
         return () => { cancelled = true; };
-    }, [auth.bindingRevision, auth.personCid, auth.roleCode, auth.institutionCidNumber, auth.accessToken, auth.accountId, cidNumber, revision]);
+    }, [auth.walletEpoch, auth.personCid, auth.roleCode, auth.institutionCidNumber, auth.accessToken, auth.accountId, cidNumber, revision]);
     return { state, error, loading, reload };
 }
 export function GovernanceStatus({ loading, error, reload }: {
@@ -1228,7 +1228,7 @@ export function GovernanceReview({ auth, state, draft, onClose, onSubmitted }: {
     const [roleCode, setRoleCode] = useState<string>();
     const [busy, setBusy] = useState(false);
     const operation = useRef<AbortController | null>(null);
-    useEffect(() => () => { operation.current?.abort(); }, [auth.bindingRevision, auth.personCid, auth.roleCode, auth.institutionCidNumber, auth.accessToken, auth.accountId, state.cidNumber]);
+    useEffect(() => () => { operation.current?.abort(); }, [auth.walletEpoch, auth.personCid, auth.roleCode, auth.institutionCidNumber, auth.accessToken, auth.accountId, state.cidNumber]);
     const { signChain, chainSignModal } = useChainSign('机构治理提案签名');
     const roles = governanceProposers(auth, state);
     useEffect(() => { setRoleCode(undefined); }, [draft]);
@@ -1314,7 +1314,7 @@ export function AssignmentEditor({ state, termRequired, rows, onChange }: {
 }
 export function AssignmentsView(props: GovernanceViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
-    return <AssignmentsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.bindingRevision}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
+    return <AssignmentsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
 }
 function AssignmentPasskeyButton() {
     const { registered, busy, register } = usePasskeyRegistration();
@@ -1397,7 +1397,7 @@ function PermissionSummary({ role, onMore }: { role: GovernanceRole; onMore: () 
 
 export function RolesView(props: GovernanceViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
-    return <RolesPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.bindingRevision}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
+    return <RolesPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>;
 }
 function RolesPanel(props: GovernanceViewProps) {
     const { state, error, loading, reload } = useGovernanceState(props);
@@ -1551,7 +1551,7 @@ function RepresentativeValue({ value, cid = false }: { value: string; cid?: bool
   </span>;
 }
 
-export function RepresentativeView(props: RepresentativeProps) { return <RepresentativePanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.bindingRevision}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>; }
+export function RepresentativeView(props: RepresentativeProps) { return <RepresentativePanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCode}|${props.cidNumber}`} {...props}/>; }
 function RepresentativePanel(props: RepresentativeProps) {
   const { state, error, loading, reload } = useGovernanceState(props);
   const [open, setOpen] = useState(false), [personCid, setPersonCid] = useState(''), [familyName, setFamilyName] = useState(''), [givenName, setGivenName] = useState('');

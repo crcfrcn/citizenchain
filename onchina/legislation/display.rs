@@ -243,7 +243,7 @@ pub(crate) mod chain_read {
             let identity = onchina::chain_identity::read_citizen_identity_at(&person, Some(at)).await?;
             let account_id = identity
                 .active_binding()
-                .map(|(a, _)| format!("0x{}", hex::encode(a)));
+                .map(|a| format!("0x{}", hex::encode(a)));
             let name = identity
                 .candidate
                 .map(|p| {

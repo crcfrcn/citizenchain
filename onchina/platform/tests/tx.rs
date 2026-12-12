@@ -111,7 +111,7 @@ macro_rules! tx_tests {
                 )))),
             };
             let mut ctx = AdminAuthContext {
-                binding_revision: "1".into(),
+                wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
                 role_code: "REGISTRAR".into(),
                 account_id: "active".into(),
@@ -226,7 +226,7 @@ macro_rules! tx_tests {
                 modules: Arc::new(crate::modules::ModuleCatalog::new(None)),
             };
             let ctx = AdminAuthContext {
-                binding_revision: "2".into(),
+                wallet_epoch: "2".into(),
                 person_cid: crate::testing::person_cid(),
                 role_code: "REGISTRAR".into(),
                 account_id: "same-address".into(),
@@ -242,8 +242,8 @@ macro_rules! tx_tests {
             };
             for context in [
                 serde_json::json!({}),
-                serde_json::json!({"origin_binding_revision":"0","origin_person_cid":"different"}),
-                serde_json::json!({"origin_binding_revision":"2","origin_role_code":"OTHER"}),
+                serde_json::json!({"origin_wallet_epoch":"0","origin_person_cid":"different"}),
+                serde_json::json!({"origin_wallet_epoch":"2","origin_role_code":"OTHER"}),
             ] {
                 let session = chain_session_with_context(context);
                 assert_eq!(
@@ -336,7 +336,7 @@ macro_rules! tx_tests {
 
         #[test]
         fn funds_completed_receipt_is_read_only_and_bound_to_original_person_and_institution() {
-            let ctx=AdminAuthContext {binding_revision:"1".into(),person_cid:crate::testing::person_cid(),role_code:"TREASURY".into(),account_id:format!("0x{}","11".repeat(32)),institution_cid_number:"institution".into(),institution_code:"SFLP".into(),admin_level:None,family_name:String::new(),given_name:String::new(),scope_province_name:None,scope_city_name:None,scope_town_name:None,short_name:None};
+            let ctx=AdminAuthContext {wallet_epoch:"1".into(),person_cid:crate::testing::person_cid(),role_code:"TREASURY".into(),account_id:format!("0x{}","11".repeat(32)),institution_cid_number:"institution".into(),institution_code:"SFLP".into(),admin_level:None,family_name:String::new(),given_name:String::new(),scope_province_name:None,scope_city_name:None,scope_town_name:None,short_name:None};
             let mut session=chain_session_with_context(serde_json::json!({
                 "origin_person_cid":ctx.person_cid,"origin_institution_cid":"institution","cid_number":"institution",
                 "finalized_tx_hash":format!("0x{}","aa".repeat(32)),"finalized_block_number":99,"finalized_block_hash":format!("0x{}","bb".repeat(32))

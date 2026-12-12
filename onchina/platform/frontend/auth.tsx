@@ -14,7 +14,7 @@ import { parseSignedLoginPayload, CitizenSignaturePanel, parseQrEnvelope } from 
 
 
 export type TokenAdminAuth = {
-  bindingRevision: string;
+  walletEpoch: string;
   personCid: string;
   roleCode: string;
   /** 服务端会话阶段；未完成首次密钥设置时不得进入业务工作台。 / Server session stage; do not enter the business workbench when the initial key setting is not completed. */
@@ -64,8 +64,8 @@ export function readStoredAuth(): AdminAuth | null {
     if (
       typeof parsed === 'object' &&
       parsed &&
-      typeof parsed.bindingRevision === 'string' && /^[1-9][0-9]*$/.test(parsed.bindingRevision) &&
-      BigInt(parsed.bindingRevision) <= 18446744073709551615n &&
+      typeof parsed.walletEpoch === 'string' && /^[1-9][0-9]*$/.test(parsed.walletEpoch) &&
+      BigInt(parsed.walletEpoch) <= 340282366920938463463374607431768211455n &&
       typeof parsed.personCid === 'string' && parsed.personCid.length > 0 && typeof parsed.roleCode === 'string' && parsed.roleCode.length > 0 && !('walletRevision' in parsed) && !('walletNamespace' in parsed) &&
       typeof parsed.institutionCidNumber === 'string' && parsed.institutionCidNumber.length > 0 &&
       typeof parsed.setupRequired === 'boolean' &&
@@ -102,7 +102,7 @@ export function clearStoredAuth() {
 
 
 export type AdminAuthCheck = {
-  bindingRevision: string;
+  walletEpoch: string;
   personCid: string;
   roleCode: string;
   setupRequired: boolean;
@@ -122,7 +122,7 @@ export type AdminAuthCheck = {
 };
 
 export type AdminIdentifyResult = {
-  bindingRevision: string;
+  walletEpoch: string;
   personCid: string;
   roleCode: string;
   setupRequired: boolean;
@@ -562,7 +562,7 @@ export type PasskeyState =
 function sameSession(left: AdminAuth | null, right: AdminAuth | null): boolean {
   return left !== null && right !== null
     && left.accessToken === right.accessToken
-    && left.bindingRevision === right.bindingRevision
+    && left.walletEpoch === right.walletEpoch
     && left.personCid === right.personCid
     && left.roleCode === right.roleCode
     && left.accountId === right.accountId
@@ -647,12 +647,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       logoutRef.current();
     });
     return () => setOnUnauthorized(null);
-  }, [auth?.bindingRevision, auth?.personCid, auth?.accessToken, auth?.accountId, auth?.institutionCidNumber, auth?.institutionCode, personalAuth?.accessToken]);
+  }, [auth?.walletEpoch, auth?.personCid, auth?.accessToken, auth?.accountId, auth?.institutionCidNumber, auth?.institutionCode, personalAuth?.accessToken]);
 
   // 换会话或卸载时丢弃尚未结束的状态刷新；不在切页时发起密钥查询。 / Discard the unfinised status refresh when changing the session or uninstalling; do not initiate the key query when cutting the page.
   useEffect(() => {
     return () => { ++passkeyRequest.current; };
-  }, [auth?.bindingRevision, auth?.personCid, auth?.accessToken, auth?.accountId, auth?.institutionCidNumber, auth?.institutionCode, refreshPasskey]);
+  }, [auth?.walletEpoch, auth?.personCid, auth?.accessToken, auth?.accountId, auth?.institutionCidNumber, auth?.institutionCode, refreshPasskey]);
 
   const capabilities = useMemo(() => resolveRoleCapabilities(auth), [auth]);
 
@@ -898,7 +898,7 @@ export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: Person
 
   const finishLogin = useCallback((accessToken: string, admin: AdminIdentifyResult) => {
     const nextAuth: AdminAuth = {
-      bindingRevision: admin.bindingRevision,
+      walletEpoch: admin.walletEpoch,
       personCid: admin.personCid,
       roleCode: admin.roleCode,
       setupRequired: admin.setupRequired,

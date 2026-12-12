@@ -6,7 +6,7 @@ macro_rules! orgs_tests {
 
         fn account_reader() -> super::AdminAuthContext {
             super::AdminAuthContext {
-                binding_revision: "1".into(),
+                wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
                 role_code: "PROVINCE_COMMISSIONER_GZ".into(),
                 account_id: format!("0x{}", "11".repeat(32)),

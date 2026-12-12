@@ -230,7 +230,7 @@ macro_rules! legislation_proposals_tests {
 
         fn context(level: &str, institution: &str, province: &str, city: &str) -> AdminAuthContext {
             AdminAuthContext {
-                binding_revision: "1".into(),
+                wallet_epoch: "1".into(),
                 person_cid: onchina::testing::person_cid(),
                 role_code: "REGISTRAR".into(),
                 account_id: format!("0x{}", "11".repeat(32)),

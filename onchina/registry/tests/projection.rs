@@ -24,7 +24,6 @@ macro_rules! registry_projection_tests {
                 city_code: "018".to_string(),
                 town_code: "018001".to_string(),
                 account_id: Some("0x".to_string() + &"11".repeat(32)),
-                binding_revision: 1,
                 binding_block_number: 7,
                 binding_block_hash: "0x".to_string() + &"22".repeat(32),
                 status_normal: true,
@@ -124,13 +123,7 @@ macro_rules! registry_projection_tests {
             first.account_id = Some(format!("0x{}", "33".repeat(32)));
             first.binding_block_number = 8;
             let mut bad = chain.clone();
-            bad.cid_number = format!(
-                "CN000-CTZN{}-100000002-2026",
-                primitives::cid::number::checksum_char_m1("CN000CTZN1000000022026", true)
-            );
             bad.account_id = Some(format!("0x{}", "44".repeat(32)));
-            bad.binding_block_number = 8;
-            bad.binding_revision = u64::MAX;
             let failed = ProjectionBatch {
                 citizens: vec![first.clone(), bad],
                 institutions: vec![],
@@ -340,31 +333,31 @@ macro_rules! registry_projection_tests {
         fn finalized_missing_account_never_falls_back_to_local_account() {
             let existing = merge_citizen_record(&chain_voting_citizen(), None, &scope(), now()).unwrap();
             let mut chain = chain_voting_citizen();
-            chain.binding_revision = 2;
+            chain.binding_block_number += 1;
             chain.account_id = None;
             chain.status_normal = false;
             let out = merge_citizen_record(&chain, Some(&existing), &scope(), now()).unwrap();
             assert_eq!(out.account_id, None);
-            assert_eq!(out.binding_revision, 2);
+            assert_eq!(out.binding_block_number, Some(chain.binding_block_number));
         }
 
         #[test]
-        fn projection_rejects_revision_regression_and_same_revision_account_change() {
+        fn projection_rejects_checkpoint_regression_and_same_block_conflicts() {
             let mut existing =
                 merge_citizen_record(&chain_voting_citizen(), None, &scope(), now()).unwrap();
-            existing.binding_revision = 3;
+            existing.binding_block_number = Some(3);
 
             let mut regressed = chain_voting_citizen();
-            regressed.binding_revision = 2;
+            regressed.binding_block_number = 2;
             assert!(ensure_binding_projection_monotonic(&regressed, Some(&existing)).is_err());
 
             let mut conflicting = chain_voting_citizen();
-            conflicting.binding_revision = 3;
+            conflicting.binding_block_number = 3;
             conflicting.account_id = Some("0x".to_string() + &"22".repeat(32));
             assert!(ensure_binding_projection_monotonic(&conflicting, Some(&existing)).is_err());
 
             let mut advanced = conflicting;
-            advanced.binding_revision = 4;
+            advanced.binding_block_number = 4;
             assert!(ensure_binding_projection_monotonic(&advanced, Some(&existing)).is_ok());
         }
 

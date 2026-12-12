@@ -27,7 +27,7 @@ macro_rules! registry_orgs_tests {
         #[test]
         fn scope_precheck_keeps_location_and_rejects_retired_admin_fields() {
             let ctx = AdminAuthContext {
-                binding_revision: "1".into(),
+                wallet_epoch: "1".into(),
                 person_cid: onchina::testing::person_cid(),
                 role_code: "REGISTRAR".into(),
                 account_id: format!("0x{}", "11".repeat(32)),

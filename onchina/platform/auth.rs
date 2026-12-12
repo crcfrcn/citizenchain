@@ -331,7 +331,7 @@ pub mod actions {
             actor_account_id: ctx.account_id.clone(),
             person_cid: ctx.person_cid.clone(),
             role_code: ctx.role_code.clone(),
-            binding_revision: ctx.binding_revision.clone(),
+            wallet_epoch: ctx.wallet_epoch.clone(),
             actor_institution_code: ctx.institution_code.clone(),
             actor_cid_number: actor_cid_number.clone(),
             actor_province_name: province,
@@ -428,7 +428,7 @@ pub mod actions {
         if !same_account_id(challenge.actor_account_id.as_str(), ctx.account_id.as_str())
             || challenge.person_cid != ctx.person_cid
             || challenge.role_code != ctx.role_code
-            || challenge.binding_revision != ctx.binding_revision
+            || challenge.wallet_epoch != ctx.wallet_epoch
         {
             return api_error(StatusCode::FORBIDDEN, 1003, "admin action owner mismatch");
         }
@@ -558,7 +558,7 @@ pub mod actions {
                         actor_account_id: ctx.account_id.clone(),
             person_cid:ctx.person_cid.clone(),
             role_code:ctx.role_code.clone(),
-            binding_revision:ctx.binding_revision.clone(),
+            wallet_epoch:ctx.wallet_epoch.clone(),
                         actor_institution_code: ctx.institution_code.clone(),
                         actor_cid_number: current.actor_cid_number.clone(),
                         actor_province_name: ctx.scope_province_name.clone().unwrap_or_default(),
@@ -692,7 +692,7 @@ pub mod actions {
             if !same_account_id(grant.actor_account_id.as_str(), ctx.account_id.as_str())
                 || grant.person_cid != ctx.person_cid
                 || grant.role_code != ctx.role_code
-                || grant.binding_revision != ctx.binding_revision
+                || grant.wallet_epoch != ctx.wallet_epoch
                 || grant.actor_institution_code != ctx.institution_code
                 || grant.actor_cid_number != actor_cid_number
             {
@@ -1055,7 +1055,7 @@ pub mod login {
             {
                 return if ctx.account_id == snapshot.account_id
                     && ctx.person_cid == snapshot.person_cid
-                    && ctx.binding_revision == snapshot.binding_revision
+                    && ctx.wallet_epoch == snapshot.wallet_epoch
                     && ctx.role_code == snapshot.role_code
                     && ctx.institution_cid_number == snapshot.institution_cid_number
                     && ctx.institution_code == snapshot.institution_code
@@ -1095,6 +1095,7 @@ pub mod login {
                 )?;
                 Ok::<_, String>(
                     assignments.iter().any(|a| ctx.matches_assignment(a))
+                        && super::wallet::valid_epoch(&_state.db, &view, ctx).await?
                         && scope
                             == (
                                 ctx.scope_province_name.clone(),
@@ -1186,7 +1187,9 @@ pub mod login {
                     Some(&ctx.account_id),
                 )
                 .await?;
-                if !rows.iter().any(|a| ctx.matches_assignment(a)) {
+                if !rows.iter().any(|a| ctx.matches_assignment(a))
+                    || !super::wallet::valid_epoch(&_state.db, &view, ctx).await?
+                {
                     return Ok::<_, String>(false);
                 }
                 let snapshot =
@@ -1342,7 +1345,7 @@ pub mod login {
                 data: AdminAuthOutput {
                     setup_required: session.setup_required,
                     ok: true,
-                    binding_revision: ctx.binding_revision,
+                    wallet_epoch: ctx.wallet_epoch,
                     person_cid: ctx.person_cid,
                     role_code: ctx.role_code,
                     account_id: ctx.account_id,
@@ -1445,8 +1448,8 @@ pub mod login {
         #[serde(deny_unknown_fields)]
         #[serde(rename_all = "camelCase")]
         pub(crate) struct AdminSession {
-            /// identity的真实个人绑定版本、人员CID及本次所选岗位。 / The real personal binding version of identity, personnel CID and the position selected this time.
-            pub(crate) binding_revision: String,
+            /// 机构会话的本地钱包安全标识。链上换绑后原会话、凭证和一次性授权均失效。
+            pub(crate) wallet_epoch: String,
             pub(crate) person_cid: String,
             pub(crate) role_code: String,
             /// 明文只来自本次请求，Serde不写入数据库；定位键另存原SHA-256。 / The plaintext only comes from this request, and Serde does not write to the database; the location key saves the original SHA-256.
@@ -1487,7 +1490,7 @@ pub mod login {
                     candidate_id,
                     expires_at: now + chrono::Duration::hours(8),
                     last_active_at: now,
-                    binding_revision: admin.binding_revision,
+                    wallet_epoch: admin.wallet_epoch,
                     person_cid: admin.person_cid,
                     role_code: admin.role_code,
                     account_id: admin.account_id,
@@ -1508,7 +1511,7 @@ pub mod login {
 
             pub(crate) fn context(&self) -> AdminAuthContext {
                 AdminAuthContext {
-                    binding_revision: self.binding_revision.clone(),
+                    wallet_epoch: self.wallet_epoch.clone(),
                     person_cid: self.person_cid.clone(),
                     role_code: self.role_code.clone(),
                     account_id: self.account_id.clone(),
@@ -1526,7 +1529,7 @@ pub mod login {
 
             pub(crate) fn identify(&self) -> AdminIdentifyOutput {
                 AdminIdentifyOutput {
-                    binding_revision: self.binding_revision.clone(),
+                    wallet_epoch: self.wallet_epoch.clone(),
                     person_cid: self.person_cid.clone(),
                     role_code: self.role_code.clone(),
                     account_id: self.account_id.clone(),
@@ -1613,8 +1616,8 @@ pub mod login {
         #[derive(Debug, Clone, Serialize)]
         #[serde(rename_all = "camelCase")]
         pub struct AdminAuthContext {
-            /// identity的真实个人绑定版本、人员CID及本次所选岗位。 / The real personal binding version of identity, personnel CID and the position selected this time.
-            pub binding_revision: String,
+            /// 机构会话的本地钱包安全标识。链上换绑后原会话、凭证和一次性授权均失效。
+            pub wallet_epoch: String,
             pub person_cid: String,
             pub role_code: String,
             pub account_id: String,
@@ -1638,8 +1641,8 @@ pub mod login {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         pub(crate) struct AdminAuthOutput {
-            /// identity的真实个人绑定版本、人员CID及本次所选岗位。 / The real personal binding version of identity, personnel CID and the position selected this time.
-            pub(crate) binding_revision: String,
+            /// 机构会话的本地钱包安全标识。链上换绑后原会话、凭证和一次性授权均失效。
+            pub(crate) wallet_epoch: String,
             pub(crate) person_cid: String,
             pub(crate) role_code: String,
             pub(crate) setup_required: bool,
@@ -1663,8 +1666,8 @@ pub mod login {
         #[derive(Clone, Serialize)]
         #[serde(rename_all = "camelCase")]
         pub(crate) struct AdminIdentifyOutput {
-            /// identity的真实个人绑定版本、人员CID及本次所选岗位。 / The real personal binding version of identity, personnel CID and the position selected this time.
-            pub(crate) binding_revision: String,
+            /// 机构会话的本地钱包安全标识。链上换绑后原会话、凭证和一次性授权均失效。
+            pub(crate) wallet_epoch: String,
             pub(crate) person_cid: String,
             pub(crate) role_code: String,
             pub(crate) setup_required: bool,
@@ -1784,10 +1787,165 @@ pub mod login {
                 self.account_id == a.account_id
                     && self.person_cid == a.person_cid
                     && self.role_code == a.role_code
-                    && self.binding_revision == a.binding_revision
             }
         }
     }
+    mod wallet {
+        use super::model::AdminAuthContext;
+        use crate::{chain_identity, chain_runtime::FinalizedChainView, Db};
+
+        pub(super) async fn valid_epoch(
+            db: &Db,
+            view: &FinalizedChainView,
+            context: &AdminAuthContext,
+        ) -> Result<bool, String> {
+            Ok(observe(db, view, &context.person_cid, Some(&context.wallet_epoch)).await?
+                .is_some())
+        }
+
+        pub(super) async fn current_epoch(
+            db: &Db,
+            view: &FinalizedChainView,
+            cid: &str,
+        ) -> Result<String, String> {
+            observe(db, view, cid, None).await?.ok_or("institution wallet epoch missing".into())
+        }
+
+        fn new_epoch() -> String {
+            // 旧链修订是 u64。本地随机标识使用 u128 的高位范围，旧凭证不会命中。
+            (uuid::Uuid::new_v4().as_u128() | (1u128 << 127)).to_string()
+        }
+
+        async fn observe(
+            db: &Db,
+            view: &FinalizedChainView,
+            cid: &str,
+            expected_epoch: Option<&str>,
+        ) -> Result<Option<String>, String> {
+            observe_at(
+                db, view.client.genesis_hash().0, (view.block_number, view.block_hash.0),
+                cid, expected_epoch,
+                |height, hash| chain_identity::personal_binding_changed_since(view, height, hash, cid),
+            ).await
+        }
+
+        async fn observe_at<F>(
+            db: &Db,
+            genesis: [u8; 32],
+            (height, hash): (u32, [u8; 32]),
+            cid: &str,
+            expected_epoch: Option<&str>,
+            verify_history: impl Fn(u32, [u8; 32]) -> F,
+        ) -> Result<Option<String>, String>
+        where
+            F: std::future::Future<Output = Result<bool, String>>,
+        {
+            let height = i64::from(height);
+            for _ in 0..4 {
+                let previous = db.with_client(|conn| {
+                    conn.query_opt(
+                        "SELECT wallet_epoch,checked_height,checked_hash FROM wallet WHERE genesis_hash=$1 AND person_cid=$2",
+                        &[&&genesis[..], &cid],
+                    ).map_err(|error| error.to_string())
+                })?;
+                let Some(previous) = previous else {
+                    if expected_epoch.is_some() {
+                        return Ok(None);
+                    }
+                    let epoch = new_epoch();
+                    let inserted = db.with_client(|conn| conn.execute(
+                        "INSERT INTO wallet(genesis_hash,person_cid,wallet_epoch,checked_height,checked_hash)
+                         VALUES($1,$2,$3,$4,$5) ON CONFLICT(genesis_hash,person_cid) DO NOTHING",
+                        &[&&genesis[..], &cid, &epoch, &height, &&hash[..]],
+                    ).map_err(|error| error.to_string()))?;
+                    if inserted == 1 {
+                        return Ok(Some(epoch));
+                    }
+                    continue;
+                };
+                let epoch: String = previous.get(0);
+                if expected_epoch.is_some_and(|expected| expected != epoch) {
+                    return Ok(None);
+                }
+                let old_height = previous.get::<_, i64>(1);
+                let old_hash = previous.get::<_, Vec<u8>>(2);
+                let changed = verify_history(
+                    u32::try_from(old_height).map_err(|error| error.to_string())?,
+                    old_hash.as_slice().try_into().map_err(|_| "invalid wallet checkpoint")?,
+                ).await?;
+                if old_height == height {
+                    return Ok(Some(epoch));
+                }
+                let next = if changed { new_epoch() } else { epoch.clone() };
+                let updated = db.with_client(|conn| {
+                    let mut tx = conn.transaction().map_err(|error| error.to_string())?;
+                    let updated = tx.execute(
+                        "UPDATE wallet SET wallet_epoch=$6,checked_height=$7,checked_hash=$8
+                         WHERE genesis_hash=$1 AND person_cid=$2 AND wallet_epoch=$3 AND checked_height=$4 AND checked_hash=$5",
+                        &[&&genesis[..], &cid, &epoch, &old_height, &old_hash, &next, &height, &&hash[..]],
+                    ).map_err(|error| error.to_string())?;
+                    if updated == 1 && changed {
+                        tx.execute("DELETE FROM session WHERE payload_json->>'walletEpoch'=$1", &[&epoch])
+                            .map_err(|error| error.to_string())?;
+                    }
+                    tx.commit().map_err(|error| error.to_string())?;
+                    Ok(updated)
+                })?;
+                if updated == 1 {
+                    return Ok((expected_epoch.is_none() || !changed).then_some(next));
+                }
+            }
+            Err("wallet session checkpoint changed concurrently".into())
+        }
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+
+            #[tokio::test]
+            #[ignore = "由控制台为机构会话提供隔离 PostgreSQL"]
+            async fn institutional_wallet_checkpoint_rotates_epoch_on_hidden_rebinding() {
+                let sandbox = crate::database::IsolatedTestDb::new();
+                let db = &sandbox.db;
+                let cid = crate::testing::person_cid();
+                let genesis = [19; 32];
+                let from = (1, [1; 32]);
+                let unchanged = |_, _| std::future::ready(Ok(false));
+                let epoch = observe_at(db, genesis, from, &cid, None, unchanged).await.unwrap().unwrap();
+                let token_hash = "42".repeat(32);
+                let payload = serde_json::json!({"accountId":format!("0x{}", "11".repeat(32)),
+                    "personCid":cid,"institutionCode":"CREG","candidateId":"synthetic",
+                    "walletEpoch":epoch,"expiresAt":2_000_000_000_000i64,"lastActiveAt":1});
+                db.with_client(|conn| conn.execute(
+                    "INSERT INTO session(token_hash,payload_json) VALUES($1,$2)", &[&token_hash,&payload],
+                ).map_err(|error| error.to_string())).unwrap();
+                let old = Some(epoch.as_str());
+                assert_eq!(
+                    observe_at(db, genesis, (2, [2; 32]), &cid, old, unchanged).await.unwrap(),
+                    Some(epoch.clone()),
+                );
+                let history_unavailable = |_, _| std::future::ready(Err("historical block unavailable".into()));
+                assert!(observe_at(db, genesis, (4, [4; 32]), &cid, old, history_unavailable).await.is_err());
+                let has_token = || db.with_client(|conn| conn.query_one(
+                    "SELECT EXISTS(SELECT 1 FROM session WHERE token_hash=$1)", &[&token_hash],
+                ).map(|row| row.get::<_, bool>(0)).map_err(|error| error.to_string())).unwrap();
+                assert!(has_token());
+                let rebound_and_restored = |height, hash| {
+                    assert_eq!((height, hash), (2, [2; 32]));
+                    std::future::ready(Ok(true))
+                };
+                assert_eq!(
+                    observe_at(db, genesis, (4, [4; 32]), &cid, old, rebound_and_restored).await.unwrap(),
+                    None,
+                );
+                assert!(!has_token());
+                assert_eq!(observe_at(db, genesis, (4, [4; 32]), &cid, old, unchanged).await.unwrap(), None);
+                let fresh = observe_at(db, genesis, (4, [4; 32]), &cid, None, unchanged).await.unwrap().unwrap();
+                assert_ne!(fresh, epoch);
+                assert!(observe_at(db, [20; 32], (4, [4; 32]), &cid, Some(&fresh), unchanged).await.unwrap().is_none());
+            }
+        }
+    }
+
     mod onchain_gate {
         //! 验证人员当前绑定和真实有效任职，再选择本次机构岗位并签发会话。 / Verify the current binding and real and effective position of the personnel, and then select the position of this institution and issue the session.
         use super::model::{
@@ -2059,7 +2217,8 @@ pub mod login {
                 Vec::new(),
             );
             let mut identify = AdminIdentifyOutput {
-                binding_revision: assignment.binding_revision.clone(),
+                wallet_epoch: super::wallet::current_epoch(&state.db, &view, &assignment.person_cid)
+                    .await.map_err(GateError::ChainUnreachable)?,
                 person_cid: assignment.person_cid.clone(),
                 role_code: assignment.role_code.clone(),
                 account_id: account.into(),
@@ -2083,6 +2242,12 @@ pub mod login {
                     repo::lock_node_binding_conn(&mut tx)?;
                     if repo::get_active_node_binding_conn(&mut tx)?.is_none() {
                         return Err("node binding missing".into());
+                    }
+                    if tx.query_opt(
+                        "SELECT wallet_epoch FROM wallet WHERE wallet_epoch=$1 AND person_cid=$2 FOR UPDATE",
+                        &[&identify.wallet_epoch, &identify.person_cid],
+                    ).map_err(|error| error.to_string())?.is_none() {
+                        return Err("institution wallet binding changed during sign-in".into());
                     }
                     identify.setup_required = !crate::authentication::passkey::has_credential(
                         &mut tx,
@@ -2127,36 +2292,31 @@ pub mod login {
         }
         pub(crate) async fn revoke_stale_admin_sessions_once(db: &Db) -> Result<(), String> {
             let sessions = db.with_client(|conn| {
-                conn.query("SELECT payload_json FROM session", &[])
-                    .map_err(|e| e.to_string())
+                conn.query("SELECT token_hash,payload_json FROM session WHERE payload_json ? 'walletEpoch'", &[])
+                    .map_err(|error| error.to_string())
             })?;
+            if sessions.is_empty() {
+                return Ok(());
+            }
+            let view = chain_runtime::FinalizedChainView::connect().await?;
             for row in sessions {
-                let value: serde_json::Value = row.get(0);
-                let session: AdminSession = match serde_json::from_value(value.clone()) {
-                    Ok(s) => s,
-                    Err(_) => continue,
-                };
-                let memberships = chain_runtime::find_active_memberships(&session.account_id)
-                    .await?
-                    .unwrap_or_default();
-                let current = memberships.iter().any(|m| {
-                    m.person_cid == session.person_cid
-                        && m.cid_number == session.institution_cid_number
-                        && m.role_code == session.role_code
-                });
-                let identity = chain_runtime::FinalizedChainView::connect().await?;
-                let revision = crate::chain_identity::read_citizen_identity_at(
-                    &session.person_cid,
-                    Some(identity.block_hash.0),
-                )
-                .await?
-                .binding_revision;
-                if !current
-                    || revision.map(|r| r.to_string()).as_deref() != Some(session.binding_revision.as_str())
+                let value: serde_json::Value = row.get(1);
+                let session: AdminSession = serde_json::from_value(value)
+                    .map_err(|error| error.to_string())?;
+                let identity = chain_runtime::identity_from_binding_parts(
+                    &session.institution_code, Some(&session.institution_cid_number),
+                )?;
+                let active = crate::institutions::fetch_active_assignments_at(
+                    &identity, &view, Some(&session.account_id),
+                ).await?;
+                if !active.iter().any(|assignment| session.context().matches_assignment(assignment))
+                    || !super::wallet::valid_epoch(db, &view, &session.context()).await?
                 {
+                    let hash: String = row.get(0);
                     db.with_client(|conn| {
-                        conn.execute("DELETE FROM session WHERE payload_json=$1", &[&value])
-                            .map_err(|e| e.to_string())
+                        conn.execute("DELETE FROM session WHERE token_hash=$1", &[&hash])
+                            .map_err(|error| error.to_string())?;
+                        Ok(())
                     })?;
                 }
             }
@@ -2614,6 +2774,9 @@ pub mod login {
                     Ok(session) => session,
                     Err(response) => return response,
                 };
+                if let Err(response) = super::guards::validate_current_assignment(&state, &session.context()).await {
+                    return response;
+                }
                 return Json(ApiResponse {
                     code: 0,
                     message: "ok".to_string(),
@@ -3046,7 +3209,7 @@ pub mod passkey {
             passkey: &Passkey,
         ) -> Result<(), String> {
             let data = serde_json::to_value(passkey).map_err(|e| e.to_string())?;
-            let count=conn.execute("INSERT INTO credential(credential_id,person_cid,binding_revision,account_id,passkey_data,created_at) VALUES($1,$2,$3,$4,$5,now()) ON CONFLICT(credential_id) DO UPDATE SET passkey_data=EXCLUDED.passkey_data WHERE credential.person_cid=EXCLUDED.person_cid AND credential.binding_revision=EXCLUDED.binding_revision AND credential.account_id=EXCLUDED.account_id",&[&id,&subject.person_cid,&subject.binding_revision,&subject.account_id,&data]).map_err(|e|e.to_string())?;
+            let count=conn.execute("INSERT INTO credential(credential_id,person_cid,wallet_epoch,account_id,passkey_data,created_at) VALUES($1,$2,$3,$4,$5,now()) ON CONFLICT(credential_id) DO UPDATE SET passkey_data=EXCLUDED.passkey_data WHERE credential.person_cid=EXCLUDED.person_cid AND credential.wallet_epoch=EXCLUDED.wallet_epoch AND credential.account_id=EXCLUDED.account_id",&[&id,&subject.person_cid,&subject.wallet_epoch,&subject.account_id,&data]).map_err(|e|e.to_string())?;
             if count != 1 {
                 return Err("http:forbidden:credential belongs to another person binding".into());
             }
@@ -3056,7 +3219,7 @@ pub mod passkey {
             conn: &mut impl GenericClient,
             subject: &AdminAuthContext,
         ) -> Result<Vec<Passkey>, String> {
-            conn.query("SELECT passkey_data FROM credential WHERE person_cid=$1 AND binding_revision=$2 AND account_id=$3",&[&subject.person_cid,&subject.binding_revision,&subject.account_id]).map_err(|e|e.to_string())?.iter().map(|r|serde_json::from_value(r.get(0)).map_err(|e|e.to_string())).collect()
+            conn.query("SELECT passkey_data FROM credential WHERE person_cid=$1 AND wallet_epoch=$2 AND account_id=$3",&[&subject.person_cid,&subject.wallet_epoch,&subject.account_id]).map_err(|e|e.to_string())?.iter().map(|r|serde_json::from_value(r.get(0)).map_err(|e|e.to_string())).collect()
         }
         pub(super) fn update_credential_conn(
             conn: &mut impl GenericClient,
@@ -3065,7 +3228,7 @@ pub mod passkey {
             passkey: &Passkey,
         ) -> Result<(), String> {
             let data = serde_json::to_value(passkey).map_err(|e| e.to_string())?;
-            conn.execute("UPDATE credential SET passkey_data=$2 WHERE credential_id=$1 AND person_cid=$3 AND binding_revision=$4 AND account_id=$5",&[&id,&data,&subject.person_cid,&subject.binding_revision,&subject.account_id]).map_err(|e|e.to_string())?;
+            conn.execute("UPDATE credential SET passkey_data=$2 WHERE credential_id=$1 AND person_cid=$3 AND wallet_epoch=$4 AND account_id=$5",&[&id,&data,&subject.person_cid,&subject.wallet_epoch,&subject.account_id]).map_err(|e|e.to_string())?;
             Ok(())
         }
         pub(super) fn insert_ceremony_conn(
@@ -3076,7 +3239,7 @@ pub mod passkey {
             state: &serde_json::Value,
             expires: DateTime<Utc>,
         ) -> Result<(), String> {
-            conn.execute("INSERT INTO ceremony(ceremony_id,person_cid,binding_revision,account_id,institution_cid,role_code,record_kind,state_data,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",&[&id,&subject.person_cid,&subject.binding_revision,&subject.account_id,&subject.institution_cid_number,&subject.role_code,&kind,state,&expires]).map_err(|e|e.to_string())?;
+            conn.execute("INSERT INTO ceremony(ceremony_id,person_cid,wallet_epoch,account_id,institution_cid,role_code,record_kind,state_data,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",&[&id,&subject.person_cid,&subject.wallet_epoch,&subject.account_id,&subject.institution_cid_number,&subject.role_code,&kind,state,&expires]).map_err(|e|e.to_string())?;
             Ok(())
         }
         pub(super) fn take_ceremony_conn(
@@ -3086,7 +3249,7 @@ pub mod passkey {
             kind: &str,
             now: DateTime<Utc>,
         ) -> Result<Option<serde_json::Value>, String> {
-            conn.query_opt("DELETE FROM ceremony WHERE ceremony_id=$1 AND person_cid=$2 AND binding_revision=$3 AND account_id=$4 AND institution_cid=$5 AND role_code=$6 AND record_kind=$7 AND expires_at>$8 RETURNING state_data",&[&id,&subject.person_cid,&subject.binding_revision,&subject.account_id,&subject.institution_cid_number,&subject.role_code,&kind,&now]).map(|r|r.map(|r|r.get(0))).map_err(|e|e.to_string())
+            conn.query_opt("DELETE FROM ceremony WHERE ceremony_id=$1 AND person_cid=$2 AND wallet_epoch=$3 AND account_id=$4 AND institution_cid=$5 AND role_code=$6 AND record_kind=$7 AND expires_at>$8 RETURNING state_data",&[&id,&subject.person_cid,&subject.wallet_epoch,&subject.account_id,&subject.institution_cid_number,&subject.role_code,&kind,&now]).map(|r|r.map(|r|r.get(0))).map_err(|e|e.to_string())
         }
         pub(super) fn insert_assertion_conn(
             conn: &mut impl GenericClient,
@@ -3094,14 +3257,14 @@ pub mod passkey {
             subject: &AdminAuthContext,
             expires: DateTime<Utc>,
         ) -> Result<(), String> {
-            conn.execute("INSERT INTO assertion(assertion_id,person_cid,binding_revision,account_id,institution_cid,role_code,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)",&[&id,&subject.person_cid,&subject.binding_revision,&subject.account_id,&subject.institution_cid_number,&subject.role_code,&expires]).map_err(|e|e.to_string())?;
+            conn.execute("INSERT INTO assertion(assertion_id,person_cid,wallet_epoch,account_id,institution_cid,role_code,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7)",&[&id,&subject.person_cid,&subject.wallet_epoch,&subject.account_id,&subject.institution_cid_number,&subject.role_code,&expires]).map_err(|e|e.to_string())?;
             Ok(())
         }
         pub(super) fn has_credential_conn(
             conn: &mut impl GenericClient,
             subject: &AdminAuthContext,
         ) -> Result<bool, String> {
-            conn.query_one("SELECT EXISTS(SELECT 1 FROM credential WHERE person_cid=$1 AND binding_revision=$2 AND account_id=$3)",&[&subject.person_cid,&subject.binding_revision,&subject.account_id]).map(|r|r.get(0)).map_err(|e|e.to_string())
+            conn.query_one("SELECT EXISTS(SELECT 1 FROM credential WHERE person_cid=$1 AND wallet_epoch=$2 AND account_id=$3)",&[&subject.person_cid,&subject.wallet_epoch,&subject.account_id]).map(|r|r.get(0)).map_err(|e|e.to_string())
         }
         /// 只消费当前人员绑定和所选机构岗位的断言；事务回滚会保留它。 / Only consume the assertions of the current personnel binding and the selected institutional position; the transaction rollback will keep it.
         pub(super) fn consume_assertion_conn(
@@ -3110,7 +3273,7 @@ pub mod passkey {
             subject: &AdminAuthContext,
             now: DateTime<Utc>,
         ) -> Result<bool, String> {
-            conn.query_opt("DELETE FROM assertion WHERE assertion_id=$1 AND person_cid=$2 AND binding_revision=$3 AND account_id=$4 AND institution_cid=$5 AND role_code=$6 AND expires_at>$7 RETURNING assertion_id",&[&id,&subject.person_cid,&subject.binding_revision,&subject.account_id,&subject.institution_cid_number,&subject.role_code,&now]).map(|r|r.is_some()).map_err(|e|e.to_string())
+            conn.query_opt("DELETE FROM assertion WHERE assertion_id=$1 AND person_cid=$2 AND wallet_epoch=$3 AND account_id=$4 AND institution_cid=$5 AND role_code=$6 AND expires_at>$7 RETURNING assertion_id",&[&id,&subject.person_cid,&subject.wallet_epoch,&subject.account_id,&subject.institution_cid_number,&subject.role_code,&now]).map(|r|r.is_some()).map_err(|e|e.to_string())
         }
         pub(super) fn cleanup_passkey_state_conn(
             conn: &mut impl GenericClient,
@@ -3148,7 +3311,7 @@ pub mod passkey {
     /// X-Passkey-Assertion 头:携一次性断言令牌,Passkey / PasskeyColdSign 档提交时消费。 / X-Passkey-Assertion header: carry a one-time assertions token, Passkey / PasskeyColdSign file is consumed when submitted.
     pub(crate) const PASSKEY_ASSERTION_HEADER: &str = "x-passkey-assertion";
 
-    /// 人员Passkey user handle命名空间，绑定人员CID、账户和identity真实版本。 / Personnel Passkey user handle namespace, bind personnel CID, account and identity real version.
+    /// 人员 Passkey 的用户句柄绑定 CID、钱包账户和本地钱包安全标识。
     const PASSKEY_USER_NS: Uuid = Uuid::from_bytes([
         0x6f, 0x6e, 0x63, 0x68, 0x69, 0x6e, 0x61, 0x70, 0x61, 0x73, 0x6b, 0x65, 0x79, 0x75, 0x69, 0x64,
     ]);
@@ -3173,7 +3336,7 @@ pub mod passkey {
             &PASSKEY_USER_NS,
             format!(
                 "{}|{}|{}",
-                ctx.person_cid, ctx.account_id, ctx.binding_revision
+                ctx.person_cid, ctx.account_id, ctx.wallet_epoch
             )
             .as_bytes(),
         )
@@ -3348,7 +3511,7 @@ pub mod passkey {
             if session.account_id != ctx.account_id
                 || session.person_cid != ctx.person_cid
                 || session.role_code != ctx.role_code
-                || session.binding_revision != ctx.binding_revision
+                || session.wallet_epoch != ctx.wallet_epoch
                 || now > session.expires_at
             {
                 return Err("http:forbidden:login session is no longer valid".into());
@@ -3542,7 +3705,7 @@ pub mod passkey {
     /// 8 个冷签会话创建点里有 4 个漏做 passkey 的根因。 / There are 4 root causes of missing passkey in the 8 cold signature session creation points.
     #[derive(Debug)]
     pub struct PasskeyProof {
-        pub(crate) binding_revision: String,
+        pub(crate) wallet_epoch: String,
         pub(crate) person_cid: String,
         pub(crate) role_code: String,
         pub(crate) institution_cid_number: String,
@@ -3613,7 +3776,7 @@ pub mod passkey {
                 }
                 tx.commit().map_err(|e| e.to_string())?;
                 Ok(Some(PasskeyProof {
-                    binding_revision: session.binding_revision,
+                    wallet_epoch: session.wallet_epoch,
                     person_cid: session.person_cid,
                     role_code: session.role_code,
                     institution_cid_number: session.institution_cid_number,
@@ -4100,7 +4263,7 @@ pub mod repo {
         conn: &mut impl postgres::GenericClient,
         ctx: &crate::authentication::login::AdminAuthContext,
     ) -> Result<(), String> {
-        conn.execute("UPDATE session SET payload_json=jsonb_set(payload_json,'{setupRequired}','false'::jsonb) WHERE payload_json->>'accountId'=$1 AND payload_json->>'personCid'=$2 AND payload_json->>'bindingRevision'=$3 AND payload_json ? 'setupRequired'", &[&ctx.account_id,&ctx.person_cid,&ctx.binding_revision])
+        conn.execute("UPDATE session SET payload_json=jsonb_set(payload_json,'{setupRequired}','false'::jsonb) WHERE payload_json->>'accountId'=$1 AND payload_json->>'personCid'=$2 AND payload_json->>'walletEpoch'=$3 AND payload_json ? 'setupRequired'", &[&ctx.account_id,&ctx.person_cid,&ctx.wallet_epoch])
             .map_err(|e| format!("complete session setup failed: {e}"))?;
         Ok(())
     }
@@ -4231,7 +4394,7 @@ pub mod security_model {
         pub actor_account_id: String,
         pub person_cid: String,
         pub role_code: String,
-        pub binding_revision: String,
+        pub wallet_epoch: String,
         pub actor_institution_code: String,
         pub actor_cid_number: String,
         pub actor_province_name: String,
@@ -4259,7 +4422,7 @@ pub mod security_model {
         pub(crate) actor_account_id: String,
         pub(crate) person_cid: String,
         pub(crate) role_code: String,
-        pub(crate) binding_revision: String,
+        pub(crate) wallet_epoch: String,
         pub(crate) actor_institution_code: String,
         pub(crate) actor_cid_number: String,
         pub(crate) actor_province_name: String,

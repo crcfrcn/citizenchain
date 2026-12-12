@@ -1378,8 +1378,6 @@ pub mod chain_runtime {
         pub residence_town_code: String,
         /// 绑定链账户的 raw 32 字节(未绑定为 None)。 / The raw 32 bytes of the binding chain account (not bound as None).
         pub account_id: Option<[u8; 32]>,
-        /// CID 当前绑定单调版本；链上已登记 CID 必须大于 0。 / CID currently binds the monotonous version; the CID registered on the chain must be greater than 0.
-        pub binding_revision: u64,
         pub binding_block_number: u32,
         pub binding_block_hash: [u8; 32],
         /// citizen_status == Normal / CidRecord.status == Active。
@@ -1412,9 +1410,6 @@ pub mod chain_runtime {
         if snapshot.cid_status == FinalizedCidStatus::Missing {
             return Ok(None);
         }
-        let binding_revision = snapshot
-            .binding_revision
-            .ok_or_else(|| format!("CID {cid_number} binding revision missing"))?;
         let candidate = snapshot.candidate.map(|candidate| OnChainCandidate {
             family_name: candidate.family_name,
             given_name: candidate.given_name,
@@ -1454,7 +1449,6 @@ pub mod chain_runtime {
             account_id: (snapshot.cid_status == FinalizedCidStatus::Active)
                 .then_some(snapshot.account_id)
                 .flatten(),
-            binding_revision,
             binding_block_number: snapshot.finalized_block_number,
             binding_block_hash: snapshot.finalized_block_hash,
             status_normal,
@@ -1899,7 +1893,6 @@ pub mod chain_identity {
         pub residence_city_code: Vec<u8>,
         pub account_id: Option<[u8; 32]>,
         pub backups: Option<[[u8; 32]; 2]>,
-        pub binding_revision: Option<u64>,
         /// 该 CID 当前身份版本；每次身份写入单调 +1，尚无身份时为 0。 / The current identity version of the CID; each time the identity is written monotonous +1, it is 0 when there is no identity.
         pub identity_version: u64,
         pub voting: Option<FinalizedVotingIdentity>,
@@ -1919,15 +1912,13 @@ pub mod chain_identity {
             self.cid_status == FinalizedCidStatus::Missing
         }
 
-        pub fn active_binding(&self) -> Option<([u8; 32], u64)> {
-            match (self.cid_status, self.account_id, self.binding_revision) {
-                (FinalizedCidStatus::Active, Some(account_id), Some(revision)) if revision > 0 => {
-                    Some((account_id, revision))
-                }
-                _ => None,
-            }
+        pub fn active_binding(&self) -> Option<[u8; 32]> {
+            (self.cid_status == FinalizedCidStatus::Active).then_some(self.account_id).flatten()
         }
 
+        pub fn wallet_accounts(&self) -> [Option<[u8; 32]>; 3] {
+            [self.account_id, self.account_at_slot(1), self.account_at_slot(2)]
+        }
     }
 
     #[derive(Decode)]
@@ -1976,75 +1967,18 @@ pub mod chain_identity {
         Ok(value)
     }
 
-    /// 在调用方已经固定的 finalized storage 上解析 CID 当前绑定账户。 / Parse the current binding account of CID on the finalized storage that has been fixed by the caller.
-    ///
-    /// 本入口只服务管理员签名授权，不另建身份真源：登记状态、正向绑定、绑定版本与 / This entrance only serves the administrator's signature authorization, and does not build a separate identity source: registration status, positive binding, binding version and
-    /// `CidByAccountId` 反向闭环仍全部读取该区块真实元数据定位的身份模块。返回 `None` 表示 CID 不存在、 / `CidByAccountId` reverse closed loop still reads all the identity modules of the real metadata positioning of the block. Returning `None` means that CID does not exist,
-    /// 已撤销或没有有效当前绑定；闭环损坏则返回错误并拒绝授权。 / Revoked or no valid current binding; closed-loop damage returns an error and refuses authorization.
+    /// 从同一最终块读取当前主钱包，并复查人员登记及钱包正反索引。
     pub(crate) async fn read_active_cid_account_id_at(
         storage: &crate::chain_runtime::ChainStorage,
         cid_number: &str,
     ) -> Result<Option<[u8; 32]>, String> {
-        let cid_key = || vec![dynamic::Value::from_bytes(cid_number.as_bytes())];
-        let cid_record = storage
-            .fetch(&dynamic::storage(storage.pallet_name(10)?, "CidRegistry", cid_key()))
-            .await
-            .map_err(|e| format!("fetch CidRegistry {cid_number} failed: {e}"))?
-            .map(|value| {
-                decode_all::<RawCidRecord>(value.encoded(), &format!("CidRegistry {cid_number}"))
-            })
-            .transpose()?;
-        let account_id = storage
-            .fetch(&dynamic::storage(storage.pallet_name(10)?, "AccountIdByCid", cid_key()))
-            .await
-            .map_err(|e| format!("fetch AccountIdByCid {cid_number} failed: {e}"))?
-            .map(|value| {
-                decode_all::<[u8; 32]>(value.encoded(), &format!("AccountIdByCid {cid_number}"))
-            })
-            .transpose()?;
-        let binding_revision = storage
-            .fetch(&dynamic::storage(
-                storage.pallet_name(10)?,
-                "BindingRevisionByCid",
-                cid_key(),
-            ))
-            .await
-            .map_err(|e| format!("fetch BindingRevisionByCid {cid_number} failed: {e}"))?
-            .map(|value| {
-                decode_all::<u64>(
-                    value.encoded(),
-                    &format!("BindingRevisionByCid {cid_number}"),
-                )
-            })
-            .transpose()?;
-        let cid_status = match cid_record {
-            None => FinalizedCidStatus::Missing,
-            Some(record) => match record.status {
-                0 => FinalizedCidStatus::Active,
-                1 => FinalizedCidStatus::Revoked,
-                other => {
-                    return Err(format!(
-                        "CidRegistry {cid_number} has unknown status {other}"
-                    ));
-                }
-            },
-        };
-        validate_binding_closure(
-            storage,
-            cid_number,
-            cid_status,
-            account_id,
-            binding_revision,
-            false,
-            false,
-        )
-        .await?;
-        Ok(match (cid_status, account_id, binding_revision) {
-            (FinalizedCidStatus::Active, Some(account_id), Some(revision)) if revision > 0 => {
-                Some(account_id)
-            }
-            _ => None,
-        })
+        let Some(value) = storage.fetch(&dynamic::storage(
+            storage.pallet_name(10)?, "AccountIdByCid",
+            vec![dynamic::Value::from_bytes(cid_number.as_bytes())],
+        )).await.map_err(|error| error.to_string())? else { return Ok(None) };
+        let account = decode_all::<[u8; 32]>(value.encoded(), "AccountIdByCid")?;
+        Ok(read_personal_wallet_at(storage, account).await?
+            .and_then(|(cid, main)| (cid == cid_number && main == account).then_some(main)))
     }
 
     /// 主钱包和当前登记的两个副钱包均属于同一个 CID。
@@ -2196,40 +2130,28 @@ pub mod chain_identity {
         Ok(false)
     }
 
-    /// 由当前签名账户读取其唯一有效 CID，并复核 CID → AccountId 正向绑定闭环。 / The current signature account reads its unique valid CID and reviews CID → AccountId positive binding closed loop.
+    /// 钱包必须同时出现在当前绑定集合及该 CID 的反向索引。
     pub(crate) async fn read_active_cid_number_by_account_id_at(
         storage: &crate::chain_runtime::ChainStorage,
-        account_id: [u8; 32],
+        account: [u8; 32],
     ) -> Result<Option<Vec<u8>>, String> {
-        let Some(value) = storage
-            .fetch(&dynamic::storage(
-                storage.pallet_name(10)?,
-                "CidByAccountId",
-                vec![dynamic::Value::from_bytes(account_id)],
-            ))
-            .await
-            .map_err(|e| format!("fetch CidByAccountId failed: {e}"))?
-        else {
-            return Ok(None);
-        };
-        let cid_number = decode_all::<Vec<u8>>(value.encoded(), "CidByAccountId")?;
-        let cid_number_text = std::str::from_utf8(cid_number.as_slice())
-            .map_err(|_| "CidByAccountId is not UTF-8".to_string())?;
-        let current_account_id = read_active_cid_account_id_at(storage, cid_number_text)
-            .await?
-            .ok_or_else(|| "CidByAccountId points to a CID without active binding".to_string())?;
-        if current_account_id != account_id {
-            let cid_key = vec![dynamic::Value::from_bytes(&cid_number)];
-            let backups = storage.fetch(&dynamic::storage(
-                storage.pallet_name(10)?, "BackupAccountsByCid", cid_key,
-            )).await.map_err(|error| error.to_string())?
-                .ok_or_else(|| "CID has no backup bindings".to_string())?;
-            let backups = decode_all::<[[u8; 32]; 2]>(backups.encoded(), "BackupAccountsByCid")?;
-            if !is_current_cid_wallet(account_id, current_account_id, Some(backups)) {
-                return Err("CID backup account binding mismatch".to_string());
-            }
-        }
-        Ok(Some(cid_number))
+        Ok(read_personal_wallet_at(storage, account).await?.map(|(cid, _)| cid.into_bytes()))
+    }
+
+    /// 任职姓名用于展示，可空。查询与岗位及钱包检查固定在同一最终块。
+    pub(crate) async fn read_candidate_name_at(
+        storage: &crate::chain_runtime::ChainStorage,
+        cid: &str,
+    ) -> Result<(String, String), String> {
+        let Some(row) = storage.fetch(&dynamic::storage(
+            storage.pallet_name(10)?, "CandidateIdentityByCid",
+            vec![dynamic::Value::from_bytes(cid.as_bytes())],
+        )).await.map_err(|error| error.to_string())? else { return Ok(Default::default()) };
+        let candidate = decode_all::<RawCandidateIdentity>(row.encoded(), "CandidateIdentityByCid")?;
+        Ok((
+            String::from_utf8_lossy(&candidate.family_name).into_owned(),
+            String::from_utf8_lossy(&candidate.given_name).into_owned(),
+        ))
     }
 
     /// 读取最新 finalized CID 身份快照。 / Read the latest finalized CID identity snapshot.
@@ -2384,21 +2306,6 @@ pub mod chain_identity {
                 }
             }
         }
-        let binding_revision = match storage
-            .fetch(&dynamic::storage(
-                storage.pallet_name(10)?,
-                "BindingRevisionByCid",
-                cid_key(),
-            ))
-            .await
-            .map_err(|e| format!("fetch BindingRevisionByCid {cid_number} failed: {e}"))?
-        {
-            Some(value) => Some(decode_all::<u64>(
-                value.encoded(),
-                &format!("BindingRevisionByCid {cid_number}"),
-            )?),
-            None => None,
-        };
         // 身份版本：ValueQuery，键不存在即 0（尚未建立任何身份）。 / Identity version: ValueQuery, the key does not exist, that is, 0 (no identity has been established).
         let identity_version = match storage
             .fetch(&dynamic::storage(
@@ -2476,7 +2383,6 @@ pub mod chain_identity {
             cid_number,
             cid_status,
             account_id,
-            binding_revision,
             voting.is_some(),
             candidate.is_some(),
         )
@@ -2495,7 +2401,6 @@ pub mod chain_identity {
             residence_city_code: city,
             account_id,
             backups,
-            binding_revision,
             voting,
             candidate,
         })
@@ -2550,22 +2455,17 @@ pub mod chain_identity {
         cid_number: &str,
         cid_status: FinalizedCidStatus,
         account_id: Option<[u8; 32]>,
-        binding_revision: Option<u64>,
         has_voting: bool,
         has_candidate: bool,
     ) -> Result<(), String> {
         if cid_status == FinalizedCidStatus::Missing {
-            if account_id.is_some() || binding_revision.is_some() || has_voting || has_candidate {
+            if account_id.is_some() || has_voting || has_candidate {
                 return Err(format!(
                     "CID {cid_number} missing registry record but identity storage still exists"
                 ));
             }
             return Ok(());
         }
-        let revision = binding_revision
-            .filter(|revision| *revision > 0)
-            .ok_or_else(|| format!("CID {cid_number} binding revision missing or zero"))?;
-        let _ = revision;
         let account_id =
             account_id.ok_or_else(|| format!("CID {cid_number} account binding missing"))?;
         let reverse = storage
