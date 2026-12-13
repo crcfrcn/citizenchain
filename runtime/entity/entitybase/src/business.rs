@@ -33,6 +33,8 @@ pub const MODULE_MULTISIG: &[u8] = b"multisig";
 pub const MODULE_CITIZENPAY: &[u8] = b"citizenpay";
 /// 可授予机构岗位的公民付操作权限。 / CitizenPay operation permission that can be granted to an institution role.
 pub const ACTION_CITIZENPAY_OPERATE: u32 = 0;
+/// 机构公民付余额转账，机构自行授权发起及表决岗位。
+pub const ACTION_CITIZENPAY_ORGOUT: u32 = 4;
 pub const MODULE_OFFCHAIN: &[u8] = b"offchain";
 pub const MODULE_LEGISLATION_YUAN: &[u8] = b"leg-yuan";
 /// 公民身份业务的固定模块标签。 / Stable module tag for citizen identity actions.

@@ -4,6 +4,8 @@
 extern crate alloc;
 
 mod authorization;
+mod institution;
+mod personal;
 mod schedule;
 mod settlement;
 mod types;
@@ -17,6 +19,7 @@ mod benchmarks;
 mod tests;
 
 pub use authorization::{agreement_id, cid_payment_id, AccountPolicy};
+pub use institution::InternalVoteExecutor;
 pub use pallet::*;
 pub use types::*;
 
@@ -32,9 +35,7 @@ pub mod pallet {
     use primitives::fee_policy::OnchainFeeCharger;
 
     pub type PayoutOf<T> = Payout<<T as frame_system::Config>::Hash, <T as frame_system::Config>::AccountId>;
-    pub type PayoutRoleOf<T> = BoundedVec<u8, <T as Config>::MaxPayoutRoleLength>;
-    pub type PayoutPolicyOf<T> =
-        PayoutPolicy<BoundedVec<PayoutRoleOf<T>, <T as Config>::MaxPayoutRoles>>;
+    pub type OrgPayoutOf<T> = OrgPayout<<T as frame_system::Config>::AccountId>;
     pub type PayoutApprovalsOf<T> = BoundedVec<
         PayoutApproval<
             <T as frame_system::Config>::AccountId,
@@ -50,13 +51,12 @@ pub mod pallet {
         type AccountPolicy: crate::AccountPolicy<Self::AccountId>;
         type FeeCharger: OnchainFeeCharger<Self::AccountId, u128>;
         type WeightInfo: WeightInfo;
+        type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
+        type InstitutionRoleAuthorization: entitybase::InstitutionRoleAuthorizationQuery<Self::AccountId>;
+        type InstitutionRoleProvider: engingcore::InstitutionRoleProvider<Self::AccountId>;
         #[pallet::constant]
         type MaxWorkPerBlock: Get<u32>;
         type MaintenanceBudget: Get<Weight>;
-        #[pallet::constant]
-        type MaxPayoutRoleLength: Get<u32>;
-        #[pallet::constant]
-        type MaxPayoutRoles: Get<u32>;
         #[pallet::constant]
         type MaxPayoutApprovals: Get<u32>;
         #[pallet::constant]
@@ -111,9 +111,11 @@ pub mod pallet {
     pub type Retries<T: Config> =
         StorageDoubleMap<_, Identity, [u8; 8], Blake2_128Concat, AgreementId, ()>;
 
-    /// 机构的余额出款策略按机构 CID 保存。
+    /// 机构出款回执直接使用内部投票的全链提案编号。
     #[pallet::storage]
-    pub type PayoutPolicies<T: Config> = StorageMap<_, Blake2_128Concat, RecipientCid, PayoutPolicyOf<T>>;
+    pub type OrgPayouts<T: Config> = StorageMap<
+        _, Blake2_128Concat, u128, OrgPayoutReceipt<T::AccountId, BlockNumberFor<T>>,
+    >;
 
     /// 出款成功后保存回执，同时消费该来源的唯一编号。
     #[pallet::storage]
@@ -141,12 +143,16 @@ pub mod pallet {
             agreement_id: AgreementId,
             reason: Termination,
         },
-        PayoutPolicySet { cid: RecipientCid },
+        #[codec(index = 4)]
         PayoutExecuted {
             source_account_id: T::AccountId,
             payout_id: AuthorizationId,
             receipt: PayoutReceipt<T::AccountId, BlockNumberFor<T>>,
         },
+        #[codec(index = 5)]
+        OrgPayoutProposed { proposal_id: u128 },
+        #[codec(index = 6)]
+        OrgPayoutExecuted { proposal_id: u128, receipt: OrgPayoutReceipt<T::AccountId, BlockNumberFor<T>> },
     }
 
     #[pallet::error]
@@ -165,7 +171,7 @@ pub mod pallet {
         ScheduleExhausted,
         UnknownAgreement,
         AccountMismatch,
-        InvalidPayoutPolicy,
+        InvalidInstitutionProposal,
         DuplicateApproval,
         InvalidPayoutSignature,
         PayoutFeeLimit,
@@ -340,21 +346,30 @@ pub mod pallet {
             Self::finish(agreement_id, agreement, Termination::ByParty(party));
             Ok(())
         }
-        /// 以当前有效签名对公民付余额一次性出款。
+        /// 个人公民付余额出款，须由当前三个绑定钱包中的任意两只批准。
         #[pallet::call_index(3)]
-        #[pallet::weight(T::WeightInfo::payout(
-            approvals.len() as u32,
-            matches!(&payout.source, PayoutSource::Institution(_)),
-        ))]
-        pub fn payout(
+        #[pallet::weight(T::WeightInfo::perout(approvals.len() as u32))]
+        pub fn citizenpay_perout(
             origin: OriginFor<T>,
             payout: PayoutOf<T>,
             approvals: PayoutApprovalsOf<T>,
         ) -> DispatchResult {
-            // 执行费由实际出款账户承担，提交者仅承载签好的调用。
             ensure_signed(origin)?;
-            authorization::authorize_payout::<T>(&payout, &approvals)?;
-            Self::settle_payout(payout)
+            personal::authorize::<T>(&payout, &approvals)?;
+            personal::settle::<T>(payout)
+        }
+
+        /// 创建机构公民付内部投票提案。出款使用投票引擎的唯一提案编号。
+        #[pallet::call_index(4)]
+        #[pallet::weight(institution::proposal_weight::<T>(actor.cid.as_slice()))]
+        #[transactional]
+        pub fn citizenpay_orgout(
+            origin: OriginFor<T>,
+            actor: OrgPayoutActor,
+            payout: OrgPayoutOf<T>,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            institution::propose::<T>(who, actor, payout)
         }
     }
 

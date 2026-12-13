@@ -7,7 +7,7 @@ import ErrorBoundary from './controls';
 import 'antd/dist/reset.css';
 import { ConfigProvider } from 'antd';
 import { initializeModules, moduleView } from './modules';
-import { cidTheme } from './controls';
+import { cidTheme, emptyCollectionStyles, renderEmptyCollection } from './controls';
 
 // 挂载管理端应用并装配共享样式和模块入口。 / Moit the management application and assemble the shared style and module entrance.
 
@@ -25,7 +25,8 @@ const isDisplay = window.location.hash.startsWith('#/display');
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 const render = () => root.render(
   <React.StrictMode>
-    <ConfigProvider locale={zhCN} theme={cidTheme}>
+    <ConfigProvider locale={zhCN} theme={cidTheme} renderEmpty={renderEmptyCollection}>
+      <style>{emptyCollectionStyles}</style>
       <ErrorBoundary>{isDisplay ? <DisplayScreen /> : <App />}</ErrorBoundary>
     </ConfigProvider>
   </React.StrictMode>

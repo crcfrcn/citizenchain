@@ -57,7 +57,7 @@
 | 必改 / Required | `node/guard/src/guard.rs` | `baseline_key`、`read_baseline`、`baseline_entries` 按本国创世真实存储名读取基准。 / Read baselines from actual national genesis storage names in `baseline_key`, `read_baseline`, and `baseline_entries`. |
 | 制度变更时改 / Change with national rules | `runtime/primitives/src/genesis.rs`、`node/guard/src/constitution.rs` | 设置本国修宪公投比例、护宪人数、核心章范围和宪法记录格式。 / Set national referendum ratios, constitutional-review thresholds, core-chapter scope, and constitutional record formats. |
 | 地址变更时改 / Change with address settings | `node/desktop/src/validation.rs`、`runtime/primitives/src/account.rs` | 核对客户端提示与协议账户派生；国别和地址前缀变化后重新生成并核对本国账户表。 / Check client messages and protocol-account derivation; regenerate and verify national account tables after country or prefix changes. |
-| 配套修改 / Supporting changes | `runtime/primitives/tests/`、`runtime/tests/`、`node/src/tests/` | 更新国别、地址、机构、创世和制度测试样本，审查金标差异并保留协议兼容断言。 / Update country, address, institution, genesis, and governance fixtures; review golden changes and retain protocol-compatibility assertions. |
+| 配套修改 / Supporting changes | `runtime/primitives/tests/`、`runtime/src/tests/`、`node/src/tests/` | 更新国别、地址、机构、创世和制度测试样本，审查金标差异并保留协议兼容断言。 / Update country, address, institution, genesis, and governance fixtures; review golden changes and retain protocol-compatibility assertions. |
 
 ### 第4条　本币与地址<br>Article 4. Native Currency and Addresses
 

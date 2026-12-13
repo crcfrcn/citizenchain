@@ -56,3 +56,20 @@ it('实际生产HTML允许二维码WASM而不开放任意脚本求值', () => {
   expect(script.trim().split(/\s+/)).toEqual(['script-src',"'self'","'wasm-unsafe-eval'"]);
   expect(script).not.toContain("'unsafe-eval'");
 });
+
+it('共享空列表处理移除 AntD 默认空提示并保留非列表控件的默认行为', async () => {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { ConfigProvider, List, Table } = await import('antd');
+  const { renderEmptyCollection } = await import('./controls');
+
+  const html = renderToStaticMarkup(createElement(ConfigProvider, { renderEmpty: renderEmptyCollection },
+    createElement(Table, { columns: [{ title: '姓名', dataIndex: 'name' }], dataSource: [] }),
+    createElement(List, { dataSource: [] }),
+  ));
+  expect(html).toContain('ant-table-placeholder');
+  expect(html).toContain('ant-list-empty-text');
+  expect(html).not.toContain('ant-empty-description');
+  expect(html).not.toContain('No data');
+  expect(renderEmptyCollection('Select')).toBeNull();
+});

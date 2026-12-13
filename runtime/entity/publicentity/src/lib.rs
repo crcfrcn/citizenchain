@@ -109,7 +109,6 @@ pub mod pallet {
         ///
         /// 依据注册局岗位、业务权限与目标机构辖区校验签名人。 / Validate the signer against the registrar role, business permissions, and the target institution's jurisdiction.
         type RegistryAuthority: RegistryAuthority<Self::AccountId>;
-        type PayoutConfig: entitybase::institution_governance::InstitutionPayoutConfig;
 
         #[pallet::constant]
         type MaxRoleEntries: Get<u32>;

@@ -3015,6 +3015,8 @@ dependencies = [
 name = "citizenpay"
 version = "1.0.0"
 dependencies = [
+ "engingcore",
+ "entitybase",
  "frame-benchmarking",
  "frame-support",
  "frame-system",
@@ -11142,7 +11144,7 @@ dependencies = [
  "postgres",
  "primitives",
  "private",
- "reqwest 0.13.4",
+ "reqwest",
  "rusqlite",
  "serde",
  "serde_json",

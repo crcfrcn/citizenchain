@@ -22,5 +22,11 @@ fn payout_routes_use_recipient_authority_and_leave_the_existing_chain_purpose_in
         assert_eq!(route.description.group, "recipient");
         assert_eq!(route.description.methods, ["POST"]);
     }
+    for action in ["prepare", "pack", "submit", "status", "proposal"] {
+        let uri = format!("/api/citizenpay/orgout/{action}");
+        let route = routes.iter().find(|route| route.description.path == uri).expect("orgout route");
+        assert_eq!(route.description.group, "recipient");
+        assert_eq!(route.description.methods, ["POST"]);
+    }
     assert_eq!(CitizenPay.describe().purposes, [agreements::TERMINATE]);
 }

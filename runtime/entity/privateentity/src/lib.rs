@@ -105,7 +105,6 @@ pub mod pallet {
         ///
         /// 依据注册局岗位、业务权限与目标机构辖区校验签名人。 / Validate the signer against the registrar role, business permissions, and the target institution's jurisdiction.
         type RegistryAuthority: RegistryAuthority<Self::AccountId>;
-        type PayoutConfig: entitybase::institution_governance::InstitutionPayoutConfig;
 
         /// 运行期强制门控(由 genesis 相位注入);仅 Operation 期强制 LR 岗四要素完整。 / Forced gate control during the operation period (injected by genesis phase); only the four elements of the forced LR post during the Operation period are complete.
         type ChainPhase: entitybase::ChainPhaseCheck;

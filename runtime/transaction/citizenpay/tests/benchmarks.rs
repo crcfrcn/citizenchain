@@ -23,6 +23,24 @@ mod benchmarks {
     }
 
     #[benchmark]
+    fn orgout_single_role() {
+        let (who, actor, payout) = T::AccountPolicy::benchmark_orgout(1);
+        let id = T::AccountPolicy::benchmark_orgout_id();
+        #[extrinsic_call]
+        citizenpay_orgout(RawOrigin::Signed(who), actor, payout);
+        T::AccountPolicy::benchmark_verify_orgout(id);
+    }
+
+    #[benchmark]
+    fn orgout_many_roles() {
+        let (who, actor, payout) = T::AccountPolicy::benchmark_orgout(65);
+        let id = T::AccountPolicy::benchmark_orgout_id();
+        #[extrinsic_call]
+        citizenpay_orgout(RawOrigin::Signed(who), actor, payout);
+        T::AccountPolicy::benchmark_verify_orgout(id);
+    }
+
+    #[benchmark]
     fn pay_once() {
         let (cid, payer) = T::AccountPolicy::benchmark_personal_payer();
         let (subject, recipient) = T::AccountPolicy::benchmark_personal_recipient();

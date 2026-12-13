@@ -1274,6 +1274,113 @@ fn candidate_runtime_interface_rules_are_enforced() {
 
 #[test]
 #[ignore = "requires explicitly supplied WASM_FILE"]
+fn candidate_wasm_renames_pay_account_during_normal_blocks() {
+    use crate::guard::cid_lifecycle::{check_transition, storage_key, GenesisReference, Namespace};
+    use codec::DecodeAll;
+    use primitives::account_derive::{AccountKind, RESERVED_NAME_MAIN, RESERVED_NAME_PAY};
+    use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
+    use sp_runtime::traits::{BlakeTwo256, Header as _};
+
+    let wasm = std::fs::read(std::env::var_os("WASM_FILE").expect("candidate WASM_FILE")).unwrap();
+    let byte_cid = b"NX013-CREGN-937676656-2026";
+    let cid: publicentity::CidNumberOf<runtime::Runtime> = byte_cid.to_vec().try_into().unwrap();
+    let namespace = Namespace::Public;
+    let old_name = "费用账户".as_bytes();
+    let address = AccountKind::InstitutionPay { cid_number: byte_cid }.derive(primitives::core_const::CC58_FORMAT);
+    let pay = sp_runtime::AccountId32::new(address);
+    let alice = Sr25519Keyring::Alice.to_account_id();
+    let genesis = sp_core::H256::repeat_byte(17);
+    let old_key = storage_key::institution_account_id(namespace, byte_cid, old_name);
+    let new_key = storage_key::institution_account_id(namespace, byte_cid, RESERVED_NAME_PAY);
+    let reverse_key = storage_key::account_registered(namespace, &address);
+    let pay_balance_key = frame_system::Account::<runtime::Runtime>::hashed_key_for(&pay);
+    let mut storage = sp_storage::Storage::default();
+    let top = &mut storage.top;
+    top.insert(frame_system::BlockHash::<runtime::Runtime>::hashed_key_for(0), genesis.encode());
+    top.insert(publicentity::PresidentialOfficeInitialized::<runtime::Runtime>::hashed_key().to_vec(), true.encode());
+    for (id, amount) in [(&alice, 1_000_000_000_000u128), (&pay, 123_456)] {
+        let mut account = sp_io::TestExternalities::default().execute_with(|| runtime::System::account(id));
+        account.providers = 1;
+        account.data.free = amount;
+        top.insert(frame_system::Account::<runtime::Runtime>::hashed_key_for(id), account.encode());
+    }
+    top.insert(nodedesktop::storage::prefix(b"Balances", b"TotalIssuance"), 1_000_000_123_456u128.encode());
+    let balance = top[&pay_balance_key].clone();
+    let info = publicentity::InstitutionInfoOf::<runtime::Runtime> {
+        full_name: b"Pay registry test".to_vec().try_into().unwrap(),
+        short_name: b"Registry".to_vec().try_into().unwrap(),
+        full_name_zh: b"Pay registry test".to_vec().try_into().unwrap(),
+        short_name_zh: b"Registry".to_vec().try_into().unwrap(),
+        full_name_en: b"Pay registry test".to_vec().try_into().unwrap(),
+        short_name_en: b"Registry".to_vec().try_into().unwrap(),
+        town_code: Default::default(),
+        legal_representative: None,
+        institution_code: *b"CREG",
+        created_at: 0,
+    };
+    top.insert(publicentity::Institutions::<runtime::Runtime>::hashed_key_for(&cid), info.encode());
+    for (name, account_id) in [(old_name, pay.clone()), (RESERVED_NAME_MAIN,
+        sp_runtime::AccountId32::new(AccountKind::InstitutionMain { cid_number: byte_cid }.derive(primitives::core_const::CC58_FORMAT)))] {
+        let name: publicentity::AccountNameOf<runtime::Runtime> = name.to_vec().try_into().unwrap();
+        let record = publicentity::InstitutionAccountInfoOf::<runtime::Runtime> { account_id: account_id.clone(), initial_balance: 123, created_at: 0 };
+        top.insert(publicentity::InstitutionAccounts::<runtime::Runtime>::hashed_key_for(&cid, &name), record.encode());
+        top.insert(publicentity::AccountRegisteredCid::<runtime::Runtime>::hashed_key_for(&account_id),
+            entitybase::RegisteredInstitution { cid_number: cid.clone(), account_name: name }.encode());
+    }
+    let account = top[&old_key].clone();
+    let fetcher = WrappedRuntimeCode(wasm.as_slice().into());
+    let code = RuntimeCode {
+        code_fetcher: &fetcher, heap_pages: None, hash: sp_crypto_hashing::blake2_256(&wasm).to_vec(),
+    };
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let mut parent = genesis;
+    let version = sp_storage::StateVersion::V1;
+    for number in 1..=3u32 {
+        let backend: sp_state_machine::InMemoryBackend<BlakeTwo256> = (storage.clone(), version).into();
+        let mut overlay = sp_state_machine::OverlayedChanges::default();
+        let mut context = sp_state_machine::BasicExternalities::new_empty();
+        let mut call = |method: &str, input: &[u8]| {
+            sp_state_machine::StateMachine::new(&backend, &mut overlay, &executor, method,
+                input, context.extensions(), &code, CallContext::Onchain { import: false })
+                .execute().unwrap_or_else(|error| panic!("candidate block {number} {method}: {error}"))
+        };
+
+        let mut digest = sp_runtime::Digest::default();
+        digest.push(sp_runtime::DigestItem::PreRuntime(POW_ENGINE_ID, alice.encode()));
+        let header = runtime::opaque::Header::new(number, Default::default(), Default::default(), parent, digest);
+        let mode = call("Core_initialize_block", &header.encode());
+        assert_eq!(sp_runtime::ExtrinsicInclusionMode::decode_all(&mut mode.as_slice()).unwrap(), sp_runtime::ExtrinsicInclusionMode::AllExtrinsics);
+        let timestamp = timestamp_extrinsic(1_782_950_400_000 + u64::from(number) * 60_000);
+        let remark = blockchain_harness::alice_system_remark_extrinsic_hex(
+            &format!("{genesis:?}"), number - 1, runtime::VERSION.spec_version, runtime::VERSION.transaction_version, b"local pay rename fixture",
+        ).unwrap();
+        for xt in [timestamp.encode(), hex::decode(remark.trim_start_matches("0x")).unwrap()] {
+            let result = call("BlockBuilder_apply_extrinsic", &xt);
+            assert_eq!(sp_runtime::ApplyExtrinsicResult::decode_all(&mut result.as_slice()).unwrap(), Ok(Ok(())));
+        }
+        let finalized = call("BlockBuilder_finalize_block", &[]);
+        parent = runtime::opaque::Header::decode_all(&mut finalized.as_slice()).unwrap().hash();
+        let changes = overlay.drain_storage_changes(&backend, version).unwrap();
+        let delta: BTreeMap<_, _> = changes.main_storage_changes.into_iter().collect();
+        check_transition(number, &delta, |key| storage.top.get(key).cloned(),
+            |key| delta.get(key).cloned().unwrap_or_else(|| storage.top.get(key).cloned()),
+            &GenesisReference::default()).unwrap();
+        for (key, value) in delta {
+            if let Some(value) = value { storage.top.insert(key, value); } else { storage.top.remove(&key); }
+        }
+        assert_eq!(storage.top[&pay_balance_key], balance);
+        if number == 1 {
+            assert_eq!(storage.top[&old_key], account);
+        } else {
+            assert!(!storage.top.contains_key(&old_key));
+            assert_eq!(storage.top[&new_key], account);
+            assert_eq!(storage.top[&reverse_key], (cid.clone(), RESERVED_NAME_PAY.to_vec()).encode());
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires explicitly supplied WASM_FILE"]
 fn candidate_block_does_not_process_retired_square_renewals() {
     use codec::DecodeAll;
     use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};

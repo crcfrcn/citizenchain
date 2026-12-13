@@ -14,7 +14,7 @@ use entitybase::{
     business_action::{ACTION_INSTITUTION_CLOSE, ACTION_MULTISIG_TRANSFER, MODULE_MULTISIG},
     institution_governance::{
         configuration_approved, ConfigurationRequest, ConfigurationSigner, ConfigurationState,
-        InstitutionPayoutConfig as _, RoleApproval, MAX_POLICY_PERMISSIONS, MAX_POLICY_ROLES,
+        RoleApproval, MAX_POLICY_PERMISSIONS, MAX_POLICY_ROLES,
     },
     InstitutionCapabilityPolicy as _, InstitutionPolicyAction, InstitutionRoleStatus,
     RegistryAuthority as _, RoleBusinessPermission, RolePermissionOperation, RoleSubject,
@@ -72,11 +72,15 @@ impl<T: Config> Pallet<T> {
         let mut proposers = [false; 2];
         let mut voters = [0u32; 2];
         let mut configured = [false; 2];
+        let federal = primitives::institution_constraints::is_federal_government_institution(cid);
         let mut role_count = 0u32;
         let mut permission_count = 0u32;
         let mut assignment_count = 0u32;
-        for (code, role) in
-            InstitutionRoles::<T>::iter_prefix(cid).take(MAX_POLICY_ROLES as usize + 1)
+        let administrator = Self::system_administrator(cid)
+            .filter(|role| InstitutionRolePermissions::<T>::contains_key(cid, &role.role_code))
+            .map(|role| (role.role_code.clone(), role));
+        for (code, role) in InstitutionRoles::<T>::iter_prefix(cid)
+            .chain(administrator).take(MAX_POLICY_ROLES as usize + 1)
         {
             role_count = role_count.saturating_add(1);
             ensure!(
@@ -88,7 +92,9 @@ impl<T: Config> Pallet<T> {
                 Error::<T>::RoleCidMismatch
             );
             let permissions = InstitutionRolePermissions::<T>::get(cid, &code);
-            permission_count = permission_count.saturating_add(permissions.len() as u32);
+            if !federal || code.starts_with(b"R_") {
+                permission_count = permission_count.saturating_add(permissions.len() as u32);
+            }
             ensure!(
                 permission_count <= MAX_POLICY_PERMISSIONS,
                 Error::<T>::TooManyRolePermissions
@@ -175,6 +181,25 @@ impl<T: Config> Pallet<T> {
         cid: &CidNumberOf<T>,
         action: &InstitutionPolicyAction,
     ) -> DispatchResult {
+        Self::write_policy(cid, action, false)
+    }
+
+    pub(crate) fn apply_government_permissions(
+        cid: &CidNumberOf<T>,
+        role_code: Vec<u8>,
+        permissions: Vec<entitybase::institution_governance::RolePermissionSpec>,
+    ) -> DispatchResult {
+        Self::write_policy(cid, &InstitutionPolicyAction {
+            permission_changes: alloc::vec![entitybase::institution_governance::RolePermissionChange { role_code, permissions }],
+            threshold: None,
+        }, true)
+    }
+
+    fn write_policy(
+        cid: &CidNumberOf<T>,
+        action: &InstitutionPolicyAction,
+        government: bool,
+    ) -> DispatchResult {
         ensure!(
             action.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
             Error::<T>::TooManyGovernanceChanges
@@ -194,13 +219,17 @@ impl<T: Config> Pallet<T> {
                 .clone()
                 .try_into()
                 .map_err(|_| Error::<T>::InvalidRoleCode)?;
-            Self::ensure_policy_role(cid, &role)?;
+            if government {
+                ensure!(Self::role_definition(cid, &role).is_some(), Error::<T>::AssignmentRoleNotFound);
+            } else {
+                Self::ensure_policy_role(cid, &role)?;
+            }
             ensure!(
                 seen.insert(role.clone()),
                 Error::<T>::DuplicateGovernanceRoleChange
             );
             ensure!(
-                !change.permissions.is_empty(),
+                government || !change.permissions.is_empty(),
                 Error::<T>::RolePermissionsEmpty
             );
             ensure!(
@@ -256,7 +285,8 @@ impl<T: Config> Pallet<T> {
         if let Some(threshold) = action.threshold {
             InstitutionGovernanceThresholds::<T>::insert(cid, threshold);
         }
-        Self::ensure_configuration(cid)
+        // 固定政府岗位的业务授权按单个岗位校验。 / Validate a fixed government role's business grants at that role.
+        if government { Ok(()) } else { Self::ensure_configuration(cid) }
     }
 
     pub fn configuration_state(cid: &CidNumberOf<T>) -> Option<ConfigurationState> {
@@ -265,7 +295,7 @@ impl<T: Config> Pallet<T> {
         if let Some(lr) = info.legal_representative {
             let people = Self::snapshot_role_persons(cid, ROLE_CODE_LEGAL_REPRESENTATIVE);
             if let [person] = people.as_slice() {
-                if person.as_slice() == lr.person_cid.as_slice() {
+                if person.as_slice() == lr.person_cid.as_slice() && Self::has_person_binding(person) {
                     signers.push(ConfigurationSigner {
                         role: ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec(),
                         person: person.clone(),
@@ -276,6 +306,7 @@ impl<T: Config> Pallet<T> {
         signers.extend(
             Self::snapshot_role_persons(cid, ROLE_CODE_SYSTEM_ADMINISTRATOR)
                 .into_iter()
+                .filter(|person| Self::has_person_binding(person))
                 .map(|person| ConfigurationSigner {
                     role: ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec(),
                     person,
@@ -289,7 +320,6 @@ impl<T: Config> Pallet<T> {
                 Self::registration_state_hash(cid).ok()?,
                 ConfigurationRevision::<T>::get(cid),
                 AppointmentRevision::<T>::get(cid),
-                T::PayoutConfig::fingerprint(cid),
                 &signers,
             ),
         );
@@ -368,10 +398,31 @@ impl<T: Config> Pallet<T> {
             crate::MODULE_TAG,
             &(&cid, revision, &request),
         );
-        let change = request.change;
+        let mut change = request.change;
+        let mut commissioners_changed = false;
+        if Institutions::<T>::get(&cid).is_some_and(|info| info.institution_code == *b"CREG") {
+            use primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+            let mut commissioner = None;
+            let mut ordinary = Vec::new();
+            for assignment in core::mem::take(&mut change.assignment_changes) {
+                if assignment.role_code == ROLE_CODE_CITY_REGISTRY_COMMISSIONER {
+                    ensure!(commissioner.replace(assignment.assignments).is_none(), Error::<T>::DuplicateGovernanceAssignmentChange);
+                } else {
+                    ordinary.push(assignment);
+                }
+            }
+            if let Some(members) = commissioner {
+                Self::appoint_commissioners(&cid, ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
+                    members.into_iter().map(|a| entitybase::institution_governance::CommissionerAppointment {
+                        person: a.person_cid, term_start: a.term_start, term_end: a.term_end,
+                    }).collect(), reference)?;
+                commissioners_changed = true;
+            }
+            change.assignment_changes = ordinary;
+        }
         let roles = !change.role_mutations.is_empty() || !change.assignment_changes.is_empty();
         ensure!(
-            roles || change.policy.is_some() || change.payout.is_some(),
+            commissioners_changed || roles || change.policy.is_some(),
             Error::<T>::GovernanceResultEmpty
         );
         if roles {
@@ -409,9 +460,6 @@ impl<T: Config> Pallet<T> {
             Self::apply_policy(&cid, &policy)?;
         } else if roles {
             Self::ensure_configuration(&cid)?;
-        }
-        if let Some(policy) = change.payout {
-            T::PayoutConfig::apply(&cid, policy)?;
         }
         ConfigurationRevision::<T>::insert(&cid, revision);
         Self::deposit_event(Event::<T>::InstitutionConfigured {

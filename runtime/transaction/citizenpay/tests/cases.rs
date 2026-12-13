@@ -377,23 +377,13 @@ fn payout_approvals(
     }).collect::<Vec<_>>().try_into().unwrap()
 }
 
-fn org_cid() -> crate::RecipientCid {
-    b"org".to_vec().try_into().unwrap()
-}
-
-fn configure_payout(role_codes: &[&[u8]], threshold: u32) -> frame_support::dispatch::DispatchResult {
-    let roles = role_codes.iter().map(|code| code.to_vec().try_into().unwrap())
-        .collect::<Vec<_>>().try_into().unwrap();
-    CitizenPay::set_payout_policy(org_cid(), roles, threshold)
-}
-
 #[test]
 fn every_personal_wallet_pair_can_payout_once_with_full_principal_and_fee() {
     for (signer, reviewer) in [(1, 6), (6, 1), (1, 7), (7, 1), (6, 7), (7, 6)] {
         payout_ext().execute_with(|| {
             let request = personal_payout(1);
             let approvals = payout_approvals(&request, &[signer, reviewer]);
-            assert_ok!(CitizenPay::payout(RuntimeOrigin::signed(signer), request.clone(), approvals.clone()));
+            assert_ok!(CitizenPay::citizenpay_perout(RuntimeOrigin::signed(signer), request.clone(), approvals.clone()));
             assert_eq!(Balances::free_balance(5), 8_990);
             assert_eq!(Balances::free_balance(13), 1_000);
             assert_eq!(Balances::free_balance(10), 8);
@@ -402,7 +392,7 @@ fn every_personal_wallet_pair_can_payout_once_with_full_principal_and_fee() {
             let receipt = crate::Payouts::<Test>::get(5, [1; 32]).unwrap();
             assert_eq!((receipt.recipient_account_id, receipt.amount, receipt.fee, receipt.block_number), (13, 1_000, 10, 1));
             assert_noop!(
-                CitizenPay::payout(RuntimeOrigin::signed(reviewer), request, approvals),
+                CitizenPay::citizenpay_perout(RuntimeOrigin::signed(reviewer), request, approvals),
                 Error::<Test>::DuplicateAuthorization
             );
         });
@@ -418,24 +408,24 @@ fn personal_payout_rejects_missing_reused_or_unbound_wallet_approval() {
             ([1, 8], Error::<Test>::Unauthorized),
         ] {
             assert_noop!(
-                CitizenPay::payout(RuntimeOrigin::signed(1), request.clone(), payout_approvals(&request, &wallets)),
+                CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), request.clone(), payout_approvals(&request, &wallets)),
                 expected
             );
         }
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(1), request.clone(), payout_approvals(&request, &[1])),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), request.clone(), payout_approvals(&request, &[1])),
             Error::<Test>::Unauthorized
         );
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(8), request.clone(), payout_approvals(&request, &[8, 6])),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(8), request.clone(), payout_approvals(&request, &[8, 6])),
             Error::<Test>::Unauthorized
         );
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::none(), request.clone(), payout_approvals(&request, &[1, 6])),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::none(), request.clone(), payout_approvals(&request, &[1, 6])),
             DispatchError::BadOrigin
         );
         drop(Balances::make_free_balance_be(&8, 10));
-        assert_ok!(CitizenPay::payout(
+        assert_ok!(CitizenPay::citizenpay_perout(
             RuntimeOrigin::signed(8), request.clone(), payout_approvals(&request, &[1, 6])
         ));
         assert_eq!(Balances::free_balance(8), 10);
@@ -448,58 +438,21 @@ fn wallet_rebinding_changes_execution_eligibility_without_changing_receipts() {
     payout_ext().execute_with(|| {
         let first = personal_payout(1);
         let old_approvals = payout_approvals(&first, &[6, 7]);
-        assert_ok!(CitizenPay::payout(RuntimeOrigin::signed(6), first, old_approvals));
+        assert_ok!(CitizenPay::citizenpay_perout(RuntimeOrigin::signed(6), first, old_approvals));
         let previous_receipt = crate::Payouts::<Test>::get(5, [1; 32]).unwrap();
         let second = personal_payout(2);
         let old_approvals = payout_approvals(&second, &[6, 7]);
 
         WALLETS.with(|wallets| wallets.set([1, 8, 7]));
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(7), second.clone(), old_approvals),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(7), second.clone(), old_approvals),
             Error::<Test>::Unauthorized
         );
         assert_eq!(crate::Payouts::<Test>::get(5, [1; 32]), Some(previous_receipt));
         assert_eq!(crate::Payouts::<Test>::get(5, [2; 32]), None);
-        assert_ok!(CitizenPay::payout(
+        assert_ok!(CitizenPay::citizenpay_perout(
             RuntimeOrigin::signed(8), second.clone(), payout_approvals(&second, &[8, 7])
         ));
-    });
-}
-
-#[test]
-fn institutions_deduplicate_people_and_enforce_current_threshold() {
-    payout_ext().execute_with(|| {
-        let request = payout_request(crate::PayoutSource::Institution(org_cid()), 2, 1);
-        assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(20), request.clone(), payout_approvals(&request, &[20, 22])),
-            Error::<Test>::InvalidPayoutPolicy
-        );
-        assert_noop!(configure_payout(&[b"fin"], 1), Error::<Test>::InvalidPayoutPolicy);
-        assert_ok!(configure_payout(&[b"fin", b"vacant"], 2));
-        assert_ok!(configure_payout(&[b"council"], 2));
-        assert_ok!(configure_payout(&[b"fin"], 2));
-        assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(20), request.clone(), payout_approvals(&request, &[20, 21])),
-            Error::<Test>::DuplicateApproval
-        );
-        assert_noop!(configure_payout(&[b"fin", b"fin"], 2), Error::<Test>::InvalidPayoutPolicy);
-        assert_noop!(configure_payout(&[b"fin", b"director"], 2), Error::<Test>::InvalidPayoutPolicy);
-        assert_ok!(configure_payout(&[b"fin", b"director"], 3));
-        assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(20), request.clone(), payout_approvals(&request, &[20, 22])),
-            Error::<Test>::Unauthorized
-        );
-        ROLE_ACTIVE.with(|active| active.set(false));
-        assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(20), request.clone(), payout_approvals(&request, &[20, 22, 23])),
-            Error::<Test>::InvalidPayoutPolicy
-        );
-        ROLE_ACTIVE.with(|active| active.set(true));
-        assert_ok!(CitizenPay::payout(
-            RuntimeOrigin::signed(21), request.clone(), payout_approvals(&request, &[21, 22, 23])
-        ));
-        assert_eq!(Balances::free_balance(2), 8_990);
-        assert_eq!(Balances::free_balance(13), 1_000);
     });
 }
 
@@ -520,25 +473,25 @@ fn signatures_bind_amount_recipient_fee_expiry_identifier_and_funding_account() 
         id.payout_id = [2; 32];
         for changed in [amount, recipient, fee, expiry, id] {
             assert_noop!(
-                CitizenPay::payout(RuntimeOrigin::signed(1), changed, approvals.clone()),
+                CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), changed, approvals.clone()),
                 Error::<Test>::InvalidPayoutSignature
             );
         }
         let mut chain = original.clone();
         chain.genesis_hash = [1; 32].into();
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(1), chain, approvals.clone()),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), chain, approvals.clone()),
             Error::<Test>::PayoutChainMismatch
         );
         let mut account = original.clone();
         account.source_account_id = 3;
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(1), account, approvals.clone()),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), account, approvals.clone()),
             Error::<Test>::AccountMismatch
         );
         NOW.with(|now| now.set(original.valid_until_ms));
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(1), original, approvals),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), original, approvals),
             Error::<Test>::AuthorizationExpired
         );
     });
@@ -550,7 +503,7 @@ fn payout_fee_limit_and_atomic_failure_leave_the_identifier_available() {
         let mut limited = personal_payout(1);
         limited.max_fee = 9;
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(1), limited.clone(), payout_approvals(&limited, &[1, 6])),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), limited.clone(), payout_approvals(&limited, &[1, 6])),
             Error::<Test>::PayoutFeeLimit
         );
 
@@ -558,7 +511,7 @@ fn payout_fee_limit_and_atomic_failure_leave_the_identifier_available() {
         let approvals = payout_approvals(&request, &[1, 6]);
         FEE_FAILS.with(|fails| fails.set(true));
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(1), request.clone(), approvals.clone()),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), request.clone(), approvals.clone()),
             Error::<Test>::FeeFailed
         );
         assert_eq!(Balances::free_balance(5), 10_000);
@@ -569,11 +522,11 @@ fn payout_fee_limit_and_atomic_failure_leave_the_identifier_available() {
 
         drop(Balances::make_free_balance_be(&5, 1_010));
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(1), request.clone(), approvals.clone()),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), request.clone(), approvals.clone()),
             Error::<Test>::InsufficientFunds
         );
         drop(Balances::make_free_balance_be(&5, 1_011));
-        assert_ok!(CitizenPay::payout(RuntimeOrigin::signed(1), request, approvals));
+        assert_ok!(CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), request, approvals));
         assert_eq!(Balances::free_balance(5), 1);
     });
 }
@@ -587,7 +540,7 @@ fn a_failed_principal_transfer_creates_no_fee_or_receipt() {
         let approvals = payout_approvals(&request, &[1, 6]);
         <Balances as LockableCurrency<u64>>::set_lock(*b"payout-l", &5, 10_000, WithdrawReasons::TRANSFER);
         assert_noop!(
-            CitizenPay::payout(RuntimeOrigin::signed(1), request, approvals),
+            CitizenPay::citizenpay_perout(RuntimeOrigin::signed(1), request, approvals),
             Error::<Test>::TransferFailed
         );
         assert_eq!(Balances::free_balance(5), 10_000);
@@ -603,7 +556,7 @@ fn payout_call_uses_next_index_and_rejects_the_historical_membership_shape() {
 
     payout_ext().execute_with(|| {
         let request = personal_payout(1);
-        let encoded = crate::Call::<Test>::payout {
+        let encoded = crate::Call::<Test>::citizenpay_perout {
             approvals: payout_approvals(&request, &[1, 6]),
             payout: request,
         }.encode();
@@ -612,7 +565,7 @@ fn payout_call_uses_next_index_and_rejects_the_historical_membership_shape() {
 
         // 旧 23:3 的字段按其原 SCALE 顺序构造。
         let old = (
-            3u8, payer_cid(), org_cid(), 2u64, 1_000u128, 1_000u128,
+            3u8, payer_cid(), b"org".to_vec(), 2u64, 1_000u128, 1_000u128,
             [1u8; 32], [2u8; 32], Clock::now(), Clock::now() + 1,
         ).encode();
         assert!(crate::Call::<Test>::decode_all(&mut old.as_slice()).is_err());

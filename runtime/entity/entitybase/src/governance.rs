@@ -204,9 +204,10 @@ pub enum InstitutionAppointment {
     Representative(InstitutionLegalRepresentativeChange),
     Administrator { previous: Option<Vec<u8>>, person: Option<Vec<u8>> },
     Commissioners { role: Vec<u8>, members: Vec<CommissionerAppointment> },
-    Federal {
-        representative: crate::LegalRepresentative<Vec<u8>, Vec<u8>>,
-        administrator: Vec<u8>,
+    Government {
+        role: Vec<u8>,
+        members: Option<Vec<CommissionerAppointment>>,
+        permissions: Option<Vec<RolePermissionSpec>>,
     },
 }
 
@@ -232,14 +233,14 @@ pub struct AppointmentRequest {
     pub expires_at: u64,
 }
 
-pub fn federal_appointment_message<Hash: Encode>(
+pub fn appointment_message<Hash: Encode>(
     genesis: &Hash,
     cid: &[u8],
     request: &AppointmentRequest,
     role: &[u8],
     person: &[u8],
 ) -> [u8; 32] {
-    BlakeTwo256::hash_of(&(b"frg-appointment", genesis, cid, request, role, person)).into()
+    BlakeTwo256::hash_of(&(primitives::sign::INSTITUTION_APPOINTMENT_DOMAIN, genesis, cid, request, role, person)).into()
 }
 
 /// 机构配置的一次签署和原子写入目标。 / One signed target for an atomic institutional configuration.
@@ -248,27 +249,6 @@ pub struct InstitutionConfiguration {
     pub role_mutations: Vec<InstitutionRoleMutation>,
     pub assignment_changes: Vec<InstitutionRoleAssignmentChange>,
     pub policy: Option<InstitutionPolicyAction>,
-    pub payout: Option<InstitutionPayoutPolicy>,
-}
-
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct InstitutionPayoutPolicy {
-    pub roles: Vec<Vec<u8>>,
-    pub threshold: u32,
-}
-
-/// 由公民付所有者提供策略查询摘要与写入。 / The CitizenPay owner supplies the policy fingerprint and applies the update.
-pub trait InstitutionPayoutConfig {
-    fn fingerprint(cid: &[u8]) -> [u8; 32];
-    fn apply(cid: &[u8], policy: InstitutionPayoutPolicy) -> DispatchResult;
-}
-
-impl InstitutionPayoutConfig for () {
-    fn fingerprint(_cid: &[u8]) -> [u8; 32] { [0; 32] }
-
-    fn apply(_cid: &[u8], _policy: InstitutionPayoutPolicy) -> DispatchResult {
-        Err(sp_runtime::DispatchError::Other("InstitutionPayoutConfigNotConfigured"))
-    }
 }
 
 #[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
@@ -300,6 +280,17 @@ pub fn configuration_message<Hash: Encode>(
     BlakeTwo256::hash_of(&(primitives::sign::INSTITUTION_CONFIGURATION_DOMAIN, genesis, cid, request, signer)).into()
 }
 
+/// 有效在任岗位达到最低配置人数时返回绝对多数。 / Return the absolute majority once the effective roster meets the configuration minimum.
+pub fn configuration_threshold(signers: &[ConfigurationSigner]) -> Option<usize> {
+    use primitives::institution_constraints::{
+        MIN_CONFIGURATION_ADMINISTRATORS, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR,
+    };
+    let representatives = signers.iter().filter(|s| s.role == ROLE_CODE_LEGAL_REPRESENTATIVE).count();
+    let administrators = signers.iter().filter(|s| s.role == ROLE_CODE_SYSTEM_ADMINISTRATOR).count();
+    (representatives == 1 && administrators >= MIN_CONFIGURATION_ADMINISTRATORS
+        && representatives + administrators == signers.len()).then_some(signers.len() / 2 + 1)
+}
+
 /// 核对全部审批的当前钱包、有效岗位、严格过半及法代签署。 / Verify current bindings, distinct roles, strict majority, and representative approval.
 pub fn configuration_approved<AccountId: PartialEq, Hash: Encode>(
     genesis: &Hash,
@@ -313,12 +304,14 @@ pub fn configuration_approved<AccountId: PartialEq, Hash: Encode>(
     verify: impl Fn(&AccountId, &[u8; 32], &[u8]) -> bool,
 ) -> bool {
     use alloc::collections::BTreeSet;
-    use primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE;
-    if approvals.len() <= signers.len() / 2 || approvals.len() > signers.len() {
+    use primitives::institution_constraints::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
+    let Some(threshold) = configuration_threshold(signers) else { return false };
+    if approvals.len() < threshold || approvals.len() > signers.len() {
         return false;
     }
     let mut signed = BTreeSet::new();
     let mut has_representative = false;
+    let mut administrators = 0;
     let mut has_submitter = false;
     for approval in approvals {
         let Some(person) = person_of(&approval.signer) else { return false };
@@ -331,9 +324,10 @@ pub fn configuration_approved<AccountId: PartialEq, Hash: Encode>(
             return false;
         }
         has_representative |= signer.role.as_slice() == ROLE_CODE_LEGAL_REPRESENTATIVE;
+        administrators += usize::from(signer.role.as_slice() == ROLE_CODE_SYSTEM_ADMINISTRATOR);
         has_submitter |= &approval.signer == submitter && signer.role.as_slice() == submitter_role;
     }
-    has_representative && has_submitter
+    has_representative && has_submitter && administrators >= 2
 }
 
 /// 写入 ProposalData 的机构治理提案载荷。 / The institutional governance proposal load written into ProposalData.

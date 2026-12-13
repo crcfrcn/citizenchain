@@ -80,7 +80,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     identity?: Level; failedBinding?: boolean; inactiveBinding?: boolean;
     initialFailure?: boolean; delayedFirst?: boolean; stableWallet?: boolean; missingBackups?: boolean;
     canWrite?: boolean; listView?: boolean; underAge?: boolean; rejectAdmin?: boolean; conflictAt?: 'prepare' | 'complete';
-    supportsRealName?: boolean; cidNumber?: string; documentTypes?: string[];
+    supportsRealName?: boolean; cidNumber?: string; documentTypes?: string[]; chainOnly?: boolean;
   } = {}) {
     vi.resetModules();
     const { createRequire } = await import('node:module');
@@ -100,12 +100,14 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     });
     const walletSign = vi.fn(async () => ({ accountId: account('55'), signature: 'fixture-wallet-signature' }));
     let actual: Level = options.identity ?? 'none';
+    let realName = actual === 'real_name';
     let preparedLevel: Exclude<Level, 'none'> | undefined;
     const wallets = [account('22'), account('66'), account('77')];
     let rebind: { slot: number; newAccountId: string } | null = null;
     let rebound = false;
     const submit = vi.fn(async () => {
-      if (preparedLevel) actual = preparedLevel;
+      if (preparedLevel === 'real_name') realName = true;
+      else if (preparedLevel) actual = preparedLevel;
       if (rebind) { wallets[rebind.slot] = rebind.newAccountId; rebound = true; }
       return { txHash: 'fixture-transaction' };
     });
@@ -132,12 +134,20 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       bindingActive: !(reads > 1 && options.inactiveBinding), accountId: rebound ? wallets[0] : reads === 1 || options.stableWallet ? account('22') : account('33'),
       backups: options.missingBackups ? null : [wallets[1], wallets[2]],
       supportsRealName: options.supportsRealName, chainNowSeconds: 1800000000,
-      realNameIdentity: level === 'real_name', votingIdentity: level === 'voting' || level === 'candidate',
+      registrarCidNumber: options.chainOnly ? 'SELF' : 'fixture-registry',
+      realNameIdentity: realName || level === 'real_name', votingIdentity: level === 'voting' || level === 'candidate',
       candidateIdentity: level === 'candidate',
       finalizedBlockNumber: reads, finalizedBlockHash: 'fixture-block', genesisHash: 'fixture-genesis' });
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       const path = String(url);
       if (options.listView && path.startsWith('/api/admin/citizens?')) {
+        if (options.chainOnly) {
+          const cid = new URL(path, 'https://test.invalid').searchParams.get('cidNumber');
+          return response({
+            items: [], registrars: {}, chainUnavailable: false,
+            chainLookup: cid ? { cidNumber: cid, status: 'ACTIVE', identityLevel: 'ANONYMOUS' } : null,
+          });
+        }
         return response({ items: [{
           id: 1, cidNumber: 'GZ018-CTZN1-100000000-2026',
           familyName: '测试', givenName: '档案', voteStatus: 'NORMAL',
@@ -170,7 +180,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       throw new Error('unexpected request: ' + path);
     });
     const auth = { setupRequired: false, accessToken: 'fixture-session', accountId: account('44'), institutionCidNumber: 'fixture-registry', institutionCode: 'FRG' };
-    const citizen = { cidNumber: options.cidNumber ?? 'fixture-citizen', accountId: account('22'), citizenBirthDate: options.underAge ? '2015-01-01' : '1990-01-01', citizenStatus: 'NORMAL', identityStatus: 'NORMAL', votingEligible: true };
+    const citizen = { id: 1, cidNumber: options.cidNumber ?? 'fixture-citizen', accountId: account('22'), citizenBirthDate: options.underAge ? '2015-01-01' : '1990-01-01', citizenStatus: 'NORMAL', identityStatus: 'NORMAL', votingEligible: true };
     const onUpdated = vi.fn();
     const { createRoot } = await import('react-dom/client');
     const listAuth = { ...auth, scopeProvinceName: '贵州省', scopeProvinceNames: ['贵州省'],
@@ -211,7 +221,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       await React.act(async () => row('身份上链').querySelector('.ant-select-selector')!.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
       await flush();
     };
-    const choose = async (text: '投票身份' | '竞选身份') => {
+    const choose = async (text: '投票身份' | '竞选身份' | '实名认证') => {
       await openSelect();
       const option = document.querySelector(`.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="${text}"]`) as HTMLElement;
       expect(option).toBeTruthy(); expect(option.className).not.toContain('ant-select-item-option-disabled');
@@ -278,8 +288,9 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       const c = await mount({ supportsRealName: true, cidNumber: 'CN220-NATP1-100000001-2026',
         documentTypes: ['证件照片'], stableWallet: true });
       try {
-        expect(c.button('保存并实名')?.disabled).toBe(false);
-        await c.click('保存并实名');
+        expect(c.button('保存并实名')).toBeUndefined();
+        await c.choose('实名认证');
+        await c.click('签名', '身份上链');
         expect(c.writes()).toHaveLength(0);
         const options = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .ant-modal-body button');
         expect(options).toHaveLength(3);
@@ -299,11 +310,55 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     });
   }
 
+  browserTest('只在链上的搜索结果可用键盘进入统一详情，读取不建档', async () => {
+    const c = await mount({ listView: true, chainOnly: true, stableWallet: true, supportsRealName: true });
+    try {
+      const { act } = await import('react');
+      const cid = 'CN583-CTZN2-763721825-2026';
+      const search = document.querySelector<HTMLInputElement>('.ant-input-search input')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, cid);
+        search.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await act(async () => document.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
+      await c.flush();
+      const result = document.querySelector<HTMLElement>('tr.ant-table-row')!;
+      expect(result.dataset.rowKey).toBe(cid);
+      expect(document.body.textContent).not.toContain('本局未建档');
+      expect(c.button('建立实名档案')).toBeUndefined();
+      await act(async () => result.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+      await c.flush();
+      expect(c.row('姓名').querySelector('.ant-descriptions-item-content')?.textContent).toBe('');
+      expect(c.row('身份CID号').textContent).toContain('CN583');
+      expect(c.button('编辑资料')?.disabled).toBe(false);
+      expect(c.fetcher.mock.calls.some(([url]) => String(url).endsWith(`/${cid}/binding`))).toBe(true);
+      expect(c.fetcher.mock.calls.some(([url]) => String(url).endsWith('/documents'))).toBe(false);
+      expect(c.assertion).not.toHaveBeenCalled();
+      expect(c.writes()).toHaveLength(0);
+      await c.choose('实名认证');
+      expect(c.action().disabled).toBe(true);
+    } finally { await c.dispose(); }
+  });
+
+  browserTest('已有竞选身份但未实名可在同一下拉框补实名', async () => {
+    const c = await mount({ identity: 'candidate', supportsRealName: true, stableWallet: true,
+      documentTypes: ['护照相片', '出生证明'] });
+    try {
+      await c.choose('实名认证');
+      await c.signIdentity();
+      expect(JSON.parse(String(c.writes()[0][1]?.body)).identityLevel).toBe('real_name');
+      await c.click('模拟公民回签');
+      expect(c.row('身份上链').textContent).toContain('竞选身份');
+      expect(c.input().disabled).toBe(true);
+    } finally { await c.dispose(); }
+  });
+
   browserTest('未成年人公民缺监护人护照时不能提交实名', async () => {
     const c = await mount({ supportsRealName: true, cidNumber: 'CN220-CTZN1-100000001-2026',
       documentTypes: ['护照相片', '出生证明'], underAge: true });
     try {
-      expect(c.button('保存并实名')?.disabled).toBe(true);
+      await c.choose('实名认证');
+      expect(c.action().disabled).toBe(true);
       expect(document.body.textContent).toContain('实名必交：监护人护照');
       expect(c.writes()).toHaveLength(0);
     } finally { await c.dispose(); }
@@ -387,7 +442,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     try {
       expect(c.button('更换', '主账户')!.disabled).toBe(false);
       for (const index of [0, 1]) {
-        expect(c.row('副账户', index).querySelector('[title]')!.textContent).toBe('-');
+        expect(c.row('副账户', index).querySelector('[title]')!.textContent).toBe('');
         expect(c.button('更换', '副账户', index)!.disabled).toBe(true);
       }
       expect(c.writes()).toHaveLength(0);

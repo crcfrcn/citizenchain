@@ -378,12 +378,6 @@ mod module {
                 ),
                 modules::model::ModuleRoute::new(
                     "admin",
-                    "/api/admin/citizens/{cid_number}/real-name/draft",
-                    &["POST"],
-                    post(crate::citizens::admin_entry::admin_start_real_name),
-                ),
-                modules::model::ModuleRoute::new(
-                    "admin",
                     "/api/admin/citizens/{cid_number}/edit",
                     &["POST"],
                     post(crate::citizens::admin_entry::admin_update_citizen),

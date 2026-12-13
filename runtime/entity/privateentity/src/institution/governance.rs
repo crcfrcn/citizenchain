@@ -6,7 +6,7 @@ use alloc::{collections::BTreeMap, vec::Vec};
 use entitybase::RegistryAuthority as _;
 use entitybase::institution_governance::{AppointmentRequest, InstitutionAppointment};
 use primitives::institution_constraints::{
-    presidential_office_cid, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT,
+    ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT,
     ROLE_CODE_SYSTEM_ADMINISTRATOR,
 };
 use frame_support::traits::UnixTime;
@@ -644,10 +644,7 @@ impl<T: Config> Pallet<T> {
         let now = <T::TimeProvider as UnixTime>::now().as_secs();
         ensure!(request.expires_at > now, Error::<T>::StaleRegistrationState);
         ensure!(Self::appointment_state_hash(&cid, &request.change) == Some(request.expected), Error::<T>::StaleRegistrationState);
-        let presidential = actor.as_slice() == presidential_office_cid()
-            && actor_role.as_slice() == ROLE_CODE_LEGAL_REPRESENTATIVE
-            && T::RegistryAuthority::is_presidential_office_representative(&who);
-        Self::ensure_appointment_authority(&who, &cid, &actor, &actor_role, &request.change, presidential)?;
+        ensure!(Self::can_appoint(&who, &cid, &actor, &actor_role, &request.change), Error::<T>::RegistryAuthorityDenied);
         let next = crate::pallet::AppointmentRevision::<T>::get(&cid)
             .checked_add(1).ok_or(Error::<T>::RoleNonceOverflow)?;
         let reference = entitybase::institution_governance::registration_reference(
@@ -655,13 +652,12 @@ impl<T: Config> Pallet<T> {
         );
         match request.change {
             InstitutionAppointment::Representative(change) => {
-                ensure!(cid.as_slice() != presidential_office_cid(), Error::<T>::RegistryAuthorityDenied);
                 Self::appoint_representative(&cid, change, reference)?;
             }
             InstitutionAppointment::Administrator { previous, person } => {
                 Self::appoint_administrator(&cid, previous, person, reference)?;
             }
-            InstitutionAppointment::Commissioners { .. } | InstitutionAppointment::Federal { .. } => {
+            InstitutionAppointment::Commissioners { .. } | InstitutionAppointment::Government { .. } => {
                 return Err(Error::<T>::RegistryAuthorityDenied.into());
             }
         }
@@ -670,32 +666,14 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    fn ensure_appointment_authority(
-        who: &T::AccountId,
-        cid: &CidNumberOf<T>,
-        actor: &CidNumberOf<T>,
-        actor_role: &RoleCodeOf,
+    /// 核对当前专员是否能办理此任免。 / Check whether the current commissioner can submit this appointment.
+    pub fn can_appoint(
+        who: &T::AccountId, cid: &CidNumberOf<T>, actor: &CidNumberOf<T>, role: &RoleCodeOf,
         change: &InstitutionAppointment,
-        presidential: bool,
-    ) -> DispatchResult {
-        if presidential { return Ok(()) }
-        let institution = Institutions::<T>::get(cid).ok_or(Error::<T>::InstitutionNotFound)?;
-        let registrar = crate::pallet::InstitutionRegistrarByCid::<T>::get(cid).as_ref() == Some(actor)
-            && T::RegistryAuthority::can_register_institution_origin(
-                who, actor, actor_role, cid, institution.institution_code,
-            );
-        let local_representative = actor == cid
-            && actor_role.as_slice() == ROLE_CODE_LEGAL_REPRESENTATIVE
-            && <Self as entitybase::InstitutionRoleQuery<T::AccountId>>::is_active_assignment(cid, who, actor_role);
-        let allowed = match change {
-            InstitutionAppointment::Representative(_) => registrar,
-            InstitutionAppointment::Administrator { person, .. } => {
-                registrar || (person.is_some() && local_representative)
-            }
-            InstitutionAppointment::Commissioners { .. } | InstitutionAppointment::Federal { .. } => false,
-        };
-        ensure!(allowed, Error::<T>::RegistryAuthorityDenied);
-        Ok(())
+    ) -> bool {
+        matches!(change, InstitutionAppointment::Representative(_) | InstitutionAppointment::Administrator { .. })
+            && Institutions::<T>::get(cid).is_some_and(|info|
+                T::RegistryAuthority::can_appoint(who, actor, role, cid, info.institution_code))
     }
 
     pub(crate) fn appoint_representative(

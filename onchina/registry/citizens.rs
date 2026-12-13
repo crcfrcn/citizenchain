@@ -535,6 +535,7 @@ pub(crate) mod admin_entry {
     #[serde(deny_unknown_fields)]
     #[serde(rename_all = "camelCase")]
     pub(crate) struct AdminEditCitizenInput {
+        pub(crate) actor_role_code: Option<String>,
         // ── 可变:姓名与居住市镇 ── / ── Variable: name and town of residence ──
         #[serde(default)]
         pub(crate) family_name: String,
@@ -697,81 +698,77 @@ pub(crate) mod admin_entry {
         Ok(())
     }
 
-    /// 以已有链上 CID 在本局创建或打开实名档案草稿。
-    pub(crate) async fn admin_start_real_name(
-        axum::extract::State(state): axum::extract::State<onchina::AppState>,
-        headers: HeaderMap,
-        axum::extract::Path(cid_number): axum::extract::Path<String>,
-    ) -> axum::response::Response {
-        use axum::response::IntoResponse;
-        let ctx = match require_admin_any(&state, &headers) {
-            Ok(ctx) => ctx,
-            Err(response) => return response,
+    struct ValidatedCitizenEdit {
+        family_name: String,
+        given_name: String,
+        city: String,
+        town: String,
+        locked: LockedIdentity,
+    }
+
+    fn validate_citizen_edit(existing: &CitizenRecord, input: &AdminEditCitizenInput) -> Result<ValidatedCitizenEdit, String> {
+        let family_name = input.family_name.trim().to_string();
+        let given_name = input.given_name.trim().to_string();
+        if family_name.is_empty() || given_name.is_empty() {
+            return Err("姓名不能为空".into());
+        }
+        let provided_or_existing = |provided: &str, existing: &str| {
+            if provided.trim().is_empty() { existing.to_string() } else { provided.trim().to_string() }
         };
-        let ctx = match onchina::authentication::login::registry_commissioner_context(&state, &ctx, None).await {
-            Ok(ctx) => ctx,
-            Err(response) => return response,
+        let city = provided_or_existing(&input.city_code, &existing.city_code);
+        let town = provided_or_existing(&input.town_code, &existing.town_code);
+        let locked = resolve_locked_identity(existing, input)?;
+        validate_locked_identity(existing, &locked, input.voting_eligible, &city, &town)?;
+        Ok(ValidatedCitizenEdit { family_name, given_name, city, town, locked })
+    }
+
+    async fn prepare_first_archive(
+        state: &onchina::AppState,
+        ctx: &onchina::authentication::login::AdminAuthContext,
+        cid: &str,
+        actor_role_code: Option<&str>,
+    ) -> Result<(onchina::authentication::login::AdminAuthContext, ValidatedCitizenInput, FinalizedCitizenIdentity), axum::response::Response> {
+        let ctx = onchina::authentication::login::select_citizen_occupy_role(
+            state, ctx, actor_role_code,
+        ).await?;
+        let Some(canonical) = onchina::codes::canonical_person_search_cid(cid) else {
+            return Err(api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号"));
         };
-        let Some(cid) = onchina::codes::canonical_person_search_cid(&cid_number) else {
-            return onchina::api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号");
-        };
-        let snapshot = match onchina::chain_identity::read_finalized_citizen_identity(&cid).await {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
-                tracing::warn!(%error, "read CID for real name draft failed");
-                return onchina::api_error(StatusCode::BAD_GATEWAY, 2004, "链上CID读取失败");
-            }
-        };
+        if cid != canonical {
+            return Err(api_error(StatusCode::BAD_REQUEST, 1001, "身份CID号格式有误"));
+        }
+        let snapshot = onchina::chain_identity::read_finalized_citizen_identity(cid).await.map_err(|error| {
+            tracing::warn!(%error, "read finalized CID for first archive failed");
+            api_error(StatusCode::BAD_GATEWAY, 2004, "链上CID读取失败")
+        })?;
         if snapshot.active_binding().is_none()
             || !snapshot.registrar_cid_number.as_deref().is_some_and(|registry|
                 registry == b"SELF" || registry == ctx.institution_cid_number.as_bytes())
         {
-            return onchina::api_error(StatusCode::FORBIDDEN, 1003, "该 CID 无法由本局实名认证");
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 无法由本局建档"));
         }
-        let cid_type = cid[6..10].to_string();
-        let validated = match validate_citizen_input(&ctx, &AdminCreateCitizenInput {
-            cid_type,
+        let mut validated = validate_citizen_input(&ctx, &AdminCreateCitizenInput {
+            cid_type: cid[6..10].to_string(),
             account_ids: None,
             actor_role_code: None,
-        }) {
-            Ok(input) => input,
-            Err(response) => return response,
-        };
-        let passkey = match onchina::authentication::passkey::require_passkey_assertion(
-            &state, &headers, &ctx.account_id,
-        ) {
-            Ok(proof) => proof,
-            Err(response) => return response,
-        };
-        match state.db.with_client(|conn| {
-            let mut tx = conn.transaction().map_err(|error| error.to_string())?;
-            onchina::authentication::repo::lock_node_binding_conn(&mut tx)?;
-            let current = onchina::authentication::repo::get_active_node_binding_conn(&mut tx)?;
-            if !current.is_some_and(|binding|
-                binding.binding_id == passkey.binding_id()
-                && binding.institution_cid_number == ctx.institution_cid_number
-                && binding.institution_code == ctx.institution_code)
-            {
-                return Ok(Err(onchina::api_error(StatusCode::CONFLICT, 1005, "节点绑定已改变，请重新登录")));
-            }
-            let record = persist_citizen_record(&mut tx, &ctx.account_id, &validated, &cid, "", &snapshot)?;
-            if let Err(response) = crate::citizens::chain_identity::ensure_record_in_admin_scope(&ctx, &record) {
-                return Ok(Err(response));
-            }
-            tx.commit().map_err(|error| error.to_string())?;
-            Ok(Ok(record))
-        }) {
-            Ok(Ok(record)) => axum::Json(ApiResponse {
-                code: 0,
-                message: "ok".into(),
-                data: crate::citizens::model::citizen_row_from_record(&record),
-            }).into_response(),
-            Ok(Err(response)) => response,
-            Err(error) => {
-                tracing::error!(%error, "save real name draft failed");
-                onchina::api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "实名档案创建失败")
-            }
+        })?;
+        let profile = super::chain_identity::ChainCitizenProfile::from_snapshot(&snapshot);
+        if profile.province_code.as_ref().is_some_and(|province| *province != validated.province_code) {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "链上居住省不在本次办理岗位范围内"));
         }
+        if let Some(city) = profile.city_code {
+            if !validated.city_code.is_empty() && city != validated.city_code {
+                return Err(api_error(StatusCode::FORBIDDEN, 1003, "链上居住市不在本次办理岗位范围内"));
+            }
+            validated.city_code = city;
+        }
+        validated.town_code = profile.town_code.unwrap_or_default();
+        validated.citizen_birth_date = profile.citizen_birth_date.unwrap_or_default();
+        validated.citizen_sex = profile.citizen_sex.unwrap_or_default();
+        validated.birth_province_code = profile.birth_province_code.unwrap_or_default();
+        validated.birth_city_code = profile.birth_city_code.unwrap_or_default();
+        validated.birth_town_code = profile.birth_town_code.unwrap_or_default();
+        Ok((ctx, validated, snapshot))
     }
 
     /// 编辑公民资料端点:注册局补齐/更新本地公民档案。 / Edit the end point of citizen information: the registry completes/updates the local citizen files.
@@ -790,57 +787,29 @@ pub(crate) mod admin_entry {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        let existing = match state.db.find_citizen_by_cid(cid_number.as_str()) {
-            Ok(Some(record)) => record,
-            Ok(None) => return onchina::api_error(StatusCode::NOT_FOUND, 1004, "公民档案不存在"),
+        let first_archive = match state.db.find_citizen_by_cid(cid_number.as_str()) {
+            Ok(Some(record)) => {
+                if let Err(response) = crate::citizens::chain_identity::ensure_record_in_admin_scope(&ctx, &record) {
+                    return response;
+                }
+                if let Err(message) = validate_citizen_edit(&record, &input) {
+                    return api_error(StatusCode::BAD_REQUEST, 1001, &message);
+                }
+                None
+            }
+            Ok(None) => match prepare_first_archive(&state, &ctx, &cid_number, input.actor_role_code.as_deref()).await {
+                Ok(archive) => Some(archive),
+                Err(response) => return response,
+            },
             Err(err) => {
                 tracing::error!(error = %err, "query citizen for edit failed");
                 return onchina::api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "公民档案查询失败");
             }
         };
-        if let Err(resp) =
-            crate::citizens::chain_identity::ensure_record_in_admin_scope(&ctx, &existing)
-        {
-            return resp;
-        }
-
-        // 可变姓名:必填非空(允许改名,但不允许清空)。 / Variable name: required non-blank (renaming is allowed, but emptying is not allowed).
-        let family_name = input.family_name.trim().to_string();
-        let given_name = input.given_name.trim().to_string();
-        if family_name.is_empty() || given_name.is_empty() {
-            return onchina::api_error(StatusCode::BAD_REQUEST, 1001, "姓名不能为空");
-        }
-        // 可变居住市镇:入参为空则保持现存(允许只改其一)。 / Variable residential town: If the entry is empty, it will remain in existence (only one of them is allowed to be changed).
-        let residence_city = {
-            let v = input.city_code.trim();
-            if v.is_empty() {
-                existing.city_code.clone()
-            } else {
-                v.to_string()
-            }
+        let (ctx, initial) = match first_archive {
+            Some((actor, fields, snapshot)) => (actor, Some((fields, snapshot))),
+            None => (ctx, None),
         };
-        let residence_town = {
-            let v = input.town_code.trim();
-            if v.is_empty() {
-                existing.town_code.clone()
-            } else {
-                v.to_string()
-            }
-        };
-
-        let locked = match resolve_locked_identity(&existing, &input) {
-            Ok(v) => v,
-            Err(msg) => return onchina::api_error(StatusCode::BAD_REQUEST, 1001, msg.as_str()),
-        };
-        if let Err(msg) = validate_locked_identity(
-            &existing,
-            &locked,
-            input.voting_eligible,
-            residence_city.as_str(),
-            residence_town.as_str(),
-        ) {
-            return onchina::api_error(StatusCode::BAD_REQUEST, 1001, msg.as_str());
-        }
 
         // 本地档案编辑只消费一次 Passkey，早于护照分配和任何业务写入。 / Local file editing only consumes Passkey once, which is earlier than passport assignment and any business writing.
         let passkey = match onchina::authentication::passkey::require_passkey_assertion(
@@ -853,7 +822,7 @@ pub(crate) mod admin_entry {
         };
         // 网络鉴权已经结束；在同一事务内重新读取档案、校验锁定字段并签发护照。 / Network authentication has been completed; re-read the file, check the pinned field and issue the passport in the same transaction.
         let updated = match state.db.with_client(|conn| {
-            apply_citizen_edit_conn(conn, &ctx, passkey.binding_id(), &cid_number, &input)
+            apply_citizen_edit_conn(conn, &ctx, passkey.binding_id(), &cid_number, &input, initial.as_ref())
         }) {
             Ok(Ok(record)) => record,
             Ok(Err(response)) => return response,
@@ -877,6 +846,7 @@ pub(crate) mod admin_entry {
         expected_binding_id: &str,
         cid: &str,
         input: &AdminEditCitizenInput,
+        initial: Option<&(ValidatedCitizenInput, FinalizedCitizenIdentity)>,
     ) -> Result<Result<CitizenRecord, axum::response::Response>, String> {
         let mut tx = conn
             .transaction()
@@ -895,56 +865,23 @@ pub(crate) mod admin_entry {
             )));
         }
         Db::lock_citizen_conn(&mut tx, cid)?;
-        let Some(existing) = Db::find_citizen_by_cid_conn(&mut tx, cid)? else {
-            return Ok(Err(onchina::api_error(
-                StatusCode::NOT_FOUND,
-                1004,
-                "公民档案不存在",
-            )));
+        let existing = match Db::find_citizen_by_cid_conn(&mut tx, cid)? {
+            Some(record) => record,
+            None => match initial {
+                Some((fields, snapshot)) => persist_citizen_record(&mut tx, &ctx.account_id, fields, cid, "", snapshot)?,
+                None => return Ok(Err(api_error(StatusCode::NOT_FOUND, 1004, "公民档案不存在"))),
+            },
         };
         if let Err(response) =
             crate::citizens::chain_identity::ensure_record_in_admin_scope(ctx, &existing)
         {
             return Ok(Err(response));
         }
-        let family_name = input.family_name.trim().to_string();
-        let given_name = input.given_name.trim().to_string();
-        if family_name.is_empty() || given_name.is_empty() {
-            return Ok(Err(onchina::api_error(
-                StatusCode::BAD_REQUEST,
-                1001,
-                "姓名不能为空",
-            )));
-        }
-        let city = if input.city_code.trim().is_empty() {
-            existing.city_code.clone()
-        } else {
-            input.city_code.trim().to_string()
-        };
-        let town = if input.town_code.trim().is_empty() {
-            existing.town_code.clone()
-        } else {
-            input.town_code.trim().to_string()
-        };
-        let locked = match resolve_locked_identity(&existing, input) {
-            Ok(locked) => locked,
-            Err(message) => {
-                return Ok(Err(onchina::api_error(
-                    StatusCode::BAD_REQUEST,
-                    1001,
-                    &message,
-                )))
-            }
-        };
-        if let Err(message) =
-            validate_locked_identity(&existing, &locked, input.voting_eligible, &city, &town)
-        {
-            return Ok(Err(onchina::api_error(
-                StatusCode::BAD_REQUEST,
-                1001,
-                &message,
-            )));
-        }
+        let ValidatedCitizenEdit { family_name, given_name, city, town, locked } =
+            match validate_citizen_edit(&existing, input) {
+                Ok(validated) => validated,
+                Err(message) => return Ok(Err(api_error(StatusCode::BAD_REQUEST, 1001, &message))),
+            };
         let now = Utc::now();
         let mut updated = existing;
         updated.family_name = family_name;
@@ -1544,6 +1481,70 @@ pub(crate) mod chain_identity {
     }
 
     /// 所有注册局都可查询的链上公开 CID 绑定，不包含任何链下公民档案。 / All registries can query the on-chain public CID binding, which does not contain any off-chain citizen files.
+    #[derive(Default, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(super) struct ChainCitizenProfile {
+        pub(super) family_name: Option<String>,
+        pub(super) given_name: Option<String>,
+        pub(super) citizen_sex: Option<String>,
+        pub(super) citizen_birth_date: Option<String>,
+        pub(super) province_code: Option<String>,
+        pub(super) city_code: Option<String>,
+        pub(super) town_code: Option<String>,
+        pub(super) province_name: Option<String>,
+        pub(super) city_name: Option<String>,
+        pub(super) town_name: Option<String>,
+        pub(super) birth_province_code: Option<String>,
+        pub(super) birth_city_code: Option<String>,
+        pub(super) birth_town_code: Option<String>,
+        pub(super) birth_province_name: Option<String>,
+        pub(super) birth_city_name: Option<String>,
+        pub(super) birth_town_name: Option<String>,
+        pub(super) passport_valid_from: Option<String>,
+        pub(super) passport_valid_until: Option<String>,
+    }
+
+    impl ChainCitizenProfile {
+        pub(super) fn from_snapshot(snapshot: &FinalizedCitizenIdentity) -> Self {
+            fn text(bytes: &[u8]) -> Option<String> {
+                core::str::from_utf8(bytes).ok().filter(|value| !value.is_empty()).map(str::to_owned)
+            }
+            fn date(value: u32) -> Option<String> {
+                NaiveDate::from_ymd_opt((value / 10_000) as i32, value / 100 % 100, value % 100)
+                    .map(|value| value.format("%Y-%m-%d").to_string())
+            }
+            let mut profile = Self::default();
+            if let Some(voting) = &snapshot.voting {
+                profile.province_code = text(&voting.residence_province_code);
+                profile.city_code = text(&voting.residence_city_code);
+                profile.town_code = text(&voting.residence_town_code);
+                profile.passport_valid_from = date(voting.passport_valid_from);
+                profile.passport_valid_until = date(voting.passport_valid_until);
+            } else {
+                profile.province_code = text(&snapshot.residence_province_code);
+                profile.city_code = text(&snapshot.residence_city_code);
+            }
+            if let Some(candidate) = &snapshot.candidate {
+                profile.family_name = text(&candidate.family_name);
+                profile.given_name = text(&candidate.given_name);
+                profile.citizen_sex = match candidate.citizen_sex {
+                    0 => Some("MALE".to_string()),
+                    1 => Some("FEMALE".to_string()),
+                    _ => None,
+                };
+                profile.citizen_birth_date = date(candidate.birth_date);
+                profile.birth_province_code = text(&candidate.birth_province_code);
+                profile.birth_city_code = text(&candidate.birth_city_code);
+                profile.birth_town_code = text(&candidate.birth_town_code);
+            }
+            (profile.province_name, profile.city_name, profile.town_name) =
+                onchina::citizen_region_names(profile.province_code.as_deref(), profile.city_code.as_deref(), profile.town_code.as_deref());
+            (profile.birth_province_name, profile.birth_city_name, profile.birth_town_name) =
+                onchina::citizen_region_names(profile.birth_province_code.as_deref(), profile.birth_city_code.as_deref(), profile.birth_town_code.as_deref());
+            profile
+        }
+    }
+
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub(crate) struct FinalizedCitizenBindingOutput {
@@ -1562,6 +1563,7 @@ pub(crate) mod chain_identity {
         pub(crate) finalized_block_number: u32,
         pub(crate) finalized_block_hash: String,
         pub(crate) genesis_hash: String,
+        profile: ChainCitizenProfile,
     }
 
     pub(crate) async fn finalized_citizen_binding(
@@ -1608,6 +1610,7 @@ pub(crate) mod chain_identity {
             code: 0,
             message: "ok".to_string(),
             data: FinalizedCitizenBindingOutput {
+                profile: ChainCitizenProfile::from_snapshot(&snapshot),
                 cid_number,
                 cid_status: snapshot.cid_status.as_str().to_string(),
                 binding_active,

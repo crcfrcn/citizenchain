@@ -152,7 +152,7 @@ fn institution_call(name: &str) -> RuntimeCall {
                             role_mutations: if is_policy { vec![] } else { action.role_mutations },
                             assignment_changes: vec![],
                             policy: is_policy.then_some(policy),
-                            payout: None,
+
                         },
                         expected: [9; 32],
                         expires_at: 2_000_000_000,
@@ -270,7 +270,6 @@ fn encode_calls(value: &mut Value) {
     );
     use entitybase::institution_governance::{
         configuration_message, ConfigurationRequest, ConfigurationSigner, InstitutionConfiguration,
-        InstitutionPayoutPolicy,
     };
     let genesis: [u8; 32] = hex::decode("18847a5dfd263272f2e7727836fe6582f8c4463ff48609df7b96d5e4d9dd24dd")
         .unwrap().try_into().unwrap();
@@ -289,7 +288,6 @@ fn encode_calls(value: &mut Value) {
                 }],
                 threshold: Some(2),
             }),
-            payout: Some(InstitutionPayoutPolicy { roles: vec![role], threshold: 2 }),
         },
         expected: [9; 32],
         expires_at: 2_000_000_000,
@@ -597,7 +595,7 @@ fn exchange_call_golden_contracts() {
 fn direct_institution_registration_weights_cover_benchmarks_and_fit_normal_dispatch() {
     use frame_support::{dispatch::GetDispatchInfo, weights::Weight};
 
-    let fixture: Value = serde_json::from_str(include_str!("institution-registration-weights.json"))
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/institution-registration-weights.json"))
         .expect("valid registration benchmark fixture");
     let number = |value: &Value, field: &str| {
         value[field].as_u64().expect("numeric benchmark field")
@@ -639,14 +637,15 @@ fn citizenpay_calls_match_shared_review_vectors() {
     let scale_info::TypeDef::Variant(calls) = <Call<Runtime> as scale_info::TypeInfo>::type_info().type_def else {
         panic!("CitizenPay calls must have variant metadata");
     };
-    assert!(calls.variants.iter().all(|call| !(3..=5).contains(&call.index)));
+    assert!(calls.variants.iter().any(|call| call.index == 3 && call.name == "citizenpay_perout"));
+    assert!(calls.variants.iter().any(|call| call.index == 4 && call.name == "citizenpay_orgout"));
     let payer = AccountId::new([0x11; 32]);
     let authorization = [0x33; 32];
     let actor = Some(InstitutionActor {
         cid: b"LN001-NRC0G-944805165-2026".to_vec().try_into().unwrap(),
         role: b"RCHAIR".to_vec().try_into().unwrap(),
     });
-    let fixture: Value = serde_json::from_str(include_str!("../primitives/tests/fixtures/call.json")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!("../../primitives/tests/fixtures/call.json")).unwrap();
     let rows = fixture["citizenpay"].as_array().unwrap();
     assert_eq!(rows.len(), 6);
     for row in rows {

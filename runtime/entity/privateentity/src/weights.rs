@@ -38,7 +38,7 @@ pub trait WeightInfo {
 pub struct SubstrateWeight<T>(PhantomData<T>);
 impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
     /// Measured direct registration envelope for FRG, CREG and a subordinate branch.
-    /// See `runtime/tests/institution-registration-weights.json` for the profiles.
+    /// See `runtime/src/tests/fixtures/institution-registration-weights.json` for the profiles.
     fn register_institution() -> Weight {
         Weight::from_parts(25_000_000_000, 544_606)
             .saturating_add(T::DbWeight::get().reads_writes(35, 19))
@@ -464,7 +464,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 }
 impl WeightInfo for () {
     /// Measured direct registration envelope for FRG, CREG and a subordinate branch.
-    /// See `runtime/tests/institution-registration-weights.json` for the profiles.
+    /// See `runtime/src/tests/fixtures/institution-registration-weights.json` for the profiles.
     fn register_institution() -> Weight {
         Weight::from_parts(25_000_000_000, 544_606)
             .saturating_add(RocksDbWeight::get().reads_writes(35, 19))

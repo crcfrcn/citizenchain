@@ -51,7 +51,7 @@
 
 按两轮 FRAME 输出的每项上限计费。执行时间取最高模型，增加 10% 后向上取整至毫秒。公权调用声明 24 ms、1,088,222 字节 PoV、31 读和 18 写。私权调用声明 25 ms、544,606 字节 PoV、35 读和 19 写。PoV 是 `MaxEncodedLen` 保守估算。两条满员市注册局路径实际记录的证明约为 467 KB，保守估算与实测分开保存。
 
-数据与 Wasm 摘要保存在 [机构登记权重夹具](runtime/tests/institution-registration-weights.json)。Runtime 测试核对两个调用的声明权重覆盖全部基准，并可纳入正常交易区块预算。以下命令复跑三种路径。若环境缺少 `solc`，并且只跑机构登记基准，可以设置 `SKIP_PALLET_REVIVE_FIXTURES=1` 跳过无关的 Revive 合约夹具。
+数据与 Wasm 摘要保存在 [机构登记权重夹具](runtime/src/tests/fixtures/institution-registration-weights.json)。Runtime 测试核对两个调用的声明权重覆盖全部基准，并可纳入正常交易区块预算。以下命令复跑三种路径。若环境缺少 `solc`，并且只跑机构登记基准，可以设置 `SKIP_PALLET_REVIVE_FIXTURES=1` 跳过无关的 Revive 合约夹具。
 
 ```sh
 CITIZENCHAIN_BUILD_RUNTIME_WASM=1 cargo build -p runtime --release --features runtime-benchmarks --locked

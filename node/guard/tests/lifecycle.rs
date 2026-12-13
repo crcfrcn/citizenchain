@@ -36,6 +36,67 @@ fn private_record() -> InstitutionRecord {
     }
 }
 
+#[test]
+fn guard_accepts_same_pay_address_with_updated_indexes_and_rejects_deletion() {
+    let cid = primitives::cid::generator::generate_cid_number(
+        primitives::cid::generator::GenerateCidNumberInput {
+            public_key: "guard-pay-account-rename",
+            p1: "1",
+            province_code: "GD",
+            province_name: "广东省",
+            city_code: "001",
+            city_name: "荔湾市",
+            year: 2026,
+            institution: "SFGQ",
+        },
+    ).unwrap().into_bytes();
+    let namespace = Namespace::Private;
+    let old_name = "费用账户".as_bytes();
+    let new_name = primitives::account_derive::RESERVED_NAME_PAY;
+    let address = primitives::account_derive::AccountKind::InstitutionPay { cid_number: &cid }.derive(CC58_FORMAT);
+    let old_key = storage_key::institution_account_id(namespace, &cid, old_name);
+    let new_key = storage_key::institution_account_id(namespace, &cid, new_name);
+    let reverse_key = storage_key::account_registered(namespace, &address);
+    let account = InstitutionAccountRecord { address, initial_balance: 10, created_at: 4 };
+    let reverse = |name: &[u8]| RegisteredInstitution { cid_number: cid.clone(), account_name: name.to_vec() }.encode();
+    let institution = private_record();
+    let mut before = BTreeMap::from([
+        (storage_key::institution(namespace, &cid), institution.encode()),
+        (old_key.clone(), account.encode()),
+        (reverse_key.clone(), reverse(old_name)),
+    ]);
+    for kind in primitives::institution_constraints::required_protocol_account_kinds(institution.institution_code, &cid, None).unwrap() {
+        let name = institution_protocol_account_name(*kind);
+        if name == new_name { continue; }
+        let address = institution_kind_by_name(&cid, name).unwrap().derive(CC58_FORMAT);
+        before.insert(storage_key::institution_account_id(namespace, &cid, name),
+            InstitutionAccountRecord { address, initial_balance: 0, created_at: 4 }.encode());
+        before.insert(storage_key::account_registered(namespace, &address), reverse(name));
+    }
+    let check = |delta: BTreeMap<Vec<u8>, Option<Vec<u8>>>| check_transition(
+        11, &delta, |key| before.get(key).cloned(),
+        |key| delta.get(key).cloned().unwrap_or_else(|| before.get(key).cloned()),
+        &GenesisReference::default(),
+    );
+    let renamed = BTreeMap::from([
+        (old_key.clone(), None),
+        (new_key.clone(), Some(account.encode())),
+        (reverse_key.clone(), Some(reverse(new_name))),
+    ]);
+    assert_eq!(check(renamed.clone()), Ok(()));
+    assert_eq!(check(BTreeMap::from([(old_key.clone(), None), (reverse_key.clone(), None)])), Err(GuardError::ProtocolAccountDeleted));
+    assert_eq!(check(BTreeMap::from([(reverse_key.clone(), None)])), Err(GuardError::ProtocolAccountDeleted));
+    let mut duplicate = renamed.clone();
+    duplicate.remove(&old_key);
+    assert_eq!(check(duplicate), Err(GuardError::AccountReverseIndexMismatch));
+    let mut stale_reverse = renamed.clone();
+    stale_reverse.remove(&reverse_key);
+    assert_eq!(check(stale_reverse), Err(GuardError::AccountReverseIndexMismatch));
+    let mut changed_account = renamed;
+    changed_account.insert(new_key, Some(InstitutionAccountRecord { initial_balance: 11, ..account }.encode()));
+    assert_eq!(check(changed_account), Err(GuardError::ProtocolAccountDeleted));
+}
+
 fn citizen_cid_number(tag: &str) -> Vec<u8> {
     primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {

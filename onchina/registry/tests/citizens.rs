@@ -380,6 +380,7 @@ macro_rules! registry_citizens_tests {
 
         fn input() -> AdminEditCitizenInput {
             AdminEditCitizenInput {
+                actor_role_code: None,
                 family_name: "程".to_string(),
                 given_name: "伟".to_string(),
                 city_code: "018".to_string(),
@@ -433,6 +434,46 @@ macro_rules! registry_citizens_tests {
                     onchina::authentication::repo::upsert_active_node_binding_conn(conn, &binding)
                 })
                 .unwrap();
+            let initial_cid = format!(
+                "CN000-CTZN{}-100000001-2026",
+                primitives::cid::number::checksum_char_m1("CN000CTZN1000000012026", true),
+            );
+            let initial_fields = validate_citizen_input(&ctx, &AdminCreateCitizenInput {
+                cid_type: "CTZN".into(), account_ids: None, actor_role_code: None,
+            }).ok().expect("valid test registry scope");
+            let snapshot = FinalizedCitizenIdentity {
+                genesis_hash: [1; 32],
+                finalized_block_hash: [2; 32],
+                finalized_block_number: 12,
+                chain_now_seconds: 1_800_000_000,
+                cid_status: onchina::chain_identity::FinalizedCidStatus::Active,
+                registrar_cid_number: Some(b"SELF".to_vec()),
+                commitment: None,
+                residence_province_code: vec![],
+                residence_city_code: vec![],
+                account_id: Some([0x22; 32]),
+                backups: None,
+                identity_version: 0,
+                supports_real_name: false,
+                real_name: None,
+                voting: None,
+                candidate: None,
+            };
+            let initial = Some((initial_fields, snapshot));
+            let mut invalid = input();
+            invalid.city_code = "999".into();
+            assert!(sandbox.db.with_client(|conn| {
+                apply_citizen_edit_conn(conn, &ctx, "edit-binding", &initial_cid, &invalid, initial.as_ref())
+            }).unwrap().is_err());
+            assert!(sandbox.db.find_citizen_by_cid(&initial_cid).unwrap().is_none());
+            let created = sandbox.db.with_client(|conn| {
+                apply_citizen_edit_conn(conn, &ctx, "edit-binding", &initial_cid, &input(), initial.as_ref())
+            }).unwrap().ok().expect("first edit creates an archive");
+            assert_eq!(created.cid_number, initial_cid);
+            assert_eq!(created.account_id, Some(format!("0x{}", "22".repeat(32))));
+            assert!(created.onchain_tx_hash.is_none());
+            assert!(!created.passport_no.is_empty());
+
             sandbox.db.upsert_citizen_row(&record).unwrap();
             let handles = ["1988-05-20", "1989-05-20"]
                 .into_iter()
@@ -444,7 +485,7 @@ macro_rules! registry_citizens_tests {
                         let mut edit = input();
                         edit.citizen_birth_date = birth.into();
                         db.with_client(|conn| {
-                            apply_citizen_edit_conn(conn, &ctx, "edit-binding", &cid, &edit)
+                            apply_citizen_edit_conn(conn, &ctx, "edit-binding", &cid, &edit, None)
                         })
                         .unwrap()
                         .is_ok()
@@ -516,7 +557,8 @@ macro_rules! registry_citizens_tests {
                     &ctx,
                     "edit-binding",
                     &record.cid_number,
-                    &input()
+                    &input(),
+                    None,
                 ))
                 .unwrap()
                 .is_err());

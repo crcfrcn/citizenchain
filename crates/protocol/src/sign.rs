@@ -44,6 +44,8 @@ pub const QR_ACTION_CITIZENPAY_PAYOUT_APPROVAL: u16 = 22;
 
 /// 机构配置逐岗审批，签署完整的 SCALE 配置请求。 / Approve an institution configuration in a specific role.
 pub const QR_ACTION_INSTITUTION_CONFIGURATION_APPROVAL: u16 = 23;
+pub const QR_ACTION_INSTITUTION_APPOINTMENT_APPROVAL: u16 = 24;
+pub const INSTITUTION_APPOINTMENT_DOMAIN: &[u8; 23] = b"institution-appointment";
 /// 已由机构 Runtime 配置签名合同固定的原文前缀。 / Preimage prefix fixed by the institution Runtime.
 pub const INSTITUTION_CONFIGURATION_DOMAIN: &[u8; 25] = b"institution-configuration";
 

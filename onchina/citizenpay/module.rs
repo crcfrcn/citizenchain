@@ -76,6 +76,36 @@ impl ModuleBusiness for CitizenPay {
             ),
             ModuleRoute::new(
                 "recipient",
+                "/api/citizenpay/orgout/prepare",
+                &["POST"],
+                post(chain::orgout_prepare),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/orgout/pack",
+                &["POST"],
+                post(chain::orgout_pack),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/orgout/submit",
+                &["POST"],
+                post(chain::orgout_submit),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/orgout/status",
+                &["POST"],
+                post(chain::orgout_status),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/orgout/proposal",
+                &["POST"],
+                post(chain::orgout_proposal),
+            ),
+            ModuleRoute::new(
+                "recipient",
                 "/api/citizenpay/context",
                 &["GET"],
                 get(projects::context),

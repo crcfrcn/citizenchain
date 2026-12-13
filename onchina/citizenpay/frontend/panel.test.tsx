@@ -153,7 +153,7 @@ it('本机构普通成员可查看收款项目、到账记录和续费合约', a
   });
   try {
     await act(async () => root.render(<CitizenPayPanel accessToken="institution-member"
-      institutionAuth={{ institutionCidNumber: cid } as never} />));
+      institutionAuth={{ institutionCidNumber: cid, roleCodes: [] } as never} />));
     expect(element.textContent).toContain('只读项目');
     expect(element.textContent).not.toContain('生成付款请求');
     expect([...element.querySelectorAll('button')].some(button => button.textContent === '新增')).toBe(false);
@@ -214,6 +214,62 @@ it('个人绑定钱包变化后仍查询已提交出款的原哈希', async () =
     await act(async () => root.unmount());
     element.remove();
     localStorage.removeItem(key);
+    vi.unstubAllGlobals();
+  }
+});
+
+it('机构建案按原哈希找回全链提案编号，并用同一编号读取投票和回执', async () => {
+  const cid = 'LN001-NRC0G-944805165-2026';
+  const account = '0x' + '22'.repeat(32);
+  const signer = '0x' + '44'.repeat(32);
+  const personCid = 'CN220-CTZN2-198805200-2026';
+  const from = { height: 18, hash: '0x' + 'bb'.repeat(32) };
+  const genesisHash = '0x' + '11'.repeat(32);
+  const txHash = '0x' + 'aa'.repeat(32);
+  const proposalId = '340282366920938463463374607431768211455';
+  const key = `citizenpay:orgout:${genesisHash}:${cid}:${personCid}`;
+  localStorage.setItem(key, JSON.stringify({txHash, from, op: 'propose'}));
+  const fetched = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    const {pathname} = new URL(String(url), 'https://onchina.example');
+    const data = pathname.endsWith('/context') ? {
+      kind: 'institution', account, cid, compatible: false,
+      anchor: {genesisHash, blockHash: from.hash, blockHeight: from.height},
+    } : pathname.endsWith('/orgout/status') ? {
+      status: 'finalized', proposalId,
+    } : pathname.endsWith('/orgout/proposal') ? {
+      proposalId, state: 3, yes: 2, no: 0, threshold: 2, endBlock: 50, voteRoles: [],
+      source: account, recipient: signer, amount: '1000', maxFee: '10',
+      validUntilMs: Date.now() + 10000, receipt: {amount: '1000', fee: '10', blockNumber: 29},
+    } : [];
+    if (pathname.endsWith('/orgout/status')) expect(JSON.parse(String(init?.body))).toEqual({txHash, from});
+    if (pathname.endsWith('/orgout/proposal')) expect(JSON.parse(String(init?.body))).toEqual({proposalId});
+    return new Response(JSON.stringify({code: 0, data}));
+  });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', fetched);
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {},
+  }));
+  const element = document.createElement('div');
+  document.body.append(element);
+  const root = createRoot(element);
+  const click = (label: string) => act(async () => {
+    [...document.querySelectorAll('button')].find(button => button.textContent === label)!.click();
+  });
+  try {
+    await act(async () => root.render(<CitizenPayPanel accessToken="institution-member"
+      institutionAuth={{ institutionCidNumber: cid, accountId: signer, personCid, roleCodes: ['TREASURY'] } as never} />));
+    await click('机构公民付出款');
+    await click('查询原交易');
+    expect(document.body.textContent).toContain('已执行');
+    expect(document.body.textContent).toContain('到账 10.00 元');
+    expect(document.querySelector<HTMLInputElement>('[aria-label="出款提案编号"]')?.value).toBe(proposalId);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(fetched.mock.calls.some(([url]) => String(url).includes('/payout/prepare'))).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    localStorage.removeItem(key);
+    element.remove();
     vi.unstubAllGlobals();
   }
 });

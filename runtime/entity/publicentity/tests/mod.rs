@@ -191,6 +191,10 @@ impl crate::traits::RegistryAuthority<AccountId32> for TestRegistryAuthority {
             && !target_cid_number.is_empty()
     }
 
+    fn can_appoint(who: &AccountId32, actor: &[u8], role: &[u8], target: &[u8], code: InstitutionCode) -> bool {
+        Self::can_register_institution_origin(who, actor, role, target, code)
+    }
+
     fn verify_role_signature(who: &AccountId32, message: &[u8; 32], signature: &[u8]) -> bool {
         let Ok(signature) = <[u8; 64]>::try_from(signature) else { return false };
         sr25519::Pair::verify(
@@ -475,7 +479,6 @@ impl pallet::Config for Test {
     type InstitutionQuery = TestInstitutionQuery;
     type OnchainFeeCharger = TestOnchainFeeCharger;
     type RegistryAuthority = TestRegistryAuthority;
-    type PayoutConfig = ();
     type SiblingInstitutionQuery = ();
     type InstitutionCapabilityPolicy = TestInstitutionCapabilityPolicy;
     type MaxRoleEntries = ConstU32<10>;

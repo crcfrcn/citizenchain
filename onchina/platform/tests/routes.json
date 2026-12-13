@@ -167,6 +167,17 @@
     },
     {
       "group": "admin",
+      "path": "/api/admin/institution/appointment/prepare",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "institutions::prepare_institution_appointment"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
       "path": "/api/admin/institution/configuration/prepare",
       "methods": [
         "post"

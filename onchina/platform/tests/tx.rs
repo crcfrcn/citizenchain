@@ -439,7 +439,7 @@ macro_rules! tx_tests {
         }
 
         #[test]
-        fn only_identity_registration_session_omits_system_dry_run() {
+        fn direct_submission_checks_require_matching_purpose_and_call() {
             use crate::transactions::handler::test_support::chain_session_with_context;
 
             let mut session = chain_session_with_context(serde_json::json!({}));
@@ -454,6 +454,18 @@ macro_rules! tx_tests {
             for call in [vec![10, 2], vec![10, 7], vec![23, 3], vec![10], vec![]] {
                 session.call_data = call;
                 assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), Some("system_dryRun"));
+            }
+            for (purpose, call) in [
+                (crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT, 13),
+                (crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION, 14),
+            ] {
+                session.purpose = purpose.into();
+                for pallet in [30, 31] {
+                    session.call_data = vec![pallet, call];
+                    assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), None);
+                    session.call_data = vec![pallet, 12];
+                    assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), Some("system_dryRun"));
+                }
             }
             assert_eq!(super::SubmissionCheck::DryRun.rpc_method(), Some("system_dryRun"));
         }

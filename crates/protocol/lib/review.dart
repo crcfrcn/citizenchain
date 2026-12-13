@@ -116,6 +116,9 @@ class QrActions {
 
   static int get login => _code('login');
   static int get topup => _code('topup');
+  static int get institutionAppointmentApproval => _code('institution_appointment_approval');
+  static int get publicInstitutionAppointment => _code('appoint_public_institution');
+  static int get privateInstitutionAppointment => _code('appoint_private_institution');
   static int get institutionConfigurationApproval => _code('institution_configuration_approval');
   static int get citizenPayPayoutApproval => _code('citizenpay_payout_approval');
   static int get citizenIdentity => _code('citizen_identity');
@@ -826,6 +829,9 @@ class PayloadDecoder {
           return squareAction;
         }
       }
+      if (expectedAction == 'institution_appointment_approval') {
+        return _decodeInstitutionAppointment(raw, approval: true);
+      }
       if (expectedAction == 'institution_configuration_approval') {
         return _decodeInstitutionConfiguration(raw, approval: true);
       }
@@ -896,7 +902,10 @@ class PayloadDecoder {
       }
 
       // 跨链动作坐标由公共注册表提供。 / The shared registry provides cross-chain coordinates.
-      if (registeredAction == 'citizenpay_payout') {
+      if (registeredAction == 'citizenpay_orgout') {
+        return _decodeCitizenPayOrgout(bytes);
+      }
+      if (registeredAction == 'citizenpay_perout') {
         return _decodeCitizenPayPayout(bytes, approval: false);
       }
       if (const {'citizenpay_once', 'citizenpay_start', 'citizenpay_terminate'}
@@ -1054,6 +1063,11 @@ class PayloadDecoder {
             entityLabel: entityLabel,
             isPublic: isPublic,
           );
+        }
+        if (callIndex == 13) {
+          final action = isPublic ? 'appoint_public_institution' : 'appoint_private_institution';
+          if (expectedAction != null && expectedAction != action) return null;
+          return _decodeInstitutionAppointment(bytes, approval: false, isPublic: isPublic);
         }
         if (callIndex == PalletRegistry.configureInstitutionCall) {
           final action = isPublic
@@ -1956,12 +1970,10 @@ class PayloadDecoder {
     if (bytes.length < offset + 33) return null;
     final genesis = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
     offset += 32;
-    final kind = bytes[offset++];
-    if (kind > 1) return null;
+    if (bytes[offset++] != 1) return null;
     final cid = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
     if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
-    final personal = const ['CTZN', 'NATP'].contains(cid.$1.split('-')[1].substring(0, 4));
-    if ((kind == 1) != personal) return null;
+    if (!const ['CTZN', 'NATP'].contains(cid.$1.split('-')[1].substring(0, 4))) return null;
     offset = cid.$2;
     if (bytes.length < offset + 136) return null;
     final source = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
@@ -1976,7 +1988,7 @@ class PayloadDecoder {
       if (offset != bytes.length) return null;
     } else {
       final (count, countSize) = _decodeCompactU32(bytes, offset);
-      if (countSize == 0 || count < 2 || count > 1989) return null;
+      if (countSize == 0 || count != 2) return null;
       offset += countSize;
       final accounts = <String>{};
       for (var i = 0; i < count; i++) {
@@ -2001,13 +2013,45 @@ class PayloadDecoder {
       'payout_id': id,
     };
     return DecodedPayload(
-      action: approval ? 'citizenpay_payout_approval' : 'citizenpay_payout',
-      summary: _text(approval ? '公民付出款批准' : '提交公民付出款'),
+      action: approval ? 'citizenpay_payout_approval' : 'citizenpay_perout',
+      summary: _text(approval ? '公民付出款批准' : '个人公民付出款'),
       fields: fields,
       reviewFields: {
         ...fields,
         'authorization_expires_at': _formatUnixSeconds(expires ~/ 1000),
       },
+    );
+  }
+
+  // 机构出款提案只包含本次出款条款，投票由 20:0 独立提交。
+  static DecodedPayload? _decodeCitizenPayOrgout(Uint8List bytes) {
+    final cid = _readStrictBoundedUtf8(bytes, 2, maxLength: 32);
+    if (cid == null || !_isStructuredInstitutionCid(cid.$1) ||
+        const ['CTZN', 'NATP'].contains(cid.$1.split('-')[1].substring(0, 4))) return null;
+    final role = _readRoleCode(bytes, cid.$2);
+    if (role == null) return null;
+    final offset = role.$2;
+    if (bytes.length < offset + 104 || !_hasValidSigningTail(bytes, offset + 104)) return null;
+    final source = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    final recipient = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
+    final amount = _readU128Le(bytes, offset + 64);
+    final fee = _readU128Le(bytes, offset + 80);
+    final expiry = _readU64Le(bytes, offset + 96);
+    if (source == recipient || amount <= BigInt.zero || expiry <= 0 || expiry > 253402300799999) return null;
+    final fields = {
+      'actor_cid_number': cid.$1,
+      'actor_role_code': role.$1,
+      'source_account_id': source,
+      'recipient_account_id': recipient,
+      'amount_yuan': '${_fenToYuan(amount)} $_unit',
+      'max_fee_yuan': '${_fenToYuan(fee)} $_unit',
+      'authorization_expires_at': expiry.toString(),
+    };
+    return DecodedPayload(
+      action: 'citizenpay_orgout',
+      summary: _text('发起机构公民付出款提案'),
+      fields: fields,
+      reviewFields: {...fields, 'authorization_expires_at': _formatUnixSeconds(expiry ~/ 1000)},
     );
   }
 
@@ -2837,6 +2881,144 @@ class PayloadDecoder {
     );
   }
 
+  // SCALE 任免请求，审阅员必须看到所有目标人员和权限。 / Decode every target person and permission of the appointment.
+  static DecodedPayload? _decodeInstitutionAppointment(
+    Uint8List bytes, {required bool approval, bool isPublic = false}
+  ) {
+    final cid = _readCidNumber(bytes, approval ? 32 : 2);
+    if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
+    var offset = cid.$2;
+    String? actorCid;
+    String? actorRole;
+    if (!approval) {
+      final actor = _readCidNumber(bytes, offset);
+      if (actor == null || !_isStructuredInstitutionCid(actor.$1)) return null;
+      actorCid = actor.$1;
+      final role = _readRoleCode(bytes, actor.$2);
+      if (role == null) return null;
+      actorRole = role.$1;
+      offset = role.$2;
+    }
+    if (offset >= bytes.length) return null;
+    final kind = bytes[offset++];
+    if (!approval && !isPublic && kind > 1) return null;
+    final details = <String>[];
+    if (kind == 0) {
+      if (offset >= bytes.length) return null;
+      final change = bytes[offset++];
+      if (change == 0) {
+        final family = _readBoundedUtf8(bytes, offset);
+        if (family == null) return null;
+        final given = _readBoundedUtf8(bytes, family.$2);
+        if (given == null) return null;
+        final person = _readCidNumber(bytes, given.$2);
+        if (person == null || !_isConfigurationPerson(person.$1)) return null;
+        details.add('任命法定代表人 ${family.$1}${given.$1} · ${person.$1}');
+        offset = person.$2;
+      } else if (change == 1) {
+        details.add('解除法定代表人任职');
+      } else {
+        return null;
+      }
+    } else if (kind == 1) {
+      for (final label in ['解除系统管理员', '任命系统管理员']) {
+        if (offset >= bytes.length) return null;
+        final option = bytes[offset++];
+        if (option == 0) continue;
+        if (option != 1) return null;
+        final person = _readCidNumber(bytes, offset);
+        if (person == null || !_isConfigurationPerson(person.$1)) return null;
+        details.add('$label ${person.$1}');
+        offset = person.$2;
+      }
+    } else if (kind == 2 || kind == 3) {
+      final role = _readRoleCode(bytes, offset);
+      if (role == null) return null;
+      details.add('目标岗位 ${role.$1}');
+      offset = role.$2;
+      if (offset >= bytes.length) return null;
+      final members = kind == 2 ? 1 : bytes[offset++];
+      if (members > 1) return null;
+      var changed = members == 1;
+      if (members == 1) {
+        final (count, size) = _decodeCompactU32(bytes, offset);
+        if (size == 0 || count > 1989) return null;
+        offset += size;
+        details.add(count == 0 ? '清空岗位任职' : '将任职替换为以下人员');
+        for (var i = 0; i < count; i++) {
+          final person = _readCidNumber(bytes, offset);
+          if (person == null || !_isConfigurationPerson(person.$1) || person.$2 + 8 > bytes.length) return null;
+          details.add('${person.$1}  任期 ${_readU32Le(bytes, person.$2)}–${_readU32Le(bytes, person.$2 + 4)}');
+          offset = person.$2 + 8;
+        }
+      }
+      if (kind == 3) {
+        if (offset >= bytes.length) return null;
+        final permissions = bytes[offset++];
+        if (permissions == 1) {
+          changed = true;
+          details.add('替换业务权限');
+          final spec = _skipRolePermissionSpecs(bytes, offset, details: details);
+          if (spec == null) return null;
+          if (spec.$1 == 0) details.add('清空业务权限');
+          offset = spec.$2;
+        } else if (permissions != 0) {
+          return null;
+        }
+      }
+      if (!changed) return null;
+    } else {
+      return null;
+    }
+    if (details.isEmpty || offset + 40 > bytes.length) return null;
+    final state = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    final expires = _readU64Le(bytes, offset + 32);
+    if (expires <= 0 || expires > 253402300799) return null;
+    offset += 40;
+    String? person;
+    if (approval) {
+      final role = _readRoleCode(bytes, offset);
+      if (role == null || !const ['LR', 'PRESIDENT'].contains(role.$1)) return null;
+      final signer = _readCidNumber(bytes, role.$2);
+      if (signer == null || !_isConfigurationPerson(signer.$1) || signer.$2 != bytes.length) return null;
+      actorRole = role.$1;
+      person = signer.$1;
+    } else {
+      if (isPublic) {
+        final (count, size) = _decodeCompactU32(bytes, offset);
+        if (size == 0 || (count != 0 && count != 2)) return null;
+        offset += size;
+        final roles = <String>{};
+        for (var i = 0; i < count; i++) {
+          final role = _readRoleCode(bytes, offset);
+          if (role == null || !const ['LR', 'PRESIDENT'].contains(role.$1) ||
+              !roles.add(role.$1) || role.$2 + 32 > bytes.length) return null;
+          final (length, lengthSize) = _decodeCompactU32(bytes, role.$2 + 32);
+          if (lengthSize == 0 || !const [64, 3309, 5261].contains(length)) return null;
+          offset = role.$2 + 32 + lengthSize + length;
+        }
+      }
+      if (!_hasValidSigningTail(bytes, offset)) return null;
+    }
+    final fields = <String, String>{
+      'cid_number': cid.$1,
+      'actor_role_code': actorRole!,
+      'governance_detail': details.join('；'),
+      'expected_state_hash': state,
+      'authorization_expires_at': expires.toString(),
+      if (actorCid != null) 'actor_cid_number': actorCid,
+      if (person != null) 'signing_person_cid': person,
+      if (approval) 'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
+    };
+    return DecodedPayload(
+      action: approval ? 'institution_appointment_approval' :
+          (isPublic ? 'appoint_public_institution' : 'appoint_private_institution'),
+      summary: _text(approval ? '签署机构任免' : '提交机构任免'),
+      fields: fields,
+      reviewFields: {...fields, 'authorization_expires_at': _formatUnixSeconds(expires)},
+    );
+  }
+
   static DecodedPayload? _decodeInstitutionConfiguration(
     Uint8List bytes, {
     required bool approval,
@@ -2885,24 +3067,6 @@ class PayloadDecoder {
       }
     }
     if (offset >= bytes.length) return null;
-    final payout = bytes[offset++];
-    if (payout > 1) return null;
-    if (payout == 1) {
-      final (count, size) = _decodeCompactU32(bytes, offset);
-      if (size == 0 || count < 1 || count > 65) return null;
-      offset += size;
-      final roles = <String>{};
-      for (var i = 0; i < count; i++) {
-        final payoutRole = _readRoleCode(bytes, offset);
-        if (payoutRole == null || !roles.add(payoutRole.$1)) return null;
-        offset = payoutRole.$2;
-      }
-      if (offset + 4 > bytes.length) return null;
-      final threshold = _readU32Le(bytes, offset);
-      if (threshold == 0) return null;
-      details.add('公民付出款策略：${roles.join("、")}，门槛 $threshold');
-      offset += 4;
-    }
     if (details.isEmpty || offset + 40 > bytes.length) return null;
     final expected = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
     final expires = _readU64Le(bytes, offset + 32);
@@ -6493,11 +6657,12 @@ class QrReviewService {
     }
 
     if (const {'institution_configuration_approval', 'configure_public_institution',
-        'configure_private_institution'}.contains(decoded.action)) {
+        'configure_private_institution', 'institution_appointment_approval',
+        'appoint_public_institution', 'appoint_private_institution'}.contains(decoded.action)) {
       final expiry = int.tryParse(decoded.fields['authorization_expires_at'] ?? '');
       if (network == null || expiry == null ||
           expiry <= DateTime.now().millisecondsSinceEpoch ~/ 1000 ||
-          (decoded.action == 'institution_configuration_approval' &&
+          ((decoded.action == 'institution_configuration_approval' || decoded.action == 'institution_appointment_approval') &&
               (body.expiresAt == null || body.expiresAt! > expiry))) {
         return OfflineSignVerification(
           decoded: decoded,
@@ -6510,12 +6675,12 @@ class QrReviewService {
 
     if (decoded.action.startsWith('citizenpay_')) {
       final expected = decoded.fields['citizenpay_expected_signer'];
-      final payout = decoded.action == 'citizenpay_payout' ||
+      final payout = decoded.action == 'citizenpay_orgout' || decoded.action == 'citizenpay_perout' ||
           decoded.action == 'citizenpay_payout_approval';
       final expiry = int.tryParse(decoded.fields['authorization_expires_at'] ?? '');
       final invalidPayout = payout &&
           (expiry == null || expiry <= DateTime.now().millisecondsSinceEpoch ||
-              (payloadContext != null && payloadContext.genesisHash != domainGenesis));
+              (decoded.action != 'citizenpay_orgout' && payloadContext != null && payloadContext.genesisHash != domainGenesis));
       if (network == null || invalidPayout ||
           (expected != null && expected != body.signerAccountId)) {
         return OfflineSignVerification(
@@ -6847,6 +7012,9 @@ Uint8List qrSigningBytes(
       _qrDigest(Uint8List.fromList([0x47, 0x4d, 0x42, tag, ...bytes]));
   if (action == QrActions.topup) {
     return Uint8List.fromList(payload);
+  }
+  if (action == QrActions.institutionAppointmentApproval) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('institution-appointment'), ...payload]));
   }
   if (action == QrActions.institutionConfigurationApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('institution-configuration'), ...payload]));

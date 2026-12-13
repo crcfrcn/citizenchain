@@ -253,17 +253,6 @@
   },
   {
     "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/real-name/draft",
-    "methods": [
-      "post"
-    ],
-    "handlers": [
-      "citizens::admin_entry::admin_start_real_name"
-    ],
-    "owner": "registry"
-  },
-  {
-    "group": "admin",
     "path": "/api/admin/citizens/{cid_number}/edit",
     "methods": [
       "post"

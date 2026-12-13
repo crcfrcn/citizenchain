@@ -155,7 +155,7 @@ pub fn is_presidential_role(cid: &[u8], role: &[u8]) -> bool {
 /// 每个已登记机构的系统管理员固定岗位。 / Fixed system administrator role for every registered institution.
 pub const ROLE_CODE_SYSTEM_ADMINISTRATOR: &[u8] = b"SYSTEM_ADINISTRATOR";
 pub const ROLE_NAME_SYSTEM_ADMINISTRATOR: &[u8] = "系统管理员".as_bytes();
-pub const SYSTEM_ADMINISTRATOR_SEATS: u32 = 4;
+pub const MIN_CONFIGURATION_ADMINISTRATORS: usize = 4;
 /// 同一区块读取固定系统管理员岗位的 Runtime 接口。 / Runtime API for the fixed system administrator role at the selected block.
 pub const SYSTEM_ADMINISTRATOR_API: &str = "InstitutionApi_system_administrator";
 /// 局长或董事岗位码，展示名称按机构区分。 / Director role code. Its display name depends on the institution.
@@ -321,6 +321,28 @@ pub fn is_registry_commissioner_role(registry: &[u8], role: &[u8]) -> bool {
 }
 
 /// 检查注册局岗位的辖区。调用方另验任职和权限。 / Check the registry role’s jurisdiction. Callers check appointment and authority.
+/// 按完整机构 CID 识别联邦政府登记目录。 / Identify federal government institutions by their full registered CID.
+pub fn is_federal_government_institution(cid: &[u8]) -> bool {
+    crate::cid::country::country_zf::COUNTRY_ZF.iter().any(|entry| entry.cid_number.as_bytes() == cid)
+}
+
+pub fn appointment_in_scope(actor: &[u8], role: &[u8], target: &[u8], code: InstitutionCode) -> bool {
+    use crate::cid::{code::{self, AdminLevel}, number};
+    if !is_registry_commissioner_role(actor, role)
+        || number::parse_cid_number_parts_bytes(target).ok().map(|parts| parts.institution) != Some(code)
+        || matches!(code::admin_level(&code), Some(AdminLevel::National))
+    {
+        return false;
+    }
+    let Ok((province, city)) = number::cid_scope_codes(target) else { return false };
+    if actor == governance_skeleton::federal_registry_institution().cid_number.as_bytes() {
+        return governance_skeleton::province_commissioner_role_code(province) == role;
+    }
+    !matches!(code::admin_level(&code), Some(AdminLevel::Province))
+        && number::cid_scope_codes(actor).is_ok_and(|scope| scope == (province, city))
+}
+
+/// 检查登记业务辖区。 / Check jurisdiction for registration.
 pub fn registry_role_in_scope(
     actor: &[u8],
     role: &[u8],

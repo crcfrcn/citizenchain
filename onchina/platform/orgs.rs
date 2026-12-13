@@ -1071,6 +1071,22 @@ mod governance {
         ),
         String,
     > {
+        parse_governance_changes(snapshot, mutations, changes, registration, false)
+    }
+
+    fn parse_governance_changes(
+        snapshot: &roles::RegistrationSnapshot,
+        mutations: &[InstitutionRoleMutationInput],
+        changes: &[InstitutionAssignmentChangeInput],
+        registration: bool,
+        configuration: bool,
+    ) -> Result<
+        (
+            Vec<entitybase::InstitutionRoleMutation>,
+            Vec<entitybase::InstitutionRoleAssignmentChange>,
+        ),
+        String,
+    > {
         let mut output = Vec::new();
         let mut used = std::collections::BTreeSet::new();
         for m in mutations {
@@ -1188,8 +1204,8 @@ mod governance {
                 ROLE_CODE_CITY_REGISTRY_COMMISSIONER, ROLE_NAME_CITY_REGISTRY_COMMISSIONER,
             };
             let commissioner = c.role_code.as_bytes() == ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
-            if commissioner && (!registration || snapshot.institution.institution_code != *b"CREG") {
-                return Err("市注册局专员任职须由其登记注册局办理".into());
+            if commissioner && (!configuration || snapshot.institution.institution_code != *b"CREG") {
+                return Err("市注册局专员任职须由本机构共签办理".into());
             }
             let mut role = match snapshot.roles.get(c.role_code.as_bytes()) {
                 Some(role) => role.clone(),
@@ -1528,7 +1544,6 @@ mod governance {
         #[serde(default)]
         assignment_changes: Vec<InstitutionAssignmentChangeInput>,
         policy: Option<ConfigurationPolicy>,
-        payout: Option<ConfigurationPayout>,
         signing: ConfigurationSigning,
     }
 
@@ -1545,13 +1560,6 @@ mod governance {
     struct ConfigurationPermissions {
         role_code: String,
         permissions: Vec<InstitutionRolePermissionInput>,
-    }
-
-    #[derive(Debug, Clone, Deserialize, Serialize)]
-    #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    pub struct ConfigurationPayout {
-        pub roles: Vec<String>,
-        pub threshold: u32,
     }
 
     #[derive(Deserialize)]
@@ -1572,7 +1580,8 @@ mod governance {
 
     use entitybase::institution_governance::{
         ConfigurationRequest, ConfigurationSigner, ConfigurationState, InstitutionConfiguration,
-        InstitutionPayoutPolicy, RoleApproval, configuration_approved, configuration_message,
+        RoleApproval, configuration_approved, configuration_message, configuration_threshold,
+        appointment_message, AppointmentRequest, CommissionerAppointment, InstitutionAppointment,
     };
 
     fn configuration_request(
@@ -1581,7 +1590,7 @@ mod governance {
         expected: [u8; 32],
     ) -> Result<ConfigurationRequest, String> {
         let (role_mutations, assignment_changes) =
-            parse_role_action(snapshot, &input.role_mutations, &input.assignment_changes, false)?;
+            parse_governance_changes(snapshot, &input.role_mutations, &input.assignment_changes, false, true)?;
         let policy = input.policy.as_ref().map(|policy| {
             let permission_changes = policy.permission_changes.iter().map(|change| {
                 Ok(entitybase::RolePermissionChange {
@@ -1591,15 +1600,11 @@ mod governance {
             }).collect::<Result<Vec<_>, String>>()?;
             Ok::<_, String>(entitybase::InstitutionPolicyAction { permission_changes, threshold: policy.threshold })
         }).transpose()?;
-        let payout = input.payout.as_ref().map(|policy| InstitutionPayoutPolicy {
-            roles: policy.roles.iter().map(|role| role.as_bytes().to_vec()).collect(),
-            threshold: policy.threshold,
-        });
-        if role_mutations.is_empty() && assignment_changes.is_empty() && policy.is_none() && payout.is_none() {
+        if role_mutations.is_empty() && assignment_changes.is_empty() && policy.is_none() {
             return Err("配置内容不能为空".into());
         }
         let request = ConfigurationRequest {
-            change: InstitutionConfiguration { role_mutations, assignment_changes, policy, payout },
+            change: InstitutionConfiguration { role_mutations, assignment_changes, policy },
             expected,
             expires_at: input.expires_at,
         };
@@ -1619,8 +1624,8 @@ mod governance {
         if state.hash != request.expected || request.expires_at <= now {
             return Err(api_error(StatusCode::CONFLICT, 1001, "配置或任职已变化，或签署已过期，请重新审阅"));
         }
-        if !state.signers.iter().any(|signer| signer.role == b"LR") {
-            return Err(api_error(StatusCode::CONFLICT, 1001, "当前没有有效法定代表人"));
+        if configuration_threshold(&state.signers).is_none() {
+            return Err(api_error(StatusCode::CONFLICT, 1001, "机构配置须有有效法定代表人及至少四名在任系统管理员"));
         }
         Ok(())
     }
@@ -1792,6 +1797,236 @@ mod governance {
         }
     }
 
+    pub(crate) const PURPOSE_INSTITUTION_APPOINTMENT: &str = "institution_appointment";
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(crate) struct AppointmentInput {
+        cid_number: String,
+        actor_role_code: String,
+        change: AppointmentChange,
+        expected_state_hash: Option<String>,
+        expires_at: Option<u64>,
+        signing: Option<ConfigurationSigning>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+    enum AppointmentChange {
+        Representative { person_cid: Option<String>, family_name: Option<String>, given_name: Option<String> },
+        Administrator { previous: Option<String>, person: Option<String> },
+        Government { role_code: String, members: Option<Vec<AppointmentMember>>, permissions: Option<Vec<InstitutionRolePermissionInput>> },
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct AppointmentMember { person_cid: String, term_start: u32, term_end: u32 }
+
+    impl AppointmentChange {
+        fn into_chain(self) -> Result<InstitutionAppointment, axum::response::Response> {
+            use entitybase::{BusinessActionId, InstitutionLegalRepresentativeChange, RolePermissionOperation};
+            use entitybase::institution_governance::RolePermissionSpec;
+            Ok(match self {
+                Self::Representative { person_cid, family_name, given_name } => InstitutionAppointment::Representative(
+                    match person_cid {
+                        Some(person_cid) => InstitutionLegalRepresentativeChange::Set {
+                            person_cid: person_cid.into_bytes(),
+                            family_name: family_name.ok_or_else(|| input_error("须提供法定代表人的姓".into()))?.into_bytes(),
+                            given_name: given_name.ok_or_else(|| input_error("须提供法定代表人的名".into()))?.into_bytes(),
+                        },
+                        None if family_name.is_none() && given_name.is_none() => InstitutionLegalRepresentativeChange::Clear,
+                        None => return Err(input_error("解除任职不能携带姓名".into())),
+                    }
+                ),
+                Self::Administrator { previous, person } => InstitutionAppointment::Administrator {
+                    previous: previous.map(String::into_bytes), person: person.map(String::into_bytes),
+                },
+                Self::Government { role_code, members, permissions } => InstitutionAppointment::Government {
+                    role: role_code.into_bytes(),
+                    members: members.map(|rows| rows.into_iter().map(|row| CommissionerAppointment {
+                        person: row.person_cid.into_bytes(), term_start: row.term_start, term_end: row.term_end,
+                    }).collect()),
+                    permissions: permissions.map(|rows| rows.into_iter().map(|row| {
+                        let operation = match row.operation.as_str() {
+                            "PROPOSE" => RolePermissionOperation::Propose,
+                            "VOTE" => RolePermissionOperation::Vote,
+                            _ => return Err(input_error("岗位权限操作无效".into())),
+                        };
+                        Ok(RolePermissionSpec {
+                            business_action_id: BusinessActionId { module_tag: row.module_tag.into_bytes(), action_code: row.action_code },
+                            operation,
+                        })
+                    }).collect()).transpose()?,
+                },
+            })
+        }
+    }
+
+    async fn appointment_review(
+        view: &crate::chain_runtime::FinalizedChainView, ctx: &crate::authentication::login::AdminAuthContext,
+        cid: &[u8], role: &[u8], change: &InstitutionAppointment,
+    ) -> Result<ConfigurationState, axum::response::Response> {
+        use codec::DecodeAll;
+        if !ctx.roles.iter().any(|known| known.code.as_bytes() == role) {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前会话没有该任免岗位"));
+        }
+        let who = crate::authentication::login::parse_account_id_bytes(&ctx.account_id)
+            .ok_or_else(|| input_error("提交账户无效".into()))?;
+        let payload = (cid, ctx.institution_cid_number.as_bytes(), role, who, change).encode();
+        let raw = view.rpc.state_call("InstitutionApi_appointment_review", Some(&payload), Some(view.block_hash))
+            .await.map_err(|error| read_error(error.to_string()))?;
+        Option::<ConfigurationState>::decode_all(&mut raw.as_slice())
+            .map_err(|_| input_error("任免审阅结果无效".into()))?
+            .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前岗位无权办理该机构任免"))
+    }
+
+    async fn verify_appointment_proof(
+        view: &crate::chain_runtime::FinalizedChainView, cid: &[u8], request: &AppointmentRequest,
+        roster: &[ConfigurationSigner], proof: &RoleApproval<[u8; 32]>,
+    ) -> Result<ConfigurationSigner, axum::response::Response> {
+        let denied = || api_error(StatusCode::FORBIDDEN, 1003, "任免签名、岗位或钱包绑定无效");
+        let person = crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), proof.signer)
+            .await.map_err(read_error)?.ok_or_else(denied)?;
+        let signer = ConfigurationSigner { role: proof.role.clone(), person };
+        let message = appointment_message(&view.client.genesis_hash().0, cid, request, &signer.role, &signer.person);
+        if !roster.contains(&signer) || proof.signature.len() > 8192 ||
+            !crate::authentication::login::verify_admin_signature_bytes(
+                &format!("0x{}", hex::encode(proof.signer)), &message, &hex::encode(&proof.signature),
+            ) {
+            return Err(denied());
+        }
+        Ok(signer)
+    }
+
+    fn appointment_proof(role_code: String, account_id: String, signature: String)
+        -> Result<RoleApproval<[u8; 32]>, axum::response::Response>
+    {
+        let signer = crate::authentication::login::parse_account_id_bytes(&account_id)
+            .ok_or_else(|| input_error("签署账户无效".into()))?;
+        let signature = signature.strip_prefix("0x").ok_or_else(|| input_error("签名无效".into()))?;
+        if signature.len() > 16384 { return Err(input_error("签名长度无效".into())); }
+        Ok(RoleApproval { role: role_code.into_bytes(), signer,
+            signature: hex::decode(signature).map_err(|_| input_error("签名无效".into()))? })
+    }
+
+    async fn check_appointment(
+        view: &crate::chain_runtime::FinalizedChainView, ctx: &crate::authentication::login::AdminAuthContext,
+        cid: &[u8], role: &[u8], request: &AppointmentRequest, approvals: &[RoleApproval<[u8; 32]>],
+    ) -> Result<(), axum::response::Response> {
+        let review = appointment_review(view, ctx, cid, role, &request.change).await?;
+        if review.hash != request.expected || request.expires_at <= Utc::now().timestamp() as u64 {
+            return Err(api_error(StatusCode::CONFLICT, 1001, "任免状态已变化或签署已过期"));
+        }
+        if approvals.len() != review.signers.len() { return Err(input_error("任免签署数量不符".into())); }
+        let mut signed = std::collections::BTreeSet::new();
+        for proof in approvals {
+            let signer = verify_appointment_proof(view, cid, request, &review.signers, proof).await?;
+            if !signed.insert(signer.role) { return Err(input_error("任免岗位重复签署".into())); }
+        }
+        let account = crate::authentication::login::parse_account_id_bytes(&ctx.account_id);
+        if !signed.is_empty() && !approvals.iter().any(|approval| Some(approval.signer) == account && approval.role == role) {
+            return Err(input_error("提交人须以当前岗位签署任免".into()));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn recheck_appointment(
+        ctx: &crate::authentication::login::AdminAuthContext, call: &[u8],
+    ) -> Result<(), axum::response::Response> {
+        use codec::DecodeAll;
+        type Body = (Vec<u8>, Vec<u8>, Vec<u8>, AppointmentRequest);
+        let (cid, actor, role, request, approvals) = match call.get(..2) {
+            Some([30, 13]) => <(Vec<u8>, Vec<u8>, Vec<u8>, AppointmentRequest, Vec<RoleApproval<[u8; 32]>>)>::decode_all(&mut &call[2..])
+                .map_err(|_| input_error("公权任免交易无效".into()))?,
+            Some([31, 13]) => {
+                let (cid, actor, role, request) = Body::decode_all(&mut &call[2..])
+                    .map_err(|_| input_error("私权任免交易无效".into()))?;
+                (cid, actor, role, request, Vec::new())
+            }
+            _ => return Err(input_error("任免调用编号无效".into())),
+        };
+        if actor != ctx.institution_cid_number.as_bytes() {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "任免发起机构已变化"));
+        }
+        let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(read_error)?;
+        check_appointment(&view, ctx, &cid, &role, &request, &approvals).await
+    }
+
+    pub(crate) async fn prepare_institution_appointment(
+        State(state): State<AppState>, headers: HeaderMap, Json(input): Json<AppointmentInput>,
+    ) -> axum::response::Response {
+        let result = async {
+            let ctx = require_admin_any(&state, &headers)?;
+            let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(read_error)?;
+            let cid = input.cid_number.as_bytes();
+            let role = input.actor_role_code.as_bytes();
+            let change = input.change.into_chain()?;
+            if change.encoded_size() > 16_384 { return Err(input_error("任免变更过大".into())); }
+            let review = appointment_review(&view, &ctx, cid, role, &change).await?;
+            let now = Utc::now().timestamp() as u64;
+            let Some(signing) = input.signing else {
+                return Ok(serde_json::json!({"expectedStateHash":format!("0x{}",hex::encode(review.hash)),
+                    "signers":review.signers.iter().map(|s| serde_json::json!({
+                        "roleCode": String::from_utf8_lossy(&s.role), "personCid": String::from_utf8_lossy(&s.person)
+                    })).collect::<Vec<_>>(), "blockNumber":view.block_number}));
+            };
+            let expected = input.expected_state_hash.as_deref().ok_or_else(|| input_error("缺少任免状态摘要".into())).and_then(|hash| decode_configuration_hash(hash).map_err(input_error))?;
+            let expires_at = input.expires_at.filter(|t| *t > now && *t <= now + SESSION_TTL_SECS as u64)
+                .ok_or_else(|| input_error("任免签署期限无效".into()))?;
+            if expected != review.hash { return Err(api_error(StatusCode::CONFLICT,1001,"任免状态已变化")); }
+            let request = AppointmentRequest { change, expected, expires_at };
+            match signing {
+                ConfigurationSigning::Approval { role_code, person_cid, account_id } => {
+                    let signer = ConfigurationSigner { role: role_code.into_bytes(), person: person_cid.as_bytes().to_vec() };
+                    if !review.signers.contains(&signer) { return Err(api_error(StatusCode::FORBIDDEN,1003,"任免岗位已失效")); }
+                    let wallet = match account_id {
+                        Some(id) => crate::authentication::login::parse_account_id_bytes(&id)
+                            .ok_or_else(|| input_error("签署钱包无效".into()))?,
+                        None => crate::chain_identity::read_active_cid_account_id_at(&view.storage(), &person_cid)
+                            .await.map_err(read_error)?.ok_or_else(|| input_error("签署人没有绑定钱包".into()))?,
+                    };
+                    if crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), wallet).await.map_err(read_error)?
+                        != Some(signer.person.clone()) { return Err(api_error(StatusCode::FORBIDDEN,1003,"签署钱包已失效")); }
+                    let payload = (&view.client.genesis_hash().0, cid, &request, &signer).encode();
+                    let id = format!("institution-appointment-{}",Uuid::new_v4());
+                    let action = primitives::sign::QR_ACTION_INSTITUTION_APPOINTMENT_APPROVAL;
+                    let sign_request = crate::qr::build_sign_request_bytes(&id, now as i64, expires_at as i64,
+                        &format!("0x{}",hex::encode(wallet)), &payload, action)?;
+                    Ok(serde_json::json!({"requestId":id,"signRequest":sign_request,"expiresAt":expires_at}))
+                }
+                ConfigurationSigning::Verify { role_code, person_cid, account_id, signature } => {
+                    let proof = appointment_proof(role_code, account_id, signature)?;
+                    let signer = verify_appointment_proof(&view, cid, &request, &review.signers, &proof).await?;
+                    if signer.person != person_cid.as_bytes() { return Err(input_error("签署人员不匹配".into())); }
+                    Ok(serde_json::json!({"verified":true}))
+                }
+                ConfigurationSigning::Transaction { role_code, approvals } => {
+                    if role_code != input.actor_role_code || approvals.len() != review.signers.len() {
+                        return Err(input_error("任免岗位或批准数量无效".into()));
+                    }
+                    let proofs = approvals.into_iter().map(|p| appointment_proof(p.role_code,p.account_id,p.signature)).collect::<Result<Vec<_>,_>>()?;
+                    check_appointment(&view,&ctx,cid,role,&request,&proofs).await?;
+                    let snapshot = roles::registration_snapshot_at(&input.cid_number,&view).await.map_err(read_error)?;
+                    let pallet = if snapshot.owner == crate::chain_runtime::EntityPallet::Private {31} else {30};
+                    let mut call_data = vec![pallet,13];
+                    call_data.extend((cid,ctx.institution_cid_number.as_bytes(),role,request).encode());
+                    if pallet == 30 { call_data.extend(proofs.encode()); }
+                    let passkey = crate::authentication::passkey::require_passkey_assertion(&state,&headers,&ctx.account_id)?;
+                    let output = build_chain_sign_output(&state,InstitutionChainSignRequest {
+                        account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:PURPOSE_INSTITUTION_APPOINTMENT,
+                        call_data,chain_action:super::chain_action_code(pallet,13),
+                        context:serde_json::json!({"cid_number":input.cid_number,"actor_role_code":input.actor_role_code}),
+                    },&passkey).await?;
+                    serde_json::to_value(output).map_err(|error| read_error(error.to_string()))
+                }
+            }
+        }.await;
+        match result {
+            Ok(data) => Json(ApiResponse {code:0,message:"ok".into(),data}).into_response(),
+            Err(error) => error,
+        }
+    }
+
     fn input_error(error: String) -> axum::response::Response {
         api_error(StatusCode::BAD_REQUEST, 1001, &error)
     }
@@ -1807,7 +2042,13 @@ mod governance {
         city: &str,
         town: &str,
     ) -> bool {
-        (ctx.institution_code == code && ctx.institution_cid_number == cid)
+        use primitives::institution_constraints::{
+            is_federal_government_institution, presidential_office_cid, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT,
+        };
+        let presidential = ctx.institution_cid_number.as_bytes() == presidential_office_cid()
+            && ctx.roles.iter().any(|role| matches!(role.code.as_bytes(), ROLE_CODE_LEGAL_REPRESENTATIVE | ROLE_CODE_PRESIDENT))
+            && is_federal_government_institution(cid.as_bytes());
+        presidential || (ctx.institution_code == code && ctx.institution_cid_number == cid)
             || crate::authorization::rules::get_visible_scope(ctx)
                 .includes_institution(cid, province, city, town)
     }
@@ -2909,7 +3150,6 @@ mod roles {
     pub struct ConfigurationReview {
         pub state_hash: String,
         pub signers: Vec<ConfigurationReviewer>,
-        pub payout: Option<super::governance::ConfigurationPayout>,
     }
 
     #[derive(Debug, Clone, Serialize)]
@@ -2994,6 +3234,15 @@ mod roles {
                         .unwrap_or_default(),
                 });
             }
+            use primitives::institution_constraints::{ROLE_CODE_CITY_REGISTRY_COMMISSIONER, ROLE_NAME_CITY_REGISTRY_COMMISSIONER};
+            if code == *b"CREG" && !roles.iter().any(|role| role.role_code.as_bytes() == ROLE_CODE_CITY_REGISTRY_COMMISSIONER) {
+                roles.push(GovernanceRole {
+                    role_code: String::from_utf8_lossy(ROLE_CODE_CITY_REGISTRY_COMMISSIONER).into_owned(),
+                    role_name: String::from_utf8_lossy(ROLE_NAME_CITY_REGISTRY_COMMISSIONER).into_owned(),
+                    term_required: true, seats: self.max_seats, active: true, fixed: true, assignment_locked: true,
+                    min_assignments: 0, max_assignments: self.max_seats, permissions: vec![], assignments: vec![],
+                });
+            }
             let proposer_roles = assignments
                 .iter()
                 .filter(|a| {
@@ -3050,19 +3299,7 @@ mod roles {
         view: &FinalizedChainView,
     ) -> Result<Option<ConfigurationReview>, String> {
         let Some(state) = configuration_state_at(cid, view).await? else { return Ok(None) };
-        let mut review = configuration_review(state)?;
-        let entry = subxt::dynamic::storage(
-            view.storage().pallet_name(23)?, "PayoutPolicies",
-            vec![subxt::dynamic::Value::from_bytes(cid.as_bytes())],
-        );
-        if let Some(raw) = view.storage().fetch(&entry).await.map_err(|error| error.to_string())? {
-            let (roles, threshold) = <(Vec<Vec<u8>>, u32)>::decode_all(&mut raw.encoded())
-                .map_err(|error| error.to_string())?;
-            let roles = roles.into_iter().map(String::from_utf8)
-                .collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
-            review.payout = Some(super::governance::ConfigurationPayout { roles, threshold });
-        }
-        Ok(Some(review))
+        configuration_review(state).map(Some)
     }
 
     pub(super) async fn configuration_state_at(
@@ -3100,7 +3337,7 @@ mod roles {
                 person_cid: String::from_utf8(signer.person).map_err(|error| error.to_string())?,
             })
         }).collect::<Result<Vec<_>, String>>()?;
-        Ok(ConfigurationReview { state_hash: format!("0x{}", hex::encode(state.hash)), signers, payout: None })
+        Ok(ConfigurationReview { state_hash: format!("0x{}", hex::encode(state.hash)), signers })
     }
     #[cfg(test)]
     mod scale_contract_tests {
@@ -4295,7 +4532,7 @@ pub use governance::{
 };
 pub(crate) use governance::{
     decode_configuration_call, get_governance_state, prepare_institution_configuration, prepare_institution_governance,
-    recheck_configuration, PURPOSE_INSTITUTION_CONFIGURATION, PURPOSE_INSTITUTION_GOVERNANCE,
+    recheck_configuration, recheck_appointment, prepare_institution_appointment, PURPOSE_INSTITUTION_APPOINTMENT, PURPOSE_INSTITUTION_CONFIGURATION, PURPOSE_INSTITUTION_GOVERNANCE,
 };
 pub use model::{
     CreateAccountInput, CreateInstitutionInput, DeleteAccountInput, Institution,

@@ -464,6 +464,36 @@ where
     Ok(())
 }
 
+fn validate_retained_pay_account<FParent, FPost>(
+    namespace: Namespace,
+    cid: &[u8],
+    old_name: &[u8],
+    old_record: &[u8],
+    account: &InstitutionAccountRecord,
+    parent: &FParent,
+    post: &FPost,
+) -> Result<(), GuardError>
+where
+    FParent: Fn(&[u8]) -> Option<Vec<u8>>,
+    FPost: Fn(&[u8]) -> Option<Vec<u8>>,
+{
+    validate_account_reverse(namespace, cid, old_name, account, parent)?;
+    let reverse_key = storage_key::account_registered(namespace, &account.address);
+    let reverse = post(&reverse_key).ok_or(GuardError::ProtocolAccountDeleted)?;
+    let registered: RegisteredInstitution = decode_exact(&reverse, "AccountRegisteredCid")?;
+    if registered.cid_number != cid || registered.account_name == old_name {
+        return Err(GuardError::AccountReverseIndexMismatch);
+    }
+    let forward_key = storage_key::institution_account_id(namespace, cid, &registered.account_name);
+    if post(&forward_key).as_deref() != Some(old_record) {
+        return Err(GuardError::ProtocolAccountDeleted);
+    }
+    if parent(&forward_key).is_some() {
+        return Err(GuardError::AccountReverseIndexMismatch);
+    }
+    Ok(())
+}
+
 fn validate_required_accounts<F>(
     namespace: Namespace,
     cid: &[u8],
@@ -756,13 +786,18 @@ where
                     (Some(before), None) => {
                         let account: InstitutionAccountRecord =
                             decode_exact(&before, "InstitutionAccounts")?;
+                        if institution.is_some()
+                            && primitives::account_derive::is_institution_pay_account(&cid, &account.address, CC58_FORMAT)
+                        {
+                            validate_retained_pay_account(namespace, &cid, &name, &before, &account, &parent, &post)?;
+                            touched_institutions.insert((namespace_id, cid));
+                            continue;
+                        }
                         if institution.is_some() {
                             let kind = institution_kind_by_name(&cid, &name).ok_or(
                                 crate::guard::cid_lifecycle::GuardError::AccountAddressMismatch,
                             )?;
-                            if !kind.is_closable_institution_account()
-                                || primitives::account_derive::is_institution_pay_account(&cid, &account.address, CC58_FORMAT)
-                            {
+                            if !kind.is_closable_institution_account() {
                                 return Err(
                                     crate::guard::cid_lifecycle::GuardError::ProtocolAccountDeleted,
                                 );
@@ -810,9 +845,24 @@ where
 
             if key.starts_with(&reverse_prefix) {
                 let account = parse_account_map_key(key, &reverse_prefix, "AccountRegisteredCid")?;
-                if let Some(raw) = post(key) {
-                    let registered: RegisteredInstitution =
-                        decode_exact(&raw, "AccountRegisteredCid")?;
+                let registered = post(key)
+                    .map(|raw| decode_exact::<RegisteredInstitution>(&raw, "AccountRegisteredCid"))
+                    .transpose()?;
+                if let Some(raw) = parent(key) {
+                    let previous: RegisteredInstitution = decode_exact(&raw, "AccountRegisteredCid")?;
+                    if primitives::account_derive::is_institution_pay_account(&previous.cid_number, &account, CC58_FORMAT)
+                        && post(&storage_key::institution(namespace, &previous.cid_number)).is_some()
+                    {
+                        let retained = registered.as_ref().ok_or(GuardError::ProtocolAccountDeleted)?;
+                        if retained.cid_number != previous.cid_number
+                            || (retained.account_name != previous.account_name
+                                && post(&storage_key::institution_account_id(namespace, &previous.cid_number, &previous.account_name)).is_some())
+                        {
+                            return Err(GuardError::AccountReverseIndexMismatch);
+                        }
+                    }
+                }
+                if let Some(registered) = registered {
                     let forward_raw = post(
                         &crate::guard::cid_lifecycle::storage_key::institution_account_id(
                             namespace,

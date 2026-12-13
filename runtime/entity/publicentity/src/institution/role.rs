@@ -225,7 +225,7 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    fn role_definition(cid: &CidNumberOf<T>, code: &RoleCodeOf) -> Option<InstitutionRoleOf<T>> {
+    pub(crate) fn role_definition(cid: &CidNumberOf<T>, code: &RoleCodeOf) -> Option<InstitutionRoleOf<T>> {
         if code.as_slice() == primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR {
             return Self::system_administrator(cid);
         }
@@ -236,7 +236,7 @@ impl<T: Config> Pallet<T> {
     pub fn system_administrator(raw_cid: &[u8]) -> Option<InstitutionRoleOf<T>> {
         let cid = CidNumberOf::<T>::try_from(raw_cid.to_vec()).ok()?;
         Institutions::<T>::contains_key(&cid).then_some(())?;
-        InstitutionRole::system_administrator(cid)
+        InstitutionRole::system_administrator(cid, T::MaxRoleEntries::get())
     }
 
     /// 只在获准的 Runtime 升级配置中初始化总统府岗位和首任法代。 / Initialize the Presidential Office roles during the authorized runtime upgrade.
@@ -259,21 +259,27 @@ impl<T: Config> Pallet<T> {
         let lr = RoleCodeOf::truncate_from(ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec());
         Self::store_role_permissions_from_fixed_directory(&cid, &lr)?;
         let person_cid = LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER.as_bytes();
-        if Institutions::<T>::get(&cid).is_some_and(|info| info.legal_representative.is_some()) {
-            crate::pallet::PresidentialOfficeInitialized::<T>::put(true);
-        } else if InstitutionRoleAssignments::<T>::get(&cid, &lr).is_empty()
-            && Self::has_person_binding(person_cid)
-        {
-            let reference = entitybase::institution_governance::registration_reference(
-                b"prs-first-lr", &(&cid, person_cid),
-            );
+        if !Self::has_person_binding(person_cid) { return Ok(()) }
+        let president = RoleCodeOf::truncate_from(ROLE_CODE_PRESIDENT.to_vec());
+        let reference = entitybase::institution_governance::registration_reference(
+            b"prs-first-appointments", &(&cid, person_cid),
+        );
+        let info = Institutions::<T>::get(&cid).ok_or(Error::<T>::InstitutionNotFound)?;
+        if info.legal_representative.is_none() && InstitutionRoleAssignments::<T>::get(&cid, &lr).is_empty() {
             Self::appoint_representative(&cid, entitybase::InstitutionLegalRepresentativeChange::Set {
                 family_name: LEGAL_REPRESENTATIVE_FAMILY_NAME.as_bytes().to_vec(),
                 given_name: LEGAL_REPRESENTATIVE_GIVEN_NAME.as_bytes().to_vec(),
                 person_cid: person_cid.to_vec(),
             }, reference)?;
-            crate::pallet::PresidentialOfficeInitialized::<T>::put(true);
         }
+        if InstitutionRoleAssignments::<T>::get(&cid, &president).is_empty() {
+            let role = Self::role_definition(&cid, &president).ok_or(Error::<T>::AssignmentRoleNotFound)?;
+            let appointment = Self::appointment_record(&role, person_cid.to_vec(), 0, 0, reference)?;
+            let mut rows = RoleAssignmentsOf::<T>::default();
+            rows.try_push(appointment).map_err(|_| Error::<T>::TooManyInstitutionAssignments)?;
+            InstitutionRoleAssignments::<T>::insert(&cid, &president, rows);
+        }
+        crate::pallet::PresidentialOfficeInitialized::<T>::put(true);
         Ok(())
     }
 
@@ -543,7 +549,7 @@ impl<T: Config> InstitutionRoleAuthorizationQuery<T::AccountId> for Pallet<T> {
         let Ok(role_code) = RoleCodeOf::try_from(role_subject.role_code.clone()) else {
             return false;
         };
-        if !InstitutionRoles::<T>::contains_key(&cid_number, &role_code)
+        if Self::role_definition(&cid_number, &role_code).is_none_or(|role| role.role_status != InstitutionRoleStatus::Active)
             || !T::InstitutionCapabilityPolicy::allows(
                 cid_number.as_slice(),
                 business_action_id,
@@ -601,7 +607,7 @@ impl<T: Config> InstitutionRoleAuthorizationQuery<T::AccountId> for Pallet<T> {
 
         let mut subjects = InstitutionRolePermissions::<T>::iter_prefix(&cid_number)
             .filter_map(|(role_code, permissions)| {
-                if !InstitutionRoles::<T>::contains_key(&cid_number, &role_code)
+                if Self::role_definition(&cid_number, &role_code).is_none_or(|role| role.role_status != InstitutionRoleStatus::Active)
                     || !permissions.iter().any(|permission| {
                         permission.role_subject.cid_number.as_slice() == cid_number.as_slice()
                             && permission.role_subject.role_code.as_slice() == role_code.as_slice()

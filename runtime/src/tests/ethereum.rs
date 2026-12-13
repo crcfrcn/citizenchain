@@ -255,7 +255,7 @@ fn signed_eoa_transfers_keep_existing_amount_fee_payer_and_distribution() {
 #[test]
 fn receive_address_vectors_match_the_sdk_golden_fixture() {
     let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("evm-account-mapping-v1.json")).unwrap();
+        serde_json::from_str(include_str!("fixtures/evm-account-mapping-v1.json")).unwrap();
     for row in fixture["vectors"].as_array().unwrap() {
         let bytes =
             hex::decode(row["account_id"].as_str().unwrap().trim_start_matches("0x")).unwrap();
@@ -391,7 +391,7 @@ fn genuine_mapping_conflicts_never_reassign_the_index() {
         key.extend_from_slice(address.as_bytes());
         let other = AccountId::new([0xc8; 32]);
         sp_io::storage::set(&key, &other.encode());
-        assert!(crate::evm_accounts::ensure_mapping(&account).is_err());
+        assert!(crate::ethereum::ensure_mapping(&account).is_err());
         assert_eq!(
             pallet_revive::AccountId32Mapper::<Runtime>::to_account_id(&address),
             other
@@ -669,4 +669,109 @@ fn runtime_integrity_and_actual_space_meter_enforce_finite_limits() {
         assert!(result.weight_consumed.proof_size() > 50_000);
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
     });
+}
+
+#[test]
+fn evm_account_creation_weights_cover_fee_rewards_and_background_payouts() {
+    use frame_support::{traits::Get, weights::Weight};
+    let mapping = crate::ethereum::EvmAccountMapping::get();
+    macro_rules! budget {
+        ($config:path, $interface:path, $base:ty, $method:ident, $count:expr) => {
+            assert_eq!(
+                <<Runtime as $config>::WeightInfo as $interface>::$method(),
+                <$base as $interface>::$method()
+                    .saturating_add(mapping.saturating_mul($count as u64)),
+                stringify!($method),
+            );
+        };
+    }
+    budget!(
+        pallet_transaction_payment::Config,
+        pallet_transaction_payment::WeightInfo,
+        pallet_transaction_payment::weights::SubstrateWeight<Runtime>,
+        charge_transaction_payment,
+        3
+    );
+    budget!(
+        onchain::pallet::Config,
+        onchain::weights::WeightInfo,
+        onchain::weights::SubstrateWeight<Runtime>,
+        transfer_with_remark,
+        4
+    );
+    let ordinary = <<Runtime as onchain::pallet::Config>::WeightInfo as onchain::weights::WeightInfo>::transfer_with_remark();
+    let payment = <<Runtime as pallet_transaction_payment::Config>::WeightInfo as pallet_transaction_payment::WeightInfo>::charge_transaction_payment();
+    let old = <onchain::weights::SubstrateWeight<Runtime> as onchain::weights::WeightInfo>::transfer_with_remark()
+        .saturating_add(<pallet_transaction_payment::weights::SubstrateWeight<Runtime> as pallet_transaction_payment::WeightInfo>::charge_transaction_payment());
+    assert_eq!(
+        ordinary.saturating_add(payment),
+        old.saturating_add(mapping.saturating_mul(7)),
+        "每笔执行期收费独立覆盖四个接收方，通用外层扩展保留其原有资源上界"
+    );
+
+    budget!(
+        fullnodeissue::Config,
+        fullnodeissue::weights::WeightInfo,
+        fullnodeissue::weights::SubstrateWeight<Runtime>,
+        on_finalize_reward,
+        1
+    );
+    budget!(
+        fullnodeissue::Config,
+        fullnodeissue::weights::WeightInfo,
+        fullnodeissue::weights::SubstrateWeight<Runtime>,
+        bind_reward_account,
+        0
+    );
+    budget!(
+        fullnodeissue::Config,
+        fullnodeissue::weights::WeightInfo,
+        fullnodeissue::weights::SubstrateWeight<Runtime>,
+        rebind_reward_account,
+        0
+    );
+    budget!(
+        citizenissue::Config,
+        citizenissue::weights::WeightInfo,
+        citizenissue::weights::SubstrateWeight<Runtime>,
+        on_voting_identity_registered,
+        1
+    );
+    budget!(
+        prbbankissue::Config,
+        prbbankissue::weights::WeightInfo,
+        prbbankissue::weights::SubstrateWeight<Runtime>,
+        on_finalize_settlement,
+        primitives::cid::country::country_ch::COUNTRY_CH.len()
+    );
+    budget!(
+        personal::Config,
+        personal::weights::WeightInfo,
+        personal::weights::SubstrateWeight<Runtime>,
+        propose_close,
+        4
+    );
+    assert_eq!(
+        <<Runtime as personal::Config>::WeightInfo as personal::weights::WeightInfo>::propose_create(3),
+        <personal::weights::SubstrateWeight<Runtime> as personal::weights::WeightInfo>::propose_create(3)
+            .saturating_add(mapping.saturating_mul(4)),
+    );
+    for (method, actual, original) in [
+        ("multisig transfer", <RuntimeMultisigWeights as multisig::weights::WeightInfo>::propose_transfer(),
+            <multisig::weights::SubstrateWeight<Runtime> as multisig::weights::WeightInfo>::propose_transfer()
+                .saturating_add(Weight::from_parts(10_000_000, 3_000))
+                .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(1))),
+        ("safety fund", <RuntimeMultisigWeights as multisig::weights::WeightInfo>::propose_safety_fund_transfer(),
+            <multisig::weights::SubstrateWeight<Runtime> as multisig::weights::WeightInfo>::propose_safety_fund_transfer()),
+    ] {
+        assert_eq!(actual, original.saturating_add(mapping.saturating_mul(4)), "{method}");
+    }
+    let original_joint = <upgrade::weights::SubstrateWeight<Runtime> as upgrade::weights::WeightInfo>::propose_runtime_upgrade()
+        .max(<resolutionissue::weights::SubstrateWeight<Runtime> as resolutionissue::weights::WeightInfo>::propose_issuance());
+    let allocation_budget = mapping.saturating_mul(ResolutionIssuanceMaxAllocations::get() as u64);
+    assert_eq!(
+        <RuntimeJointVoteResultCallback as engingcore::JointVoteResultCallback>::execution_weight(),
+        Weight::from_parts(original_joint.ref_time(), 0).saturating_add(allocation_budget),
+        "mapping proof budget must survive the existing callback proof reset",
+    );
 }

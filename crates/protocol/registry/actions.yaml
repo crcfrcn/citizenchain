@@ -417,14 +417,33 @@
     - expected_state_hash
     - authorization_expires_at
 
-- action_key: citizenpay_payout
+- action_key: institution_appointment_approval
+  action_code: 24
+  action_label_zh: 签署机构任免
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: institution_appointment_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_role_code
+    - signing_person_cid
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: citizenpay_perout
   action_code: 0x1703
-  action_label_zh: 提交公民付出款
+  action_label_zh: 个人公民付出款
   kind: chain_call
   qr_kind: sign_request
   pallet: CitizenPay
-  call: payout
-  decoder: citizenpay_payout
+  call: citizenpay_perout
+  decoder: citizenpay_perout
   hash_only_allowed: false
   signing_category: chain_tx
   required_fields:
@@ -436,6 +455,25 @@
     - max_fee_yuan
     - authorization_expires_at
     - payout_id
+
+- action_key: citizenpay_orgout
+  action_code: 0x1704
+  action_label_zh: 发起机构公民付出款提案
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenPay
+  call: citizenpay_orgout
+  decoder: citizenpay_orgout
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - source_account_id
+    - recipient_account_id
+    - amount_yuan
+    - max_fee_yuan
+    - authorization_expires_at
 
 - action_key: transfer
   action_code: 0x0400
@@ -833,6 +871,24 @@
     - actor_role_code
     - fee_payer_description
 
+- action_key: appoint_public_institution
+  action_code: 0x1e0d
+  action_label_zh: 提交机构任免
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PublicEntity
+  call: appoint_institution
+  decoder: appoint_public_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - actor_cid_number
+    - actor_role_code
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
 - action_key: configure_public_institution
   action_code: 0x1e0e
   action_label_zh: 提交公权机构配置
@@ -965,6 +1021,24 @@
     - actor_cid_number
     - actor_role_code
     - fee_payer_description
+
+- action_key: appoint_private_institution
+  action_code: 0x1f0d
+  action_label_zh: 提交机构任免
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: appoint_institution
+  decoder: appoint_private_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - actor_cid_number
+    - actor_role_code
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
 
 - action_key: configure_private_institution
   action_code: 0x1f0e

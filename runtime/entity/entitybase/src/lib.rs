@@ -265,10 +265,12 @@ pub trait RegistryAuthority<AccountId> {
         target_institution_code: InstitutionCode,
     ) -> bool;
 
-    /// 全国任免只识别总统府当前法定代表人。 / National appointments require the incumbent Presidential Office representative.
-    fn is_presidential_office_representative(_who: &AccountId) -> bool { false }
+    /// 按专员当前任职和行政辖区校验受保护任免。 / Check the commissioner's current appointment and jurisdiction for a protected appointment.
+    fn can_appoint(_who: &AccountId, _actor: &[u8], _role: &[u8], _target: &[u8], _code: InstitutionCode) -> bool {
+        false
+    }
 
-    /// 联邦注册局自管任免的离线岗位签署。 / Detached role approval of Federal Registry appointments.
+    /// 岗位审批的离线签署。 / Detached role approval.
     fn verify_role_signature(_who: &AccountId, _message: &[u8; 32], _signature: &[u8]) -> bool {
         false
     }

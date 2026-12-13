@@ -80,6 +80,25 @@ export const WORKSPACE_INSET = 24;
 const ROW_HEIGHT = 40;
 const LAST_PAGE = 10;
 
+export const emptyCollectionStyles = `
+  .ant-table-tbody > .ant-table-placeholder,
+  .ant-table:has(> .ant-table-container > :is(.ant-table-body, .ant-table-content) > table > .ant-table-tbody > .ant-table-placeholder),
+  .ant-list-empty-text {
+    display: none;
+  }
+  .ant-list.ant-list-empty {
+    border-color: transparent;
+    background: transparent;
+  }
+  :is(.ant-table-wrapper, .ant-list) > .ant-spin-nested-loading > .ant-spin-blur {
+    min-height: 40px;
+  }
+`;
+
+export function renderEmptyCollection(component?: string) {
+  return component === 'Table' || component === 'List' ? <></> : null;
+}
+
 export const directoryStyles = `
   .onchina-citizenpay-tabs,
   .onchina-citizenpay-tabs > .ant-tabs-content-holder,

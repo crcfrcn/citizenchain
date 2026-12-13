@@ -1,5 +1,5 @@
 [package]
-# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。 / Root tests store unit tests uniformly, and independent integration targets are only explicitly registered to avoid duplicate discovery.
+# 单元测试随源码组织，独立集成测试显式注册。 / Unit tests are organized with the source; integration targets are registered explicitly.
 autotests = false
 name = "runtime"  # 运行时状态模块 / Runtime status module
 description = "CitizenChain runtime built with Substrate."
@@ -296,4 +296,4 @@ mldsa = { path = "transaction/mldsa", default-features = false, features = ["sig
 # 真实节点端到端只注册一次，普通运行明确忽略，完整验收显式执行。 / The real node is only registered once end-to-end, the normal operation is clearly ignored, and the complete acceptance is explicitly executed.
 [[test]]
 name = "e2e"
-path = "tests/e2e.rs"
+path = "src/tests/e2e.rs"

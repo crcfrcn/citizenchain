@@ -1482,10 +1482,8 @@
   "identityAnonymous": "Anonymous",
   "identityRealName": "Real name",
   "identityVoting": "Voting",
-  "identityResidentDescription": "Users who register a resident CID manage their identity through a linked wallet account. They can remain anonymous indefinitely or verify their real name at an identity registration office. Residents cannot upgrade to voting or candidate citizen status.",
-  "identityRealNameResidentDescription": "Residents can verify their real name in person at an identity registration office. Real-name verification does not make residents eligible for voting or candidate citizen status.",
-  "identityAnonymousCitizenDescription": "Users who register a citizen CID manage their identity through a linked wallet account. They can visit an identity registration office in person to verify their real name or apply to upgrade to voting or candidate citizen status.",
-  "identityRealNameCitizenDescription": "Citizens can verify their real name in person at an identity registration office. Eligible citizens with a verified real name can apply to upgrade to voting or candidate citizen status.",
+  "identityResidentDescription": "Users who register a resident CID manage their identity through a linked wallet account. They can remain anonymous indefinitely or verify their real name in person at an identity registration office. Residents cannot upgrade to voting or candidate citizen status, even after verification.",
+  "identityCitizenDescription": "Users who register a citizen CID manage their identity through a linked wallet account. They can remain anonymous or verify their real name in person at an identity registration office. Eligible citizens with a verified real name can apply to upgrade to voting or candidate citizen status.",
   "identityVotingCitizenDescription": "Voting citizens must register their residential constituency. Their constituency, identity status, and identity validity period must be recorded on-chain. They can vote when they meet the identity, constituency, and proposal voting eligibility rules.",
   "identityCandidateCitizenDescription": "In addition to meeting the voting citizen requirements, candidate citizens must register their name, sex, date of birth, and place of birth and have them recorded on-chain. They can vote or run for public office when eligible.",
   "@uiIdentity": {

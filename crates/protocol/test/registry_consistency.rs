@@ -418,7 +418,7 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "30c53919dc0d6160be02102308eb8658baa9cf3c904144f736f4a8e1498e2e9a",
+        "9b9ec43873058fbc7b069401f05e84e1e27d3a703fc229c603457ebe01ddfc41",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }
@@ -490,12 +490,26 @@ fn institution_registry_uses_entity_names_and_preserves_coordinates() {
             (7, "propose_add_institution_account"),
             (8, "propose_institution_governance"),
             (9, "register_institution_roles"),
-            (11, "propose_institution_policy"),
+            (13, "appoint_institution"),
+            (14, "configure_institution"),
             (12, "register_institution"),
         ]
         .map(|(call, name)| ((index << 8) | call, name));
         assert_eq!(actual, expected);
     }
+}
+
+#[test]
+fn citizenpay_personal_and_institution_outflows_have_independent_calls() {
+    let entries = actions().unwrap();
+    for (code, key) in [(0x1703, "citizenpay_perout"), (0x1704, "citizenpay_orgout")] {
+        let row = entries.iter().find(|row| row.action_code == code).unwrap();
+        assert_eq!(row.action_key, key);
+        assert_eq!(row.call.as_deref(), Some(key));
+        assert!(!row.hash_only_allowed);
+    }
+    let vote = entries.iter().find(|row| row.action_code == 0x1400).unwrap();
+    assert_eq!(vote.call.as_deref(), Some("cast"));
 }
 
 #[test]

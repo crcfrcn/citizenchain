@@ -52,6 +52,11 @@ sp_api::decl_runtime_apis! {
         fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>>;
         /// 签署任职变更时的状态摘要。 / Review hash for a proposed appointment.
         fn appointment_state_hash(cid: Vec<u8>, change: entitybase::institution_governance::InstitutionAppointment) -> Option<[u8; 32]>;
+        /// 任免审阅同时返回目标状态与必要签署岗位。 / Return the reviewed target state and required roles for an appointment.
+        fn appointment_review(
+            cid: Vec<u8>, actor: Vec<u8>, role: Vec<u8>, who: crate::AccountId,
+            change: entitybase::institution_governance::InstitutionAppointment,
+        ) -> Option<entitybase::institution_governance::ConfigurationState>;
         /// 当前配置摘要和具有签署资格的岗位人员。 / Reviewed configuration hash and eligible role occupants.
         fn configuration_state(cid: Vec<u8>) -> Option<entitybase::institution_governance::ConfigurationState>;
     }
@@ -124,6 +129,27 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
                 (false, true) => crate::PrivateEntity::appointment_state_hash(&cid, &change),
                 _ => None,
             }
+        }
+        fn appointment_review(
+            cid: Vec<u8>, actor: Vec<u8>, role: Vec<u8>, who: crate::AccountId,
+            change: entitybase::institution_governance::InstitutionAppointment,
+        ) -> Option<entitybase::institution_governance::ConfigurationState> {
+            let cid = publicentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;
+            let actor = publicentity::CidNumberOf::<Runtime>::try_from(actor).ok()?;
+            let role = publicentity::RoleCodeOf::try_from(role).ok()?;
+            let (hash, signers) = match (
+                publicentity::Institutions::<Runtime>::contains_key(&cid),
+                privateentity::Institutions::<Runtime>::contains_key(&cid),
+            ) {
+                (true, false) => (
+                    crate::PublicEntity::appointment_state_hash(&cid, &change)?,
+                    crate::PublicEntity::appointment_signers(&who, &cid, &actor, &role, &change)?,
+                ),
+                (false, true) if crate::PrivateEntity::can_appoint(&who, &cid, &actor, &role, &change) =>
+                    (crate::PrivateEntity::appointment_state_hash(&cid, &change)?, Vec::new()),
+                _ => return None,
+            };
+            Some(entitybase::institution_governance::ConfigurationState { hash, signers })
         }
         fn configuration_state(cid: Vec<u8>) -> Option<entitybase::institution_governance::ConfigurationState> {
             let cid = publicentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;

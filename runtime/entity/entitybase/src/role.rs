@@ -223,9 +223,9 @@ where
     Name: TryFrom<Vec<u8>>,
 {
     /// 从固定规格构造系统管理员岗位定义。 / Build the fixed system administrator role from its protocol definition.
-    pub fn system_administrator(cid_number: Cid) -> Option<Self> {
+    pub fn system_administrator(cid_number: Cid, seats: u32) -> Option<Self> {
         use primitives::institution_constraints::{
-            ROLE_CODE_SYSTEM_ADMINISTRATOR, ROLE_NAME_SYSTEM_ADMINISTRATOR, SYSTEM_ADMINISTRATOR_SEATS,
+            ROLE_CODE_SYSTEM_ADMINISTRATOR, ROLE_NAME_SYSTEM_ADMINISTRATOR,
         };
         Some(Self {
             cid_number,
@@ -233,7 +233,7 @@ where
             role_name: ROLE_NAME_SYSTEM_ADMINISTRATOR.to_vec().try_into().ok()?,
             term_required: false,
             role_status: InstitutionRoleStatus::Active,
-            seats: SYSTEM_ADMINISTRATOR_SEATS,
+            seats,
         })
     }
 }

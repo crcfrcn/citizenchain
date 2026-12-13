@@ -8,15 +8,12 @@ include!(concat!(env!("OUT_DIR"), "/wasm_binary.rs"));
 
 pub mod apis;
 #[cfg(feature = "runtime-benchmarks")]
-#[path = "../tests/benchmarks.rs"]
 mod benchmarks;
 pub mod configs;
-mod evm_accounts;
+mod ethereum;
+mod migrations;
 #[cfg(feature = "std")]
-mod historical_layout;
-
-#[cfg(feature = "std")]
-pub use historical_layout::{
+pub use migrations::history::{
     guard_assignments, guard_entity_names, guard_entity_versions, guard_institution,
     guard_institution_layout, guard_institution_state_layout, guard_entity_migration_state,
     guard_member_conversion, guard_migration_state,
@@ -616,5 +613,4 @@ mod runtime {
 }
 
 #[cfg(test)]
-#[path = "../tests/mod.rs"]
 mod tests;

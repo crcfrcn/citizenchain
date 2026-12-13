@@ -2,14 +2,15 @@
 
 use crate::{
     AccountPolicy, Config, Event, Failure, Pallet, Payment, PaymentStatus, Payments,
-    PaymentsByRecipientSubject, PersonalRecipientsByAccount, PayoutOf, PayoutReceipt, Payouts,
+    PaymentsByRecipientSubject, PersonalRecipientsByAccount, PayoutReceipt,
     RecipientSubject, Error,
 };
 use frame_support::{
-    ensure, storage::with_storage_layer, traits::{Currency, ExistenceRequirement},
+    ensure, traits::{Currency, ExistenceRequirement},
 };
 use primitives::fee_policy::{calculate_onchain_fee, OnchainFeeCharger};
-use sp_runtime::{traits::SaturatedConversion, DispatchResult};
+use frame_system::pallet_prelude::BlockNumberFor;
+use sp_runtime::traits::SaturatedConversion;
 
 impl<T: Config> Pallet<T> {
     pub(crate) fn write_payment(
@@ -85,30 +86,21 @@ impl<T: Config> Pallet<T> {
         .map_err(|_| Failure::Unavailable)?
     }
 
-    pub(crate) fn settle_payout(payout: PayoutOf<T>) -> DispatchResult {
-        let fee = calculate_onchain_fee(payout.amount);
-        ensure!(fee <= payout.max_fee, Error::<T>::PayoutFeeLimit);
-        with_storage_layer(|| {
-            let fee = Self::transfer_amount(
-                &payout.source_account_id,
-                &payout.recipient_account_id,
-                payout.amount,
-                fee,
-            ).map_err(Self::payment_error)?;
-            ensure!(fee <= payout.max_fee, Error::<T>::PayoutFeeLimit);
-            let receipt = PayoutReceipt {
-                recipient_account_id: payout.recipient_account_id,
-                amount: payout.amount,
-                fee,
-                block_number: frame_system::Pallet::<T>::block_number(),
-            };
-            Payouts::<T>::insert(&payout.source_account_id, payout.payout_id, &receipt);
-            Self::deposit_event(Event::<T>::PayoutExecuted {
-                source_account_id: payout.source_account_id,
-                payout_id: payout.payout_id,
-                receipt,
-            });
-            Ok(())
+    pub(crate) fn settle_payout(
+        source: &T::AccountId,
+        recipient: T::AccountId,
+        amount: u128,
+        max_fee: u128,
+    ) -> Result<PayoutReceipt<T::AccountId, BlockNumberFor<T>>, sp_runtime::DispatchError> {
+        let fee = calculate_onchain_fee(amount);
+        ensure!(fee <= max_fee, Error::<T>::PayoutFeeLimit);
+        let fee = Self::transfer_amount(source, &recipient, amount, fee).map_err(Self::payment_error)?;
+        ensure!(fee <= max_fee, Error::<T>::PayoutFeeLimit);
+        Ok(PayoutReceipt {
+            recipient_account_id: recipient,
+            amount,
+            fee,
+            block_number: frame_system::Pallet::<T>::block_number(),
         })
     }
 

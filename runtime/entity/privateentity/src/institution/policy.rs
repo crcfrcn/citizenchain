@@ -14,7 +14,7 @@ use entitybase::{
     business_action::{ACTION_INSTITUTION_CLOSE, ACTION_MULTISIG_TRANSFER, MODULE_MULTISIG},
     institution_governance::{
         configuration_approved, ConfigurationRequest, ConfigurationSigner, ConfigurationState,
-        InstitutionPayoutConfig as _, RoleApproval, MAX_POLICY_PERMISSIONS, MAX_POLICY_ROLES,
+        RoleApproval, MAX_POLICY_PERMISSIONS, MAX_POLICY_ROLES,
     },
     InstitutionCapabilityPolicy as _, InstitutionPolicyAction, InstitutionRoleStatus,
     RegistryAuthority as _, RoleBusinessPermission, RolePermissionOperation, RoleSubject,
@@ -265,7 +265,7 @@ impl<T: Config> Pallet<T> {
         if let Some(lr) = info.legal_representative {
             let people = Self::snapshot_role_persons(cid, ROLE_CODE_LEGAL_REPRESENTATIVE);
             if let [person] = people.as_slice() {
-                if person.as_slice() == lr.person_cid.as_slice() {
+                if person.as_slice() == lr.person_cid.as_slice() && Self::has_person_binding(person) {
                     signers.push(ConfigurationSigner {
                         role: ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec(),
                         person: person.clone(),
@@ -276,6 +276,7 @@ impl<T: Config> Pallet<T> {
         signers.extend(
             Self::snapshot_role_persons(cid, ROLE_CODE_SYSTEM_ADMINISTRATOR)
                 .into_iter()
+                .filter(|person| Self::has_person_binding(person))
                 .map(|person| ConfigurationSigner {
                     role: ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec(),
                     person,
@@ -289,7 +290,6 @@ impl<T: Config> Pallet<T> {
                 Self::registration_state_hash(cid).ok()?,
                 ConfigurationRevision::<T>::get(cid),
                 AppointmentRevision::<T>::get(cid),
-                T::PayoutConfig::fingerprint(cid),
                 &signers,
             ),
         );
@@ -371,7 +371,7 @@ impl<T: Config> Pallet<T> {
         let change = request.change;
         let roles = !change.role_mutations.is_empty() || !change.assignment_changes.is_empty();
         ensure!(
-            roles || change.policy.is_some() || change.payout.is_some(),
+            roles || change.policy.is_some(),
             Error::<T>::GovernanceResultEmpty
         );
         if roles {
@@ -409,9 +409,6 @@ impl<T: Config> Pallet<T> {
             Self::apply_policy(&cid, &policy)?;
         } else if roles {
             Self::ensure_configuration(&cid)?;
-        }
-        if let Some(policy) = change.payout {
-            T::PayoutConfig::apply(&cid, policy)?;
         }
         ConfigurationRevision::<T>::insert(&cid, revision);
         Self::deposit_event(Event::<T>::InstitutionConfigured {

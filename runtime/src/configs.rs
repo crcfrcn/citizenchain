@@ -261,11 +261,12 @@ impl frame_system::Config for Runtime {
     /// 全局调用过滤器，禁止 stake_account 参与 force_* 余额调用，并封禁强制总发行量调整入口。 / Global call filter, prohibit stake_account from participating in force_* balance call, and block the forced total circulation adjustment entrance.
     type BaseCallFilter = RuntimeCallFilter;
     // 即使 System 中的余额账户被回收，收款别名仍须保留。 / Receive aliases persist even when the System balance account is reaped.
-    type OnNewAccount = crate::evm_accounts::EvmAccountMapping;
+    type OnNewAccount = crate::ethereum::EvmAccountMapping;
     type OnKilledAccount = SaveAccountNonce;
+    type PostInherents = crate::migrations::RenameInstitutionPayAccounts;
     type MultiBlockMigrator = ();
     type MaxConsumers = frame_support::traits::ConstU32<16>;
-    type SingleBlockMigrations = InitializePresidentialOffice;
+    type SingleBlockMigrations = (InitializePresidentialOffice, crate::migrations::RenameInstitutionPayAccounts);
 }
 
 pub struct InitializePresidentialOffice;
@@ -423,7 +424,7 @@ impl pallet_transaction_payment::Config for Runtime {
     type WeightToFee = ConstantMultiplier<Balance, ConstU128<0>>;
     type LengthToFee = ConstantMultiplier<Balance, ConstU128<0>>;
     type FeeMultiplierUpdate = ConstFeeMultiplier<FeeMultiplier>;
-    type WeightInfo = crate::evm_accounts::EvmPaymentWeight;
+    type WeightInfo = crate::ethereum::EvmPaymentWeight;
 }
 
 parameter_types! {
@@ -445,7 +446,7 @@ parameter_types! {
 impl onchain::pallet::Config for Runtime {
     type FeeCharger = onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
     type TransferFeeTiming = TransferFeeTiming;
-    type WeightInfo = crate::evm_accounts::EvmOnchainWeight;
+    type WeightInfo = crate::ethereum::EvmOnchainWeight;
     type Currency = Balances;
     type MaxTransferRemarkLen = ConstU32<99>;
     // 三项收费参数只做转发，不在此处另立数字；客户端从 metadata 读取后自行预估费用。 / The three charging parameters are only forwarded, and there is no separate number here; the client estimates the cost by itself after reading from the metadata.
@@ -647,11 +648,28 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 citizenpay::Call::pay_once { payer_account_id, amount, .. }
                 | citizenpay::Call::start_recurring { payer_account_id, amount, .. },
             ) => transfer_fee_route(payer_account_id, primitives::fee_policy::calculate_onchain_fee(*amount)),
-            RuntimeCall::CitizenPay(citizenpay::Call::payout { payout, .. }) => {
+            RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_perout { payout, .. }) => {
                 transfer_fee_route(
                     &payout.source_account_id,
                     primitives::fee_policy::calculate_onchain_fee(payout.amount),
                 )
+            }
+            RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout { actor, payout }) => {
+                let role = entitybase::RoleSubject {
+                    cid_number: actor.cid.to_vec(),
+                    role_code: actor.role.to_vec(),
+                };
+                let action = entitybase::BusinessActionId {
+                    module_tag: entitybase::business_action::MODULE_CITIZENPAY.to_vec(),
+                    action_code: entitybase::business_action::ACTION_CITIZENPAY_ORGOUT,
+                };
+                if RuntimeInstitutionRoleAuthorization::is_authorized(
+                    who, &role, &action, RolePermissionOperation::Propose,
+                ) && exact_institution_pay_account(&actor.cid).as_ref() == Some(&payout.source_account_id) {
+                    institution_charge(&actor.cid)
+                } else {
+                    FeeRoute::Reject
+                }
             }
             RuntimeCall::CitizenPay(citizenpay::Call::terminate { .. }) => signer_onchain_route(who, 0),
             RuntimeCall::CitizenPay(_) => FeeRoute::Reject,
@@ -967,7 +985,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
 impl prbbankissue::Config for Runtime {
     type Currency = Balances;
     type BlocksPerYear = ConstU64<{ primitives::pow_const::BLOCKS_PER_YEAR }>;
-    type WeightInfo = crate::evm_accounts::EvmProvincialWeight;
+    type WeightInfo = crate::ethereum::EvmProvincialWeight;
 }
 
 /// PoW 作者解析器： / PoW Author Parser:
@@ -1001,7 +1019,7 @@ impl FindAuthor<AccountId> for PowDigestAuthor {
 impl fullnodeissue::Config for Runtime {
     type Currency = Balances;
     type FindAuthor = PowDigestAuthor;
-    type WeightInfo = crate::evm_accounts::EvmFullnodeWeight;
+    type WeightInfo = crate::ethereum::EvmFullnodeWeight;
 }
 
 pub struct RuntimeAccountValidator;
@@ -1213,9 +1231,9 @@ fn cid_institution_code(cid_number: &[u8]) -> Option<primitives::cid::code::Inst
 }
 
 impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
-    fn is_presidential_office_representative(who: &AccountId) -> bool {
-        use primitives::institution_constraints::{presidential_office_cid, ROLE_CODE_LEGAL_REPRESENTATIVE};
-        PublicEntity::is_active_assignment(presidential_office_cid(), who, ROLE_CODE_LEGAL_REPRESENTATIVE)
+    fn can_appoint(who: &AccountId, actor: &[u8], role: &[u8], target: &[u8], code: primitives::cid::code::InstitutionCode) -> bool {
+        is_registry_commissioner(who, actor, role)
+            && primitives::institution_constraints::appointment_in_scope(actor, role, target, code)
     }
 
     fn verify_role_signature(who: &AccountId, message: &[u8; 32], signature: &[u8]) -> bool {
@@ -1531,6 +1549,11 @@ impl entitybase::InstitutionCapabilityPolicy for RuntimeInstitutionCapabilityPol
         {
             return operation == RolePermissionOperation::Propose;
         }
+        if business_action_id.module_tag.as_slice() == entitybase::business_action::MODULE_CITIZENPAY
+            && business_action_id.action_code == entitybase::business_action::ACTION_CITIZENPAY_ORGOUT
+        {
+            return matches!(operation, RolePermissionOperation::Propose | RolePermissionOperation::Vote);
+        }
         if entitybase::fixed_institution_capability_allows(
             parts.institution,
             cid_number,
@@ -1578,34 +1601,9 @@ impl entitybase::InstitutionCapabilityPolicy for RuntimeInstitutionCapabilityPol
     }
 }
 
-pub struct RuntimeInstitutionPayoutConfig;
-
-impl entitybase::institution_governance::InstitutionPayoutConfig for RuntimeInstitutionPayoutConfig {
-    fn fingerprint(cid: &[u8]) -> [u8; 32] {
-        let Ok(cid) = citizenpay::RecipientCid::try_from(cid.to_vec()) else { return [0; 32] };
-        sp_io::hashing::blake2_256(&codec::Encode::encode(&citizenpay::PayoutPolicies::<Runtime>::get(cid)))
-    }
-
-    fn apply(
-        cid: &[u8],
-        policy: entitybase::institution_governance::InstitutionPayoutPolicy,
-    ) -> DispatchResult {
-        let invalid = citizenpay::Error::<Runtime>::InvalidPayoutPolicy;
-        let cid = citizenpay::RecipientCid::try_from(cid.to_vec()).map_err(|_| invalid)?;
-        let roles = policy.roles.into_iter()
-            .map(citizenpay::PayoutRoleOf::<Runtime>::try_from)
-            .collect::<Result<alloc::vec::Vec<_>, _>>().map_err(|_| citizenpay::Error::<Runtime>::InvalidPayoutPolicy)?;
-        crate::CitizenPay::set_payout_policy(
-            cid,
-            roles.try_into().map_err(|_| citizenpay::Error::<Runtime>::InvalidPayoutPolicy)?,
-            policy.threshold,
-        )
-    }
-}
-
 impl publicentity::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
-    type OnAccountRegistered = crate::evm_accounts::EvmAccountMapping;
+    type OnAccountRegistered = crate::ethereum::EvmAccountMapping;
     type Currency = Balances;
     type InternalVoteEngine = InternalVote;
     type SiblingInstitutionQuery = PrivateEntity;
@@ -1618,7 +1616,6 @@ impl publicentity::Config for Runtime {
     type OnchainFeeCharger =
         onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
     type RegistryAuthority = RuntimeRegistryAuthority;
-    type PayoutConfig = RuntimeInstitutionPayoutConfig;
     type MaxRoleEntries = MaxSnapshotVoters;
     type MaxCidNumberLength = ConstU32<{ primitives::core_const::CID_NUMBER_MAX_BYTES }>;
     type MaxAccountNameLength = ConstU32<128>;
@@ -1628,7 +1625,7 @@ impl publicentity::Config for Runtime {
 
 impl privateentity::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
-    type OnAccountRegistered = crate::evm_accounts::EvmAccountMapping;
+    type OnAccountRegistered = crate::ethereum::EvmAccountMapping;
     type Currency = Balances;
     type InternalVoteEngine = InternalVote;
     type SiblingInstitutionQuery = PublicEntity;
@@ -1641,7 +1638,6 @@ impl privateentity::Config for Runtime {
     type OnchainFeeCharger =
         onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
     type RegistryAuthority = RuntimeRegistryAuthority;
-    type PayoutConfig = RuntimeInstitutionPayoutConfig;
     type ChainPhase = Genesis;
     type MaxRoleEntries = MaxSnapshotVoters;
     type MaxCidNumberLength = ConstU32<{ primitives::core_const::CID_NUMBER_MAX_BYTES }>;
@@ -1663,7 +1659,7 @@ impl personal::Config for Runtime {
     type MaxAccountNameLength = ConstU32<128>;
     type MaxPersonalAccountAdmins = MaxPersonalAccountAdmins;
     type MinCreateAmount = ConstU128<111>;
-    type WeightInfo = crate::evm_accounts::EvmPersonalWeight;
+    type WeightInfo = crate::ethereum::EvmPersonalWeight;
 }
 
 fn is_registry_commissioner(who: &AccountId, cid_number: &[u8], role_code: &[u8]) -> bool {
@@ -1866,7 +1862,7 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
 
 impl identity::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
-    type OnAccountRegistered = crate::evm_accounts::EvmAccountMapping;
+    type OnAccountRegistered = crate::ethereum::EvmAccountMapping;
     type MaxCitizenSignatureLength = ConstU32<{ mldsa::SIGNATURE_ENVELOPE_BYTES as u32 }>;
     type CitizenIdentityAuthority = RuntimeCitizenIdentityAuthority;
     #[cfg(feature = "runtime-benchmarks")]
@@ -1883,7 +1879,7 @@ impl identity::Config for Runtime {
 impl citizenissue::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
-    type WeightInfo = crate::evm_accounts::EvmCitizenWeight;
+    type WeightInfo = crate::ethereum::EvmCitizenWeight;
 }
 
 parameter_types! {
@@ -1964,13 +1960,13 @@ impl multisig::weights::WeightInfo for RuntimeMultisigWeights {
             .saturating_add(Weight::from_parts(10_000_000, 3_000))
             .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(1))
             // 已签名交易费用扩展之外的后台执行同样必须纳入资源预算。 / Also bound background execution, outside the signed fee extension.
-            .saturating_add(<crate::evm_accounts::EvmAccountMapping as frame_support::traits::Get<Weight>>::get().saturating_mul(4))
+            .saturating_add(<crate::ethereum::EvmAccountMapping as frame_support::traits::Get<Weight>>::get().saturating_mul(4))
     }
 
     fn propose_safety_fund_transfer() -> Weight {
         multisig::weights::SubstrateWeight::<Runtime>::propose_safety_fund_transfer()
             // 已签名交易费用扩展之外的后台执行同样必须纳入资源预算。 / Also bound background execution, outside the signed fee extension.
-            .saturating_add(<crate::evm_accounts::EvmAccountMapping as frame_support::traits::Get<Weight>>::get().saturating_mul(4))
+            .saturating_add(<crate::ethereum::EvmAccountMapping as frame_support::traits::Get<Weight>>::get().saturating_mul(4))
     }
 
     fn terminal_callback() -> Weight {
@@ -2045,6 +2041,30 @@ impl entitybase::InstitutionMultisigQuery<AccountId> for RuntimeInstitutionQuery
     }
 }
 
+#[cfg(feature = "runtime-benchmarks")]
+fn benchmark_orgout_signed_call(seed: &[u8; 32], call: RuntimeCall) -> crate::UncheckedExtrinsic {
+    use codec::{DecodeAll, Encode};
+    use sp_runtime::traits::TransactionExtension;
+    let checks: crate::TxExtension = (
+        frame_system::AuthorizeCall::<Runtime>::new(),
+        frame_system::CheckNonZeroSender::<Runtime>::new(),
+        crate::CheckNonStakeSender,
+        frame_system::CheckSpecVersion::<Runtime>::new(),
+        frame_system::CheckTxVersion::<Runtime>::new(),
+        frame_system::CheckGenesis::<Runtime>::new(),
+        frame_system::CheckEra::<Runtime>::from(sp_runtime::generic::Era::Immortal),
+        frame_system::CheckNonce::<Runtime>::from(0),
+        frame_system::CheckWeight::<Runtime>::new(),
+        pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(0),
+        frame_metadata_hash_extension::CheckMetadataHash::<Runtime>::new(false),
+        (Default::default(), frame_system::WeightReclaim::<Runtime>::new()),
+    );
+    let implicit = <crate::TxExtension as TransactionExtension<RuntimeCall>>::implicit(&checks).unwrap();
+    let review = (&call, &checks, implicit).encode();
+    let bytes = mldsa::sign_transaction(seed, &review, false, &checks.encode(), &call.encode()).unwrap();
+    crate::UncheckedExtrinsic::decode_all(&mut bytes.as_slice()).unwrap()
+}
+
 /// 公民付沿用机构正反向索引和岗位权限，签名钱包与付款账户可以分离。
 pub struct RuntimeCitizenPayAccounts;
 
@@ -2109,35 +2129,6 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
         identity::Pallet::<Runtime>::person_cid(wallet)
     }
 
-    fn payout_role_people(cid: &citizenpay::RecipientCid, role: &[u8]) -> Option<Vec<citizenpay::RecipientCid>> {
-        use entitybase::InstitutionRoleStatus;
-
-        let role = publicentity::RoleCodeOf::try_from(role.to_vec()).ok()?;
-        let system = role.as_slice() == primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR;
-        let public = institution_role_directory(cid)?;
-        let (active, people) = if public {
-            let definition = if system {
-                PublicEntity::system_administrator(cid)
-            } else {
-                publicentity::InstitutionRoles::<Runtime>::get(cid, &role)
-            }?;
-            let active = definition.cid_number == *cid && definition.role_code == role
-                && definition.role_status == InstitutionRoleStatus::Active;
-            (active, PublicEntity::snapshot_role_persons(cid, &role))
-        } else {
-            let definition = if system {
-                PrivateEntity::system_administrator(cid)
-            } else {
-                privateentity::InstitutionRoles::<Runtime>::get(cid, &role)
-            }?;
-            let active = definition.cid_number == *cid && definition.role_code == role
-                && definition.role_status == InstitutionRoleStatus::Active;
-            (active, PrivateEntity::snapshot_role_persons(cid, &role))
-        };
-        active.then_some(())?;
-        people.into_iter().map(|person| person.try_into().ok()).collect()
-    }
-
     fn person_wallets(cid: &citizenpay::RecipientCid) -> Option<[AccountId; 3]> {
         identity::Pallet::<Runtime>::binding_accounts(cid)
     }
@@ -2149,6 +2140,93 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
             });
         }
         mldsa::verify_account::<Runtime>(account, message, signature)
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_orgout(roles: u32) -> (AccountId, citizenpay::OrgPayoutActor, citizenpay::OrgPayout<AccountId>) {
+        use entitybase::business_action::{ACTION_CITIZENPAY_ORGOUT, MODULE_CITIZENPAY};
+        use frame_support::traits::Currency;
+        let nrc = &primitives::cid::country::country_cb::COUNTRY_CB[0];
+        let cid: publicentity::CidNumberOf<Runtime> = nrc.cid_number.as_bytes().to_vec().try_into().unwrap();
+        if !publicentity::Institutions::<Runtime>::contains_key(&cid) {
+            ::genesis::institution::build::<Runtime>();
+        }
+        if !frame_system::BlockHash::<Runtime>::contains_key(0u32) {
+            frame_system::BlockHash::<Runtime>::insert(0u32, Hash::repeat_byte(0x42));
+        }
+        let seed = [0x4a; 32];
+        let mut accounts: Vec<AccountId> = (0..1989).map(|index| frame_benchmarking::account("orgout", index, 0)).collect();
+        accounts[0] = AccountId::new(mldsa::account_id(&mldsa::public_key(&seed)));
+        #[cfg(test)]
+        for index in 1..995 {
+            accounts[index as usize] = AccountId::new(mldsa::account_id(
+                &mldsa::public_key(&benchmark_orgout_voter_seed(index)),
+            ));
+        }
+        seed_benchmark_identities(&accounts);
+        let mut first_role = None;
+        for index in 0..roles {
+            let code: publicentity::RoleCodeOf = entitybase::generate_dynamic_role_code(
+                publicentity::MODULE_TAG, &cid, u64::from(index) + 1, 0,
+            ).try_into().unwrap();
+            let start = (1989 * index / roles) as usize;
+            let end = (1989 * (index + 1) / roles) as usize;
+            publicentity::InstitutionRoles::<Runtime>::insert(&cid, &code, entitybase::InstitutionRole {
+                cid_number: cid.clone(), role_code: code.clone(), role_name: b"Benchmark".to_vec().try_into().unwrap(),
+                term_required: false, role_status: entitybase::InstitutionRoleStatus::Active, seats: (end - start) as u32,
+            });
+            PublicEntity::benchmark_seed_role_assignments(&cid, &code, accounts[start..end].to_vec()).unwrap();
+            let permissions = [RolePermissionOperation::Propose, RolePermissionOperation::Vote].into_iter()
+                .map(|operation| entitybase::RoleBusinessPermission {
+                    role_subject: entitybase::RoleSubject { cid_number: cid.clone(), role_code: code.clone() },
+                    business_action_id: entitybase::BusinessActionId {
+                        module_tag: MODULE_CITIZENPAY.to_vec().try_into().unwrap(), action_code: ACTION_CITIZENPAY_ORGOUT,
+                    },
+                    operation,
+                }).collect::<Vec<_>>();
+            let permissions: publicentity::RolePermissionsOf<Runtime> = permissions.try_into().unwrap();
+            publicentity::InstitutionRolePermissions::<Runtime>::insert(&cid, &code, permissions);
+            if first_role.is_none() { first_role = Some(code); }
+        }
+        publicentity::InstitutionGovernanceThresholds::<Runtime>::insert(&cid, 995);
+        let source_account_id = AccountId::new(nrc.pay_account);
+        drop(Balances::make_free_balance_be(&source_account_id, 10_000));
+        let payout = citizenpay::OrgPayout {
+            source_account_id, recipient_account_id: AccountId::new([0xc8; 32]), amount: 500, max_fee: 10,
+            valid_until_ms: crate::Timestamp::get() + 100_000,
+        };
+        let actor = citizenpay::OrgPayoutActor { cid, role: first_role.unwrap() };
+        // 完整的首笔 PQ 交易必须通过现行区块准入和签名验证。
+        use codec::Encode;
+        use frame_support::dispatch::GetDispatchInfo;
+        let tx = benchmark_orgout_signed_call(&seed, RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout {
+            actor: actor.clone(), payout: payout.clone(),
+        }));
+        assert!(frame_system::CheckWeight::<Runtime>::do_validate(
+            &tx.get_dispatch_info(), tx.encoded_size(),
+        ).is_ok());
+        drop(Balances::make_free_balance_be(&accounts[0], EXISTENTIAL_DEPOSIT));
+        frame_support::storage::with_transaction(|| {
+            assert!(crate::Executive::validate_transaction(
+                sp_runtime::transaction_validity::TransactionSource::External, tx,
+                System::block_hash(System::block_number()),
+            ).is_ok());
+            frame_support::storage::TransactionOutcome::Rollback(Ok::<(), sp_runtime::DispatchError>(()))
+        }).unwrap();
+        (accounts[0].clone(), actor, payout)
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_orgout_id() -> u128 {
+        crate::VotingEngine::next_proposal_id()
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_verify_orgout(id: u128) {
+        let proposal = crate::VotingEngine::proposals(id).unwrap();
+        let cid = proposal.actor_cid_number.unwrap();
+        assert_eq!(crate::VotingEngine::institution_ticket_count(id, cid), Some(1989));
+        assert_eq!(crate::InternalVote::internal_tally(id).yes, 1);
     }
 
     #[cfg(feature = "runtime-benchmarks")]
@@ -2190,8 +2268,9 @@ impl citizenpay::Config for Runtime {
     type WeightInfo = citizenpay::weights::SubstrateWeight<Runtime>;
     type MaxWorkPerBlock = ConstU32<32>;
     type MaintenanceBudget = CitizenPayMaintenanceBudget;
-    type MaxPayoutRoleLength = ConstU32<{ entitybase::INSTITUTION_ROLE_CODE_MAX_BYTES }>;
-    type MaxPayoutRoles = ConstU32<{ entitybase::institution_governance::MAX_POLICY_ROLES + 1 }>;
+    type InternalVoteEngine = InternalVote;
+    type InstitutionRoleAuthorization = RuntimeInstitutionRoleAuthorization;
+    type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
     type MaxPayoutApprovals = MaxSnapshotVoters;
     type MaxPayoutSignatureLength = ConstU32<{ mldsa::SIGNATURE_ENVELOPE_BYTES as u32 }>;
 }
@@ -2263,11 +2342,11 @@ mod citizenpay_payout_tests {
             let mut swapped = approvals.clone();
             swapped[0].signature = approvals[1].signature.clone();
             assert_noop!(
-                crate::CitizenPay::payout(RuntimeOrigin::signed(submitter.clone()), payout.clone(), swapped),
+                crate::CitizenPay::citizenpay_perout(RuntimeOrigin::signed(submitter.clone()), payout.clone(), swapped),
                 citizenpay::Error::<Runtime>::InvalidPayoutSignature
             );
 
-            let call = RuntimeCall::CitizenPay(citizenpay::Call::payout {
+            let call = RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_perout {
                 payout: payout.clone(),
                 approvals: approvals.clone(),
             });
@@ -2280,7 +2359,7 @@ mod citizenpay_payout_tests {
                     timing: primitives::fee_policy::FeeTiming::Execution,
                 },
             );
-            assert_ok!(crate::CitizenPay::payout(
+            assert_ok!(crate::CitizenPay::citizenpay_perout(
                 RuntimeOrigin::signed(submitter.clone()), payout.clone(), approvals
             ));
             assert_eq!(Balances::free_balance(&submitter), EXISTENTIAL_DEPOSIT);
@@ -2628,7 +2707,7 @@ impl engingcore::JointVoteResultCallback for RuntimeJointVoteResultCallback {
         // Preserve the existing callback baseline; append the new mapping proof
         // budget after its proof-size reset so the extra cost is not discarded.
         Weight::from_parts(value.ref_time(), 0)
-            .saturating_add(<crate::evm_accounts::EvmAccountMapping as frame_support::traits::Get<Weight>>::get()
+            .saturating_add(<crate::ethereum::EvmAccountMapping as frame_support::traits::Get<Weight>>::get()
                 .saturating_mul(ResolutionIssuanceMaxAllocations::get() as u64),
         )
     }
@@ -2703,6 +2782,7 @@ impl engingcore::Config for Runtime {
         personal::InternalVoteExecutor<Runtime>,
         destroy::InternalVoteExecutor<Runtime>,
         grandpakey::InternalVoteExecutor<Runtime>,
+        citizenpay::InternalVoteExecutor<Runtime>,
     );
     type InternalVoteProvider = RuntimeInternalVoteProvider;
     type MaxSnapshotVoters = MaxSnapshotVoters;
@@ -3417,7 +3497,7 @@ fn direct_registration_benchmark_registry(
     let city_cid: publicentity::pallet::CidNumberOf<Runtime> =
         number.into_bytes().try_into().unwrap();
     let role: publicentity::institution::role::RoleCodeOf = if city_registry {
-        entitybase::institution_role::generate_registration_role_code(
+        entitybase::institution_role::configured_role_code(
             publicentity::MODULE_TAG,
             &city_cid,
             1,
@@ -3791,4 +3871,102 @@ impl crosschain::Config for Runtime {
     type RegistrationMetadata = CrossChainRegistrationMetadata;
     type FeeCharger = onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
     type WeightInfo = crosschain::weights::SubstrateWeight<Runtime>;
+}
+
+#[cfg(all(test, feature = "runtime-benchmarks"))]
+fn benchmark_orgout_voter_seed(index: u32) -> [u8; 32] {
+    let mut seed = [0xe2; 32];
+    seed[..4].copy_from_slice(&index.to_le_bytes());
+    seed
+}
+
+#[cfg(all(test, feature = "runtime-benchmarks"))]
+#[test]
+fn citizenpay_orgout_signed_capacity_and_settlement() {
+    use citizenpay::AccountPolicy;
+    use codec::Encode;
+    use frame_support::{dispatch::{DispatchClass, GetDispatchInfo}, traits::{Currency, Hooks, InherentBuilder}};
+    use sp_runtime::traits::Header;
+    for roles in [1, 65] {
+        sp_io::TestExternalities::default().execute_with(|| {
+            let (_, actor, payout) = RuntimeCitizenPayAccounts::benchmark_orgout(roles);
+            let source = payout.source_account_id.clone();
+            let target = payout.recipient_account_id.clone();
+            let cid = actor.cid.clone();
+            <crate::Timestamp as Hooks<u32>>::on_finalize(System::block_number());
+            // 逐块执行全部签名调用及初始化钩子，隔离夹具无需计算每个模拟块的最终状态根。
+            let close_block = || {
+                System::note_finished_extrinsics();
+                <crate::Timestamp as Hooks<u32>>::on_finalize(System::block_number());
+            };
+            let initialize = |number| {
+                let header = crate::Header::new(number, Default::default(), Default::default(),
+                    System::block_hash(number - 1), Default::default());
+                crate::Executive::initialize_block(&header);
+                let timestamp = crate::UncheckedExtrinsic::new_inherent(RuntimeCall::Timestamp(
+                    pallet_timestamp::Call::set { now: crate::Timestamp::get() + 1 },
+                ));
+                assert_eq!(crate::Executive::apply_extrinsic(timestamp), Ok(Ok(())));
+            };
+            initialize(System::block_number() + 1);
+            let id = crate::VotingEngine::next_proposal_id();
+            let tx = benchmark_orgout_signed_call(&[0x4a; 32], RuntimeCall::CitizenPay(
+                citizenpay::Call::citizenpay_orgout { actor, payout },
+            ));
+            let info = tx.get_dispatch_info();
+            let budget = RuntimeBlockWeights::get();
+            let cap = budget.get(DispatchClass::Normal).max_extrinsic.unwrap();
+            let len = tx.encoded_size();
+            eprintln!("orgout roles={roles} bytes={len} weight={:?} cap={cap:?}", info.total_weight());
+            assert!(info.total_weight().saturating_add_proof_size(len as u64).all_lte(cap));
+            assert_eq!(crate::Executive::apply_extrinsic(tx), Ok(Ok(())));
+            RuntimeCitizenPayAccounts::benchmark_verify_orgout(id);
+            assert_eq!(Balances::free_balance(&target), 0);
+            close_block();
+
+            for (offset, index) in (1..995u32).enumerate() {
+                if offset % 12 == 0 {
+                    initialize(System::block_number() + 1);
+                }
+                let role_index = ((index + 1) * roles - 1) / 1989;
+                let role = entitybase::generate_dynamic_role_code(
+                    publicentity::MODULE_TAG, &cid, u64::from(role_index) + 1, 0,
+                ).try_into().unwrap();
+                let seed = benchmark_orgout_voter_seed(index);
+                let voter = AccountId::new(mldsa::account_id(&mldsa::public_key(&seed)));
+                drop(Balances::make_free_balance_be(&voter, 10_000));
+                let tx = benchmark_orgout_signed_call(&seed, RuntimeCall::InternalVote(
+                    internalvote::Call::cast {
+                        proposal_id: id,
+                        ticket_claim: internalvote::InternalVoteTicketClaim::InstitutionRole(role),
+                        approve: true,
+                    },
+                ));
+                assert_eq!(crate::Executive::apply_extrinsic(tx), Ok(Ok(())), "roles {roles}, vote {index}");
+                if offset % 12 == 11 || index == 994 {
+                    close_block();
+                }
+            }
+
+            assert_eq!(crate::InternalVote::internal_tally(id).yes, 995);
+            assert_eq!(crate::VotingEngine::proposals(id).unwrap().status, engingcore::STATUS_PASSED);
+            assert_eq!(Balances::free_balance(&target), 0);
+            assert!(citizenpay::OrgPayouts::<Runtime>::get(id).is_none());
+            let before = Balances::free_balance(&source);
+            let block = System::block_number() + 1;
+            initialize(block);
+            assert_eq!(crate::VotingEngine::proposals(id).unwrap().status, engingcore::STATUS_EXECUTED);
+            let receipt = citizenpay::OrgPayouts::<Runtime>::get(id).unwrap();
+            assert_eq!(receipt.source_account_id, source);
+            assert_eq!(receipt.payout.recipient_account_id, target);
+            assert_eq!(receipt.payout.amount, 500);
+            assert_eq!(receipt.payout.fee, 10);
+            assert_eq!(Balances::free_balance(&target), 500);
+            let share = 10 * Balance::from(primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT) / 100;
+            assert_eq!(Balances::free_balance(&source), before - 510 + share);
+            <crate::VotingEngine as Hooks<u32>>::on_initialize(block + 1);
+            assert_eq!(Balances::free_balance(&target), 500);
+            eprintln!("orgout roles={roles} proposal={id} votes=995 principal=500 execution_fee=10");
+        });
+    }
 }

@@ -342,6 +342,9 @@ pub mod handler {
                 | crate::institutions::PURPOSE_FUNDS_VOTE) {
                 return crate::institutions::recheck_funds(ctx, session).await;
             }
+            if session.purpose == crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT {
+                return crate::institutions::recheck_appointment(ctx, &session.call_data).await;
+            }
             if session.purpose == crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION {
                 return crate::institutions::recheck_configuration(ctx, &session.call_data).await;
             }
@@ -821,6 +824,7 @@ pub mod handler {
             crate::institutions::PURPOSE_FUNDS_TRANSFER,
             crate::institutions::PURPOSE_FUNDS_FUND,
             crate::institutions::PURPOSE_FUNDS_VOTE,
+            crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT,
             crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION,
             crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE,
             crate::institutions::PURPOSE_INSTITUTION_ADD_ACCOUNT,
@@ -1515,11 +1519,33 @@ pub mod chain_submit {
         Err("出款接口只接受公民付余额出款调用".into())
     }
 
+    fn ensure_orgout_call(call: &[u8]) -> Result<(), String> {
+        use codec::DecodeAll;
+        match runtime::RuntimeCall::decode_all(&mut &call[..]) {
+            Ok(runtime::RuntimeCall::CitizenPay(_)) if call.starts_with(&[23, 4]) => Ok(()),
+            Ok(runtime::RuntimeCall::InternalVote(_)) if call.starts_with(&[20, 0]) => Ok(()),
+            _ => Err("机构出款接口只接受建案或单笔内部投票".into()),
+        }
+    }
+
     /// 计算待广播字节的哈希，供调用方在提交前保存。
     pub async fn signed_payout_hash(
         call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
     ) -> Result<String, String> {
         ensure_payout_call(call)?;
+        signed_call_hash(call, account, signature, nonce, signing_hash).await
+    }
+
+    pub async fn signed_orgout_hash(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+    ) -> Result<String, String> {
+        ensure_orgout_call(call)?;
+        signed_call_hash(call, account, signature, nonce, signing_hash).await
+    }
+
+    async fn signed_call_hash(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+    ) -> Result<String, String> {
         let bytes = assemble_approved_call(call, account, signature, nonce, signing_hash)
             .await.map_err(|error| error.to_string())?;
         let client = online_client(chain_ws_url()?.as_str()).await.map_err(|e| e.to_string())?;
@@ -1540,6 +1566,23 @@ pub mod chain_submit {
         if let Err(error) = ensure_payout_call(call) {
             return PayoutSubmission::Unsubmitted(error);
         }
+        submit_original_call(call, account, signature, nonce, signing_hash, original_hash).await
+    }
+
+    pub async fn submit_orgout(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+        original_hash: &str,
+    ) -> PayoutSubmission {
+        if let Err(error) = ensure_orgout_call(call) {
+            return PayoutSubmission::Unsubmitted(error);
+        }
+        submit_original_call(call, account, signature, nonce, signing_hash, original_hash).await
+    }
+
+    async fn submit_original_call(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+        original_hash: &str,
+    ) -> PayoutSubmission {
         match assemble_and_submit(call, account, signature, nonce, signing_hash, SubmissionCheck::DryRun, |attempt| {
             if attempt.tx_hash == original_hash {
                 Ok(())
@@ -1551,6 +1594,27 @@ pub mod chain_submit {
             Err(error) if error.submitted_tx_hash().is_some() => PayoutSubmission::Pending,
             Err(error) => PayoutSubmission::Unsubmitted(error.to_string()),
         }
+    }
+
+    /// 只读取原建案交易发出的全链提案编号。
+    pub async fn orgout_proposal_id(tx_hash: &str, block_hash: [u8; 32]) -> Result<Option<u128>, String> {
+        use codec::DecodeAll;
+        let client = online_client(chain_ws_url()?.as_str()).await.map_err(|error| error.to_string())?;
+        let block = client.blocks().at(subxt::utils::H256(block_hash)).await.map_err(|error| error.to_string())?;
+        let extrinsics = block.extrinsics().await.map_err(|error| error.to_string())?;
+        for extrinsic in extrinsics.iter() {
+            if format!("{:#x}", extrinsic.hash()) != tx_hash {
+                continue;
+            }
+            let events = extrinsic.events().await.map_err(|error| error.to_string())?;
+            for event in events.iter() {
+                let event = event.map_err(|error| error.to_string())?;
+                if event.pallet_name() == "CitizenPay" && event.variant_name() == "OrgPayoutProposed" {
+                    return u128::decode_all(&mut event.field_bytes()).map(Some).map_err(|error| error.to_string());
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// 以原交易、事件阶段、出款来源及编号共同核对回执。
@@ -1582,16 +1646,22 @@ pub mod chain_submit {
     pub(crate) enum SubmissionCheck {
         DryRun,
         Identity,
+        Institution,
     }
 
     impl SubmissionCheck {
         pub(crate) fn for_session(session: &super::session::ChainSignSession) -> Self {
-            // 仅登记投票、竞选和实名身份沿该会话直接提交，由节点交易池和 Runtime 校验。
-            // Only voting, candidate and real-name registration in the identity session use node validation directly.
+            // 身份登记和机构任免、配置由交易池与 Runtime 校验。 / The pool and Runtime validate identity registration and institution changes.
             if session.purpose == "CITIZEN_IDENTITY_PUSH"
                 && matches!(session.call_data.as_slice(), [10, 0 | 1 | 12, ..])
             {
                 Self::Identity
+            } else if (session.purpose == crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT
+                && matches!(session.call_data.as_slice(), [30 | 31, 13, ..]))
+                || (session.purpose == crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION
+                    && matches!(session.call_data.as_slice(), [30 | 31, 14, ..]))
+            {
+                Self::Institution
             } else {
                 Self::DryRun
             }
@@ -1600,7 +1670,7 @@ pub mod chain_submit {
         fn rpc_method(self) -> Option<&'static str> {
             match self {
                 Self::DryRun => Some("system_dryRun"),
-                Self::Identity => None,
+                Self::Identity | Self::Institution => None,
             }
         }
     }

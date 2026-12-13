@@ -34,7 +34,6 @@ thread_local! {
     static READY: Cell<bool> = const { Cell::new(true) };
     static WALLETS: Cell<[u64; 3]> = const { Cell::new([1, 6, 7]) };
     static PAYEE: Cell<bool> = const { Cell::new(true) };
-    static ROLE_ACTIVE: Cell<bool> = const { Cell::new(true) };
     static FEE_FAILS: Cell<bool> = const { Cell::new(false) };
 }
 pub struct Clock;
@@ -82,20 +81,6 @@ impl AccountPolicy<u64> for Access {
             25 => b'E',
             _ => return None,
         }))
-    }
-
-    fn payout_role_people(cid: &crate::RecipientCid, role: &[u8]) -> Option<Vec<crate::RecipientCid>> {
-        if cid.as_slice() != b"org" {
-            return None;
-        }
-        let members: &[u8] = match role {
-            b"fin" => b"AB",
-            b"director" if ROLE_ACTIVE.with(Cell::get) => b"ACDE",
-            b"council" => b"ABCD",
-            b"vacant" => b"",
-            _ => return None,
-        };
-        Some(members.iter().copied().map(member).collect())
     }
 
     fn person_wallets(cid: &crate::RecipientCid) -> Option<[u64; 3]> {
@@ -153,8 +138,9 @@ impl crate::Config for Test {
     type WeightInfo = crate::weights::SubstrateWeight<Test>;
     type MaxWorkPerBlock = ConstU32<1>;
     type MaintenanceBudget = Budget;
-    type MaxPayoutRoleLength = ConstU32<64>;
-    type MaxPayoutRoles = ConstU32<8>;
+    type InternalVoteEngine = ();
+    type InstitutionRoleAuthorization = ();
+    type InstitutionRoleProvider = ();
     type MaxPayoutApprovals = ConstU32<16>;
     type MaxPayoutSignatureLength = ConstU32<64>;
 }
@@ -169,7 +155,6 @@ fn test_ext() -> sp_io::TestExternalities {
         READY.with(|ready| ready.set(true));
         PAYEE.with(|payee| payee.set(true));
         WALLETS.with(|wallets| wallets.set([1, 6, 7]));
-        ROLE_ACTIVE.with(|active| active.set(true));
         FEE_FAILS.with(|fails| fails.set(false));
         System::set_block_number(1);
         drop(Balances::make_free_balance_be(&1, 10_000));

@@ -224,7 +224,7 @@ impl<T: Config> Pallet<T> {
     pub fn system_administrator(raw_cid: &[u8]) -> Option<InstitutionRoleOf<T>> {
         let cid = CidNumberOf::<T>::try_from(raw_cid.to_vec()).ok()?;
         Institutions::<T>::contains_key(&cid).then_some(())?;
-        InstitutionRole::system_administrator(cid)
+        InstitutionRole::system_administrator(cid, T::MaxRoleEntries::get())
     }
 
     /// 为新机构写入唯一默认法定代表人岗位；首次登记允许岗位空缺。 / Write the position of the only default legal representative for the new institution; the first registration allows vacancies.

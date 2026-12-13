@@ -589,7 +589,7 @@ fn ordinary_policy_boundary_preserves_fixed_identities_and_rejects_non_instituti
 fn configuration_counts_roles_independently_and_wallets_for_one_role_once() {
     use crate::institution_governance::{
         configuration_approved, configuration_message, ConfigurationRequest, ConfigurationSigner,
-        InstitutionConfiguration, InstitutionPayoutPolicy, RoleApproval,
+        InstitutionConfiguration, RoleApproval,
     };
     use primitives::institution_constraints::{
         ROLE_CODE_LEGAL_REPRESENTATIVE as LEGAL, ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN,
@@ -601,13 +601,12 @@ fn configuration_counts_roles_independently_and_wallets_for_one_role_once() {
         role: role.to_vec(),
         person: vec![person],
     };
-    let signers = [signer(LEGAL, 1), signer(ADMIN, 1), signer(ADMIN, 2), signer(ADMIN, 3)];
+    let signers = [signer(LEGAL, 1), signer(ADMIN, 1), signer(ADMIN, 2), signer(ADMIN, 3), signer(ADMIN, 4)];
     let request = ConfigurationRequest {
         change: InstitutionConfiguration {
             role_mutations: vec![],
             assignment_changes: vec![],
             policy: None,
-            payout: Some(InstitutionPayoutPolicy { roles: vec![ADMIN.to_vec()], threshold: 1 }),
         },
         expected: [8; 32],
         expires_at: 100,
@@ -641,4 +640,22 @@ fn configuration_counts_roles_independently_and_wallets_for_one_role_once() {
     assert!(!check(&[approve(LEGAL, 10), approve(ADMIN, 10), approve(ADMIN, 20)], |wallet| {
         if *wallet == 20 { None } else { person_of(wallet) }
     }));
+}
+
+
+#[test]
+fn configuration_quorum_uses_filled_roles_and_rejects_vacancies() {
+    use crate::institution_governance::{configuration_threshold, ConfigurationSigner};
+    use primitives::institution_constraints::{ROLE_CODE_LEGAL_REPRESENTATIVE as LR, ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN};
+    let make = |role: &[u8], person| ConfigurationSigner { role: role.to_vec(), person: vec![person] };
+    assert_eq!(configuration_threshold(&[]), None);
+    let mut roles = vec![make(LR, 1)];
+    roles.extend((1..=3).map(|person| make(ADMIN, person)));
+    assert_eq!(configuration_threshold(&roles), None);
+    roles.push(make(ADMIN, 4));
+    assert_eq!(configuration_threshold(&roles), Some(3));
+    roles.push(make(ADMIN, 5));
+    assert_eq!(configuration_threshold(&roles), Some(4));
+    roles.remove(0);
+    assert_eq!(configuration_threshold(&roles), None);
 }

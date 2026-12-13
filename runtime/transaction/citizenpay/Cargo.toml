@@ -14,6 +14,8 @@ frame-benchmarking = { workspace = true, optional = true }
 scale-info = { workspace = true }
 sp-io = { workspace = true }
 sp-runtime = { workspace = true }
+engingcore = { path = "../../votingengine/engingcore", default-features = false }
+entitybase = { path = "../../entity/entitybase", default-features = false }
 primitives = { path = "../../primitives", default-features = false }
 
 [dev-dependencies]
@@ -21,6 +23,6 @@ pallet-balances = { workspace = true, features = ["std"] }
 
 [features]
 default = ["std"]
-std = ["codec/std", "frame-support/std", "frame-system/std", "frame-benchmarking?/std", "scale-info/std", "sp-io/std", "sp-runtime/std", "primitives/std"]
+std = ["codec/std", "frame-support/std", "frame-system/std", "frame-benchmarking?/std", "scale-info/std", "sp-io/std", "sp-runtime/std", "primitives/std", "engingcore/std", "entitybase/std"]
 runtime-benchmarks = ["dep:frame-benchmarking", "frame-benchmarking/runtime-benchmarks", "frame-support/runtime-benchmarks", "frame-system/runtime-benchmarks", "sp-runtime/runtime-benchmarks"]
 try-runtime = ["frame-support/try-runtime", "frame-system/try-runtime", "sp-runtime/try-runtime"]

@@ -16,13 +16,20 @@ const configurationSigners = [
     { roleCode: 'LR', personCid: anchor },
     { roleCode: administrator, personCid: anchor },
     { roleCode: administrator, personCid: 'CN951-CTZN1-539598435-2026' },
+    { roleCode: administrator, personCid: 'CN951-CTZN1-539598436-2026' },
+    { roleCode: administrator, personCid: 'CN951-CTZN1-539598437-2026' },
 ];
 const configurationState = { ...state, configurationReview: { stateHash: state.registrationStateHash, signers: configurationSigners } };
 const configurationAuth = { ...auth, roleCodes: [...auth.roleCodes, 'LR', administrator] };
 
 it('配置严格过半，法代和提交岗位必签，同一任职重复提交不计', () => {
     const [legal, admin, other] = configurationSigners;
-    expect(configurationCanSubmit(configurationSigners, [legal, admin], legal)).toBe(true);
+    expect(configurationCanSubmit(configurationSigners, [legal, admin], legal)).toBe(false);
+    expect(configurationCanSubmit(configurationSigners, [legal, admin, other], legal)).toBe(true);
+    expect(configurationCanSubmit(configurationSigners.slice(0, 4), [legal, admin, other], legal)).toBe(false);
+    const five = [...configurationSigners, { roleCode: administrator, personCid: 'CN951-CTZN1-539598438-2026' }];
+    expect(configurationCanSubmit(five, [legal, admin, other], legal)).toBe(false);
+    expect(configurationCanSubmit(five, [legal, admin, other, configurationSigners[3]], legal)).toBe(true);
     expect(configurationCanSubmit(configurationSigners, [admin, other], admin)).toBe(false);
     expect(configurationCanSubmit(configurationSigners, [legal], legal)).toBe(false);
     expect(configurationCanSubmit(configurationSigners, [legal, legal], legal)).toBe(false);
@@ -117,6 +124,7 @@ describe('治理独立页面真实DOM交互', () => {
         photoMetadata?: boolean;
         passkeyRegistered?: boolean;
         failedPhotoMetadata?: boolean;
+        commissioner?: boolean;
     } = {}) {
         vi.doUnmock('./controls');
         vi.resetModules();
@@ -175,10 +183,17 @@ describe('治理独立页面真实DOM交互', () => {
                     return new Response('unavailable', { status: 503 });
                 }
                 const current = options.state ?? (options.view ? state : configurationState);
-                const data = configurationApplied && current.configurationReview
-                    ? { ...current, blockNumber: 2, configurationReview: { ...current.configurationReview, stateHash: '0x' + 'cd'.repeat(32) } }
+                const data = configurationApplied
+                    ? { ...current, blockNumber: 2, configurationReview: current.configurationReview &&
+                        { ...current.configurationReview, stateHash: '0x' + 'cd'.repeat(32) } }
                     : current;
                 return new Response(JSON.stringify({ code: 0, data }));
+            }
+            if (String(path).endsWith('/appointment/prepare')) {
+                const body = JSON.parse(String(init?.body));
+                return new Response(JSON.stringify({code:0,data:body.signing
+                    ? {requestId:'fixture-appointment',signRequest:'fixture-appointment-qr'}
+                    : {expectedStateHash:state.registrationStateHash,signers:[],blockNumber:1}}));
             }
             if (String(path).endsWith('/configuration/prepare') && JSON.parse(String(init?.body)).signing.phase === 'verify')
                 return new Response(JSON.stringify({ code: 0, data: { verified: true } }));
@@ -210,7 +225,7 @@ describe('治理独立页面真实DOM交互', () => {
         } as never } : {};
         const root = createRoot(document.getElementById('root')!);
         const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
-        await React.act(async () => { root.render(React.createElement(View, { auth: options.view === 'generic' ? {...auth,workspace:{workspace_title:'测试机构',workspace_sections:[]}} as never : options.readonly ? { ...auth, institutionCidNumber: 'other' } : options.view ? auth : configurationAuth, cidNumber: state.cidNumber, ...representativeProps })); });
+        await React.act(async () => { root.render(React.createElement(View, { auth: options.view === 'generic' ? {...auth,workspace:{workspace_title:'测试机构',workspace_sections:[]}} as never : options.readonly ? { ...auth, institutionCidNumber: 'other' } : options.commissioner ? {...auth, institutionCode:'FRG',roleCodes:['PROVINCE_COMMISSIONER_GZ']} : options.view ? auth : configurationAuth, cidNumber: state.cidNumber, ...representativeProps })); });
         await flush();
         const button = (text: string) => [...document.querySelectorAll('button')].find(b => (b.textContent || '').replace(/\s/g, '') === text) as HTMLButtonElement;
         const click = async (text: string) => { expect(button(text), text).toBeTruthy(); await React.act(async () => button(text).click()); await flush(); };
@@ -239,6 +254,8 @@ describe('治理独立页面真实DOM交互', () => {
             await collect(`LR · ${anchor}`);
             expect(button('签名提交配置').disabled).toBe(true);
             await collect(`${administrator} · ${anchor}`);
+            expect(button('签名提交配置').disabled).toBe(true);
+            await collect(`${administrator} · ${configurationSigners[2].personCid}`);
             expect(button('签名提交配置').disabled).toBe(false);
             await click('签名提交配置');
         };
@@ -411,11 +428,11 @@ describe('治理独立页面真实DOM交互', () => {
         try {
             await c.confirm();
             expect(c.assertion).toHaveBeenCalledTimes(1);
-            expect(c.signChain).toHaveBeenCalledTimes(3);
+            expect(c.signChain).toHaveBeenCalledTimes(4);
             expect(c.submit).toHaveBeenCalledTimes(1);
             const posts = c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/configuration/prepare'));
             const inputs = posts.map(([, init]) => JSON.parse(String(init?.body)));
-            expect(inputs.map(input => input.signing.phase)).toEqual(['approval', 'verify', 'approval', 'verify', 'transaction']);
+            expect(inputs.map(input => input.signing.phase)).toEqual(['approval', 'verify', 'approval', 'verify', 'approval', 'verify', 'transaction']);
             const configurations = inputs.map(({ signing: _, ...input }) => input);
             expect(configurations.every(input => JSON.stringify(input) === JSON.stringify(configurations[0]))).toBe(true);
             expect(configurations[0].roleMutations).toEqual([{ mutation: 'DELETE', roleCode: 'GOV' }]);
@@ -435,9 +452,9 @@ describe('治理独立页面真实DOM交互', () => {
             await c.unmount();
             c.releaseKey();
             await c.flush();
-            expect(c.signChain).toHaveBeenCalledTimes(2);
+            expect(c.signChain).toHaveBeenCalledTimes(3);
             expect(c.submit).not.toHaveBeenCalled();
-            expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/configuration/prepare'))).toHaveLength(4);
+            expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/configuration/prepare'))).toHaveLength(6);
         }
         finally {
             await c.dispose();
@@ -445,7 +462,7 @@ describe('治理独立页面真实DOM交互', () => {
     }, 15000);
     browserTest('同令牌切换岗位也销毁草稿并拒绝迟到认证', async()=>{
         const c=await mount({delayedPasskey:true});
-        try {await c.confirm();expect(c.assertion).toHaveBeenCalledTimes(1);await c.changeRole();await c.flush();c.releaseKey();await c.flush();expect(c.signChain).toHaveBeenCalledTimes(2);expect(c.fetcher.mock.calls.filter(([path])=>String(path).endsWith('/configuration/prepare'))).toHaveLength(4);}
+        try {await c.confirm();expect(c.assertion).toHaveBeenCalledTimes(1);await c.changeRole();await c.flush();c.releaseKey();await c.flush();expect(c.signChain).toHaveBeenCalledTimes(3);expect(c.fetcher.mock.calls.filter(([path])=>String(path).endsWith('/configuration/prepare'))).toHaveLength(6);}
         finally {await c.dispose();}
     },15000);
     browserTest('读取失败显示错误并可重试，不伪装为空岗位', async () => {
@@ -476,12 +493,31 @@ describe('治理独立页面真实DOM交互', () => {
             await c.dispose();
         }
     }, 15000);
-    browserTest('法定代表人按本人资料展示，解除按钮和技术提示卡片移除，更换取消不认证', async () => {
-        const c = await mount({ view: 'representative' });
+    browserTest('联邦专员的法代变更走受保护任免签名和最终确认', async () => {
+        const c = await mount({view:'representative', commissioner:true});
+        try {
+            await c.click('更换');
+            await c.fill('新法定代表人身份CID号', configurationSigners[2].personCid);
+            await c.fill('法定代表人姓', '张');
+            await c.fill('法定代表人名', '三');
+            await c.click('核对变更');
+            await c.click('审阅任免');
+            await c.click('签名提交任免');
+            const inputs = c.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/appointment/prepare'))
+                .map(([, init]) => JSON.parse(String(init?.body)));
+            expect(inputs).toHaveLength(2);
+            expect(inputs[0].actorRoleCode).toBe('PROVINCE_COMMISSIONER_GZ');
+            expect(inputs[0].change).toEqual({kind:'representative',personCid:configurationSigners[2].personCid,familyName:'张',givenName:'三'});
+            expect(inputs[1].signing).toEqual({phase:'transaction',roleCode:'PROVINCE_COMMISSIONER_GZ',approvals:[]});
+            expect(c.submit).toHaveBeenCalledTimes(1);
+        } finally { await c.dispose(); }
+    },15000);
+    browserTest('授权专员可从法代页面办理任免，更换取消不认证', async () => {
+        const c = await mount({ view: 'representative', commissioner: true });
         try {
             expect(document.querySelector('[data-identity-cid="'+anchor+'"]')).not.toBeNull();
             expect(c.button('新增岗位')).toBeUndefined();
-            expect(c.button('发起解除')).toBeUndefined();
+            expect(c.button('解除任职')).toBeTruthy();
             expect(c.button('更换法定代表人')).toBeUndefined();
             expect(document.querySelector('.ant-alert')).toBeNull();
             expect(document.body.textContent).not.toContain('签名钱包由identity');
@@ -588,8 +624,8 @@ describe('治理独立页面真实DOM交互', () => {
             expect(c.assertion).not.toHaveBeenCalled(); expect(c.submit).not.toHaveBeenCalled();
         } finally { await c.dispose(); }
     }, 15000);
-    browserTest('更换必须指定人员，空输入不转为解除；有效输入沿用原治理审阅', async () => {
-        const c = await mount({ view: 'representative' });
+    browserTest('更换必须指定人员，空输入不转为解除；有效输入进入任免审阅', async () => {
+        const c = await mount({ view: 'representative', commissioner: true });
         try {
             await c.click('更换'); await c.click('核对变更');
             expect(document.body.textContent).toContain('选择新的法定代表人');
@@ -618,8 +654,8 @@ describe('治理独立页面真实DOM交互', () => {
             c.releaseKey();
             await c.flush();
             expect(document.body.textContent).not.toContain('确认岗位删除');
-            expect(c.signChain).toHaveBeenCalledTimes(2);
-            expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/configuration/prepare'))).toHaveLength(4);
+            expect(c.signChain).toHaveBeenCalledTimes(3);
+            expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/configuration/prepare'))).toHaveLength(6);
         }
         finally {
             await c.dispose();

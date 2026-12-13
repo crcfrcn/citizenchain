@@ -13,8 +13,6 @@ pub type RecipientCid = BoundedVec<u8, ConstU32<32>>;
     Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
 )]
 pub enum PayoutSource {
-    #[codec(index = 0)]
-    Institution(RecipientCid),
     #[codec(index = 1)]
     Person(RecipientCid),
 }
@@ -44,9 +42,20 @@ pub struct PayoutApproval<AccountId, Signature> {
 #[derive(
     Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
 )]
-pub struct PayoutPolicy<Roles> {
-    pub roles: Roles,
-    pub threshold: u32,
+pub struct OrgPayoutActor {
+    pub cid: RecipientCid,
+    pub role: engingcore::types::RoleCode,
+}
+
+#[derive(
+    Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
+)]
+pub struct OrgPayout<AccountId> {
+    pub source_account_id: AccountId,
+    pub recipient_account_id: AccountId,
+    pub amount: u128,
+    pub max_fee: u128,
+    pub valid_until_ms: u64,
 }
 
 #[derive(
@@ -57,6 +66,14 @@ pub struct PayoutReceipt<AccountId, BlockNumber> {
     pub amount: u128,
     pub fee: u128,
     pub block_number: BlockNumber,
+}
+
+#[derive(
+    Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
+)]
+pub struct OrgPayoutReceipt<AccountId, BlockNumber> {
+    pub source_account_id: AccountId,
+    pub payout: PayoutReceipt<AccountId, BlockNumber>,
 }
 
 /// 公民付资金收款主体。地址单独签署，并由 Runtime 核对。

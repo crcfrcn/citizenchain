@@ -6,7 +6,9 @@ pub trait WeightInfo {
     fn pay_once() -> Weight;
     fn start_recurring() -> Weight;
     fn terminate() -> Weight;
-    fn payout(approvals: u32, institution: bool) -> Weight;
+    fn perout(approvals: u32) -> Weight;
+    fn orgout(roles: u32, voters: u32) -> Weight;
+    fn execute_orgout() -> Weight;
     fn idle() -> Weight;
     fn process() -> Weight;
 }
@@ -28,18 +30,27 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
         Weight::from_parts(2_000_000_000, 65_000)
             .saturating_add(T::DbWeight::get().reads_writes(18, 6))
     }
-    fn payout(approvals: u32, institution: bool) -> Weight {
+    fn perout(approvals: u32) -> Weight {
         let approvals = u64::from(approvals);
-        let mut weight = Weight::from_parts(7_000_000_000, 105_000)
+        Weight::from_parts(7_000_000_000, 105_000)
             .saturating_add(Weight::from_parts(10_000_000_000, 2_500).saturating_mul(approvals))
-            .saturating_add(T::DbWeight::get().reads_writes(12 + 5 * approvals, 9));
-        if institution {
-            // 保守预算覆盖完整任职名册及现绑定查询。
-            weight = weight
-                .saturating_add(Weight::from_parts(3_000_000_000_000, 980_000))
-                .saturating_add(T::DbWeight::get().reads(129));
-        }
-        weight
+            .saturating_add(T::DbWeight::get().reads_writes(12 + 5 * approvals, 9))
+    }
+
+    fn orgout(roles: u32, voters: u32) -> Weight {
+        let roles = u64::from(roles);
+        let voters = u64::from(voters);
+        // Wasm 五次样本最大值 844.097ms，65 岗／1,989 票记录证明 1,067,212 字节。
+        // 独立预留名单、岗位目录、自动首票及重复读取开销。
+        Weight::from_parts(80_000_000_000, 320_000)
+            .saturating_add(Weight::from_parts(4_000_000_000, 6_000).saturating_mul(roles))
+            .saturating_add(Weight::from_parts(700_000_000, 900).saturating_mul(voters))
+            .saturating_add(T::DbWeight::get().reads_writes(96 + 10 * roles + 8 * voters, 32 + 2 * roles))
+    }
+
+    fn execute_orgout() -> Weight {
+        Weight::from_parts(8_000_000_000, 110_000)
+            .saturating_add(T::DbWeight::get().reads_writes(27, 10))
     }
 
     fn idle() -> Weight {

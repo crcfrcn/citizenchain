@@ -94,7 +94,7 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: 
       { key: 'cid', label: '收款 CID', children: merchant.cid },
       { key: 'account', label: '机构公民付账户', children: <Address account={merchant.account} /> },
     ]} />
-    {merchant.anchor && <PayoutControl key={`${merchant.anchor.genesisHash}:${merchant.account}`} call={call} merchant={merchant} institutionAuth={institutionAuth} />}
+    {merchant.anchor && institutionAuth && <OrgoutControl call={call} merchant={merchant} auth={institutionAuth} />}
     {!merchant.compatible && <Alert type="info" showIcon message="当前链尚未开放可用的公民付接口。" />}
     <Tabs className="onchina-citizenpay-tabs" items={[
       { key: 'projects', label: '收款项目', children: <Projects call={call} compatible={merchant.compatible} canOperate={merchant.canOperate === true} /> },
@@ -128,8 +128,8 @@ function money(fen: string) {
   return `${value / 100n}.${String(value % 100n).padStart(2, '0')} 元`;
 }
 
-function PayoutControl({ call, merchant, institutionAuth }: {
-  call: MerchantRequest; merchant: Context; institutionAuth?: AdminAuth;
+function PayoutControl({ call, merchant }: {
+  call: MerchantRequest; merchant: Context;
 }) {
   const key = `citizenpay:payout:${merchant.anchor.genesisHash}:${merchant.account}`;
   const [attempt, setAttempt] = useState<Attempt | null>(() => {
@@ -140,7 +140,7 @@ function PayoutControl({ call, merchant, institutionAuth }: {
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
   const [wallet, setWallet] = useState('');
-  const [submitter, setSubmitter] = useState(institutionAuth?.accountId ?? merchant.mainWallet ?? '');
+  const [submitter, setSubmitter] = useState(merchant.mainWallet ?? '');
   const [quote, setQuote] = useState<PayoutQuote>();
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [error, setError] = useState('');
@@ -250,12 +250,11 @@ function PayoutControl({ call, merchant, institutionAuth }: {
                 nonce: prepared.nonce, call: prepared.call, signingHash: prepared.signingHash,
               };
               const packed = await post<{ txHash: string; anchor: Anchor }>('pack', signed);
-              const headers = institutionAuth ? await passkeySubmitHeaders(institutionAuth) : undefined;
               const record = { txHash: packed.txHash, payoutId: quote.payoutId,
                 from: { height: packed.anchor.blockHeight, hash: packed.anchor.blockHash } };
               save(record);
               const result = await post<{ status: string; message?: string }>(
-                'submit', { ...signed, txHash: packed.txHash }, headers,
+                'submit', { ...signed, txHash: packed.txHash },
               );
               if (result.status === 'notSubmitted') {
                 localStorage.removeItem(key);
@@ -265,6 +264,163 @@ function PayoutControl({ call, merchant, institutionAuth }: {
               await inspect(record);
             })}>签名并提交</Button>
           </Space>
+        </>}
+      </Space>
+    </Modal>
+    {chainSignModal}
+  </>;
+}
+
+type OrgoutAttempt = {
+  txHash: string;
+  from: { height: number; hash: string };
+  cursor?: { height: number; hash: string };
+  op: 'propose' | 'vote';
+  proposalId?: string;
+};
+type OrgoutProposal = {
+  proposalId: string; state: number; endBlock: number; yes: number; no: number; threshold: number | null;
+  source: string; recipient: string; amount: string; maxFee: string; validUntilMs: number;
+  voteRoles: string[]; receipt: { amount: string; fee: string; blockNumber: number } | null;
+};
+
+function OrgoutControl({ call, merchant, auth }: {
+  call: MerchantRequest; merchant: Context; auth: AdminAuth;
+}) {
+  const key = `citizenpay:orgout:${merchant.anchor.genesisHash}:${merchant.cid}:${auth.personCid}`;
+  const [attempt, setAttempt] = useState<OrgoutAttempt | null>(() => {
+    try { return JSON.parse(localStorage.getItem(key) ?? 'null') as OrgoutAttempt | null; }
+    catch { return null; }
+  });
+  const [open, setOpen] = useState(false);
+  const [id, setId] = useState('');
+  const [proposal, setProposal] = useState<OrgoutProposal>();
+  const [role, setRole] = useState('');
+  const [voteRole, setVoteRole] = useState('');
+  const [recipient, setRecipient] = useState('');
+  const [amount, setAmount] = useState('');
+  const [expiry, setExpiry] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const operation = useRef(false);
+  const { signChain, chainSignModal } = useChainSign('机构公民付签名');
+
+  function post<T>(endpoint: string, body: unknown, headers?: HeadersInit) {
+    return call<T>(`orgout/${endpoint}`, {method: 'POST', body: JSON.stringify(body), headers});
+  }
+
+  async function run(action: () => Promise<void>) {
+    if (operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    setError('');
+    try { await action(); }
+    catch (failure) { setError(failure instanceof Error ? failure.message : '机构出款操作失败'); }
+    finally { operation.current = false; setBusy(false); }
+  }
+
+  function save(next: OrgoutAttempt | null) {
+    if (next) localStorage.setItem(key, JSON.stringify(next));
+    else localStorage.removeItem(key);
+    setAttempt(next);
+  }
+
+  async function read(proposalId: string) {
+    if (!/^\d{1,39}$/.test(proposalId)) throw new Error('请输入提案编号');
+    setProposal(await post<OrgoutProposal>('proposal', {proposalId}));
+    setId(proposalId);
+    setVoteRole('');
+  }
+
+  async function inspect(record: OrgoutAttempt) {
+    const value = await post<{status: string; proposalId?: string; cursor?: OrgoutAttempt['cursor']}>('status', {
+      txHash: record.txHash, from: record.from, cursor: record.cursor,
+    });
+    if (value.status === 'pending') {
+      save({...record, cursor: value.cursor});
+      return;
+    }
+    if (value.status !== 'finalized' || (record.op === 'propose' && !value.proposalId)) {
+      save(null);
+      throw new Error('原交易失败或未返回机构出款提案编号');
+    }
+    const proposalId = value.proposalId ?? record.proposalId;
+    if (proposalId) await read(proposalId);
+    save(null);
+  }
+
+  async function submit(input: Record<string, unknown> & {op: 'propose' | 'vote'; proposalId?: string}) {
+    const pending = await post<PreparedPayout & {submitter: string}>('prepare', input);
+    const proof = await signChain(pending.requestId, pending.signRequest, {
+      expectedAccountId: pending.submitter, expiresAt: pending.expiresAt,
+    });
+    const signed = {
+      call: pending.call, submitter: pending.submitter, signature: proof.signature,
+      nonce: pending.nonce, signingHash: pending.signingHash,
+    };
+    const packed = await post<{txHash: string; anchor: Anchor}>('pack', signed);
+    const headers = await passkeySubmitHeaders(auth);
+    const record = {txHash: packed.txHash, op: input.op, proposalId: input.proposalId,
+      from: {height: packed.anchor.blockHeight, hash: packed.anchor.blockHash}};
+    save(record);
+    const result = await post<{status: string; message?: string}>('submit', {...signed, txHash: record.txHash}, headers);
+    if (result.status === 'notSubmitted') {
+      save(null);
+      throw new Error(result.message ?? '交易未提交');
+    }
+    await inspect(record);
+  }
+
+  const roleOptions = auth.roleCodes.map(code => ({value: code, label: code}));
+  return <>
+    <Button onClick={() => setOpen(true)}>机构公民付出款</Button>
+    <Modal title="机构公民付出款" open={open} footer={null} onCancel={() => setOpen(false)}>
+      <Space direction="vertical" style={{width: '100%'}}>
+        {error && <Alert type="error" message={error} />}
+        {attempt ? <>
+          <Typography.Text copyable>{attempt.txHash}</Typography.Text>
+          <Button disabled={busy} onClick={() => void run(() => inspect(attempt))}>查询原交易</Button>
+        </> : <>
+          <Space>
+            <Input aria-label="出款提案编号" placeholder="提案编号" value={id} onChange={event => setId(event.target.value)} />
+            <Button disabled={busy} onClick={() => void run(() => read(id))}>查询提案</Button>
+          </Space>
+          {proposal && <>
+            <Descriptions column={1} items={[
+              {key: 'source', label: '转出账户', children: <Address account={proposal.source} />},
+              {key: 'recipient', label: '收款账户', children: <Address account={proposal.recipient} />},
+              {key: 'amount', label: '本金', children: money(proposal.amount)},
+              {key: 'fee', label: '执行费上限', children: money(proposal.maxFee)},
+              {key: 'expiry', label: '执行期限', children: new Date(proposal.validUntilMs).toLocaleString()},
+              {key: 'state', label: '状态', children: ['投票中', '通过待执行', '否决', '已执行', '执行失败'][proposal.state]},
+              {key: 'tally', label: '票数', children: `赞成 ${proposal.yes} · 反对 ${proposal.no} · 门槛 ${proposal.threshold ?? '—'}`},
+              ...(proposal.receipt ? [{key: 'receipt', label: '回执', children: `到账 ${money(proposal.receipt.amount)} · 执行费 ${money(proposal.receipt.fee)}`}] : []),
+            ]} />
+            {proposal.voteRoles.length > 0 && <Space>
+              <Select aria-label="表决岗位" placeholder="表决岗位" value={voteRole || undefined}
+                options={proposal.voteRoles.map(code => ({value: code, label: code}))} onChange={setVoteRole} />
+              {[true, false].map(approve => <Button key={String(approve)} disabled={busy || !voteRole}
+                onClick={() => void run(() => submit({op: 'vote', proposalId: proposal.proposalId, role: voteRole, approve}))}>
+                {approve ? '赞成' : '反对'}
+              </Button>)}
+            </Space>}
+            <Button onClick={() => setProposal(undefined)}>返回建案</Button>
+          </>}
+          {!proposal && <>
+            <Select aria-label="发起岗位" placeholder="发起岗位" value={role || undefined} options={roleOptions} onChange={setRole} />
+            <Input aria-label="机构出款收款账户" placeholder="收款账户" value={recipient} onChange={event => setRecipient(event.target.value)} />
+            <Input aria-label="机构出款金额（元）" placeholder="金额（元）" value={amount} onChange={event => setAmount(event.target.value)} />
+            <Input aria-label="出款执行期限" type="datetime-local" value={expiry} onChange={event => setExpiry(event.target.value)} />
+            <Button type="primary" disabled={busy || !role} onClick={() => void run(async () => {
+              const value = amount.trim();
+              if (!/^\d+(?:\.\d{1,2})?$/.test(value)) throw new Error('请输入有效出款金额');
+              const [whole, fraction = ''] = value.split('.');
+              const principal = (BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))).toString();
+              const validUntilMs = new Date(expiry).getTime();
+              if (!Number.isSafeInteger(validUntilMs) || validUntilMs <= Date.now()) throw new Error('请选择有效执行期限');
+              await submit({op: 'propose', role, recipient: payoutAccount(recipient), amount: principal, validUntilMs});
+            })}>签名发起提案</Button>
+          </>}
         </>}
       </Space>
     </Modal>
