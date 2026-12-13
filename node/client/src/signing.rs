@@ -446,7 +446,7 @@ pub fn verify_and_submit_with_handoff(
         return Err("提交参数 call_data 与本地签名 session 不匹配".to_string());
     }
 
-    let public = chain_signing::parse_sr25519_public_key(&expected_public_key)?;
+    let public = runtime::transaction::parse_sr25519_public_key(&expected_public_key)?;
     let pq_public_key = response
         .body
         .pq_public_key
@@ -454,7 +454,7 @@ pub fn verify_and_submit_with_handoff(
         .map(|encoded| {
             let encoded = qr_protocol::b64_to_prefixed_hex(
                 encoded,
-                chain_signing::mldsa::PUBLIC_KEY_BYTES,
+                runtime::transaction::mldsa::PUBLIC_KEY_BYTES,
                 "b.q",
             )
             .map_err(|error| error.to_string())?;
@@ -464,11 +464,11 @@ pub fn verify_and_submit_with_handoff(
     let signature = hex::decode(response.body.signature.trim_start_matches("0x"))
         .map_err(|error| error.to_string())?;
     let signature_wire =
-        chain_signing::mldsa::join_signature_parts(pq_public_key.as_deref(), &signature)?;
+        runtime::transaction::mldsa::join_signature_parts(pq_public_key.as_deref(), &signature)?;
 
     let (spec_version, tx_version) = fetch_runtime_version()?;
     let genesis_hash = fetch_genesis_hash()?;
-    let material = chain_signing::build_signing_material(
+    let material = runtime::transaction::build_signing_material(
         call_data,
         &genesis_hash,
         sign_nonce,
@@ -484,11 +484,11 @@ pub fn verify_and_submit_with_handoff(
         ));
     }
 
-    let registered = if chain_signing::mldsa::signature_parts(&signature_wire)?
+    let registered = if runtime::transaction::mldsa::signature_parts(&signature_wire)?
         .0
         .is_some()
     {
-        let key = chain_signing::mldsa::PqPublicKey::<runtime::Runtime>::hashed_key_for(
+        let key = runtime::transaction::mldsa::PqPublicKey::<runtime::Runtime>::hashed_key_for(
             runtime::AccountId::new(public.0),
         );
         crate::query::fetch_finalized_storage(&format!("0x{}", hex::encode(key)))?.is_some()
@@ -496,7 +496,7 @@ pub fn verify_and_submit_with_handoff(
         false
     };
     let _ = sign_block_number;
-    let extrinsic = chain_signing::assemble_account_signed_extrinsic(
+    let extrinsic = runtime::transaction::assemble_account_signed_extrinsic(
         material,
         public.0,
         &signature_wire,
@@ -504,75 +504,20 @@ pub fn verify_and_submit_with_handoff(
     )?;
     let full_extrinsic = extrinsic.encode();
 
-    // 先 dry-run 验证，避免提交错误交易导致链卡住 / Dry-run verification first to avoid submitting wrong transactions causing the chain to get stuck.
     let extrinsic_hex = format!("0x{}", hex::encode(&full_extrinsic));
-    eprintln!(
-        "[签名提交] extrinsic hex ({} bytes): {}",
-        full_extrinsic.len(),
-        &extrinsic_hex[..extrinsic_hex.len().min(200)]
-    );
-    eprintln!("[签名提交] call_data hex: 0x{}", hex::encode(call_data));
-
-    let dry_run_result = rpc_post(
-        "system_dryRun",
-        Value::Array(vec![Value::String(extrinsic_hex.clone())]),
-    );
-    match &dry_run_result {
-        Ok(v) => {
-            let s = v.as_str().unwrap_or("");
-            eprintln!("[签名提交] dry-run 结果: {s}");
-            // dry-run 返回 SCALE 编码的 ApplyExtrinsicResult: / Dry-run returns the SCALE-encoded ApplyExtrinsicResult:
-            //   0x0000 = Ok(Ok(())) 成功 / 0x0000 = Ok(Ok(())) Success
-            //   0x00 01 xx = Ok(Err(DispatchError)) 可调度错误 / 0x00 01 xx = Ok(Err(DispatchError)) Schedulable Error
-            //   0x01 00 xx = Err(InvalidTransaction::xxx)
-            //   0x01 01 xx = Err(UnknownTransaction::xxx)
-            let result_hex = s.strip_prefix("0x").unwrap_or(s);
-            // dry-run 已应答但结果无法解码/为空属于异常应答，此时放行 / Dry-run has been answered but the result cannot be decoded/empty is an abnormal response, and it is released at this time.
-            // 提交等于放弃校验，必须拒绝；与下方"dry-run RPC 不可用"的可用性 / Submission is equivalent to abandoning verification and must be rejected; and the availability of "dry-run RPC unavailable" below
-            // 兜底是两回事。 / This is distinct from the availability fallback described below.
-            let result_bytes = hex::decode(result_hex)
-                .map_err(|e| format!("dry-run 结果异常，拒绝提交: {e} (raw: {s})"))?;
-            if result_bytes.is_empty() {
-                return Err("dry-run 返回空结果，拒绝提交".to_string());
-            }
-            if result_bytes[0] != 0x00 {
-                // 外层 Result = Err → TransactionValidityError。 / Outer Result = Err → TransactionValidityError.
-                // Future/Stale 等交易提交后只会"看似成功永不上链" / After Future/Stale and other transactions are submitted, they will only "seem to be successful and never be on the chain"
-                // （Future 进 future 队列且不向 peer 广播），一律拒绝并把 / (Future enters the future queue and does not broadcast to peer), refuses all and
-                // 原因抛给前端，绝不再"继续尝试提交"。 / Leave the reason to the front-end, and never "continue to try to submit".
-                let reason = classify_invalid_tx(&result_bytes);
-                eprintln!("[签名提交] dry-run 拒绝: {reason} (hex: {s})");
-                return Err(dry_run_reject_message(&result_bytes, s));
-            }
-            if result_bytes.len() > 1 && result_bytes[1] != 0x00 {
-                // Ok(Err(DispatchError)) — 交易格式正确但执行会失败，阻止提交 / Ok(Err(DispatchError)) - The transaction format is correct, but the execution will fail and the submission is blocked.
-                return Err(format!("交易执行会失败: DispatchError (hex: {s})"));
-            }
-            // 0x0000 = Ok(Ok(())) → 可以提交 / 0x0000 = Ok(Ok(())) → Can be submitted
-        }
-        Err(e) => {
-            // dry-run RPC 本身不可用（节点未启用 system_dryRun 等） / Dry-run RPC itself is not available (the node does not enable system_dryRun, etc.)
-            // 时保持可用性兜底继续提交，由交易池做最终校验。 / In that case, continue submission as an availability fallback and let the transaction pool perform final validation.
-            eprintln!("[签名提交] dry-run RPC 失败: {e}");
-            eprintln!("[签名提交] 跳过 dry-run 检查，继续提交");
-        }
-    }
+    let tx_hash = format!("0x{}", hex::encode(sp_crypto_hashing::blake2_256(&full_extrinsic)));
 
     // 先将确切签名交易交付持久队列，再广播；回调失败时绝不提交。
     handoff(&extrinsic_hex)?;
 
-    // dry-run 通过后再正式提交 / After the dry-run is passed, it will be formally submitted.
     let result = rpc_post(
         "author_submitExtrinsic",
         Value::Array(vec![Value::String(extrinsic_hex)]),
     )?;
 
-    // 提交结果必须是交易哈希字符串；其它形态说明节点应答异常， / The submission result must be a transaction hash string; other forms indicate that the node response is abnormal,
-    // 必须上抛而不是用占位值伪装成功。 / It must be thrown up instead of disguising success with placeonts.
-    let tx_hash = result
-        .as_str()
-        .ok_or_else(|| format!("author_submitExtrinsic 返回非字符串: {result}"))?
-        .to_string();
+    if result.as_str() != Some(tx_hash.as_str()) {
+        return Err("提交应答与确切签名交易哈希不一致；继续核对原交易".into());
+    }
 
     // 被交易池接受 ≠ 已上链（nonce 错位时交易进 future 队列，永不 / Accepted by the trading pool ≠ has been on the chain (when nonce is misplaced, the transaction enters the future queue, never
     // 被打包且不广播）。后台延迟核对一次 nonce 是否被消费，只打日志不阻塞。 / Packed and not broadcasted). Delay in the background to check whether nonce is consumed, only log without blocking.
@@ -580,16 +525,6 @@ pub fn verify_and_submit_with_handoff(
     spawn_post_submit_audit(signer_account_id, sign_nonce, tx_hash.clone());
 
     Ok(VoteSubmitResult { tx_hash })
-}
-
-/// 把 dry-run 拒绝结果转成抛给前端的报错文案。 / Convert the dry-run rejection result into an error copy thrown to the front-end.
-fn dry_run_reject_message(result_bytes: &[u8], raw_hex: &str) -> String {
-    chain_signing::dry_run_reject_message(result_bytes, raw_hex)
-}
-
-/// 解析 dry-run 返回的 TransactionValidityError。 / Parse the TransactionValidityError returned by dry-run.
-fn classify_invalid_tx(result_bytes: &[u8]) -> String {
-    chain_signing::classify_invalid_tx(result_bytes)
 }
 
 /// 提交后的后台核对：短暂等待交易池更新后检查账户 nonce 是否前进。 / Background check after submission: wait for the trading pool to be updated for a while and check whether the account nonce is moving forward.
@@ -652,7 +587,7 @@ pub fn build_signing_payloads(
     spec_version: u32,
     tx_version: u32,
 ) -> Result<(Vec<u8>, Vec<u8>), String> {
-    chain_signing::build_signing_payloads(
+    runtime::transaction::build_signing_payloads(
         account,
         call_data,
         genesis_hash,
@@ -674,8 +609,8 @@ pub fn fetch_genesis_hash() -> Result<[u8; 32], String> {
 /// 从当前 sr25519 签名公钥按 runtime 账户识别规则得到唯一账户 ID 文本。 / From the current sr25519 signature public key, the unique account ID text is obtained according to the runtime account identification rules.
 pub fn signer_account_id_from_public_key(signer_public_key: &str) -> Result<String, String> {
     let signer_public_key = nodedesktop::validation::normalize_public_key(signer_public_key)?;
-    let public = chain_signing::parse_sr25519_public_key(&signer_public_key)?;
-    let account_id = chain_signing::account_id_from_public(public);
+    let public = runtime::transaction::parse_sr25519_public_key(&signer_public_key)?;
+    let account_id = runtime::transaction::account_id_from_public(public);
     let account_id_bytes: [u8; 32] = account_id.into();
     Ok(format!("0x{}", hex::encode(account_id_bytes)))
 }
@@ -783,7 +718,7 @@ pub fn build_sign_request_from_call_data(
     let nonce = fetch_nonce(&signer_account_id)?;
 
     let (payload, signing_bytes) = build_signing_payloads(
-        &chain_signing::parse_sr25519_public_key(&signer_public_key)?.0,
+        &runtime::transaction::parse_sr25519_public_key(&signer_public_key)?.0,
         call_data,
         &genesis_hash,
         nonce,
@@ -850,15 +785,15 @@ pub fn verify_message_signature(
         .pq_public_key
         .as_deref()
         .map(|q| {
-            qr_protocol::b64_to_prefixed_hex(q, chain_signing::mldsa::PUBLIC_KEY_BYTES, "b.q")
+            qr_protocol::b64_to_prefixed_hex(q, runtime::transaction::mldsa::PUBLIC_KEY_BYTES, "b.q")
                 .map_err(|e| e.to_string())
                 .and_then(|s| hex::decode(s.trim_start_matches("0x")).map_err(|e| e.to_string()))
         })
         .transpose()?;
     if let Some(public) = pq {
-        let wire = chain_signing::mldsa::join_signature_parts(Some(&public), &signature)?;
-        let (public, signature) = chain_signing::mldsa::decode_pq_signature(&wire)?;
-        return Ok(chain_signing::mldsa::verify_account_signature(
+        let wire = runtime::transaction::mldsa::join_signature_parts(Some(&public), &signature)?;
+        let (public, signature) = runtime::transaction::mldsa::decode_pq_signature(&wire)?;
+        return Ok(runtime::transaction::mldsa::verify_account_signature(
             account, &public, message, &signature,
         ));
     }

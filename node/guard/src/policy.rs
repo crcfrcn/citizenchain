@@ -660,7 +660,7 @@ impl ExtrinsicSchema {
                 .ok_or("父 Runtime 未声明该交易扩展版本")?;
             for (identifier, ty) in pipeline {
                 let value = self.decode(&mut input, *ty)?;
-                if identifier == <chain_signing::mldsa::Authenticate<runtime::Runtime> as
+                if identifier == <runtime::transaction::mldsa::Authenticate<runtime::Runtime> as
                     sp_runtime::traits::TransactionExtension<runtime::RuntimeCall>>::IDENTIFIER {
                     if payer.is_some() {
                         return Err("交易重复声明付款认证".into());

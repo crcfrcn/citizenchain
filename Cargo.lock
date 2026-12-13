@@ -2259,9 +2259,9 @@ dependencies = [
 name = "blockchain-harness"
 version = "1.0.0"
 dependencies = [
- "chain-signing",
  "clap",
  "hex",
+ "runtime",
  "serde_json",
  "sp-core",
 ]
@@ -2919,23 +2919,6 @@ dependencies = [
  "cipher 0.4.4",
  "poly1305",
  "zeroize",
-]
-
-[[package]]
-name = "chain-signing"
-version = "1.0.0"
-dependencies = [
- "frame-metadata-hash-extension",
- "frame-system",
- "hex",
- "mldsa",
- "pallet-transaction-payment",
- "parity-scale-codec",
- "primitives",
- "runtime",
- "sha2 0.10.9",
- "sp-core",
- "sp-runtime",
 ]
 
 [[package]]
@@ -5287,7 +5270,6 @@ version = "1.0.0"
 dependencies = [
  "bp-header-chain",
  "cc58",
- "chain-signing",
  "crosschain",
  "finality-grandpa",
  "frame-metadata",
@@ -9559,7 +9541,6 @@ name = "mldsa"
 version = "1.0.0"
 dependencies = [
  "blake2 0.10.6",
- "chain-signing",
  "fips204",
  "frame-metadata-hash-extension",
  "frame-support",
@@ -9937,7 +9918,6 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "blockchain-harness",
- "chain-signing",
  "chains",
  "clap",
  "crosschain",
@@ -10038,7 +10018,6 @@ version = "1.0.0"
 dependencies = [
  "blake2b_simd",
  "bs58",
- "chain-signing",
  "entitybase",
  "frame-metadata",
  "frame-system",
@@ -10165,7 +10144,6 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "blockchain-harness",
- "chain-signing",
  "electionvote",
  "engingcore",
  "entitybase",
@@ -10296,7 +10274,6 @@ name = "nodeoffchain"
 version = "1.0.0"
 dependencies = [
  "blake2b_simd",
- "chain-signing",
  "frame-support",
  "frame-system",
  "frame-system-rpc-runtime-api",
@@ -10336,7 +10313,6 @@ dependencies = [
 name = "nodeonchain"
 version = "1.0.0"
 dependencies = [
- "chain-signing",
  "frame-support",
  "hex",
  "nodeclient",
@@ -10996,7 +10972,6 @@ dependencies = [
  "blake2 0.10.6",
  "bs58",
  "bytes",
- "chain-signing",
  "chrono",
  "dashmap 6.2.1",
  "entitybase",

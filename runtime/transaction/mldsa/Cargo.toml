@@ -41,7 +41,6 @@ required-features = ["signing"]
 [dev-dependencies]
 qr-protocol = { path = "../../../crates/protocol", default-features = false, features = ["transport"] }
 runtime = { path = "../..", default-features = true }
-chain-signing = { path = "../../../crates/signing" }
 onchain = { path = "../onchain", default-features = true }
 identity = { path = "../../misc/identity", default-features = true }
 primitives = { path = "../../primitives", default-features = true }

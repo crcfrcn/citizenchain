@@ -1,8 +1,9 @@
 // 调用公共Rust的WASM，统一二维码播放、绿色静区、会话释放和接收进度。 / Call the WASM of public Rust to unify the progress of QR code playback, green still zone, session release and reception.
 
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import type {ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import type {CSSProperties, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
+import {ScannerController, ScannerFailure, type ScannerCallbacks, type ScannerControllerLike} from './camera';
 
 declare const __CITIZEN_QR_WASM__: string;
 type Core = WebAssembly.Exports & {
@@ -101,31 +102,29 @@ export function SigningQr({value, size = 320, renderFrame}: {
 }) {
   const [source, setSource] = useState<string | null>(null);
   const [frame, setFrame] = useState<Frame | null>(null), [profile, setProfile] = useState<QrProfile | null>(null);
-  const [error, setError] = useState<string | null>(null), [paused, setPaused] = useState(false), [side, setSide] = useState(size);
-  const player = useRef<QrSession | null>(null), pausedRef = useRef(false), history = useRef<Frame[]>([]), index = useRef(0);
+  const [error, setError] = useState<string | null>(null), [side, setSide] = useState(size);
   const svg = useRef<SVGSVGElement>(null), container = useRef<HTMLDivElement>(null);
-  const advance = () => {
-    try {
-      let next: Frame;
-      if (index.current + 1 < history.current.length) next = history.current[++index.current]!;
-      else {
-        next = player.current!.next(); history.current.push(next);
-        if (history.current.length > 64) history.current.shift(); index.current = history.current.length - 1;
-      }
-      setFrame(next);
-    } catch (failure) { setError(String(failure)); pausedRef.current = true; setPaused(true); }
-  };
   useEffect(() => {
     let active = true, timer: ReturnType<typeof setInterval> | undefined, current: QrSession | undefined;
-    setFrame(null); setError(null); const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches); setPaused(reduced); pausedRef.current = reduced; history.current = []; index.current = 0;
+    setFrame(null);
+    setError(null);
     void QrSession.open('encode', value).then(session => {
-      current = session;
       if (!active) { session.close(); return; }
-      player.current = session; setProfile(session.profile);
-      const first = session.next(); history.current = [first]; setSource(value); setFrame(first);
-      if (first.animated) timer = setInterval(() => { if (!pausedRef.current) advance(); }, session.profile.interval_ms);
+      current = session;
+      setProfile(session.profile);
+      const first = session.next();
+      setSource(value);
+      setFrame(first);
+      if (first.animated) timer = setInterval(() => {
+        try {
+          setFrame(session.next());
+        } catch (failure) {
+          clearInterval(timer);
+          setError(String(failure));
+        }
+      }, session.profile.interval_ms);
     }).catch(failure => { if (active) setError(String(failure)); });
-    return () => { active = false; clearInterval(timer); current?.close(); player.current = null; };
+    return () => { active = false; clearInterval(timer); current?.close(); };
   }, [value]);
   useLayoutEffect(() => {
     const modules = svg.current?.viewBox?.baseVal?.width;
@@ -133,23 +132,84 @@ export function SigningQr({value, size = 320, renderFrame}: {
     const ratio = window.devicePixelRatio || 1, available = Math.min(size, container.current?.clientWidth || size);
     setSide(Math.floor(available * ratio / modules) * modules / ratio);
   }, [frame?.text, size]);
-  const pause = (next: boolean) => { pausedRef.current = next; setPaused(next); };
   const ready = frame !== null && profile !== null && source === value;
-  const picture = error ? <p role="alert">{error}</p> : ready ?
+  const picture = !error && ready ?
     <QRCodeSVG ref={svg} value={frame.text} size={side} level="M" boostLevel={false}
         minVersion={frame.animated ? profile.max_version : 1} marginSize={profile.quiet_zone}
         fgColor={profile.foreground} bgColor={profile.background} className="citizen-qr-image" />
-    : <p role="status">正在准备二维码</p>;
+    : null;
   return <div ref={container} className="citizen-qr">
-    <style>{`.citizen-qr{max-width:100%;width:320px;text-align:center}.citizen-qr-image{display:block;margin:auto;max-width:100%;height:auto;shape-rendering:crispEdges}.citizen-qr-controls{display:flex;justify-content:center;gap:8px}.citizen-qr-controls button{min-height:44px;min-width:48px;padding:8px;cursor:pointer}.citizen-qr-controls button:disabled{cursor:default;opacity:.5}`}</style>
+    <style>{`.citizen-qr{max-width:100%;width:320px;text-align:center}.citizen-qr-image{display:block;margin:auto;max-width:100%;height:auto;shape-rendering:crispEdges}`}</style>
     {renderFrame ? renderFrame(picture) : picture}
-    {ready && frame?.animated && <>
-      {!renderFrame && <p>请持续扫码，接收端会显示进度</p>}
-      <div className="citizen-qr-controls" style={renderFrame ? {marginTop: 12} : undefined}>
-        <button type="button" disabled={index.current === 0} onClick={() => { pause(true); setFrame(history.current[--index.current]!); }}>上一帧</button>
-        <button type="button" aria-pressed={paused} onClick={() => pause(!paused)}> {paused ? '继续' : '暂停'} </button>
-        <button type="button" onClick={() => { pause(true); advance(); }}>下一帧</button>
-      </div>
-    </>}
+    {error && <p role="alert">{error}</p>}
   </div>;
+}
+
+export interface ScannerViewProps {
+  active?: boolean;
+  controller?: ScannerControllerLike;
+  className?: string;
+  style?: CSSProperties;
+  onRawValue: ScannerCallbacks['onRawValue'];
+  onReady?: () => void;
+  onFailure?: (failure: ScannerFailure) => void;
+}
+
+/**
+ * 统一 React 摄像头预览组件。 / Unify the React camera preview component.
+ *
+ * 组件不附带产品样式、不解析 QR_V1；每个业务页面自行决定允许的码型和错误反馈。 / Components do not come with product styles and do not parse QR_V1; each business page decides the allowed code type and error feedback.
+ */
+export function ScannerView({
+  active = true,
+  controller: injectedController,
+  className,
+  style,
+  onRawValue,
+  onReady,
+  onFailure,
+}: ScannerViewProps) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const callbacksRef = useRef({ onRawValue, onReady, onFailure });
+  const controller = useMemo(
+    () => injectedController ?? new ScannerController(),
+    [injectedController],
+  );
+
+  useEffect(() => {
+    callbacksRef.current = { onRawValue, onReady, onFailure };
+  }, [onFailure, onRawValue, onReady]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!active || video === null) {
+      controller.stop();
+      return;
+    }
+
+    void controller
+      .start(video, {
+        onRawValue: (raw) => callbacksRef.current.onRawValue(raw),
+        onReady: () => callbacksRef.current.onReady?.(),
+        onFailure: (failure) => callbacksRef.current.onFailure?.(failure),
+      })
+      .catch((error: unknown) => {
+        const failure =
+          error instanceof ScannerFailure
+            ? error
+            : new ScannerFailure('operation-failed', '启动扫码失败', error);
+        callbacksRef.current.onFailure?.(failure);
+      });
+    return () => controller.stop();
+  }, [active, controller]);
+
+  return (
+    <video
+      ref={videoRef}
+      className={className}
+      style={style}
+      muted
+      playsInline
+    />
+  );
 }

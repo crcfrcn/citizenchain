@@ -93,6 +93,14 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLBodyElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame']) vi.stubGlobal(name, dom.window[name]);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const React = await import('react');
+    const camera: { detect?: (raw: string) => unknown } = {};
+    vi.doMock('@gmb/protocol', async original => ({
+      ...await original<typeof import('@gmb/protocol')>(),
+      ScannerView: ({ onRawValue }: { onRawValue: (raw: string) => unknown }) => {
+        camera.detect = onRawValue;
+        return null;
+      },
+    }));
     const assertion = vi.fn(async () => 'fixture-assertion');
     const adminSign = vi.fn(async () => {
       if (options.rejectAdmin) throw new Error('fixture-admin-cancelled');
@@ -231,11 +239,21 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const writes = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
     const action = () => row('身份上链').querySelector('button') as HTMLButtonElement;
     return { assertion, adminSign, walletSign, submit, fetcher, error, button, click, enterAddress, row, input, action, writes, choose, signIdentity, openSelect, flush, render, onUpdated,
+      openAccountScanner: async () => {
+        const scan = document.querySelector<HTMLButtonElement>('button[aria-label="扫描账户码"]')!;
+        await React.act(async () => scan.click());
+        await flush();
+      },
+      scanAccount: async (raw: string) => {
+        expect(camera.detect).toBeTypeOf('function');
+        await React.act(async () => { await camera.detect!(raw); });
+        await flush();
+      },
       setIdentity: (level: Level) => { actual = level; },
       changeSecondBackup: (signer: string) => { wallets[2] = signer; }, release: (level: Level) => release(level),
       dispose: async () => {
         await React.act(async () => root.unmount()); fetcher.mockRestore();
-        for (const path of ['@gmb/onchina-platform/authentication/passkeyClient', '@gmb/onchina-platform/qr/useChainSign', '@gmb/onchina-platform/controls/notice', './citizens', '@gmb/onchina-platform/qr/CitizenSignatureModal']) vi.doUnmock(path);
+        for (const path of ['@gmb/protocol', '@gmb/onchina-platform/authentication/passkeyClient', '@gmb/onchina-platform/qr/useChainSign', '@gmb/onchina-platform/controls/notice', './citizens', '@gmb/onchina-platform/qr/CitizenSignatureModal']) vi.doUnmock(path);
         vi.doUnmock('@gmb/onchina-platform/authentication/useAuth');
         vi.unstubAllGlobals(); dom.window.close(); vi.resetModules();
       } };
@@ -409,6 +427,27 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     } finally { await c.dispose(); }
   }, 15000);
   for (const [slot, label, index, name] of [[0, '主账户', 0, '主账户'], [1, '副账户', 0, '第一个副账户'], [2, '副账户', 1, '第二个副账户']] as const) {
+    browserTest(`${name}扫码拒绝错码并回填 CC58，取消时不提交`, async () => {
+      const c = await mount({ identity: 'voting' });
+      try {
+        const replacement = account('55');
+        const { encodeCc58 } = await import('@gmb/onchina-platform/codes/cc58');
+        await c.click('更换', label, index);
+        const input = document.querySelector<HTMLInputElement>('#citizen-rebind-address')!;
+        await c.openAccountScanner();
+        await c.scanAccount('wrong-code');
+        expect(input.value).toBe('');
+        expect(c.button('确认更换')!.disabled).toBe(true);
+        await c.scanAccount(JSON.stringify({p:'QR_V1', k:5, b:{n:replacement}}));
+        expect(input.value).toBe(encodeCc58(replacement));
+        expect(c.button('确认更换')!.disabled).toBe(false);
+        const cancel = input.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('.ant-modal-footer button');
+        expect(cancel).toBeTruthy();
+        await c.click('取消');
+        expect(c.writes()).toHaveLength(0);
+        expect(c.assertion).not.toHaveBeenCalled();
+      } finally { await c.dispose(); }
+    }, 15000);
     browserTest(`${name}更换取消不触发认证或写入`, async () => {
       const c = await mount({ identity: 'voting' });
       try {
@@ -416,6 +455,9 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         expect(document.body.textContent).toContain(`确认更换${name}`);
         expect(document.querySelector('.ant-modal .ant-select')).toBeNull();
         expect(c.button('确认更换')!.disabled).toBe(true);
+        const scan = document.querySelector<HTMLButtonElement>('button[aria-label="扫描账户码"]')!;
+        expect(document.querySelector('#citizen-rebind-address')?.nextElementSibling).toBe(scan);
+        expect(scan.querySelector('.anticon-scan')).not.toBeNull();
         await c.enterAddress(account('55')); await c.click('取消');
         expect(c.writes()).toHaveLength(0); expect(c.assertion).not.toHaveBeenCalled(); expect(c.walletSign).not.toHaveBeenCalled();
         expect(c.adminSign).not.toHaveBeenCalled(); expect(c.submit).not.toHaveBeenCalled();

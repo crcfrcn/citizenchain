@@ -17,7 +17,6 @@ workspace = true
 [dependencies]
 blake2b_simd = "1"
 bs58 = "=0.5.1"
-chain-signing = { path = "../../crates/signing" }
 codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase", default-features = true }
 frame-metadata = "=23.0.1"

@@ -18,7 +18,7 @@ name = "harness"
 path = "src/harness.rs"
 
 [dependencies]
-chain-signing = { path = "../signing" }
+runtime = { workspace = true }
 clap = { workspace = true }
 hex = "=0.4.3"
 serde_json = { workspace = true, default-features = true }

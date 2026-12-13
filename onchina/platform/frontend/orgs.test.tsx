@@ -685,7 +685,7 @@ describe('通用链签名二维码传输回归', () => {
         const proof = '0x' + 'ab'.repeat(64), calls: string[] = [];
         const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => { calls.push(String(path)); throw new Error('unexpected request'); });
         const camera:{active:boolean;detect?: (raw:string)=>void|false|Promise<void|false>}={active:false};
-        vi.doMock('@gmb/scanner-react', async importOriginal => ({...await importOriginal<typeof import('@gmb/scanner-react')>(), ScannerView: (props:{active?:boolean;onRawValue:(raw:string)=>void|false|Promise<void|false>}) => {camera.active=props.active!==false;camera.detect=props.onRawValue;return null;}}));
+        vi.doMock('@gmb/protocol', async importOriginal => ({...await importOriginal<typeof import('@gmb/protocol')>(), ScannerView: (props:{active?:boolean;onRawValue:(raw:string)=>void|false|Promise<void|false>}) => {camera.active=props.active!==false;camera.detect=props.onRawValue;return null;}}));
         if (mockNotice) {
             vi.doMock('./controls', async original => ({
                 ...await original<typeof import('./controls')>(),
@@ -700,17 +700,17 @@ describe('通用链签名二维码传输回归', () => {
         const click = async (text: string) => { const item = [...document.querySelectorAll('button')].find(b => b.textContent?.replace(/\s/g, '') === text); expect(item, text).toBeTruthy(); await React.act(async () => item!.click()); await flush(); };
         return { React, root, proof, camera, calls, fetcher, passkey, flush, click, disposePage: async () => {
             await React.act(async () => root.unmount()); fetcher.mockRestore(); passkey.mockRestore();
-            vi.doUnmock('@gmb/scanner-react'); vi.doUnmock('./qr'); dom.window.close(); vi.unstubAllGlobals(); vi.resetModules();
+            vi.doUnmock('@gmb/protocol'); vi.doUnmock('./qr'); dom.window.close(); vi.unstubAllGlobals(); vi.resetModules();
         } };
     }
     async function transportFrames(text: string): Promise<string[]> {
-        const {QrSession}=await import('@gmb/scanner-react');const encoder=await QrSession.open('encode',text);
+        const {QrSession}=await import('@gmb/protocol');const encoder=await QrSession.open('encode',text);
         const first=encoder.next().text;const count=first.split('/').length===3?Number(first.split('/')[1]!.split('-')[1]):1;
         const frames=[first,...Array.from({length:count-1},()=>encoder.next().text)];encoder.close();return frames;
     }
-    browserTest('个人扫码登录使用本人会话和链上返回的主钱包', async () => {
+    for (const [walletIndex, hasInstitution] of [[4, true], [3, true], [6, true], [3, false]] as const) browserTest(`钱包${walletIndex}扫码登录使用本人会话和链上返回的主钱包（${hasInstitution ? '有机构任职' : '仅个人'}）`, async () => {
         const c = await signaturePage(true);
-        const wallet = account(3);
+        const wallet = account(walletIndex);
         const expiresAt = Math.floor(Date.now() / 1000) + 300;
         const challengeId = 'personal-login-test';
         const identity = {
@@ -723,7 +723,10 @@ describe('通用链签名二维码传输回归', () => {
             if (String(path).endsWith('/sign-request')) {
                 return new Response(JSON.stringify({code:0,data:{
                     challengeId, sessionId: body.sessionId, loginQrPayload: 'PERSONAL_LOGIN_REQUEST', expiresAt,
-                    candidates: [{cid: identity.cid,kind:'personal'},{cid:'federal-test',kind:'institution',name:'联邦注册局'}],
+                    candidates: [{cid: identity.cid,kind:'personal'}, ...(hasInstitution ? [
+                        {cid:'federal-test',kind:'institution',name:'联邦注册局'},
+                        {cid:'court-test',kind:'institution',name:'国家司法院'},
+                    ] : [])],
                 }}));
             }
             expect(String(path)).toMatch(/qr\/complete$/);
@@ -744,9 +747,15 @@ describe('通用链签名二维码传输回归', () => {
             expect(c.fetcher).toHaveBeenCalledTimes(1);
             expect(JSON.parse(String(c.fetcher.mock.calls[0][1]?.body))).not.toHaveProperty('personal');
             const choices = [...document.querySelectorAll<HTMLElement>('.ant-modal .ant-radio-wrapper')];
-            expect(choices[0]?.textContent).toContain('个人');
-            expect(choices.filter(choice => choice.textContent?.includes('联邦注册局'))).toHaveLength(1);
-            await c.click('确认选择');
+            if (hasInstitution) {
+                expect(choices[0]?.textContent).toContain('个人');
+                expect(choices.filter(choice => choice.textContent?.includes('联邦注册局'))).toHaveLength(1);
+                expect(choices.filter(choice => choice.textContent?.includes('国家司法院'))).toHaveLength(1);
+                await c.click('确认选择');
+            } else {
+                expect(choices).toHaveLength(0);
+                expect(document.body.textContent).not.toContain('选择登录身份');
+            }
             await c.click('扫描签名响应');
             await c.React.act(async () => { await c.camera.detect!(JSON.stringify({
                 p:'QR_V1',k:2,i:challengeId,e:expiresAt,b:{u:encode(bytes(wallet)),s:encode(bytes(c.proof))},
@@ -775,13 +784,15 @@ describe('通用链签名二维码传输回归', () => {
             await c.React.act(async()=>{await c.camera.detect!(raw);});await c.flush();
             expect(scan().disabled).toBe(true);expect(c.camera.active).toBe(false);expect(c.calls).toHaveLength(1);expect(c.calls[0]).toContain('/api/admin/auth/qr/sign-request');
             expect(JSON.parse(String(c.fetcher.mock.calls[0]![1]?.body)).identityQr).toBe(raw);
-            await c.React.act(async()=>release(new Response(JSON.stringify({code:0,data:{challengeId:'login-ui-test',candidates:[{cid:'federal-test',kind:'institution'}],challengePayload:'synthetic-challenge',loginQrPayload:'SYNTHETIC_LOGIN_REQUEST',origin:'https://onchina.example.invalid',domain:'onchina.example.invalid',sessionId:'synthetic-session',expiresAt:Math.floor(Date.now()/1000)+300}}),{headers:{'content-type':'application/json'}})));await c.flush();await c.flush();
+            const loginTime = Date.now();
+            const clock = vi.spyOn(Date, 'now').mockReturnValue(loginTime);
+            await c.React.act(async()=>release(new Response(JSON.stringify({code:0,data:{challengeId:'login-ui-test',candidates:[{cid:'federal-test',kind:'institution'}],challengePayload:'synthetic-challenge',loginQrPayload:'SYNTHETIC_LOGIN_REQUEST',origin:'https://onchina.example.invalid',domain:'onchina.example.invalid',sessionId:'synthetic-session',expiresAt:Math.floor(loginTime/1000)+300}}),{headers:{'content-type':'application/json'}})));await c.flush();await c.flush();
             await c.click('确认选择');await c.flush();
             const challengeSvg=document.querySelector('.citizen-qr svg')!;const challengeSize=Number(challengeSvg.getAttribute('width'));expect(challengeSize).toBeGreaterThanOrEqual(280);expect(challengeSize).toBeLessThanOrEqual(320);expect(challengeSvg.getAttribute('height')).toBe(String(challengeSize));
             // 同一320px空间内按整模块对齐，内容不同只允许不足一模块的取整差。 / In the same 320px space, the whole module is aligned, and only the whole difference of less than one module is allowed for different contents.
             expect(Math.abs(challengeSize-placeholderSize)).toBeLessThan(41);
             expect(document.body.textContent).toContain('300秒');expect(document.body.textContent).not.toContain('有效期至');expect(document.body.textContent).not.toContain(account(3).slice(0,8));
-            const clock=vi.spyOn(Date,'now').mockReturnValue(Date.now()+2000);await new Promise(resolve=>setTimeout(resolve,1050));await c.flush();expect(document.body.textContent).toContain('298秒');clock.mockRestore();
+            clock.mockReturnValue(loginTime + 2000);await new Promise(resolve=>setTimeout(resolve,1050));await c.flush();expect(document.body.textContent).toContain('298秒');clock.mockRestore();
             expect(placeholder()).toBeNull();expect([...document.querySelectorAll('button')].find(button=>button.textContent==='扫描签名响应')!.disabled).toBe(false);
             await c.click('重新扫描账户码');await c.flush();expect(placeholder()).not.toBeNull();expect(scan().disabled).toBe(false);
             c.fetcher.mockRejectedValueOnce(Error('合成挑战创建失败'));await c.click('识别账户码');await c.React.act(async()=>{await c.camera.detect!(raw);});await c.flush();
@@ -828,7 +839,7 @@ describe('通用链签名二维码传输回归', () => {
         }finally{await c.disposePage();}
     },15000);
     it('PQ长请求由公共UR恢复原文，拒绝混帧和篡改，丢帧重复不提前完成',async()=>{
-        const {QrSession}=await import('@gmb/scanner-react');const text='完整链签名请求'.repeat(600),frames=await transportFrames(text);
+        const {QrSession}=await import('@gmb/protocol');const text='完整链签名请求'.repeat(600),frames=await transportFrames(text);
         const receiver=await QrSession.open('decode');
         try{
             expect(receiver.next(frames[0]!).complete).toBe(false);expect(receiver.next(frames[0]!).complete).toBe(false);
@@ -839,17 +850,21 @@ describe('通用链签名二维码传输回归', () => {
         }finally{receiver.close();}
     });
     browserTest('PQ长二维码自动轮播，切换请求不展示旧帧，且不逐帧请求后端',async()=>{
-        const c=await signaturePage();const {QrSession}=await import('@gmb/scanner-react');
+        const c=await signaturePage();const {QrSession}=await import('@gmb/protocol');
         const next=vi.spyOn(QrSession.prototype,'next');
         try{
             const {CitizenSignaturePanel}=await import('./qr');
             const text='signed-chain-request-'.repeat(220),props={qrValue:text,onDetected:vi.fn()};
             await c.React.act(async()=>c.root.render(c.React.createElement(CitizenSignaturePanel,props)));await c.flush();await c.flush();
             expect(document.querySelector('svg path[fill="#007A74"]')).not.toBeNull();
-            expect(document.body.textContent).toContain('请持续扫码');
+            const frame = document.querySelector('[data-qr-frame]')!;
+            expect(frame.textContent).toBe('');
+            expect(frame.querySelector('svg')).not.toBeNull();
+            expect(document.querySelector('.citizen-qr-controls')).toBeNull();
+            expect(document.body.textContent).not.toContain('请持续扫码');
             const first=next.mock.results.filter(value=>value.type==='return').slice(-1)[0]!.value.text;
             expect(first.startsWith('UR:CITIZEN/')).toBe(true);
-            await c.click('暂停');await c.click('下一帧');
+            await c.React.act(async () => { await vi.waitFor(() => expect(next.mock.calls.length).toBeGreaterThan(1)); });
             const second=next.mock.results.filter(value=>value.type==='return').slice(-1)[0]!.value.text;
             expect(second).not.toBe(first);
             await c.React.act(async()=>c.root.render(c.React.createElement(CitizenSignaturePanel,{...props,qrValue:'short-new-request'})));await c.flush();

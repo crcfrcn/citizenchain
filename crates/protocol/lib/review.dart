@@ -128,7 +128,6 @@ class QrActions {
   static int get cidRebind => _code('cid_rebind');
   static int get selfRebindCidAccountId => _code('self_rebind_cid_account_id');
   static int get contactsDelete => _code('contacts_delete');
-  static int get switchDefaultAccount => _code('switch_default_account');
   static int get mlsDeviceBind => _code('mls_device_bind');
   static int get publish => _code('publish');
   static int get citizenserveCloudflarePublish =>
@@ -811,12 +810,6 @@ class PayloadDecoder {
       if (expectedAction == 'citizen_rebind') {
         return _decodeRegistrarConsent(raw);
       }
-      if (expectedAction == 'switch_default_account') {
-        final defaultAccountSwitch = _decodeSwitchDefaultAccount(raw);
-        if (defaultAccountSwitch != null) {
-          return defaultAccountSwitch;
-        }
-      }
       if (expectedAction == 'mls_device_bind') {
         final deviceBinding = _decodeMlsDeviceBind(raw);
         if (deviceBinding != null) {
@@ -1353,63 +1346,6 @@ class PayloadDecoder {
       ]),
       fields: values,
       reviewFields: review,
-    );
-  }
-
-  /// 默认账户切换签署完整新顺序。列表须去重，首项须更换。 / Sign the full new default-account order. Reject duplicates and require a different first account.
-  /// 原文为创世哈希、原默认账户、账户向量、到期时间和 16 字节 nonce。 / The preimage holds genesis hash, old default, account vector, expiry, and a 16-byte nonce.
-  static DecodedPayload? _decodeSwitchDefaultAccount(Uint8List bytes) {
-    const fixedPrefixLength = 64;
-    const trailerLength = 24;
-    if (bytes.length < fixedPrefixLength + 1 + 32 + trailerLength) {
-      return null;
-    }
-    final compact = _decodeCompactU32(bytes, fixedPrefixLength);
-    final accountCount = compact.$1;
-    final compactLength = compact.$2;
-    if (compactLength == 0 || accountCount < 1 || accountCount > 256) {
-      return null;
-    }
-    var offset = fixedPrefixLength + compactLength;
-    final accountsEnd = offset + accountCount * 32;
-    if (accountsEnd + trailerLength != bytes.length) {
-      return null;
-    }
-
-    final currentDefaultAccountId = _bytesToLowerHex(bytes.sublist(32, 64));
-    final orderedAccountIds = <String>[];
-    final seen = <String>{};
-    for (var index = 0; index < accountCount; index++) {
-      final accountId = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
-      offset += 32;
-      if (!seen.add(accountId)) {
-        return null;
-      }
-      orderedAccountIds.add(accountId);
-    }
-    if (orderedAccountIds.first == currentDefaultAccountId) {
-      return null;
-    }
-
-    final expiresAt = _readU64Le(bytes, accountsEnd);
-    if (expiresAt <= 0) {
-      return null;
-    }
-    // 16 字节 nonce 防重放，审阅页不展示原值。 / The 16-byte nonce prevents replay and remains hidden during review.
-    final fields = <String, String>{
-      'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
-      'current_default_account_id': currentDefaultAccountId,
-      'new_default_account_id': orderedAccountIds.first,
-      'account_count': accountCount.toString(),
-      'expires_at': expiresAt.toString(),
-    };
-    return DecodedPayload(
-      action: 'switch_default_account',
-      summary: _text("把设备默认账户切换为 {arg0}", [
-        (orderedAccountIds.first).toString(),
-      ]),
-      fields: fields,
-      reviewFields: fields,
     );
   }
 
@@ -6875,19 +6811,6 @@ class QrReviewService {
         rejectReason: context.formatText("联系人删除账户与签名请求不一致，已拒绝签名"),
       );
     }
-    if (body.action == QrActions.switchDefaultAccount) {
-      final payloadSigner = decoded.fields['current_default_account_id'];
-      final payloadExpiresAt = int.tryParse(decoded.fields['expires_at'] ?? '');
-      if (payloadSigner != body.signerAccountId ||
-          payloadExpiresAt != request.expiresAt) {
-        return OfflineSignVerification(
-          decoded: decoded,
-          status: SignDecisionStatus.reject,
-          actionLabel: qrActionLabel,
-          rejectReason: context.formatText("原默认账户或过期时间与签名请求不一致，已拒绝签名"),
-        );
-      }
-    }
     if (body.action == QrActions.mlsDeviceBind) {
       final payloadSigner = decoded.fields['account_id'];
       final issuedAtMillis = int.tryParse(decoded.fields['issued_at'] ?? '');
@@ -7033,9 +6956,6 @@ Uint8List qrSigningBytes(
   }
   if (action == QrActions.onchinaConfirm) {
     return message(0x20, payload);
-  }
-  if (action == QrActions.switchDefaultAccount) {
-    return message(0x21, payload);
   }
   if (action == QrActions.mlsDeviceBind) {
     return message(0x1c, payload);

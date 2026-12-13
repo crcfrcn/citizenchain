@@ -95,9 +95,9 @@ fn clearing_decrypt_accepts_existing_wallet_algorithms_and_consumes_each_request
         let (pair, _) = sp_core::sr25519::Pair::generate();
         let child: [u8; 32] = rand::random();
         let (public, _) =
-            chain_signing::mldsa::sign_with_public(&child, b"public derivation").unwrap();
+            runtime::transaction::mldsa::sign_with_public(&child, b"public derivation").unwrap();
         let account = if pq {
-            chain_signing::mldsa::account_id(&public)
+            runtime::transaction::mldsa::account_id(&public)
         } else {
             pair.public().0
         };
@@ -113,7 +113,7 @@ fn clearing_decrypt_accepts_existing_wallet_algorithms_and_consumes_each_request
         let context = pending_map().lock().unwrap()[&request.request_id].clone();
         let (signature, q) = if pq {
             let (public, signature) =
-                chain_signing::mldsa::sign_with_public(&child, &context.payload).unwrap();
+                runtime::transaction::mldsa::sign_with_public(&child, &context.payload).unwrap();
             (signature.0.to_vec(), Some(payload_b64(&public.0)))
         } else {
             (pair.sign(&context.payload).0.to_vec(), None)

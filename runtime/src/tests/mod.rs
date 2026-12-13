@@ -35,6 +35,8 @@ mod governance;
 mod metadata;
 mod migrations;
 mod performance;
+#[cfg(feature = "std")]
+mod signing;
 mod transactions;
 mod unit;
 

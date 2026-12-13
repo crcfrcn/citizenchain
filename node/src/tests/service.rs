@@ -84,7 +84,7 @@ fn rejected_upgrade_pool_removal_preserves_dependents_and_other_senders() {
     let at = partial.client.info().best_hash;
     let version = partial.client.runtime_api().version(at).unwrap();
     let signed = |seed, nonce, remark| -> sp_runtime::OpaqueExtrinsic {
-        chain_signing::build_signed_extrinsic_with_pair(
+        runtime::transaction::build_signed_extrinsic_with_pair(
             runtime::RuntimeCall::System(runtime::SystemCall::remark { remark }), at, nonce,
             version.spec_version, version.transaction_version, &sp_core::sr25519::Pair::from_string(seed, None).unwrap(),
         ).into()
@@ -1205,7 +1205,7 @@ fn crosschain_general_transaction_uses_sdk_authorization_without_nonce_or_balanc
         let extrinsic =
             runtime::UncheckedExtrinsic(sp_runtime::generic::UncheckedExtrinsic::new_transaction(
                 call,
-                chain_signing::build_tx_extension(0),
+                runtime::transaction::build_tx_extension(0),
             ));
         let result = runtime::Executive::validate_transaction(
             TransactionSource::External,

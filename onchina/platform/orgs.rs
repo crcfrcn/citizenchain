@@ -2691,6 +2691,11 @@ mod roles {
                 assignment.term_start == 0 && assignment.term_end == 0
             }
     }
+
+    fn effective_for_person(role: &Role, assignment: &Assignment, day: u32, person: Option<&[u8]>) -> bool {
+        person.is_none_or(|cid| cid == assignment.person_cid.as_slice())
+            && effective(role, assignment, day)
+    }
     fn source_label(source: entitybase::InstitutionAssignmentSource) -> &'static str {
         match source {
             entitybase::InstitutionAssignmentSource::Genesis => "创世",
@@ -2943,6 +2948,7 @@ mod roles {
     ) -> Result<Vec<InstitutionAssignmentView>, String> {
         let snapshot = registration_snapshot_at(&identity.cid_number, view).await?;
         let mut result = Vec::new();
+        // 主、副钱包均用当前绑定解析为人员 CID；任职列表仍展示主账户。 / Resolve current main and backup wallets to the person CID; assignment rows still display the main account.
         let selected_person = if let Some(signer) = signer {
             let account =
                 crate::authentication::login::parse_account_id_bytes(signer).ok_or("invalid signer")?;
@@ -2959,11 +2965,8 @@ mod roles {
             let role = &snapshot.roles[code];
             for a in rows
                 .iter()
-                .filter(|a| effective(role, a, snapshot.current_day))
+                .filter(|a| effective_for_person(role, a, snapshot.current_day, selected_person.as_deref()))
             {
-                if selected_person.as_ref().is_some_and(|p| p != &a.person_cid) {
-                    continue;
-                }
                 let person =
                     String::from_utf8(a.person_cid.clone()).map_err(|_| "person CID is not UTF-8")?;
                 let Some(account) =
@@ -2973,9 +2976,6 @@ mod roles {
                     continue;
                 };
                 let account_id = format!("0x{}", hex::encode(account));
-                if signer.is_some_and(|s| !crate::crypto::pubkey::same_account_id(s, &account_id)) {
-                    continue;
-                }
                 let (family_name, given_name) =
                     crate::chain_identity::read_candidate_name_at(&view.storage(), &person).await?;
                 result.push(InstitutionAssignmentView {

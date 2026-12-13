@@ -31,7 +31,6 @@ serde_json = { workspace = true, default-features = true }
 tauri = { version = "=2.11.5", features = [] }
 
 [dev-dependencies]
-chain-signing = { path = "../../crates/signing" }
 qr-protocol = { path = "../../crates/protocol" }
 
 [features]

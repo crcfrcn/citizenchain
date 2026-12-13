@@ -1,8 +1,6 @@
 //! 验证签名使用的SCALE、摘要及CC58转换。 / Verify the SCALE, abstract and CC58 conversion used by the signature.
 
 use crate::signing::account_id_to_cc58;
-use crate::signing::classify_invalid_tx;
-use crate::signing::dry_run_reject_message;
 use crate::signing::encode_compact_u32;
 use crate::signing::now_secs;
 use crate::signing::sha256_hash;
@@ -35,52 +33,6 @@ fn account_id_to_cc58_roundtrip() {
     // 验证可以用 bs58 解码回来 / Verification can be decoded with bs58.
     let decoded = bs58::decode(&cc58).into_vec().unwrap();
     assert_eq!(&decoded[2..34], &account_id);
-}
-
-#[test]
-fn classify_invalid_tx_known_variants() {
-    // 0x01 00 xx = Err(InvalidTransaction::xxx)
-    assert!(classify_invalid_tx(&[0x01, 0x00, 0x02]).contains("Future"));
-    assert!(classify_invalid_tx(&[0x01, 0x00, 0x03]).contains("Stale"));
-    assert!(classify_invalid_tx(&[0x01, 0x00, 0x04]).contains("BadProof"));
-    assert!(classify_invalid_tx(&[0x01, 0x00, 0x01]).contains("Payment"));
-}
-
-#[test]
-fn classify_invalid_tx_unknown_transaction() {
-    // 0x01 01 xx = Err(UnknownTransaction::xxx)
-    assert_eq!(
-        classify_invalid_tx(&[0x01, 0x01, 0x00]),
-        "UnknownTransaction"
-    );
-}
-
-#[test]
-fn classify_invalid_tx_unrecognized_code_does_not_panic() {
-    // 越界/未知变体编号不得 panic，归入 Unknown / The cross-boundary/unknown variant number shall not be panic, classified as Unknown
-    assert!(classify_invalid_tx(&[0x01, 0x00, 0x63]).contains("Unknown"));
-    assert_eq!(classify_invalid_tx(&[0x01]), "UnknownTransaction");
-}
-
-#[test]
-fn dry_run_reject_future_gives_user_hint() {
-    // Future = 上一笔还没出块，前端文案必须是人话，不带技术细节 / Future = The last one has not been released yet, and the front-end copywriter must be human, without technical details.
-    assert_eq!(
-        dry_run_reject_message(&[0x01, 0x00, 0x02], "0x010002"),
-        "上一笔交易尚未出块，请稍候再试"
-    );
-}
-
-#[test]
-fn dry_run_reject_other_variants_keep_technical_reason() {
-    // Future 之外的变体保持原有技术报错格式（含 hex 便于排查） / The variants other than Future maintain the original technical error format (including hex for easy troubleshooting)
-    let stale = dry_run_reject_message(&[0x01, 0x00, 0x03], "0x010003");
-    assert!(stale.contains("交易校验失败，已拒绝提交"));
-    assert!(stale.contains("Stale"));
-    assert!(stale.contains("0x010003"));
-
-    let unknown_tx = dry_run_reject_message(&[0x01, 0x01, 0x00], "0x010100");
-    assert!(unknown_tx.contains("UnknownTransaction"));
 }
 
 #[test]
@@ -351,8 +303,8 @@ fn local_message_proofs_support_both_wallet_algorithms_and_reject_substitution()
     assert!(verify_message_signature(&pair.public().0, message, &body).unwrap());
     assert!(!verify_message_signature(&pair.public().0, b"changed", &body).unwrap());
     let child: [u8; 32] = rand::random();
-    let (public, signature) = chain_signing::mldsa::sign_with_public(&child, message).unwrap();
-    let account = chain_signing::mldsa::account_id(&public);
+    let (public, signature) = runtime::transaction::mldsa::sign_with_public(&child, message).unwrap();
+    let account = runtime::transaction::mldsa::account_id(&public);
     let mut body = SignResponseBody {
         signer_public_key: format!("0x{}", hex::encode(account)),
         signature: format!("0x{}", hex::encode(signature.0)),

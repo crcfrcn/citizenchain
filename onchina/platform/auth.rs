@@ -3040,9 +3040,9 @@ pub mod login {
         ) -> bool {
             // 当前绑定钱包首次登录也可携带ML-DSA公钥信封；签名原文不变。 / The currently bound wallet may include an ML-DSA public-key envelope on its first login; the signed text remains unchanged.
             if let Ok(wire) = hex::decode(signature_text.trim_start_matches("0x")) {
-                if let Ok((public, signature)) = chain_signing::mldsa::decode_pq_signature(&wire) {
+                if let Ok((public, signature)) = runtime::transaction::mldsa::decode_pq_signature(&wire) {
                     if let Some(account) = parse_account_id_bytes(account_id) {
-                        return chain_signing::mldsa::verify_account_signature(
+                        return runtime::transaction::mldsa::verify_account_signature(
                             &account, &public, message, &signature,
                         );
                     }

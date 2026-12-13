@@ -352,19 +352,19 @@ macro_rules! tx_tests {
             });
             let call_data = call.encode();
             let genesis = [9u8; 32];
-            let m = chain_signing::build_signing_material(&call_data, &genesis, 5, 1, 1).expect("material");
+            let m = runtime::transaction::build_signing_material(&call_data, &genesis, 5, 1, 1).expect("material");
             assert_eq!(m.call.encode(), call_data);
             // 小载荷也签署账户绑定的 V5 摘要，QR 保留完整审阅材料。 / The small load also signed the V5 summary of the account binding, and the QR kept the complete review materials.
             assert!(m.payload.len() <= 256);
             assert_eq!(
                 m.signing_message(&[1; 32]),
-                chain_signing::mldsa::review_message(&[1; 32], &m.payload)
+                runtime::transaction::mldsa::review_message(&[1; 32], &m.payload)
             );
 
             let big_call = runtime::RuntimeCall::System(frame_system::Call::remark {
                 remark: vec![7u8; 400],
             });
-            let big = chain_signing::build_signing_material(&big_call.encode(), &genesis, 5, 1, 1)
+            let big = runtime::transaction::build_signing_material(&big_call.encode(), &genesis, 5, 1, 1)
                 .expect("material");
             // 大载荷:QR 仍必须拿到完整审阅 payload；只有实际签名输入是 32 字节 blake2_256。 / Large load: QR must still get a complete review payload; only the actual signature input is 32-byte blake2_256.
             assert!(big.payload.len() > 256);
@@ -380,12 +380,12 @@ macro_rules! tx_tests {
             let call = runtime::RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
             let mut data = call.encode();
             data.push(0xff);
-            assert!(chain_signing::decode_runtime_call(&data).is_err());
+            assert!(runtime::transaction::decode_runtime_call(&data).is_err());
         }
 
         #[test]
         fn locally_rejected_submit_has_no_hash_but_uncertainty_retains_it() {
-            let rejected = super::ChainSubmitError::from("dry-run rejected".to_string());
+            let rejected = super::ChainSubmitError::from("local signature rejected".to_string());
             assert_eq!(rejected.submitted_tx_hash(), None);
 
             let uncertain = super::ChainSubmitError::submitted_unconfirmed(
@@ -399,7 +399,7 @@ macro_rules! tx_tests {
         }
 
         #[test]
-        fn identity_submission_preserves_explicit_pool_rejection_reason() {
+        fn submission_preserves_explicit_pool_rejection_reason() {
             use subxt::{
                 error::RpcError,
                 ext::subxt_rpcs::{Error as RpcClientError, UserError},
@@ -415,60 +415,28 @@ macro_rules! tx_tests {
             };
 
             let rejected = super::ChainSubmitError::from_submit_rpc(
-                super::SubmissionCheck::Identity, &hash, rpc_error(1010, Some("Insufficient balance")),
+                &hash, rpc_error(1010, Some("Insufficient balance")),
             );
-            assert!(rejected.identity_pool_rejected());
+            assert!(rejected.pool_rejected());
             assert_eq!(rejected.submitted_tx_hash(), Some(hash.as_str()));
             assert!(rejected.to_string().contains("Insufficient balance"));
 
             let without_data = super::ChainSubmitError::from_submit_rpc(
-                super::SubmissionCheck::Identity, &hash, rpc_error(1010, None),
+                &hash, rpc_error(1010, None),
             );
-            assert!(without_data.identity_pool_rejected());
+            assert!(without_data.pool_rejected());
             assert!(without_data.to_string().contains("Invalid Transaction"));
 
-            for (policy, error) in [
-                (super::SubmissionCheck::Identity, subxt::Error::Rpc(RpcError::SubscriptionDropped)),
-                (super::SubmissionCheck::Identity, rpc_error(1013, Some("Already imported"))),
-                (super::SubmissionCheck::DryRun, rpc_error(1010, Some("Insufficient balance"))),
+            for error in [
+                subxt::Error::Rpc(RpcError::SubscriptionDropped),
+                rpc_error(1013, Some("Already imported")),
             ] {
-                let uncertain = super::ChainSubmitError::from_submit_rpc(policy, &hash, error);
-                assert!(!uncertain.identity_pool_rejected());
+                let uncertain = super::ChainSubmitError::from_submit_rpc(&hash, error);
+                assert!(!uncertain.pool_rejected());
                 assert_eq!(uncertain.submitted_tx_hash(), Some(hash.as_str()));
             }
         }
 
-        #[test]
-        fn direct_submission_checks_require_matching_purpose_and_call() {
-            use crate::transactions::handler::test_support::chain_session_with_context;
-
-            let mut session = chain_session_with_context(serde_json::json!({}));
-            for call in [0, 1, 12] {
-                session.purpose = "CITIZEN_IDENTITY_PUSH".into();
-                session.call_data = vec![10, call];
-                assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), None);
-                session.purpose = "CITIZEN_ADMIN_REBIND".into();
-                assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), Some("system_dryRun"));
-            }
-            session.purpose = "CITIZEN_IDENTITY_PUSH".into();
-            for call in [vec![10, 2], vec![10, 7], vec![23, 3], vec![10], vec![]] {
-                session.call_data = call;
-                assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), Some("system_dryRun"));
-            }
-            for (purpose, call) in [
-                (crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT, 13),
-                (crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION, 14),
-            ] {
-                session.purpose = purpose.into();
-                for pallet in [30, 31] {
-                    session.call_data = vec![pallet, call];
-                    assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), None);
-                    session.call_data = vec![pallet, 12];
-                    assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), Some("system_dryRun"));
-                }
-            }
-            assert_eq!(super::SubmissionCheck::DryRun.rpc_method(), Some("system_dryRun"));
-        }
     };
 
     (transactions_support) => {

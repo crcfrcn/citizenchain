@@ -66,7 +66,7 @@ impl Fixture {
                 expires_at: 100_000,
             })
         };
-        let m = chain_signing::build_signing_material_from_call(call.clone(), genesis, 0, 1, 1);
+        let m = runtime::transaction::build_signing_material_from_call(call.clone(), genesis, 0, 1, 1);
         let request = Prepared {
             genesis,
             account,
@@ -83,7 +83,7 @@ impl Fixture {
             fee: if swap { "0" } else { "10" }.into(),
             pq_registered: false,
         };
-        let signature = chain_signing::sign_material_with_pair(&m, &pair);
+        let signature = runtime::transaction::sign_material_with_pair(&m, &pair);
         let encoded = assemble(&request, &format!("0x{}", hex::encode(signature.0))).unwrap();
         Self {
             root,
@@ -150,6 +150,69 @@ fn persistence_failure_rejects_handoff_without_broadcast() {
             assert!(service.journal.lock().unwrap().jobs.is_empty());
         },
     );
+    service.stop();
+}
+
+#[test]
+fn direct_submission_recovers_original_finalized_hash_after_reply_is_lost() {
+    let f = Fixture::new(false);
+    let genesis = f.genesis;
+    let zero = f.zero.clone();
+    let one = f.one.clone();
+    let head = one.hash();
+    let hash = signed_hash(&f.encoded).unwrap();
+    let metadata = format!("0x{}", hex::encode(Vec::<u8>::from(runtime::Runtime::metadata())));
+    let original = f.encoded.clone();
+    let endpoint = Endpoint { url: "https://isolated-0".into(), genesis };
+    testing::with_rpc(
+        move |_, method, params| match method {
+            "author_submitExtrinsic" => {
+                assert_eq!(params[0], json!(original));
+                Err("isolated transport closed after accepting the transaction".into())
+            }
+            "chain_getFinalizedHead" | "chain_getBlockHash" => Ok(json!(head)),
+            "chain_getHeader" => Ok(json!(if params[0] == json!(genesis) { zero.clone() } else { one.clone() })),
+            "chain_getBlock" => Ok(json!({"block":{"extrinsics":[original]}})),
+            "state_getMetadata" => Ok(json!(metadata)),
+            "state_getStorage" => Ok(json!(events(true))),
+            _ => panic!("unexpected RPC {method}"),
+        },
+        || {
+            let receipt = endpoint.submit_encoded(&f.encoded, 0).unwrap();
+            assert_eq!(receipt["txHash"], json!(hash));
+            assert_eq!(receipt["finalizedBlock"], json!(head));
+            assert_eq!(endpoint.recover_recent(&f.encoded, 1).unwrap(), Some(receipt));
+        },
+    );
+}
+
+#[test]
+fn explicit_pool_rejection_ends_the_original_job_without_resigning() {
+    let f = Fixture::new(false);
+    let service = f.service();
+    let hash = service.track(&f.request, &f.encoded, 0).unwrap();
+    service.journal.lock().unwrap().jobs.values_mut().next().unwrap().pending.next_submit = 0;
+    let genesis = f.genesis;
+    let zero = f.zero.clone();
+    let original = f.encoded.clone();
+    testing::with_rpc(
+        move |_, method, params| match method {
+            "chain_getBlockHash" | "chain_getFinalizedHead" => Ok(json!(genesis)),
+            "chain_getHeader" => Ok(json!(zero)),
+            "author_submitExtrinsic" => {
+                assert_eq!(params[0], json!(original));
+                Err(format!("RPC 返回错误: {}", json!({
+                    "code": 1010, "message": "Invalid Transaction", "data": "Transaction is outdated"
+                })))
+            }
+            _ => panic!("unexpected RPC {method}"),
+        },
+        || service.tick(),
+    );
+    let result = service.result(&hash).unwrap().unwrap();
+    assert_eq!(result["state"], "failed");
+    assert_eq!(result["txHash"], hash);
+    assert!(result["error"].as_str().unwrap().contains("Transaction is outdated"));
     service.stop();
 }
 

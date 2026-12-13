@@ -18,8 +18,8 @@
     "jsx": "react-jsx",
     "strict": true,
     "paths": {
-      "@gmb/scanner-react": [
-        "../../crates/scanner/src/index.ts"
+      "@gmb/protocol": [
+        "../../crates/protocol/web/index.ts"
       ],
       "intl-messageformat": [
         "./node_modules/intl-messageformat"

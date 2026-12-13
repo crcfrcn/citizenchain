@@ -13,10 +13,11 @@ import { submitChainSign, useChainSign } from '@gmb/onchina-platform/qr/useChain
 import { IdentityCidText, formatIdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
 import { encodeCc58 } from '@gmb/onchina-platform/codes/cc58';
 import type { CSSProperties } from 'react';
-import { ArrowLeftOutlined, CloudUploadOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, UploadOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CloudUploadOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ScanOutlined, UploadOutlined } from '@ant-design/icons';
 import type { UploadFile } from 'antd/es/upload/interface';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, glassCardHeadStyle, glassCardStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onchina-platform/controls/cardStyles';
 import { CitizenSignatureModal } from '@gmb/onchina-platform/qr/CitizenSignatureModal';
+import { ScanAccountModal } from '@gmb/onchina-platform/qr/ScanAccountModal';
 import type { ColumnsType } from 'antd/es/table';
 import { useAuth } from '@gmb/onchina-platform/authentication/useAuth';
 import { useScope } from '@gmb/onchina-platform/authorization/useScope';
@@ -1192,7 +1193,7 @@ function CitizenDetailContent({
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [documentUploading, setDocumentUploading] = useState(false);
   const [selectedDocumentType, setSelectedDocumentType] = useState<CitizenDocumentType>('其他材料');
-  const { signChain, chainSignModal } = useChainSign('注册局链交易签名', true);
+  const { signChain, chainSignModal } = useChainSign('注册局链交易签名');
   const [chainSubmitting, setChainSubmitting] = useState(false);
   // 换绑钱包:新钱包本人扫「换绑签名」,再由管理员冷签(复用上面的 signChain)。 / Change the binding wallet: The new wallet will scan the "change the binding signature", and then the administrator will sign it coldly (reuse the above signChain).
   const { signChain: signNewWallet, chainSignModal: newWalletSignModal } = useChainSign(
@@ -1201,6 +1202,7 @@ function CitizenDetailContent({
   const [rebinding, setRebinding] = useState(false);
   const [rebindSlot, setRebindSlot] = useState<BindingSlot | null>(null);
   const [rebindAddress, setRebindAddress] = useState('');
+  const [rebindScanOpen, setRebindScanOpen] = useState(false);
 
   const archived = hasCitizenArchive(current);
   const details = useMemo(() => archived ? current : { ...current, ...binding?.profile }, [archived, current, binding?.profile]);
@@ -1702,7 +1704,7 @@ function CitizenDetailContent({
       <Modal
         title={rebindSlot === null ? '确认更换账户' : `确认更换${bindingLabel(rebindSlot)}`}
         open={rebindSlot !== null}
-        onCancel={() => { setRebindSlot(null); setRebindAddress(''); }}
+        onCancel={() => { setRebindSlot(null); setRebindAddress(''); setRebindScanOpen(false); }}
         okText="确认更换"
         cancelText="取消"
         okButtonProps={{ disabled: rebindSlot === null || !bindingReady || !boundAccounts[rebindSlot] || busy || !rebindAddress.trim() }}
@@ -1713,6 +1715,7 @@ function CitizenDetailContent({
           const address = rebindAddress.trim();
           setRebindSlot(null);
           setRebindAddress('');
+          setRebindScanOpen(false);
           void rebindWallet(slot, address);
         }}
       >
@@ -1720,9 +1723,21 @@ function CitizenDetailContent({
         <Typography.Paragraph>身份CID号：<IdentityCidText value={current.cidNumber} /></Typography.Paragraph>
         <Typography.Paragraph style={{ overflowWrap: 'anywhere' }}>当前账户：{rebindSlot !== null && boundAccounts[rebindSlot] ? encodeCc58(boundAccounts[rebindSlot]) : '-'}</Typography.Paragraph>
         <Typography.Paragraph><label htmlFor="citizen-rebind-address">新钱包地址</label></Typography.Paragraph>
-        <Input id="citizen-rebind-address" value={rebindAddress} placeholder="新地址" onChange={event => setRebindAddress(event.target.value)} />
+        <Space.Compact block>
+          <Input id="citizen-rebind-address" value={rebindAddress} placeholder="新地址" onChange={event => setRebindAddress(event.target.value)} />
+          <Button icon={<ScanOutlined />} aria-label="扫描账户码" title="扫描账户码" onClick={() => setRebindScanOpen(true)} />
+        </Space.Compact>
         <Typography.Paragraph>确认后由新钱包签名，并由当前管理员验证密钥、冷签提交。</Typography.Paragraph>
       </Modal>
+
+      {rebindSlot !== null && rebindScanOpen && <ScanAccountModal
+        open
+        onClose={() => setRebindScanOpen(false)}
+        onResolved={(accountId) => {
+          setRebindAddress(encodeCc58(accountId));
+          setRebindScanOpen(false);
+        }}
+      />}
 
       {walletChoice && <Modal
         title={<div style={{ textAlign: 'center' }}>选择签名钱包</div>}

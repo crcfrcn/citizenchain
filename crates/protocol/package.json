@@ -1,15 +1,15 @@
 {
-  "name": "@gmb/scanner-react",
+  "name": "@gmb/protocol",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./image": "./src/scanner.ts"
+    ".": "./web/index.ts",
+    "./image": "./web/camera.ts"
   },
-  "types": "./src/index.ts",
+  "types": "./web/index.ts",
   "files": [
-    "src",
+    "web",
     "assets"
   ],
   "scripts": {

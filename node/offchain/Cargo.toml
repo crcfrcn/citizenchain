@@ -16,7 +16,6 @@ workspace = true
 
 [dependencies]
 blake2b_simd = "1"
-chain-signing = { path = "../../crates/signing" }
 codec = { workspace = true, default-features = true }
 frame-support = { workspace = true, default-features = true }
 frame-system = { workspace = true, default-features = true }

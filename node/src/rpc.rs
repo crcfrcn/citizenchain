@@ -209,7 +209,7 @@ where
         .ok_or_else(|| ErrorObject::owned(-1, "未找到矿工密钥，请先启动节点", None::<()>))?;
 
     // 2. 推导 AccountId / 2. Derive AccountId
-    let miner_account_id: AccountId = chain_signing::account_id_from_public(public);
+    let miner_account_id: AccountId = runtime::transaction::account_id_from_public(public);
     if expected_payer.is_some_and(|payer|payer!=&miner_account_id) {
         return Err(ErrorObject::owned(-1,"矿工签名账户已改变，请重新选择付款钱包",None::<()>));
     }
@@ -246,7 +246,7 @@ where
         exchange::transaction::validate_snapshot(request,genesis_hash,nonce,(on_chain_version.spec_version,on_chain_version.transaction_version),fee).map_err(|e|ErrorObject::owned(-1,e,None::<()>))?;
     }
 
-    let material = chain_signing::build_signing_material_from_call(
+    let material = runtime::transaction::build_signing_material_from_call(
         call,
         genesis_hash,
         nonce,
@@ -263,7 +263,7 @@ where
         .ok_or_else(|| ErrorObject::owned(-1, "keystore 未返回签名", None::<()>))?;
 
     // 6. 组装 UncheckedExtrinsic / 6. Assemble UncheckedExtrinsic
-    let extrinsic = chain_signing::assemble_signed_extrinsic(material, public, signature);
+    let extrinsic = runtime::transaction::assemble_signed_extrinsic(material, public, signature);
 
     // 7. 编码并提交到交易池 / 7. Encode and submit to the transaction pool.
     let encoded = extrinsic.encode();

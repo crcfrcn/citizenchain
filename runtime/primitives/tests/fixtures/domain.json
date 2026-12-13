@@ -89,12 +89,6 @@
       "scale_payload_hex": "0102030405060708"
     },
     {
-      "message_hex": "cc1b53b86f3633f95550e5d79282badd09ebfe9dd277df2ed361c821f6737082",
-      "name": "OP_SIGN_SWITCH_DEFAULT_ACCOUNT",
-      "op_tag": "0x21",
-      "scale_payload_hex": "64656661756c742d6163636f756e742d737769746368"
-    },
-    {
       "message_hex": "a43124707701534a723c5518c2395f6f09c5e6af5d528be8c3e09af47c48d306",
       "name": "OP_SIGN_WALLET_MODE",
       "op_tag": "0x23",

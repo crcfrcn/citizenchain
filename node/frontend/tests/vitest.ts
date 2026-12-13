@@ -11,21 +11,21 @@ const feePolicy = readFileSync(new URL('../../../runtime/primitives/src/fee.rs',
 const fee = /^pub const FLAT_FEE: u128 = ([0-9]+);$/m.exec(feePolicy);
 if (!fee) throw Error('费率真源未声明FLAT_FEE');
 const FLAT_FEE = Number(fee[1]);
-const protocol = readFileSync(new URL('../../../crates/scanner/tests/qr.wasm',import.meta.url)).toString('base64');
+const protocol = readFileSync(new URL('../../../crates/protocol/test/qr.wasm',import.meta.url)).toString('base64');
 const testRoot = process.cwd();
 
 export default defineConfig(async (): Promise<UserConfig> => ({
   // 测试根固定为前端包，避免从仓库根启动时在根目录生成测试缓存。 / The test root is fixed as a front-end package to avoid generating a test cache in the root directory when starting from the repository root.
   root: testRoot,
   esbuild: { jsx: 'automatic' },
-  ssr: { noExternal: ['language', '@gmb/scanner-react', 'qrcode.react'] },
+  ssr: { noExternal: ['language', '@gmb/protocol', 'qrcode.react'] },
   define: { __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
   resolve: { dedupe: ['react', 'react-dom', 'intl-messageformat'] },
-  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../crates/scanner', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url)),fileURLToPath(new URL('../../../runtime/transaction/mldsa', import.meta.url))] } },
+  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url)),fileURLToPath(new URL('../../../runtime/transaction/mldsa', import.meta.url))] } },
   test: {
     environment: 'jsdom',
     // Node 25宿主的实验性WebStorage不得覆盖jsdom提供的浏览器存储。 / The experimental WebStorage of the Node 25 host shall not override the browser storage provided by jsdom.
     poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', '*.test.ts', '*.test.tsx'], exclude: ['tests/documents.test.tsx'], setupFiles: existsSync(resolve(testRoot,'tests/setup.ts')) ? ['tests/setup.ts'] : [], restoreMocks: true,
+    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'test/**/*.test.ts', 'test/**/*.test.tsx', '*.test.ts', '*.test.tsx'], exclude: ['tests/documents.test.tsx'], setupFiles: existsSync(resolve(testRoot,'tests/setup.ts')) ? ['tests/setup.ts'] : [], restoreMocks: true,
   },
 }));

@@ -18,7 +18,7 @@ fn transaction_history_reads_actual_batch_receipts_without_guard_dependencies(){
     for last in [100u128,10_500]{for atomic in [false,true]{
         let storage=runtime::RuntimeGenesisConfig::default().build_storage().unwrap();
         sp_io::TestExternalities::new(storage).execute_with(||{
-            let pair=sr25519::Pair::from_seed(&[79;32]);let payer=chain_signing::account_id_from_public(pair.public());
+            let pair=sr25519::Pair::from_seed(&[79;32]);let payer=runtime::transaction::account_id_from_public(pair.public());
             let recipient=sp_runtime::AccountId32::new([203;32]);
             runtime::System::set_block_number(1);
             runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),payer.clone().into(),50_000).unwrap();
@@ -29,7 +29,7 @@ fn transaction_history_reads_actual_batch_receipts_without_guard_dependencies(){
             let mut encoded=vec![27,if atomic{2}else{4}];encoded.extend(codec::Compact(3u32).encode());
             for (to,amount) in [(recipient.clone(),100u128),(sp_runtime::AccountId32::new([204;32]),1),(recipient,last)]{encoded.extend(make(to,amount));}
             let call=runtime::RuntimeCall::decode(&mut encoded.as_slice()).unwrap();
-            let body=vec![chain_signing::build_signed_extrinsic_local(call.clone(),sp_core::H256::repeat_byte(1),0,&pair).into()];
+            let body=vec![runtime::transaction::build_signed_extrinsic_local(call.clone(),sp_core::H256::repeat_byte(1),0,&pair).into()];
             let result=call.dispatch(runtime::RuntimeOrigin::signed(payer));runtime::System::note_applied_extrinsic(&result,Default::default());
             let raw=runtime::System::events().encode();let metadata=runtime::Runtime::metadata_at_version(16).unwrap();
             let sent=crate::codec::transaction_activity(&body,&raw,metadata.as_slice(),&[pair.public().0,pair.public().0]).unwrap().records;
@@ -53,10 +53,10 @@ fn transaction_history_reads_signed_v4_with_declared_parent_types(){
     use sp_runtime::{BuildStorage,traits::Dispatchable,traits::TransactionExtension};
     let storage=runtime::RuntimeGenesisConfig::default().build_storage().unwrap();
     sp_io::TestExternalities::new(storage).execute_with(||{
-        let pair=sr25519::Pair::from_seed(&[80;32]);let payer=chain_signing::account_id_from_public(pair.public());let recipient=sp_runtime::AccountId32::new([206;32]);
+        let pair=sr25519::Pair::from_seed(&[80;32]);let payer=runtime::transaction::account_id_from_public(pair.public());let recipient=sp_runtime::AccountId32::new([206;32]);
         runtime::System::set_block_number(1);runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),payer.clone().into(),50_000).unwrap();runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),recipient.clone().into(),111).unwrap();runtime::System::reset_events();runtime::System::note_finished_initialize();
         let call=runtime::RuntimeCall::decode(&mut (4u8,0u8,recipient,1000u128,Vec::<u8>::new()).encode().as_slice()).unwrap();
-        let material=chain_signing::build_signing_material_from_call(call.clone(),sp_core::H256::repeat_byte(1),0,3,2);let signature=chain_signing::sign_material_with_pair(&material,&pair);
+        let material=runtime::transaction::build_signing_material_from_call(call.clone(),sp_core::H256::repeat_byte(1),0,3,2);let signature=runtime::transaction::sign_material_with_pair(&material,&pair);
         let legacy=sp_runtime::generic::UncheckedExtrinsic::<runtime::TransactionAddress,runtime::RuntimeCall,runtime::Signature,runtime::TxExtension>::new_signed(material.call,sp_runtime::MultiAddress::Id(payer.clone()),signature.into(),material.tx_ext);
         let body=vec![sp_runtime::OpaqueExtrinsic::try_from_encoded_extrinsic(&legacy.encode()).unwrap()];
         let result=call.dispatch(runtime::RuntimeOrigin::signed(payer));runtime::System::note_applied_extrinsic(&result,Default::default());
@@ -64,7 +64,7 @@ fn transaction_history_reads_signed_v4_with_declared_parent_types(){
         // 用SDK公开的历史类型声明父交易格式；不引用守卫或重算收费规则。 / Use the history type published by the SDK to declare the parent transaction format; do not refer to the guarding or recalculating the charging rules.
         let address=parent.types.types.iter().find(|ty|ty.ty.path.segments.last().is_some_and(|name|name=="MultiAddress")).expect("公开地址类型").id;
         let signature=parent.types.types.iter().find(|ty|ty.ty.path.segments.last().is_some_and(|name|name=="MultiSignature")).expect("公开签名类型").id;
-        parent.extrinsic.version=4;parent.extrinsic.address_ty=address.into();parent.extrinsic.signature_ty=signature.into();parent.extrinsic.signed_extensions.retain(|extension|extension.identifier!=<chain_signing::mldsa::Authenticate<runtime::Runtime> as TransactionExtension<runtime::RuntimeCall>>::IDENTIFIER);
+        parent.extrinsic.version=4;parent.extrinsic.address_ty=address.into();parent.extrinsic.signature_ty=signature.into();parent.extrinsic.signed_extensions.retain(|extension|extension.identifier!=<runtime::transaction::mldsa::Authenticate<runtime::Runtime> as TransactionExtension<runtime::RuntimeCall>>::IDENTIFIER);
         let metadata=frame_metadata::RuntimeMetadataPrefixed(frame_metadata::META_RESERVED,frame_metadata::RuntimeMetadata::V15(parent)).encode();
         let records=crate::codec::transaction_activity(&body,&runtime::System::events().encode(),&metadata,&[pair.public().0]).unwrap().records;assert_eq!(records.len(),2);assert!(records.iter().all(|r|r.direction=="sent"));assert_eq!(records.iter().map(|r|r.amount_fen).sum::<u128>(),1010);assert_eq!(records.iter().map(|r|r.fee_fen).sum::<u128>(),10);
     });

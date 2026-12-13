@@ -90,8 +90,6 @@ pub const OP_SIGN_GRANDPA_KEY_CHANGE: u8 = 0x1E;
 pub const OP_SIGN_CID_REGISTRAR_REBIND: u8 = 0x1F;
 /// 链上中国操作确认签名域。 / OnChina operation confirmation domain.
 pub const OP_SIGN_ONCHINA_CONFIRM: u8 = 0x20;
-/// 旧默认账户签署本机新的账户顺序。 / The old default account signs the new local account order.
-pub const OP_SIGN_SWITCH_DEFAULT_ACCOUNT: u8 = 0x21;
 /// 热钥用目标账户和挑战证明本机控制。 / The hot key proves local control of the target account using a challenge.
 pub const OP_SIGN_WALLET_MODE: u8 = 0x23;
 /// 本机发布授权须同时通过 Touch ID。 / Local release authorization also requires Touch ID.
@@ -167,7 +165,7 @@ pub fn clearing_decrypt_payload(
 }
 
 /// 现行哈希域标签及其金标范围。 / Active hash tags covered by golden vectors.
-pub const SIGN_OP_TAGS: [u8; 17] = [
+pub const SIGN_OP_TAGS: [u8; 16] = [
     OP_SIGN_CITIZEN_IDENTITY,
     OP_SIGN_CID_REBIND,
     OP_SIGN_CID_OCCUPY,
@@ -181,7 +179,6 @@ pub const SIGN_OP_TAGS: [u8; 17] = [
     OP_SIGN_GRANDPA_KEY_CHANGE,
     OP_SIGN_CID_REGISTRAR_REBIND,
     OP_SIGN_ONCHINA_CONFIRM,
-    OP_SIGN_SWITCH_DEFAULT_ACCOUNT,
     OP_SIGN_WALLET_MODE,
     OP_SIGN_PUBLISH,
     OP_SIGN_CITIZENPAY_PAYOUT,

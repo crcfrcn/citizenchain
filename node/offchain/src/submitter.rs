@@ -206,7 +206,7 @@ where
 /// 本函数是 **本步单测的重点**: / This function is **the key point of this step single test**:
 /// - 参数确定性输入 → extrinsic 可 SCALE roundtrip / - Parameter deterministic input → extrinsic can SCALE roundtrip
 /// - V5 账户绑定摘要可被 `sr25519_verify` 验证 / - V5 account binding summary can be verified by `sr25519_verify`
-/// - TxExtension 顺序由 `chain-signing` 统一维护 / - TxExtension order is uniformly maintained by `chain-signing`
+/// - TxExtension 顺序由 `runtime::transaction` 统一维护 / - TxExtension order is uniformly maintained by `runtime::transaction`
 pub fn build_signed_extrinsic(
     client: &FullClient,
     sender: &sr25519::Pair,
@@ -218,7 +218,7 @@ pub fn build_signed_extrinsic(
         .map_err(|e| format!("读取 genesis_hash 失败:{e}"))?
         .ok_or_else(|| "Genesis block 尚未可用".to_string())?;
 
-    Ok(chain_signing::build_signed_extrinsic_local(
+    Ok(runtime::transaction::build_signed_extrinsic_local(
         call,
         genesis_hash,
         nonce,

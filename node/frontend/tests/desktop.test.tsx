@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {CitizenSignatureModal} from "../desktop/signing";
 import {TransferForm} from '../onchain/TransferForm';
-import {QrSession} from '@gmb/scanner-react';
+import {QrSession} from '@gmb/protocol';
 import {changeLanguage, english, i18n, selectedLanguage, restoreLanguage, refreshDeviceLanguage, languages, resources} from '../client/format';
 import {messageParameters} from 'language';
 import {homeNodeApi} from '../control/api';
@@ -16,8 +16,8 @@ beforeEach(async()=>{localStorage.removeItem('citizenchain.language');await chan
 const camera = vi.hoisted(() => ({raw: undefined as undefined | ((text:string)=>Promise<void|false>)}));
 // 仅替换摄像头组件，其余公开导出使用真实实现。 / Only replace the camera components, and use the real implementation for the rest of the public export.
 vi.mock('../exchange/Section',()=>({ExchangeSection:()=> <p>跨链交易面板</p>}));
-vi.mock('@gmb/scanner-react', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@gmb/scanner-react')>(),
+vi.mock('@gmb/protocol', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@gmb/protocol')>(),
   ScannerView: ({onRawValue}:{onRawValue:(text:string)=>Promise<void|false>}) => {camera.raw=onRawValue;return <p>签名内容</p>;},
 }));
 it('隐藏弹窗不挂载，内部点击不会取消，外部和关闭按钮保留取消动作',()=>{const onCancel=vi.fn(),props={title:'签名',qrValue:'合成请求',onScan:vi.fn(),onScanError:vi.fn(),onCancel};const view=render(<CitizenSignatureModal {...props} open={false}/>);expect(view.container.childElementCount).toBe(0);view.rerender(<CitizenSignatureModal {...props} open/>);fireEvent.click(screen.getByText('签名内容'));expect(onCancel).not.toHaveBeenCalled();fireEvent.click(view.container.querySelector('.citizen-signature-modal-overlay')!);fireEvent.click(screen.getByRole('button',{name:'×'}));expect(onCancel).toHaveBeenCalledTimes(2);});

@@ -128,7 +128,7 @@ pub mod handler {
 
     #[derive(Debug, PartialEq, Eq)]
     enum ChainResumePhase {
-        /// 尚未尝试网络提交，可以执行完整的提交前授权复查和 dry-run。 / If you haven't tried online submission, you can perform a complete pre-submission authorization review and dry-run.
+        /// 尚未尝试网络提交，先复查授权，再提交交易池。 / Recheck authorization before first submission to the pool.
         Submit,
         /// 已持久化提交哈希与 finalized 锚点，必须先恢复结果，禁止直接盲目重提。 / The persistent submission of the hash and finalized anchor point must be restored first, and it is forbidden to mention it directly and blindly.
         Recover(chain_submit::SubmissionAttempt),
@@ -265,7 +265,6 @@ pub mod handler {
             signature,
             session.nonce,
             session.signing_hash.as_str(),
-            chain_submit::SubmissionCheck::for_session(session),
             |attempt| persist_submission_attempt(session, lease, attempt),
         )
         .await
@@ -389,7 +388,7 @@ pub mod handler {
         ))
     }
 
-    /// 统一链交易 submit:验签者一致 → 组装/dry-run/提交 → finalized 成功 → 按 purpose 落正式投影。 / Unified chain transaction submit: signature verification consistent → assembly/dry-run/submission → finalized successful → formal projection according to purpose.
+    /// 核验签名者，组装并提交交易池，确认最终块成功后按用途更新投影。 / Verify the signer, submit the assembled transaction to the pool, and update projections after finalized success.
     pub(crate) async fn submit_chain_sign(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -616,6 +615,10 @@ pub mod handler {
                         }
                     }
                     Err(err) => {
+                        if err == chain_submit::FINALIZED_EXECUTION_FAILED {
+                            let detail = format!("交易 {} 已最终确认，但链上执行失败", attempt.tx_hash);
+                            return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, &detail);
+                        }
                         tracing::error!(
                             error = %err,
                             tx_hash = %attempt.tx_hash,
@@ -638,14 +641,16 @@ pub mod handler {
             Err(err) => {
                 tracing::error!(error = %err, "chain submit failed");
                 if let Some(tx_hash) = err.submitted_tx_hash() {
-                    let pool_rejected = err.identity_pool_rejected();
+                    let audit_action = if err.pool_rejected() {
+                        "CHAIN_SUBMIT_REJECTED"
+                    } else if err.finalized_failed() {
+                        "CHAIN_SUBMIT_FINALIZED_FAILED"
+                    } else {
+                        "CHAIN_SUBMIT_FINALIZED_UNCERTAIN"
+                    };
                     crate::audit_runtime::append_audit_log(
                         &state,
-                        if pool_rejected {
-                            "CHAIN_SUBMIT_REJECTED"
-                        } else {
-                            "CHAIN_SUBMIT_FINALIZED_UNCERTAIN"
-                        },
+                        audit_action,
                         &ctx.account_id,
                         session
                             .context
@@ -659,8 +664,12 @@ pub mod handler {
                             "error": err.to_string(),
                         }),
                     );
-                    if pool_rejected {
-                        let detail = format!("链节点拒绝身份交易({tx_hash}): {err}");
+                    if err.pool_rejected() {
+                        let detail = format!("链节点拒绝交易({tx_hash}): {err}");
+                        return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, &detail);
+                    }
+                    if err.finalized_failed() {
+                        let detail = format!("交易 {tx_hash} 已最终确认，但链上执行失败: {err}");
                         return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, &detail);
                     }
                     let detail = format!(
@@ -1286,11 +1295,20 @@ pub mod chain_submit {
         Exhausted,
     }
 
+    pub(crate) const FINALIZED_EXECUTION_FAILED: &str = "submitted extrinsic finalized with ExtrinsicFailed";
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum SubmitOutcome {
+        Unconfirmed,
+        PoolRejected,
+        FinalizedFailed,
+    }
+
     #[derive(Debug)]
     pub(crate) struct ChainSubmitError {
         message: String,
         submitted_tx_hash: Option<String>,
-        identity_pool_rejected: bool,
+        outcome: SubmitOutcome,
     }
 
     impl ChainSubmitError {
@@ -1298,12 +1316,11 @@ pub mod chain_submit {
             Self {
                 message,
                 submitted_tx_hash: Some(tx_hash),
-                identity_pool_rejected: false,
+                outcome: SubmitOutcome::Unconfirmed,
             }
         }
 
         fn from_submit_rpc(
-            submission_check: SubmissionCheck,
             tx_hash: &str,
             error: subxt::Error,
         ) -> Self {
@@ -1311,11 +1328,10 @@ pub mod chain_submit {
 
             // 只有提交 RPC 明确返回 1010，才确认节点拒绝入池。丢失回执仍按原哈希恢复。
             // Only an explicit 1010 submission response proves rejection. Missing responses still recover by hash.
-            match (submission_check, &error) {
-                (
-                    SubmissionCheck::Identity,
-                    subxt::Error::Rpc(RpcError::ClientError(RpcClientError::User(rejection))),
-                ) if rejection.code == 1010 => {
+            match &error {
+                subxt::Error::Rpc(RpcError::ClientError(RpcClientError::User(rejection)))
+                    if rejection.code == 1010 =>
+                {
                     let reason = rejection
                         .data
                         .as_ref()
@@ -1325,7 +1341,7 @@ pub mod chain_submit {
                     Self {
                         message: format!("节点交易池校验失败（1010），{reason}"),
                         submitted_tx_hash: Some(tx_hash.to_string()),
-                        identity_pool_rejected: true,
+                        outcome: SubmitOutcome::PoolRejected,
                     }
                 }
                 _ => Self::submitted_unconfirmed(
@@ -1335,8 +1351,12 @@ pub mod chain_submit {
             }
         }
 
-        pub(crate) fn identity_pool_rejected(&self) -> bool {
-            self.identity_pool_rejected
+        pub(crate) fn pool_rejected(&self) -> bool {
+            self.outcome == SubmitOutcome::PoolRejected
+        }
+
+        pub(crate) fn finalized_failed(&self) -> bool {
+            self.outcome == SubmitOutcome::FinalizedFailed
         }
 
         pub(crate) fn submitted_tx_hash(&self) -> Option<&str> {
@@ -1355,7 +1375,7 @@ pub mod chain_submit {
             Self {
                 message,
                 submitted_tx_hash: None,
-                identity_pool_rejected: false,
+                outcome: SubmitOutcome::Unconfirmed,
             }
         }
     }
@@ -1414,7 +1434,7 @@ pub mod chain_submit {
     }
 
     fn public_key_to_cc58(account_id: &str) -> Result<String, String> {
-        let public = chain_signing::parse_sr25519_public_key(account_id)?;
+        let public = runtime::transaction::parse_sr25519_public_key(account_id)?;
         Ok(public.to_cc58check_with_version(sp_core::crypto::Cc58AddressFormat::custom(2027)))
     }
 
@@ -1440,7 +1460,7 @@ pub mod chain_submit {
         let nonce = fetch_nonce(account_id).await?;
         let (spec_version, tx_version) = fetch_runtime_version().await?;
         let genesis_hash = fetch_genesis_hash().await?;
-        let material = chain_signing::build_signing_material(
+        let material = runtime::transaction::build_signing_material(
             call_data,
             &genesis_hash,
             nonce,
@@ -1449,8 +1469,8 @@ pub mod chain_submit {
         )?;
         Ok(PreparedChainSign {
             nonce,
-            signing_hash_hex: chain_signing::sha256_hex(
-                &material.signing_message(&chain_signing::parse_sr25519_public_key(account_id)?.0),
+            signing_hash_hex: runtime::transaction::sha256_hex(
+                &material.signing_message(&runtime::transaction::parse_sr25519_public_key(account_id)?.0),
             ),
             payload: material.payload,
         })
@@ -1462,7 +1482,7 @@ pub mod chain_submit {
     ) -> Result<Vec<u8>, ChainSubmitError> {
         let (spec_version, tx_version) = fetch_runtime_version().await?;
         let genesis_hash = fetch_genesis_hash().await?;
-        let material = chain_signing::build_signing_material(
+        let material = runtime::transaction::build_signing_material(
             call_data,
             &genesis_hash,
             nonce,
@@ -1470,8 +1490,8 @@ pub mod chain_submit {
             tx_version,
         )?;
         // 会话期间 runtime 版本/创世哈希不得漂移,否则签名对不上载荷。 / During the session, the runtime version/Genesis hash must not drift, otherwise the signature will not match the load.
-        if chain_signing::sha256_hex(
-            &material.signing_message(&chain_signing::parse_sr25519_public_key(account_id)?.0),
+        if runtime::transaction::sha256_hex(
+            &material.signing_message(&runtime::transaction::parse_sr25519_public_key(account_id)?.0),
         ) != expected_signing_hash
         {
             return Err(
@@ -1481,14 +1501,14 @@ pub mod chain_submit {
             );
         }
 
-        let account = chain_signing::parse_sr25519_public_key(account_id)?.0;
+        let account = runtime::transaction::parse_sr25519_public_key(account_id)?.0;
         let signature = hex::decode(signature_hex.strip_prefix("0x").unwrap_or(signature_hex))
             .map_err(|e| e.to_string())?;
-        let registered = if chain_signing::mldsa::signature_parts(&signature).map_err(str::to_string)?
+        let registered = if runtime::transaction::mldsa::signature_parts(&signature).map_err(str::to_string)?
             .0
             .is_some()
         {
-            let key = chain_signing::mldsa::PqPublicKey::<runtime::Runtime>::hashed_key_for(
+            let key = runtime::transaction::mldsa::PqPublicKey::<runtime::Runtime>::hashed_key_for(
                 runtime::AccountId::new(account),
             );
             let head = rpc_post("chain_getFinalizedHead", Value::Array(vec![])).await?;
@@ -1501,7 +1521,7 @@ pub mod chain_submit {
         } else {
             false
         };
-        let extrinsic = chain_signing::assemble_account_signed_extrinsic(
+        let extrinsic = runtime::transaction::assemble_account_signed_extrinsic(
             material, account, &signature, registered,
         )?;
         Ok(extrinsic.encode())
@@ -1558,7 +1578,7 @@ pub mod chain_submit {
         Unsubmitted(String),
     }
 
-    /// 使用既有 dry-run 和提交路径，广播前固定原交易哈希。
+    /// 通过交易池提交出款，广播前核对原交易哈希。 / Submit the payout through the pool after checking its original hash.
     pub async fn submit_payout(
         call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
         original_hash: &str,
@@ -1583,7 +1603,7 @@ pub mod chain_submit {
         call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
         original_hash: &str,
     ) -> PayoutSubmission {
-        match assemble_and_submit(call, account, signature, nonce, signing_hash, SubmissionCheck::DryRun, |attempt| {
+        match assemble_and_submit(call, account, signature, nonce, signing_hash, |attempt| {
             if attempt.tx_hash == original_hash {
                 Ok(())
             } else {
@@ -1591,7 +1611,7 @@ pub mod chain_submit {
             }
         }).await {
             Ok(finalized) => PayoutSubmission::Finalized(finalized),
-            Err(error) if error.submitted_tx_hash().is_some() => PayoutSubmission::Pending,
+            Err(error) if error.submitted_tx_hash().is_some() && !error.pool_rejected() => PayoutSubmission::Pending,
             Err(error) => PayoutSubmission::Unsubmitted(error.to_string()),
         }
     }
@@ -1642,47 +1662,13 @@ pub mod chain_submit {
         Ok(false)
     }
 
-    #[derive(Clone, Copy)]
-    pub(crate) enum SubmissionCheck {
-        DryRun,
-        Identity,
-        Institution,
-    }
-
-    impl SubmissionCheck {
-        pub(crate) fn for_session(session: &super::session::ChainSignSession) -> Self {
-            // 身份登记和机构任免、配置由交易池与 Runtime 校验。 / The pool and Runtime validate identity registration and institution changes.
-            if session.purpose == "CITIZEN_IDENTITY_PUSH"
-                && matches!(session.call_data.as_slice(), [10, 0 | 1 | 12, ..])
-            {
-                Self::Identity
-            } else if (session.purpose == crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT
-                && matches!(session.call_data.as_slice(), [30 | 31, 13, ..]))
-                || (session.purpose == crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION
-                    && matches!(session.call_data.as_slice(), [30 | 31, 14, ..]))
-            {
-                Self::Institution
-            } else {
-                Self::DryRun
-            }
-        }
-
-        fn rpc_method(self) -> Option<&'static str> {
-            match self {
-                Self::DryRun => Some("system_dryRun"),
-                Self::Identity | Self::Institution => None,
-            }
-        }
-    }
-
-    /// 本地验签后按提交策略核验，最终区块执行成功后返回。 / Verify the signature locally, apply the submission check and return after finalized execution succeeds.
+    /// 本地验签后提交交易池，只在最终块确认执行成功时返回。 / Verify the signature locally, submit to the pool, and return after finalized execution succeeds.
     pub(crate) async fn assemble_and_submit<F>(
         call_data: &[u8],
         account_id: &str,
         signature_hex: &str,
         nonce: u32,
         expected_signing_hash: &str,
-        submission_check: SubmissionCheck,
         before_submit: F,
     ) -> Result<FinalizedChainSubmit, ChainSubmitError>
     where
@@ -1691,26 +1677,6 @@ pub mod chain_submit {
         let extrinsic_bytes = assemble_approved_call(
             call_data, account_id, signature_hex, nonce, expected_signing_hash,
         ).await?;
-        if let Some(method) = submission_check.rpc_method() {
-            let extrinsic_hex = format!("0x{}", hex::encode(&extrinsic_bytes));
-            let result = rpc_post(method, Value::Array(vec![Value::from(extrinsic_hex)]))
-                .await
-                .map_err(|error| chain_signing::preflight_reject_message(&error))?;
-            let s = result.as_str().unwrap_or("");
-            let raw = s.strip_prefix("0x").unwrap_or(s);
-            let bytes = hex::decode(raw)
-                .map_err(|e| format!("dry-run 结果异常,拒绝提交: {e} (raw: {s})"))?;
-            if bytes.is_empty() {
-                return Err("dry-run 返回空结果,拒绝提交".to_string().into());
-            }
-            if bytes[0] != 0x00 {
-                return Err(chain_signing::dry_run_reject_message(&bytes, raw).into());
-            }
-            if bytes.len() > 1 && bytes[1] != 0x00 {
-                return Err(format!("交易执行会失败: DispatchError (hex: {s})").into());
-            }
-        }
-
         let ws_url = chain_ws_url()?;
         let client = online_client(ws_url.as_str())
             .await
@@ -1742,17 +1708,34 @@ pub mod chain_submit {
                     .submit_and_watch()
                     .await
                     .map_err(|error| {
-                        ChainSubmitError::from_submit_rpc(submission_check, &tx_hash, error)
+                        ChainSubmitError::from_submit_rpc(&tx_hash, error)
                     })?;
                 let finalized = progress
                     .wait_for_finalized()
                     .await
                     .map_err(|e| unconfirmed(format!("wait extrinsic finalized failed: {e}")))?;
                 let block_hash = finalized.block_hash();
-                finalized
+                let events = finalized
                     .wait_for_success()
                     .await
-                    .map_err(|e| unconfirmed(format!("finalized extrinsic execution failed: {e}")))?;
+                    .map_err(|error| match error {
+                        subxt::Error::Runtime(cause) => ChainSubmitError {
+                            message: cause.to_string(),
+                            submitted_tx_hash: Some(tx_hash.clone()),
+                            outcome: SubmitOutcome::FinalizedFailed,
+                        },
+                        other => unconfirmed(format!("read finalized execution result failed: {other}")),
+                    })?;
+                let mut success = false;
+                for event in events.iter() {
+                    let event = event.map_err(|e| unconfirmed(format!("decode finalized event failed: {e}")))?;
+                    if event.pallet_name() == "System" && event.variant_name() == "ExtrinsicSuccess" {
+                        success = true;
+                    }
+                }
+                if !success {
+                    return Err(unconfirmed("submitted extrinsic finalized without System.ExtrinsicSuccess".into()));
+                }
                 let block = client
                     .blocks()
                     .at(block_hash)
@@ -1871,7 +1854,7 @@ pub mod chain_submit {
                     "hash": format!("0x{}", hex::encode(cursor_block_hash)) },
             })),
             Ok(FinalizedRecoveryScan::Exhausted) => Ok(json!({"status":"pending"})),
-            Err(error) if error == "submitted extrinsic finalized with ExtrinsicFailed" =>
+            Err(error) if error == FINALIZED_EXECUTION_FAILED =>
                 Ok(json!({"status":"failed"})),
             Err(error) => Err(error),
         }
@@ -1943,7 +1926,7 @@ pub mod chain_submit {
                 let event =
                     event.map_err(|e| format!("decode finalized extrinsic event failed: {e}"))?;
                 if event.pallet_name() == "System" && event.variant_name() == "ExtrinsicFailed" {
-                    return Err("submitted extrinsic finalized with ExtrinsicFailed".to_string());
+                    return Err(FINALIZED_EXECUTION_FAILED.into());
                 }
                 if event.pallet_name() == "System" && event.variant_name() == "ExtrinsicSuccess" {
                     success = true;

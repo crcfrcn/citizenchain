@@ -108,7 +108,7 @@ pub fn create_benchmark_extrinsic(
     nonce: u32,
 ) -> runtime::UncheckedExtrinsic {
     let genesis_hash = client.block_hash(0).ok().flatten().unwrap_or_default();
-    chain_signing::build_signed_extrinsic_local(call, genesis_hash, nonce, &sender)
+    runtime::transaction::build_signed_extrinsic_local(call, genesis_hash, nonce, &sender)
 }
 
 /// 为 benchmark overhead 命令生成固有数据。 / Generates inherent data for the `benchmark overhead` command.

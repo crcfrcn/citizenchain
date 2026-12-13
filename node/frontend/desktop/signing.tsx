@@ -4,7 +4,7 @@ import {useTranslation} from 'react-i18next';
 
 import type { ReactNode } from "react";
 import { QrScanner } from "./scanner";
-import { SigningQr } from "@gmb/scanner-react";
+import { SigningQr } from "@gmb/protocol";
 
 type ModalProps = {
   open: boolean;
@@ -113,9 +113,7 @@ export function CitizenSignaturePanel({
           <h4>{t("扫码签名")}</h4>
           <p>{t("使用 公民钱包 扫描二维码，完成离线签名。")}</p>
         </div>
-        <div className="citizen-signature-qr-box">
-          <SigningQr value={qrValue} />
-        </div>
+        <SigningQr value={qrValue} renderFrame={image => <div className="citizen-signature-qr-box">{image}</div>} />
         <div className="citizen-signature-meta">
           {countdownSeconds != null && (
             <span>{t("有效时间: ")}{countdownSeconds} {t("秒")}</span>

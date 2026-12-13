@@ -9,7 +9,7 @@ fn request(account: H256) -> Prepared {
         amount: 1000,
         expires_at: 9000,
     });
-    let m = chain_signing::build_signing_material_from_call(
+    let m = runtime::transaction::build_signing_material_from_call(
         call.clone(),
         H256::repeat_byte(1),
         0,
@@ -37,7 +37,7 @@ fn request(account: H256) -> Prepared {
 fn signed_material_binds_chain_account_call_and_versions() {
     let pair = sp_core::sr25519::Pair::from_seed(&[7; 32]);
     let mut req = request(pair.public().0.into());
-    let signature = chain_signing::sign_material_with_pair(&material(&req).unwrap(), &pair);
+    let signature = runtime::transaction::sign_material_with_pair(&material(&req).unwrap(), &pair);
     let wire = format!("0x{}", hex::encode(signature.0));
     assert!(assemble(&req, &wire).is_ok());
     req.genesis = H256::repeat_byte(9);
@@ -49,17 +49,17 @@ fn signed_material_binds_chain_account_call_and_versions() {
 #[test]
 fn pq_and_sr_use_existing_verified_assembler() {
     let child = [4; 32];
-    let public = chain_signing::mldsa::public_key(&child);
-    let req = request(chain_signing::mldsa::account_id(&public).into());
+    let public = runtime::transaction::mldsa::public_key(&child);
+    let req = request(runtime::transaction::mldsa::account_id(&public).into());
     let m = material(&req).unwrap();
-    let (public, sig) = chain_signing::mldsa::sign_with_public(
+    let (public, sig) = runtime::transaction::mldsa::sign_with_public(
         &child,
         &m.signing_message(req.account.as_fixed_bytes()),
     )
     .unwrap();
     let wire = format!(
         "0x{}",
-        hex::encode(chain_signing::mldsa::encode_pq_signature(&public, &sig))
+        hex::encode(runtime::transaction::mldsa::encode_pq_signature(&public, &sig))
     );
     assert!(assemble(&req, &wire).is_ok());
 }
@@ -97,8 +97,8 @@ fn offline_sign_command_reads_only_matching_existing_key_files() {
     std::fs::write(&key, format!("0x{}", hex::encode(seed))).unwrap();
     let signature = sign(&sr, "sr25519", &key).unwrap();
     assert!(assemble(&sr, &signature).is_ok());
-    let public = chain_signing::mldsa::public_key(&seed);
-    let pq = request(chain_signing::mldsa::account_id(&public).into());
+    let public = runtime::transaction::mldsa::public_key(&seed);
+    let pq = request(runtime::transaction::mldsa::account_id(&public).into());
     let signature = sign(&pq, "mldsa65", &key).unwrap();
     assert!(assemble(&pq, &signature).is_ok());
     std::fs::write(&key, "invalid-key").unwrap();

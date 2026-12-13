@@ -30,7 +30,6 @@ workspace = true
 [dependencies]
 chains = { path = "../crates/chains" }
 private = { path = "../crates/private" }
-chain-signing = { path = "../crates/signing" }
 clap = { workspace = true }
 codec = { workspace = true, default-features = true }
 ed25519-dalek = "=2.2.0"

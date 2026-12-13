@@ -519,6 +519,35 @@ macro_rules! orgs_tests {
             assert!(!effective(&role, &a, 150));
         }
         #[test]
+        fn three_bound_wallets_resolve_same_effective_roles_by_cid() {
+            let [main, first, second, replacement] = [1, 2, 3, 4].map(|byte| [byte; 32]);
+            let snapshot = fixture();
+            let role = &snapshot.roles[b"R_EDIT".as_slice()];
+            let assignment = &snapshot.assignments[1].1[0];
+            let active_roles = |wallet| {
+                let cid = crate::chain_identity::is_current_cid_wallet(wallet, main, Some([first, second]))
+                    .then_some(assignment.person_cid.as_slice());
+                // 无有效绑定提前返回，与真实链任职查询的行为一致。
+                let Some(cid) = cid else { return Vec::new() };
+                let mut another_role = assignment.clone();
+                another_role.role_code = b"R_OTHER".to_vec();
+                let mut ended = assignment.clone();
+                ended.assignment_status = entitybase::InstitutionAssignmentStatus::Ended;
+                let mut other_person = assignment.clone();
+                other_person.person_cid = b"OTHER".to_vec();
+                [assignment.clone(), another_role, ended, other_person]
+                    .into_iter()
+                    .filter(|row| effective_for_person(role, row, 20000, Some(cid)))
+                    .map(|row| row.role_code)
+                    .collect::<Vec<_>>()
+            };
+            for wallet in [main, first, second] {
+                assert_eq!(active_roles(wallet), vec![assignment.role_code.clone(), b"R_OTHER".to_vec()]);
+            }
+            assert!(active_roles(replacement).is_empty());
+            assert!(!crate::chain_identity::is_current_cid_wallet(first, main, Some([replacement, second])));
+        }
+        #[test]
         fn state_hash_matches_role_registration_contract_and_has_no_wallet_dimension() {
             let mut s = fixture();
             let expected = entitybase::institution_governance::registration_state_hash(

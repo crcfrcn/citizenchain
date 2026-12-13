@@ -449,14 +449,14 @@ fn automatic_case(refund: bool) {
                         Some(if refund { 10_000 } else { 1_000_000 }),
                     )
                     .unwrap();
-                    let material = chain_signing::build_signing_material_from_call(
+                    let material = runtime::transaction::build_signing_material_from_call(
                         transaction::decode_request(&req).unwrap(),
                         a,
                         req.nonce,
                         1,
                         1,
                     );
-                    let sig = chain_signing::sign_material_with_pair(&material, &pair());
+                    let sig = runtime::transaction::sign_material_with_pair(&material, &pair());
                     let raw =
                         transaction::assemble(&req, &format!("0x{}", hex::encode(sig.0))).unwrap();
                     let hash = service.track(&req, &raw, from).unwrap();
@@ -471,15 +471,15 @@ fn automatic_case(refund: bool) {
                             remark: vec![1],
                         });
                         let material =
-                            chain_signing::build_signing_material_from_call(remark, b, 0, 1, 1);
-                        let sig = chain_signing::sign_material_with_pair(&material, &pair());
-                        let tx = chain_signing::assemble_signed_extrinsic(
+                            runtime::transaction::build_signing_material_from_call(remark, b, 0, 1, 1);
+                        let sig = runtime::transaction::sign_material_with_pair(&material, &pair());
+                        let tx = runtime::transaction::assemble_signed_extrinsic(
                             material,
                             pair().public(),
                             sig,
                         );
                         nodes.borrow_mut()[1]
-                            .submit(&chain_signing::signed_extrinsic_hex(&tx), Some(200_000))
+                            .submit(&runtime::transaction::signed_extrinsic_hex(&tx), Some(200_000))
                             .unwrap();
                     }
                     for _ in 0..80 {
@@ -601,7 +601,7 @@ fn foreign_asset_uses_only_selected_destination_and_its_issuer_then_settles_pare
                     )
                     .unwrap();
                     let material = transaction::material(&request).unwrap();
-                    let sig = chain_signing::sign_material_with_pair(&material, &pair());
+                    let sig = runtime::transaction::sign_material_with_pair(&material, &pair());
                     let raw = transaction::assemble(&request, &format!("0x{}", hex::encode(sig.0)))
                         .unwrap();
                     let from = (nodes.borrow()[source].states.len() - 1) as u32;

@@ -51,7 +51,6 @@ pub enum SigningCategory {
     SquareAccount,
     CitizenOccupy,
     CitizenRebind,
-    SwitchDefaultAccount,
     MlsDeviceBind,
     Publish,
     NodeDeploy,

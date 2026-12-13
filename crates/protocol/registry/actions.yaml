@@ -147,24 +147,6 @@
     - batch_id
     - contact_list
 
-# 原默认账户签署完整的新顺序，仅授权本机切换。 / The former default account signs the full new order for a local switch.
-- action_key: switch_default_account
-  action_code: 12
-  action_label_zh: 切换默认账户
-  kind: offchain_sign
-  qr_kind: sign_request
-  pallet:
-  call:
-  decoder: switch_default_account
-  hash_only_allowed: false
-  signing_category: switch_default_account
-  required_fields:
-    - genesis_hash
-    - current_default_account_id
-    - new_default_account_id
-    - account_count
-    - expires_at
-
 # CID 绑定账户按 0x1C 域登记同一 MLS 公钥。冷热钱包签相同字节。 / The CID-bound account registers the same MLS key under 0x1C. Both wallet modes sign the same bytes.
 - action_key: mls_device_bind
   action_code: 13

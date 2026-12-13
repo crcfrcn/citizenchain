@@ -903,7 +903,7 @@ fn remark_extrinsic(
     let mut body = raw.as_slice();
     let length = <codec::Compact<u32> as codec::Decode>::decode(&mut body).unwrap();
     assert_eq!(length.0 as usize, body.len());
-    assert_eq!(&body[..2], &[0x45, chain_signing::mldsa::EXTENSION_VERSION]);
+    assert_eq!(&body[..2], &[0x45, runtime::transaction::mldsa::EXTENSION_VERSION]);
     sp_runtime::OpaqueExtrinsic::try_from_encoded_extrinsic(&raw)
         .expect("decode opaque remark extrinsic")
 }
@@ -1044,7 +1044,7 @@ fn wasm_upgrade_call(code: Vec<u8>) -> runtime::RuntimeCall {
 
 fn signed_test_call(call: runtime::RuntimeCall, nonce: u32) -> sp_runtime::OpaqueExtrinsic {
     let alice = sr25519::Pair::from_string("//Alice", None).unwrap();
-    let extrinsic = chain_signing::build_signed_extrinsic_with_pair(
+    let extrinsic = runtime::transaction::build_signed_extrinsic_with_pair(
         call, sp_core::H256::repeat_byte(1), nonce,
         runtime::VERSION.spec_version, runtime::VERSION.transaction_version, &alice,
     );
@@ -1203,7 +1203,7 @@ fn rejected_wasm_is_attributed_without_committing_or_removing_legal_upgrades() {
     let params = sp_state_machine::BasicExternalities::new(config.chain_spec.as_storage_builder().build_storage().unwrap())
         .execute_with(|| runtime::Difficulty::active_params().encode());
     let signed = |code: Vec<u8>, nonce| -> sp_runtime::OpaqueExtrinsic {
-        chain_signing::build_signed_extrinsic_with_pair(decoded_upgrade_call(cid.clone(), role.clone(), code, &params),
+        runtime::transaction::build_signed_extrinsic_with_pair(decoded_upgrade_call(cid.clone(), role.clone(), code, &params),
             parent, nonce, version.spec_version, version.transaction_version,
             &sr25519::Pair::from_string("//Alice", None).unwrap()).into()
     };

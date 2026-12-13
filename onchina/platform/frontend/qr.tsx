@@ -1,7 +1,7 @@
 import { blake2b } from '@noble/hashes/blake2.js';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ReactNode } from 'react';
-import { ScannerView, createQrAssembler, SigningQr } from '@gmb/scanner-react';
+import { ScannerView, createQrAssembler, SigningQr } from '@gmb/protocol';
 import { Button, Typography, Modal } from 'antd';
 import { ScanOutlined } from '@ant-design/icons';
 import { CID_MODAL_Z_INDEX, notice } from './controls';
@@ -695,7 +695,6 @@ export interface CitizenSignaturePanelProps {
   qrTitle?: string;
   scannerTitle?: string;
   qrValue?: string | null;
-  frameControlsBelow?: boolean;
   qrHint?: ReactNode;
   scannerHint?: ReactNode;
   primaryActionText?: string;
@@ -719,7 +718,6 @@ export function CitizenSignaturePanel({
   qrTitle = '签名二维码',
   scannerTitle = '扫码窗口',
   qrValue,
-  frameControlsBelow = false,
   qrHint,
   scannerHint = '开启摄像头扫描已签名的二维码',
   primaryActionText,
@@ -793,9 +791,7 @@ export function CitizenSignaturePanel({
         <Typography.Text strong style={{ fontSize: 14, marginBottom: 16, color: '#374151' }}>
           {qrTitle}
         </Typography.Text>
-        {frameControlsBelow
-          ? <SigningQr value={qrValue || 'ONCHINA_QR_PLACEHOLDER'} renderFrame={renderFrame} />
-          : renderFrame(<SigningQr value={qrValue || 'ONCHINA_QR_PLACEHOLDER'} />)}
+        <SigningQr value={qrValue || 'ONCHINA_QR_PLACEHOLDER'} renderFrame={renderFrame} />
 
         <div style={{ marginTop: 14, textAlign: 'center' }}>
           <Typography.Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 12 }}>
@@ -1126,7 +1122,7 @@ export interface UseChainSignResult {
   chainSignModal: ReactNode;
 }
 
-export function useChainSign(title = '管理员公民钱包签名', frameControlsBelow = false): UseChainSignResult {
+export function useChainSign(title = '管理员公民钱包签名'): UseChainSignResult {
   const [pending, setPending] = useState<PendingChainSign | null>(null);
   const [scanning, setScanning] = useState(false);
   const current = useRef<PendingChainSign | null>(null);
@@ -1211,7 +1207,6 @@ export function useChainSign(title = '管理员公民钱包签名', frameControl
     <CitizenSignatureModal
       title={pending?.options?.title ?? title}
       open={!!pending}
-      frameControlsBelow={frameControlsBelow}
       onCancel={onCancel}
       qrTitle={pending?.options?.qrTitle ?? "链交易签名二维码"}
       qrValue={pending?.signRequest ?? undefined}

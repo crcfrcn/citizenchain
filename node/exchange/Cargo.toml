@@ -31,7 +31,6 @@ nodedesktop = { path = "../desktop" }
 nodecontrol = { path = "../control" }
 primitives = { path = "../../runtime/primitives" }
 runtime = { workspace = true }
-chain-signing = { path = "../../crates/signing" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, default-features = true }
 scale-value = "=0.18.2"

@@ -943,8 +943,16 @@ export function LoginView({ onPersonalLogin }: { onPersonalLogin?: (auth: Person
         origin,
         sessionId: sessionId,
       });
-      setSelectedCandidateId(challenge.candidates[0]?.cid ?? '');
-      setPendingChoice(challenge);
+      const first = challenge.candidates[0];
+      const timestamp = Math.floor(Date.now() / 1000);
+      if (challenge.expiresAt <= timestamp) throw new Error('二维码已过期，请重新识别账户码');
+      setSelectedCandidateId(first?.cid ?? '');
+      if (challenge.candidates.length === 1 && first?.kind === 'personal') {
+        setNow(timestamp);
+        setPendingQrLogin(challenge);
+      } else {
+        setPendingChoice(challenge);
+      }
     } catch (err) {
       notice.error(err, '账户码读取失败');
       setPendingQrLogin(null);

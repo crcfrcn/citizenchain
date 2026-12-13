@@ -17,7 +17,7 @@
     "test:metamask": "node --test tests/metamask.test.mjs"
   },
   "dependencies": {
-    "@gmb/scanner-react": "file:../../crates/scanner",
+    "@gmb/protocol": "file:../../crates/protocol",
     "@noble/hashes": "2.0.1",
     "@tauri-apps/api": "2.11.1",
     "@tauri-apps/plugin-dialog": "2.6.0",

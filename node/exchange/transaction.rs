@@ -35,8 +35,8 @@ pub(crate) fn review(call: &runtime::RuntimeCall) -> Result<Value, String> {
         _ => Err("只允许跨链转账或上游兑换调用".into()),
     }
 }
-pub(crate) fn material(request: &Prepared) -> Result<chain_signing::SigningMaterial, String> {
-    let call = chain_signing::decode_runtime_call(&hex_bytes(&request.call_hex)?)?;
+pub(crate) fn material(request: &Prepared) -> Result<runtime::transaction::SigningMaterial, String> {
+    let call = runtime::transaction::decode_runtime_call(&hex_bytes(&request.call_hex)?)?;
     if review(&call)? != request.review
         || !runtime::configs::exchange_same_account(
             &sp_runtime::AccountId32::new(*request.account.as_fixed_bytes()),
@@ -45,7 +45,7 @@ pub(crate) fn material(request: &Prepared) -> Result<chain_signing::SigningMater
     {
         return Err("审阅字段与调用不一致".into());
     }
-    let result = chain_signing::build_signing_material_from_call(
+    let result = runtime::transaction::build_signing_material_from_call(
         call,
         request.genesis,
         request.nonce,
@@ -127,13 +127,13 @@ pub fn prepare_call(
     let fee = quote_call(url, at, &call)?.to_string();
     let pq_registered = !storage(
         url,
-        &chain_signing::mldsa::PqPublicKey::<runtime::Runtime>::hashed_key_for(AccountId32::new(
+        &runtime::transaction::mldsa::PqPublicKey::<runtime::Runtime>::hashed_key_for(AccountId32::new(
             *account.as_fixed_bytes(),
         )),
         at,
     )?
     .is_null();
-    let m = chain_signing::build_signing_material_from_call(
+    let m = runtime::transaction::build_signing_material_from_call(
         call.clone(),
         endpoint.genesis,
         nonce,
@@ -161,7 +161,7 @@ pub fn prepare_call(
 /// 宿主提供已验证快照，避免RPC处理器再同步调用自身HTTPS。 / Hosts supply a verified snapshot instead of synchronously calling their own HTTPS RPC.
 pub fn decode_request(request: &Prepared) -> Result<runtime::RuntimeCall, String> {
     material(request)?;
-    chain_signing::decode_runtime_call(&hex_bytes(&request.call_hex)?)
+    runtime::transaction::decode_runtime_call(&hex_bytes(&request.call_hex)?)
 }
 /// 冷签会话必须签署制备时的同一份材料，避免刷新nonce后错记恢复任务。 / A cold session must sign the exact prepared material, including its nonce.
 pub(crate) fn validate_cold_context(
@@ -212,7 +212,7 @@ pub fn validate_request(url: &str, request: &Prepared) -> Result<runtime::Runtim
         return Err("账户nonce已变化，请重新制备".into());
     }
     let at = finalized(url)?;
-    let call = chain_signing::decode_runtime_call(&hex_bytes(&request.call_hex)?)?;
+    let call = runtime::transaction::decode_runtime_call(&hex_bytes(&request.call_hex)?)?;
     if version(url, at)? != (request.spec_version, request.transaction_version)
         || quote_call(url, at, &call)?.to_string() != request.fee
     {
@@ -231,7 +231,7 @@ pub fn sign(request: &Prepared, scheme: &str, key_file: &Path) -> Result<String,
             if pair.public().0 != *request.account.as_fixed_bytes() {
                 return Err("签名密钥与发送账户不匹配".into());
             }
-            chain_signing::sign_material_with_pair(&m, &pair).0.to_vec()
+            runtime::transaction::sign_material_with_pair(&m, &pair).0.to_vec()
         }
         "mldsa65" => {
             let mut seed = Zeroizing::new([0u8; 32]);
@@ -240,27 +240,27 @@ pub fn sign(request: &Prepared, scheme: &str, key_file: &Path) -> Result<String,
                 seed.as_mut(),
             )
             .map_err(|_| "ML-DSA账户child须为32字节hex")?;
-            let (public, signature) = chain_signing::mldsa::sign_with_public(
+            let (public, signature) = runtime::transaction::mldsa::sign_with_public(
                 &seed,
                 &m.signing_message(request.account.as_fixed_bytes()),
             )?;
-            if chain_signing::mldsa::account_id(&public) != *request.account.as_fixed_bytes() {
+            if runtime::transaction::mldsa::account_id(&public) != *request.account.as_fixed_bytes() {
                 return Err("签名密钥与发送账户不匹配".into());
             }
-            chain_signing::mldsa::encode_pq_signature(&public, &signature)
+            runtime::transaction::mldsa::encode_pq_signature(&public, &signature)
         }
         _ => return Err("签名算法须为sr25519或mldsa65".into()),
     };
     Ok(format!("0x{}", hex::encode(wire)))
 }
 pub fn assemble(request: &Prepared, signature: &str) -> Result<String, String> {
-    let extrinsic = chain_signing::assemble_account_signed_extrinsic(
+    let extrinsic = runtime::transaction::assemble_account_signed_extrinsic(
         material(request)?,
         *request.account.as_fixed_bytes(),
         &hex_bytes(signature)?,
         request.pq_registered,
     )?;
-    Ok(chain_signing::signed_extrinsic_hex(&extrinsic))
+    Ok(runtime::transaction::signed_extrinsic_hex(&extrinsic))
 }
 pub fn submit_signed(url: &str, request: &Prepared, signature: &str) -> Result<Value, String> {
     let endpoint = Endpoint::new(url)?;
@@ -268,14 +268,24 @@ pub fn submit_signed(url: &str, request: &Prepared, signature: &str) -> Result<V
         return Err("发送链创世身份与签名请求不一致".into());
     }
     let at = finalized(url)?;
-    let call = validate_request(url, request)?;
-    if version(url, at)? != (request.spec_version, request.transaction_version)
-        || quote_call(url, at, &call)?.to_string() != request.fee
-    {
-        return Err("链上版本或费用已变化，请重新制备并签名".into());
-    }
+    let height = *header(url, at)?.number();
+    let call = decode_request(request)?;
     let encoded = assemble(request, signature)?;
-    let mut result = endpoint.submit_encoded(&encoded, at, *header(url, at)?.number())?;
+    let current_nonce: u32 = serde_json::from_value(rpc(
+        url, "system_accountNextIndex", json!([AccountId32::new(*request.account.as_fixed_bytes())]),
+    )?).map_err(|e| e.to_string())?;
+    let can_submit = current_nonce == request.nonce
+        && version(url, at)? == (request.spec_version, request.transaction_version)
+        && quote_call(url, at, &call)?.to_string() == request.fee;
+    let mut result = if can_submit {
+        endpoint.submit_encoded(&encoded, height)?
+    } else {
+        // 重启后只能认原签名交易，查询不到时报告原哈希，由调用方处理。 / After a restart, look up only the original signed transaction.
+        let hash = signed_hash(&encoded)?;
+        endpoint.recover_recent(&encoded, height)?.ok_or_else(|| {
+            format!("nonce、链上版本或费用已变化；最近 256 个最终块未查到原交易 {hash}")
+        })?
+    };
     let block: H256 =
         serde_json::from_value(result["finalizedBlock"].clone()).map_err(|e| e.to_string())?;
     let index = u32::try_from(result["extrinsicIndex"].as_u64().ok_or("缺少交易索引")?)
@@ -470,7 +480,7 @@ fn request_key(request: &Prepared) -> Result<String, String> {
         ))
     ))
 }
-fn fresh_pending(encoded: String, from: u32) -> Result<Pending, String> {
+pub(crate) fn fresh_pending(encoded: String, from: u32) -> Result<Pending, String> {
     Ok(Pending {
         hash: signed_hash(&encoded)?,
         encoded,
@@ -815,8 +825,25 @@ impl Service {
                         return Ok(());
                     }
                 }
-                retry_encoded(&endpoint, &mut job.pending)?;
-                return Ok(());
+                match retry_encoded(&endpoint, &mut job.pending) {
+                    Ok(()) => return Ok(()),
+                    Err(BroadcastError::Unconfirmed(error)) => return Err(error),
+                    Err(BroadcastError::Rejected(reason)) => {
+                        // 新的最终块可能已包含原交易，先按原字节复查。 / Check the original bytes again before concluding rejection.
+                        job.confirmed = poll_confirmation(&endpoint, &mut job.pending)?;
+                        if job.confirmed.is_none() {
+                            let head = finalized(&endpoint.url)?;
+                            if job.pending.cursor > *header(&endpoint.url, head)?.number() {
+                                job.outcome = Some(Outcome {
+                                    success: false,
+                                    refunded: false,
+                                    message: format!("交易池拒绝原交易 {}: {reason}", job.pending.hash),
+                                });
+                            }
+                            return Ok(());
+                        }
+                    }
+                }
             }
         }
         let confirmed = job.confirmed.as_ref().unwrap();
@@ -943,9 +970,9 @@ impl Service {
         let extrinsic =
             runtime::UncheckedExtrinsic(sp_runtime::generic::UncheckedExtrinsic::new_transaction(
                 call.clone(),
-                chain_signing::build_tx_extension(0),
+                runtime::transaction::build_tx_extension(0),
             ));
-        let encoded = chain_signing::signed_extrinsic_hex(&extrinsic);
+        let encoded = runtime::transaction::signed_extrinsic_hex(&extrinsic);
         let mut pending = fresh_pending(encoded, from)?;
         pending.next_submit = 0;
         {
@@ -1097,21 +1124,13 @@ pub(crate) fn poll_confirmation(
     }
     Ok(None)
 }
-fn retry_encoded(endpoint: &Endpoint, pending: &mut Pending) -> Result<(), String> {
+fn retry_encoded(endpoint: &Endpoint, pending: &mut Pending) -> Result<(), BroadcastError> {
     if now_seconds() < pending.next_submit {
         return Ok(());
     }
-    check_step()?;
+    check_step().map_err(BroadcastError::Unconfirmed)?;
     pending.next_submit = now_seconds() + 5;
-    let returned = rpc(
-        &endpoint.url,
-        "author_submitExtrinsic",
-        json!([pending.encoded]),
-    )?;
-    if returned.as_str() != Some(pending.hash.as_str()) {
-        return Err("提交应答与确切签名交易哈希不一致；继续核对原交易".into());
-    }
-    Ok(())
+    endpoint.broadcast(&pending.encoded, &pending.hash)
 }
 fn protocol_slot(chain: H256, call: &runtime::RuntimeCall) -> Result<String, String> {
     let runtime::RuntimeCall::CrossChain(call) = call else {

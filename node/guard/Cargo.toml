@@ -17,7 +17,6 @@ workspace = true
 [dependencies]
 sc-service = { workspace = true, default-features = true, optional = true }
 async-trait = { workspace = true }
-chain-signing = { path = "../../crates/signing" }
 codec = { workspace = true, default-features = true }
 electionvote = { path = "../../runtime/votingengine/electionvote", default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase", default-features = true }

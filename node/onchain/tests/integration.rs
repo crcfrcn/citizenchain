@@ -28,7 +28,7 @@ fn transfer_amounts_fees_and_cold_call_match_runtime() {
         });
         // 冷签二维码中的调用必须是当前 Runtime 的真实调用编码，不只比较自制字节偏移。 / The call in the cold QR code must be the real call encoding of the current Runtime, and not only compare the self-made byte offset.
         assert_eq!(bytes, call.encode());
-        let material = chain_signing::build_signing_material(&bytes, &[0; 32], 7, 1, 0).unwrap();
+        let material = runtime::transaction::build_signing_material(&bytes, &[0; 32], 7, 1, 0).unwrap();
         assert_eq!(material.call.encode(), bytes);
         let request = nodeclient::signing::QrSignRequest {
             proto: nodeclient::signing::QR_V1.into(),
@@ -59,10 +59,10 @@ fn official_batch_encoding_and_large_review_bind_every_item() {
         assert_eq!(&bytes[..2],&[27,call_index]);
         println!("UTILITY_GOLDEN {}",serde_json::json!({"name":match mode {TransferMode::Batch=>"batch",TransferMode::BatchAll=>"batch_all",_=>"force_batch"},"pallet_index":27,"call_index":call_index,"expected_call_data_hex":format!("0x{}",hex::encode(&bytes)),"fields":{"transfer_count":8,"amount_fen":"84000","fee_fen":"888"}}));
         assert_eq!(runtime::RuntimeCall::decode(&mut bytes.as_slice()).unwrap(),call);
-        let material=chain_signing::build_signing_material(&bytes,&[9;32],0,9,8).unwrap();
+        let material=runtime::transaction::build_signing_material(&bytes,&[9;32],0,9,8).unwrap();
         assert!(material.payload.len()>256);
         let mut changed=items.clone();changed[7].amount_fen="10501".into();
-        let other=chain_signing::build_signing_material(&build_transfer_call(mode,&changed).unwrap().encode(),&[9;32],0,9,8).unwrap();
+        let other=runtime::transaction::build_signing_material(&build_transfer_call(mode,&changed).unwrap().encode(),&[9;32],0,9,8).unwrap();
         assert_ne!(material.signing_message(&[1;32]),other.signing_message(&[1;32]));
         assert!(nodeclient::signing::chain_action_code(&bytes).is_ok());
     }

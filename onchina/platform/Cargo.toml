@@ -80,7 +80,6 @@ dashmap = "6.1"
 async-trait = "=0.1.92"
 
 # 链上共享原语（随 workspace 统一固定到已发布的 Polkadot SDK commit） / Share the original language on the chain (unified and fixed to the released Polkadot SDK commit with workspace)
-chain-signing = { path = "../../crates/signing" }
 qr-protocol = { path = "../../crates/protocol" } # 仓库级 QR_V1 协议真源 / Repository-level QR_V1 protocol true source
 sp-core = { workspace = true, default-features = true }
 sp-crypto-hashing = { workspace = true, default-features = true }

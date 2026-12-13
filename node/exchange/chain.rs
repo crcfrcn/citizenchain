@@ -197,59 +197,109 @@ impl Endpoint {
         let extrinsic =
             runtime::UncheckedExtrinsic(sp_runtime::generic::UncheckedExtrinsic::new_transaction(
                 call,
-                chain_signing::build_tx_extension(0),
+                runtime::transaction::build_tx_extension(0),
             ));
-        let encoded = chain_signing::signed_extrinsic_hex(&extrinsic);
-        self.submit_encoded(&encoded, before, start).map(|_| ())
+        let encoded = runtime::transaction::signed_extrinsic_hex(&extrinsic);
+        self.submit_encoded(&encoded, start).map(|_| ())
     }
     pub(crate) fn submit_encoded(
         &self,
         encoded: &str,
-        before: H256,
         start: u32,
     ) -> Result<Value, String> {
-        let dry_run = rpc(&self.url, "system_dryRun", json!([encoded, before]))?;
-        if dry_run.as_str() != Some("0x0000") {
-            return Err("跨链转发交易 dry-run 被拒绝".into());
-        }
-        let tx_hash = rpc(&self.url, "author_submitExtrinsic", json!([encoded]))?;
+        let mut pending = crate::transaction::fresh_pending(encoded.to_string(), start)?;
+        let tx_hash = pending.hash.clone();
+        let submission = self.broadcast(encoded, &tx_hash);
         let deadline = Instant::now() + Duration::from_secs(900);
-        let mut next = start.checked_add(1).ok_or("块高溢出")?;
         while Instant::now() < deadline {
-            let head = finalized(&self.url)?;
-            let height = *header(&self.url, head)?.number();
-            while next <= height {
-                let hash = hash_at(&self.url, next)?;
-                let block = rpc(&self.url, "chain_getBlock", json!([hash]))?;
-                let extrinsics = block["block"]["extrinsics"]
-                    .as_array()
-                    .ok_or("RPC区块交易无效")?;
-                if let Some(index) = extrinsics
-                    .iter()
-                    .position(|value| value.as_str() == Some(encoded))
-                {
-                    dispatch_result(&self.url, hash, index as u32)?;
-                    return Ok(
-                        json!({"txHash": tx_hash, "finalizedBlock": hash, "finalizedNumber": next, "extrinsicIndex": index}),
-                    );
+            match crate::transaction::poll_confirmation(self, &mut pending) {
+                Ok(Some(confirmed)) => return finalized_receipt(&tx_hash, confirmed),
+                Ok(None) => {
+                    if let Err(BroadcastError::Rejected(reason)) = &submission {
+                        let caught_up = finalized(&self.url)
+                            .and_then(|head| header(&self.url, head))
+                            .is_ok_and(|head| pending.cursor > *head.number());
+                        if caught_up {
+                            return Err(format!("交易池拒绝原交易 {tx_hash}: {reason}"));
+                        }
+                    }
                 }
-                next = next.checked_add(1).ok_or("块高溢出")?;
+                Err(error) => return Err(format!(
+                    "原交易 {tx_hash} 的结果暂无法确认（提交前最终块 {start}）: {error}"
+                )),
             }
             std::thread::sleep(Duration::from_secs(2));
         }
-        Err("转发交易等待最终确认超时，下一轮将按链上状态重试".into())
+        Err(format!("原交易 {tx_hash} 等待最终确认超时（提交前最终块 {start}）"))
+    }
+
+    pub(crate) fn broadcast(&self, encoded: &str, tx_hash: &str) -> Result<(), BroadcastError> {
+        let returned = rpc(&self.url, "author_submitExtrinsic", json!([encoded]))
+            .map_err(BroadcastError::from_rpc)?;
+        if returned.as_str() != Some(tx_hash) {
+            return Err(BroadcastError::Unconfirmed(
+                "提交应答与确切签名交易哈希不一致".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn recover_recent(&self, encoded: &str, height: u32) -> Result<Option<Value>, String> {
+        let mut pending = crate::transaction::fresh_pending(encoded.to_string(), height.saturating_sub(256))?;
+        while pending.cursor <= height {
+            let before = pending.cursor;
+            if let Some(confirmed) = crate::transaction::poll_confirmation(self, &mut pending)? {
+                return finalized_receipt(&pending.hash, confirmed).map(Some);
+            }
+            if pending.cursor == before {
+                return Err(format!("原交易 {} 的最终块扫描未推进", pending.hash));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn finalized_receipt(tx_hash: &str, confirmed: crate::transaction::Confirmed) -> Result<Value, String> {
+    if let Some(error) = confirmed.error {
+        return Err(format!("跨链转发交易 {tx_hash} 已最终确认但执行失败: {error}"));
+    }
+    Ok(json!({
+        "txHash": tx_hash, "finalizedBlock": confirmed.block,
+        "finalizedNumber": confirmed.number, "extrinsicIndex": confirmed.index
+    }))
+}
+
+#[derive(Debug)]
+pub(crate) enum BroadcastError {
+    Rejected(String),
+    Unconfirmed(String),
+}
+impl BroadcastError {
+    fn from_rpc(error: String) -> Self {
+        // 连接失败或重复导入不能证明交易未入块。 / Transport failure and duplicate import do not prove rejection.
+        if let Some(start) = error.find('{') {
+            if let Ok(raw) = serde_json::from_str::<Value>(&error[start..]) {
+                if raw["code"].as_i64() == Some(1010) {
+                    return Self::Rejected(raw["data"].as_str()
+                        .or_else(|| raw["message"].as_str())
+                        .unwrap_or("Invalid Transaction")
+                        .to_string());
+                }
+            }
+        }
+        Self::Unconfirmed(error)
+    }
+}
+impl From<BroadcastError> for String {
+    fn from(error: BroadcastError) -> Self {
+        match error {
+            BroadcastError::Rejected(reason) => format!("交易池拒绝: {reason}"),
+            BroadcastError::Unconfirmed(reason) => reason,
+        }
     }
 }
 
 // 以执行区块的真实元数据解码事件，各国治理事件的类型可独立演进。 / By decoding events by the real metadata of the execution block, the types of governance events in each country can evolve independently.
-pub(crate) fn dispatch_result(url: &str, block: H256, index: u32) -> Result<(), String> {
-    if execution_succeeded(url, block, index)? {
-        Ok(())
-    } else {
-        Err("跨链转发交易已最终确认但执行失败".into())
-    }
-}
-
 pub(crate) fn execution_succeeded(url: &str, block: H256, index: u32) -> Result<bool, String> {
     let parent = *header(url, block)?.parent_hash();
     let bytes = unhex(&rpc(url, "state_getMetadata", json!([parent]))?)?;

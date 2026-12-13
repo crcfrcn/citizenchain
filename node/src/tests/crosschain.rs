@@ -61,7 +61,6 @@ impl ColdGateway {
             "state_call",
             "chain_getHeader",
             "author_submitExtrinsic",
-            "system_dryRun",
         ] {
             let sender = sender.clone();
             module
@@ -288,7 +287,9 @@ struct Chain {
 }
 impl Chain {
     fn new(handle: tokio::runtime::Handle, seed: u32, country: [u8; 2]) -> Self {
-        let mut config = test_config(&format!("crosschain-{seed}"), handle);
+        Self::with_config(test_config(&format!("crosschain-{seed}"), handle), seed, country)
+    }
+    fn with_config(mut config: Configuration, seed: u32, country: [u8; 2]) -> Self {
         let mut storage = config
             .chain_spec
             .as_storage_builder()
@@ -359,7 +360,8 @@ impl Chain {
             config.chain_spec.as_ref(),
         );
         let partial = crate::service::testing::new_partial_for_test(&config).unwrap();
-        let module = native(&partial);
+        let mut module = native(&partial);
+        module.extensions_mut().insert(sc_rpc_api::DenyUnsafe::Yes);
         let importer = Some(Self::importer(&partial, identity, genesis.clone()));
         println!("隔离链 {:?} 已初始化真实WASM与归档库", country);
 
@@ -573,7 +575,9 @@ impl Chain {
             self.identity,
             self.genesis.clone(),
         ));
-        self.module = Some(native(&partial));
+        let mut module = native(&partial);
+        module.extensions_mut().insert(sc_rpc_api::DenyUnsafe::Yes);
+        self.module = Some(module);
         self.partial = Some(partial);
     }
 }
@@ -637,7 +641,7 @@ fn cold_swaps(
             )
             .unwrap();
         let nonce = value.as_u64().unwrap() as u32;
-        let tx = chain_signing::build_signed_extrinsic_local(
+        let tx = runtime::transaction::build_signed_extrinsic_local(
             runtime::RuntimeCall::AssetConversion(call),
             local,
             nonce,
@@ -752,6 +756,114 @@ fn cold_swaps(
 }
 
 #[test]
+fn safe_rpc_submission_checks_pool_and_finalized_events() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let handle = rt.handle().clone();
+    let chain = Rc::new(RefCell::new({
+        let _entered = rt.enter();
+        // 创世存储用原生夹具快速准备，入池和入块仍执行实际 Wasm。
+        // Prepare genesis storage natively; pool validation and block execution still use Wasm.
+        use sp_runtime::BuildStorage;
+        let wasm = runtime::WASM_BINARY.unwrap();
+        let spec = crate::chain::ChainSpec::builder(wasm, crate::chain::Extensions::default())
+            .with_name("Safe RPC acceptance")
+            .with_id("ethereum-rpc-acceptance")
+            .with_chain_type(ChainType::Development)
+            .build();
+        let mut config = test_config_with_spec(
+            "safe-rpc", handle.clone(), rpc_test_directory("safe-rpc"), Box::new(spec),
+        );
+        let mut genesis = runtime::RuntimeGenesisConfig::default();
+        genesis.balances.balances = vec![(Sr25519Keyring::Alice.to_account_id(), 1_000_000_000_000)];
+        let mut storage = genesis.build_storage().unwrap();
+        storage.top.insert(
+            sp_storage::well_known_keys::CODE.to_vec(),
+            wasm.to_vec(),
+        );
+        config.chain_spec.set_storage(storage);
+        Chain::with_config(config, 39, *b"AA")
+    }));
+    let mut chain_ref = chain.borrow_mut();
+    let refused = chain_ref.rpc(&handle, "system_dryRun", serde_json::json!(["0x"]));
+    assert!(refused.unwrap_err().contains("-32601"), "隔离节点必须禁用对外模拟 RPC");
+
+    let client = &chain_ref.partial.as_ref().unwrap().client;
+    let genesis = chain_ref.id();
+    let xt = native_remark(client, 0);
+    let bytes = format!("0x{}", hex::encode(xt.encode()));
+    let expected_hash = tx::signed_hash(&bytes).unwrap();
+    assert_eq!(
+        chain_ref.rpc(&handle, "author_submitExtrinsic", serde_json::json!([bytes])).unwrap(),
+        serde_json::json!(expected_hash),
+    );
+    assert!(chain_ref.events().iter().any(|record| matches!(
+        &record.event,
+        runtime::RuntimeEvent::System(frame_system::Event::ExtrinsicSuccess { .. })
+    )));
+    let stale_bytes = blockchain_harness::alice_system_remark_extrinsic_hex(
+        &format!("{genesis:?}"),
+        0,
+        runtime::VERSION.spec_version,
+        runtime::VERSION.transaction_version,
+        b"old nonce",
+    ).unwrap();
+    let stale = chain_ref.rpc(&handle, "author_submitExtrinsic", serde_json::json!([stale_bytes])).unwrap_err();
+    assert!(stale.contains("1010") && stale.contains("Transaction is outdated"), "{stale}");
+    assert_eq!(chain_ref.finalized_number(), 1);
+    chain_ref.restart(&rt);
+    let block = chain_ref.rpc(&handle, "chain_getBlockHash", serde_json::json!([1])).unwrap();
+    let body = chain_ref.rpc(&handle, "chain_getBlock", serde_json::json!([block])).unwrap();
+    assert!(body["block"]["extrinsics"].as_array().unwrap().iter().any(|raw|
+        tx::signed_hash(raw.as_str().unwrap()).as_deref() == Ok(expected_hash.as_str())
+    ));
+    drop(chain_ref);
+
+    let node = chain.clone();
+    let clock = handle.clone();
+    testing::with_rpc(
+        move |url, method, params| {
+            assert_eq!(url, "https://isolated-0");
+            node.borrow_mut().rpc(&clock, method, params)
+        },
+        || {
+            use runtime::{configs::ExchangeAsset, pallet_asset_conversion::Call};
+            let account = H256::from(Sr25519Keyring::Alice.public().0);
+            let request = tx::prepare_call(
+                "https://isolated-0",
+                account,
+                runtime::RuntimeCall::AssetConversion(Call::swap_exact_tokens_for_tokens {
+                    path: vec![Box::new(ExchangeAsset::Native), Box::new(ExchangeAsset::WithId(7))],
+                    amount_in: 1_000,
+                    amount_out_min: 1,
+                    send_to: Sr25519Keyring::Alice.to_account_id(),
+                    keep_alive: true,
+                }),
+            ).unwrap();
+            assert_eq!(request.genesis, genesis);
+            let material = runtime::transaction::build_signing_material(
+                &hex::decode(&request.call_hex[2..]).unwrap(),
+                request.genesis.as_fixed_bytes(),
+                request.nonce,
+                request.spec_version,
+                request.transaction_version,
+            ).unwrap();
+            let signature = runtime::transaction::sign_material_with_pair(&material, &Sr25519Keyring::Alice.pair());
+            let bad = format!("0x{}", "00".repeat(64));
+            assert!(tx::submit_signed("https://isolated-0", &request, &bad).unwrap_err().contains("signature rejected"));
+            assert_eq!(chain.borrow().finalized_number(), 1);
+
+            // 不存在交易池的兑换应由 Runtime 记失败事件，提交器按最终结果返回失败。 / A swap with no liquidity pool must fail on-chain.
+            let error = tx::submit_signed("https://isolated-0", &request, &format!("0x{}", hex::encode(signature.0))).unwrap_err();
+            assert!(error.contains("已最终确认但执行失败"), "{error}");
+            assert_eq!(chain.borrow().finalized_number(), 2);
+        },
+    );
+    let root = chain.borrow().config.base_path.path().to_path_buf();
+    drop(chain);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
     assert!(runtime::WASM_BINARY.is_some(), "U7验收必须嵌入本次源码WASM");
     let marker = b"cc58/test-registration-enabled";
@@ -773,6 +885,8 @@ fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
         ]
     }));
     let cold = ColdGateway::new(&rt);
+    let refused = chains.borrow_mut()[0].rpc(&handle, "system_dryRun", serde_json::json!(["0x"]));
+    assert!(refused.unwrap_err().contains("-32601"), "隔离节点必须禁用对外模拟 RPC");
     let roots = Rc::new(RefCell::new(Vec::new()));
     let node = chains.clone();
     let clock = handle.clone();
@@ -832,7 +946,7 @@ fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
                     if let Some(cold) = &cold {
                         return cold.submit(&chains, &handle, index, &request).unwrap();
                     }
-                    let material = chain_signing::build_signing_material(
+                    let material = runtime::transaction::build_signing_material(
                         &hex::decode(&request.call_hex[2..]).unwrap(),
                         request.genesis.as_fixed_bytes(),
                         request.nonce,
@@ -840,7 +954,7 @@ fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
                         request.transaction_version,
                     )
                     .unwrap();
-                    let signature = chain_signing::sign_material_with_pair(
+                    let signature = runtime::transaction::sign_material_with_pair(
                         &material,
                         &Sr25519Keyring::Alice.pair(),
                     );
@@ -919,7 +1033,7 @@ fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
             if let Some(cold) = &cold {
                 cold.submit(&chains, &handle, 2, &local).unwrap();
             } else {
-                let material = chain_signing::build_signing_material(
+                let material = runtime::transaction::build_signing_material(
                     &hex::decode(&local.call_hex[2..]).unwrap(),
                     local.genesis.as_fixed_bytes(),
                     local.nonce,
@@ -927,7 +1041,7 @@ fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
                     local.transaction_version,
                 )
                 .unwrap();
-                let signature = chain_signing::sign_material_with_pair(
+                let signature = runtime::transaction::sign_material_with_pair(
                     &material,
                     &Sr25519Keyring::Alice.pair(),
                 );

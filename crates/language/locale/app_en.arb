@@ -2502,15 +2502,6 @@
       }
     }
   },
-  "reviewSwitchTheDefaultAccount": "Switch the default account on this device to {arg0}",
-  "@reviewSwitchTheDefaultAccount": {
-    "description": "把设备默认账户切换为 {arg0}",
-    "placeholders": {
-      "arg0": {
-        "type": "String"
-      }
-    }
-  },
   "reviewRegisterThisDeviceS": "Register this device''s MLS public key for {arg0}",
   "@reviewRegisterThisDeviceS": {
     "description": "登记 {arg0} 的本机MLS公钥",
@@ -3395,10 +3386,6 @@
   "@reviewSigningRefusedTheContact": {
     "description": "联系人删除账户与签名请求不一致，已拒绝签名"
   },
-  "reviewSigningRefusedTheOriginal": "Signing refused. The original default account or expiration differs from the signing request.",
-  "@reviewSigningRefusedTheOriginal": {
-    "description": "原默认账户或过期时间与签名请求不一致，已拒绝签名"
-  },
   "reviewSigningRefusedTheMls": "Signing refused. The MLS registration account or issue time differs from the signing request.",
   "@reviewSigningRefusedTheMls": {
     "description": "MLS登记账户或签发时间与签名请求不一致，已拒绝签名"
@@ -3454,10 +3441,6 @@
   "reviewConfirmAccountRebindingBy": "Confirm account rebinding by the registry",
   "@reviewConfirmAccountRebindingBy": {
     "description": "注册局换绑账户确认"
-  },
-  "reviewSwitchDefaultAccount": "Switch default account",
-  "@reviewSwitchDefaultAccount": {
-    "description": "切换默认账户"
   },
   "reviewRegisterMlsDevice": "Register MLS device",
   "@reviewRegisterMlsDevice": {
@@ -3956,10 +3939,6 @@
   "@reviewCurrentLinkedAccount": {
     "description": "当前绑定账户"
   },
-  "reviewPreviousDefaultAccount": "Previous default account",
-  "@reviewPreviousDefaultAccount": {
-    "description": "原默认账户"
-  },
   "reviewNodeCategory": "Node category",
   "@reviewNodeCategory": {
     "description": "节点类别"
@@ -4084,10 +4063,6 @@
   "reviewNewClearingBankCid": "New clearing bank CID",
   "@reviewNewClearingBankCid": {
     "description": "新清算行CID"
-  },
-  "reviewNewDefaultAccount": "New default account",
-  "@reviewNewDefaultAccount": {
-    "description": "新默认账户"
   },
   "reviewNewDomain": "New domain",
   "@reviewNewDomain": {

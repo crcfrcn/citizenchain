@@ -164,11 +164,11 @@ fn reader_model(unavailable: bool) -> (RpcModule<()>, Arc<std::sync::Mutex<Vec<H
         if n==80 {body.push(format!("0x{historical}"));}
         if n==81 {
             let call=runtime::RuntimeCall::System(frame_system::Call::remark{remark:b"reader".to_vec()});
-            let xt=chain_signing::build_signed_extrinsic_with_pair(call.clone(),genesis,0,5,4,&Sr25519Keyring::Alice.pair());
+            let xt=runtime::transaction::build_signed_extrinsic_with_pair(call.clone(),genesis,0,5,4,&Sr25519Keyring::Alice.pair());
             body.push(format!("0x{}",hex::encode(xt.encode())));
             // 公开固定测试种子；只验证读取First/Stored布局，不触达链上状态。 / Open fixed test seeds; only verify and read the First/Stored layout, and do not touch the status on the chain.
             for (nonce,first) in [(0,true),(1,false)] {
-                let xt=chain_signing::build_pq_signed_extrinsic(call.clone(),genesis,nonce,5,4,&[7;32],first);
+                let xt=runtime::transaction::build_pq_signed_extrinsic(call.clone(),genesis,nonce,5,4,&[7;32],first);
                 body.push(format!("0x{}",hex::encode(xt.encode())));
             }
         }
@@ -4186,7 +4186,7 @@ async fn citizen_wallet_rebindings_finalize_over_real_node_consensus() {
             cid_number: cid.clone(), slot, expires_at,
             current_account_signature: wallets[old].sign(&message).0.to_vec().try_into().unwrap(),
         });
-        let tx = chain_signing::build_signed_extrinsic_with_pair(
+        let tx = runtime::transaction::build_signed_extrinsic_with_pair(
             call, genesis, 0, runtime::VERSION.spec_version, runtime::VERSION.transaction_version,
             &wallets[new],
         );

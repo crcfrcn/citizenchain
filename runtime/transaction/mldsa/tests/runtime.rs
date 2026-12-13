@@ -149,7 +149,7 @@ fn sr_uses_only_v5_and_is_rejected_in_operation() {
         let _ = Balances::make_free_balance_be(&account, 100_000);
         let call = RuntimeCall::System(frame_system::Call::remark { remark: vec![1] });
         let transaction =
-            chain_signing::build_signed_extrinsic_local(call, System::block_hash(0), 0, &pair);
+            runtime::transaction::build_signed_extrinsic_local(call, System::block_hash(0), 0, &pair);
         let encoded = transaction.encode();
         let mut body = encoded.as_slice();
         let _ = codec::Compact::<u32>::decode(&mut body).unwrap();
@@ -234,7 +234,7 @@ fn sr_v5_transfer_keeps_the_original_amount_fee_nonce_and_key_storage() {
         let call = RuntimeCall::Onchain(onchain::pallet::Call::transfer_with_remark {
             beneficiary_account_id: recipient.clone(), amount: 1, remark: Vec::new().try_into().unwrap(),
         });
-        let transaction = chain_signing::build_signed_extrinsic_local(call, System::block_hash(0), 0, &pair);
+        let transaction = runtime::transaction::build_signed_extrinsic_local(call, System::block_hash(0), 0, &pair);
         assert_eq!(Executive::apply_extrinsic(transaction.clone()), Ok(Ok(())));
         assert_eq!(Balances::free_balance(&source), 100_000 - 1 - primitives::fee_policy::calculate_onchain_fee(1));
         assert_eq!(Balances::free_balance(&recipient), 1_001);

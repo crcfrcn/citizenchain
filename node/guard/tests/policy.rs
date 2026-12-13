@@ -86,14 +86,14 @@ fn unit_code_updated_metadata() -> Vec<u8> {
 
 fn signed_transfer(amount: u128, remark: &[u8]) -> (Vec<sp_runtime::OpaqueExtrinsic>, AccountId32) {
     let pair = sr25519::Pair::from_seed(&[7u8; 32]);
-    let payer_account_id = chain_signing::account_id_from_public(pair.public());
+    let payer_account_id = runtime::transaction::account_id_from_public(pair.public());
     let call = RuntimeCall::Onchain(onchain::pallet::Call::transfer_with_remark {
         beneficiary_account_id: AccountId32::new([8u8; 32]),
         amount,
         remark: remark.to_vec().try_into().expect("remark fits"),
     });
     let xt =
-        chain_signing::build_signed_extrinsic_local(call, sp_core::H256::repeat_byte(1), 0, &pair);
+        runtime::transaction::build_signed_extrinsic_local(call, sp_core::H256::repeat_byte(1), 0, &pair);
     (vec![xt.into()], payer_account_id)
 }
 
@@ -190,13 +190,13 @@ fn ordinary_remark_fee_and_historical_blocks_use_the_parent_metadata() {
 fn voting_keeps_legal_business_execution_fee_events() {
     for execution_fee in [50, 150] {
         let pair = sr25519::Pair::from_seed(&[7; 32]);
-        let payer = chain_signing::account_id_from_public(pair.public());
+        let payer = runtime::transaction::account_id_from_public(pair.public());
         let call = RuntimeCall::InternalVote(internalvote::pallet::Call::cast {
             proposal_id: 7,
             ticket_claim: internalvote::InternalVoteTicketClaim::Personal,
             approve: true,
         });
-        let body = vec![chain_signing::build_signed_extrinsic_local(
+        let body = vec![runtime::transaction::build_signed_extrinsic_local(
             call,
             sp_core::H256::repeat_byte(1),
             0,
@@ -471,8 +471,8 @@ fn upgrade_block_events_use_parent_runtime_schema_without_skipping_fee_checks() 
 #[test]
 fn both_ml_proofs_keep_the_actual_fixed_transfer_fee_guard() {
     let child = [9; 32];
-    let payer = AccountId32::new(chain_signing::mldsa::account_id(
-        &chain_signing::mldsa::public_key(&child),
+    let payer = AccountId32::new(runtime::transaction::mldsa::account_id(
+        &runtime::transaction::mldsa::public_key(&child),
     ));
     let metadata = local_metadata();
     for first in [true, false] {
@@ -481,7 +481,7 @@ fn both_ml_proofs_keep_the_actual_fixed_transfer_fee_guard() {
             amount: 50_000,
             remark: Vec::new().try_into().unwrap(),
         });
-        let xt = chain_signing::build_pq_signed_extrinsic(
+        let xt = runtime::transaction::build_pq_signed_extrinsic(
             call,
             sp_core::H256::repeat_byte(1),
             0,
@@ -650,20 +650,20 @@ fn legacy_metadata() -> [Vec<u8>; 2] {
 #[test]
 fn historical_v4_uses_parent_metadata_and_keeps_every_fee_constraint() {
     let pair = sr25519::Pair::from_seed(&[7; 32]);
-    let payer = chain_signing::account_id_from_public(pair.public());
+    let payer = runtime::transaction::account_id_from_public(pair.public());
     let call = RuntimeCall::Onchain(onchain::pallet::Call::transfer_with_remark {
         beneficiary_account_id: AccountId32::new([8; 32]),
         amount: 50_000,
         remark: b"historical-v4".to_vec().try_into().unwrap(),
     });
-    let material = chain_signing::build_signing_material_from_call(
+    let material = runtime::transaction::build_signing_material_from_call(
         call,
         sp_core::H256::repeat_byte(1),
         0,
         3,
         2,
     );
-    let signature = chain_signing::sign_material_with_pair(&material, &pair);
+    let signature = runtime::transaction::sign_material_with_pair(&material, &pair);
     let call_bytes = material.call.encode();
     let legacy = sp_runtime::generic::UncheckedExtrinsic::<
         runtime::TransactionAddress,
@@ -895,7 +895,7 @@ fn execution_fees_follow_real_official_batch_results_and_reject_tampered_fee() {
         let storage=runtime::RuntimeGenesisConfig::default().build_storage().unwrap();
         sp_io::TestExternalities::new(storage).execute_with(|| {
             let pair=sr25519::Pair::from_seed(&[77;32]);
-            let payer=chain_signing::account_id_from_public(pair.public());
+            let payer=runtime::transaction::account_id_from_public(pair.public());
             let recipient=AccountId32::new([201;32]); let absent=AccountId32::new([202;32]);
             runtime::System::set_block_number(1);
             runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),payer.clone().into(),50_000).unwrap();
@@ -905,7 +905,7 @@ fn execution_fees_follow_real_official_batch_results_and_reject_tampered_fee() {
             let calls=if all_failed {vec![make(absent.clone(),1),make(absent,1)]} else {vec![make(recipient.clone(),100),make(absent,1),make(recipient,10_500)]};
             let encoded=(27u8,if atomic {2u8}else{4u8},calls).encode();
             let call=RuntimeCall::decode(&mut encoded.as_slice()).unwrap();
-            let body:Vec<sp_runtime::OpaqueExtrinsic>=vec![chain_signing::build_signed_extrinsic_local(call.clone(),sp_core::H256::repeat_byte(1),0,&pair).into()];
+            let body:Vec<sp_runtime::OpaqueExtrinsic>=vec![runtime::transaction::build_signed_extrinsic_local(call.clone(),sp_core::H256::repeat_byte(1),0,&pair).into()];
             let info=Default::default();
             let result=call.dispatch(runtime::RuntimeOrigin::signed(payer));
             runtime::System::note_applied_extrinsic(&result,info);
@@ -928,7 +928,7 @@ fn execution_fees_follow_real_official_batch_results_and_reject_tampered_fee() {
 #[test]
 fn exchange_guard_accepts_same_wallet_and_rejects_extra_transfer_fee() {
     let pair = sr25519::Pair::from_seed(&[7; 32]);
-    let payer = chain_signing::account_id_from_public(pair.public());
+    let payer = runtime::transaction::account_id_from_public(pair.public());
     let call = |to| {
         RuntimeCall::AssetConversion(
             runtime::pallet_asset_conversion::Call::swap_exact_tokens_for_tokens {
@@ -944,7 +944,7 @@ fn exchange_guard_accepts_same_wallet_and_rejects_extra_transfer_fee() {
         )
     };
     let metadata = local_metadata();
-    let body = vec![chain_signing::build_signed_extrinsic_local(
+    let body = vec![runtime::transaction::build_signed_extrinsic_local(
         call(payer.clone()),
         sp_core::H256::repeat_byte(1),
         0,
@@ -968,7 +968,7 @@ fn exchange_guard_accepts_same_wallet_and_rejects_extra_transfer_fee() {
         )
         .is_err());
     }
-    let forged = vec![chain_signing::build_signed_extrinsic_local(
+    let forged = vec![runtime::transaction::build_signed_extrinsic_local(
         call(AccountId32::new([8; 32])),
         sp_core::H256::repeat_byte(1),
         0,
@@ -1128,11 +1128,11 @@ fn exchange_wasm_metadata_and_empty_quote_match_native_contract() {
 /// 金额按发行精度计入发送链本币费，失败和协议证明不得收费。 / Sender-native fees use issuer precision; failed transfers and protocol proofs are free.
 #[test]
 fn crosschain_guard_checks_native_fee_precision_failure_and_duplicate_charges() {
-    let pair=sr25519::Pair::from_seed(&[53;32]);let payer=chain_signing::account_id_from_public(pair.public());
+    let pair=sr25519::Pair::from_seed(&[53;32]);let payer=runtime::transaction::account_id_from_public(pair.public());
     let local=sp_core::H256::repeat_byte(1);let foreign=sp_core::H256::repeat_byte(2);
     let metadata=runtime::Runtime::metadata_at_version(16).unwrap();
     let make=|issuer,amount|RuntimeCall::CrossChain(runtime::crosschain::Call::send{destination:foreign,asset_origin:issuer,recipient:AccountId32::new([54;32]),amount,expires_at:u64::MAX});
-    let body=|call|vec![chain_signing::build_signed_extrinsic_local(call,local,0,&pair).into()];
+    let body=|call|vec![runtime::transaction::build_signed_extrinsic_local(call,local,0,&pair).into()];
     let paid=|fee|EventRecord::<RuntimeEvent,sp_core::H256>{phase:Phase::ApplyExtrinsic(0),topics:vec![],event:RuntimeEvent::Onchain(onchain::pallet::Event::FeePaid{account_id:payer.clone(),fee})};
     let terminal=|success|EventRecord::<RuntimeEvent,sp_core::H256>{phase:Phase::ApplyExtrinsic(0),topics:vec![],event:RuntimeEvent::System(if success{frame_system::Event::ExtrinsicSuccess{dispatch_info:Default::default()}}else{frame_system::Event::ExtrinsicFailed{dispatch_error:sp_runtime::DispatchError::Other("fixture failure"),dispatch_info:Default::default()}})};
     let mut state=BTreeMap::from([
@@ -1157,7 +1157,7 @@ fn crosschain_guard_checks_native_fee_precision_failure_and_duplicate_charges() 
 fn exchange_wasm_signed_swap_preserves_fee_exemption() {
     use sp_runtime::{BuildStorage,traits::Header as _};
     use std::borrow::Cow;
-    let pair=sr25519::Pair::from_seed(&[92;32]);let who=chain_signing::account_id_from_public(pair.public());
+    let pair=sr25519::Pair::from_seed(&[92;32]);let who=runtime::transaction::account_id_from_public(pair.public());
     let local=sp_core::H256::from(primitives::genesis::GENESIS_HASH);let issuer=sp_core::H256::repeat_byte(7);
     let storage=runtime::RuntimeGenesisConfig::default().build_storage().unwrap();
     let mut ext=sp_state_machine::TestExternalities::<BlakeTwo256>::new(storage);
@@ -1185,7 +1185,7 @@ fn exchange_wasm_signed_swap_preserves_fee_exemption() {
     let raw=call_candidate(&backend,&mut overlay,&executor,&runtime_code,local,"AssetConversionApi_quote_price_exact_tokens_for_tokens",&(native.clone(),foreign.clone(),10_000u128,true).encode()).unwrap();
     let quote=decode_exact::<Option<u128>>(&raw,"populated pool quote").unwrap().unwrap();
     let call=RuntimeCall::AssetConversion(runtime::pallet_asset_conversion::Call::swap_exact_tokens_for_tokens{path:vec![Box::new(native.clone()),Box::new(foreign.clone())],amount_in:10_000,amount_out_min:quote,send_to:who.clone(),keep_alive:true});
-    let tx=chain_signing::build_signed_extrinsic_local(call,local,0,&pair);
+    let tx=runtime::transaction::build_signed_extrinsic_local(call,local,0,&pair);
     let raw=call_candidate(&backend,&mut overlay,&executor,&runtime_code,local,"BlockBuilder_apply_extrinsic",&tx.encode()).unwrap();
     decode_exact::<sp_runtime::ApplyExtrinsicResult>(&raw,"signed swap outcome").unwrap().unwrap().unwrap();
     let account=overlay.storage(&frame_system::Account::<runtime::Runtime>::hashed_key_for(&who)).unwrap().unwrap().to_vec();

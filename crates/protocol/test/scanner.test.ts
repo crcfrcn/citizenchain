@@ -4,14 +4,14 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createQrAssembler, QrSession } from '../src/index';
+import { createQrAssembler, QrSession } from '../web/index';
 
 import {
   ScannerController,
   ScannerFailure,
   readImage,
   type QrDecoder,
-} from '../src/scanner';
+} from '../web/camera';
 
 describe('ScannerController', () => {
   it('摄像头帧严格经 canvas 和 ZXing-C++ 3.1.1，首次识别后停止设备', async () => {
@@ -540,7 +540,7 @@ for (const path of [
       resources:{moduleUrl:new URL('file://'+process.cwd()+'/assets/zxing.mjs').href,wasmUrl:new URL('file://'+process.cwd()+'/assets/zxing.wasm').href}}));
     const frappe={provide:vi.fn(),ui:{} as {Scanner:new(options:unknown)=>any},dom:{set_unique_id:()=> 'scanner-fixture'}};
     const source=readFileSync(new URL(path,import.meta.url),'utf8');
-    expect(source.startsWith('import {readImage} from "@gmb/scanner-react/image";')).toBe(true);
+    expect(source.startsWith('import {readImage} from "@gmb/protocol/image";')).toBe(true);
     new Function('readImage','frappe','$',source.replace(/^import[^\n]+\n/,''))(decode,frappe,()=>area);
     const onScan=vi.fn(),scanner=new frappe.ui.Scanner({container:element,on_scan:onScan,...options});
     return {scanner,onScan,decode,media,track,element};
@@ -550,7 +550,7 @@ for (const path of [
     try{const h=await host();await h.scanner.start_scan();
       expect(h.onScan).toHaveBeenCalledOnce();
       expect(h.onScan.mock.calls[0]?.[0]).toMatchObject({decodedText:'QR_V1',result:{text:'QR_V1'}});
-      expect(h.decode.mock.calls[0]?.[1]).toEqual({formats:'',resources:{moduleUrl:'/assets/frappe/node_modules/@gmb/scanner-react/assets/zxing.mjs',wasmUrl:'/assets/frappe/node_modules/@gmb/scanner-react/assets/zxing.wasm'}});
+      expect(h.decode.mock.calls[0]?.[1]).toEqual({formats:'',resources:{moduleUrl:'/assets/frappe/node_modules/@gmb/protocol/assets/zxing.mjs',wasmUrl:'/assets/frappe/node_modules/@gmb/protocol/assets/zxing.wasm'}});
       expect(h.track.stop).toHaveBeenCalledOnce();expect(h.element.children).toHaveLength(0);
     }finally{cleanup();}
   });

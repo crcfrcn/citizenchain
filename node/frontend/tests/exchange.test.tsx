@@ -7,7 +7,7 @@ import {SigningFlow} from '../exchange/SigningFlow';
 import {ExchangeSection} from '../exchange/Section';
 import {readFileSync,readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {QrSession} from '@gmb/scanner-react';
+import {QrSession} from '@gmb/protocol';
 import {units,display,type ChainState,type Prepared} from '../exchange/types';
 import {changeLanguage,countryChainLabel} from '../client/format';
 import accountCode from '../../../crates/protocol/test/account_id_code.json';
@@ -17,7 +17,7 @@ vi.mock('../exchange/api',()=>({exchangeApi:api}));
 vi.mock('../onchain/api',()=>({transactionApi:{getWallets:api.wallets}}));
 const camera=vi.hoisted(()=>({raw:undefined as undefined|((text:string)=>Promise<void|false>)}));
 // 只替换相机硬件，真实签名面板与WASM二维码接收器照常执行。 / Replace camera hardware only; retain the real panel and WASM QR receiver.
-vi.mock('@gmb/scanner-react',async importOriginal=>({...await importOriginal<typeof import('@gmb/scanner-react')>(),ScannerView:({onRawValue}:{onRawValue:(text:string)=>Promise<void|false>})=>{camera.raw=onRawValue;return <p>测试相机</p>;}}));
+vi.mock('@gmb/protocol',async importOriginal=>({...await importOriginal<typeof import('@gmb/protocol')>(),ScannerView:({onRawValue}:{onRawValue:(text:string)=>Promise<void|false>})=>{camera.raw=onRawValue;return <p>测试相机</p>;}}));
 const local='0x'+'01'.repeat(32),foreign='0x'+'02'.repeat(32),account='0x'+'03'.repeat(32);
 const chain:ChainState={genesis:local,country:'CN',timestamp:100_000,peers:[{genesis:foreign,country:'BB'}],assets:[{origin:local,id:null,country:'CN',symbol:'AAA',decimals:2,balance:'1000000'},{origin:foreign,id:42,country:'BB',symbol:'BBB',decimals:18,balance:'10000000000000000000000'}]};
 const request:Prepared={genesis:local,account,nonce:0,specVersion:1,transactionVersion:1,callHex:'0x1d03',review:{action:'swap',input:null,output:42,amount:'1000',limit:'99',lpFeeParts:1000},payloadHex:'0x01',signingMessage:'0x02',fee:'0',pqRegistered:false};

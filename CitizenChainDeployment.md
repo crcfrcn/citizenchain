@@ -132,7 +132,7 @@ rg -n 'baseline_key|read_baseline|baseline_entries|referendum_passed|CONSTITUTIO
 
 协议兼容检查逐项完成：①保留 `Header<u32, BlakeTwo256>`；②保留 `CrossChain` 消息及证明存储键、`Timestamp.Now` 和初始 GRANDPA 权威证明位置；③保留公共证明调用的 V5 general 外层及 `TxExtension` 编码、顺序、授权语义；④保留公共证明免费路由，以及用户发送在业务执行期收取一次费用的约定。各国席位、阈值、收费数额与分配可独立设置。<br>Complete these compatibility checks: (1) retain `Header<u32, BlakeTwo256>`; (2) retain CrossChain message and proof storage keys, `Timestamp.Now`, and the initial GRANDPA authority-proof locations; (3) retain the V5 general envelope and the encoding, order, and authorization semantics of `TxExtension` for public proof calls; (4) retain free public-proof routing and one execution-time fee for user sends. National seats, thresholds, fee amounts, and allocations remain independent.
 
-核对入口为 `runtime/transaction/crosschain/src/proof.rs`、`runtime/src/lib.rs`、`runtime/src/configs.rs`、`crates/signing/src/material.rs` 和 `node/exchange/src/relay.rs`。当前转发器按编译期交易类型组装公共证明交易，改变这些编码后不能仅凭协议版本仍为1就声称兼容。<br>Check `runtime/transaction/crosschain/src/proof.rs`, `runtime/src/lib.rs`, `runtime/src/configs.rs`, `crates/signing/src/material.rs`, and `node/exchange/src/relay.rs`. The relay constructs public-proof transactions using compiled transaction types. Keeping protocol version 1 alone does not establish compatibility after changing those encodings.
+核对入口为 `runtime/transaction/crosschain/src/proof.rs`、`runtime/src/lib.rs`、`runtime/src/configs.rs`、`runtime/src/transaction.rs/src/material.rs` 和 `node/exchange/src/relay.rs`。当前转发器按编译期交易类型组装公共证明交易，改变这些编码后不能仅凭协议版本仍为1就声称兼容。<br>Check `runtime/transaction/crosschain/src/proof.rs`, `runtime/src/lib.rs`, `runtime/src/configs.rs`, `runtime/src/transaction.rs/src/material.rs`, and `node/exchange/src/relay.rs`. The relay constructs public-proof transactions using compiled transaction types. Keeping protocol version 1 alone does not establish compatibility after changing those encodings.
 
 兑换兼容检查：保留29号 `AssetConversion` 和37号 `PoolAssets`，与24号外来资产实例分离；0至37号完整连续，禁止复用已有编号。`runtime/src/configs.rs` 复用上游资金池、LP和报价实现，外来资产继续按已有跨链登记识别，不新增币种表。<br>Exchange compatibility: retain AssetConversion at index 29 and PoolAssets at index 37, separate from foreign assets at index 24. Indices 0 through 37 are contiguous; do not reuse assigned indices. runtime/src/configs.rs reuses upstream pools, LP accounting, and quotes. Foreign assets use existing cross-chain registrations, without a second currency registry.
 
@@ -473,7 +473,7 @@ CITIZENCHAIN_HEADLESS=1 citizenchain \
   --state-pruning archive \
   --blocks-pruning archive \
   --rpc-port 9944 \
-  --rpc-methods Unsafe \
+  --rpc-methods Safe \
   --listen-addr /ip4/0.0.0.0/tcp/30333/wss
 ```
 
@@ -514,9 +514,9 @@ rpc_local '{"jsonrpc":"2.0","id":1,"method":"state_getRuntimeVersion","params":[
 |---|---|
 | 链身份、区块和最终确认 / Chain identity, blocks, and finality | `chain_getBlockHash`, `chain_getHeader`, `chain_getFinalizedHead`, `chain_getBlock` |
 | 状态、消息和证明 / State, messages, and proofs | `state_getStorage`, `state_getKeysPaged`, `state_getReadProof` |
-| 预执行、提交及元数据 / Dry-run, submission, and metadata | `system_dryRun`, `author_submitExtrinsic`, `state_getMetadata` |
+| 提交及元数据 / Submission and metadata | `author_submitExtrinsic`, `state_getMetadata` |
 
-- [ ] `system_dryRun` 由 SDK 的 Unsafe RPC 开关控制。第 18 条使用 `--rpc-methods Unsafe` 配合默认回环监听，HTTPS 网关按上表限制方法。现有 `node/citizenchain.service` 使用 `Safe`，部署时须选定支持预执行的 RPC 配置。<br>The SDK’s Unsafe RPC switch controls `system_dryRun`. Article 18 uses `--rpc-methods Unsafe` with default loopback binding; restrict methods at the HTTPS gateway using the table above. The existing `node/citizenchain.service` uses `Safe`, so select an RPC configuration that supports dry-runs during deployment.
+- [ ] 使用 `--rpc-methods Safe`。已签名原文提交到交易池后，按原交易哈希核对最终块事件。<br>Use `--rpc-methods Safe`. Send the original signed bytes to the transaction pool, then verify the finalized events for the original transaction hash.
 
 公网网关须以 HTTPS 连接本机已启用 TLS 的回环 RPC，并验证回源证书。转发器访问公网端点时使用系统信任根；上表须允许历史块0状态证明、历史区块及证明读取，节点保留状态和区块归档。用户CLI还需要 `system_accountNextIndex`、`state_getRuntimeVersion`；人工验收可使用 `system_health`。<br>The public gateway must connect over HTTPS to the TLS-enabled loopback RPC and verify its upstream certificate. The relay uses system trust roots for public endpoints. The table above must allow block-0 state proofs and historical blocks and proofs; retain both state and block archives. The user CLI also needs `system_accountNextIndex` and `state_getRuntimeVersion`; manual acceptance may use `system_health`.
 
@@ -587,17 +587,17 @@ let call = runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::send {
     destination, asset_origin: issuer, recipient, amount, expires_at,
 });
 // genesis_hash, nonce, spec_version and transaction_version come from the sending chain.
-let material = chain_signing::build_signing_material_from_call(
+let material = runtime::transaction::build_signing_material_from_call(
     call, genesis_hash, nonce, spec_version, transaction_version,
 );
 // Use the existing national wallet signing flow and selected account algorithm.
-let extrinsic = chain_signing::assemble_account_signed_extrinsic(
+let extrinsic = runtime::transaction::assemble_account_signed_extrinsic(
     material, account_id, &wallet_signature, pq_registered,
 )?;
-let signed_hex = chain_signing::signed_extrinsic_hex(&extrinsic);
+let signed_hex = runtime::transaction::signed_extrinsic_hex(&extrinsic);
 ```
 
-通用 CLI 顺序：`prepare` 查询发送链版本、nonce、链上本币费用报价及登记信息，输出可审阅材料；`sign` 在离线机器读取用户指定的既有密钥文件，复用现有 sr25519 或 ML-DSA；`submit` 校验创世身份、版本、费用和签名，预执行并等待最终确认。`assemble` 可单独输出完整交易hex。文件输出使用新建模式，重复操作请换文件名。<br>Common CLI sequence: `prepare` reads the initiating chain’s versions, nonce, flat fee, and registrations and writes reviewable material. `sign` reads an existing user-specified key file offline and reuses sr25519 or ML-DSA. `submit` checks genesis identity, versions, fee, and signature, dry-runs, and waits for finalization. `assemble` can separately output the full transaction hex. Output files use create-new mode; choose new filenames for repeated operations.
+通用 CLI 顺序：`prepare` 查询发送链版本、nonce、链上本币费用报价及登记信息，输出可审阅材料；`sign` 在离线机器读取用户指定的既有密钥文件，复用现有 sr25519 或 ML-DSA；`submit` 校验创世身份、版本、费用和签名，提交至交易池并按原交易哈希等待最终确认。`assemble` 可单独输出完整交易hex。文件输出使用新建模式，重复操作请换文件名。<br>Common CLI sequence: `prepare` reads the initiating chain’s versions, nonce, flat fee, and registrations and writes reviewable material. `sign` reads an existing user-specified key file offline and reuses sr25519 or ML-DSA. `submit` checks genesis identity, versions, fee, and signature, submits to the pool, and waits for finalization of the original hash. `assemble` can separately output the full transaction hex. Output files use create-new mode; choose new filenames for repeated operations.
 
 ```sh
 # Step 11 endpoint variables must already be set.
@@ -630,16 +630,13 @@ ML-DSA 密钥文件须为现有账户32字节child的hex，不能用公钥、钱
 
 `submit` 成功返回 `txHash`、`finalizedBlock`、`finalizedNumber`、`extrinsicIndex`；跨链发送还返回 `packet.source` 和 `packet.nonce`。这表示发送执行已最终确认，接收到账和最终结算继续按回执核对。下方标准RPC方式作为替代提交路径；已经通过CLI提交的交易无需再次提交。<br>A successful `submit` returns `txHash`, `finalizedBlock`, `finalizedNumber`, and `extrinsicIndex`; cross-chain sends also return `packet.source` and `packet.nonce`. This establishes finalized send execution; verify delivery and final settlement through receipts. The standard RPC method below is an alternative submission path; a transaction already submitted through the CLI needs no second submission.
 
-操作顺序 14：签名工具把完整交易hex写入 `signed-extrinsic.hex` 后，先预执行，再提交到同一发送链。下面复用第11条的端点变量，示例发送链为A；由本国工具提供签名文件，不能填随机hex或使用未拨款的测试身份。<br>Step 14: after the signing tool writes the complete transaction hex to `signed-extrinsic.hex`, dry-run it and submit to the same initiating chain. The example reuses the endpoints from Step 11 and initiates on A. Supply the signed file through national tooling; do not substitute arbitrary hex or unfunded test identities.
+操作顺序 14：签名工具把完整交易hex写入 `signed-extrinsic.hex` 后，将签名原文提交到同一发送链的交易池。下面复用第11条的端点变量，示例发送链为A；由本国工具提供签名文件，不能填随机hex或使用未拨款的测试身份。<br>Step 14: after the signing tool writes the complete transaction hex to `signed-extrinsic.hex`, send the original signed bytes to the same initiating chain’s transaction pool. The example reuses the endpoints from Step 11 and initiates on A. Supply the signed file through national tooling; do not substitute arbitrary hex or unfunded test identities.
 
 ```sh
 export SEND_RPC="$RPC_A"
 export SIGNED_HEX_FILE=/absolute/path/to/signed-extrinsic.hex
 TX_HEX="$(tr -d '\r\n' < "$SIGNED_HEX_FILE")"
 [[ "$TX_HEX" =~ ^0x[0-9a-fA-F]+$ ]]
-RPC_BODY="$(jq -nc --arg tx "$TX_HEX" '{jsonrpc:"2.0",id:1,method:"system_dryRun",params:[$tx]}')"
-curl --fail-with-body --silent --show-error -H 'content-type: application/json' \
-  --data-binary "$RPC_BODY" "$SEND_RPC" | jq -e '.result == "0x0000"'
 RPC_BODY="$(jq -nc --arg tx "$TX_HEX" '{jsonrpc:"2.0",id:1,method:"author_submitExtrinsic",params:[$tx]}')"
 curl --fail-with-body --silent --show-error -H 'content-type: application/json' \
   --data-binary "$RPC_BODY" "$SEND_RPC" | jq -e '.result'

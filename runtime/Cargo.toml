@@ -154,6 +154,7 @@ std = [
 	"multisig/std",
 	"offchain/std",
 	"mldsa/std",
+	"mldsa/signing",
 	"genesis/std",
 	"pallet-timestamp/std",
 	"pallet-transaction-payment-rpc-runtime-api/std",

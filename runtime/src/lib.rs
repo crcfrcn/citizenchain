@@ -10,6 +10,8 @@ pub mod apis;
 #[cfg(feature = "runtime-benchmarks")]
 mod benchmarks;
 pub mod configs;
+#[cfg(feature = "std")]
+pub mod transaction;
 mod ethereum;
 mod migrations;
 #[cfg(feature = "std")]
