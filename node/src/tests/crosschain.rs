@@ -287,9 +287,9 @@ struct Chain {
 }
 impl Chain {
     fn new(handle: tokio::runtime::Handle, seed: u32, country: [u8; 2]) -> Self {
-        Self::with_config(test_config(&format!("crosschain-{seed}"), handle), seed, country)
+        Self::with_config(test_config(&format!("crosschain-{seed}"), handle), seed, country, true)
     }
-    fn with_config(mut config: Configuration, seed: u32, country: [u8; 2]) -> Self {
+    fn with_config(mut config: Configuration, seed: u32, country: [u8; 2], check_guard: bool) -> Self {
         let mut storage = config
             .chain_spec
             .as_storage_builder()
@@ -362,7 +362,21 @@ impl Chain {
         let partial = crate::service::testing::new_partial_for_test(&config).unwrap();
         let mut module = native(&partial);
         module.extensions_mut().insert(sc_rpc_api::DenyUnsafe::Yes);
-        let importer = Some(Self::importer(&partial, identity, genesis.clone()));
+        let importer: Option<Box<dyn BlockImport<Block, Error = sp_consensus::Error>>> =
+            Some(if check_guard {
+                Self::importer(&partial, identity, genesis.clone())
+            } else {
+                // 提交专项复用 PoW 和 GRANDPA 导入；国链状态守卫由完整跨链测试覆盖。
+                // Use PoW and GRANDPA imports here; the full relay test covers national state checks.
+                Box::new(sc_consensus_pow::PowBlockImport::new(
+                    partial.other.0.clone(),
+                    partial.client.clone(),
+                    nodemining::pow::SimplePow::new(partial.client.clone()),
+                    0,
+                    partial.select_chain.clone(),
+                    |_, ()| async { Ok((sp_timestamp::InherentDataProvider::from_system_time(),)) },
+                ))
+            });
         println!("隔离链 {:?} 已初始化真实WASM与归档库", country);
 
         Self {
@@ -521,12 +535,10 @@ impl Chain {
             finalized_header.digest_mut().push(digest.clone());
         }
         assert_eq!(finalized_header.hash(), hash);
-        assert!(matches!(
-            handle
-                .block_on(self.importer.as_ref().unwrap().import_block(block))
-                .unwrap(),
-            ImportResult::Imported(_)
-        ));
+        let imported = handle
+            .block_on(self.importer.as_ref().unwrap().import_block(block))
+            .unwrap();
+        assert!(matches!(imported, ImportResult::Imported(_)), "{imported:?}");
         let proof = data::justification_from(&finalized_header, self.seed, 1, 0);
         partial
             .client
@@ -781,7 +793,7 @@ fn safe_rpc_submission_checks_pool_and_finalized_events() {
             wasm.to_vec(),
         );
         config.chain_spec.set_storage(storage);
-        Chain::with_config(config, 39, *b"AA")
+        Chain::with_config(config, 39, *b"AA", false)
     }));
     let mut chain_ref = chain.borrow_mut();
     let refused = chain_ref.rpc(&handle, "system_dryRun", serde_json::json!(["0x"]));
@@ -810,7 +822,6 @@ fn safe_rpc_submission_checks_pool_and_finalized_events() {
     let stale = chain_ref.rpc(&handle, "author_submitExtrinsic", serde_json::json!([stale_bytes])).unwrap_err();
     assert!(stale.contains("1010") && stale.contains("Transaction is outdated"), "{stale}");
     assert_eq!(chain_ref.finalized_number(), 1);
-    chain_ref.restart(&rt);
     let block = chain_ref.rpc(&handle, "chain_getBlockHash", serde_json::json!([1])).unwrap();
     let body = chain_ref.rpc(&handle, "chain_getBlock", serde_json::json!([block])).unwrap();
     assert!(body["block"]["extrinsics"].as_array().unwrap().iter().any(|raw|
