@@ -160,6 +160,8 @@ describe('模块前端装载与重启边界', () => {
 
 import { readFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
+import type { AdminAuth } from './auth';
+import type { InstitutionWorkspace } from './workspace';
 import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, securityGrantSubmitHeaders, commitAdminAction, rustConst } from './testing';
 
 (process.env.ONCHINA_TEST_MODULE_ROOT ? it : it.skip)('实际IIFE装载复用宿主React、认证Provider与真实后端声明', async () => {
@@ -185,10 +187,16 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   const initializer = main.match(/globalThis\.OnChinaPlatform = (Object\.freeze\(\{[\s\S]*?\}\));/);
   if (!initializer) throw new Error('宿主公开对象初始化声明不存在');
   const sdk = runInNewContext(initializer[1], bindings) as Readonly<Record<string, unknown>>;
-  const { AuthProvider } = await import('./auth');
+  const { AuthProvider, readStoredAuth } = await import('./auth');
   const { EMPTY_CAPABILITIES } = await import('./modules');
   const layout = JSON.parse(readFileSync(join(import.meta.dirname, '../../platform/tests/layout.json'), 'utf8')) as {
-    capabilityCases: { code: string; owner: string | null; kind: string; flags: string[]; sections: unknown[] }[];
+    capabilityCases: {
+      code: string;
+      owner: string | null;
+      kind: InstitutionWorkspace['workspace_kind'];
+      flags: string[];
+      sections: InstitutionWorkspace['workspace_sections'];
+    }[];
   };
   // 能力与工作台预期读取所属Rust包的唯一金标，不能遗漏拆包后的业务用例。 / The ability and workbench expect to read the only golden fixtures of the Rust package to which it belongs, and the business use case after unpacking cannot be omitted.
   for (const owner of ['registry', 'legislation', 'private', 'judicial']) {
@@ -252,9 +260,12 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           const auth = { accessToken: 'personal-module-fixture', cid: 'personal-cid', wallet: 'login-wallet',
             mainWallet: 'main-wallet', genesisHash: 'registered-chain' };
           const html = renderToString(React.createElement(View, { auth }));
-          expect(html).toContain('个人信息');
+          expect(html).toContain('aria-label="个人工作台"');
+          expect(html).toContain('首页');
           expect(html).toContain('公民付');
-          expect(html).toContain('main-wallet');
+          expect(html).toContain('收款项目');
+          expect(html).toContain('暂无可核验的回执');
+          expect(html).not.toContain(auth.mainWallet);
         } else {
           expect(asset.workspace).toBeNull();
           const View = loader.moduleView<Record<string, unknown>>('citizenpay', 'CitizenPayPanel');
@@ -268,10 +279,23 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
       if (!golden) throw new Error('缺少模块工作台金标');
       const capabilities = { ...EMPTY_CAPABILITIES };
       for (const flag of golden.flags) capabilities[flag as keyof typeof capabilities] = true;
-      const auth = { setupRequired: false, accessToken: 'fixture-session', accountId: 'fixture-account', institutionCidNumber: 'fixture-institution', institutionCode: golden.code,
-        familyName: '测', givenName: '试', capabilities,
-        workspace: { workspace_kind: golden.kind, workspace_title: 'fixture', workspace_sections: golden.sections, workspace_modules: [] } };
+      const auth: AdminAuth = {
+        setupRequired: false,
+        accessToken: 'fixture-session',
+        accountId: 'fixture-account',
+        institutionCidNumber: 'fixture-institution',
+        institutionCode: golden.code,
+        personCid: 'fixture-person',
+        walletEpoch: '1',
+        roleCodes: ['LR', 'SYSTEM_ADINISTRATOR'],
+        scopeProvinceNames: [],
+        familyName: '测',
+        givenName: '试',
+        capabilities,
+        workspace: { workspace_kind: golden.kind, workspace_title: 'fixture', workspace_sections: golden.sections, workspace_modules: [] },
+      };
       stored = JSON.stringify(auth);
+      expect(readStoredAuth()).toEqual(auth);
       const View = loader.moduleView<Record<string, unknown>>(asset.id, asset.workspace ?? asset.exports[0]);
       const html = renderToString(React.createElement(AuthProvider, null,
         React.createElement(View, { auth, capabilities, passkeyRegistered: true, cidMeta: null, setCidMeta: () => {} })));

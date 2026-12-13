@@ -224,7 +224,10 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
                 person_cid: people[0].clone(),
             });
         });
-        for (role, occupants) in [(LR, people[0..1].to_vec()), (ADMIN, people[0..2].to_vec())] {
+        let fourth_admin = sr25519::Pair::from_seed(&[34; 32]);
+        let fourth_admin_cid = fixture_candidate(&AccountId::new(fourth_admin.public().0));
+        let administrators = people.iter().cloned().chain([fourth_admin_cid]).collect::<Vec<_>>();
+        for (role, occupants) in [(LR, people[0..1].to_vec()), (ADMIN, administrators)] {
             let code = privateentity::RoleCodeOf::try_from(role.to_vec()).unwrap();
             let rows: privateentity::institution::role::RoleAssignmentsOf<Runtime> = occupants.into_iter()
                 .map(|person_cid| entitybase::InstitutionAssignment {
@@ -253,12 +256,15 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
             expected: PrivateEntity::configuration_state(&cid).unwrap().hash,
             expires_at: 2_000_000_000,
         };
+        // 配置签名按岗位和人员计数；另外两名管理员在任但本次不签。
+        // Count approvals by role and person; two other active administrators do not sign.
+        let approval_roles = [(LR, 0), (ADMIN, 0), (ADMIN, 1)];
         let synthetic_approvals = |request: &ConfigurationRequest| {
-            [LR, ADMIN].into_iter().map(|role| {
-                let signer = ConfigurationSigner { role: role.to_vec(), person: people[0].to_vec() };
+            approval_roles.into_iter().map(|(role, index)| {
+                let signer = ConfigurationSigner { role: role.to_vec(), person: people[index].to_vec() };
                 let digest = configuration_message(&System::block_hash(0), &cid, request, &signer);
                 RoleApproval {
-                    role: role.to_vec(), signer: wallets[0].clone(), signature: keys[0].sign(&digest).0.to_vec(),
+                    role: role.to_vec(), signer: wallets[index].clone(), signature: keys[index].sign(&digest).0.to_vec(),
                 }
             }).collect::<Vec<_>>()
         };
@@ -276,6 +282,13 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
             threshold: Some(3),
         };
         let review = request(Some(action.clone()));
+        let configuration = PrivateEntity::configuration_state(&cid).unwrap();
+        assert_eq!(configuration.signers.len(), 5);
+        assert_eq!(entitybase::institution_governance::configuration_threshold(&configuration.signers), Some(3));
+        assert_noop!(
+            run(review.clone(), synthetic_approvals(&review)[..2].to_vec()),
+            privateentity::Error::<Runtime>::PermissionDenied
+        );
         let policy = RuntimeCall::PrivateEntity(privateentity::Call::configure_institution {
             cid_number: cid.clone(), request: review.clone(), role_code: LR.to_vec().try_into().unwrap(), approvals: vec![],
         });
@@ -305,24 +318,27 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
         let mut approvals = synthetic_approvals(&review);
         if let Some(exchange) = wallet_exchange {
             let exchange = std::path::PathBuf::from(exchange);
-            let requests = [LR, ADMIN].into_iter().map(|role| {
-                let signer = ConfigurationSigner { role: role.to_vec(), person: people[0].to_vec() };
+            let requests = approval_roles.into_iter().map(|(role, index)| {
+                let signer = ConfigurationSigner { role: role.to_vec(), person: people[index].to_vec() };
                 let payload = codec::Encode::encode(&(System::block_hash(0), cid.as_slice(), &review, signer));
-                serde_json::json!({ "roleCode": core::str::from_utf8(role).unwrap(), "payload": hex::encode(payload) })
+                serde_json::json!({
+                    "account": hex::encode(AsRef::<[u8]>::as_ref(&wallets[index])),
+                    "roleCode": core::str::from_utf8(role).unwrap(),
+                    "payload": hex::encode(payload)
+                })
             }).collect::<Vec<_>>();
-            let vector = serde_json::json!({ "account": hex::encode(AsRef::<[u8]>::as_ref(&wallets[0])), "requests": requests });
+            let vector = serde_json::json!({ "requests": requests });
             if !exchange.exists() {
                 std::fs::write(&exchange, serde_json::to_vec(&vector).unwrap()).unwrap();
             } else {
                 let response: serde_json::Value = serde_json::from_slice(&std::fs::read(&exchange).unwrap()).unwrap();
-                assert_eq!(response["account"], vector["account"]);
                 assert_eq!(response["requests"], vector["requests"]);
                 let signatures = response["signatures"].as_array().unwrap();
                 assert_eq!(signatures.len(), approvals.len());
                 for (proof, signature) in approvals.iter_mut().zip(signatures) {
                     proof.signature = hex::decode(signature.as_str().unwrap()).unwrap();
                 }
-                eprintln!("机构配置使用钱包测试进程返回的两份逐岗签名");
+                eprintln!("机构配置使用钱包测试进程返回的三份逐岗签名");
             }
         }
         assert_ok!(run(review, approvals));
