@@ -1,6 +1,30 @@
 // Moved auth regression tests, mounted beside their original implementation scopes.
 
 macro_rules! auth_tests {
+    (authentication_header_name) => {
+        use super::select_header_name;
+
+        #[test]
+        fn header_prefers_finalized_candidate_name_and_uses_cid_record_for_voting_only() {
+            let candidate = (" 链 ".to_string(), " 姓名 ".to_string());
+            assert_eq!(select_header_name(candidate, || panic!("candidate should not read the local record"))
+                .unwrap(), ("链".into(), "姓名".into()));
+            let name = || Ok(Some((" 本地 ".to_string(), " 档案 ".to_string())));
+            assert_eq!(select_header_name(Default::default(), name).unwrap(), ("本地".into(), "档案".into()));
+        }
+
+        #[test]
+        fn header_requires_complete_names_and_preserves_lookup_failure() {
+            assert_eq!(select_header_name(Default::default(), || Ok(None)).unwrap(), Default::default());
+            let incomplete = ("有姓".into(), String::new());
+            assert_eq!(select_header_name(incomplete, || panic!("incomplete candidate must not use the local record"))
+                .unwrap(), Default::default());
+            assert_eq!(select_header_name(Default::default(), || Ok(Some(("有姓".into(), " ".into()))))
+                .unwrap(), Default::default());
+            assert!(select_header_name(Default::default(), || Err("lookup unavailable".into())).is_err());
+        }
+    };
+
     (authentication_personal_login) => {
         use super::*;
         use axum::{body::{to_bytes, Body}, http::Request, Router};
@@ -143,7 +167,15 @@ macro_rules! auth_tests {
                     let token = logged_in["data"]["accessToken"].as_str().unwrap().to_owned();
                     let (status, check) = personal_request(&app, CHECK, None, Some(&token)).await;
                     assert_eq!(status, StatusCode::OK, "{check}");
-                    assert_eq!(check["data"], *profile);
+                    let mut checked_identity = check["data"].clone();
+                    let fields = checked_identity.as_object_mut().unwrap();
+                    let family_name = fields.remove("familyName").unwrap();
+                    let given_name = fields.remove("givenName").unwrap();
+                    if replay_head.is_none() {
+                        assert_eq!(family_name, "");
+                        assert_eq!(given_name, "");
+                    }
+                    assert_eq!(checked_identity, *profile);
                     assert!(!tokens.contains(&token));
                     tokens.push(token);
                 }
@@ -1615,6 +1647,15 @@ macro_rules! auth_tests {
             use tower::ServiceExt;
             let sandbox = crate::database::IsolatedTestDb::new();
             let (state, _, session) = crate::testing::session_fixture(&sandbox.db, false);
+            let institution = session.institution_cid_number.clone();
+            sandbox.db.with_client(move |conn| {
+                conn.execute(
+                    "INSERT INTO subject(cid_number,record_kind,province_code,full_name,short_name,created_at,updated_at)
+                     VALUES($1,'PUBLIC','ZS','测试机构全称','当前简称',now(),now()),
+                           ('unrelated-institution','PUBLIC','ZS','其他机构全称','其他简称',now(),now())",
+                    &[&institution],
+                ).map(|_| ()).map_err(|error| error.to_string())
+            }).unwrap();
             let app = crate::build_routes(state.clone());
             let call = |token: &str| {
                 axum::http::Request::builder()
@@ -1623,15 +1664,65 @@ macro_rules! auth_tests {
                     .body(axum::body::Body::empty())
                     .unwrap()
             };
-            assert_eq!(
-                app.clone()
-                    .oneshot(call(&session.token))
-                    .await
-                    .unwrap()
-                    .status(),
-                axum::http::StatusCode::OK
-            );
+            let unauthorized = app.clone().oneshot(call(&session.token)).await.unwrap();
+            let profile_without_occupy: serde_json::Value = serde_json::from_slice(
+                &axum::body::to_bytes(unauthorized.into_body(), 4096).await.unwrap(),
+            ).unwrap();
+            assert_eq!(profile_without_occupy["data"]["occupyRoles"], serde_json::json!([]));
+            sandbox.db.role_permissions.lock().unwrap().push(entitybase::RoleBusinessPermission {
+                role_subject: entitybase::RoleSubject {
+                    cid_number: session.institution_cid_number.as_bytes().to_vec(),
+                    role_code: b"REGISTRAR".to_vec(),
+                },
+                business_action_id: entitybase::BusinessActionId {
+                    module_tag: entitybase::business_action::MODULE_CITIZEN_IDENTITY.to_vec(),
+                    action_code: entitybase::business_action::ACTION_OCCUPY_CID,
+                },
+                operation: entitybase::RolePermissionOperation::Propose,
+            });
+            let verified = app.clone().oneshot(call(&session.token)).await.unwrap();
+            assert_eq!(verified.status(), axum::http::StatusCode::OK);
+            assert_eq!(verified.headers()[axum::http::header::CACHE_CONTROL], "no-store");
+            let profile: serde_json::Value = serde_json::from_slice(
+                &axum::body::to_bytes(verified.into_body(), 4096).await.unwrap(),
+            ).unwrap();
+            assert_eq!(profile["data"]["shortName"], "当前简称");
+            assert_eq!(profile["data"]["familyName"], "");
+            assert_eq!(profile["data"]["givenName"], "");
+            assert_eq!(profile["data"]["occupyRoles"][0]["code"], "REGISTRAR");
+            assert_eq!(profile["data"]["occupyRoles"][0]["province"], "贵州省");
+            let ctx = session.context();
+            let selected = crate::authentication::login::select_citizen_occupy_role(&state, &ctx, None).await.unwrap();
+            assert_eq!(selected.role().unwrap().province.as_deref(), Some("贵州省"));
+            assert!(crate::authentication::login::select_citizen_occupy_role(&state, &ctx, Some("FORGED")).await.is_err());
+
             let original = sandbox.db.role_snapshot.lock().unwrap().clone().unwrap();
+            let other_role = String::from_utf8(primitives::governance_skeleton::province_commissioner_role_code(*b"GD")).unwrap();
+            let mut multi = original.clone();
+            multi.roles.push(crate::authentication::login::AdminRole {
+                code: other_role.clone(), province: Some("广东省".into()), city: None, town: None,
+            });
+            *sandbox.db.role_snapshot.lock().unwrap() = Some(multi);
+            sandbox.db.role_permissions.lock().unwrap().push(entitybase::RoleBusinessPermission {
+                role_subject: entitybase::RoleSubject {
+                    cid_number: session.institution_cid_number.as_bytes().to_vec(),
+                    role_code: other_role.as_bytes().to_vec(),
+                },
+                business_action_id: entitybase::BusinessActionId {
+                    module_tag: entitybase::business_action::MODULE_CITIZEN_IDENTITY.to_vec(),
+                    action_code: entitybase::business_action::ACTION_OCCUPY_CID,
+                },
+                operation: entitybase::RolePermissionOperation::Propose,
+            });
+            assert_eq!(
+                crate::authentication::login::select_citizen_occupy_role(&state, &ctx, None)
+                    .await.err().unwrap().status(),
+                axum::http::StatusCode::BAD_REQUEST
+            );
+            let selected = crate::authentication::login::select_citizen_occupy_role(&state, &ctx, Some(&other_role)).await.unwrap();
+            assert_eq!(selected.role().unwrap().province.as_deref(), Some("广东省"));
+            *sandbox.db.role_snapshot.lock().unwrap() = Some(original.clone());
+
             for mutation in ["version", "wallet", "institution", "last-role"] {
                 let mut actual = original.clone();
                 match mutation {

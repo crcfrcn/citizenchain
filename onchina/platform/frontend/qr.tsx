@@ -639,6 +639,7 @@ export function parseSignedLoginPayload(
 
 export type SignedReceiptPayload = {
   challengeId: string;
+  expiresAt?: number;
   signature: string;
   accountId?: string;
   payloadHash?: string;
@@ -679,6 +680,7 @@ export function parseSignedReceiptPayload(
   }
   return {
     challengeId,
+    expiresAt: env.expires_at,
     signature: body.signature,
     accountId: body.signer_public_key,
     currentAccountId: body.current_account_id,
@@ -693,6 +695,7 @@ export interface CitizenSignaturePanelProps {
   qrTitle?: string;
   scannerTitle?: string;
   qrValue?: string | null;
+  frameControlsBelow?: boolean;
   qrHint?: ReactNode;
   scannerHint?: ReactNode;
   primaryActionText?: string;
@@ -716,6 +719,7 @@ export function CitizenSignaturePanel({
   qrTitle = '签名二维码',
   scannerTitle = '扫码窗口',
   qrValue,
+  frameControlsBelow = false,
   qrHint,
   scannerHint = '开启摄像头扫描已签名的二维码',
   primaryActionText,
@@ -743,6 +747,37 @@ export function CitizenSignaturePanel({
   }, [scannerActive, qrValue]);
   const assemble = (raw: string) => (assembler.current ??= createQrAssembler(setProgress))(raw);
   const displayReady = !!qrValue;
+  const renderFrame = (image: ReactNode) => (
+    <div data-qr-frame
+      style={{
+        position: 'relative',
+        width: 320,
+        maxWidth: '100%',
+        minHeight: 320,
+        background: '#f8fffe',
+        borderRadius: 16,
+        border: '2px solid #e6f7f5',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+      }}
+    >
+      <div style={{ position: 'absolute', top: 0, left: 0, width: 20, height: 20, borderTop: `3px solid ${cornerColor}`, borderLeft: `3px solid ${cornerColor}`, borderTopLeftRadius: 8 }} />
+      <div style={{ position: 'absolute', top: 0, right: 0, width: 20, height: 20, borderTop: `3px solid ${cornerColor}`, borderRight: `3px solid ${cornerColor}`, borderTopRightRadius: 8 }} />
+      <div style={{ position: 'absolute', bottom: 0, left: 0, width: 20, height: 20, borderBottom: `3px solid ${cornerColor}`, borderLeft: `3px solid ${cornerColor}`, borderBottomLeftRadius: 8 }} />
+      <div style={{ position: 'absolute', bottom: 0, right: 0, width: 20, height: 20, borderBottom: `3px solid ${cornerColor}`, borderRight: `3px solid ${cornerColor}`, borderBottomRightRadius: 8 }} />
+      <div
+        aria-hidden={!displayReady}
+        style={{
+          filter: displayReady ? 'none' : 'blur(3px) opacity(0.4)',
+          transition: 'filter 0.3s ease',
+        }}
+      >
+        {image}
+      </div>
+    </div>
+  );
 
   return (
     <div style={{ display: 'flex', gap: 32, alignItems: 'stretch', flexWrap: 'wrap' }}>
@@ -758,36 +793,10 @@ export function CitizenSignaturePanel({
         <Typography.Text strong style={{ fontSize: 14, marginBottom: 16, color: '#374151' }}>
           {qrTitle}
         </Typography.Text>
-        <div
-          style={{
-            position: 'relative',
-            width: 320,
-            maxWidth: '100%',
-            minHeight: 320,
-            background: '#f8fffe',
-            borderRadius: 16,
-            border: '2px solid #e6f7f5',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden',
-          }}
-        >
-          <div style={{ position: 'absolute', top: 0, left: 0, width: 20, height: 20, borderTop: `3px solid ${cornerColor}`, borderLeft: `3px solid ${cornerColor}`, borderTopLeftRadius: 8 }} />
-          <div style={{ position: 'absolute', top: 0, right: 0, width: 20, height: 20, borderTop: `3px solid ${cornerColor}`, borderRight: `3px solid ${cornerColor}`, borderTopRightRadius: 8 }} />
-          <div style={{ position: 'absolute', bottom: 0, left: 0, width: 20, height: 20, borderBottom: `3px solid ${cornerColor}`, borderLeft: `3px solid ${cornerColor}`, borderBottomLeftRadius: 8 }} />
-          <div style={{ position: 'absolute', bottom: 0, right: 0, width: 20, height: 20, borderBottom: `3px solid ${cornerColor}`, borderRight: `3px solid ${cornerColor}`, borderBottomRightRadius: 8 }} />
-          <div
-            aria-hidden={!displayReady}
-            style={{
-              filter: displayReady ? 'none' : 'blur(3px) opacity(0.4)',
-              transition: 'filter 0.3s ease',
-            }}
-          >
-            {/* 占位与挑战共用同一320px二维码组件及四模块留白；固定文本不创建凭证。 / Placeotion and challenge share the same 320px QR code component and four modules to leave white space; fixed text does not create credentials. */}
-            <SigningQr value={qrValue || 'ONCHINA_QR_PLACEHOLDER'} />
-          </div>
-        </div>
+        {frameControlsBelow
+          ? <SigningQr value={qrValue || 'ONCHINA_QR_PLACEHOLDER'} renderFrame={renderFrame} />
+          : renderFrame(<SigningQr value={qrValue || 'ONCHINA_QR_PLACEHOLDER'} />)}
+
         <div style={{ marginTop: 14, textAlign: 'center' }}>
           <Typography.Text type="secondary" style={{ fontSize: 13, display: 'block', marginBottom: 12 }}>
             {qrHint}
@@ -1117,7 +1126,7 @@ export interface UseChainSignResult {
   chainSignModal: ReactNode;
 }
 
-export function useChainSign(title = '管理员公民钱包签名'): UseChainSignResult {
+export function useChainSign(title = '管理员公民钱包签名', frameControlsBelow = false): UseChainSignResult {
   const [pending, setPending] = useState<PendingChainSign | null>(null);
   const [scanning, setScanning] = useState(false);
   const current = useRef<PendingChainSign | null>(null);
@@ -1162,6 +1171,9 @@ export function useChainSign(title = '管理员公民钱包签名'): UseChainSig
         if (signed.challengeId !== pending.requestId) {
           throw new Error('签名响应与当前请求不匹配');
         }
+        if (pending.options?.expiresAt !== undefined && signed.expiresAt !== pending.options.expiresAt) {
+          throw new Error('签名响应的截止时间与当前请求不一致');
+        }
         if (!signed.accountId) {
           throw new Error('签名响应缺少 account_id');
         }
@@ -1199,6 +1211,7 @@ export function useChainSign(title = '管理员公民钱包签名'): UseChainSig
     <CitizenSignatureModal
       title={pending?.options?.title ?? title}
       open={!!pending}
+      frameControlsBelow={frameControlsBelow}
       onCancel={onCancel}
       qrTitle={pending?.options?.qrTitle ?? "链交易签名二维码"}
       qrValue={pending?.signRequest ?? undefined}

@@ -1776,7 +1776,6 @@
   "reviewGenesisHash": "تجزئة كتلة التأسيس",
   "reviewGovernanceAction": "إجراء الحوكمة",
   "reviewVotingChamber": "تفاصيل الحوكمة",
-  "reviewInitialGovernanceThreshold": "الحد الأولي للموافقة على قرارات الحوكمة",
   "reviewInstitutionAccount": "حساب المؤسسة",
   "reviewIssuer": "جهة الإصدار",
   "reviewNewDomain": "النطاق الجديد",

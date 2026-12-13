@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { passkeySubmitHeaders } from '@gmb/onchina-platform/authentication/security';
 import { submitChainSign, useChainSign } from '@gmb/onchina-platform/qr/useChainSign';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor } from '@gmb/onchina-platform/controls/cardStyles';
 import type { Anchor, MerchantRequest } from './panel';
 
 type Agreement = { id: string; payer: string; recipient: string; amount: string; mode: string; state: string; termination?: string };
@@ -15,6 +16,7 @@ export function Agreements({ call, institutionAuth }: { call: MerchantRequest; i
   const [page, setPage] = useState<Page>();
   const [payer, setPayer] = useState('');
   const [filter, setFilter] = useState('');
+  const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [terminating, setTerminating] = useState<string>();
   const [error, setError] = useState('');
@@ -22,10 +24,13 @@ export function Agreements({ call, institutionAuth }: { call: MerchantRequest; i
   const operation = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => operation.current?.abort(), [call]);
   const { signChain, chainSignModal } = useChainSign('签署公民付收款合约终止');
+  const pager = useDirectoryCursor<{ cursor: string; anchor: Anchor }>(JSON.stringify([filter, refresh]));
+  const cursor = pager.cursor;
 
-  const load = useCallback(async (selected: string, from?: Page, signal?: AbortSignal) => {
+  const load = useCallback(async (selected: string, from: typeof cursor, signal: AbortSignal) => {
     setBusy(true);
     setError('');
+    setPage(undefined);
     try {
       const params = new URLSearchParams();
       if (selected) params.set('payer', selected);
@@ -35,19 +40,19 @@ export function Agreements({ call, institutionAuth }: { call: MerchantRequest; i
         params.set('blockHeight', String(from.anchor.blockHeight));
       }
       const data = await call<Page>(`agreements?${params}`, { signal });
-      if (!signal?.aborted) setPage(data);
+      if (!signal.aborted) setPage(data);
     } catch (err) {
-      if (!signal?.aborted) setError(err instanceof Error ? err.message : '读取合约失败');
+      if (!signal.aborted) setError(err instanceof Error ? err.message : '读取合约失败');
     } finally {
-      if (!signal?.aborted) setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   }, [call]);
 
   useEffect(() => {
     const abort = new AbortController();
-    void load('', undefined, abort.signal);
+    void load(filter, cursor, abort.signal);
     return () => abort.abort();
-  }, [load]);
+  }, [load, filter, cursor, refresh]);
 
   async function terminate(row: Agreement) {
     if (!institutionAuth || terminating) return;
@@ -67,7 +72,7 @@ export function Agreements({ call, institutionAuth }: { call: MerchantRequest; i
       if (abort.signal.aborted) return;
       const detail = await call<{ agreement: Agreement }>(path, { signal: abort.signal });
       setResult(detail.agreement.state === 'terminated' ? '合约已在最终区块确认终止' : '交易已提交，等待核验最终合约状态');
-      await load(filter);
+      setRefresh(value => value + 1);
     } catch (err) {
       if (!abort.signal.aborted) setError(err instanceof Error ? err.message : '终止提交未取得最终结果，请先刷新链上状态');
     } finally {
@@ -76,15 +81,18 @@ export function Agreements({ call, institutionAuth }: { call: MerchantRequest; i
     }
   }
 
-  return <Space direction="vertical" style={{ width: '100%' }}>
+  const next = page?.anchor && page.cursor ? { cursor: page.cursor, anchor: page.anchor } : undefined;
+  return <DirectoryCard title="续费合约" actions={<Space wrap>
+    <DirectorySearch label="指定付款账户" placeholder="付款账户（0x…）" value={payer}
+      onChange={setPayer} onSearch={value => { setFilter(value); pager.first(); }} />
+    <Button disabled={busy} onClick={() => setRefresh(value => value + 1)}>刷新</Button>
+  </Space>}>
+    <div style={directoryListStyle}>
     {error && <Alert type="error" showIcon message={error} />}
     {result && <Alert type="info" showIcon message={result} />}
     {page?.state === 'protocol_pending' && <Alert type="info" showIcon message="链上合约和收款方终止接口暂不可用" />}
-    <Input.Search value={payer} onChange={event => setPayer(event.target.value)}
-      placeholder="付款账户（0x…）" enterButton="查找" aria-label="指定付款账户"
-      onSearch={value => { const selected = value.trim(); setFilter(selected); void load(selected); }} />
     {page?.anchor && <Typography.Text type="secondary">最终区块 {page.anchor.blockHeight} · {page.anchor.blockHash}</Typography.Text>}
-    <List loading={busy} dataSource={page?.items ?? []} locale={{ emptyText: '当前页暂无合约' }}
+    <List className="onchina-list-surface" loading={busy} dataSource={page?.items ?? []} locale={{ emptyText: '当前页暂无合约' }}
       renderItem={row => <List.Item actions={institutionAuth && row.state !== 'terminated' ? [
         <Button key="terminate" danger disabled={!!terminating} loading={terminating === row.id}
           onClick={() => void terminate(row)}>终止此合约</Button>,
@@ -97,10 +105,9 @@ export function Agreements({ call, institutionAuth }: { call: MerchantRequest; i
           </>} />
       </List.Item>}
     />
-    <Space>
-      <Button disabled={busy} onClick={() => void load(filter)}>刷新</Button>
-      <Button disabled={busy || !page?.cursor} onClick={() => void load(filter, page)}>下一页</Button>
-    </Space>
+    <DirectoryPager page={pager.page} busy={busy} first={pager.first} previous={pager.previous}
+      next={next ? () => pager.next(next) : undefined} />
+    </div>
     {chainSignModal}
-  </Space>;
+  </DirectoryCard>;
 }

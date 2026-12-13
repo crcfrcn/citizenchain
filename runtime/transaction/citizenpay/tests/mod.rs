@@ -34,6 +34,8 @@ thread_local! {
     static READY: Cell<bool> = const { Cell::new(true) };
     static WALLETS: Cell<[u64; 3]> = const { Cell::new([1, 6, 7]) };
     static PAYEE: Cell<bool> = const { Cell::new(true) };
+    static ROLE_ACTIVE: Cell<bool> = const { Cell::new(true) };
+    static FEE_FAILS: Cell<bool> = const { Cell::new(false) };
 }
 pub struct Clock;
 impl Time for Clock {
@@ -51,7 +53,8 @@ impl AccountPolicy<u64> for Access {
         PAYEE.with(Cell::get)
             && match subject {
                 RecipientSubject::Institution(cid) => *account == 2 && cid.as_slice() == b"org",
-                RecipientSubject::Person(cid) => *account == 5 && cid.as_slice() == b"person",
+                RecipientSubject::Person(cid) => *account == 5
+                    && (cid.as_slice() == b"person" || *cid == payer_cid()),
             }
     }
     fn can_manage(who: &u64, account: &u64, actor: Option<&InstitutionActor>) -> bool {
@@ -68,7 +71,39 @@ impl AccountPolicy<u64> for Access {
         !matches!(account, 2 | 4)
     }
     fn person_cid(wallet: &u64) -> Option<crate::RecipientCid> {
-        WALLETS.with(Cell::get).contains(wallet).then(payer_cid)
+        if WALLETS.with(Cell::get).contains(wallet) {
+            return Some(payer_cid());
+        }
+        Some(member(match *wallet {
+            20 | 21 => b'A',
+            22 => b'B',
+            23 => b'C',
+            24 => b'D',
+            25 => b'E',
+            _ => return None,
+        }))
+    }
+
+    fn payout_role_people(cid: &crate::RecipientCid, role: &[u8]) -> Option<Vec<crate::RecipientCid>> {
+        if cid.as_slice() != b"org" {
+            return None;
+        }
+        let members: &[u8] = match role {
+            b"fin" => b"AB",
+            b"director" if ROLE_ACTIVE.with(Cell::get) => b"ACDE",
+            b"council" => b"ABCD",
+            b"vacant" => b"",
+            _ => return None,
+        };
+        Some(members.iter().copied().map(member).collect())
+    }
+
+    fn person_wallets(cid: &crate::RecipientCid) -> Option<[u64; 3]> {
+        (*cid == payer_cid()).then(|| WALLETS.with(Cell::get))
+    }
+
+    fn verify_payout_signature(wallet: &u64, message: &[u8; 32], signature: &[u8]) -> bool {
+        test_payout_signature(*wallet, message).as_slice() == signature
     }
 
     #[cfg(feature = "runtime-benchmarks")]
@@ -97,6 +132,9 @@ impl OnchainFeeCharger<u64, u128> for Fees {
             (12, fee - fullnode - reserve),
         ] {
             Balances::transfer(payer, &recipient, amount, ExistenceRequirement::KeepAlive)?;
+            if FEE_FAILS.with(Cell::get) {
+                return Err(DispatchError::Other("fixture fee distribution failed"));
+            }
         }
         Ok(fee)
     }
@@ -115,6 +153,10 @@ impl crate::Config for Test {
     type WeightInfo = crate::weights::SubstrateWeight<Test>;
     type MaxWorkPerBlock = ConstU32<1>;
     type MaintenanceBudget = Budget;
+    type MaxPayoutRoleLength = ConstU32<64>;
+    type MaxPayoutRoles = ConstU32<8>;
+    type MaxPayoutApprovals = ConstU32<16>;
+    type MaxPayoutSignatureLength = ConstU32<64>;
 }
 
 fn test_ext() -> sp_io::TestExternalities {
@@ -127,12 +169,23 @@ fn test_ext() -> sp_io::TestExternalities {
         READY.with(|ready| ready.set(true));
         PAYEE.with(|payee| payee.set(true));
         WALLETS.with(|wallets| wallets.set([1, 6, 7]));
+        ROLE_ACTIVE.with(|active| active.set(true));
+        FEE_FAILS.with(|fails| fails.set(false));
         System::set_block_number(1);
         drop(Balances::make_free_balance_be(&1, 10_000));
         drop(Balances::make_free_balance_be(&3, 10_000));
     });
     ext
 }
+fn payout_ext() -> sp_io::TestExternalities {
+    let mut ext = test_ext();
+    ext.execute_with(|| {
+        drop(Balances::make_free_balance_be(&2, 10_000));
+        drop(Balances::make_free_balance_be(&5, 10_000));
+    });
+    ext
+}
+
 fn institution() -> RecipientSubject {
     RecipientSubject::Institution(b"org".to_vec().try_into().unwrap())
 }
@@ -143,6 +196,16 @@ fn person() -> RecipientSubject {
 
 fn payer_cid() -> crate::RecipientCid {
     b"CN220-CTZN2-198805200-2026".to_vec().try_into().unwrap()
+}
+
+fn member(label: u8) -> crate::RecipientCid {
+    vec![label].try_into().unwrap()
+}
+
+// 夹具将签名者与摘要绑定，真实验签由 Runtime 的账户验签适配器执行。
+fn test_payout_signature(wallet: u64, message: &[u8; 32]) -> [u8; 32] {
+    use codec::Encode;
+    sp_io::hashing::blake2_256(&(wallet, message).encode())
 }
 
 mod cases;

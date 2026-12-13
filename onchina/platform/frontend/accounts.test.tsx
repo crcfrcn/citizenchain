@@ -3,7 +3,8 @@
 import { expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AccountList } from './accounts';
+import { AccountList, createAccount, InstitutionAccounts, InstitutionCitizenPay } from './accounts';
+import * as session from './auth';
 import type { InstitutionAccount } from './orgs';
 
 const account = (name: string, balanceFen?: string | null): InstitutionAccount => ({
@@ -25,6 +26,18 @@ it('shared account list preserves zero, decimal precision and unavailable balanc
   expect(html).toContain('已上链');
 });
 
+it('新增自定义账户提案使用现有 Passkey 断言', async () => {
+  const auth = { accessToken: 'mock-account-session' } as session.AdminAuth;
+  const passkey = vi.spyOn(session, 'passkeySubmitHeaders').mockResolvedValue({ 'x-passkey-assertion': 'mock-proof' });
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 0, data: { requestId: 'mock-request' } })));
+  try {
+    await createAccount(auth, account('主账户').cidNumber, '测试账户', 'ACCOUNT_ROLE');
+    expect(passkey).toHaveBeenCalledWith(auth, { 'content-type': 'application/json' });
+    expect(request).toHaveBeenCalledOnce();
+    expect(new Headers(request.mock.calls[0][1]?.headers).get('x-passkey-assertion')).toBe('mock-proof');
+  } finally { passkey.mockRestore(); request.mockRestore(); }
+});
+
 const browserTest = process.env.ONCHINA_TEST_DOM ? it : it.skip;
 browserTest('balance column is between the complete account address and chain status', async () => {
   const { JSDOM } = createRequire(import.meta.url)(process.env.ONCHINA_TEST_DOM!);
@@ -32,7 +45,7 @@ browserTest('balance column is between the complete account address and chain st
   const computed = dom.window.getComputedStyle.bind(dom.window);
   dom.window.getComputedStyle = (element: Element) => computed(element);
   dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
-  for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle']) vi.stubGlobal(name, dom.window[name]);
+  for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'MutationObserver', 'ShadowRoot', 'SVGElement', 'getComputedStyle']) vi.stubGlobal(name, dom.window[name]);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const { act } = await import('react');
   const { createRoot } = await import('react-dom/client');
@@ -52,5 +65,41 @@ browserTest('balance column is between the complete account address and chain st
     expect(actual[1].querySelectorAll('td')[3].textContent).toBe('-');
     expect(rows[0].balanceFen).toBe('0');
     expect(rows[0].accountId).toBe('0x' + '11'.repeat(32));
+
+    const pay = { ...rows[1], accountKind: 'pay' as const };
+    const auth = { institutionCidNumber: 'another-institution', accessToken: 'session', roleCodes: [] } as never;
+    const fetcher = vi.spyOn(globalThis, 'fetch');
+    try {
+      await act(async () => root.render(<InstitutionCitizenPay auth={auth} cidNumber={pay.cidNumber} accounts={[pay]} />));
+      expect(document.querySelector('[role="tablist"]')).toBeNull();
+      expect(document.body.textContent).toContain('机构公民付账户');
+      expect(document.body.textContent).not.toContain('到账记录');
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally { fetcher.mockRestore(); }
+
+    const extra = () => document.querySelector('.ant-card-extra')!;
+    const create = () => [...extra().querySelectorAll('button')].find(button => button.textContent === '新增')!;
+    await act(async () => root.render(<InstitutionAccounts auth={auth} cidNumber={pay.cidNumber} fullName="机构"
+      accounts={rows} loading={false} onReload={() => {}} />));
+    expect(document.querySelector('.ant-card-head-title')?.textContent).toBe('账户列表(2)');
+    expect(extra().querySelector('input[aria-label="查询账户"]')).not.toBeNull();
+    expect(create().disabled).toBe(true);
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
+
+    const own = { ...auth as object, accessToken: 'own-session', institutionCidNumber: pay.cidNumber, roleCodes: ['ACCOUNT_ROLE'] } as never;
+    const lookup = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 0, data: {
+      cidNumber: pay.cidNumber, moduleTag: 'pub-mgmt', roles: [
+        { active: true, roleCode: 'ACCOUNT_ROLE', roleName: '账户办理员', permissions: [{ moduleTag: 'pub-mgmt', actionCode: 2, operation: 'PROPOSE' }] },
+      ],
+    } })));
+    try {
+      await act(async () => root.render(<InstitutionAccounts auth={own} cidNumber={pay.cidNumber} fullName="机构"
+        accounts={rows} loading={false} onReload={() => {}} />));
+      expect(create().disabled).toBe(false);
+      await act(async () => create().click());
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('新建账户');
+      expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('办理岗位');
+    } finally { lookup.mockRestore(); }
+
   } finally { await act(async () => root.unmount()); dom.window.close(); vi.unstubAllGlobals(); }
 });

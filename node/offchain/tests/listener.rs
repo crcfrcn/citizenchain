@@ -43,7 +43,7 @@ fn deposited_event_ignored_for_other_bank() {
 }
 
 #[test]
-fn withdrawn_decreases_confirmed() {
+fn withdrawal_receipt_debits_principal_and_execution_fee() {
     let (ledger, bank) = mk();
     let listener = crate::listener::EventListener::new(ledger.clone(), bank.clone());
     let user = AccountId32::new([2u8; 32]);
@@ -52,12 +52,16 @@ fn withdrawn_decreases_confirmed() {
         bank_cid: bank.clone(),
         amount: 1000,
     });
-    listener.handle(crate::listener::OffchainChainEvent::Withdrawn {
+    let event = convert_event(runtime::RuntimeEvent::Offchain(PalletEvent::Withdrawn {
         user: user.clone(),
-        bank_cid: bank,
+        bank_cid: bank.try_into().unwrap(),
         amount: 300,
-    });
-    assert_eq!(ledger.available_balance(&user), 700);
+        fee: 10,
+    }))
+    .expect("withdrawal receipt");
+    listener.handle(event);
+    assert_eq!(ledger.available_balance(&user), 690);
+    assert_eq!(ledger.confirmed_sum_snapshot(), 690);
 }
 
 #[test]

@@ -153,11 +153,11 @@ impl OffchainLedger {
         state.confirmed = state.confirmed.saturating_add(amount);
     }
 
-    /// 同步 `Withdrawn` 事件:L3 提现确认。 / Synchronize the `Withdrawn` event: L3 withdrawal confirmation.
-    pub fn on_withdrawn(&self, user: &AccountId32, amount: u128) {
+    /// 同步提现回执中的本金与执行费总扣款。 / Apply the principal and execution fee from the withdrawal receipt.
+    pub fn on_withdrawn(&self, user: &AccountId32, debit: u128) {
         let mut ledger = self.inner.write().unwrap_or_else(|e| e.into_inner());
         if let Some(state) = ledger.accounts.get_mut(user) {
-            state.confirmed = state.confirmed.saturating_sub(amount);
+            state.confirmed = state.confirmed.saturating_sub(debit);
         }
     }
 

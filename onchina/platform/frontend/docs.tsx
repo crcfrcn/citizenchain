@@ -4,10 +4,10 @@ import { passkeySubmitHeaders } from './auth';
 import { adminHeaders, adminRequest } from './http';
 import type { InstitutionDocument } from './orgs';
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Popconfirm, Select, Table, Tag, Upload } from 'antd';
+import { Button, Popconfirm, Select, Table, Tag, Upload } from 'antd';
 import { UploadOutlined, DownloadOutlined, DeleteOutlined } from '@ant-design/icons';
 import type { UploadFile } from 'antd/es/upload/interface';
-import { notice } from './controls';
+import { DirectoryCard, notice } from './controls';
 
 // 调用机构资料列表及文件上传、下载和删除接口。 / Call the institutional information list and file upload, download and delete interface.
 
@@ -170,10 +170,9 @@ export const DocsLibrary: React.FC<Props> = ({
   };
 
   return (
-    <Card
-      type="inner"
+    <DirectoryCard
       title={`资料库(${docs.length})`}
-      extra={
+      actions={
         canWrite && (
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <Select
@@ -196,6 +195,7 @@ export const DocsLibrary: React.FC<Props> = ({
       }
     >
       <Table<InstitutionDocument>
+        className="onchina-list-surface"
         rowKey="id"
         loading={loading}
         dataSource={docs}
@@ -248,6 +248,6 @@ export const DocsLibrary: React.FC<Props> = ({
           },
         ]}
       />
-    </Card>
+    </DirectoryCard>
   );
 };

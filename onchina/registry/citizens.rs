@@ -43,6 +43,7 @@ pub(crate) mod admin_entry {
         pub(crate) cid_type: String,
         #[serde(default)]
         pub(crate) account_ids: Option<[String; 3]>,
+        pub(crate) actor_role_code: Option<String>,
     }
 
     /// 直接录入公民返回 DTO。 / Directly enter the citizen to return to DTO.
@@ -272,9 +273,10 @@ pub(crate) mod admin_entry {
             birth_city_code: birth_city_code.clone(),
             birth_town_code: birth_town_code.clone(),
             archive_hash: None,
-            onchain_tx_hash: Some(onchain_tx_hash.to_string()),
-            onchain_block_number: Some(i64::from(finalized.finalized_block_number)),
-            onchain_at: Some(now),
+            onchain_tx_hash: (!onchain_tx_hash.is_empty()).then(|| onchain_tx_hash.to_string()),
+            onchain_block_number: (!onchain_tx_hash.is_empty())
+                .then_some(i64::from(finalized.finalized_block_number)),
+            onchain_at: (!onchain_tx_hash.is_empty()).then_some(now),
             creator_account_id: account_id.to_string(),
             created_at: now,
             updater_account_id: None,
@@ -695,6 +697,83 @@ pub(crate) mod admin_entry {
         Ok(())
     }
 
+    /// 以已有链上 CID 在本局创建或打开实名档案草稿。
+    pub(crate) async fn admin_start_real_name(
+        axum::extract::State(state): axum::extract::State<onchina::AppState>,
+        headers: HeaderMap,
+        axum::extract::Path(cid_number): axum::extract::Path<String>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse;
+        let ctx = match require_admin_any(&state, &headers) {
+            Ok(ctx) => ctx,
+            Err(response) => return response,
+        };
+        let ctx = match onchina::authentication::login::registry_commissioner_context(&state, &ctx, None).await {
+            Ok(ctx) => ctx,
+            Err(response) => return response,
+        };
+        let Some(cid) = onchina::codes::canonical_person_search_cid(&cid_number) else {
+            return onchina::api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号");
+        };
+        let snapshot = match onchina::chain_identity::read_finalized_citizen_identity(&cid).await {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                tracing::warn!(%error, "read CID for real name draft failed");
+                return onchina::api_error(StatusCode::BAD_GATEWAY, 2004, "链上CID读取失败");
+            }
+        };
+        if snapshot.active_binding().is_none()
+            || !snapshot.registrar_cid_number.as_deref().is_some_and(|registry|
+                registry == b"SELF" || registry == ctx.institution_cid_number.as_bytes())
+        {
+            return onchina::api_error(StatusCode::FORBIDDEN, 1003, "该 CID 无法由本局实名认证");
+        }
+        let cid_type = cid[6..10].to_string();
+        let validated = match validate_citizen_input(&ctx, &AdminCreateCitizenInput {
+            cid_type,
+            account_ids: None,
+            actor_role_code: None,
+        }) {
+            Ok(input) => input,
+            Err(response) => return response,
+        };
+        let passkey = match onchina::authentication::passkey::require_passkey_assertion(
+            &state, &headers, &ctx.account_id,
+        ) {
+            Ok(proof) => proof,
+            Err(response) => return response,
+        };
+        match state.db.with_client(|conn| {
+            let mut tx = conn.transaction().map_err(|error| error.to_string())?;
+            onchina::authentication::repo::lock_node_binding_conn(&mut tx)?;
+            let current = onchina::authentication::repo::get_active_node_binding_conn(&mut tx)?;
+            if !current.is_some_and(|binding|
+                binding.binding_id == passkey.binding_id()
+                && binding.institution_cid_number == ctx.institution_cid_number
+                && binding.institution_code == ctx.institution_code)
+            {
+                return Ok(Err(onchina::api_error(StatusCode::CONFLICT, 1005, "节点绑定已改变，请重新登录")));
+            }
+            let record = persist_citizen_record(&mut tx, &ctx.account_id, &validated, &cid, "", &snapshot)?;
+            if let Err(response) = crate::citizens::chain_identity::ensure_record_in_admin_scope(&ctx, &record) {
+                return Ok(Err(response));
+            }
+            tx.commit().map_err(|error| error.to_string())?;
+            Ok(Ok(record))
+        }) {
+            Ok(Ok(record)) => axum::Json(ApiResponse {
+                code: 0,
+                message: "ok".into(),
+                data: crate::citizens::model::citizen_row_from_record(&record),
+            }).into_response(),
+            Ok(Err(response)) => response,
+            Err(error) => {
+                tracing::error!(%error, "save real name draft failed");
+                onchina::api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "实名档案创建失败")
+            }
+        }
+    }
+
     /// 编辑公民资料端点:注册局补齐/更新本地公民档案。 / Edit the end point of citizen information: the registry completes/updates the local citizen files.
     ///
     /// 可变:姓、名、居住市、居住镇、选举资格。不可变(初始化后锁定):性别、出生日期、 / Variable: surname, first name, city of residence, town of residence, election qualification. Immutable (pinned after initialization): gender, date of birth,
@@ -878,7 +957,12 @@ pub(crate) mod admin_entry {
         updated.birth_province_code = locked.birth_province_code;
         updated.birth_city_code = locked.birth_city_code;
         updated.birth_town_code = locked.birth_town_code;
-        if updated.passport_no.trim().is_empty() && !updated.citizen_birth_date.is_empty() {
+        let resident = updated.cid_number.split('-').nth(1)
+            .is_some_and(|segment| segment.starts_with("NATP"));
+        if resident {
+            updated.voting_eligible = false;
+        }
+        if !resident && updated.passport_no.trim().is_empty() && !updated.citizen_birth_date.is_empty() {
             let birth = NaiveDate::parse_from_str(&updated.citizen_birth_date, "%Y-%m-%d")
                 .map_err(|_| "validated birth date became invalid")?;
             updated.passport_no = generate_passport_no_with_retry(
@@ -1213,9 +1297,8 @@ pub(crate) mod admin_entry {
                 let mut output = Vec::with_capacity(rows.len());
                 for row in rows {
                     let id_i64: i64 = row.get(0);
-                    let created_at: DateTime<Utc> = row.get(27);
-                    let record = crate::citizens::admin_entry::citizen_record_from_row(&row);
-                    output.push((citizen_row_from_record(&record), created_at, id_i64));
+                    let record = citizen_record_from_row(&row);
+                    output.push((citizen_row_from_record(&record), record.created_at, id_i64));
                 }
                 Ok(page_from_rows(output, page_size))
             })
@@ -1312,6 +1395,15 @@ pub(crate) mod admin_entry {
                 }
                 PURPOSE_CITIZEN_IDENTITY_PUSH | PURPOSE_CITIZEN_ADMIN_REBIND => {
                     let snapshot = finalized_cid_snapshot.ok_or("missing finalized CID snapshot")?;
+                    if let Some(commitment) = session.context.get("real_name_archive").and_then(|v| v.as_str()) {
+                        if snapshot.real_name.map(hex::encode).as_deref() != Some(commitment)
+                            || snapshot.cid_status != onchina::chain_identity::FinalizedCidStatus::Active
+                            || snapshot.registrar_cid_number.as_deref()
+                                != session.context.get("origin_institution_cid").and_then(|v| v.as_str()).map(str::as_bytes)
+                        {
+                            return Err("finalized real name result does not match the signed archive".into());
+                        }
+                    }
                     Db::confirm_citizen_identity_onchain_conn(
                         tx,
                         &cid_number,
@@ -1319,6 +1411,9 @@ pub(crate) mod admin_entry {
                         &tx_hash,
                         snapshot,
                     )?;
+                    if session.context.get("real_name_archive").and_then(|value| value.as_str()).is_some() {
+                        crate::projection::queue_real_name(tx, &cid_number, snapshot)?;
+                    }
                 }
                 crate::institutions::roles::PURPOSE_INSTITUTION_REGISTER_ROLES => {}
                 _ => return Err("unknown chain sign purpose".into()),
@@ -1370,9 +1465,9 @@ pub(crate) mod chain_identity {
     use crate::*;
     use onchina::crypto::pubkey::same_account_id;
 
-    /// 身份写入授权的有效期（秒，按链上时间推算）； / The validity period of identity write authorization (seconds, extrapred by time on the chain);
-    /// 不得超过链端 `MAX_CID_AUTHORIZATION_LIFETIME_SECS`（600 秒）。 / Do not exceed the chain end `MAX_CID_AUTHORIZATION_LIFETIME_SECS` (600 seconds).
-    const CITIZEN_IDENTITY_AUTHORIZATION_LIFETIME_SECS: u64 = 180;
+    /// 身份授权从首次签发起使用统一扫码期限。 / Identity authorization uses the shared QR window from first issuance.
+    const CITIZEN_IDENTITY_AUTHORIZATION_LIFETIME_SECS: u64 =
+        primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
 
     const CITIZEN_IDENTITY_PALLET_INDEX: u8 = 10;
     const REGISTER_VOTING_IDENTITY_CALL_INDEX: u8 = 0;
@@ -1384,6 +1479,7 @@ pub(crate) mod chain_identity {
     pub(crate) enum CitizenOnchainIdentityLevel {
         Voting,
         Candidate,
+        RealName,
     }
 
     impl CitizenOnchainIdentityLevel {
@@ -1391,6 +1487,7 @@ pub(crate) mod chain_identity {
             match self {
                 CitizenOnchainIdentityLevel::Voting => "voting",
                 CitizenOnchainIdentityLevel::Candidate => "candidate",
+                CitizenOnchainIdentityLevel::RealName => "real_name",
             }
         }
 
@@ -1398,6 +1495,7 @@ pub(crate) mod chain_identity {
             match self {
                 CitizenOnchainIdentityLevel::Voting => REGISTER_VOTING_IDENTITY_CALL_INDEX,
                 CitizenOnchainIdentityLevel::Candidate => UPGRADE_TO_CANDIDATE_IDENTITY_CALL_INDEX,
+                CitizenOnchainIdentityLevel::RealName => 12,
             }
         }
     }
@@ -1442,6 +1540,7 @@ pub(crate) mod chain_identity {
         pub(crate) call_data_hex: String,
         pub(crate) citizen_signature: String,
         pub(crate) identity_sign_request: String,
+        pub(crate) expires_at: i64,
     }
 
     /// 所有注册局都可查询的链上公开 CID 绑定，不包含任何链下公民档案。 / All registries can query the on-chain public CID binding, which does not contain any off-chain citizen files.
@@ -1454,6 +1553,9 @@ pub(crate) mod chain_identity {
         pub(crate) account_id: Option<String>,
         pub(crate) backups: Option<[String; 2]>,
 
+        pub(crate) supports_real_name: bool,
+        pub(crate) chain_now_seconds: u64,
+        pub(crate) real_name_identity: bool,
         pub(crate) voting_identity: bool,
         pub(crate) candidate_identity: bool,
         pub(crate) registrar_cid_number: Option<String>,
@@ -1512,6 +1614,9 @@ pub(crate) mod chain_identity {
                 account_id,
                 backups,
 
+                supports_real_name: snapshot.supports_real_name,
+                chain_now_seconds: snapshot.chain_now_seconds,
+                real_name_identity: snapshot.real_name.is_some(),
                 voting_identity: snapshot.voting.is_some(),
                 candidate_identity: snapshot.candidate.is_some(),
                 registrar_cid_number: snapshot
@@ -1568,27 +1673,26 @@ pub(crate) mod chain_identity {
         if let Err(resp) = ensure_record_in_admin_scope(&ctx, &record) {
             return resp;
         }
-        let main_account = match identity_payload_account(&snapshot, &citizen_account) {
-            Ok(account) => account,
-            Err(resp) => return resp,
+        let payload = match build_selected_identity_payload(
+            &state, &ctx, &record, &snapshot, &citizen_account, input.identity_level,
+        ) {
+            Ok(payload) => payload,
+            Err(response) => return response,
         };
-        let payload =
-            match build_citizen_identity_payload(&record, &main_account, input.identity_level) {
-                Ok(v) => v,
-                Err(resp) => return resp,
-            };
-        // 创世哈希与身份版本取自同一 finalized 快照；有效期按链上时间推算，不用本机时间。 / The Genesis hash and identity version are taken from the same finalized snapshot; the validity period is calculated according to the time on the chain, without the local time.
-        let authorization_expires_at = snapshot
-            .chain_now_seconds
-            .saturating_add(CITIZEN_IDENTITY_AUTHORIZATION_LIFETIME_SECS);
-        let authorization_bytes = build_citizen_identity_authorization_bytes(
+        // 身份状态来自最终块，签发时间使用服务端时钟，空闲链也能开启签名。 / Identity state comes from the finalized block; the server clock allows signing while the chain is idle.
+        let issued_at = Utc::now();
+        let Some(expires_at) = chrono::DateTime::from_timestamp(
+            issued_at.timestamp().saturating_add(CITIZEN_IDENTITY_AUTHORIZATION_LIFETIME_SECS as i64), 0,
+        ) else {
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, 1005, "签名服务时钟不可用");
+        };
+        let authorization_expires_at = expires_at.timestamp() as u64;
+        let authorization_bytes = identity_authorization_bytes(
             &snapshot.genesis_hash,
-            &payload.payload_bytes,
+            &payload,
             snapshot.identity_version,
             authorization_expires_at,
         );
-        let issued_at = Utc::now();
-        let expires_at = issued_at + Duration::seconds(180);
         let request_id = format!("citizen-identity-{}", Uuid::new_v4());
         let sign_request = match onchina::qr::build_sign_request_bytes(
             request_id.as_str(),
@@ -1596,7 +1700,11 @@ pub(crate) mod chain_identity {
             expires_at.timestamp(),
             citizen_account.account_id.as_str(),
             &authorization_bytes,
-            onchina::qr::action_citizen_identity(),
+            if payload.identity_level == CitizenOnchainIdentityLevel::RealName {
+                onchina::qr::action_citizen_real_name()
+            } else {
+                onchina::qr::action_citizen_identity()
+            },
         ) {
             Ok(v) => v,
             Err(resp) => return resp,
@@ -1611,7 +1719,6 @@ pub(crate) mod chain_identity {
             identity_level: payload.identity_level.as_str().to_string(),
             payload_hex: hex::encode(&payload.payload_bytes),
             expected_identity_version: snapshot.identity_version,
-            authorization_expires_at,
             expires_at,
         };
         if let Err(err) = state.db.insert_citizen_onchain_operation(&operation) {
@@ -1632,7 +1739,13 @@ pub(crate) mod chain_identity {
                 account_id: citizen_account.account_id,
                 payload_hex: format!("0x{}", hex::encode(authorization_bytes)),
                 sign_request,
-                action_label_zh: onchina::qr::action_label_zh("citizen_identity"),
+                action_label_zh: onchina::qr::action_label_zh(
+                    if payload.identity_level == CitizenOnchainIdentityLevel::RealName {
+                        "citizen_real_name"
+                    } else {
+                        "citizen_identity"
+                    },
+                ),
                 expires_at: expires_at.timestamp(),
             },
         })
@@ -1717,6 +1830,10 @@ pub(crate) mod chain_identity {
                 "公民签名响应与当前业务操作不一致",
             );
         }
+        let authorization_expires_at = operation.expires_at.timestamp() as u64;
+        if sign_response.expires_at != Some(operation.expires_at.timestamp()) {
+            return api_error(StatusCode::GONE, 1005, "公民签名响应期限已失效，请重新发起");
+        }
         // 只使用准备阶段保存在后端的岗位，不从公民回签请求取办理身份。 / Only use the posts saved in the back-end in the preparation stage, and do not take the identity from the citizen's return signature request.
         let actor_role_code = operation.actor_role_code.clone();
         let account_id = sign_response.body.account_id;
@@ -1737,15 +1854,12 @@ pub(crate) mod chain_identity {
             Ok(value) => value,
             Err(resp) => return resp,
         };
-        let main_account = match identity_payload_account(&snapshot, &citizen_account) {
-            Ok(account) => account,
-            Err(resp) => return resp,
+        let payload = match build_selected_identity_payload(
+            &state, &ctx, &record, &snapshot, &citizen_account, input.identity_level,
+        ) {
+            Ok(payload) => payload,
+            Err(response) => return response,
         };
-        let payload =
-            match build_citizen_identity_payload(&record, &main_account, input.identity_level) {
-                Ok(v) => v,
-                Err(resp) => return resp,
-            };
         if operation.payload_hex != hex::encode(&payload.payload_bytes)
             || operation.expected_identity_version != snapshot.identity_version
         {
@@ -1755,11 +1869,11 @@ pub(crate) mod chain_identity {
                 "公民绑定或身份资料已变化，请重新生成签名二维码",
             );
         }
-        let authorization_bytes = build_citizen_identity_authorization_bytes(
+        let authorization_bytes = identity_authorization_bytes(
             &snapshot.genesis_hash,
-            &payload.payload_bytes,
+            &payload,
             operation.expected_identity_version,
-            operation.authorization_expires_at,
+            authorization_expires_at,
         );
         if !verify_citizen_identity_signature(
             citizen_account.account_id.as_str(),
@@ -1777,19 +1891,6 @@ pub(crate) mod chain_identity {
             Ok(bytes) => bytes,
             Err(_) => return api_error(StatusCode::BAD_REQUEST, 1001, "公民签名格式错误"),
         };
-        match state.db.consume_citizen_onchain_operation(operation_id) {
-            Ok(true) => {}
-            Ok(false) => return api_error(StatusCode::CONFLICT, 2003, "公民签名操作已消费或已过期"),
-            Err(err) => {
-                tracing::error!(error = %err, "consume citizen onchain operation failed");
-                return api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    1004,
-                    "公民签名操作消费失败",
-                );
-            }
-        }
-
         let actor_cid_number = ctx.institution_cid_number.clone();
         let call = encode_citizen_identity_call(
             payload.identity_level,
@@ -1797,7 +1898,7 @@ pub(crate) mod chain_identity {
             actor_role_code.as_str(),
             &payload.payload_bytes,
             operation.expected_identity_version,
-            operation.authorization_expires_at,
+            authorization_expires_at,
             &signature_bytes,
         );
         let action = onchina::institutions::chain_action_code(
@@ -1820,7 +1921,9 @@ pub(crate) mod chain_identity {
                 }
             };
         let issued_at = Utc::now();
-        let expires_at = issued_at + Duration::seconds(600);
+        let Some(expires_at) = identity_signing_deadline(issued_at, authorization_expires_at) else {
+            return api_error(StatusCode::GONE, 1005, "公民签名授权已过期，请重新发起");
+        };
         let request_id = format!("citizen-chain-{}", Uuid::new_v4());
         let chain_sign_request = match onchina::qr::build_sign_request_bytes(
             request_id.as_str(),
@@ -1833,6 +1936,20 @@ pub(crate) mod chain_identity {
             Ok(v) => v,
             Err(resp) => return resp,
         };
+        match state.db.consume_citizen_onchain_operation(operation_id) {
+            Ok(true) => {}
+            Ok(false) => return api_error(StatusCode::CONFLICT, 2003, "公民签名操作已消费或已过期"),
+            Err(err) => {
+                tracing::error!(error = %err, "consume citizen onchain operation failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    1004,
+                    "公民签名操作消费失败",
+                );
+            }
+        }
+
+        let real_name_archive = payload.archive_commitment.map(hex::encode);
         let session = onchina::transactions::session::ChainSignSession {
             request_id: request_id.clone(),
             purpose: crate::citizens::occupy::PURPOSE_CITIZEN_IDENTITY_PUSH.to_string(),
@@ -1843,6 +1960,7 @@ pub(crate) mod chain_identity {
             context: serde_json::json!({
                 "cid_number": record.cid_number,
                 "identity_level": payload.identity_level.as_str(),
+                "real_name_archive": real_name_archive,
                 "actor_role_code": actor_role_code.clone(),
                 "citizen_account_id": citizen_account.account_id,
             }),
@@ -1870,10 +1988,24 @@ pub(crate) mod chain_identity {
                 call_data_hex: format!("0x{}", hex::encode(call)),
                 citizen_signature,
                 identity_sign_request: chain_sign_request,
+                expires_at: expires_at.timestamp(),
             },
         })
         .into_response()
     }
+
+    fn identity_signing_deadline(
+        issued_at: chrono::DateTime<Utc>,
+        authorization_expires_at: u64,
+    ) -> Option<chrono::DateTime<Utc>> {
+        let expires = chrono::DateTime::from_timestamp(i64::try_from(authorization_expires_at).ok()?, 0)?;
+        (expires > issued_at
+            && expires <= issued_at + Duration::seconds(CITIZEN_IDENTITY_AUTHORIZATION_LIFETIME_SECS as i64))
+            .then_some(expires)
+    }
+
+    #[cfg(test)]
+    registry_citizens_tests!(citizens_signing_deadline);
 
     #[derive(Clone)]
     pub(crate) struct CitizenOnchainOperation {
@@ -1887,8 +2019,7 @@ pub(crate) mod chain_identity {
         payload_hex: String,
         /// 公民签名时链上该 CID 的身份版本。 / The identity version of the CID on the chain when the citizen signs.
         expected_identity_version: u64,
-        /// 链上授权有效期（Unix 秒）；与公民签名覆盖的值必须一致。 / The validity period of on-chain authorization (Unix seconds); the value covered by the citizen's signature must be consistent.
-        authorization_expires_at: u64,
+        /// 统一的二维码、数据库和链上授权截止时间。 / The deadline shared by the QR, database and on-chain authorization.
         expires_at: chrono::DateTime<Utc>,
     }
 
@@ -1917,14 +2048,14 @@ pub(crate) mod chain_identity {
         ) -> Result<(), String> {
             let operation = operation.clone();
             self.with_client(move |conn| {
-                conn.execute("DELETE FROM operation WHERE expires_at < now()", &[])
+                conn.execute("DELETE FROM operation WHERE expires_at <= now()", &[])
                     .map_err(|e| format!("delete expired citizen onchain operations failed: {e}"))?;
                 conn.execute(
                     "INSERT INTO operation
                  (operation_id, registrar_account, institution_code, actor_role, cid_number,
                   citizen_account, identity_level, payload_hex,
-                  identity_version, authorization_until, expires_at)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+                  identity_version, expires_at)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
                     &[
                         &operation.operation_id,
                         &operation.registrar_account_id,
@@ -1935,7 +2066,6 @@ pub(crate) mod chain_identity {
                         &operation.identity_level,
                         &operation.payload_hex,
                         &(operation.expected_identity_version as i64),
-                        &(operation.authorization_expires_at as i64),
                         &operation.expires_at,
                     ],
                 )
@@ -1954,9 +2084,9 @@ pub(crate) mod chain_identity {
                     .query_opt(
                         "SELECT operation_id, registrar_account, institution_code, actor_role,
                         cid_number, citizen_account, identity_level, payload_hex,
-                        identity_version, authorization_until, expires_at
+                        identity_version, expires_at
                  FROM operation
-                 WHERE operation_id = $1 AND signed_at IS NULL AND expires_at >= now()",
+                 WHERE operation_id = $1 AND signed_at IS NULL AND expires_at > now()",
                         &[&operation_id],
                     )
                     .map_err(|e| format!("query citizen onchain operation failed: {e}"))?;
@@ -1970,8 +2100,7 @@ pub(crate) mod chain_identity {
                     identity_level: row.get(6),
                     payload_hex: row.get(7),
                     expected_identity_version: row.get::<_, i64>(8) as u64,
-                    authorization_expires_at: row.get::<_, i64>(9) as u64,
-                    expires_at: row.get(10),
+                    expires_at: row.get(9),
                 }))
             })
         }
@@ -1981,7 +2110,7 @@ pub(crate) mod chain_identity {
             self.with_client(move |conn| {
                 conn.execute(
                     "UPDATE operation SET signed_at = now()
-             WHERE operation_id = $1 AND signed_at IS NULL AND expires_at >= now()",
+             WHERE operation_id = $1 AND signed_at IS NULL AND expires_at > now()",
                     &[&operation_id],
                 )
                 .map(|count| count == 1)
@@ -2030,6 +2159,25 @@ pub(crate) mod chain_identity {
         /// extrinsic 的 payload 参数本体（不含防重放包装）。 / The payload parameter body of extrinsic (excluding anti-replay packaging).
         payload_bytes: Vec<u8>,
         identity_level: CitizenOnchainIdentityLevel,
+        archive_commitment: Option<[u8; 32]>,
+    }
+
+    fn identity_authorization_bytes(
+        genesis_hash: &[u8; 32],
+        payload: &CitizenIdentityPayloadBytes,
+        expected_identity_version: u64,
+        expires_at: u64,
+    ) -> Vec<u8> {
+        let encoded = build_citizen_identity_authorization_bytes(
+            genesis_hash, &payload.payload_bytes, expected_identity_version, expires_at,
+        );
+        if payload.identity_level == CitizenOnchainIdentityLevel::RealName {
+            let mut bytes = b"CID_REAL_NAME_V1".to_vec();
+            bytes.extend(encoded);
+            bytes
+        } else {
+            encoded
+        }
     }
 
     /// 公民签名覆盖的完整字节：`genesis_hash ++ payload ++ version ++ expires_at`； / The full byte covered by the citizen's signature: `genesis_hash ++ payload ++ version ++ expires_at`;
@@ -2098,6 +2246,84 @@ pub(crate) mod chain_identity {
         })
     }
 
+    pub(super) fn real_name_archive_commitment(
+        db: &Db,
+        record: &CitizenRecord,
+        chain_now_seconds: u64,
+    ) -> Result<[u8; 32], axum::response::Response> {
+        use crate::documents::handler::CitizenDocuments;
+        use crate::documents::model::required_real_name_documents;
+        use sha2::{Digest, Sha256};
+
+        let invalid = |message| api_error(StatusCode::BAD_REQUEST, 1001, message);
+        let resident = record.cid_number.split('-').nth(1)
+            .is_some_and(|segment| segment.starts_with("NATP"));
+        if record.citizen_status != CitizenStatus::Normal
+            || [
+                &record.family_name, &record.given_name, &record.citizen_sex,
+                &record.province_code, &record.city_code, &record.town_code,
+                &record.birth_province_code, &record.birth_city_code, &record.birth_town_code,
+            ].iter().any(|value| value.trim().is_empty())
+        {
+            return Err(invalid("请先保存完整、有效的身份档案"));
+        }
+        let birth = NaiveDate::parse_from_str(&record.citizen_birth_date, "%Y-%m-%d")
+            .map_err(|_| invalid("请填写有效的出生日期"))?;
+        let today = i64::try_from(chain_now_seconds).ok()
+            .and_then(|seconds| chrono::DateTime::from_timestamp(seconds + 8 * 3600, 0))
+            .ok_or_else(|| invalid("链上日期无效"))?.date_naive();
+        let age = today.years_since(birth).ok_or_else(|| invalid("出生日期晚于链上日期"))?;
+        let docs = db.list_citizen_documents(&record.province_code, &record.cid_number)
+            .map_err(|error| {
+                tracing::warn!(%error, "read real name documents failed");
+                api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "实名材料读取失败")
+            })?;
+        for required in required_real_name_documents(resident, age < 18) {
+            if !docs.iter().any(|doc| doc.document_type == *required) {
+                return Err(api_error(StatusCode::BAD_REQUEST, 1001, &format!("请上传{required}")));
+            }
+        }
+        if !resident && record.passport_no.trim().is_empty() {
+            return Err(invalid("请先保存由本局签发的护照资料"));
+        }
+        let archive_hash = record.archive_hash.as_deref()
+            .filter(|hash| !hash.is_empty()).ok_or_else(|| invalid("请先保存身份档案"))?;
+        let mut files = docs.iter().map(|doc| (&doc.document_type, &doc.file_hash)).collect::<Vec<_>>();
+        files.sort_unstable();
+        let canonical = serde_json::to_vec(&(archive_hash, files))
+            .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "档案承诺生成失败"))?;
+        Ok(Sha256::digest(canonical).into())
+    }
+
+    fn build_selected_identity_payload(
+        state: &AppState,
+        ctx: &onchina::authentication::login::AdminAuthContext,
+        record: &CitizenRecord,
+        snapshot: &FinalizedCitizenIdentity,
+        signer: &ResolvedCitizenAccount,
+        level: CitizenOnchainIdentityLevel,
+    ) -> Result<CitizenIdentityPayloadBytes, axum::response::Response> {
+        let main_account = identity_payload_account(snapshot, signer)?;
+        if level != CitizenOnchainIdentityLevel::RealName {
+            return build_citizen_identity_payload(record, &main_account, level);
+        }
+        let mut bytes = Vec::new();
+        append_bounded_bytes(&mut bytes, record.cid_number.as_bytes(), 32, "CID")?;
+        let account = parse_account_id_bytes(&signer.account_id)
+            .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "签名钱包格式无效"))?;
+        bytes.extend(account);
+        append_bounded_bytes(&mut bytes, ctx.institution_cid_number.as_bytes(), 32, "注册局 CID")?;
+        let archive_commitment = real_name_archive_commitment(&state.db, record, snapshot.chain_now_seconds)?;
+        bytes.extend(archive_commitment);
+        append_bounded_bytes(&mut bytes, record.province_code.as_bytes(), 16, "居住省")?;
+        append_bounded_bytes(&mut bytes, record.city_code.as_bytes(), 16, "居住市")?;
+        Ok(CitizenIdentityPayloadBytes {
+            payload_bytes: bytes,
+            identity_level: level,
+            archive_commitment: Some(archive_commitment),
+        })
+    }
+
     fn build_voting_identity_payload(
         record: &CitizenRecord,
         citizen_account: &ResolvedCitizenAccount,
@@ -2153,6 +2379,7 @@ pub(crate) mod chain_identity {
         Ok(CitizenIdentityPayloadBytes {
             payload_bytes: out,
             identity_level: CitizenOnchainIdentityLevel::Voting,
+            archive_commitment: None,
         })
     }
 
@@ -2567,13 +2794,16 @@ pub(crate) mod handler {
             Ok(scope) => scope,
             Err(response) => return response,
         };
-        let cid = query.cid_number.as_deref().unwrap_or_default().trim();
-        if !cid.is_empty()
-            && (onchina::codes::validate_cid_number_format(cid).is_err()
-                || !matches!(cid.split('-').nth(1).and_then(|part| part.get(..4)), Some("CTZN" | "NATP")))
-        {
-            return api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号");
-        }
+        let raw_cid = query.cid_number.as_deref().unwrap_or_default().trim();
+        let canonical_cid = if raw_cid.is_empty() {
+            String::new()
+        } else {
+            let Some(cid) = onchina::codes::canonical_person_search_cid(raw_cid) else {
+                return api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号");
+            };
+            cid
+        };
+        let cid = canonical_cid.as_str();
         let size = query.page_size.or(query.limit).unwrap_or(50).clamp(1, 100);
         if query.offset.unwrap_or(0) > 0 || (!cid.is_empty() && query.cursor.is_some()) {
             return api_error(StatusCode::BAD_REQUEST, 1001, "invalid pagination");
@@ -2612,6 +2842,7 @@ pub(crate) mod handler {
         let mut lookup = None;
         let mut chain_unavailable = false;
         let mut registrars = std::collections::HashMap::new();
+        let mut identity_levels = std::collections::HashMap::new();
         match chain {
             Some(Ok(snapshot)) => {
                 let registrar = match snapshot.registrar_cid_number.as_deref() {
@@ -2634,15 +2865,10 @@ pub(crate) mod handler {
                 lookup = Some(serde_json::json!({
                     "cidNumber": cid,
                     "status": snapshot.cid_status.as_str(),
-                    "identityLevel": if snapshot.cid_status != onchina::chain_identity::FinalizedCidStatus::Active {
-                        None
-                    } else if snapshot.candidate.is_some() {
-                        Some("CANDIDATE")
-                    } else if snapshot.voting.is_some() {
-                        Some("VOTING")
-                    } else {
-                        None
-                    }
+                    "identityLevel": snapshot.identity_level(),
+                    "availableForRealName": snapshot.active_binding().is_some()
+                        && snapshot.registrar_cid_number.as_deref().is_some_and(|registry|
+                            registry == b"SELF" || registry == auth_ctx.institution_cid_number.as_bytes()),
                 }));
             }
             Some(Err(error)) => {
@@ -2651,8 +2877,11 @@ pub(crate) mod handler {
             }
             None if !page.items.is_empty() => {
                 let cids = page.items.iter().map(|row| row.cid_number.as_str()).collect::<Vec<_>>();
-                match onchina::chain_identity::read_finalized_cid_registrars(&cids).await {
-                    Ok(names) => registrars = names,
+                match onchina::chain_identity::read_finalized_citizen_directory(&cids).await {
+                    Ok(directory) => {
+                        registrars = directory.registrars;
+                        identity_levels = directory.identity_levels;
+                    }
                     Err(error) => {
                         tracing::warn!(%error, "read citizen registrars failed");
                         chain_unavailable = true;
@@ -2671,6 +2900,7 @@ pub(crate) mod handler {
                 "nextCursor": page.next_cursor,
                 "hasMore": page.has_more,
                 "registrars": registrars,
+                "identityLevels": identity_levels,
                 "chainLookup": lookup,
                 "chainUnavailable": chain_unavailable,
             }),
@@ -3257,7 +3487,7 @@ pub(crate) mod occupy {
     use uuid::Uuid;
 
     use crate::citizens::admin_entry::{
-        cid_seed, generate_citizen_cid_candidate, validate_citizen_input, AdminCreateCitizenInput,
+        cid_seed, generate_citizen_cid_candidate, validate_citizen_input, AdminCreateCitizenInput, ValidatedCitizenInput,
     };
     use crate::citizens::chain_identity::active_registry_cid_number;
     use crate::*;
@@ -3281,8 +3511,8 @@ pub(crate) mod occupy {
     const REVOKE_CID_CALL_INDEX: u8 = 8;
     /// 发号碰撞重试上限(对齐 n9 桶 1000 次重试死规则)。 / The upper limit of the collision retry (align the n9 barrel 1000 times retry rule).
     const CID_GENERATE_MAX_RETRY: u32 = 1000;
-    /// 用户账户授权按链上 Timestamp.Now 签发 300 秒，给服务端/链出块时钟偏差留余量。 / The user account is authorized to issue 300 seconds according to Timestamp.Now on the chain, leaving a margin for the server/chain block clock deviation.
-    const AUTHORIZATION_TTL_SECS: u64 = 300;
+    /// 占号与换绑授权的统一扫码期限。 / Shared QR window for occupancy and rebinding authorization.
+    const AUTHORIZATION_TTL_SECS: u64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
 
     pub(crate) const PURPOSE_CITIZEN_OCCUPY: &str = "CITIZEN_OCCUPY";
     /// 占号 pending:发号后、用户占号签名收集前的占位会话(call_data 尚未构建)。 / Pending: The placeholding session after the number is issued and before the user's signature is collected (call_data has not been built yet).
@@ -3403,13 +3633,13 @@ pub(crate) mod occupy {
         Conflict,
     }
 
-    fn authorization_expires_at(chain_now_seconds: u64) -> Option<u64> {
-        chain_now_seconds.checked_add(AUTHORIZATION_TTL_SECS)
+    fn authorization_expires_at(issued_at_seconds: u64) -> Option<u64> {
+        issued_at_seconds.checked_add(AUTHORIZATION_TTL_SECS)
     }
 
-    fn authorization_is_live(chain_now_seconds: u64, expires_at: u64) -> bool {
-        expires_at > chain_now_seconds
-            && expires_at <= chain_now_seconds.saturating_add(SESSION_TTL_SECS as u64)
+    fn authorization_is_live(now_seconds: u64, expires_at: u64) -> bool {
+        expires_at > now_seconds
+            && authorization_expires_at(now_seconds).is_some_and(|limit| expires_at <= limit)
     }
 
     pub(crate) fn finalized_target_state(
@@ -3445,11 +3675,7 @@ pub(crate) mod occupy {
             None => snapshot.is_unoccupied(),
             Some(current) => snapshot.cid_status == FinalizedCidStatus::Active && accounts == current,
         };
-        if still_current
-            && authorization_is_live(
-                snapshot.chain_now_seconds,
-                expectation.authorization_expires_at,
-            )
+        if still_current && snapshot.chain_now_seconds < expectation.authorization_expires_at
         {
             FinalizedTargetState::Pending
         } else {
@@ -3833,14 +4059,8 @@ pub(crate) mod occupy {
         if let Err(resp) = ensure_registry_admin(&ctx) {
             return resp;
         }
-        let roles: Vec<_> = ctx.roles.iter().filter(|role| role.province.is_some()).cloned().collect();
-        if roles.is_empty() {
-            return api_error(StatusCode::FORBIDDEN, 1003, "当前登录无办理权限");
-        }
-        let ctx = match onchina::authentication::login::select_permission_role(
-            &state, &ctx.with_roles(roles),
-            Some(entitybase::business_action::MODULE_CITIZEN_IDENTITY),
-            Some(entitybase::business_action::ACTION_OCCUPY_CID), None,
+        let ctx = match onchina::authentication::login::select_citizen_occupy_role(
+            &state, &ctx, input.actor_role_code.as_deref(),
         ).await {
             Ok(ctx) => ctx,
             Err(response) => return response,
@@ -3863,7 +4083,7 @@ pub(crate) mod occupy {
 
         // 本地查重后，在最终区块确认候选 CID 尚未登记。 / After the local duplicate check, confirm that the candidate CID is absent at a finalized block.
         // 链上首次绑定不提供旧证明兼容或同账户续用；任何已登记状态都必须换候选号。 / The first binding on the chain does not provide the old certificate of compatibility or renewal with the account; any registered status must be changed to the candidate number.
-        let mut chosen: Option<(String, FinalizedCidBinding, u64)> = None;
+        let mut chosen: Option<(String, FinalizedCidBinding)> = None;
         for nonce in 0..CID_GENERATE_MAX_RETRY {
             let candidate = match generate_citizen_cid_candidate(&validated, &seed, nonce) {
                 Ok(v) => v,
@@ -3879,14 +4099,7 @@ pub(crate) mod occupy {
             }
             match read_finalized_cid_binding(candidate.as_str()).await {
                 Ok(snapshot) if snapshot.is_unoccupied() => {
-                    let Some(expires_at) = authorization_expires_at(snapshot.chain_now_seconds) else {
-                        return api_error(
-                            StatusCode::BAD_GATEWAY,
-                            1004,
-                            "链上时间异常,无法签发占号授权",
-                        );
-                    };
-                    chosen = Some((candidate, snapshot, expires_at));
+                    chosen = Some((candidate, snapshot));
                     break;
                 }
                 Ok(_) => continue,
@@ -3900,17 +4113,16 @@ pub(crate) mod occupy {
                 }
             }
         }
-        let Some((cid_number, finalized, authorization_expires_at)) = chosen else {
+        let Some((cid_number, finalized)) = chosen else {
             return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "发号重试耗尽");
         };
 
         // 候选号生成和查重均未写库；先在同一快照核验占号权限，再消费本次唯一Passkey。 / Candidate number generation and weighting are not written to the library; first check the account authority in the same snapshot, and then consume the unique Passkey this time.
         let actor_role_code = match resolve_operation_role_at(
             &ctx,
-            CitizenOperation::OccupyCid,
             finalized.finalized_block_hash,
-            None,
-            None,
+            Some(super::authorization::occupy_scope(&validated)),
+            ctx.role().map(|role| role.code.as_str()),
         )
         .await
         {
@@ -3938,6 +4150,7 @@ pub(crate) mod occupy {
 
         let issued_at = Utc::now();
         let expires_at = issued_at + Duration::seconds(SESSION_TTL_SECS);
+        let authorization_expires_at = expires_at.timestamp() as u64;
         let request_id = format!("citizen-occupy-{}", Uuid::new_v4());
         // pending 会话:call_data/nonce/signing_hash 占位,待用户签名回来后 promote 回填。 / Pending session: call_data/nonce/signing_hash occupies the place, wait for the user's signature to come back and fill in the promote.
         let session = ChainSignSession {
@@ -4127,18 +4340,22 @@ pub(crate) mod occupy {
         {
             return api_error(StatusCode::FORBIDDEN, 1003, "签名会话不属于当前机构");
         }
+        let Some(validated) = session.context.get("validated").cloned()
+            .and_then(|value| serde_json::from_value::<ValidatedCitizenInput>(value).ok())
+        else {
+            return api_error(StatusCode::CONFLICT, 1005, "占号会话缺少办理辖区");
+        };
         if let Err(response) = resolve_operation_role_at(
             &ctx,
-            CitizenOperation::OccupyCid,
             finalized.finalized_block_hash,
-            None,
+            Some(super::authorization::occupy_scope(&validated)),
             Some(&actor_role_code),
         )
         .await
         {
             return response;
         }
-        if !authorization_is_live(finalized.chain_now_seconds, authorization_expires_at) {
+        if !authorization_is_live(Utc::now().timestamp() as u64, authorization_expires_at) {
             delete_session_best_effort(
                 &state,
                 session.request_id.as_str(),
@@ -4336,14 +4553,7 @@ pub(crate) mod occupy {
         if (0..3).any(|position| finalized.account_at_slot(position) == Some(target)) {
             return api_error(StatusCode::BAD_REQUEST, 1001, "新钱包不能与已绑定账户重复");
         }
-        let Some(authorization_expires_at) = authorization_expires_at(finalized.chain_now_seconds)
-        else {
-            return api_error(
-                StatusCode::BAD_GATEWAY,
-                1004,
-                "链上时间异常,无法签发换绑授权",
-            );
-        };
+        let authorization_expires_at = expires_at.timestamp() as u64;
         let accounts = finalized.wallet_accounts();
         let request_id = format!("citizen-rebind-{}", Uuid::new_v4());
         let session = ChainSignSession {
@@ -4569,7 +4779,7 @@ pub(crate) mod occupy {
                 "CID 当前钱包名单已变化，请重新发起换绑",
             );
         }
-        if !authorization_is_live(finalized.chain_now_seconds, authorization_expires_at) {
+        if !authorization_is_live(Utc::now().timestamp() as u64, authorization_expires_at) {
             delete_session_best_effort(
                 &state,
                 session.request_id.as_str(),
@@ -5150,7 +5360,6 @@ pub(crate) mod authorization {
         chain_identity::{ensure_record_in_admin_scope, IdentityOperations},
     };
     use axum::{http::StatusCode, response::Response};
-    use entitybase::{business_action, BusinessActionId};
     use onchina::{
         api_error,
         authentication::login::AdminAuthContext,
@@ -5158,7 +5367,7 @@ pub(crate) mod authorization {
             read_finalized_citizen_identity, FinalizedCidStatus, FinalizedCitizenIdentity,
         },
         chain_runtime::identity_from_binding_parts,
-        institutions::fetch_authorized_roles_at,
+        institutions::fetch_registry_commissioners_at,
         AppState,
     };
 
@@ -5167,6 +5376,7 @@ pub(crate) mod authorization {
         OccupyCid,
         RegisterVotingIdentity,
         UpgradeCandidateIdentity,
+        RegisterRealNameIdentity,
         RebindWallet,
         RevokeIdentity,
     }
@@ -5176,26 +5386,21 @@ pub(crate) mod authorization {
             match level {
                 CitizenOnchainIdentityLevel::Voting => Self::RegisterVotingIdentity,
                 CitizenOnchainIdentityLevel::Candidate => Self::UpgradeCandidateIdentity,
+                CitizenOnchainIdentityLevel::RealName => Self::RegisterRealNameIdentity,
             }
         }
 
-        fn action(self) -> BusinessActionId<Vec<u8>> {
-            BusinessActionId {
-                module_tag: business_action::MODULE_CITIZEN_IDENTITY.to_vec(),
-                action_code: match self {
-                    Self::OccupyCid => business_action::ACTION_OCCUPY_CID,
-                    Self::RegisterVotingIdentity => business_action::ACTION_REGISTER_VOTING_IDENTITY,
-                    Self::UpgradeCandidateIdentity => {
-                        business_action::ACTION_UPGRADE_CANDIDATE_IDENTITY
-                    }
-                    Self::RebindWallet => business_action::ACTION_REGISTRAR_REBIND_CID,
-                    Self::RevokeIdentity => business_action::ACTION_REVOKE_CID,
-                },
-            }
-        }
+    }
+
+    pub(crate) fn occupy_scope(validated: &super::admin_entry::ValidatedCitizenInput) -> (&[u8], &[u8]) {
+        let city = if validated.city_code.is_empty() { b"000".as_slice() } else { validated.city_code.as_bytes() };
+        (validated.province_code.as_bytes(), city)
     }
 
     fn role_in_scope(actor_cid: &[u8], role_code: &[u8], scope: Option<(&[u8], &[u8])>) -> bool {
+        if !primitives::institution_constraints::is_registry_commissioner_role(actor_cid, role_code) {
+            return false;
+        }
         let Some((province, city)) = scope else {
             return true;
         };
@@ -5224,7 +5429,6 @@ pub(crate) mod authorization {
     /// 此处的frozen只允许来自后端操作记录或冷签会话，不接受客户端指定。 / Frozen here only allows back-end operation records or cold signing sessions, and does not accept client designation.
     pub(crate) async fn resolve_operation_role_at(
         ctx: &AdminAuthContext,
-        operation: CitizenOperation,
         block_hash: [u8; 32],
         scope: Option<(&[u8], &[u8])>,
         frozen: Option<&str>,
@@ -5234,7 +5438,7 @@ pub(crate) mod authorization {
             identity_from_binding_parts(&ctx.institution_code, Some(&ctx.institution_cid_number))
                 .map_err(chain_read_error)?;
         let roles =
-            fetch_authorized_roles_at(&identity, &ctx.account_id, &operation.action(), block_hash)
+            fetch_registry_commissioners_at(&identity, &ctx.account_id, block_hash)
                 .await
                 .map_err(chain_read_error)?
                 .into_iter()
@@ -5333,7 +5537,13 @@ pub(crate) mod authorization {
         let registered_by = snapshot.registrar_cid_number.as_deref();
         let own_registry = Some(ctx.institution_cid_number.as_bytes());
         match operation {
+            CitizenOperation::RegisterRealNameIdentity
+                if !snapshot.supports_real_name || snapshot.real_name.is_some() =>
+            {
+                return Err(api_error(StatusCode::CONFLICT, 1005, "当前链不支持首次实名或该 CID 已实名"));
+            }
             CitizenOperation::RegisterVotingIdentity | CitizenOperation::UpgradeCandidateIdentity
+            | CitizenOperation::RegisterRealNameIdentity
                 if registered_by != own_registry && registered_by != Some(b"SELF".as_slice()) =>
             {
                 return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 已归属其他注册局"));
@@ -5342,6 +5552,11 @@ pub(crate) mod authorization {
                 if registered_by == Some(b"SELF".as_slice()) && snapshot.voting.is_some() =>
             {
                 return Err(api_error(StatusCode::CONFLICT, 1005, "该 CID 的历史办理注册局尚未核实"));
+            }
+            CitizenOperation::RebindWallet
+                if registered_by != own_registry && registered_by != Some(b"SELF".as_slice()) =>
+            {
+                return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 已归属其他注册局"));
             }
             CitizenOperation::RevokeIdentity if registered_by != own_registry => {
                 return Err(api_error(StatusCode::FORBIDDEN, 1003, "只有归属注册局可以吊销该 CID"));
@@ -5355,7 +5570,8 @@ pub(crate) mod authorization {
             snapshot.candidate.is_some(),
         )?;
         let scope = match operation {
-            CitizenOperation::RegisterVotingIdentity | CitizenOperation::UpgradeCandidateIdentity => {
+            CitizenOperation::RegisterVotingIdentity | CitizenOperation::UpgradeCandidateIdentity
+            | CitizenOperation::RegisterRealNameIdentity => {
                 let record = state
                     .db
                     .find_citizen_by_cid(cid)
@@ -5370,19 +5586,19 @@ pub(crate) mod authorization {
                     record.city_code.into_bytes(),
                 ))
             }
-            CitizenOperation::RebindWallet | CitizenOperation::RevokeIdentity => {
-                snapshot.voting.as_ref().map(|identity| {
-                    (
-                        identity.residence_province_code.clone(),
-                        identity.residence_city_code.clone(),
-                    )
-                })
-            }
+            CitizenOperation::RebindWallet | CitizenOperation::RevokeIdentity => snapshot
+                .voting.as_ref().map(|identity| (
+                    identity.residence_province_code.clone(),
+                    identity.residence_city_code.clone(),
+                ))
+                .or_else(|| snapshot.real_name.and_then(|_| {
+                    (!snapshot.residence_province_code.is_empty() && !snapshot.residence_city_code.is_empty())
+                        .then(|| (snapshot.residence_province_code.clone(), snapshot.residence_city_code.clone()))
+                })),
             CitizenOperation::OccupyCid => None,
         };
         let role = resolve_operation_role_at(
             ctx,
-            operation,
             snapshot.finalized_block_hash,
             scope
                 .as_ref()
@@ -5414,6 +5630,7 @@ pub(crate) mod authorization {
             {
                 Some("voting") => CitizenOperation::RegisterVotingIdentity,
                 Some("candidate") => CitizenOperation::UpgradeCandidateIdentity,
+                Some("real_name") => CitizenOperation::RegisterRealNameIdentity,
                 _ => {
                     return Err(api_error(
                         StatusCode::CONFLICT,
@@ -5448,9 +5665,28 @@ pub(crate) mod authorization {
                 "签名会话授权信息缺失",
             ));
         };
-        resolve_operation_role(state, ctx, cid, operation, Some(role))
-            .await
-            .map(|_| ())
+        let (current_role, snapshot) = resolve_operation_role(state, ctx, cid, operation, Some(role)).await?;
+        if operation == CitizenOperation::RegisterRealNameIdentity {
+            let record = state.db.find_citizen_by_cid(cid).map_err(chain_read_error)?
+                .ok_or_else(|| api_error(StatusCode::NOT_FOUND, 1004, "实名档案不存在"))?;
+            let commitment = crate::citizens::chain_identity::real_name_archive_commitment(
+                &state.db, &record, snapshot.chain_now_seconds,
+            )?;
+            if session.context.get("real_name_archive").and_then(|value| value.as_str())
+                != Some(hex::encode(commitment).as_str())
+            {
+                return Err(api_error(StatusCode::CONFLICT, 1005, "实名档案或资料已变化，请重新签名"));
+            }
+        }
+        if operation == CitizenOperation::OccupyCid {
+            let validated = session.context.get("validated").cloned()
+                .and_then(|value| serde_json::from_value::<super::admin_entry::ValidatedCitizenInput>(value).ok())
+                .ok_or_else(|| api_error(StatusCode::CONFLICT, 1005, "占号会话缺少办理辖区"))?;
+            if !role_in_scope(ctx.institution_cid_number.as_bytes(), current_role.as_bytes(), Some(occupy_scope(&validated))) {
+                return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前岗位无权办理该辖区的占号"));
+            }
+        }
+        Ok(())
     }
 
     #[cfg(test)]

@@ -289,6 +289,99 @@ macro_rules! db_tests {
         }
 
         #[test]
+        #[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+        fn real_name_schema_creates_or_adopts_the_receipt_table_in_place() {
+            let version_thirteen = SCHEMA_CHANGES.iter()
+                .position(|change| change.target.version == REAL_NAME_SCHEMA_VERSION.version).unwrap();
+            for existing in [false, true] {
+                let sandbox = schema_fixture(false);
+                sandbox.db.with_client(move |conn| {
+                    Db::update_schema(conn, &SCHEMA_CHANGES[..version_thirteen])?;
+                    if existing {
+                        conn.batch_execute(REAL_NAME_SCHEMA).map_err(|e| e.to_string())?;
+                        conn.batch_execute(
+                            "INSERT INTO realname VALUES ('chain','cid',42,'block','2026-12-12 00:00:00+00')",
+                        ).map_err(|e| e.to_string())?;
+                    }
+                    let before: Option<i64> = conn.query_one("SELECT to_regclass('realname')::oid::bigint", &[])
+                        .map_err(|e| e.to_string())?.get(0);
+                    assert!(Db::schema_ready(conn).is_err());
+                    Db::init_current_schema(conn)?;
+                    assert!(Db::schema_ready(conn)?);
+                    let after: i64 = conn.query_one("SELECT 'realname'::regclass::oid::bigint", &[])
+                        .map_err(|e| e.to_string())?.get(0);
+                    if let Some(before) = before {
+                        assert_eq!(after, before);
+                    }
+                    let receipts = conn.query(
+                        "SELECT genesis_hash, cid_number, block_number, block_hash,
+                                retry_at='2026-12-12 00:00:00+00'::timestamptz FROM realname",
+                        &[],
+                    ).map_err(|e| e.to_string())?;
+                    assert_eq!(receipts.len(), usize::from(existing));
+                    if let Some(receipt) = receipts.first() {
+                        assert_eq!(receipt.get::<_, &str>(0), "chain");
+                        assert_eq!(receipt.get::<_, &str>(1), "cid");
+                        assert_eq!(receipt.get::<_, i64>(2), 42);
+                        assert_eq!(receipt.get::<_, &str>(3), "block");
+                        assert!(receipt.get::<_, bool>(4));
+                    }
+                    conn.batch_execute("BEGIN READ ONLY").map_err(|e| e.to_string())?;
+                    Db::init_current_schema(conn)?;
+                    conn.batch_execute("ROLLBACK").map_err(|e| e.to_string())?;
+                    Ok(())
+                }).unwrap();
+            }
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+        fn real_name_schema_rejects_a_mismatched_receipt_table() {
+            let sandbox = schema_fixture(false);
+            sandbox.db.with_client(|conn| {
+                let version_thirteen = SCHEMA_CHANGES.iter()
+                    .position(|change| change.target.version == REAL_NAME_SCHEMA_VERSION.version).unwrap();
+                Db::update_schema(conn, &SCHEMA_CHANGES[..version_thirteen])?;
+                conn.batch_execute(REAL_NAME_SCHEMA).map_err(|e| e.to_string())?;
+                conn.batch_execute("ALTER TABLE realname DROP CONSTRAINT realname_pkey")
+                    .map_err(|e| e.to_string())?;
+                assert!(Db::init_current_schema(conn).is_err());
+                assert_eq!(Db::schema_state(conn, &SCHEMA_CHANGES[..version_thirteen]).unwrap_err(),
+                    "onchina database format mismatch; explicit data operation required");
+                let version: String = Db::inspect_schema(conn)?.get(0);
+                assert_eq!(version, "onchina:13");
+                Ok(())
+            }).unwrap();
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本机onchina_test隔离数据库后执行"]
+        fn identity_deadline_upgrade_preserves_the_signed_expiry() {
+            let sandbox = schema_fixture(false);
+            sandbox.db.with_client(|conn| {
+                let upgrade = SCHEMA_CHANGES.iter()
+                    .position(|change| change.target.version == 15).unwrap();
+                Db::update_schema(conn, &SCHEMA_CHANGES[..upgrade])?;
+                let account = format!("0x{}", "22".repeat(32));
+                conn.execute(
+                    "INSERT INTO operation
+                       (operation_id,registrar_account,institution_code,actor_role,cid_number,
+                        citizen_account,identity_level,payload_hex,identity_version,authorization_until,expires_at)
+                     VALUES ('fixture',$1,'FRG','REGISTRAR','fixture-cid',$1,'candidate','00',1,
+                             1800000600,to_timestamp(1800000120))",
+                    &[&account],
+                ).map_err(|e| e.to_string())?;
+                Db::init_current_schema(conn)?;
+                let actual: i64 = conn.query_one(
+                    "SELECT extract(epoch FROM expires_at)::bigint FROM operation WHERE operation_id='fixture'",
+                    &[],
+                ).map_err(|e| e.to_string())?.get(0);
+                assert_eq!(actual, 1800000600);
+                Ok(())
+            }).unwrap();
+        }
+
+        #[test]
         #[ignore = "由控制台交付本机 onchina_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn legacy_passkey_cleanup_removes_only_retired_binding_values() {
             let sandbox = schema_fixture(false);
@@ -494,8 +587,8 @@ macro_rules! db_tests {
                 checksum_char_m1("GZ018SFGQ0000000012026", true));
             let registrar = format!("GZ018-CREG{}-000000002-2026",
                 checksum_char_m1("GZ018CREG0000000022026", false));
-            assert_eq!(institution_search_cid(&company).as_deref(), Some(company.as_str()));
-            assert_eq!(institution_search_cid(&registrar).as_deref(), Some(registrar.as_str()));
+            assert_eq!(canonical_search_cid(&company).as_deref(), Some(company.as_str()));
+            assert_eq!(canonical_search_cid(&registrar).as_deref(), Some(registrar.as_str()));
             let sandbox = IsolatedTestDb::new();
             let db = &sandbox.db;
             db.with_client(|conn| {
@@ -542,9 +635,9 @@ macro_rules! db_tests {
             let mut invalid = company.clone();
             invalid.replace_range(10..11, if &company[10..11] == "0" { "1" } else { "0" });
             assert!(exact(&invalid, "018").items.is_empty());
-            assert!(institution_search_cid(&invalid.replace('-', "")).is_none());
-            assert!(institution_search_cid(company.rsplit_once('-').unwrap().0).is_none());
-            assert!(institution_search_cid("贵阳市").is_none());
+            assert!(canonical_search_cid(&invalid.replace('-', "")).is_none());
+            assert!(canonical_search_cid(company.rsplit_once('-').unwrap().0).is_none());
+            assert!(canonical_search_cid("贵阳市").is_none());
             assert_eq!(exact("ex-ample holdings", "018").items[0].cid_number, company);
             assert!(exact("Ex-Ample", "018").items.is_empty());
             assert_eq!(official("登记窗口", "018").items[0].cid_number, registrar);
@@ -637,7 +730,12 @@ macro_rules! db_tests {
                 assert_eq!(original_objects(conn), objects);
                 Db::init_current_schema(conn)?;
                 assert!(Db::schema_ready(conn)?);
-                assert_eq!(original_rows(conn), rows);
+                let (added, retained): (Vec<_>, Vec<_>) = original_rows(conn)
+                    .into_iter().partition(|(table, _)| table == "realname");
+                assert_eq!(retained, rows);
+                assert_eq!(added.len(), 1);
+                assert_eq!(added[0].0, "realname");
+                assert!(added[0].1.is_empty());
                 let original_objects_after = original_objects(conn);
                 assert!(objects.iter().all(|object| original_objects_after.contains(object)), "禁止重建原表、分区或索引");
                 let definitions = conn.query_one("SELECT
@@ -783,7 +881,8 @@ macro_rules! db_tests {
                 conn.execute("INSERT INTO session(token_hash,payload_json) VALUES($1,$2),($3,$4)",
                     &[&personal_hash, &personal, &institution_hash, &institution])
                     .map_err(|error| error.to_string())?;
-                Db::init_current_schema(conn)?;
+                // 只核对第 8 版；第 11 版清理旧机构会话有独立用例。 / Check version 8 here; a separate test covers version 11 retiring legacy institution sessions.
+                Db::update_schema(conn, &SCHEMA_CHANGES[..=before])?;
                 let saved = conn.query("SELECT token_hash,payload_json FROM session", &[])
                     .map_err(|error| error.to_string())?;
                 assert_eq!(saved.len(), 1);
@@ -970,7 +1069,7 @@ macro_rules! db_tests {
                     (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                         &[],
                     ).map_err(|e| e.to_string())?;
-                    for (index,expected) in [30_i64,230,51,7,301].into_iter().enumerate() {
+                    for (index,expected) in [31_i64,234,51,7,301].into_iter().enumerate() {
                         assert_eq!(counts.get::<_,i64>(index),expected);
                     }
                     for table in ["admin","member","replay","request","nonce","private"] {

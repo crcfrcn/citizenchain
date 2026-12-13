@@ -196,6 +196,64 @@ fn self_occupy_cid_accepts_resident_natp_type() {
     });
 }
 
+#[test]
+fn real_name_registration_claims_self_issued_citizens_and_residents_without_voting() {
+    for kind in ["CTZN", "NATP"] {
+        new_test_ext().execute_with(|| {
+            let number = primitives::cid::generator::generate_cid_number(
+                primitives::cid::generator::GenerateCidNumberInput {
+                    public_key: "real-name-fixture",
+                    p1: "1",
+                    province_code: "",
+                    province_name: "",
+                    city_code: "",
+                    city_name: "",
+                    year: 2026,
+                    institution: kind,
+                },
+            ).unwrap();
+            let cid = cid(number.as_bytes());
+            assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid.clone()));
+            let before = CidRegistry::<Test>::get(&cid).unwrap();
+            assert_eq!(before.registrar_cid_number.as_slice(), SELF_OCCUPY_REGISTRAR);
+            let payload = RealNameIdentityPayload {
+                cid_number: cid.clone(),
+                account_id: 1,
+                registrar_cid_number: registrar_cid_number(),
+                archive_commitment: [7; 32],
+                residence_province_code: b"43".to_vec().try_into().unwrap(),
+                residence_city_code: b"4301".to_vec().try_into().unwrap(),
+            };
+            let send = |origin, payload| Identity::register_real_name_identity(
+                origin, registrar_cid_number(), registrar_role_code(), payload,
+                0, identity_expires_at(), valid_signature(),
+            );
+            assert_noop!(
+                send(RuntimeOrigin::signed(4), payload.clone()),
+                pallet::Error::<Test>::UnauthorizedRegistrar
+            );
+            let mut wrong_recipient = payload.clone();
+            wrong_recipient.registrar_cid_number = super::cid(CITY_REGISTRY_CID);
+            assert_noop!(
+                send(RuntimeOrigin::signed(100), wrong_recipient),
+                pallet::Error::<Test>::UnauthorizedRegistrar
+            );
+            assert_ok!(send(RuntimeOrigin::signed(100), payload.clone()));
+            assert_eq!(CidRegistry::<Test>::get(&cid).unwrap().registrar_cid_number, registrar_cid_number());
+            assert_eq!(CidRegistry::<Test>::get(&cid).unwrap().registered_at, before.registered_at);
+            assert_eq!(RealNameIdentityByCid::<Test>::get(&cid), Some([7; 32]));
+            assert_eq!(Identity::person_account(&cid), Some(1));
+            assert!(!VotingIdentityByCid::<Test>::contains_key(&cid));
+            assert!(!CandidateIdentityByCid::<Test>::contains_key(&cid));
+            assert_eq!(CidCount::<Test>::get(), 1);
+            assert_noop!(
+                send(RuntimeOrigin::signed(100), payload),
+                pallet::Error::<Test>::RealNameIdentityAlreadyRegistered
+            );
+        });
+    }
+}
+
 fn smtp_cid_number() -> CidNumberBound {
     let number = primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {

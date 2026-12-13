@@ -1042,7 +1042,6 @@
 
   "reviewPreRegistrationInstitutionFingerprint": "Otisk stavu instituce před registrací",
   "reviewGovernanceAction": "Správní akce",
-  "reviewInitialGovernanceThreshold": "Počáteční prahová hodnota správy",
   "reviewIssuedAt": "Datum a čas vydání",
   "reviewIssuer": "Vydavatel",
   "reviewLegislativeInstitutionCid": "Legislativní instituce CID",

@@ -119,6 +119,11 @@ pub mod pallet {
     pub type LegislationMetas<T: Config> =
         StorageMap<_, Blake2_128Concat, u128, LegislationMeta, OptionQuery>;
 
+    /// 国家行政签署窗口开启时的总统人员 CID。 / President's person CID when an administrative signing window opens.
+    #[pallet::storage]
+    pub type PresidentialSigners<T: Config> =
+        StorageMap<_, Blake2_128Concat, u128, engingcore::types::CidNumber, OptionQuery>;
+
     /// 每个代表机构阶段独立计票：(proposal_id, body_index) → yes/no。 / Independent counting at each stage of the representative agency: (proposal_id, body_index) → yes/no.
     #[pallet::storage]
     pub type RepresentativeTallies<T: Config> = StorageDoubleMap<
@@ -307,7 +312,7 @@ pub mod pallet {
         /// 批准=生效;否决:市行政区=否决,省行政区/国家=退回三人会签。 / Approval = effective; veto: municipal administrative district = veto, provincial administrative district/country = return three-person signature.
         #[pallet::call_index(3)]
         #[pallet::weight(
-            <T as Config>::WeightInfo::executive_sign().max(
+            <T as Config>::WeightInfo::executive_sign().saturating_add(T::DbWeight::get().reads(12)).max(
                 Weight::from_parts(38_000_000, 67_187)
                     .saturating_add(T::DbWeight::get().reads_writes(7, 5))
             ).saturating_add(engingcore::Pallet::<T>::frozen_vote_weight().saturating_mul(1))

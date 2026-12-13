@@ -104,7 +104,7 @@ pub fn set_guard_member_ids(ids: &[u8]) {
 
 // 签署机构(立法与宪法协议 修订):行政机构 + 立法院(两院级,供院长)。 / Signing agency (legislation and constitutional agreement revision): administrative agency + legislative house (two-court level, for the president).
 pub fn exec_body_cid() -> engingcore::types::CidNumber {
-    bounded_cid(COUNTRY_ZF[0].cid_number)
+    bounded_cid("GD001-PGV09-445255296-2026")
 }
 /// 行政首长(市长/省长/总统)= 行政机构法定代表人。 / Chief Executive (Mayor/Provincial Governor/President) = Legal Representative of the Executive Organ.
 pub fn exec_rep() -> AccountId32 {
@@ -128,6 +128,19 @@ pub fn guard_body_cid() -> engingcore::types::CidNumber {
 }
 
 const REPRESENTATIVE_ROLE: &[u8] = b"REPRESENTATIVE";
+const PRESIDENT_ROLE: &[u8] = primitives::institution_constraints::ROLE_CODE_PRESIDENT;
+
+pub fn president_body() -> crate::types::RepresentativeBody {
+    role_subject(bounded_cid(COUNTRY_ZF[0].cid_number), PRESIDENT_ROLE)
+}
+
+pub fn set_president(wallet: Option<AccountId32>) {
+    match wallet {
+        Some(wallet) => sp_io::storage::set(b"fixture-president", &wallet.encode()),
+        None => sp_io::storage::clear(b"fixture-president"),
+    }
+}
+
 const LR_ROLE: &[u8] = primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE;
 const GUARD_ROLE: &[u8] = primitives::governance_skeleton::ROLE_CODE_CONSTITUTION_GUARD;
 
@@ -247,6 +260,12 @@ impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider 
 
 impl engingcore::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleProvider {
     fn is_active_assignment(cid_number: &[u8], who: &AccountId32, role_code: &[u8]) -> bool {
+        if cid_number == president_body().cid_number.as_slice() && role_code == PRESIDENT_ROLE {
+            use engingcore::CitizenIdentityReader as _;
+            let person = TestCitizenIdentityReader::person_cid(who);
+            return person.is_some_and(|person| Self::active_persons_for_role(cid_number, role_code)
+                .iter().any(|current| current.as_slice() == person.as_slice()));
+        }
         cid_number == actor_cid_number().as_slice()
             && role_code == REPRESENTATIVE_ROLE
             && (1u8..=10).map(member).any(|account| &account == who)
@@ -266,6 +285,11 @@ impl TestInstitutionRoleProvider {
             if cid_number == house2_cid().as_slice() {
                 return (11u8..=20).map(member).collect();
             }
+        }
+        if role_code == PRESIDENT_ROLE && cid_number == president_body().cid_number.as_slice() {
+            return sp_io::storage::get(b"fixture-president")
+                .and_then(|raw| AccountId32::decode(&mut &raw[..]).ok())
+                .into_iter().collect();
         }
         if role_code == LR_ROLE {
             if cid_number == house1_cid().as_slice() || cid_number == house3_cid().as_slice() {
@@ -363,6 +387,7 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
     let mut ext = sp_io::TestExternalities::new(storage);
     ext.execute_with(|| {
         System::set_block_number(1);
+        set_president(Some(exec_rep()));
     });
     ext
 }
@@ -451,7 +476,8 @@ pub fn legislation_meta(
     rule: RepresentativeVoteRule,
     needs_guard: bool,
 ) -> Option<crate::pallet::LegislationMeta> {
-    let executive = (rule != RepresentativeVoteRule::Special).then(exec_body);
+    let executive = (rule != RepresentativeVoteRule::Special)
+        .then(|| if needs_guard { president_body() } else { exec_body() });
     let mut override_signers = Vec::new();
     if rule != RepresentativeVoteRule::Special && route.len() >= 2 {
         override_signers.push(leg_body());
@@ -492,6 +518,7 @@ pub fn test_vote_plan_with_owner(
         voters.extend(
             meta.executive
                 .iter()
+                .filter(|body| body.role_code.as_slice() != PRESIDENT_ROLE)
                 .chain(meta.override_signers.iter())
                 .chain(meta.guard.iter())
                 .cloned()

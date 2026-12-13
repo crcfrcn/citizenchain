@@ -292,6 +292,8 @@ pub struct Page {
     cursor: Option<String>,
     block_height: Option<u32>,
     block_hash: Option<String>,
+    page_size: Option<usize>,
+    q: Option<String>,
 }
 
 fn page_cursor(value: Option<&str>) -> Result<Option<(i64, &str, &str)>, &'static str> {
@@ -380,6 +382,12 @@ pub async fn list(
         Some((height, id, period)) => (Some(height), Some(id), Some(period)),
         None => (None, None, None),
     };
+    let size = page.page_size.unwrap_or(50).clamp(1, 100);
+    let limit = (size + 1) as i64;
+    let keyword = page.q.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+    if keyword.len() > 128 {
+        return api_error(StatusCode::BAD_REQUEST, 1001, "回执搜索内容过长");
+    }
     let recipient = (merchant.kind == Kind::Personal).then(|| chain::hex_id(&merchant.account));
     let result = state.db.with_client(|conn| {
         conn.query(
@@ -389,17 +397,19 @@ pub async fn list(
                     AND ($7::text IS NULL OR recipient_account = $7)
                 ORDER BY payment_id,period_index,block_height DESC
             ) AS latest
-            WHERE $4::bigint IS NULL OR (block_height,payment_id,period_index) < ($4,$5,($6::text)::numeric)
-            ORDER BY block_height DESC,payment_id DESC,period_index DESC LIMIT 51",
-            &[&genesis,&merchant.cid,&i64::from(anchor.block_height),&cursor_height,&cursor_id,&cursor_period,&recipient],
+            WHERE ($4::bigint IS NULL OR (block_height,payment_id,period_index) < ($4,$5,($6::text)::numeric))
+            AND ($8::text = '' OR strpos(payment_id, $8) > 0
+                OR strpos(COALESCE(receipt_data->>'payer', ''), $8) > 0)
+            ORDER BY block_height DESC,payment_id DESC,period_index DESC LIMIT $9",
+            &[&genesis,&merchant.cid,&i64::from(anchor.block_height),&cursor_height,&cursor_id,&cursor_period,&recipient,&keyword,&limit],
         ).map_err(|e| e.to_string())
     });
     let mut rows = match result {
         Ok(rows) => rows,
         Err(error) => return access::storage_error(error),
     };
-    let next = if rows.len() > 50 {
-        rows.truncate(50);
+    let next = if rows.len() > size {
+        rows.truncate(size);
         rows.last().map(|row| {
             format!(
                 "{}:{}:{}",

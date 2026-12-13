@@ -418,7 +418,7 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "732ec2c513bf804e6fe2fef346db3c6f5265b860e41d4b2cb80d911b1f9adda3",
+        "30c53919dc0d6160be02102308eb8658baa9cf3c904144f736f4a8e1498e2e9a",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }
@@ -646,7 +646,7 @@ fn topup_is_registered_full_offchain_authorization() {
 }
 
 #[test]
-fn unified_registration_requires_full_action_snapshot_and_explicit_threshold_review() {
+fn unified_registration_requires_appointment_details_and_state_hash() {
     let actions = actions().expect("registry");
     for key in [
         "register_public_institution_roles",
@@ -661,7 +661,6 @@ fn unified_registration_requires_full_action_snapshot_and_explicit_threshold_rev
             "cid_number",
             "governance_detail",
             "expected_state_hash",
-            "initial_threshold",
             "actor_cid_number",
             "actor_role_code",
             "fee_payer_description",

@@ -10,6 +10,7 @@ import type { ColumnsType } from 'antd/es/table';
 // 呈现法律生效状态标签并导出共用层级和表决标签。 / Present the legal effective status label and export the common hierarchy and voting label.
 
 
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onchina-platform/controls/cardStyles';
 import { tierLabel, voteTypeLabel } from './proposals';
 
 export { tierLabel, voteTypeLabel } from './proposals';
@@ -570,6 +571,12 @@ function versionLabel(row: LawView): string {
 /** 本级法律列表表格。 / The list of laws at this level. */
 export function LawListTable({ auth, onOpen }: LawListTableProps) {
   const [rows, setRows] = useState<LawView[]>([]);
+  const [search, setSearch] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const { frame, size } = useDirectorySize();
+  const pager = useDirectoryCursor<number>(JSON.stringify([auth.accessToken, keyword, size]));
+  const offset = pager.cursor ?? 0;
+  const matching = rows.filter(row => row.title.toLowerCase().includes(keyword.toLowerCase()));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -627,14 +634,17 @@ export function LawListTable({ auth, onOpen }: LawListTableProps) {
   );
 
   if (error) {
-    return <Alert type="error" message={error} showIcon />;
+    return <DirectoryCard title="本级法律"><Alert type="error" message={error} showIcon /></DirectoryCard>;
   }
 
   return (
-    <Table<LawView>
+    <DirectoryCard title="本级法律" actions={<DirectorySearch label="查询本级法律" placeholder="请输入法律名称查询"
+      value={search} onChange={setSearch} onSearch={value => { setKeyword(value); pager.first(); }} />}>
+    <div ref={frame} style={directoryListStyle}>
+    <Table<LawView> className="onchina-directory-table" tableLayout="fixed"
       rowKey={(row) => row.lawId}
       loading={loading}
-      dataSource={rows}
+      dataSource={matching.slice(offset, offset + size)}
       columns={columns}
       pagination={false}
       onRow={(row) => ({
@@ -643,6 +653,10 @@ export function LawListTable({ auth, onOpen }: LawListTableProps) {
       })}
       locale={{ emptyText: "本级暂无法律" }}
     />
+    <DirectoryPager page={pager.page} first={pager.first} previous={pager.previous} busy={loading}
+      next={offset + size < matching.length ? () => pager.next(offset + size) : undefined} />
+    </div>
+    </DirectoryCard>
   );
 }
 

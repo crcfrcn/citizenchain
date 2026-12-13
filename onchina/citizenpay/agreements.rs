@@ -203,14 +203,6 @@ pub async fn terminate(
     let Ok(id) = chain::parse_id(&id) else {
         return api_error(StatusCode::BAD_REQUEST, 1001, "合约编号无效");
     };
-    let merchant = match access::merchant(&state, &session).await {
-        Ok(merchant) => merchant,
-        Err(response) => return response,
-    };
-    let row = match owned_agreement(&merchant, id).await {
-        Ok(row) => row,
-        Err(response) => return response,
-    };
     let RecipientSession::Institution(actor) = session else {
         return api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -220,6 +212,14 @@ pub async fn terminate(
     };
     let actor = match access::operator(&state, &actor).await {
         Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let merchant = match access::merchant(&state, &RecipientSession::Institution(actor.clone())).await {
+        Ok(merchant) => merchant,
+        Err(response) => return response,
+    };
+    let row = match owned_agreement(&merchant, id).await {
+        Ok(row) => row,
         Err(response) => return response,
     };
     let Some(role) = actor.role() else {
@@ -313,7 +313,7 @@ pub async fn recheck(
             "当前岗位与终止会话不一致",
         ));
     }
-    let merchant = access::merchant(state, &RecipientSession::Institution(actor.clone())).await?;
+    let merchant = access::write_merchant(state, &RecipientSession::Institution(actor.clone())).await?;
     let row = owned_agreement(&merchant, id).await?;
     if row.payer_account_id != payer || row.recipient_account_id != recipient {
         return Err(api_error(

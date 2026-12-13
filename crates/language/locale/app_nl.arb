@@ -705,7 +705,6 @@
   "reviewEstimatedFee": "Geschatte vergoeding",
   "reviewGenesisHash": "Genesis-hash",
   "reviewIdentityType": "Identiteitstype",
-  "reviewInitialGovernanceThreshold": "Initiële bestuursdrempel",
   "reviewInstitutionAccount": "Instellingsrekening",
   "reviewLawId": "Wet-ID",
   "reviewLegislativeInstitutionCid": "Wetgevende instelling CID",

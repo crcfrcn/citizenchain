@@ -3,6 +3,52 @@
 #[cfg(test)]
 include!("tests/auth.rs");
 
+/// 页头姓名只读取当前已核验 CID 的展示资料。 / Header names use only the verified CID.
+async fn header_person_name(
+    db: &crate::Db,
+    view: &crate::chain_runtime::FinalizedChainView,
+    cid: &str,
+) -> (String, String) {
+    let storage = view.storage();
+    let result = async {
+        let voting = crate::chain_identity::read_voting_identity_at(&storage, cid).await?;
+        if !voting.is_some_and(|identity| identity.citizen_status == 0) {
+            return Ok(Default::default());
+        }
+        let candidate = crate::chain_identity::read_candidate_name_at(&storage, cid).await?;
+        select_header_name(candidate, || {
+            db.find_governance_citizen_by_cid(cid)
+                .map(|record| record.map(|person| (person.family_name, person.given_name)))
+        })
+    }.await;
+    result.unwrap_or_else(|_: String| {
+        tracing::warn!("session header name unavailable");
+        Default::default()
+    })
+}
+
+fn select_header_name(
+    candidate: (String, String),
+    voting_name: impl FnOnce() -> Result<Option<(String, String)>, String>,
+) -> Result<(String, String), String> {
+    let (family, given) = if candidate.0.is_empty() && candidate.1.is_empty() {
+        voting_name()?.unwrap_or_default()
+    } else {
+        candidate
+    };
+    let (family, given) = (family.trim(), given.trim());
+    Ok(if family.is_empty() || given.is_empty() {
+        Default::default()
+    } else {
+        (family.to_owned(), given.to_owned())
+    })
+}
+
+#[cfg(test)]
+mod header_tests {
+    auth_tests!(authentication_header_name);
+}
+
 // 组织管理员身份、会话、Passkey和敏感动作认证模块。 / Organize administrator identity, sessions, Passkey, and sensitive-operation authentication modules.
 
 pub mod action_sign {
@@ -18,7 +64,7 @@ pub mod action_sign {
     use crate::*;
 
     /// 敏感动作挑战有效期(秒)。 / Sensitive action challenge validity period (seconds).
-    pub(crate) const OPERATION_TTL_SECONDS: i64 = 300;
+    pub(crate) const OPERATION_TTL_SECONDS: i64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
 
     /// 冷钱包扫码签名的结构化 payload(序列化为 JSON 文本后冷签)。 / The structured payload for cold-wallet QR signing, serialized as JSON text before cold signing.
     #[derive(Serialize)]
@@ -1134,16 +1180,23 @@ pub mod login {
             state: &AppState,
             ctx: &AdminAuthContext,
         ) -> Result<AdminAuthContext, axum::response::Response> {
+            current_context_with_view(state, ctx).await.map(|(context, _)| context)
+        }
+
+        pub(super) async fn current_context_with_view(
+            state: &AppState,
+            ctx: &AdminAuthContext,
+        ) -> Result<(AdminAuthContext, Option<crate::chain_runtime::FinalizedChainView>), axum::response::Response> {
             #[cfg(test)]
             if let Some(fixture) = fixture_context(state, ctx) {
-                return fixture;
+                return fixture.map(|context| (context, None));
             }
             let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(assignment_error)?;
             let roles = current_roles_at(state, ctx, &view).await.map_err(assignment_error)?;
             if roles.is_empty() {
                 return Err(revoked());
             }
-            Ok(ctx.clone().with_roles(roles))
+            Ok((ctx.clone().with_roles(roles), Some(view)))
         }
 
         pub(crate) async fn validate_current_assignment(
@@ -1214,6 +1267,50 @@ pub mod login {
                 .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前岗位没有该业务发起权限"))
         }
 
+        /// 注册局人员及机构办理以当前专员任职为准。
+        pub async fn registry_commissioner_context(
+            state: &AppState,
+            ctx: &AdminAuthContext,
+            requested: Option<&str>,
+        ) -> Result<AdminAuthContext, axum::response::Response> {
+            crate::authorization::rules::ensure_registry_admin(ctx)?;
+            let current = current_context(state, ctx).await?;
+            let roles: Vec<_> = current.roles.iter().filter(|role| {
+                requested.is_none_or(|code| code == role.code)
+                    && ctx.roles.iter().any(|candidate| candidate.code == role.code)
+                    && primitives::institution_constraints::is_registry_commissioner_role(
+                        ctx.institution_cid_number.as_bytes(), role.code.as_bytes(),
+                    )
+            }).cloned().collect();
+            if roles.is_empty() {
+                return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前人员没有有效的注册局专员任职"));
+            }
+            Ok(current.with_roles(roles))
+        }
+
+        pub(super) async fn citizen_occupy_context(
+            state: &AppState,
+            ctx: &AdminAuthContext,
+            requested: Option<&str>,
+        ) -> Result<AdminAuthContext, axum::response::Response> {
+            let current = registry_commissioner_context(state, ctx, requested).await?;
+            let roles = current.roles.iter().filter(|role| role.province.is_some()).cloned().collect();
+            Ok(current.with_roles(roles))
+        }
+
+        pub async fn select_citizen_occupy_role(
+            state: &AppState,
+            ctx: &AdminAuthContext,
+            requested: Option<&str>,
+        ) -> Result<AdminAuthContext, axum::response::Response> {
+            let current = citizen_occupy_context(state, ctx, requested).await?;
+            match current.roles.as_slice() {
+                [] => Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无办理权限")),
+                [_] => Ok(current),
+                _ => Err(api_error(StatusCode::BAD_REQUEST, 1001, "请选择本次办理岗位")),
+            }
+        }
+
         pub async fn validate_selected_permission(
             state: &AppState,
             ctx: &AdminAuthContext,
@@ -1280,24 +1377,10 @@ pub mod login {
                     || path.starts_with("/api/admin/citizens/")
                         && (path.ends_with("/edit") || path.contains("/documents")));
             if local_write {
-                let permission = if path.starts_with("/api/admin/citizens/") {
-                    super::guards::permission_context(
-                        &state,
-                        &context,
-                        Some(entitybase::business_action::MODULE_CITIZEN_IDENTITY),
-                        None,
-                        None,
-                    )
-                    .await
-                } else if matches!(context.institution_code.as_str(), "FRG" | "CREG") {
-                    super::guards::permission_context(
-                        &state,
-                        &context,
-                        Some(entitybase::business_action::MODULE_INSTITUTION_REGISTRATION),
-                        Some(entitybase::business_action::ACTION_REGISTER_INSTITUTION),
-                        None,
-                    )
-                    .await
+                let permission = if path.starts_with("/api/admin/citizens/")
+                    || matches!(context.institution_code.as_str(), "FRG" | "CREG")
+                {
+                    super::guards::registry_commissioner_context(&state, &context, None).await
                 } else {
                     super::guards::permission_context(
                         &state,
@@ -1327,15 +1410,30 @@ pub mod login {
                 Ok(session) => session,
                 Err(response) => return response,
             };
-            let ctx = match super::guards::current_context(&state, &session.context()).await {
+            let (ctx, view) = match super::guards::current_context_with_view(&state, &session.context()).await {
                 Ok(ctx) => ctx,
                 Err(response) => return response,
             };
             let role_codes = ctx.role_codes();
             let scope_province_names = ctx.province_names();
+            let occupy_roles = super::guards::citizen_occupy_context(&state, &ctx, None)
+                .await.map(|current| current.roles).unwrap_or_default();
             let capabilities = session.capabilities;
             let workspace = session.workspace.clone();
-            Json(ApiResponse {
+            let (family_name, given_name) = if let Some(view) = &view {
+                super::super::header_person_name(&state.db, view, &ctx.person_cid).await
+            } else {
+                Default::default()
+            };
+            let institution_cid = ctx.institution_cid_number.clone();
+            let short_name = state.db.with_client(move |conn| {
+                super::super::repo::resolve_binding_candidate_metadata_conn(conn, &institution_cid)
+                    .map(|metadata| metadata.and_then(|row| row.2))
+            }).unwrap_or_else(|_| {
+                tracing::warn!("session header institution name unavailable");
+                None
+            });
+            ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(ApiResponse {
                 code: 0,
                 message: "ok".to_string(),
                 data: AdminAuthOutput {
@@ -1344,6 +1442,7 @@ pub mod login {
                     wallet_epoch: ctx.wallet_epoch,
                     person_cid: ctx.person_cid,
                     role_codes,
+                    occupy_roles,
                     scope_province_names,
                     account_id: ctx.account_id,
                     institution_cid_number: ctx.institution_cid_number,
@@ -1351,14 +1450,14 @@ pub mod login {
                     admin_level: ctx.admin_level,
                     capabilities,
                     workspace,
-                    family_name: ctx.family_name,
-                    given_name: ctx.given_name,
+                    family_name,
+                    given_name,
                     scope_province_name: ctx.scope_province_name,
                     scope_city_name: ctx.scope_city_name,
                     scope_town_name: ctx.scope_town_name,
-                    short_name: ctx.short_name,
+                    short_name,
                 },
-            })
+            }))
             .into_response()
         }
 
@@ -1654,6 +1753,7 @@ pub mod login {
             pub(crate) wallet_epoch: String,
             pub(crate) person_cid: String,
             pub(crate) role_codes: Vec<String>,
+            pub(crate) occupy_roles: Vec<AdminRole>,
             pub(crate) scope_province_names: Vec<String>,
             pub(crate) setup_required: bool,
             pub(crate) ok: bool,
@@ -3026,12 +3126,12 @@ pub mod login {
         }
     }
 
-    const LOGIN_SIGN_REQUEST_TTL_SECONDS: i64 = 300;
+    const LOGIN_SIGN_REQUEST_TTL_SECONDS: i64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
 
     pub(crate) use guards::{
         admin_session, bearer_token, current_context, validate_current_assignment,
     };
-    pub use guards::{require_admin_any, require_admin_session, select_permission_role, validate_selected_permission};
+    pub use guards::{registry_commissioner_context, require_admin_any, require_admin_session, select_citizen_occupy_role, select_permission_role, validate_selected_permission};
     pub(crate) use handler::{
         admin_auth_check, admin_auth_confirm_node_binding, admin_logout,
         require_admin_session_middleware,
@@ -4721,7 +4821,7 @@ pub mod personal {
         Ok((token, expires_at.timestamp()))
     }
 
-    async fn find(db: &Db, token: &str) -> Result<Option<PersonalIdentity>, Response> {
+    async fn find(db: &Db, token: &str) -> Result<Option<VerifiedPersonalWallet>, Response> {
         let token_hash = admin_session_token_hash(token);
         let session = db.with_client(|conn| {
             let row = conn.query_opt(
@@ -4756,7 +4856,7 @@ pub mod personal {
              WHERE token_hash=$1 AND payload_json->>'kind'='personal'",
             &[&token_hash, &checkpoint, &i64::from(current.checkpoint.height)],
         ).map_err(|error| error.to_string())).map_err(storage_error)?;
-        Ok((updated == 1).then_some(current.identity))
+        Ok((updated == 1).then_some(current))
     }
 
     fn delete(db: &Db, token: &str) -> Result<(), String> {
@@ -4771,6 +4871,10 @@ pub mod personal {
     }
 
     pub(crate) async fn require_personal(state: &AppState, headers: &HeaderMap) -> Result<PersonalIdentity, Response> {
+        require_verified_personal(state, headers).await.map(|current| current.identity)
+    }
+
+    async fn require_verified_personal(state: &AppState, headers: &HeaderMap) -> Result<VerifiedPersonalWallet, Response> {
         let token = bearer_token(headers)
             .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, 2002, "请先登录个人工作台"))?;
         find(&state.db, &token).await?
@@ -4786,7 +4890,7 @@ pub mod personal {
             return api_error(StatusCode::UNAUTHORIZED, 2002, "请先登录收款后台");
         };
         let session = match find(&state.db, &token).await {
-            Ok(Some(identity)) => RecipientSession::Personal(identity),
+            Ok(Some(current)) => RecipientSession::Personal(current.identity),
             Ok(None) => {
                 let admin = match require_admin_any(&state, request.headers()) {
                     Ok(admin) => admin,
@@ -4803,11 +4907,30 @@ pub mod personal {
         next.run(request).await
     }
 
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct PersonalAuthCheck {
+        #[serde(flatten)]
+        identity: PersonalIdentity,
+        family_name: String,
+        given_name: String,
+    }
+
     pub(crate) async fn check(State(state): State<AppState>, headers: HeaderMap) -> Response {
-        match require_personal(&state, &headers).await {
-            Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
-            Err(response) => response,
-        }
+        let current = match require_verified_personal(&state, &headers).await {
+            Ok(current) => current,
+            Err(response) => return response,
+        };
+        let (family_name, given_name) = match &current.history {
+            PersonalHistory::Chain(view) => {
+                super::header_person_name(&state.db, view, &current.identity.cid).await
+            }
+            #[cfg(test)]
+            PersonalHistory::Fixture => Default::default(),
+        };
+        let data = PersonalAuthCheck { identity: current.identity, family_name, given_name };
+        ([(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(ApiResponse { code: 0, message: "ok".into(), data })).into_response()
     }
 
     pub(crate) async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {

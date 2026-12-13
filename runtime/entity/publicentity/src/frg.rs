@@ -153,3 +153,47 @@ pub(crate) fn execute<T: Config>(
         result_source_ref: proposal_id.to_le_bytes().to_vec(),
     })
 }
+
+
+/// 自管按变更前角色和人员计数，同一人兼任两岗时分别签署。 / Self-government counts each pre-change role and person.
+pub(crate) fn ensure_appointment_approvals<T: Config>(
+    cid: &CidNumberOf<T>,
+    request: &entitybase::institution_governance::AppointmentRequest,
+    approvals: &[entitybase::institution_governance::RoleApproval<T::AccountId>],
+) -> frame_support::dispatch::DispatchResult {
+    use engingcore::CitizenIdentityReader as _;
+    use entitybase::RegistryAuthority as _;
+    use primitives::institution_constraints::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
+    let representatives = Pallet::<T>::snapshot_role_persons(cid, ROLE_CODE_LEGAL_REPRESENTATIVE);
+    let administrators = Pallet::<T>::snapshot_role_persons(cid, ROLE_CODE_SYSTEM_ADMINISTRATOR);
+    let ([representative], [_, ..]) = (representatives.as_slice(), administrators.as_slice()) else {
+        return Err(Error::<T>::PermissionDenied.into());
+    };
+    let total = administrators.len() + 1;
+    ensure!(approvals.len() > total / 2 && approvals.len() <= total, Error::<T>::PermissionDenied);
+    let genesis = frame_system::Pallet::<T>::block_hash(
+        frame_system::pallet_prelude::BlockNumberFor::<T>::default(),
+    );
+    let mut signed = BTreeSet::new();
+    for approval in approvals {
+        ensure!(approval.signature.len() <= 8192, Error::<T>::PermissionDenied);
+        let person = T::CitizenIdentityReader::person_cid(&approval.signer)
+            .ok_or(Error::<T>::PermissionDenied)?;
+        ensure!(
+            match approval.role.as_slice() {
+                ROLE_CODE_LEGAL_REPRESENTATIVE => representative.as_slice() == person.as_slice(),
+                ROLE_CODE_SYSTEM_ADMINISTRATOR => administrators.iter().any(|admin| admin.as_slice() == person.as_slice()),
+                _ => false,
+            } && signed.insert((approval.role.clone(), person.to_vec())),
+            Error::<T>::PermissionDenied
+        );
+        let message = entitybase::institution_governance::federal_appointment_message(
+            &genesis, cid, request, &approval.role, &person,
+        );
+        ensure!(T::RegistryAuthority::verify_role_signature(&approval.signer, &message, &approval.signature),
+            Error::<T>::PermissionDenied);
+    }
+    ensure!(signed.contains(&(ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec(), representative.clone())),
+        Error::<T>::PermissionDenied);
+    Ok(())
+}

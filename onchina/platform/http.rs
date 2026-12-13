@@ -377,6 +377,12 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
         ),
         modules::model::ModuleRoute::new(
             "admin",
+            "/api/admin/institution/configuration/prepare",
+            &["POST"],
+            post(institutions::prepare_institution_configuration),
+        ),
+        modules::model::ModuleRoute::new(
+            "admin",
             "/api/institutions/legal-representative/photo/{photo_id}",
             &["GET"],
             get(institutions::read_legal_representative_photo),

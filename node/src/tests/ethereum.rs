@@ -994,15 +994,18 @@ fn chain_spec_with_accounts(
 }
 
 fn test_config(node_name: &str, tokio_handle: tokio::runtime::Handle) -> Configuration {
+    test_config_at(node_name, tokio_handle, rpc_test_directory(node_name))
+}
+
+fn rpc_test_directory(node_name: &str) -> std::path::PathBuf {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("system time after unix epoch")
         .as_nanos();
-    let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
+    std::env::temp_dir().canonicalize().unwrap().join(format!(
         "gmb-ethereum-rpc-{node_name}-{}-{unique}",
         std::process::id()
-    ));
-    test_config_at(node_name, tokio_handle, root)
+    ))
 }
 
 /// 调用方交付本产品生成目录；每个节点仍拥有独立数据库与网络身份。 / The caller delivers the product to generate a directory; each node still has an independent database and network identity.
@@ -1011,7 +1014,16 @@ fn test_config_at(
     tokio_handle: tokio::runtime::Handle,
     root: std::path::PathBuf,
 ) -> Configuration {
-    std::fs::create_dir_all(&root).expect("创建本轮 Ethereum RPC 隔离验收目录");
+    test_config_with_spec(node_name, tokio_handle, root, Box::new(chain_spec()))
+}
+
+fn test_config_with_spec(
+    node_name: &str,
+    tokio_handle: tokio::runtime::Handle,
+    root: std::path::PathBuf,
+    chain_spec: Box<dyn sc_service::ChainSpec>,
+) -> Configuration {
+    std::fs::create_dir_all(&root).expect("创建本轮 RPC 隔离验收目录");
     let base_path = BasePath::new(root.clone());
     let mut network = NetworkConfiguration::new(
         node_name,
@@ -1040,7 +1052,7 @@ fn test_config_at(
         warm_up_trie_cache: None,
         state_pruning: Some(PruningMode::ArchiveAll),
         blocks_pruning: BlocksPruning::KeepAll,
-        chain_spec: Box::new(chain_spec()),
+        chain_spec,
         executor: ExecutorConfiguration::default(),
         wasm_runtime_overrides: None,
         rpc: RpcConfiguration {
@@ -1256,6 +1268,88 @@ async fn rpc(
     assert!(response.get("error").is_none(), "{method}: {response}");
     response["result"].clone()
 }
+
+#[tokio::test]
+#[ignore = "需要明确交付本次候选 WASM 的隔离实名链规"]
+async fn isolated_real_name_candidate_serves_cid_state_on_loopback() {
+    use sc_chain_spec::ChainSpec as _;
+
+    let root = rpc_test_directory("real-name-isolated");
+    let spec_path = std::path::PathBuf::from(
+        std::env::var_os("CITIZENCHAIN_TEST_REAL_NAME_SPEC").unwrap(),
+    );
+    assert!(spec_path.is_absolute());
+    let samples: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        std::env::var_os("CITIZENCHAIN_TEST_REAL_NAME_SAMPLES").unwrap(),
+    ).unwrap()).unwrap();
+    let spec = crate::chain::ChainSpec::from_json_file(spec_path).unwrap();
+    assert_eq!(spec.id(), "citizenchain-cn-realname-fixture");
+    assert!(spec.boot_nodes().is_empty());
+    let config = test_config_with_spec(
+        "real-name-isolated",
+        tokio::runtime::Handle::current(),
+        root.clone(),
+        Box::new(spec),
+    );
+    let partial = crate::service::testing::new_partial_for_test(&config).unwrap();
+    assert_ne!(partial.client.info().genesis_hash, sp_core::H256::from(primitives::genesis::GENESIS_HASH));
+    let credentials = rcgen::generate_simple_self_signed(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
+    let http = reqwest::Client::builder().https_only(true).no_proxy()
+        .add_root_certificate(reqwest::Certificate::from_der(credentials.cert.der().as_ref()).unwrap())
+        .timeout(Duration::from_secs(15)).build().unwrap();
+    let (endpoint, task) = serve_on_port(&partial, &credentials, 0).await;
+    let hash = rpc(&http, &endpoint, "chain_getFinalizedHead", serde_json::json!([])).await;
+    let metadata = rpc(&http, &endpoint, "state_getMetadata", serde_json::json!([&hash])).await;
+    let metadata = hex::decode(metadata.as_str().unwrap().trim_start_matches("0x")).unwrap();
+    let storage_name = b"RealNameIdentityByCid";
+    assert!(metadata.windows(storage_name.len()).any(|window| window == storage_name));
+
+    let key = |table: &[u8], cid: &str| {
+        let mut out = sp_crypto_hashing::twox_128(b"Identity").to_vec();
+        out.extend(sp_crypto_hashing::twox_128(table));
+        let encoded = cid.as_bytes().encode();
+        out.extend(sp_crypto_hashing::blake2_128(&encoded));
+        out.extend(encoded);
+        format!("0x{}", hex::encode(out))
+    };
+    for (kind, expected) in [("CTZN", serde_json::Value::Null), ("NATP", serde_json::json!(format!("0x{}", "f1".repeat(32))))] {
+        let cid = samples[kind].as_str().unwrap();
+        let cid_key = key(b"CidRegistry", cid);
+        let record = rpc(&http, &endpoint, "state_getStorage", serde_json::json!([cid_key, &hash])).await;
+        assert!(record.is_string());
+        let real_name = key(b"RealNameIdentityByCid", cid);
+        assert_eq!(rpc(&http, &endpoint, "state_getStorage", serde_json::json!([real_name, &hash])).await, expected);
+    }
+    if let Some(probe) = std::env::var_os("CITIZENCHAIN_TEST_REAL_NAME_ONCHINA_PROBE") {
+        let probe = std::path::PathBuf::from(probe);
+        assert!(probe.is_absolute() && probe.is_file());
+        let port = reqwest::Url::parse(&endpoint).unwrap().port().unwrap();
+        let certificate = hex::encode(credentials.cert.der().as_ref());
+        let fixtures = format!("{},{}", samples["CTZN"].as_str().unwrap(), samples["NATP"].as_str().unwrap());
+        let output = tokio::task::spawn_blocking(move || {
+            std::process::Command::new(probe)
+                .args(["person_cid_search_reads_local_finalized_state", "--ignored"])
+                .env("ONCHAIN_WS_URL", format!("wss://127.0.0.1:{port}"))
+                .env("ONCHAIN_LOCAL_RPC_CERTIFICATE", certificate)
+                .env("ONCHINA_LOCAL_PERSON_CID_FIXTURES", fixtures)
+                .env("ONCHINA_TEST_EXPECT_REAL_NAME", "1")
+                .output().unwrap()
+        }).await.unwrap();
+        assert!(output.status.success(), "OnChina 没有读到候选节点上的身份等级：{} {}",
+            String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    }
+    task.abort();
+    let _ = task.await;
+    let backend = Arc::downgrade(&partial.backend);
+    let tasks = stop_partial(partial);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !tasks.running_tasks().is_empty() || backend.upgrade().is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 
 async fn wait_block(http: &reqwest::Client, url: &str, number: u32) {
     tokio::time::timeout(Duration::from_secs(30), async {

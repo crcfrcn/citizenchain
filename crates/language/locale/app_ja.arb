@@ -708,7 +708,6 @@
   "reviewGenesisHash": "ジェネシスハッシュ",
   "reviewGovernanceAction": "ガバナンスアクション",
   "reviewGovernanceDetails": "ガバナンスの詳細",
-  "reviewInitialGovernanceThreshold": "初期ガバナンスのしきい値",
   "reviewInstitutionCode": "機関コード",
   "reviewLawId": "法ID",
   "reviewPaymentNetwork": "決済ネットワーク",

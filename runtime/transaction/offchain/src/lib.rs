@@ -278,6 +278,7 @@ pub mod pallet {
             user: T::AccountId,
             bank_cid: crate::InstitutionCidNumber,
             amount: u128,
+            fee: u128,
         },
         /// L3 切换清算行(前置:旧清算行余额已清零)。 / L3 Switch the clearing line (preface: the balance of the old clearing bank has been cleared).
         BankSwitched {
@@ -469,7 +470,7 @@ pub mod pallet {
             crate::deposit::do_deposit::<T>(user, amount)
         }
 
-        /// L3 从清算行主账户提现到自持链上账户。 / L3 Withdraw money from the main account of the clearing bank to the self-holding chain account.
+        /// L3 从清算账户提现到自持钱包，执行费从同笔存款扣除。 / L3 withdraws to its wallet, with the execution fee paid from the same deposit.
         #[pallet::call_index(32)]
         #[pallet::weight(T::WeightInfo::withdraw())]
         pub fn withdraw(origin: OriginFor<T>, amount: u128) -> DispatchResult {

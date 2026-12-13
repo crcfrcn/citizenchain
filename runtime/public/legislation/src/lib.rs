@@ -1464,11 +1464,13 @@ pub mod pallet {
             let executive = if vote_type == VoteType::Special {
                 None
             } else {
-                Some(Self::fixed_vote_subject(
-                    summary.executive_cid_number.as_slice(),
-                    primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE,
-                    action_code,
-                )?)
+                let cid = summary.executive_cid_number.as_slice();
+                let role = if cid == primitives::institution_constraints::presidential_office_cid() {
+                    primitives::institution_constraints::ROLE_CODE_PRESIDENT
+                } else {
+                    primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE
+                };
+                Some(Self::fixed_vote_subject(cid, role, action_code)?)
             };
             let mut override_signers = Vec::new();
             if vote_type != VoteType::Special {
@@ -1525,6 +1527,8 @@ pub mod pallet {
             voter_subjects.extend(
                 executive
                     .into_iter()
+                    .filter(|role| role.cid_number.as_slice()
+                        != primitives::institution_constraints::presidential_office_cid())
                     .chain(override_signers)
                     .chain(guard)
                     .map(engingcore::types::AuthorizationSubject::Institution),

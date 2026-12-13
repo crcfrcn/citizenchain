@@ -194,18 +194,14 @@ macro_rules! tx_tests {
                 .await
                 .is_ok());
             builtin.call_data = vec![30, 11];
-            assert!(recheck_business_submit_authorization(&host, &ctx, &builtin)
-                .await
-                .is_ok());
-            builtin.call_data = vec![31, 11];
             assert_eq!(
                 recheck_business_submit_authorization(&host, &ctx, &builtin)
                     .await
                     .unwrap_err()
                     .status(),
-                StatusCode::FORBIDDEN
+                StatusCode::GONE
             );
-            builtin.call_data = vec![30, 11];
+            builtin.call_data = vec![30, 8];
             host.db.role_permissions.lock().unwrap()[0]
                 .role_subject
                 .role_code = b"OTHER".to_vec();
@@ -271,7 +267,6 @@ macro_rules! tx_tests {
                 call.extend((b"CID".to_vec(), empty, b"ACTOR".to_vec(), b"ROLE".to_vec()).encode());
                 assert!(validate_institution_write(&call).is_err());
                 let action = entitybase::InstitutionRoleRegistration {
-                    role_mutations: vec![],
                     assignment_changes: vec![entitybase::InstitutionRoleAssignmentChange {
                         role_code: b"R1".to_vec(),
                         assignments: vec![],
@@ -285,7 +280,6 @@ macro_rules! tx_tests {
                         b"ACTOR".to_vec(),
                         b"ROLE".to_vec(),
                         [0u8; 32],
-                        Some(2u32),
                     )
                         .encode(),
                 );
@@ -300,38 +294,22 @@ macro_rules! tx_tests {
         }
 
         #[test]
-        fn policy_write_uses_exact_cid_role_and_rejects_empty_or_trailing_payloads() {
+        fn legacy_policy_write_rejects_even_formerly_valid_payloads() {
             use codec::Encode;
-            let mut action = entitybase::InstitutionPolicyAction {
+            let action = entitybase::InstitutionPolicyAction {
                 permission_changes: vec![],
                 threshold: Some(2),
             };
-            let encode = |action: &entitybase::InstitutionPolicyAction| {
-                let mut call = vec![30, 11];
-                call.extend(
-                    (
-                        b"institution".to_vec(),
-                        action,
-                        b"R_GOV".to_vec(),
-                        [7u8; 32],
-                    )
-                        .encode(),
-                );
-                call
-            };
-            let call = encode(&action);
-            assert_eq!(
-                validate_institution_write(&call).unwrap(),
-                Some((b"institution".to_vec(), b"R_GOV".to_vec()))
-            );
-            let mut trailing = call.clone();
-            trailing.push(0);
-            assert!(validate_institution_write(&trailing).is_err());
-            assert!(validate_institution_write(&call[..call.len() - 1]).is_err());
-            action.threshold = None;
-            assert!(validate_institution_write(&encode(&action)).is_err());
-            action.threshold = Some(0);
-            assert!(validate_institution_write(&encode(&action)).is_err());
+            for pallet in [30, 31] {
+                let mut call = vec![pallet, 11];
+                call.extend((
+                    b"institution".to_vec(),
+                    &action,
+                    b"R_GOV".to_vec(),
+                    [7u8; 32],
+                ).encode());
+                assert!(validate_institution_write(&call).is_err());
+            }
         }
 
         #[test]
@@ -406,7 +384,7 @@ macro_rules! tx_tests {
         }
 
         #[test]
-        fn only_post_submit_uncertainty_carries_recoverable_tx_hash() {
+        fn locally_rejected_submit_has_no_hash_but_uncertainty_retains_it() {
             let rejected = super::ChainSubmitError::from("dry-run rejected".to_string());
             assert_eq!(rejected.submitted_tx_hash(), None);
 
@@ -418,6 +396,66 @@ macro_rules! tx_tests {
                 uncertain.submitted_tx_hash(),
                 Some("0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
             );
+        }
+
+        #[test]
+        fn identity_submission_preserves_explicit_pool_rejection_reason() {
+            use subxt::{
+                error::RpcError,
+                ext::subxt_rpcs::{Error as RpcClientError, UserError},
+            };
+            let hash = format!("0x{}", "aa".repeat(32));
+            let rpc_error = |code, data| {
+                let error: UserError = serde_json::from_value(serde_json::json!({
+                    "code": code,
+                    "message": "Invalid Transaction",
+                    "data": data,
+                })).expect("RPC error");
+                subxt::Error::Rpc(RpcError::ClientError(RpcClientError::User(error)))
+            };
+
+            let rejected = super::ChainSubmitError::from_submit_rpc(
+                super::SubmissionCheck::Identity, &hash, rpc_error(1010, Some("Insufficient balance")),
+            );
+            assert!(rejected.identity_pool_rejected());
+            assert_eq!(rejected.submitted_tx_hash(), Some(hash.as_str()));
+            assert!(rejected.to_string().contains("Insufficient balance"));
+
+            let without_data = super::ChainSubmitError::from_submit_rpc(
+                super::SubmissionCheck::Identity, &hash, rpc_error(1010, None),
+            );
+            assert!(without_data.identity_pool_rejected());
+            assert!(without_data.to_string().contains("Invalid Transaction"));
+
+            for (policy, error) in [
+                (super::SubmissionCheck::Identity, subxt::Error::Rpc(RpcError::SubscriptionDropped)),
+                (super::SubmissionCheck::Identity, rpc_error(1013, Some("Already imported"))),
+                (super::SubmissionCheck::DryRun, rpc_error(1010, Some("Insufficient balance"))),
+            ] {
+                let uncertain = super::ChainSubmitError::from_submit_rpc(policy, &hash, error);
+                assert!(!uncertain.identity_pool_rejected());
+                assert_eq!(uncertain.submitted_tx_hash(), Some(hash.as_str()));
+            }
+        }
+
+        #[test]
+        fn only_identity_registration_session_omits_system_dry_run() {
+            use crate::transactions::handler::test_support::chain_session_with_context;
+
+            let mut session = chain_session_with_context(serde_json::json!({}));
+            for call in [0, 1, 12] {
+                session.purpose = "CITIZEN_IDENTITY_PUSH".into();
+                session.call_data = vec![10, call];
+                assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), None);
+                session.purpose = "CITIZEN_ADMIN_REBIND".into();
+                assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), Some("system_dryRun"));
+            }
+            session.purpose = "CITIZEN_IDENTITY_PUSH".into();
+            for call in [vec![10, 2], vec![10, 7], vec![23, 3], vec![10], vec![]] {
+                session.call_data = call;
+                assert_eq!(super::SubmissionCheck::for_session(&session).rpc_method(), Some("system_dryRun"));
+            }
+            assert_eq!(super::SubmissionCheck::DryRun.rpc_method(), Some("system_dryRun"));
         }
     };
 

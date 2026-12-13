@@ -35,7 +35,8 @@ macro_rules! chain_tests {
                 residence_city_code: b"001".to_vec(),
                 account_id: None,
                 backups: None,
-
+                supports_real_name: false,
+                real_name: None,
                 voting: None,
                 candidate: None,
             };
@@ -57,7 +58,8 @@ macro_rules! chain_tests {
                 residence_city_code: b"001".to_vec(),
                 account_id: Some([3; 32]),
                 backups: None,
-
+                supports_real_name: true,
+                real_name: Some([8; 32]),
                 voting: None,
                 candidate: None,
             };
@@ -79,7 +81,8 @@ macro_rules! chain_tests {
                 residence_city_code: b"001".to_vec(),
                 account_id: Some([3; 32]),
                 backups: None,
-
+                supports_real_name: true,
+                real_name: Some([8; 32]),
                 voting: Some(FinalizedVotingIdentity {
                     passport_valid_from: 20260101,
                     passport_valid_until: 20360101,

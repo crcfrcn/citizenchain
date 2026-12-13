@@ -1,17 +1,18 @@
 import { moduleView } from './modules';
 import React from 'react';
 import type { AdminAuth } from './auth';
+import { passkeySubmitHeaders } from './auth';
 import type { PrepareInstitutionChainOutput, InstitutionAccount, MultisigChainStatus } from './orgs';
 import { adminRequest, ApiError } from './http';
-import { Button, Popconfirm, Table, Tag, Form, Input, Modal, Typography, Alert, Card, Descriptions, Select, Space, Tabs } from 'antd';
+import { Button, Popconfirm, Table, Tag, Form, Input, Modal, Typography, Alert, Card, Descriptions, Select, Space } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { tryEncodeCc58, IdentityCidText } from './codes';
 import { useEffect, useState, Fragment, useRef } from 'react';
 import { submitChainSign, useChainSign } from './qr';
-import { notice, CID_MODAL_Z_INDEX } from './controls';
+import { notice, CID_MODAL_Z_INDEX, DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize, WORKSPACE_INSET } from './controls';
 import type { ReactNode } from 'react';
-import { BankOutlined, SettingOutlined, SwapOutlined } from '@ant-design/icons';
-import { getOwnInstitution } from './orgs';
+import { BankOutlined, SwapOutlined } from '@ant-design/icons';
+import { getGovernanceState, getOwnInstitution } from './orgs';
 
 // 查询机构账户并请求新增或关闭账户的链上提案准备。 / Query the institutional account and request the on-chain proposal preparation to add or close the account.
 
@@ -31,7 +32,7 @@ export async function createAccount(
     auth,
     {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }),
       body: JSON.stringify({ accountName: accountName, proposerRoleCode: proposerRoleCode }),
     },
   );
@@ -73,7 +74,7 @@ export type FundsState = {
   minimumBalanceFen: string; blockHash: string;
 };
 export type FundsQuote = {
-  feeFen: string; sourceBalanceFen: string; payBalanceFen: string; minimumBalanceFen: string;
+  executionFeeFen: string; operationFeeFen: string; sourceBalanceFen: string; payBalanceFen: string; minimumBalanceFen: string;
   beneficiaryAccountId: string; blockHash: string;
 };
 export type FundsVote = { proposalId: string; roleCode: string; approve: boolean };
@@ -127,6 +128,9 @@ interface Props {
   canDelete: boolean;
   /** 仅可管理视图注入;canDelete=false 的只读视图不需要。 / Only view injection can be managed; the read-only view of canDelete=false is not required. */
   onDelete?: (accountName: string) => void;
+  onCreate?: () => void;
+  createDisabled?: boolean;
+  beforeList?: ReactNode;
 }
 
 const STATUS_LABEL: Record<MultisigChainStatus, string> = {
@@ -148,23 +152,36 @@ export const AccountList: React.FC<Props> = ({
   loading,
   canDelete,
   onDelete,
+  onCreate,
+  createDisabled,
+  beforeList,
 }) => {
+  const [search, setSearch] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const { frame, size } = useDirectorySize();
+  const pager = useDirectoryCursor<number>(JSON.stringify([accounts[0]?.cidNumber, keyword, size]));
+  const offset = pager.cursor ?? 0;
+  const term = keyword.toLowerCase();
+  const matches = accounts.filter(row => !term || row.accountName.toLowerCase().includes(term)
+    || (row.accountId ?? '').toLowerCase().includes(term) || tryEncodeCc58(row.accountId).toLowerCase().includes(term));
+
   const columns: TableColumnsType<InstitutionAccount> = [
     {
       title: '序号',
       width: 70,
       align: 'center',
-      render: (_v, _row, index) => index + 1,
+      render: (_v, _row, index) => offset + index + 1,
     },
     { title: '账户名称', dataIndex: 'accountName', width: 200 },
     {
       title: '账户地址',
       dataIndex: 'accountId',
-      // CC58 地址完整显示不截断(地址是给人核对的),小号等宽字体允许换行 / CC58 The address is fully displayed without truncation (the address is checked for people), and the small equal-width font allows line breaks.
+      width: 350,
+      // 保留完整 CC58 地址。窄屏在表内横向滚动。 / Keep the full CC58 address on one line.
       render: (v: string | null) => {
         if (!v) return '-';
         return (
-          <span style={{ fontSize: 11, fontFamily: 'monospace', wordBreak: 'break-all' }}>
+          <span style={{ fontSize: 11, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
             {tryEncodeCc58(v) || v}
           </span>
         );
@@ -209,10 +226,20 @@ export const AccountList: React.FC<Props> = ({
       ) : <span style={{ color: '#999', fontSize: 12 }}>-</span>,
     });
   }
-  return <Table<InstitutionAccount>
-    rowKey={row => `${row.cidNumber}|${row.accountName}`}
-    loading={loading} dataSource={accounts} pagination={false} columns={columns}
-  />;
+  return <DirectoryCard title={`账户列表(${accounts.length})`} actions={
+    <DirectorySearch label="查询账户" placeholder="请输入账户名称或地址查询"
+      value={search} onChange={setSearch} onSearch={value => { setKeyword(value); pager.first(); }}
+      onCreate={onCreate} createDisabled={createDisabled} />
+  }>
+    {beforeList}
+    <div ref={frame} style={directoryListStyle}>
+    <Table<InstitutionAccount> className="onchina-directory-table" tableLayout="fixed"
+      scroll={{ x: 1100 }} rowKey={row => `${row.cidNumber}|${row.accountName}`}
+      loading={loading} dataSource={matches.slice(offset, offset + size)} pagination={false} columns={columns} />
+    <DirectoryPager page={pager.page} busy={loading} first={pager.first} previous={pager.previous}
+      next={offset + size < matches.length ? () => pager.next(offset + size) : undefined} />
+    </div>
+  </DirectoryCard>;
 };
 
 // 采集自定义账户名称并发起机构账户创建提案。 / Collect custom account names and initiate institutional account creation proposals.
@@ -237,6 +264,7 @@ interface CreateAccountModalProps {
   fullName: string;
   /** 当前已有的账户列表(用于前端唯一性预校验) / List of existing accounts (used for front-end uniqueness pre-check) */
   existingAccounts: InstitutionAccount[];
+  proposerRoles: { value: string; label: string }[];
   open: boolean;
   onCancel: () => void;
   onCreated: () => void;
@@ -252,6 +280,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
   cidNumber,
   fullName,
   existingAccounts,
+  proposerRoles,
   open,
   onCancel,
   onCreated,
@@ -268,7 +297,8 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
   const onSubmit = async (values: FormValues) => {
     const name = values.accountName.trim();
-    const roleCode = values.proposerRoleCode?.trim() ?? '';
+    const roleCode = proposerRoles.length === 1 ? proposerRoles[0].value : values.proposerRoleCode;
+    if (!proposerRoles.some(role => role.value === roleCode)) return;
     if (!name) {
       notice.error('账户名称不能为空');
       return;
@@ -331,15 +361,13 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
           >
             <Input placeholder="如:办案账户、工资账户、采购账户..." maxLength={30} />
           </Form.Item>
-          <Form.Item
-            label="发起岗位码"
+          {proposerRoles.length > 1 && <Form.Item
+            label="办理岗位"
             name="proposerRoleCode"
-            rules={[
-              { max: 64, message: '最多 64 字节' },
-            ]}
+            rules={[{ required: true, message: '请选择办理岗位' }]}
           >
-            <Input placeholder="如:ROWNER、RFINANCE..." maxLength={64} />
-          </Form.Item>
+            <Select options={proposerRoles} />
+          </Form.Item>}
         </Form>
       </Modal>
       {chainSignModal}
@@ -354,38 +382,65 @@ export type AccountManageSectionProps = {
   auth: AdminAuth;
 };
 
-export function InstitutionAccountTabs({ auth, cidNumber, children }: {
+export function InstitutionCitizenPay({ auth, cidNumber = auth.institutionCidNumber, accounts = [] }: {
   auth: AdminAuth;
-  cidNumber: string;
-  children: React.ReactNode;
+  cidNumber?: string;
+  accounts?: InstitutionAccount[];
 }) {
   const key = `${auth.accessToken}:${auth.roleCodes.join()}:${cidNumber}`;
-  const [authorized, setAuthorized] = useState('');
   let Panel: React.ComponentType<{ accessToken: string; institutionAuth: AdminAuth }> | undefined;
   if (cidNumber && auth.institutionCidNumber === cidNumber) {
     try {
       Panel = moduleView('citizenpay', 'CitizenPayPanel');
     } catch {
-      // The account list remains usable if the shared module is unavailable.
+      // 业务模块不可用时仍展示详情中已读取的账户。 / Use the accounts already available in the institution detail.
     }
   }
-  const available = Boolean(Panel);
-  useEffect(() => {
-    if (!available) return;
-    const abort = new AbortController();
-    adminRequest<{ cid: string; kind: string }>('/api/citizenpay/context', auth, { signal: abort.signal })
-      .then(scope => {
-        if (!abort.signal.aborted && scope.kind === 'institution' && scope.cid === cidNumber) setAuthorized(key);
-      }).catch(() => {
-        if (!abort.signal.aborted) setAuthorized('');
-      });
-    return () => abort.abort();
-  }, [available, key, auth, cidNumber]);
-  if (!Panel || key !== authorized) return <>{children}</>;
-  return <Tabs key={key} items={[
-    { key: 'accounts', label: '账户列表', children },
-    { key: 'citizenpay', label: '公民付', children: <Panel accessToken={auth.accessToken} institutionAuth={auth} /> },
+  const account = accounts.find(row => row.cidNumber === cidNumber && row.accountKind === 'pay');
+  if (Panel) return <Panel key={key} accessToken={auth.accessToken} institutionAuth={auth} />;
+  return <Descriptions bordered column={1} items={[
+    { key: 'pay', label: '机构公民付账户', children: tryEncodeCc58(account?.accountId) },
   ]} />;
+}
+
+function useAccountProposers(auth: AdminAuth, cidNumber: string) {
+  const [roles, setRoles] = useState<{ auth: AdminAuth; cid: string; choices: { value: string; label: string }[] }>();
+  useEffect(() => {
+    if (!cidNumber || auth.institutionCidNumber !== cidNumber) return;
+    let current = true;
+    void getGovernanceState(auth, cidNumber).then(state => {
+      if (!current || state.cidNumber !== cidNumber) return;
+      // 新增账户沿用链端机构账户生命周期的发起权限。
+      const choices = state.roles.filter(role => role.active && auth.roleCodes.includes(role.roleCode)
+        && role.permissions.some(permission => permission.moduleTag === state.moduleTag
+          && permission.actionCode === 2 && permission.operation === 'PROPOSE'))
+        .map(role => ({ value: role.roleCode, label: role.roleName }));
+      setRoles({ auth, cid: cidNumber, choices });
+    }).catch(() => {
+      if (current) setRoles(undefined);
+    });
+    return () => { current = false; };
+  }, [auth, cidNumber]);
+  return roles?.auth === auth && roles.cid === cidNumber ? roles.choices : [];
+}
+
+export function InstitutionAccounts({ auth, cidNumber, fullName, accounts, loading, onReload }: {
+  auth: AdminAuth;
+  cidNumber: string;
+  fullName: string;
+  accounts: InstitutionAccount[];
+  loading: boolean;
+  onReload: () => void;
+}) {
+  const [createFor, setCreateFor] = useState<string>();
+  const proposerRoles = useAccountProposers(auth, cidNumber);
+  return <>
+    <AccountList key={cidNumber} accounts={accounts} loading={loading} canDelete={false}
+      onCreate={() => setCreateFor(cidNumber)} createDisabled={proposerRoles.length === 0} />
+    <CreateAccountModal auth={auth} cidNumber={cidNumber} fullName={fullName} existingAccounts={accounts}
+      proposerRoles={proposerRoles} open={createFor === cidNumber && proposerRoles.length > 0} onCancel={() => setCreateFor(undefined)}
+      onCreated={() => { setCreateFor(undefined); onReload(); }} />
+  </>;
 }
 
 export function AccountManageSection({ auth }: AccountManageSectionProps) {
@@ -394,6 +449,7 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
   const [accounts, setAccounts] = useState<InstitutionAccount[]>([]);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const proposerRoles = useAccountProposers(auth, cidNumber);
   // 删除账户提案的发起岗位码;runtime 据此校验发起提案权限。 / Delete the initiating position code of the account proposal; runtime will verify the authority to initiate the proposal accordingly.
   const [proposerRoleCode, setProposerRoleCode] = useState('');
   // refreshKey 自增触发本机构账户重载(增删成功后调用 reload)。 / refreshKey self-increment triggers the reload of the institution's account (call reload after successful addition and deletion).
@@ -441,15 +497,10 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
   };
 
   return (
-    <Card
-      title={`账户管理(${accounts.length})`}
-      extra={
-        <Button type="primary" disabled={!cidNumber} onClick={() => setCreateOpen(true)}>
-          + 新建账户
-        </Button>
-      }
-    >
-      <Space direction="vertical" size={12} style={{ width: '100%' }}>
+    <>
+      <AccountList accounts={accounts} loading={loading} canDelete onDelete={onDeleteAccount}
+        onCreate={() => setCreateOpen(true)} createDisabled={proposerRoles.length === 0}
+        beforeList={<Space direction="vertical" size={12} style={{ width: '100%', marginBottom: 16 }}>
         <Alert
           type="info"
           showIcon
@@ -463,16 +514,14 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
           maxLength={64}
           style={{ maxWidth: 320 }}
         />
-        <InstitutionAccountTabs auth={auth} cidNumber={cidNumber}>
-          <AccountList accounts={accounts} loading={loading} canDelete onDelete={onDeleteAccount} />
-        </InstitutionAccountTabs>
-      </Space>
+      </Space>} />
       <CreateAccountModal
         auth={auth}
         cidNumber={cidNumber}
         fullName={fullName}
         existingAccounts={accounts}
-        open={createOpen}
+        proposerRoles={proposerRoles}
+        open={createOpen && proposerRoles.length > 0}
         onCancel={() => setCreateOpen(false)}
         onCreated={() => {
           setCreateOpen(false);
@@ -480,7 +529,7 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
         }}
       />
       {chainSignModal}
-    </Card>
+    </>
   );
 }
 
@@ -500,7 +549,6 @@ type FundsPanelProps = {
   cidNumber: string;
   canWrite?: boolean;
   layout?: 'governance';
-  initialConfiguration?: { disabled: boolean; loading: boolean; onClick: () => void };
   children?: ReactNode;
 };
 type FundsDialog = { kind: FundsKind; source: string; title: string };
@@ -509,7 +557,7 @@ type PendingFunds = { requestId: string; accountId: string; signature: string };
 export function InstitutionFundsPanel(props: FundsPanelProps) {
   return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.cidNumber}`} {...props}/>;
 }
-function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfiguration, children }: FundsPanelProps) {
+function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: FundsPanelProps) {
   const isGovernance = layout === 'governance';
   const [expandedProposalIds, setExpandedProposalIds] = useState<string[]>([]);
   const [model, setModel] = useState<FundsState | null>(null), [error, setError] = useState('');
@@ -573,10 +621,13 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
   };
   const submit = () => {
     if (!input || !quoted) return;
-    const request = input, estimatedFee = quoted.feeFen;
+    const request = input;
     void signedOperation(async signal => {
       const fresh = await quoteFunds(auth, cidNumber, request);
-      if (fresh.feeFen !== estimatedFee) throw new Error('费用已变化，请重新估算后确认');
+      if (fresh.executionFeeFen !== quoted.executionFeeFen || fresh.operationFeeFen !== quoted.operationFeeFen
+          || fresh.minimumBalanceFen !== quoted.minimumBalanceFen) {
+        throw new Error('费用或最低保留余额已变化，请重新估算后确认');
+      }
       if (!alive.current || operation.current?.signal.aborted) throw new DOMException('closed', 'AbortError');
       return prepareFunds(auth, cidNumber, request, signal);
     });
@@ -627,8 +678,6 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
     <Space wrap size={isGovernance ? 12 : undefined} style={isGovernance ? undefined : { marginBottom: 16, marginTop: error ? 12 : 0 }}>
       {actionButton('转账', <SwapOutlined/>, locked || !own || !model?.canTransfer || !first?.accountId,
         () => open({ kind: 'transfer', source: first?.accountId ?? '', title: '转账' }))}
-      {initialConfiguration && actionButton('首次治理配置', <SettingOutlined/>, initialConfiguration.disabled,
-        initialConfiguration.onClick, initialConfiguration.loading)}
       {funds.map(account => <Fragment key={account.accountId ?? account.accountName}>
         {actionButton(`${account.accountName}转账`, <BankOutlined/>,
           locked || !own || !(account.accountKind === 'safety_fund' ? model?.canSafety : model?.canTransfer),
@@ -644,7 +693,9 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
   return <Card
     title={isGovernance ? actions : '机构资金治理'}
     extra={isGovernance ? undefined : <Button disabled={busy} onClick={reload}>刷新资金状态</Button>}
-    styles={isGovernance ? { header: { paddingBlock: 16 }, title: { whiteSpace: 'normal', overflow: 'visible' } } : undefined}
+    style={{ ...directoryListStyle, minHeight: isGovernance ? '100%' : 0 }}
+    styles={{ body: { ...directoryListStyle, padding: WORKSPACE_INSET },
+      ...(isGovernance ? { header: { paddingBlock: 16 }, title: { whiteSpace: 'normal', overflow: 'visible' } } : {}) }}
   >
     {children}
     {error && <Alert type="error" message="机构资金状态读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>}
@@ -652,7 +703,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
     {receipt && <Typography.Paragraph role="status">{receipt}</Typography.Paragraph>}
     {pending && <Alert type="warning" message="原交易结果尚未确认" description="继续恢复原请求，不重新认证或签名。" action={<Button loading={busy} onClick={() => void resume()}>恢复原交易</Button>}/>}
     {pageError && <Alert type="error" message="资金提案读取失败" description={pageError} action={<Button onClick={reload}>重试</Button>}/>}
-    <Table<FundsProposal> rowKey="proposalId" loading={pageBusy} pagination={false} dataSource={proposals} expandable={{
+    <Table<FundsProposal> className="onchina-list-surface" rowKey="proposalId" loading={pageBusy} pagination={false} dataSource={proposals} expandable={{
       ...(isGovernance ? { showExpandColumn: false, expandedRowKeys: expandedProposalIds } : {}),
       expandedRowRender: row => <Descriptions size="small" column={1} bordered items={[
       {key:'source',label:'付款账户',children:tryEncodeCc58(row.sourceAccountId)},
@@ -673,7 +724,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
         <Button disabled={locked || !own} onClick={() => void signedOperation(signal => prepareFundsVote(auth, cidNumber, { proposalId: row.proposalId, roleCode: role.roleCode, approve: false }, signal))}>{role.roleCode} 反对</Button>
       </Space>)}</Space> },
     ]}/>
-    {cursor && <Button loading={pageBusy} onClick={() => void more()}>加载更多资金提案</Button>}
+    {cursor && <Button style={{ marginTop: WORKSPACE_INSET, alignSelf: 'flex-end' }} loading={pageBusy} onClick={() => void more()}>加载更多资金提案</Button>}
     <Modal title={dialog?.title} open={!!dialog} onCancel={() => { if (!locked) { quoteGeneration.current++; setDialog(null); setQuoting(false); } }} maskClosable={!locked} closable={!locked} zIndex={CID_MODAL_Z_INDEX.business}
       footer={<Space><Button disabled={locked} onClick={() => { quoteGeneration.current++; setDialog(null); setQuoting(false); }}>取消</Button><Button disabled={!input || locked} loading={quoting} onClick={() => void estimate()}>估算费用</Button>
         {pending ? <Button type="primary" loading={busy} onClick={() => void resume()}>恢复原交易</Button> : <Button type="primary" disabled={!quoted || !own} loading={busy} onClick={submit}>签名并提交提案</Button>}</Space>}>
@@ -688,7 +739,9 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, initialConfigura
         <label>金额（元）</label><Input aria-label="资金金额" inputMode="decimal" value={amount} disabled={locked} onChange={event => setAmount(event.target.value)}/>
         <label>备注</label><Input aria-label="资金备注" value={remark} disabled={locked} onChange={event => setRemark(event.target.value)}/>
         {quoted && <Descriptions column={1} size="small" bordered>
-          <Descriptions.Item label="执行手续费">{fundsMoney(quoted.feeFen)}</Descriptions.Item>
+          <Descriptions.Item label="执行手续费">{fundsMoney(quoted.executionFeeFen)}</Descriptions.Item>
+          <Descriptions.Item label="转出账户余额">{fundsMoney(quoted.sourceBalanceFen)}</Descriptions.Item>
+          <Descriptions.Item label="提案操作费">{fundsMoney(quoted.operationFeeFen)}</Descriptions.Item>
           <Descriptions.Item label="公民付账户余额">{fundsMoney(quoted.payBalanceFen)}</Descriptions.Item>
           <Descriptions.Item label="最低保留余额">{fundsMoney(quoted.minimumBalanceFen)}</Descriptions.Item>
         </Descriptions>}

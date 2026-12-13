@@ -29,7 +29,7 @@ pub const MAX_ROLE_PERMISSIONS_PER_ROLE: u32 = 256;
 /// 调用方没有任何提交或覆盖岗位码的入口。 / The caller does not have any entrance to submit or cover the job code.
 ///
 /// `module_tag` 是所属 entity pallet 的 `MODULE_TAG`（`b"pub-mgmt"` / `b"pri-mgmt"`）， / `module_tag` is the `MODULE_TAG` of the entity pallet (`b"pub-mgmt"` / `b"pri-mgmt"`),
-/// 承担哈希域分隔职责：全仓非签名哈希域一律用 `MODULE_TAG`，不另造版本化域常量。 / Provide hash-domain separation: use MODULE_TAG for every nonsigning hash domain across the repository, without introducing separate versioned domain constants.
+/// 用于区分公权和私权实体生成岗位码时的哈希域。 / Separates the hash domains used by public and private entities to derive role codes.
 pub fn generate_dynamic_role_code(
     module_tag: &[u8],
     cid_number: &[u8],
@@ -40,20 +40,9 @@ pub fn generate_dynamic_role_code(
     dynamic_role_code_from_hash(hash.as_ref())
 }
 
-/// 登记岗位使用真实登记载荷引用，不伪造投票 proposal_id；原治理生成字节保持不变。 / The registration position uses the real registration load reference and does not forge the voting proposal_id; the original governance generation byte remains unchanged.
-pub fn generate_registration_role_code(
-    module_tag: &[u8],
-    cid_number: &[u8],
-    nonce: u64,
-    registration_ref: &[u8],
-) -> Vec<u8> {
-    let hash = BlakeTwo256::hash_of(&(
-        module_tag,
-        cid_number,
-        nonce,
-        InstitutionAssignmentSource::Registry,
-        registration_ref,
-    ));
+/// 共同签署创建岗位时由真实配置摘要参与生成岗位码。 / Derive role codes from the approved configuration hash.
+pub fn configured_role_code(module_tag: &[u8], cid: &[u8], nonce: u64, reference: &[u8]) -> Vec<u8> {
+    let hash = BlakeTwo256::hash_of(&(module_tag, cid, nonce, b"configuration", reference));
     dynamic_role_code_from_hash(hash.as_ref())
 }
 
@@ -226,6 +215,27 @@ pub struct InstitutionRole<CidNumber, RoleCode, RoleName> {
     pub role_status: InstitutionRoleStatus,
     /// 岗位席位容量。任职人数由岗位任职记录决定。 / The capacity of the position. The number of positions is determined by the position record.
     pub seats: u32,
+}
+
+impl<Cid, Code, Name> InstitutionRole<Cid, Code, Name>
+where
+    Code: TryFrom<Vec<u8>>,
+    Name: TryFrom<Vec<u8>>,
+{
+    /// 从固定规格构造系统管理员岗位定义。 / Build the fixed system administrator role from its protocol definition.
+    pub fn system_administrator(cid_number: Cid) -> Option<Self> {
+        use primitives::institution_constraints::{
+            ROLE_CODE_SYSTEM_ADMINISTRATOR, ROLE_NAME_SYSTEM_ADMINISTRATOR, SYSTEM_ADMINISTRATOR_SEATS,
+        };
+        Some(Self {
+            cid_number,
+            role_code: ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec().try_into().ok()?,
+            role_name: ROLE_NAME_SYSTEM_ADMINISTRATOR.to_vec().try_into().ok()?,
+            term_required: false,
+            role_status: InstitutionRoleStatus::Active,
+            seats: SYSTEM_ADMINISTRATOR_SEATS,
+        })
+    }
 }
 
 /// 人员在某机构岗位上的任职事实，当前签名钱包由 identity 查询。 / The fact that a person holds a particular institution role; query identity for the current signing wallet.

@@ -1007,7 +1007,6 @@
   "reviewGovernanceDetails": "Деталі управління",
   "reviewVotingChamber": "Палата для голосування",
   "reviewIdentityType": "Тип ідентифікації",
-  "reviewInitialGovernanceThreshold": "Початковий поріг управління",
   "reviewIssuedAt": "Час видачі",
   "reviewLawId": "Ідентифікатор закону",
   "reviewLegislativeInstitutionCid": "Законодавча установа CID",

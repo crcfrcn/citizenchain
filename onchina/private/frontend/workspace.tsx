@@ -6,7 +6,7 @@ import { RepresentativeView } from '@gmb/onchina-platform/institutions/Represent
 import { InstitutionDetailNavLayout } from '@gmb/onchina-platform/workspace/DetailLayout';
 import { Empty } from "antd";
 import type { AdminAuth } from "@gmb/onchina-platform/authentication/types";
-import { AccountManageSection } from "@gmb/onchina-platform/accounts/AccountManageSection";
+import { AccountManageSection, InstitutionCitizenPay } from "@gmb/onchina-platform/accounts/AccountManageSection";
 import { OwnInstitutionInfoPanel } from "@gmb/onchina-platform/institutions/InfoPanel";
 import { WorkspaceShell } from "@gmb/onchina-platform/workspace/WorkspaceShell";
 
@@ -22,6 +22,7 @@ export type PrivateInstitutionWorkspaceProps = {
 function PrivateOperations({ auth }: PrivateInstitutionWorkspaceProps) {
   return <InstitutionDetailNavLayout items={[
     {key:'accounts',label:'账户管理',content:<AccountManageSection auth={auth}/>},
+    {key:'citizenpay',label:'公民付',content:<InstitutionCitizenPay auth={auth}/>},
     {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={auth.institutionCidNumber}/>},
     {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber}/>},
     {key:'representative',label:'法定代表人',content:<RepresentativeView auth={auth} cidNumber={auth.institutionCidNumber}/>},

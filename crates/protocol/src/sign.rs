@@ -13,6 +13,9 @@ pub const CID_NUMBER_MAX_BYTES: u32 = 32;
 
 // QR_V1 码型和动作编号。 / QR_V1 message and action codes.
 
+/// 临时扫码签名请求的统一签发窗口（秒）。 / Default issuance window and upper bound for temporary QR signing requests, in seconds.
+pub const QR_SIGN_REQUEST_LIFETIME_SECS: u64 = 600;
+
 /// 签名请求。 / Signing request.
 pub const QR_KIND_SIGN_REQUEST: u8 = 1;
 /// 签名响应。 / Signing response.
@@ -36,6 +39,13 @@ pub const QR_ACTION_CLEARING_DECRYPT: u16 = 6;
 pub const QR_ACTION_RUNTIME_UPGRADE_HASH: u16 = 7;
 /// 广场账户动作使用 0x1D 域。 / Square account actions use domain 0x1D.
 pub const QR_ACTION_SQUARE_ACCOUNT: u16 = 9;
+/// 公民付资金批准签署完整出款载荷。 / Citizen Pay approval signs the complete payout.
+pub const QR_ACTION_CITIZENPAY_PAYOUT_APPROVAL: u16 = 22;
+
+/// 机构配置逐岗审批，签署完整的 SCALE 配置请求。 / Approve an institution configuration in a specific role.
+pub const QR_ACTION_INSTITUTION_CONFIGURATION_APPROVAL: u16 = 23;
+/// 已由机构 Runtime 配置签名合同固定的原文前缀。 / Preimage prefix fixed by the institution Runtime.
+pub const INSTITUTION_CONFIGURATION_DOMAIN: &[u8; 25] = b"institution-configuration";
 
 /// 动作码高字节是 pallet，低字节是 call。 / The high byte is the pallet index and the low byte is the call index.
 pub const fn qr_chain_action(pallet_index: u8, call_index: u8) -> u16 {
@@ -84,6 +94,8 @@ pub const OP_SIGN_SWITCH_DEFAULT_ACCOUNT: u8 = 0x21;
 pub const OP_SIGN_WALLET_MODE: u8 = 0x23;
 /// 本机发布授权须同时通过 Touch ID。 / Local release authorization also requires Touch ID.
 pub const OP_SIGN_PUBLISH: u8 = 0x24;
+/// 公民付余额出款授权。 / Citizen Pay balance payout authorization.
+pub const OP_SIGN_CITIZENPAY_PAYOUT: u8 = 0x26;
 
 /// GMB 和操作标签合计四字节。 / GMB and the operation tag total four bytes.
 pub const BINARY_PREFIX_LEN: usize = 4;
@@ -153,7 +165,7 @@ pub fn clearing_decrypt_payload(
 }
 
 /// 现行哈希域标签及其金标范围。 / Active hash tags covered by golden vectors.
-pub const SIGN_OP_TAGS: [u8; 16] = [
+pub const SIGN_OP_TAGS: [u8; 17] = [
     OP_SIGN_CITIZEN_IDENTITY,
     OP_SIGN_CID_REBIND,
     OP_SIGN_CID_OCCUPY,
@@ -170,6 +182,7 @@ pub const SIGN_OP_TAGS: [u8; 16] = [
     OP_SIGN_SWITCH_DEFAULT_ACCOUNT,
     OP_SIGN_WALLET_MODE,
     OP_SIGN_PUBLISH,
+    OP_SIGN_CITIZENPAY_PAYOUT,
 ];
 
 /// 依次哈希 GMB、标签和 SCALE 载荷。 / Hash GMB, the tag, and SCALE payload in order.

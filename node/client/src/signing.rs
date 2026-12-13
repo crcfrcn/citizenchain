@@ -17,7 +17,7 @@ use std::time::UNIX_EPOCH;
 
 pub const QR_V1: &str = "QR_V1";
 
-pub const DEFAULT_TTL_SECS: u64 = 300;
+pub const DEFAULT_TTL_SECS: u64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
 
 const RPC_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -415,7 +415,7 @@ pub fn verify_and_submit_with_handoff(
     }
     let session = take_chain_sign_session(request_id)?;
     let now = now_secs()?;
-    if session.expires_at < now {
+    if session.expires_at <= now {
         return Err("签名 session 已过期，请重新生成二维码".to_string());
     }
     if response.expires_at != session.expires_at {

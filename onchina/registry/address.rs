@@ -274,6 +274,7 @@ pub(crate) mod handler {
             &town_code,
             query.page_size,
             query.cursor,
+            query.q.as_deref().unwrap_or("").trim(),
         ) {
             Ok(page) => ok(page),
             Err(err) => {
@@ -322,6 +323,7 @@ pub(crate) mod handler {
             address_name_code,
             query.page_size,
             query.cursor,
+            query.q.as_deref().unwrap_or("").trim(),
         ) {
             Ok(page) => ok(page),
             Err(err) => {
@@ -387,6 +389,7 @@ pub(crate) mod model {
         pub(crate) address_name_code: Option<String>,
         pub(crate) cursor: Option<usize>,
         pub(crate) page_size: Option<usize>,
+        pub(crate) q: Option<String>,
     }
 
     #[derive(Debug, Serialize)]
@@ -487,6 +490,7 @@ pub(crate) mod repo {
         town_code: &str,
         page_size: Option<usize>,
         cursor: Option<usize>,
+        keyword: &str,
     ) -> Result<AddressPage<AddressNameRow>, String> {
         let (page_size, offset) = checked_page(page_size, cursor);
         china::with_china_connection(|conn| {
@@ -501,6 +505,8 @@ pub(crate) mod repo {
                     COUNT(*) AS address_count
                  FROM addresses
                  WHERE province_code = ?1 AND city_code = ?2 AND town_code = ?3
+                   AND (?6 = '' OR instr(lower(address_name), lower(?6)) > 0
+                        OR instr(lower(address_name_code), lower(?6)) > 0)
                  GROUP BY province_code, city_code, town_code, address_name_code, address_name
                  ORDER BY address_name_code
                  LIMIT ?4 OFFSET ?5",
@@ -513,7 +519,8 @@ pub(crate) mod repo {
                         city_code,
                         town_code,
                         (page_size + 1) as i64,
-                        offset as i64
+                        offset as i64,
+                        keyword
                     ],
                     |row| {
                         Ok(AddressNameRow {
@@ -551,6 +558,7 @@ pub(crate) mod repo {
         address_name_code: &str,
         page_size: Option<usize>,
         cursor: Option<usize>,
+        keyword: &str,
     ) -> Result<AddressPage<AddressRow>, String> {
         let (page_size, offset) = checked_page(page_size, cursor);
         china::with_china_connection(|conn| {
@@ -568,6 +576,8 @@ pub(crate) mod repo {
                  FROM addresses
                  WHERE province_code = ?1 AND city_code = ?2 AND town_code = ?3
                    AND address_name_code = ?4
+                   AND (?7 = '' OR instr(lower(address_detail), lower(?7)) > 0
+                        OR instr(lower(address_local_no), lower(?7)) > 0)
                  ORDER BY address_local_no, address_detail
                  LIMIT ?5 OFFSET ?6",
                 )
@@ -580,7 +590,8 @@ pub(crate) mod repo {
                         town_code,
                         address_name_code,
                         (page_size + 1) as i64,
-                        offset as i64
+                        offset as i64,
+                        keyword
                     ],
                     |row| {
                         Ok(AddressRow {

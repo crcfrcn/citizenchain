@@ -516,48 +516,29 @@ mod roles {
 
 mod registration {
     use crate::{InstitutionGovernanceAction, InstitutionLegalRepresentativeChange,
-        InstitutionRoleMutation, InstitutionRoleRegistration, RolePermissionOperation};
+        InstitutionRoleRegistration};
     use codec::{DecodeAll, Encode};
 
     #[test]
-    fn registration_payload_has_seats_and_cannot_carry_representative_changes() {
+    fn registration_payload_contains_only_appointments() {
         let registration = InstitutionRoleRegistration {
-            role_mutations: vec![InstitutionRoleMutation::Create {
-                role_name: b"role".to_vec(),
-                term_required: false,
-                seats: 3,
-                permissions: vec![crate::RolePermissionSpec {
-                    business_action_id: crate::BusinessActionId {
-                        module_tag: b"pub-mgmt".to_vec(), action_code: 3,
-                    },
-                    operation: RolePermissionOperation::Propose,
-                }],
+            assignment_changes: vec![crate::InstitutionRoleAssignmentChange {
+                role_code: b"R_EXISTING".to_vec(),
                 assignments: vec![],
             }],
-            assignment_changes: vec![],
         };
         let bytes = registration.encode();
         assert_eq!(InstitutionRoleRegistration::decode_all(&mut bytes.as_slice()).unwrap(), registration);
-        assert_eq!(registration.registration_work(), (1, 1, 1, 0));
+        assert_eq!(registration.registration_work(), (1, 1, 0, 0));
         let governance = InstitutionGovernanceAction {
-            role_mutations: registration.role_mutations,
+            role_mutations: vec![],
             assignment_changes: registration.assignment_changes,
             legal_representative_change: Some(InstitutionLegalRepresentativeChange::Clear),
         };
         assert!(InstitutionRoleRegistration::decode_all(&mut governance.encode().as_slice()).is_err());
     }
 
-    #[test]
-    fn registration_reference_and_nonce_generate_dynamic_roles_without_fake_proposal_ids() {
-        use crate::institution_role::{generate_dynamic_role_code, generate_registration_role_code};
-        let role = generate_registration_role_code(b"pub-mgmt", b"CID", 1, &[7; 32]);
-        assert_eq!(role.len(), 34);
-        assert!(role.starts_with(b"R_"));
-        assert_ne!(role, generate_dynamic_role_code(b"pub-mgmt", b"CID", 1, 0));
-        assert_ne!(role, generate_registration_role_code(b"pub-mgmt", b"CID", 2, &[7; 32]));
-        assert_ne!(role, generate_registration_role_code(b"pub-mgmt", b"CID", 1, &[8; 32]));
-        assert_ne!(role, generate_registration_role_code(b"pri-mgmt", b"CID", 1, &[7; 32]));
-    }
+
 }
 #[test]
 fn ordinary_policy_boundary_preserves_fixed_identities_and_rejects_non_institutions() {
@@ -602,4 +583,62 @@ fn ordinary_policy_boundary_preserves_fixed_identities_and_rejects_non_instituti
         foundation.cid_number.as_bytes()
     ));
     assert!(!is_ordinary_institution(*b"SFLP", b"invalid"));
+}
+
+#[test]
+fn configuration_counts_roles_independently_and_wallets_for_one_role_once() {
+    use crate::institution_governance::{
+        configuration_approved, configuration_message, ConfigurationRequest, ConfigurationSigner,
+        InstitutionConfiguration, InstitutionPayoutPolicy, RoleApproval,
+    };
+    use primitives::institution_constraints::{
+        ROLE_CODE_LEGAL_REPRESENTATIVE as LEGAL, ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN,
+    };
+
+    let cid = b"institution";
+    let genesis = [7u8; 32];
+    let signer = |role: &[u8], person| ConfigurationSigner {
+        role: role.to_vec(),
+        person: vec![person],
+    };
+    let signers = [signer(LEGAL, 1), signer(ADMIN, 1), signer(ADMIN, 2), signer(ADMIN, 3)];
+    let request = ConfigurationRequest {
+        change: InstitutionConfiguration {
+            role_mutations: vec![],
+            assignment_changes: vec![],
+            policy: None,
+            payout: Some(InstitutionPayoutPolicy { roles: vec![ADMIN.to_vec()], threshold: 1 }),
+        },
+        expected: [8; 32],
+        expires_at: 100,
+    };
+    fn person_of(wallet: &u8) -> Option<Vec<u8>> {
+        match wallet {
+            10 => Some(vec![1]),
+            20 | 21 => Some(vec![2]),
+            30 => Some(vec![3]),
+            _ => None,
+        }
+    }
+    let approve = |role: &[u8], wallet| RoleApproval {
+        role: role.to_vec(),
+        signer: wallet,
+        signature: configuration_message(
+            &genesis,
+            cid,
+            &request,
+            &signer(role, person_of(&wallet).unwrap()[0]),
+        ).to_vec(),
+    };
+    let check = |approvals: &[RoleApproval<u8>], person_of: fn(&u8) -> Option<Vec<u8>>| {
+        configuration_approved(
+            &genesis, cid, &request, &signers, approvals, &10, LEGAL, person_of,
+            |_, digest, signature| digest == signature,
+        )
+    };
+    assert!(check(&[approve(LEGAL, 10), approve(ADMIN, 10), approve(ADMIN, 20)], person_of));
+    assert!(!check(&[approve(LEGAL, 10), approve(ADMIN, 20), approve(ADMIN, 21)], person_of));
+    assert!(!check(&[approve(LEGAL, 10), approve(ADMIN, 10), approve(ADMIN, 20)], |wallet| {
+        if *wallet == 20 { None } else { person_of(wallet) }
+    }));
 }

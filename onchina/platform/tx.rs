@@ -265,6 +265,7 @@ pub mod handler {
             signature,
             session.nonce,
             session.signing_hash.as_str(),
+            chain_submit::SubmissionCheck::for_session(session),
             |attempt| persist_submission_attempt(session, lease, attempt),
         )
         .await
@@ -341,9 +342,12 @@ pub mod handler {
                 | crate::institutions::PURPOSE_FUNDS_VOTE) {
                 return crate::institutions::recheck_funds(ctx, session).await;
             }
+            if session.purpose == crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION {
+                return crate::institutions::recheck_configuration(ctx, &session.call_data).await;
+            }
             let (matches_call, action) = match session.purpose.as_str() {
                 crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE => (
-                    matches!(session.call_data.get(1), Some(8) | Some(11)),
+                    session.call_data.get(1) == Some(&8),
                     entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE,
                 ),
                 crate::institutions::PURPOSE_INSTITUTION_ADD_ACCOUNT => (
@@ -463,7 +467,7 @@ pub mod handler {
             }
         };
         let has_chain_attempt = !matches!(resume_phase, ChainResumePhase::Submit);
-        if session.expires_at < Utc::now() && !has_chain_attempt {
+        if session.expires_at <= Utc::now() && !has_chain_attempt {
             delete_session_best_effort(&state, session.request_id.as_str(), "expired");
             return api_error(StatusCode::GONE, 1005, "冷签会话已过期,请重新发起");
         }
@@ -631,9 +635,14 @@ pub mod handler {
             Err(err) => {
                 tracing::error!(error = %err, "chain submit failed");
                 if let Some(tx_hash) = err.submitted_tx_hash() {
+                    let pool_rejected = err.identity_pool_rejected();
                     crate::audit_runtime::append_audit_log(
                         &state,
-                        "CHAIN_SUBMIT_FINALIZED_UNCERTAIN",
+                        if pool_rejected {
+                            "CHAIN_SUBMIT_REJECTED"
+                        } else {
+                            "CHAIN_SUBMIT_FINALIZED_UNCERTAIN"
+                        },
                         &ctx.account_id,
                         session
                             .context
@@ -647,6 +656,10 @@ pub mod handler {
                             "error": err.to_string(),
                         }),
                     );
+                    if pool_rejected {
+                        let detail = format!("链节点拒绝身份交易({tx_hash}): {err}");
+                        return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, &detail);
+                    }
                     let detail = format!(
                         "交易提交结果未知({tx_hash})；会话与待落库数据已保留，请稍后用同一请求重试"
                     );
@@ -808,6 +821,7 @@ pub mod handler {
             crate::institutions::PURPOSE_FUNDS_TRANSFER,
             crate::institutions::PURPOSE_FUNDS_FUND,
             crate::institutions::PURPOSE_FUNDS_VOTE,
+            crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION,
             crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE,
             crate::institutions::PURPOSE_INSTITUTION_ADD_ACCOUNT,
             crate::institutions::PURPOSE_INSTITUTION_CLOSE_ACCOUNT,
@@ -921,51 +935,35 @@ pub mod handler {
                     DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构登记调用损坏")?;
                 Some((actor, role))
             }
-            Some(11) => {
-                let (cid, action, role, _): (
-                    Vec<u8>,
-                    entitybase::InstitutionPolicyAction,
-                    Vec<u8>,
-                    [u8; 32],
-                ) = DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构政策调用损坏")?;
-                if action.permission_changes.is_empty() && action.threshold.is_none() {
-                    return Err("政策内容为空");
-                }
-                if action.threshold.is_some_and(|value| value < 2)
-                    || action
-                        .permission_changes
-                        .iter()
-                        .any(|change| change.permissions.is_empty())
-                {
-                    return Err("政策阈值或链上权限为空");
-                }
+            Some(14) => {
+                let (cid, role, _, _) = crate::institutions::decode_configuration_call(call)?;
                 Some((cid, role))
             }
+            Some(11) => return Err("旧机构政策调用已停用"),
             Some(8) => {
-                let (_, action, actor, role): (
+                let (cid, action, actor, role): (
                     Vec<u8>,
                     entitybase::InstitutionGovernanceAction,
                     Vec<u8>,
                     Vec<u8>,
                 ) = DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构治理调用损坏")?;
-                if action.role_mutations.is_empty()
-                    && action.assignment_changes.is_empty()
-                    && action.legal_representative_change.is_none()
-                {
-                    return Err("治理内容为空");
+                let code = std::str::from_utf8(&cid).ok()
+                    .and_then(primitives::cid::code::institution_code_from_cid_number)
+                    .ok_or("机构 CID 无效")?;
+                if cid != actor || !action.is_independent_appointment(code, &cid, call[0] == 31) {
+                    return Err("该入口只办理有独立制度的岗位任职");
                 }
                 Some((actor, role))
             }
             Some(9) => {
-                let (_, action, actor, role, _, _): (
+                let (_, action, actor, role, _): (
                     Vec<u8>,
                     entitybase::InstitutionRoleRegistration,
                     Vec<u8>,
                     Vec<u8>,
                     [u8; 32],
-                    Option<u32>,
                 ) = DecodeAll::decode_all(&mut &*payload).map_err(|_| "岗位登记调用损坏")?;
-                if action.role_mutations.is_empty() && action.assignment_changes.is_empty() {
+                if action.assignment_changes.is_empty() {
                     return Err("岗位登记内容为空");
                 }
                 Some((actor, role))
@@ -991,7 +989,7 @@ pub mod session {
     use crate::Db;
     use chrono::{DateTime, Utc};
     /// 冷签会话有效期(秒)，沿用现有值。 / The validity period (seconds) of the cold signature session, using the existing value.
-    pub const SESSION_TTL_SECS: i64 = 300;
+    pub const SESSION_TTL_SECS: i64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
 
     /// 链冷签会话:prepare 只保存短期签名 payload。 / Chain cold signature session: prepare only save short-term signature payload.
     ///
@@ -1288,6 +1286,7 @@ pub mod chain_submit {
     pub(crate) struct ChainSubmitError {
         message: String,
         submitted_tx_hash: Option<String>,
+        identity_pool_rejected: bool,
     }
 
     impl ChainSubmitError {
@@ -1295,7 +1294,45 @@ pub mod chain_submit {
             Self {
                 message,
                 submitted_tx_hash: Some(tx_hash),
+                identity_pool_rejected: false,
             }
+        }
+
+        fn from_submit_rpc(
+            submission_check: SubmissionCheck,
+            tx_hash: &str,
+            error: subxt::Error,
+        ) -> Self {
+            use subxt::{error::RpcError, ext::subxt_rpcs::Error as RpcClientError};
+
+            // 只有提交 RPC 明确返回 1010，才确认节点拒绝入池。丢失回执仍按原哈希恢复。
+            // Only an explicit 1010 submission response proves rejection. Missing responses still recover by hash.
+            match (submission_check, &error) {
+                (
+                    SubmissionCheck::Identity,
+                    subxt::Error::Rpc(RpcError::ClientError(RpcClientError::User(rejection))),
+                ) if rejection.code == 1010 => {
+                    let reason = rejection
+                        .data
+                        .as_ref()
+                        .and_then(|data| serde_json::from_str::<String>(data.get()).ok())
+                        .filter(|reason| !reason.trim().is_empty())
+                        .unwrap_or_else(|| rejection.message.clone());
+                    Self {
+                        message: format!("节点交易池校验失败（1010），{reason}"),
+                        submitted_tx_hash: Some(tx_hash.to_string()),
+                        identity_pool_rejected: true,
+                    }
+                }
+                _ => Self::submitted_unconfirmed(
+                    tx_hash.to_string(),
+                    format!("submit and watch extrinsic failed: {error}"),
+                ),
+            }
+        }
+
+        pub(crate) fn identity_pool_rejected(&self) -> bool {
+            self.identity_pool_rejected
         }
 
         pub(crate) fn submitted_tx_hash(&self) -> Option<&str> {
@@ -1314,6 +1351,7 @@ pub mod chain_submit {
             Self {
                 message,
                 submitted_tx_hash: None,
+                identity_pool_rejected: false,
             }
         }
     }
@@ -1414,18 +1452,10 @@ pub mod chain_submit {
         })
     }
 
-    /// submit:重建材料校验哈希 → 本地验签 → dry-run → 提交,返回交易哈希。 / Submit: Rebuild material verification hash → local signature verification → dry-run → submit, return to the transaction hash.
-    pub(crate) async fn assemble_and_submit<F>(
-        call_data: &[u8],
-        account_id: &str,
-        signature_hex: &str,
-        nonce: u32,
+    async fn assemble_approved_call(
+        call_data: &[u8], account_id: &str, signature_hex: &str, nonce: u32,
         expected_signing_hash: &str,
-        before_submit: F,
-    ) -> Result<FinalizedChainSubmit, ChainSubmitError>
-    where
-        F: FnOnce(&SubmissionAttempt) -> Result<(), String>,
-    {
+    ) -> Result<Vec<u8>, ChainSubmitError> {
         let (spec_version, tx_version) = fetch_runtime_version().await?;
         let genesis_hash = fetch_genesis_hash().await?;
         let material = chain_signing::build_signing_material(
@@ -1470,34 +1500,144 @@ pub mod chain_submit {
         let extrinsic = chain_signing::assemble_account_signed_extrinsic(
             material, account, &signature, registered,
         )?;
-        let extrinsic_hex = chain_signing::signed_extrinsic_hex(&extrinsic);
-        let extrinsic_bytes = extrinsic.encode();
+        Ok(extrinsic.encode())
 
-        // dry-run 是提交前硬预检。任何 RuntimeApi trap、交易无效或 RPC 不可用都必须 / Dry-run is a pre-submission pre-inspection. Any RuntimeApi trap, transaction invalid or RPC unavailable must
-        // 停止提交，禁止跳过预检后把 wasm panic 原样推给浏览器。 / Stop submitting, do not skip the pre-check and push the wasm panic to the browser as it is.
-        match rpc_post(
-            "system_dryRun",
-            Value::Array(vec![Value::from(extrinsic_hex.clone())]),
-        )
-        .await
-        {
-            Ok(v) => {
-                let s = v.as_str().unwrap_or("");
-                let raw = s.strip_prefix("0x").unwrap_or(s);
-                let bytes = hex::decode(raw)
-                    .map_err(|e| format!("dry-run 结果异常,拒绝提交: {e} (raw: {s})"))?;
-                if bytes.is_empty() {
-                    return Err("dry-run 返回空结果,拒绝提交".to_string().into());
-                }
-                if bytes[0] != 0x00 {
-                    return Err(chain_signing::dry_run_reject_message(&bytes, raw).into());
-                }
-                if bytes.len() > 1 && bytes[1] != 0x00 {
-                    return Err(format!("交易执行会失败: DispatchError (hex: {s})").into());
+    }
+
+    fn ensure_payout_call(call: &[u8]) -> Result<(), String> {
+        use codec::DecodeAll;
+        if call.starts_with(&[23, 3]) && matches!(
+            runtime::RuntimeCall::decode_all(&mut &call[..]),
+            Ok(runtime::RuntimeCall::CitizenPay(_))
+        ) {
+            return Ok(());
+        }
+        Err("出款接口只接受公民付余额出款调用".into())
+    }
+
+    /// 计算待广播字节的哈希，供调用方在提交前保存。
+    pub async fn signed_payout_hash(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+    ) -> Result<String, String> {
+        ensure_payout_call(call)?;
+        let bytes = assemble_approved_call(call, account, signature, nonce, signing_hash)
+            .await.map_err(|error| error.to_string())?;
+        let client = online_client(chain_ws_url()?.as_str()).await.map_err(|e| e.to_string())?;
+        Ok(format!("{:#x}", SubmittableTransaction::from_bytes(client, bytes).hash()))
+    }
+
+    pub enum PayoutSubmission {
+        Finalized(FinalizedChainSubmit),
+        Pending,
+        Unsubmitted(String),
+    }
+
+    /// 使用既有 dry-run 和提交路径，广播前固定原交易哈希。
+    pub async fn submit_payout(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+        original_hash: &str,
+    ) -> PayoutSubmission {
+        if let Err(error) = ensure_payout_call(call) {
+            return PayoutSubmission::Unsubmitted(error);
+        }
+        match assemble_and_submit(call, account, signature, nonce, signing_hash, SubmissionCheck::DryRun, |attempt| {
+            if attempt.tx_hash == original_hash {
+                Ok(())
+            } else {
+                Err("已签交易字节发生变化，拒绝替换原哈希".into())
+            }
+        }).await {
+            Ok(finalized) => PayoutSubmission::Finalized(finalized),
+            Err(error) if error.submitted_tx_hash().is_some() => PayoutSubmission::Pending,
+            Err(error) => PayoutSubmission::Unsubmitted(error.to_string()),
+        }
+    }
+
+    /// 以原交易、事件阶段、出款来源及编号共同核对回执。
+    pub async fn verify_payout_receipt(
+        tx_hash: &str, block_hash: [u8; 32], source: [u8; 32], id: [u8; 32],
+    ) -> Result<bool, String> {
+        let client = online_client(chain_ws_url()?.as_str()).await.map_err(|e| e.to_string())?;
+        let block = client.blocks().at(subxt::utils::H256(block_hash)).await
+            .map_err(|e| e.to_string())?;
+        let extrinsics = block.extrinsics().await.map_err(|e| e.to_string())?;
+        for extrinsic in extrinsics.iter() {
+            if format!("{:#x}", extrinsic.hash()) != tx_hash {
+                continue;
+            }
+            let events = extrinsic.events().await.map_err(|e| e.to_string())?;
+            for event in events.iter() {
+                let event = event.map_err(|e| e.to_string())?;
+                if event.pallet_name() == "CitizenPay" && event.variant_name() == "PayoutExecuted" {
+                    if event.field_bytes().starts_with(&(source, id).encode()) {
+                        return Ok(true);
+                    }
                 }
             }
-            Err(e) => {
-                return Err(chain_signing::preflight_reject_message(&e).into());
+        }
+        Ok(false)
+    }
+
+    #[derive(Clone, Copy)]
+    pub(crate) enum SubmissionCheck {
+        DryRun,
+        Identity,
+    }
+
+    impl SubmissionCheck {
+        pub(crate) fn for_session(session: &super::session::ChainSignSession) -> Self {
+            // 仅登记投票、竞选和实名身份沿该会话直接提交，由节点交易池和 Runtime 校验。
+            // Only voting, candidate and real-name registration in the identity session use node validation directly.
+            if session.purpose == "CITIZEN_IDENTITY_PUSH"
+                && matches!(session.call_data.as_slice(), [10, 0 | 1 | 12, ..])
+            {
+                Self::Identity
+            } else {
+                Self::DryRun
+            }
+        }
+
+        fn rpc_method(self) -> Option<&'static str> {
+            match self {
+                Self::DryRun => Some("system_dryRun"),
+                Self::Identity => None,
+            }
+        }
+    }
+
+    /// 本地验签后按提交策略核验，最终区块执行成功后返回。 / Verify the signature locally, apply the submission check and return after finalized execution succeeds.
+    pub(crate) async fn assemble_and_submit<F>(
+        call_data: &[u8],
+        account_id: &str,
+        signature_hex: &str,
+        nonce: u32,
+        expected_signing_hash: &str,
+        submission_check: SubmissionCheck,
+        before_submit: F,
+    ) -> Result<FinalizedChainSubmit, ChainSubmitError>
+    where
+        F: FnOnce(&SubmissionAttempt) -> Result<(), String>,
+    {
+        let extrinsic_bytes = assemble_approved_call(
+            call_data, account_id, signature_hex, nonce, expected_signing_hash,
+        ).await?;
+        if let Some(method) = submission_check.rpc_method() {
+            let extrinsic_hex = format!("0x{}", hex::encode(&extrinsic_bytes));
+            let result = rpc_post(method, Value::Array(vec![Value::from(extrinsic_hex)]))
+                .await
+                .map_err(|error| chain_signing::preflight_reject_message(&error))?;
+            let s = result.as_str().unwrap_or("");
+            let raw = s.strip_prefix("0x").unwrap_or(s);
+            let bytes = hex::decode(raw)
+                .map_err(|e| format!("dry-run 结果异常,拒绝提交: {e} (raw: {s})"))?;
+            if bytes.is_empty() {
+                return Err("dry-run 返回空结果,拒绝提交".to_string().into());
+            }
+            if bytes[0] != 0x00 {
+                return Err(chain_signing::dry_run_reject_message(&bytes, raw).into());
+            }
+            if bytes.len() > 1 && bytes[1] != 0x00 {
+                return Err(format!("交易执行会失败: DispatchError (hex: {s})").into());
             }
         }
 
@@ -1526,33 +1666,34 @@ pub mod chain_submit {
         let finalized_result = tokio::time::timeout(
             std::time::Duration::from_secs(WAIT_CONFIRMATION_OBSERVATION_SECS),
             async {
+                let unconfirmed =
+                    |message| ChainSubmitError::submitted_unconfirmed(tx_hash.clone(), message);
                 let progress = transaction
                     .submit_and_watch()
                     .await
-                    .map_err(|e| format!("submit and watch extrinsic failed: {e}"))?;
+                    .map_err(|error| {
+                        ChainSubmitError::from_submit_rpc(submission_check, &tx_hash, error)
+                    })?;
                 let finalized = progress
                     .wait_for_finalized()
                     .await
-                    .map_err(|e| format!("wait extrinsic finalized failed: {e}"))?;
+                    .map_err(|e| unconfirmed(format!("wait extrinsic finalized failed: {e}")))?;
                 let block_hash = finalized.block_hash();
                 finalized
                     .wait_for_success()
                     .await
-                    .map_err(|e| format!("finalized extrinsic execution failed: {e}"))?;
+                    .map_err(|e| unconfirmed(format!("finalized extrinsic execution failed: {e}")))?;
                 let block = client
                     .blocks()
                     .at(block_hash)
                     .await
-                    .map_err(|e| format!("read finalized extrinsic block failed: {e}"))?;
-                Ok::<(u64, [u8; 32]), String>((u64::from(block.number()), block_hash.0))
+                    .map_err(|e| unconfirmed(format!("read finalized extrinsic block failed: {e}")))?;
+                Ok::<_, ChainSubmitError>((u64::from(block.number()), block_hash.0))
             },
         )
         .await;
         let (block_number, block_hash) = match finalized_result {
-            Ok(Ok(finalized)) => finalized,
-            Ok(Err(message)) => {
-                return Err(ChainSubmitError::submitted_unconfirmed(tx_hash, message));
-            }
+            Ok(result) => result?,
             Err(_) => {
                 return Err(ChainSubmitError::submitted_unconfirmed(
                     tx_hash,
@@ -1643,6 +1784,27 @@ pub mod chain_submit {
             cursor_block_number: u64::from(block.number()),
             cursor_block_hash: block.hash().0,
         })
+    }
+
+    /// 仅查找本次出款的原交易。上链失败与观察中分别返回。
+    pub async fn recover_payout(
+        tx_hash: &str, from_height: u64, from_hash: [u8; 32], cursor: Option<(u64, [u8; 32])>,
+    ) -> Result<Value, String> {
+        let (height, hash) = cursor.map_or((None, None), |(height, hash)| (Some(height), Some(hash)));
+        match find_finalized_success(tx_hash, from_height, from_hash, height, hash).await {
+            Ok(FinalizedRecoveryScan::Found(found)) => Ok(json!({
+                "status": "finalized", "height": found.block_number,
+                "blockHash": format!("0x{}", hex::encode(found.block_hash)),
+            })),
+            Ok(FinalizedRecoveryScan::Continue { cursor_block_number, cursor_block_hash }) => Ok(json!({
+                "status": "pending", "cursor": { "height": cursor_block_number,
+                    "hash": format!("0x{}", hex::encode(cursor_block_hash)) },
+            })),
+            Ok(FinalizedRecoveryScan::Exhausted) => Ok(json!({"status":"pending"})),
+            Err(error) if error == "submitted extrinsic finalized with ExtrinsicFailed" =>
+                Ok(json!({"status":"failed"})),
+            Err(error) => Err(error),
+        }
     }
 
     /// 只核对已持久化的最终结果，不提交交易；拒绝非 canonical/finalized 区块和失败 extrinsic。 / Only check the persistent final results and do not submit transactions; reject non-canonical/finalized blocks and failure extrinsic.

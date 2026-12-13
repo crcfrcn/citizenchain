@@ -46,6 +46,17 @@ use super::{
     Nonce, Runtime, RuntimeCall, RuntimeGenesisConfig, System, TransactionPayment, VERSION,
 };
 
+sp_api::decl_runtime_apis! {
+    pub trait InstitutionApi {
+        /// 按当前区块查询已登记机构的固定系统管理员岗位。 / Query the fixed system administrator role for a registered institution at this block.
+        fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>>;
+        /// 签署任职变更时的状态摘要。 / Review hash for a proposed appointment.
+        fn appointment_state_hash(cid: Vec<u8>, change: entitybase::institution_governance::InstitutionAppointment) -> Option<[u8; 32]>;
+        /// 当前配置摘要和具有签署资格的岗位人员。 / Reviewed configuration hash and eligible role occupants.
+        fn configuration_state(cid: Vec<u8>) -> Option<entitybase::institution_governance::ConfigurationState>;
+    }
+}
+
 pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive, crate::EthExtraImpl,
     impl sp_api::Core<Block> for Runtime {
         fn version() -> RuntimeVersion {
@@ -78,6 +89,52 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
     impl frame_support::view_functions::runtime_api::RuntimeViewFunction<Block> for Runtime {
         fn execute_view_function(id: frame_support::view_functions::ViewFunctionId, input: Vec<u8>) -> Result<Vec<u8>, frame_support::view_functions::ViewFunctionDispatchError> {
             Runtime::execute_view_function(id, input)
+        }
+    }
+
+    impl crate::apis::InstitutionApi<Block> for Runtime {
+        fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>> {
+            let role = match (
+                crate::PublicEntity::system_administrator(&cid),
+                crate::PrivateEntity::system_administrator(&cid),
+            ) {
+                (Some(role), None) | (None, Some(role)) => role,
+                _ => return None,
+            };
+            Some(entitybase::InstitutionRole {
+                cid_number: role.cid_number.into_inner(),
+                role_code: role.role_code.into_inner(),
+                role_name: role.role_name.into_inner(),
+                term_required: role.term_required,
+                role_status: role.role_status,
+                seats: role.seats,
+            })
+        }
+
+        fn appointment_state_hash(
+            cid: Vec<u8>,
+            change: entitybase::institution_governance::InstitutionAppointment,
+        ) -> Option<[u8; 32]> {
+            let cid = publicentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;
+            match (
+                publicentity::Institutions::<Runtime>::contains_key(&cid),
+                privateentity::Institutions::<Runtime>::contains_key(&cid),
+            ) {
+                (true, false) => crate::PublicEntity::appointment_state_hash(&cid, &change),
+                (false, true) => crate::PrivateEntity::appointment_state_hash(&cid, &change),
+                _ => None,
+            }
+        }
+        fn configuration_state(cid: Vec<u8>) -> Option<entitybase::institution_governance::ConfigurationState> {
+            let cid = publicentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;
+            match (
+                publicentity::Institutions::<Runtime>::contains_key(&cid),
+                privateentity::Institutions::<Runtime>::contains_key(&cid),
+            ) {
+                (true, false) => crate::PublicEntity::configuration_state(&cid),
+                (false, true) => crate::PrivateEntity::configuration_state(&cid),
+                _ => None,
+            }
         }
     }
 

@@ -255,6 +255,8 @@ pub const STAGE_LEG_OVERRIDE: u8 = 13;
 /// 修宪在现有流程(重要案 总统签署后 / 特别案 公投后)通过后,最后进入护宪大法官表决: / After the existing process is passed (after the signing of the important case by the president / after the referendum for the special case), the constitutional amendment finally enters the vote of the Supreme Court of the Constitution:
 /// 7 名护宪大法官中 4 名及以上赞成 → 生效;未获 4 名及以上赞成或 30 天超时 → 否决。 / 4 or more of the 7 constitutional protection judges agree → take effect; do not get 4 or more approve or exceed 30 days → veto.
 pub const STAGE_LEG_CONSTITUTION_GUARD: u8 = 14;
+/// 总统席位空缺，等候总统签署，不触发会签或终局。 / Wait for a president without triggering an override or a final outcome.
+pub const STAGE_LEG_WAIT_PRESIDENT: u8 = 15;
 
 /// 选举投票普选阶段(electionvote):公民按行政区/机构范围投票选人。 / Election voting universal suffrage stage (electionvote): citizens vote according to the administrative district/institutional scope.
 pub const STAGE_ELECTION_POPULAR: u8 = 20;

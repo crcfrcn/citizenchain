@@ -12,7 +12,6 @@ extern crate alloc;
 
 use alloc::{vec, vec::Vec};
 
-use primitives::account_derive::RESERVED_NAME_PAY;
 use primitives::cid::country::country_cb::{COUNTRY_CB, SAFETY_FUND_ACCOUNT};
 use primitives::fee_policy::OnchainFeeCharger;
 use engingcore::{
@@ -247,12 +246,6 @@ pub mod pallet {
         SafetyFundInsufficientBalance,
         /// 安全基金提案未通过。 / The safety fund proposal was not approved.
         SafetyFundProposalNotPassed,
-        /// 无法从 actor CID 唯一解析公民付账户。 / Unable to parse the Citizen Pay account from the actor CID.
-        #[codec(index = 21)]
-        PayAccountMissing,
-        /// 公民付账户无法支付金额手续费并保留 ED。 / Citizen Pay account can't pay the amount of handling fee and keep ED.
-        #[codec(index = 22)]
-        InsufficientFeeBalance,
     }
 
     #[pallet::call]
@@ -310,34 +303,10 @@ pub mod pallet {
 
             // 活跃提案数由 engingcore 在 create_internal_proposal 中统一检查 / The number of active proposals is checked by engingcore in create_internal_proposal.
 
-            // 预检与执行一致：机构本金账户只承担本金，金额手续费由同 CID 公民付账户承担； / The pre-inspection is consistent with the execution: the principal account of the institution only bears the principal, and the amount of handling fee is borne by the same CID Citizen Pay account;
-            // 个人多签没有机构公民付账户，继续由个人资金账户承担本金和执行手续费。 / If there is no institutional Citizen Pay account for individuals to sign more, the personal fund account will continue to bear the principal and execution handling fee.
-            let amount_u128: u128 = amount.saturated_into();
-            let mut fee_u128 = primitives::fee_policy::calculate_onchain_fee(amount_u128);
-            if !remark.is_empty() {
-                fee_u128 = fee_u128.saturating_add(primitives::fee_policy::FLAT_FEE);
-            }
-            let fee: BalanceOf<T> = fee_u128.saturated_into();
-            let free = <T as Config>::Currency::free_balance(&funding_account_id);
-            let principal_required = amount
-                .checked_add(&ed)
-                .ok_or(Error::<T>::InsufficientBalance)?;
-            if let Some(cid_number) = actor_cid_number.as_ref() {
-                ensure!(free >= principal_required, Error::<T>::InsufficientBalance);
-                let pay_account = Self::resolve_pay_account(cid_number)?;
-                let fee_required = fee
-                    .checked_add(&ed)
-                    .ok_or(Error::<T>::InsufficientFeeBalance)?;
-                ensure!(
-                    <T as Config>::Currency::free_balance(&pay_account) >= fee_required,
-                    Error::<T>::InsufficientFeeBalance
-                );
-            } else {
-                let required = principal_required
-                    .checked_add(&fee)
-                    .ok_or(Error::<T>::InsufficientBalance)?;
-                ensure!(free >= required, Error::<T>::InsufficientBalance);
-            }
+            ensure!(
+                Self::has_transfer_balance(&funding_account_id, amount, !remark.is_empty()),
+                Error::<T>::InsufficientBalance
+            );
 
             let action = TransferAction {
                 actor_cid_number: actor_cid_number.clone(),
@@ -435,26 +404,13 @@ pub mod pallet {
                 Error::<T>::InstitutionSpendNotAllowed
             );
 
-            // 安全基金只承担本金，NRC公民付账户承担金额费及非空备注费。 / The safety fund only bears the principal, and the NRC Citizen Pay account bears the amount fee and non-empty note fee.
-            let amount_u128: u128 = amount.saturated_into();
-            let mut fee_u128 = primitives::fee_policy::calculate_onchain_fee(amount_u128);
-            if !remark.is_empty() {
-                fee_u128 = fee_u128.saturating_add(primitives::fee_policy::FLAT_FEE);
-            }
-            let fee: BalanceOf<T> = fee_u128.saturated_into();
-            let ed: BalanceOf<T> = <T as Config>::Currency::minimum_balance();
-            let free = <T as Config>::Currency::free_balance(&institution_account_id);
-            let required = amount
-                .checked_add(&ed)
-                .ok_or(Error::<T>::SafetyFundInsufficientBalance)?;
-            ensure!(free >= required, Error::<T>::SafetyFundInsufficientBalance);
-            let pay_account = Self::resolve_pay_account(&actor_cid_number)?;
-            let fee_required = fee
-                .checked_add(&ed)
-                .ok_or(Error::<T>::InsufficientFeeBalance)?;
             ensure!(
-                <T as Config>::Currency::free_balance(&pay_account) >= fee_required,
-                Error::<T>::InsufficientFeeBalance
+                beneficiary_account_id != institution_account_id,
+                Error::<T>::SelfTransferNotAllowed
+            );
+            ensure!(
+                Self::has_transfer_balance(&institution_account_id, amount, !remark.is_empty()),
+                Error::<T>::SafetyFundInsufficientBalance
             );
 
             let proposal_data = sp_runtime::Vec::from(SAFETY_FUND_OWNER_DATA);
@@ -686,14 +642,38 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 查询治理机构公民付账户。 / Look up the institution’s Citizen Pay account.
-        fn resolve_pay_account(cid_number: &CidNumber) -> Result<T::AccountId, DispatchError> {
-            use entitybase::InstitutionMultisigQuery;
-            T::InstitutionQuery::lookup_institution_account(
-                cid_number.as_slice(),
-                RESERVED_NAME_PAY,
-            )
-            .ok_or(Error::<T>::PayAccountMissing.into())
+        /// 资金账户同时承担本金、执行费，并保留最低余额。 / The funding account covers the principal and execution fee and retains the minimum balance.
+        fn has_transfer_balance(
+            source: &T::AccountId,
+            amount: BalanceOf<T>,
+            has_remark: bool,
+        ) -> bool {
+            let fee: BalanceOf<T> =
+                primitives::fee_policy::calculate_transfer_fee(amount.saturated_into(), has_remark)
+                    .saturated_into();
+            amount
+                .checked_add(&fee)
+                .and_then(|total| total.checked_add(&<T as Config>::Currency::minimum_balance()))
+                .is_some_and(|required| <T as Config>::Currency::free_balance(source) >= required)
+        }
+
+        /// 全额扣费、分账及本金转账共用一个事务。 / Charge the full fee, distribute it, and transfer principal in one transaction.
+        fn execute_transfer(
+            source: &T::AccountId,
+            beneficiary: &T::AccountId,
+            amount: BalanceOf<T>,
+            has_remark: bool,
+        ) -> Result<BalanceOf<T>, DispatchError> {
+            frame_support::storage::with_storage_layer(|| {
+                let fee = <T as Config>::OnchainFeeCharger::charge(source, amount, has_remark)?;
+                <T as Config>::Currency::transfer(
+                    source,
+                    beneficiary,
+                    amount,
+                    ExistenceRequirement::KeepAlive,
+                )?;
+                Ok(fee)
+            })
         }
 
         pub(crate) fn try_execute_safety_fund_from_callback(proposal_id: u128) -> DispatchResult {
@@ -725,56 +705,26 @@ pub mod pallet {
                 Error::<T>::InstitutionSpendNotAllowed
             );
 
-            // ── 计算手续费 ── / ── Calculate the handling fee ──
-            let amount_u128: u128 = action.amount.saturated_into();
-            let mut fee_u128 = primitives::fee_policy::calculate_onchain_fee(amount_u128);
-            if !action.remark.is_empty() {
-                fee_u128 = fee_u128.saturating_add(primitives::fee_policy::FLAT_FEE);
-            }
-            let fee: BalanceOf<T> = fee_u128.saturated_into();
-            // ── 分账户余额检查：安全基金 amount + ED，公民付账户 fee + ED ── / ── Sub-account balance check: safety fund amount + ED, Citizen Pay account fee + ED ──
-            let free = <T as Config>::Currency::free_balance(&safety_fund_account);
-            let ed = <T as Config>::Currency::minimum_balance();
-            let required = action
-                .amount
-                .checked_add(&ed)
-                .ok_or(Error::<T>::SafetyFundInsufficientBalance)?;
-            ensure!(free >= required, Error::<T>::SafetyFundInsufficientBalance);
-            let pay_account = Self::resolve_pay_account(&action.actor_cid_number)?;
-            let fee_required = fee
-                .checked_add(&ed)
-                .ok_or(Error::<T>::InsufficientFeeBalance)?;
             ensure!(
-                <T as Config>::Currency::free_balance(&pay_account) >= fee_required,
-                Error::<T>::InsufficientFeeBalance
+                action.beneficiary_account_id != safety_fund_account,
+                Error::<T>::SelfTransferNotAllowed
             );
-
-            let execution: Result<(), DispatchError> =
-                frame_support::storage::with_transaction(|| {
-                    if <T as Config>::OnchainFeeCharger::charge(&pay_account, action.amount, !action.remark.is_empty())
-                        .is_err()
-                    {
-                        return frame_support::storage::TransactionOutcome::Rollback(Err(
-                            Error::<T>::InsufficientFeeBalance.into(),
-                        ));
-                    }
-                    match <T as Config>::Currency::transfer(
-                        &safety_fund_account,
-                        &action.beneficiary_account_id,
-                        action.amount,
-                        frame_support::traits::ExistenceRequirement::KeepAlive,
-                    ) {
-                        Ok(()) => frame_support::storage::TransactionOutcome::Commit(Ok(())),
-                        Err(_) => frame_support::storage::TransactionOutcome::Rollback(Err(
-                            Error::<T>::SafetyFundInsufficientBalance.into(),
-                        )),
-                    }
-                });
-            execution?;
+            let has_remark = !action.remark.is_empty();
+            ensure!(
+                Self::has_transfer_balance(&safety_fund_account, action.amount, has_remark),
+                Error::<T>::SafetyFundInsufficientBalance
+            );
+            let fee = Self::execute_transfer(
+                &safety_fund_account,
+                &action.beneficiary_account_id,
+                action.amount,
+                has_remark,
+            )
+            .map_err(|_| Error::<T>::SafetyFundInsufficientBalance)?;
 
             Self::deposit_event(Event::SafetyFundTransferExecuted {
                 proposal_id,
-                fee_payer: pay_account,
+                fee_payer: safety_fund_account,
                 beneficiary_account_id: action.beneficiary_account_id,
                 amount: action.amount,
                 fee,
@@ -830,61 +780,22 @@ pub mod pallet {
                 Error::<T>::BeneficiaryIsProtectedAddress
             );
 
-            // 基础费复用唯一公式，非空备注另加FLAT_FEE，预检与实际收费一致。 / The basic fee reuses the only formula, and FLAT_FEE is added to the non-empty notes. The pre-inspection is consistent with the actual charge.
-            let amount_u128: u128 = action.amount.saturated_into();
-            let mut fee_u128 = primitives::fee_policy::calculate_onchain_fee(amount_u128);
-            if !action.remark.is_empty() {
-                fee_u128 = fee_u128.saturating_add(primitives::fee_policy::FLAT_FEE);
-            }
-            let fee: BalanceOf<T> = fee_u128.saturated_into();
-            let free = <T as Config>::Currency::free_balance(&action.funding_account_id);
-            let principal_required = action
-                .amount
-                .checked_add(&ed)
-                .ok_or(Error::<T>::InsufficientBalance)?;
-            let fee_payer = if let Some(cid_number) = action.actor_cid_number.as_ref() {
-                ensure!(free >= principal_required, Error::<T>::InsufficientBalance);
-                let pay_account = Self::resolve_pay_account(cid_number)?;
-                let fee_required = fee
-                    .checked_add(&ed)
-                    .ok_or(Error::<T>::InsufficientFeeBalance)?;
-                ensure!(
-                    <T as Config>::Currency::free_balance(&pay_account) >= fee_required,
-                    Error::<T>::InsufficientFeeBalance
-                );
-                pay_account
-            } else {
-                let required = principal_required
-                    .checked_add(&fee)
-                    .ok_or(Error::<T>::InsufficientBalance)?;
-                ensure!(free >= required, Error::<T>::InsufficientBalance);
-                action.funding_account_id.clone()
-            };
-
-            // 机构路径从公民付账户扣费、从 funding_account_id 转本金；个人路径两者相同。 / The institutional path deducts fees from the Citizen Pay account and transfers the principal from funding_account_id; the personal path is the same.
-            // 任一失败时手续费事件、分账和本金转账全部回滚。 / In the event of any failure, the handling fee event, split account and principal transfer will all be rolled back.
-            let exec_result = frame_support::storage::with_transaction(|| {
-                if <T as Config>::OnchainFeeCharger::charge(&fee_payer, action.amount, !action.remark.is_empty()).is_err() {
-                    return frame_support::storage::TransactionOutcome::Rollback(Err(
-                        Error::<T>::InsufficientFeeBalance.into(),
-                    ));
-                }
-                match <T as Config>::Currency::transfer(
-                    &action.funding_account_id,
-                    &action.beneficiary_account_id,
-                    action.amount,
-                    ExistenceRequirement::KeepAlive,
-                ) {
-                    Ok(()) => frame_support::storage::TransactionOutcome::Commit(Ok(())),
-                    Err(e) => frame_support::storage::TransactionOutcome::Rollback(Err(e)),
-                }
-            });
-            exec_result?;
+            let has_remark = !action.remark.is_empty();
+            ensure!(
+                Self::has_transfer_balance(&action.funding_account_id, action.amount, has_remark),
+                Error::<T>::InsufficientBalance
+            );
+            let fee = Self::execute_transfer(
+                &action.funding_account_id,
+                &action.beneficiary_account_id,
+                action.amount,
+                has_remark,
+            )?;
 
             Self::deposit_event(Event::<T>::TransferExecuted {
                 proposal_id,
+                fee_payer: action.funding_account_id.clone(),
                 funding_account_id: action.funding_account_id,
-                fee_payer,
                 beneficiary_account_id: action.beneficiary_account_id,
                 amount: action.amount,
                 fee,

@@ -167,6 +167,17 @@
     },
     {
       "group": "admin",
+      "path": "/api/admin/institution/configuration/prepare",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "institutions::prepare_institution_configuration"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
       "path": "/api/institutions/legal-representative/photo/{photo_id}",
       "methods": [
         "get"

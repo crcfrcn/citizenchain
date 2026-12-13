@@ -467,7 +467,6 @@ abstract final class Language {
       "治理详情" => strings.reviewGovernanceDetails,
       "表决院" => strings.reviewVotingChamber,
       "身份类型" => strings.reviewIdentityType,
-      "初始治理阈值" => strings.reviewInitialGovernanceThreshold,
       "支付资产" => strings.reviewPaymentAsset,
       "机构账户" => strings.reviewInstitutionAccount,
       "机构码" => strings.reviewInstitutionCode,

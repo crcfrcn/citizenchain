@@ -48,6 +48,7 @@ export const LEG_STAGE = {
   SIGN: 12,
   OVERRIDE: 13,
   GUARD: 14,
+  WAIT_PRESIDENT: 15,
 } as const;
 
 /** 款(最末层正文)。 / (The last text). */
@@ -345,6 +346,7 @@ export const STAGES: { value: number; label: string }[] = [
   { value: 10, label: '代表机构表决' },
   { value: 11, label: '立法公投' },
   { value: 12, label: '行政签署' },
+  { value: LEG_STAGE.WAIT_PRESIDENT, label: '等待总统签署' },
   { value: 13, label: '三人会签' },
   { value: 14, label: '护宪终审' },
 ];
@@ -563,17 +565,17 @@ export function LegislationView({ auth }: LegislationViewProps) {
         </div>
       </Card>
 
-      <Card style={glassCardStyle} headStyle={glassCardHeadStyle} title="本级法律">
-        {selectedLawId === null ? (
+      {selectedLawId === null ? (
           <LawListTable auth={auth} onOpen={setSelectedLawId} />
-        ) : (
+      ) : (
+        <Card style={glassCardStyle} headStyle={glassCardHeadStyle} title="本级法律">
           <LawDetailView
             auth={auth}
             lawId={selectedLawId}
             onBack={() => setSelectedLawId(null)}
           />
-        )}
-      </Card>
+        </Card>
+      )}
 
       {canPropose && (
         <Card style={glassCardStyle} headStyle={glassCardHeadStyle} title="发起提案">

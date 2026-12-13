@@ -4,6 +4,12 @@ extern crate alloc;
 
 use alloc::{collections::BTreeMap, vec::Vec};
 use entitybase::RegistryAuthority as _;
+use entitybase::institution_governance::{AppointmentRequest, InstitutionAppointment};
+use primitives::institution_constraints::{
+    presidential_office_cid, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT,
+    ROLE_CODE_SYSTEM_ADMINISTRATOR,
+};
+use frame_support::traits::UnixTime;
 use entitybase::{
     InstitutionAssignment, InstitutionAssignmentSource, InstitutionAssignmentStatus,
     InstitutionCapabilityPolicy as _, InstitutionGovernanceResult,
@@ -27,15 +33,6 @@ use crate::pallet::{
     InstitutionRolePermissions, InstitutionRoles, Institutions, Pallet, UsedRoleCodes,
 };
 
-enum LegalRepresentativeTarget<T: Config> {
-    Set(
-        AccountNameOf<T>,
-        AccountNameOf<T>,
-        CidNumberOf<T>,
-    ),
-    Clear,
-}
-
 impl<T: Config> Pallet<T> {
     /// 原子应用公权机构岗位、任职和法定代表人最终状态。 / Atomically apply the final state of a public institution's roles, appointments, and legal representative.
     pub fn apply_institution_governance_result(
@@ -49,6 +46,7 @@ impl<T: Config> Pallet<T> {
             result.legal_representative_change,
             result.result_source_ref,
             Some(result.proposal_id),
+            false,
         )
     }
 
@@ -57,17 +55,19 @@ impl<T: Config> Pallet<T> {
     pub(crate) fn apply_role_changes(
         institution_code: primitives::cid::code::InstitutionCode,
         cid_number: Vec<u8>,
-        role_mutations: Vec<entitybase::InstitutionRoleMutation>,
+        mut role_mutations: Vec<entitybase::InstitutionRoleMutation>,
         assignment_changes_input: Vec<entitybase::InstitutionRoleAssignmentChange>,
         legal_representative_change_input: Option<
             entitybase::InstitutionLegalRepresentativeChange,
         >,
         source_ref: Vec<u8>,
         proposal_id: Option<u128>,
+        configuration: bool,
     ) -> DispatchResult {
         ensure!(
             primitives::cid::code::is_public_legal_code(&institution_code)
-                || primitives::cid::code::is_fixed_governance_code(&institution_code),
+                || primitives::cid::code::is_fixed_governance_code(&institution_code)
+                || (configuration && primitives::cid::code::is_unincorporated_code(&institution_code)),
             Error::<T>::InvalidInstitutionCode
         );
         ensure!(
@@ -106,24 +106,41 @@ impl<T: Config> Pallet<T> {
                 institution_code,
                 cid_number.as_slice(),
             );
-        let mut role_mutations = role_mutations;
+        ensure!(role_mutations.iter().all(|mutation| match mutation {
+            InstitutionRoleMutation::Create { role_name, .. } =>
+                cid_number.as_slice() != presidential_office_cid()
+                    || role_name.as_slice() != primitives::institution_constraints::ROLE_NAME_PRESIDENT,
+            InstitutionRoleMutation::Rename { role_code, .. }
+            | InstitutionRoleMutation::Configure { role_code, .. }
+            | InstitutionRoleMutation::Delete { role_code } => role_code.as_slice() != ROLE_CODE_PRESIDENT,
+        }), Error::<T>::FixedRoleDefinitionImmutable);
         let mut assignment_changes_input = assignment_changes_input;
-        if proposal_id.is_none() {
+        use primitives::institution_constraints::{
+            ROLE_CODE_CITY_REGISTRY_COMMISSIONER, ROLE_NAME_CITY_REGISTRY_COMMISSIONER,
+        };
+        if institution_code == *b"CREG" && proposal_id.is_some() {
+            ensure!(
+                assignment_changes_input.iter().all(|change|
+                    change.role_code != ROLE_CODE_CITY_REGISTRY_COMMISSIONER),
+                Error::<T>::RegistrationRoleChangeDenied
+            );
+        }
+        let assignment_source = if configuration {
+            InstitutionAssignmentSource::InstitutionGovernance
+        } else {
+            InstitutionAssignmentSource::Registry
+        };
+        if configuration {
             for mutation in &mut role_mutations {
                 if let InstitutionRoleMutation::Create { assignments, .. } = mutation {
                     for target in assignments {
-                        ensure!(
-                            target.assignment_source == InstitutionAssignmentSource::Registry,
-                            Error::<T>::InvalidAssignmentSource
-                        );
-                        ensure!(
-                            target.assignment_source_ref.is_empty(),
-                            Error::<T>::InvalidAssignmentSource
-                        );
+                        target.assignment_source = assignment_source;
                         target.assignment_source_ref = result_source_ref.to_vec();
                     }
                 }
             }
+        }
+        if proposal_id.is_none() {
             for change in &mut assignment_changes_input {
                 let code: RoleCodeOf = change
                     .role_code
@@ -156,7 +173,7 @@ impl<T: Config> Pallet<T> {
                         continue;
                     }
                     ensure!(
-                        target.assignment_source == InstitutionAssignmentSource::Registry
+                        target.assignment_source == assignment_source
                             && target.assignment_source_ref.is_empty(),
                         Error::<T>::InvalidAssignmentSource
                     );
@@ -173,6 +190,14 @@ impl<T: Config> Pallet<T> {
         } else {
             T::MaxRoleEntries::get()
         };
+        ensure!(
+            legal_representative_change_input.is_none()
+                && assignment_changes_input.iter().all(|change| !matches!(
+                    change.role_code.as_slice(),
+                    ROLE_CODE_SYSTEM_ADMINISTRATOR | ROLE_CODE_LEGAL_REPRESENTATIVE | ROLE_CODE_PRESIDENT
+                )),
+            Error::<T>::RegistrationRoleChangeDenied
+        );
         let mut final_roles = InstitutionRoles::<T>::iter_prefix(&cid_number)
             .take(role_limit as usize + 1)
             .collect::<BTreeMap<RoleCodeOf, InstitutionRoleOf<T>>>();
@@ -196,19 +221,23 @@ impl<T: Config> Pallet<T> {
                 } => {
                     ensure!((1..=T::MaxRoleEntries::get()).contains(&seats), Error::<T>::FixedRoleSeatsMismatch);
                     ensure!(!role_name.is_empty(), Error::<T>::InvalidRoleName);
+                    ensure!(
+                        role_name != primitives::institution_constraints::ROLE_NAME_SYSTEM_ADMINISTRATOR,
+                        Error::<T>::FixedRoleDefinitionImmutable
+                    );
+                    ensure!(
+                        institution_code != *b"CREG" || role_name != ROLE_NAME_CITY_REGISTRY_COMMISSIONER,
+                        Error::<T>::FixedRoleDefinitionImmutable
+                    );
                     ensure!(!permissions.is_empty(), Error::<T>::RolePermissionsEmpty);
                     let role_name: AccountNameOf<T> = role_name
                         .try_into()
                         .map_err(|_| Error::<T>::InvalidRoleName)?;
-                    let (role_code, following_nonce) = match proposal_id {
-                        Some(id) => {
-                            Self::allocate_dynamic_role_code(&cid_number, next_role_nonce, id)?
-                        }
-                        None => Self::allocate_registration_role_code(
-                            &cid_number,
-                            next_role_nonce,
-                            result_source_ref.as_slice(),
-                        )?,
+                    let (role_code, following_nonce) = if configuration {
+                        Self::allocate_configured_role_code(&cid_number, next_role_nonce, &result_source_ref)?
+                    } else {
+                        let id = proposal_id.ok_or(Error::<T>::RegistrationRoleChangeDenied)?;
+                        Self::allocate_dynamic_role_code(&cid_number, next_role_nonce, id)?
                     };
                     next_role_nonce = following_nonce;
                     let role = InstitutionRole {
@@ -270,7 +299,7 @@ impl<T: Config> Pallet<T> {
 
                         proposal_id
                             .is_none()
-                            .then_some(result_source_ref.as_slice()),
+                            .then_some((assignment_source, result_source_ref.as_slice())),
                     )?;
                     role_writes.insert(role_code.clone(), role.clone());
                     permission_writes.insert(role_code.clone(), stored_permissions);
@@ -283,13 +312,22 @@ impl<T: Config> Pallet<T> {
                 } => {
                     ensure!(!role_code.is_empty(), Error::<T>::InvalidRoleCode);
                     ensure!(!role_name.is_empty(), Error::<T>::InvalidRoleName);
+                    ensure!(
+                        role_name != primitives::institution_constraints::ROLE_NAME_SYSTEM_ADMINISTRATOR,
+                        Error::<T>::FixedRoleDefinitionImmutable
+                    );
+                    ensure!(
+                        institution_code != *b"CREG" || role_name != ROLE_NAME_CITY_REGISTRY_COMMISSIONER,
+                        Error::<T>::FixedRoleDefinitionImmutable
+                    );
                     let role_code: RoleCodeOf = role_code
                         .try_into()
                         .map_err(|_| Error::<T>::InvalidRoleCode)?;
                     ensure!(
                         !primitives::institution_constraints::is_legal_representative_role(
                             role_code.as_slice()
-                        ) && primitives::governance_skeleton::fixed_role_seats_by_identity(
+                        ) && role_code.as_slice() != ROLE_CODE_CITY_REGISTRY_COMMISSIONER
+                            && primitives::governance_skeleton::fixed_role_seats_by_identity(
                             institution_code,
                             cid_number.as_slice(),
                             role_code.as_slice(),
@@ -320,6 +358,7 @@ impl<T: Config> Pallet<T> {
                     let code: RoleCodeOf = role_code
                         .try_into()
                         .map_err(|_| Error::<T>::InvalidRoleCode)?;
+                    ensure!(code.as_slice() != ROLE_CODE_CITY_REGISTRY_COMMISSIONER, Error::<T>::FixedRoleDefinitionImmutable);
                     Self::ensure_policy_role(&cid_number, &code)?;
                     ensure!(
                         (1..=T::MaxRoleEntries::get()).contains(&seats),
@@ -347,7 +386,8 @@ impl<T: Config> Pallet<T> {
                     ensure!(
                         !primitives::institution_constraints::is_legal_representative_role(
                             role_code.as_slice()
-                        ) && primitives::governance_skeleton::fixed_role_seats_by_identity(
+                        ) && role_code.as_slice() != ROLE_CODE_CITY_REGISTRY_COMMISSIONER
+                            && primitives::governance_skeleton::fixed_role_seats_by_identity(
                             institution_code,
                             cid_number.as_slice(),
                             role_code.as_slice(),
@@ -403,7 +443,7 @@ impl<T: Config> Pallet<T> {
 
                 proposal_id
                     .is_none()
-                    .then_some(result_source_ref.as_slice()),
+                    .then_some((assignment_source, result_source_ref.as_slice())),
             )?;
             assignment_changes.insert(role_code, bounded);
         }
@@ -484,53 +524,7 @@ impl<T: Config> Pallet<T> {
             );
         }
 
-        let legal_representative_change = legal_representative_change_input
-            .map(|change| {
-                match change {
-                    InstitutionLegalRepresentativeChange::Set {
-                        family_name,
-                        given_name,
-                        person_cid,
-                    } => {
-                        ensure!(
-                            entitybase::valid_legal_representative_name(&family_name)
-                                && entitybase::valid_legal_representative_name(&given_name),
-                            Error::<T>::EmptyLegalRepresentativeName
-                        );
-                        ensure!(Self::has_person_binding(&person_cid), Error::<T>::InvalidAssignmentPerson);
-                        let family_name: AccountNameOf<T> = family_name
-                            .try_into()
-                            .map_err(|_| Error::<T>::EmptyLegalRepresentativeName)?;
-                        let given_name: AccountNameOf<T> = given_name
-                            .try_into()
-                            .map_err(|_| Error::<T>::EmptyLegalRepresentativeName)?;
-                        let person_cid: CidNumberOf<T> = person_cid
-                            .try_into()
-                            .map_err(|_| Error::<T>::EmptyLegalRepresentativeCidNumber)?;
-                        Ok::<_, sp_runtime::DispatchError>(LegalRepresentativeTarget::<T>::Set(
-                            family_name,
-                            given_name,
-                            person_cid,
-                        ))
-                    }
-                    InstitutionLegalRepresentativeChange::Clear => {
-                        ensure!(
-                            institution.legal_representative.is_none(),
-                            Error::<T>::EmptyLegalRepresentativeCidNumber
-                        );
-                        Ok(LegalRepresentativeTarget::<T>::Clear)
-                    }
-                }
-            })
-            .transpose()?;
-        let legal_representative_cid = match &legal_representative_change {
-            Some(LegalRepresentativeTarget::Set(_, _, person_cid)) => Some(person_cid.clone()),
-            Some(LegalRepresentativeTarget::Clear) => None,
-            None => institution
-                .legal_representative
-                .as_ref()
-                .map(|representative| representative.person_cid.clone()),
-        };
+        let legal_representative_cid = institution.legal_representative.map(|representative| representative.person_cid);
         let legal_role_code: RoleCodeOf =
             primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE
                 .to_vec()
@@ -551,7 +545,6 @@ impl<T: Config> Pallet<T> {
         );
         let role_mutations_len = (role_writes.len() + role_deletes.len()) as u32;
         let assignment_changes_len = assignment_changes.len() as u32;
-        let legal_representative_updated = legal_representative_change.is_some();
 
         with_transaction(|| {
             for role_code in &role_deletes {
@@ -585,28 +578,6 @@ impl<T: Config> Pallet<T> {
                 );
             }
             InstitutionRoleNonce::<T>::insert(&cid_number, next_role_nonce);
-            if let Some(change) = legal_representative_change {
-                Institutions::<T>::mutate(&cid_number, |maybe| {
-                    if let Some(info) = maybe {
-                        match change {
-                            LegalRepresentativeTarget::Set(
-                                family_name,
-                                given_name,
-                                person_cid,
-                            ) => {
-                                info.legal_representative = Some(entitybase::LegalRepresentative {
-                                    family_name,
-                                    given_name,
-                                    person_cid,
-                                });
-                            }
-                            LegalRepresentativeTarget::Clear => {
-                                info.legal_representative = None;
-                            }
-                        }
-                    }
-                });
-            }
             if proposal_id.is_some()
                 && entitybase::business_action::is_ordinary_institution(
                     institution_code,
@@ -622,7 +593,7 @@ impl<T: Config> Pallet<T> {
                 cid_number,
                 role_mutations: role_mutations_len,
                 assignment_changes: assignment_changes_len,
-                legal_representative_updated,
+                legal_representative_updated: false,
                 result_source_ref,
             });
             TransactionOutcome::Commit(Ok(()))
@@ -679,6 +650,13 @@ impl<T: Config> Pallet<T> {
         action: &entitybase::InstitutionRoleRegistration,
     ) -> frame_support::weights::Weight {
         let (n, mut r, mut p, mut a) = action.registration_work();
+        let commissioning = action.assignment_changes.iter().any(|change|
+            change.role_code == primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER);
+        let role_definition = if commissioning {
+            T::DbWeight::get().reads_writes(2, 2)
+        } else {
+            frame_support::weights::Weight::zero()
+        };
         // 只读compact长度估价，避免在入池/报价阶段解码整批任职或权限值。 / Read only the compact length to estimate cost; avoid decoding entire appointment or permission values during pool admission or quoting.
         for (role, _) in
             InstitutionRoles::<T>::iter_prefix(cid).take(T::MaxRoleEntries::get() as usize + 1)
@@ -696,7 +674,275 @@ impl<T: Config> Pallet<T> {
             r,
             p,
             a,
-        ).saturating_add(T::DbWeight::get().reads(1))
+        ).saturating_add(T::DbWeight::get().reads(1)).saturating_add(role_definition)
+    }
+
+    /// 受保护任职的已审阅状态包含岗位与专用修订号。 / State reviewed for protected appointments.
+    pub fn appointment_state_hash(cid: &CidNumberOf<T>, change: &InstitutionAppointment) -> Option<[u8; 32]> {
+        let institution = Institutions::<T>::get(cid)?;
+        let lr = RoleCodeOf::try_from(ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec()).ok()?;
+        let admin = RoleCodeOf::try_from(ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec()).ok()?;
+        let commissioners = match change {
+            InstitutionAppointment::Commissioners { role, .. } => {
+                let code = RoleCodeOf::try_from(role.clone()).ok()?;
+                Some(InstitutionRoleAssignments::<T>::get(cid, code))
+            }
+            _ => None,
+        };
+        Some(entitybase::institution_governance::registration_state_hash(
+            crate::MODULE_TAG,
+            &(
+                cid,
+                institution.legal_representative,
+                crate::pallet::InstitutionRegistrarByCid::<T>::get(cid),
+                InstitutionRoleAssignments::<T>::get(cid, lr),
+                InstitutionRoleAssignments::<T>::get(cid, admin),
+                commissioners,
+                crate::pallet::AppointmentRevision::<T>::get(cid),
+            ),
+        ))
+    }
+
+    pub(crate) fn apply_appointment(
+        who: T::AccountId,
+        cid: CidNumberOf<T>,
+        actor: CidNumberOf<T>,
+        actor_role: RoleCodeOf,
+        request: AppointmentRequest,
+        approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
+    ) -> DispatchResult {
+        let now = <T::TimeProvider as UnixTime>::now().as_secs();
+        ensure!(request.expires_at > now, Error::<T>::StaleRegistrationState);
+        ensure!(Self::appointment_state_hash(&cid, &request.change) == Some(request.expected), Error::<T>::StaleRegistrationState);
+        let presidential = actor.as_slice() == presidential_office_cid()
+            && actor_role.as_slice() == ROLE_CODE_LEGAL_REPRESENTATIVE
+            && T::RegistryAuthority::is_presidential_office_representative(&who);
+        if cid.as_slice() == primitives::governance_skeleton::federal_registry_institution().cid_number.as_bytes()
+            && !presidential
+        {
+            ensure!(actor == cid, Error::<T>::RegistryAuthorityDenied);
+            crate::frg::ensure_appointment_approvals::<T>(&cid, &request, &approvals)?;
+            ensure!(
+                approvals.iter().any(|approval|
+                    approval.signer == who && approval.role.as_slice() == actor_role.as_slice()
+                ),
+                Error::<T>::RegistryAuthorityDenied
+            );
+        } else {
+            ensure!(approvals.is_empty(), Error::<T>::InvalidRegistrationAction);
+            Self::ensure_appointment_authority(&who, &cid, &actor, &actor_role, &request.change, presidential)?;
+        }
+        let next = crate::pallet::AppointmentRevision::<T>::get(&cid)
+            .checked_add(1).ok_or(Error::<T>::RoleNonceOverflow)?;
+        let reference = entitybase::institution_governance::registration_reference(
+            crate::MODULE_TAG, &(&cid, &actor, &actor_role, next, &request),
+        );
+        match request.change {
+            InstitutionAppointment::Representative(change) => {
+                ensure!(cid.as_slice() != presidential_office_cid(), Error::<T>::RegistryAuthorityDenied);
+                Self::appoint_representative(&cid, change, reference)?;
+            }
+            InstitutionAppointment::Administrator { previous, person } => {
+                Self::appoint_administrator(&cid, previous, person, reference)?;
+            }
+            InstitutionAppointment::Commissioners { role, members } => {
+                Self::appoint_commissioners(&cid, &role, members, reference)?;
+            }
+            InstitutionAppointment::Federal { representative, administrator } => {
+                ensure!(
+                    presidential && cid.as_slice() == primitives::governance_skeleton::federal_registry_institution().cid_number.as_bytes()
+                        && crate::pallet::AppointmentRevision::<T>::get(&cid) == 0,
+                    Error::<T>::RegistryAuthorityDenied
+                );
+                ensure!(administrator != representative.person_cid, Error::<T>::DuplicateAssignment);
+                let lr = RoleCodeOf::truncate_from(ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec());
+                let admin = RoleCodeOf::truncate_from(ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec());
+                ensure!(
+                    Institutions::<T>::get(&cid).is_some_and(|info| info.legal_representative.is_none())
+                        && InstitutionRoleAssignments::<T>::get(&cid, &lr).is_empty()
+                        && InstitutionRoleAssignments::<T>::get(&cid, &admin).is_empty(),
+                    Error::<T>::RegistrationRoleChangeDenied
+                );
+                let person_cid = representative.person_cid.clone();
+                Self::appoint_representative(&cid, InstitutionLegalRepresentativeChange::Set {
+                    family_name: representative.family_name,
+                    given_name: representative.given_name,
+                    person_cid: person_cid.clone(),
+                }, reference)?;
+                Self::appoint_administrator(&cid, None, Some(person_cid), reference)?;
+                Self::appoint_administrator(&cid, None, Some(administrator), reference)?;
+            }
+        }
+        crate::pallet::AppointmentRevision::<T>::insert(&cid, next);
+        Self::deposit_event(crate::pallet::Event::<T>::InstitutionRolesRegistered { cid_number: cid, submitter: who });
+        Ok(())
+    }
+
+    fn ensure_appointment_authority(
+        who: &T::AccountId,
+        cid: &CidNumberOf<T>,
+        actor: &CidNumberOf<T>,
+        actor_role: &RoleCodeOf,
+        change: &InstitutionAppointment,
+        presidential: bool,
+    ) -> DispatchResult {
+        if presidential { return Ok(()) }
+        let institution = Institutions::<T>::get(cid).ok_or(Error::<T>::InstitutionNotFound)?;
+        let registrar = crate::pallet::InstitutionRegistrarByCid::<T>::get(cid).as_ref() == Some(actor)
+            && T::RegistryAuthority::can_register_institution_origin(
+                who, actor, actor_role, cid, institution.institution_code,
+            );
+        let local_representative = actor == cid
+            && actor_role.as_slice() == ROLE_CODE_LEGAL_REPRESENTATIVE
+            && <Self as entitybase::InstitutionRoleQuery<T::AccountId>>::is_active_assignment(cid, who, actor_role);
+        let allowed = match change {
+            InstitutionAppointment::Representative(_) => registrar,
+            InstitutionAppointment::Administrator { person, .. } => {
+                registrar || (person.is_some() && local_representative)
+            }
+            InstitutionAppointment::Commissioners { .. } | InstitutionAppointment::Federal { .. } => false,
+        };
+        ensure!(allowed, Error::<T>::RegistryAuthorityDenied);
+        Ok(())
+    }
+
+    pub(crate) fn appoint_representative(
+        cid: &CidNumberOf<T>,
+        change: InstitutionLegalRepresentativeChange,
+        reference: [u8; 32],
+    ) -> DispatchResult {
+        let role_code = RoleCodeOf::truncate_from(ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec());
+        let role = InstitutionRoles::<T>::get(cid, &role_code).ok_or(Error::<T>::AssignmentRoleNotFound)?;
+        let previous = Institutions::<T>::get(cid).ok_or(Error::<T>::InstitutionNotFound)?.legal_representative;
+        let mut assignments = RoleAssignmentsOf::<T>::default();
+        let representative = match change {
+            InstitutionLegalRepresentativeChange::Set { family_name, given_name, person_cid } => {
+                ensure!(entitybase::valid_legal_representative_name(&family_name)
+                    && entitybase::valid_legal_representative_name(&given_name), Error::<T>::EmptyLegalRepresentativeName);
+                ensure!(previous.as_ref().is_none_or(|old| old.person_cid.as_slice() != person_cid
+                    || old.family_name.as_slice() != family_name || old.given_name.as_slice() != given_name),
+                    Error::<T>::GovernanceResultEmpty);
+                let assigned = Self::appointment_record(&role, person_cid, 0, 0, reference)?;
+                let representative = entitybase::LegalRepresentative {
+                    family_name: family_name.try_into().map_err(|_| Error::<T>::EmptyLegalRepresentativeName)?,
+                    given_name: given_name.try_into().map_err(|_| Error::<T>::EmptyLegalRepresentativeName)?,
+                    person_cid: assigned.person_cid.clone(),
+                };
+                assignments.try_push(assigned).map_err(|_| Error::<T>::TooManyInstitutionAssignments)?;
+                Some(representative)
+            }
+            InstitutionLegalRepresentativeChange::Clear => {
+                ensure!(previous.is_some(), Error::<T>::GovernanceResultEmpty);
+                None
+            }
+        };
+        Institutions::<T>::mutate(cid, |info| {
+            if let Some(info) = info { info.legal_representative = representative; }
+        });
+        InstitutionRoleAssignments::<T>::insert(cid, &role_code, assignments);
+        Ok(())
+    }
+
+    fn appoint_administrator(
+        cid: &CidNumberOf<T>,
+        previous: Option<Vec<u8>>,
+        person: Option<Vec<u8>>,
+        reference: [u8; 32],
+    ) -> DispatchResult {
+        ensure!(previous != person, Error::<T>::GovernanceResultEmpty);
+        let role = Self::system_administrator(cid).ok_or(Error::<T>::AssignmentRoleNotFound)?;
+        InstitutionRoleAssignments::<T>::try_mutate(cid, &role.role_code, |rows| {
+            if let Some(person) = person.as_ref() {
+                ensure!(rows.iter().all(|row| row.person_cid.as_slice() != person), Error::<T>::DuplicateAssignment);
+            }
+            match (previous, person) {
+                (Some(old), replacement) => {
+                    let index = rows.iter().position(|row| row.person_cid.as_slice() == old)
+                        .ok_or(Error::<T>::InvalidAssignmentPerson)?;
+                    if let Some(person) = replacement {
+                        rows[index] = Self::appointment_record(&role, person, 0, 0, reference)?;
+                    } else {
+                        rows.remove(index);
+                    }
+                }
+                (None, Some(person)) => {
+                    ensure!(rows.len() < role.seats as usize, Error::<T>::FixedRoleSeatsMismatch);
+                    rows.try_push(Self::appointment_record(&role, person, 0, 0, reference)?)
+                        .map_err(|_| Error::<T>::TooManyInstitutionAssignments)?;
+                }
+                (None, None) => return Err(Error::<T>::GovernanceResultEmpty.into()),
+            }
+            Ok(())
+        })
+    }
+
+    fn appoint_commissioners(
+        cid: &CidNumberOf<T>,
+        raw_role: &[u8],
+        members: Vec<entitybase::institution_governance::CommissionerAppointment>,
+        reference: [u8; 32],
+    ) -> DispatchResult {
+        use primitives::institution_constraints::{ROLE_CODE_CITY_REGISTRY_COMMISSIONER, ROLE_NAME_CITY_REGISTRY_COMMISSIONER};
+        let federal = cid.as_slice() == primitives::governance_skeleton::federal_registry_institution().cid_number.as_bytes();
+        let city = Institutions::<T>::get(cid).is_some_and(|info| info.institution_code == *b"CREG")
+            && raw_role == ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+        ensure!(
+            (city || federal) && primitives::institution_constraints::is_registry_commissioner_role(cid, raw_role),
+            Error::<T>::RegistryAuthorityDenied
+        );
+        let role_code = RoleCodeOf::try_from(raw_role.to_vec()).map_err(|_| Error::<T>::InvalidRoleCode)?;
+        if city && !InstitutionRoles::<T>::contains_key(cid, &role_code) {
+            InstitutionRoles::<T>::insert(cid, &role_code, InstitutionRole {
+                cid_number: cid.clone(),
+                role_code: role_code.clone(),
+                role_name: AccountNameOf::<T>::truncate_from(ROLE_NAME_CITY_REGISTRY_COMMISSIONER.to_vec()),
+                term_required: true,
+                role_status: InstitutionRoleStatus::Active,
+                seats: T::MaxRoleEntries::get(),
+            });
+            UsedRoleCodes::<T>::insert(cid, &role_code, true);
+        }
+        let role = InstitutionRoles::<T>::get(cid, &role_code).ok_or(Error::<T>::AssignmentRoleNotFound)?;
+        ensure!(members.len() <= role.seats as usize, Error::<T>::FixedRoleSeatsMismatch);
+        let previous = InstitutionRoleAssignments::<T>::get(cid, &role_code);
+        let mut assignments = RoleAssignmentsOf::<T>::default();
+        let mut seen = BTreeSet::new();
+        for member in members {
+            ensure!(seen.insert(member.person.clone()), Error::<T>::DuplicateAssignment);
+            let unchanged = previous.iter().find(|row| row.person_cid.as_slice() == member.person.as_slice()
+                && row.term_start == member.term_start && row.term_end == member.term_end
+                && row.assignment_status == InstitutionAssignmentStatus::Active);
+            let row = match unchanged {
+                Some(row) => row.clone(),
+                None => Self::appointment_record(&role, member.person, member.term_start, member.term_end, reference)?,
+            };
+            assignments.try_push(row).map_err(|_| Error::<T>::TooManyInstitutionAssignments)?;
+        }
+        ensure!(assignments != previous, Error::<T>::GovernanceResultEmpty);
+        InstitutionRoleAssignments::<T>::insert(cid, &role_code, assignments);
+        Ok(())
+    }
+
+    fn appointment_record(
+        role: &InstitutionRoleOf<T>,
+        person: Vec<u8>,
+        start: u32,
+        end: u32,
+        reference: [u8; 32],
+    ) -> Result<crate::institution::role::InstitutionAssignmentOf<T>, sp_runtime::DispatchError> {
+        ensure!(role.role_status == InstitutionRoleStatus::Active, Error::<T>::AssignmentRoleNotFound);
+        ensure!(Self::has_person_binding(&person), Error::<T>::InvalidAssignmentPerson);
+        Self::ensure_governance_assignment_term(role, start, end)?;
+        Ok(InstitutionAssignment {
+            cid_number: role.cid_number.clone(),
+            person_cid: person.try_into().map_err(|_| Error::<T>::InvalidAssignmentPerson)?,
+            role_code: role.role_code.clone(),
+            term_start: start,
+            term_end: end,
+            assignment_source: InstitutionAssignmentSource::NominationAppointment,
+            assignment_source_ref: reference.to_vec().try_into().map_err(|_| Error::<T>::AssignmentSourceRefEmpty)?,
+            assignment_status: InstitutionAssignmentStatus::Active,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -707,7 +953,6 @@ impl<T: Config> Pallet<T> {
         actor_cid: Vec<u8>,
         actor_role: Vec<u8>,
         expected_state_hash: [u8; 32],
-        initial_threshold: Option<u32>,
     ) -> DispatchResult {
         let institution = Institutions::<T>::get(&cid).ok_or(Error::<T>::InstitutionNotFound)?;
         ensure!(
@@ -740,61 +985,49 @@ impl<T: Config> Pallet<T> {
                 &actor_cid,
                 &actor_role,
                 expected_state_hash,
-                initial_threshold,
             ),
         );
 
-        let entitybase::InstitutionRoleRegistration {
-            role_mutations: mutations,
-            assignment_changes: assignments,
-        } = action;
+        let assignments = action.assignment_changes;
+        use primitives::institution_constraints::{
+            ROLE_CODE_CITY_REGISTRY_COMMISSIONER, ROLE_NAME_CITY_REGISTRY_COMMISSIONER,
+        };
+        let commissioner_registration = institution.institution_code == *b"CREG"
+            && matches!(assignments.as_slice(), [change] if change.role_code == ROLE_CODE_CITY_REGISTRY_COMMISSIONER);
         ensure!(
-            mutations.len() <= T::MaxRoleEntries::get() as usize
-                && assignments.len() <= T::MaxRoleEntries::get() as usize,
+            assignments.len() <= T::MaxRoleEntries::get() as usize,
             Error::<T>::TooManyGovernanceChanges
         );
-        let initialized = crate::pallet::InstitutionGovernanceThresholds::<T>::get(&cid);
-        match initialized {
-            Some(_) => {
-                ensure!(initial_threshold.is_none(), Error::<T>::AlreadyInitialized);
-                ensure!(
-                    mutations.is_empty(),
-                    Error::<T>::RegistrationRoleChangeDenied
-                );
-            }
-            None => ensure!(
-                initial_threshold.is_some() && !mutations.is_empty(),
-                Error::<T>::MissingInitialConfiguration
-            ),
-        }
-        // 登记允许首次动态建岗，不允许改名/删除既有岗位或隐式任命法定代表人。 / Registration may create dynamic roles initially, but cannot rename or delete existing roles or implicitly appoint a legal representative.
-        ensure!(
-            mutations
-                .iter()
-                .all(|mutation| matches!(mutation, InstitutionRoleMutation::Create { .. })),
-            Error::<T>::RegistrationRoleChangeDenied
-        );
-        ensure!(
-            !mutations.is_empty() || !assignments.is_empty(),
-            Error::<T>::GovernanceResultEmpty
-        );
+        ensure!(!assignments.is_empty(), Error::<T>::GovernanceResultEmpty);
         with_transaction(|| {
             let apply = || -> DispatchResult {
-                if !mutations.is_empty() || !assignments.is_empty() {
-                    Self::apply_role_changes(
-                        institution.institution_code,
-                        cid.to_vec(),
-                        mutations,
-                        assignments,
-                        None,
-                        reference.to_vec(),
-                        None,
-                    )?;
+                if commissioner_registration {
+                    let role_code = RoleCodeOf::truncate_from(ROLE_CODE_CITY_REGISTRY_COMMISSIONER.to_vec());
+                    if !InstitutionRoles::<T>::contains_key(&cid, &role_code) {
+                        InstitutionRoles::<T>::insert(&cid, &role_code, InstitutionRole {
+                            cid_number: cid.clone(),
+                            role_code: role_code.clone(),
+                            role_name: AccountNameOf::<T>::truncate_from(ROLE_NAME_CITY_REGISTRY_COMMISSIONER.to_vec()),
+                            term_required: true,
+                            role_status: InstitutionRoleStatus::Active,
+                            seats: T::MaxRoleEntries::get(),
+                        });
+                        UsedRoleCodes::<T>::insert(&cid, &role_code, true);
+                    }
                 }
-                if let Some(threshold) = initial_threshold {
-                    crate::pallet::InstitutionGovernanceThresholds::<T>::insert(&cid, threshold);
+                Self::apply_role_changes(
+                    institution.institution_code,
+                    cid.to_vec(),
+                    Vec::new(),
+                    assignments,
+                    None,
+                    reference.to_vec(),
+                    None,
+                    false,
+                )?;
+                if !commissioner_registration && crate::pallet::InstitutionGovernanceThresholds::<T>::contains_key(&cid) {
+                    Self::ensure_registration_configuration(&cid)?;
                 }
-                Self::ensure_registration_configuration(&cid)?;
                 Self::deposit_event(crate::pallet::Event::<T>::InstitutionRolesRegistered {
                     cid_number: cid,
                         submitter: who,
@@ -870,13 +1103,13 @@ impl<T: Config> Pallet<T> {
         role_code: &RoleCodeOf,
         role: &InstitutionRoleOf<T>,
         targets: Vec<entitybase::InstitutionAssignmentTarget>,
-        registry_ref: Option<&[u8]>,
+        requested_source: Option<(InstitutionAssignmentSource, &[u8])>,
     ) -> Result<RoleAssignmentsOf<T>, sp_runtime::DispatchError> {
         ensure!(
             targets.len() <= role.seats as usize,
             Error::<T>::FixedRoleSeatsMismatch
         );
-        let previous = if registry_ref.is_some() {
+        let previous = if requested_source.is_some() {
             InstitutionRoleAssignments::<T>::get(cid_number, role_code)
                 .into_iter()
                 .map(|assignment| (assignment.person_cid.to_vec(), assignment))
@@ -896,9 +1129,9 @@ impl<T: Config> Pallet<T> {
                 Error::<T>::InitialAssignmentMustBeActive
             );
             ensure!(
-                match registry_ref {
-                    Some(reference) => {
-                        (target.assignment_source == InstitutionAssignmentSource::Registry
+                match requested_source {
+                    Some((source, reference)) => {
+                        (target.assignment_source == source
                             && target.assignment_source_ref.as_slice() == reference)
                             || previous
                                 .get(&target.person_cid)

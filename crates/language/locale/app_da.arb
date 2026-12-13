@@ -1061,7 +1061,6 @@
   "reviewExecutingNationalChain": "Landets kæde, hvor handlingen udføres",
   "reviewExecutiveInstitutionCid": "Udøvende institution CID",
   "reviewPreRegistrationInstitutionFingerprint": "Fingeraftryk af institutionens tilstand før registrering",
-  "reviewInitialGovernanceThreshold": "Indledende styringstærskel",
   "reviewLegislativeInstitutionCid": "Lovgivende institution CID",
   "reviewReceivingAsset": "Aktiv, der skal modtages",
   "reviewPostId": "Opslagets id",

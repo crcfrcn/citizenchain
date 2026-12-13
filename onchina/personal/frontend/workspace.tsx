@@ -1,15 +1,16 @@
-import { Alert, Descriptions, Tabs } from 'antd';
-import { useEffect, useState } from 'react';
-import type { PersonalAuth, PersonalIdentity } from '@gmb/onchina-platform/authentication/Context';
-import { request } from '@gmb/onchina-platform/http';
+import { Alert } from 'antd';
+import { useState } from 'react';
+import type { PersonalAuth } from '@gmb/onchina-platform/authentication/Context';
 import { moduleView } from '@gmb/onchina-platform/workspace/modules';
-import { encodeCc58 } from '@gmb/onchina-platform/codes/cc58';
+import { WorkspaceTabs } from '@gmb/onchina-platform/workspace/WorkspaceShell';
 
 type PayView = 'account' | 'receipts' | 'projects';
 
-function displayWallet(account: string) {
-  return /^0x[0-9a-f]{64}$/.test(account) ? encodeCc58(account) : '—';
-}
+const personalTabs = [
+  { key: 'receipts', title: '首页' },
+  { key: 'account', title: '公民付' },
+  { key: 'projects', title: '收款项目' },
+] as const;
 
 function CitizenPay({ walletSession, view }: { walletSession: PersonalAuth; view: PayView }) {
   try {
@@ -21,32 +22,18 @@ function CitizenPay({ walletSession, view }: { walletSession: PersonalAuth; view
 }
 
 export function PersonalWorkspace({ auth }: { auth: PersonalAuth }) {
-  const [profile, setProfile] = useState<PersonalIdentity>(auth);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    request<PersonalIdentity>('/api/personal/profile', {
-      headers: { Authorization: `Bearer ${auth.accessToken}` },
-      signal: controller.signal,
-    }).then(data => {
-      if (!controller.signal.aborted) setProfile(data);
-    }).catch(err => {
-      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '读取个人信息失败');
-    });
-    return () => controller.abort();
-  }, [auth.accessToken]);
+  const [{ active, visited }, setTabs] = useState({
+    active: 'receipts' as PayView, visited: new Set<PayView>(['receipts']),
+  });
 
-  return <Tabs items={[
-    { key: 'profile', label: '首页', children: <>
-      {error && <Alert type="error" showIcon message={error} />}
-      <Descriptions bordered column={1} items={[
-        { key: 'cid', label: '个人 CID', children: profile.cid },
-        { key: 'wallet', label: '登录钱包', children: displayWallet(profile.wallet) },
-        { key: 'mainWallet', label: '绑定主账户', children: displayWallet(profile.mainWallet) },
-      ]} />
-    </> },
-    { key: 'citizenpay', label: '公民付', children: <CitizenPay walletSession={auth} view="account" /> },
-    { key: 'receipts', label: '收款记录', children: <CitizenPay walletSession={auth} view="receipts" /> },
-    { key: 'projects', label: '收款项目', children: <CitizenPay walletSession={auth} view="projects" /> },
-  ]} />;
+  const select = (key: PayView) => {
+    setTabs(current => ({
+      active: key,
+      visited: current.visited.has(key) ? current.visited : new Set([...current.visited, key]),
+    }));
+  };
+
+  return <WorkspaceTabs label="个人工作台" tabs={personalTabs} active={active} onChange={select}>
+    {view => visited.has(view) ? <CitizenPay walletSession={auth} view={view} /> : null}
+  </WorkspaceTabs>;
 }

@@ -50,7 +50,7 @@ pub use traits::{
 pub use entitybase::{
     InstitutionAssignment, InstitutionAssignmentSource, InstitutionAssignmentStatus,
     InstitutionGovernanceAction, InstitutionGovernanceProposal, InstitutionGovernanceResult,
-    InstitutionPolicyAction, InstitutionPolicyProposal, InstitutionRole,
+    InstitutionPolicyAction, InstitutionRole,
     InstitutionRoleAuthorizationQuery, InstitutionRoleMutation, InstitutionRoleRegistration,
     InstitutionRoleStatus, LegalRepresentative, RolePermissionOperation, RolePermissionSpec,
 };
@@ -109,6 +109,7 @@ pub mod pallet {
         ///
         /// 依据注册局岗位、业务权限与目标机构辖区校验签名人。 / Validate the signer against the registrar role, business permissions, and the target institution's jurisdiction.
         type RegistryAuthority: RegistryAuthority<Self::AccountId>;
+        type PayoutConfig: entitybase::institution_governance::InstitutionPayoutConfig;
 
         #[pallet::constant]
         type MaxRoleEntries: Get<u32>;
@@ -197,6 +198,20 @@ pub mod pallet {
     pub type InstitutionRegistrarByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, CidNumberOf<T>, OptionQuery>;
 
+
+    /// 受保护任职动作的版本，识别离任后再次任职。 / Appointment revision distinguishing a subsequent appointment of the same person.
+    #[pallet::storage]
+    pub type AppointmentRevision<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberOf<T>, u64, ValueQuery>;
+
+    /// 总统府首次法代任职是否已完成。 / Whether the first Presidential Office representative has been initialized.
+    #[pallet::storage]
+    pub type PresidentialOfficeInitialized<T: Config> = StorageValue<_, bool, ValueQuery>;
+
+    /// 已执行的共同签署配置版本。 / Revision of applied jointly signed configuration.
+    #[pallet::storage]
+    pub type ConfigurationRevision<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberOf<T>, u64, ValueQuery>;
 
     /// 机构治理所用阈值，建立投票时冻结。 / The threshold used in institutional governance is frozen when voting is established.
     #[pallet::storage]
@@ -416,6 +431,12 @@ pub mod pallet {
             registrar_cid_number: CidNumberOf<T>,
             submitter: T::AccountId,
         },
+        InstitutionConfigured {
+            cid_number: CidNumberOf<T>,
+            revision: u64,
+            reference: [u8; 32],
+        },
+
     }
 
     #[pallet::error]
@@ -612,9 +633,9 @@ pub mod pallet {
         StaleRegistrationState,
         /// 保留退役登记动作的错误编码；现行登记直接使用岗位与任职载荷。 / Retain the error code of the retirement registration action; the current registration directly uses the post and service payload.
         InvalidRegistrationAction,
-        /// 已初始化机构不得由登记接口重置阈值。 / The registration interface must not reset the threshold of an already initialized institution.
-        AlreadyInitialized,
-        /// 首次登记必须明确提交动态岗位及机构阈值。 / The first registration must clearly submit the dynamic position and institutional threshold.
+        /// 保留退役登记错误编号。 / Reserved former registration error index.
+        ReservedRegistrationError,
+        /// 当前机构业务尚未配置投票阈值。 / The institution has no voting threshold for the current business action.
         MissingInitialConfiguration,
         /// 成立后的岗位定义和权限变化须走机构自身治理。 / Changes in job definition and authority after establishment shall be governed by the institution itself.
         RegistrationRoleChangeDenied,
@@ -636,7 +657,6 @@ pub mod pallet {
     /// BusinessActionId(复用 `ACTION_INSTITUTION_CLOSE` 账户生命周期能力)相互正交。 / BusinessActionId (reuse `ACTION_INSTITUTION_CLOSE` account lifecycle capability) is orthogonal to each other.
     pub const ACTION_ADD_ACCOUNT: u8 = 4;
     /// 普通原生政策业务载荷，旧分支编码保持不变。 / Ordinary native policy business load, the old branch code remains unchanged.
-    pub const ACTION_POLICY: u8 = 5;
 
     #[pallet::hooks]
     impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
@@ -746,7 +766,7 @@ pub mod pallet {
         /// 本机构指定岗位任职人发起机构内部治理提案。 / The person in the designated position of the institution initiates the internal governance proposal of the institution.
         ///
         /// 本入口只允许治理 `actor_cid_number == cid_number` 的本机构；注册局替 / This entrance only allows the institution that governs `actor_cid_number == cid_number`; the registry replaces
-        /// 目标机构登记岗位与任职必须走 `register_institution_roles`。 / The registered position and position of the target institution must follow `register_institution_roles`.
+        /// 目标机构登记任职必须走 `register_institution_roles`。 / The registered position and position of the target institution must follow `register_institution_roles`.
         #[pallet::call_index(8)]
         #[pallet::weight(Pallet::<T>::governance_weight(&cid_number, &action))]
         #[allow(clippy::too_many_arguments)]
@@ -767,7 +787,7 @@ pub mod pallet {
             )
         }
 
-        /// 注册局按岗位权限和辖区原子登记机构岗位及人员任职。 / The registrar atomically registers institution roles and personnel appointments within role permissions and jurisdiction.
+        /// 注册局按岗位权限和辖区原子登记机构人员任职。 / The registrar atomically registers institution roles and personnel appointments within role permissions and jurisdiction.
         #[pallet::call_index(9)]
         #[pallet::weight(Pallet::<T>::registration_weight(&cid_number, &action))]
         #[allow(clippy::too_many_arguments)]
@@ -778,7 +798,6 @@ pub mod pallet {
             actor_cid_number: Vec<u8>,
             actor_role_code: Vec<u8>,
             expected_state_hash: [u8; 32],
-            initial_threshold: Option<u32>,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
             Self::do_register_institution_roles(
@@ -788,8 +807,26 @@ pub mod pallet {
                 actor_cid_number,
                 actor_role_code,
                 expected_state_hash,
-                initial_threshold,
             )
+        }
+
+        /// 变更机构受保护任职。 / Change protected institution appointments.
+        #[pallet::call_index(13)]
+        #[pallet::weight(Weight::from_parts(400_000_000, 800_000)
+            .saturating_add(T::DbWeight::get().reads_writes(12, 8))
+            .saturating_add(T::DbWeight::get().reads(8).saturating_mul(request.encoded_size().div_ceil(25) as u64))
+            .saturating_add(Weight::from_parts(1_000_000_000, 100_000).saturating_mul(approvals.len() as u64)))]
+        #[frame_support::transactional]
+        pub fn appoint_institution(
+            origin: OriginFor<T>,
+            cid_number: CidNumberOf<T>,
+            actor_cid_number: CidNumberOf<T>,
+            actor_role_code: super::institution::role::RoleCodeOf,
+            request: entitybase::institution_governance::AppointmentRequest,
+            approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            Self::apply_appointment(who, cid_number, actor_cid_number, actor_role_code, request, approvals)
         }
 
         /// 发起"关闭公权机构多签账户"提案。 / Launch the proposal of "closing multiple accounts of public authorities".
@@ -816,23 +853,19 @@ pub mod pallet {
             )
         }
 
-        /// 本机构以原岗位选民和原阈值批准原生权限及共同阈值目标。 / The agency approves the original authority and the common threshold target with the original post voters and the original threshold.
-        #[pallet::call_index(11)]
-        #[pallet::weight(Pallet::<T>::policy_weight(&cid_number, &action))]
-        pub fn propose_institution_policy(
+        // 旧的阈值投票配置入口 11 已退役。 / The previous threshold-vote configuration call 11 is retired.
+        /// 法代与系统管理员共同签署后，原子应用配置。 / Apply an approved configuration atomically.
+        #[pallet::call_index(14)]
+        #[pallet::weight(Pallet::<T>::configuration_weight(&cid_number, &request, approvals.len()))]
+        #[frame_support::transactional]
+        pub fn configure_institution(
             origin: OriginFor<T>,
             cid_number: CidNumberOf<T>,
-            action: InstitutionPolicyAction,
-            proposer_role_code: RoleCodeOf,
-            expected_state_hash: [u8; 32],
+            role_code: RoleCodeOf,
+            request: entitybase::institution_governance::ConfigurationRequest,
+            approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
         ) -> DispatchResult {
-            Self::do_propose_institution_policy(
-                ensure_signed(origin)?,
-                cid_number,
-                action,
-                proposer_role_code,
-                expected_state_hash,
-            )
+            Self::apply_configuration(ensure_signed(origin)?, cid_number, role_code, request, approvals)
         }
 
         // call_index(4) 已永久废弃：拒绝和执行失败清理由 engingcore 终态回调完成。 / call_index(4) is permanently retired; engingcore's terminal-state callback handles rejection and execution-failure cleanup.
@@ -912,6 +945,17 @@ pub mod pallet {
                     || legal_representative_change.is_some(),
                 Error::<T>::GovernanceResultEmpty
             );
+            use primitives::institution_constraints::{
+                ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT, ROLE_CODE_SYSTEM_ADMINISTRATOR,
+            };
+            ensure!(
+                legal_representative_change.is_none()
+                    && assignment_changes.iter().all(|change| !matches!(
+                        change.role_code.as_slice(),
+                        ROLE_CODE_LEGAL_REPRESENTATIVE | ROLE_CODE_PRESIDENT | ROLE_CODE_SYSTEM_ADMINISTRATOR
+                    )),
+                Error::<T>::RegistrationRoleChangeDenied
+            );
             let people = role_mutations
                 .iter()
                 .filter_map(|mutation| match mutation {
@@ -944,6 +988,8 @@ pub mod pallet {
             let info =
                 Institutions::<T>::get(&cid_number).ok_or(Error::<T>::InstitutionNotFound)?;
             Self::ensure_lifecycle_institution_code(&info.institution_code)?;
+            ensure!(action.is_independent_appointment(info.institution_code, &cid_number, false),
+                Error::<T>::InstitutionPolicyDenied);
             Self::ensure_governance_action_valid(&action)?;
             let frg_change = crate::frg::handles::<T>(info.institution_code, &cid_number, &action);
             let proposal = InstitutionGovernanceProposal {
@@ -1087,7 +1133,6 @@ pub mod pallet {
             actor_cid_number: Vec<u8>,
             actor_role_code: Vec<u8>,
             expected_state_hash: [u8; 32],
-            initial_threshold: Option<u32>,
         ) -> DispatchResult {
             Self::apply_registration(
                 who,
@@ -1096,7 +1141,6 @@ pub mod pallet {
                 actor_cid_number,
                 actor_role_code,
                 expected_state_hash,
-                initial_threshold,
             )
         }
 
@@ -1114,6 +1158,8 @@ pub mod pallet {
                 .clone()
                 .try_into()
                 .map_err(|_| Error::<T>::InvalidAssignmentResultInstitution)?;
+            ensure!(proposal.action.is_independent_appointment(proposal.institution_code, &proposal.cid_number, false),
+                Error::<T>::InstitutionPolicyDenied);
             if crate::frg::handles::<T>(proposal.institution_code, &cid_number, &proposal.action) {
                 return crate::frg::execute::<T>(proposal_id, &cid_number, &proposal.action);
             }
@@ -1328,26 +1374,8 @@ impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
                     }
                     return Ok(ProposalExecutionOutcome::Executed);
                 }
-                ACTION_POLICY => {
-                    let Ok(proposal) =
-                        InstitutionPolicyProposal::decode_all(&mut &raw[tag.len() + 1..])
-                    else {
-                        return Ok(ProposalExecutionOutcome::FatalFailed);
-                    };
-                    let result = with_transaction(|| {
-                        match Pallet::<T>::execute_policy_proposal(proposal_id, proposal) {
-                            Ok(()) => TransactionOutcome::Commit(Ok(())),
-                            Err(error) => TransactionOutcome::Rollback(Err(error)),
-                        }
-                    });
-                    return Ok(match result {
-                        Ok(()) => ProposalExecutionOutcome::Executed,
-                        Err(error) if error == Error::<T>::StalePolicyState.into() => {
-                            ProposalExecutionOutcome::FatalFailed
-                        }
-                        Err(_) => ProposalExecutionOutcome::RetryableFailed,
-                    });
-                }
+                // 已退役的配置提案只结束，不能执行旧授权。 / Retired configuration proposals cannot execute.
+                5 => return Ok(ProposalExecutionOutcome::FatalFailed),
                 ACTION_GOVERNANCE => {
                     let Ok(proposal) = InstitutionGovernanceProposal::decode_all(&mut &raw[tag.len() + 1..]) else {
                         return Ok(ProposalExecutionOutcome::FatalFailed);
@@ -1362,10 +1390,11 @@ impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
                                 Err(e) => TransactionOutcome::Rollback(Err(e)),
                             },
                         );
-                    if exec_result.is_err() {
-                        return Ok(ProposalExecutionOutcome::RetryableFailed);
-                    }
-                    return Ok(ProposalExecutionOutcome::Executed);
+                    return Ok(match exec_result {
+                        Ok(()) => ProposalExecutionOutcome::Executed,
+                        Err(error) if error == Error::<T>::InstitutionPolicyDenied.into() => ProposalExecutionOutcome::FatalFailed,
+                        Err(_) => ProposalExecutionOutcome::RetryableFailed,
+                    });
                 }
                 _ => return Ok(ProposalExecutionOutcome::Ignored),
             }

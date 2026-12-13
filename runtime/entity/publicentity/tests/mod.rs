@@ -190,6 +190,15 @@ impl crate::traits::RegistryAuthority<AccountId32> for TestRegistryAuthority {
             && actor_role_code == b"REGISTRY-ROLE"
             && !target_cid_number.is_empty()
     }
+
+    fn verify_role_signature(who: &AccountId32, message: &[u8; 32], signature: &[u8]) -> bool {
+        let Ok(signature) = <[u8; 64]>::try_from(signature) else { return false };
+        sr25519::Pair::verify(
+            &sr25519::Signature::from_raw(signature),
+            message,
+            &sr25519::Public::from_raw(*AsRef::<[u8; 32]>::as_ref(who)),
+        )
+    }
 }
 
 pub struct TestCitizenIdentityReader;
@@ -466,6 +475,7 @@ impl pallet::Config for Test {
     type InstitutionQuery = TestInstitutionQuery;
     type OnchainFeeCharger = TestOnchainFeeCharger;
     type RegistryAuthority = TestRegistryAuthority;
+    type PayoutConfig = ();
     type SiblingInstitutionQuery = ();
     type InstitutionCapabilityPolicy = TestInstitutionCapabilityPolicy;
     type MaxRoleEntries = ConstU32<10>;

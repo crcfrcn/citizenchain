@@ -713,7 +713,6 @@
   "reviewGenesisHash": "Hachage Genesis",
   "reviewGovernanceDetails": "Détails de la gouvernance",
   "reviewIdentityType": "Type d''identité",
-  "reviewInitialGovernanceThreshold": "Seuil de gouvernance initial",
   "reviewPaymentAsset": "Actif de paiement",
   "reviewLawId": "ID de loi",
   "reviewLegislativeInstitutionCid": "Institution législative CID",

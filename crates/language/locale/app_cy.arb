@@ -834,7 +834,6 @@
   "reviewTheSigningRequestWas": "Cafodd y cais i lofnodi ei wrthod.",
   "reviewNonce": "Rhif ar hap untro",
   "reviewReceivingAsset": "Derbyn ased",
-  "reviewInitialGovernanceThreshold": "Trothwy llywodraethu cychwynnol",
   "anyoneWhoObtainsThis": "Gall unrhyw un sy’n cael yr allwedd breifat hon ddwyn eich asedau.\n\nGweld yr allwedd breifat?",
   "anyoneWhoObtainsThis110": "Gall unrhyw un sy’n cael yr allwedd breifat hon ddwyn asedau’r cyfrif hwn. Ni effeithir ar gyfrifon eraill yn y waled hon.\n\nGweld yr allwedd breifat?",
   "walletCitizenappDoesNotStore": "Nid yw CitizenApp yn cadw eich ymadrodd adfer. Ar ôl cau’r ffenestr hon, ni fydd modd ei weld eto.\nYsgrifennwch ef nawr neu cadwch ef yn ddiogel yn Citizen Wallet. Dim ond gyda’r ymadrodd hwn y gallwch adfer y waled ac ychwanegu cyfrifon eraill. Os ydych wedi gosod cyfrinair y waled, cadwch gopi wrth gefn ohono ar wahân.\nMae copïo a chymryd sgrinluniau wedi’u hanalluogi.",

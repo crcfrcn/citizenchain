@@ -184,12 +184,11 @@ struct RegistrationFixture<T: Config> {
     cid: CidNumberOf<T>,
     action: entitybase::InstitutionRoleRegistration,
     state: [u8; 32],
-    threshold: Option<u32>,
     #[cfg(feature = "std")]
     work: (u32, u32, u32, u32),
 }
 
-/// 钱包先独立登记，n为准确名册规模，a为每岗任职上限；首次是首次岗位配置。 / The wallet is registered independently first, n is the exact size of the roster, a is the upper limit of each position; the first time is the first position allocation.
+/// 钱包先独立登记，n为准确名册规模，a为每岗任职上限。 / Wallets are registered independently; n is the roster size and a is the per-role appointment limit.
 /// 校准时必须使用work的真实计数，而非把r*p/r*a误当作单个p/a。 / The real count of work must be used for calibration, instead of mistaking r*p/r*a for a single p/a.
 fn registration_fixture<T: BenchmarkSetup>(
     n: u32,
@@ -249,56 +248,56 @@ fn registration_fixture<T: BenchmarkSetup>(
             assignment_status: InstitutionAssignmentStatus::Active,
         })
         .collect::<Vec<_>>();
-    let mut mutations = Vec::new();
     let mut existing_changes = Vec::new();
     for index in 0..r {
         let mut name = vec![b'R'; T::MaxAccountNameLength::get() as usize];
         // 差异放末尾，真实覆盖最长共同前缀的名称唯一性比较。 / Put the difference at the end, and really cover the name uniqueness comparison of the longest common prefix.
         let end = name.len();
         name[end - 4..].copy_from_slice(&index.to_le_bytes());
-        if existing {
-            let code: crate::institution::role::RoleCodeOf =
-                entitybase::institution_role::generate_registration_role_code(
-                    crate::MODULE_TAG,
-                    &f.cid,
-                    index as u64,
-                    b"benchmark-existing-role",
-                )
-                .try_into()
-                .unwrap();
-            InstitutionRoles::<T>::insert(
+        let code: crate::institution::role::RoleCodeOf =
+            entitybase::institution_role::generate_dynamic_role_code(
+                crate::MODULE_TAG,
                 &f.cid,
-                &code,
-                InstitutionRole {
+                index as u64,
+                1,
+            )
+            .try_into()
+            .unwrap();
+        InstitutionRoles::<T>::insert(
+            &f.cid,
+            &code,
+            InstitutionRole {
+                cid_number: f.cid.clone(),
+                role_code: code.clone(),
+                role_name: name.try_into().unwrap(),
+                term_required: false,
+                role_status: InstitutionRoleStatus::Active,
+                seats: T::MaxRoleEntries::get(),
+            },
+        );
+        let stored = permissions
+            .iter()
+            .map(|spec| RoleBusinessPermission {
+                role_subject: RoleSubject {
                     cid_number: f.cid.clone(),
                     role_code: code.clone(),
-                    role_name: name.try_into().unwrap(),
-                    term_required: false,
-                    role_status: InstitutionRoleStatus::Active,
-                    seats: T::MaxRoleEntries::get(),
                 },
-            );
-            let stored = permissions
-                .iter()
-                .map(|spec| RoleBusinessPermission {
-                    role_subject: RoleSubject {
-                        cid_number: f.cid.clone(),
-                        role_code: code.clone(),
-                    },
-                    business_action_id: BusinessActionId {
-                        module_tag: spec
-                            .business_action_id
-                            .module_tag
-                            .clone()
-                            .try_into()
-                            .unwrap(),
-                        action_code: spec.business_action_id.action_code,
-                    },
-                    operation: spec.operation,
-                })
-                .collect::<Vec<_>>();
-            let stored: crate::institution::role::RolePermissionsOf<T> = stored.try_into().unwrap();
-            InstitutionRolePermissions::<T>::insert(&f.cid, &code, stored);
+                business_action_id: BusinessActionId {
+                    module_tag: spec
+                        .business_action_id
+                        .module_tag
+                        .clone()
+                        .try_into()
+                        .unwrap(),
+                    action_code: spec.business_action_id.action_code,
+                },
+                operation: spec.operation,
+            })
+            .collect::<Vec<_>>();
+        let stored: crate::institution::role::RolePermissionsOf<T> = stored.try_into().unwrap();
+        InstitutionRolePermissions::<T>::insert(&f.cid, &code, stored);
+        UsedRoleCodes::<T>::insert(&f.cid, &code, true);
+        if existing {
             let stored: crate::institution::role::RoleAssignmentsOf<T> = targets
                 .iter()
                 .map(|target| InstitutionAssignment {
@@ -315,34 +314,16 @@ fn registration_fixture<T: BenchmarkSetup>(
                 .try_into()
                 .unwrap();
             InstitutionRoleAssignments::<T>::insert(&f.cid, &code, stored);
-            UsedRoleCodes::<T>::insert(&f.cid, &code, true);
-            existing_changes.push(entitybase::InstitutionRoleAssignmentChange {
-                role_code: code.to_vec(),
-                assignments: targets.clone(),
-            });
-        } else {
-            mutations.push(entitybase::InstitutionRoleMutation::Create {
-                role_name: name,
-                term_required: false,
-                seats: a,
-                permissions: permissions.clone(),
-                assignments: targets.clone(),
-            });
         }
+        existing_changes.push(entitybase::InstitutionRoleAssignmentChange {
+            role_code: code.to_vec(),
+            assignments: targets.clone(),
+        });
     }
-    let threshold = r.saturating_mul(a) / 2 + 1;
-    let action = if existing {
-        InstitutionGovernanceThresholds::<T>::insert(&f.cid, threshold);
-        InstitutionRoleNonce::<T>::insert(&f.cid, u64::from(r) + 1);
-        entitybase::InstitutionRoleRegistration {
-            role_mutations: Vec::new(),
-            assignment_changes: existing_changes,
-        }
-    } else {
-        entitybase::InstitutionRoleRegistration {
-            role_mutations: mutations,
-            assignment_changes: Vec::new(),
-        }
+    InstitutionGovernanceThresholds::<T>::insert(&f.cid, r.saturating_mul(a) / 2 + 1);
+    InstitutionRoleNonce::<T>::insert(&f.cid, u64::from(r) + 1);
+    let action = entitybase::InstitutionRoleRegistration {
+        assignment_changes: existing_changes,
     };
     let state = Pallet::<T>::registration_state_hash(&f.cid).unwrap();
     #[cfg(feature = "std")]
@@ -367,7 +348,6 @@ fn registration_fixture<T: BenchmarkSetup>(
         cid: f.cid,
         action,
         state,
-        threshold: if existing { None } else { Some(threshold) },
         #[cfg(feature = "std")]
         work,
     }
@@ -416,7 +396,6 @@ pub fn measure_registration<T: BenchmarkSetup>(
         f.registry.cid,
         f.registry.role,
         f.state,
-        f.threshold,
     )
     .unwrap();
     let elapsed = started.elapsed().as_nanos();
@@ -568,8 +547,6 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
     T::prepare_name_index();
     frame_system::Pallet::<T>::set_block_number(1u32.into());
     let representative = fixture_person::<T>(account("registration-representative", 0, 0));
-    let first = fixture_person::<T>(account("registration-member", 1, 0));
-    let second = fixture_person::<T>(account("registration-member", 2, 0));
     let cid: CidNumberOf<T> = primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {
             public_key: "benchmark-direct-registration",
@@ -595,11 +572,6 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
             family_name: vec![b'f'; max],
             given_name: vec![b'g'; max],
             person_cid: representative.cid_number.to_vec(),
-        },
-        governance_members: if branch {
-            Vec::new()
-        } else {
-            vec![first.cid_number.to_vec(), second.cid_number.to_vec()]
         },
     };
     (registry, cid, registration)
@@ -668,7 +640,7 @@ fn verify_direct_registration<T: Config>(
     cid: &CidNumberOf<T>,
     expected_actor: &CidNumberOf<T>,
     person_cid: &[u8],
-    branch: bool,
+    _branch: bool,
 ) {
     assert_eq!(
         InstitutionRegistrarByCid::<T>::get(cid).as_ref(),
@@ -685,7 +657,7 @@ fn verify_direct_registration<T: Config>(
     );
     assert_eq!(
         InstitutionGovernanceThresholds::<T>::get(cid),
-        if branch { None } else { Some(2) }
+        None
     );
     assert_eq!(InstitutionAccounts::<T>::iter_prefix(cid).count(), 3);
 }
@@ -694,70 +666,13 @@ fn verify_direct_registration<T: Config>(
 mod benchmarks {
     use super::*;
 
-    #[benchmark]
-    fn propose_institution_policy() {
-        let (caller, cid, role, action, state) = policy_fixture::<T>();
-        #[extrinsic_call]
-        _(RawOrigin::Signed(caller), cid, action, role, state);
-    }
-
     #[benchmark(extra)]
-    fn policy_execution() {
-        use frame_support::traits::Hooks;
-        let (caller, cid, role, action, state) = policy_fixture::<T>();
-        Pallet::<T>::propose_institution_policy(
-            RawOrigin::Signed(caller).into(),
-            cid,
-            action,
-            role,
-            state,
-        )
-        .unwrap();
-        let id = engingcore::Pallet::<T>::next_proposal_id() - 1;
-        engingcore::Pallet::<T>::set_status_and_emit(id, engingcore::STATUS_PASSED).unwrap();
+    fn configuration_permissions() {
+        let (_, cid, _, action, _) = policy_fixture::<T>();
         #[block]
         {
-            <engingcore::Pallet<T> as Hooks<frame_system::pallet_prelude::BlockNumberFor<T>>>::on_initialize(frame_system::Pallet::<T>::block_number());
+            Pallet::<T>::apply_policy(&cid, &action).unwrap();
         }
-        assert_eq!(
-            engingcore::Pallet::<T>::proposals(id).unwrap().status,
-            engingcore::STATUS_EXECUTED
-        );
-    }
-
-    #[benchmark(extra)]
-    fn governance_configure_execution() {
-        use frame_support::traits::Hooks;
-        let (caller, cid, role, _, _) = policy_fixture::<T>();
-        let seats = T::MaxRoleEntries::get();
-        let action = entitybase::InstitutionGovernanceAction {
-            role_mutations: vec![entitybase::InstitutionRoleMutation::Configure {
-                role_code: role.to_vec(),
-                term_required: false,
-                seats,
-                role_status: InstitutionRoleStatus::Active,
-            }],
-            assignment_changes: vec![],
-            legal_representative_change: None,
-        };
-        Pallet::<T>::propose_institution_governance(
-            RawOrigin::Signed(caller).into(),
-            cid.clone(),
-            action,
-            cid.to_vec(),
-            role,
-        )
-        .unwrap();
-        let id = engingcore::Pallet::<T>::next_proposal_id() - 1;
-        engingcore::Pallet::<T>::set_status_and_emit(id, engingcore::STATUS_PASSED).unwrap();
-        #[block]
-        {
-            <engingcore::Pallet<T> as Hooks<frame_system::pallet_prelude::BlockNumberFor<T>>>::on_initialize(frame_system::Pallet::<T>::block_number());
-        }
-        assert_eq!(
-            engingcore::Pallet::<T>::proposals(id).unwrap().status,
-            engingcore::STATUS_EXECUTED
-        );
     }
 
     #[benchmark]
@@ -841,7 +756,6 @@ mod benchmarks {
             f.registry.cid,
             f.registry.role,
             f.state,
-            f.threshold,
         );
         verify_registration::<T>(&f.cid, n, r, p, a);
     }
@@ -863,7 +777,6 @@ mod benchmarks {
                 f.registry.cid,
                 f.registry.role,
                 f.state,
-                f.threshold,
             )
             .unwrap();
         }
@@ -1004,17 +917,14 @@ mod benchmarks {
     mod registration_fixture_tests {
         use super::*;
         #[test]
-        fn native_policy_benchmark_fixtures_execute_full_dispatch() {
+        fn configuration_permission_benchmark_fixture_executes() {
             use frame_benchmarking::BenchmarkingSetup;
-            for case in 0..3 {
-                crate::tests::new_test_ext().execute_with(|| {
-                match case {
-                    0 => <propose_institution_policy as BenchmarkingSetup<crate::tests::Test>>::unit_test_instance(&propose_institution_policy, &[]),
-                    1 => <policy_execution as BenchmarkingSetup<crate::tests::Test>>::unit_test_instance(&policy_execution, &[]),
-                    _ => <governance_configure_execution as BenchmarkingSetup<crate::tests::Test>>::unit_test_instance(&governance_configure_execution, &[]),
-                }.unwrap();
+            crate::tests::new_test_ext().execute_with(|| {
+                <configuration_permissions as BenchmarkingSetup<crate::tests::Test>>::unit_test_instance(
+                    &configuration_permissions,
+                    &[],
+                ).unwrap();
             });
-            }
         }
 
         #[test]

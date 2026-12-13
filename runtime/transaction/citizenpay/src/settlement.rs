@@ -2,11 +2,14 @@
 
 use crate::{
     AccountPolicy, Config, Event, Failure, Pallet, Payment, PaymentStatus, Payments,
-    PaymentsByRecipientSubject, PersonalRecipientsByAccount, RecipientSubject,
+    PaymentsByRecipientSubject, PersonalRecipientsByAccount, PayoutOf, PayoutReceipt, Payouts,
+    RecipientSubject, Error,
 };
-use frame_support::traits::{Currency, ExistenceRequirement};
+use frame_support::{
+    ensure, storage::with_storage_layer, traits::{Currency, ExistenceRequirement},
+};
 use primitives::fee_policy::{calculate_onchain_fee, OnchainFeeCharger};
-use sp_runtime::traits::SaturatedConversion;
+use sp_runtime::{traits::SaturatedConversion, DispatchResult};
 
 impl<T: Config> Pallet<T> {
     pub(crate) fn write_payment(
@@ -82,6 +85,33 @@ impl<T: Config> Pallet<T> {
         .map_err(|_| Failure::Unavailable)?
     }
 
+    pub(crate) fn settle_payout(payout: PayoutOf<T>) -> DispatchResult {
+        let fee = calculate_onchain_fee(payout.amount);
+        ensure!(fee <= payout.max_fee, Error::<T>::PayoutFeeLimit);
+        with_storage_layer(|| {
+            let fee = Self::transfer_amount(
+                &payout.source_account_id,
+                &payout.recipient_account_id,
+                payout.amount,
+                fee,
+            ).map_err(Self::payment_error)?;
+            ensure!(fee <= payout.max_fee, Error::<T>::PayoutFeeLimit);
+            let receipt = PayoutReceipt {
+                recipient_account_id: payout.recipient_account_id,
+                amount: payout.amount,
+                fee,
+                block_number: frame_system::Pallet::<T>::block_number(),
+            };
+            Payouts::<T>::insert(&payout.source_account_id, payout.payout_id, &receipt);
+            Self::deposit_event(Event::<T>::PayoutExecuted {
+                source_account_id: payout.source_account_id,
+                payout_id: payout.payout_id,
+                receipt,
+            });
+            Ok(())
+        })
+    }
+
     fn transfer(
         payer: &T::AccountId,
         recipient: &T::AccountId,
@@ -102,8 +132,17 @@ impl<T: Config> Pallet<T> {
         if !T::AccountPolicy::can_spend(payer) {
             return Err(Failure::PayerRestricted);
         }
+        Self::transfer_amount(payer, recipient, amount, calculate_onchain_fee(amount))
+    }
+
+    fn transfer_amount(
+        payer: &T::AccountId,
+        recipient: &T::AccountId,
+        amount: u128,
+        fee: u128,
+    ) -> Result<u128, Failure> {
         let required = amount
-            .checked_add(calculate_onchain_fee(amount))
+            .checked_add(fee)
             .and_then(|value| value.checked_add(T::Currency::minimum_balance()))
             .ok_or(Failure::InsufficientFunds)?;
         if T::Currency::free_balance(payer) < required {

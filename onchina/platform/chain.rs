@@ -1051,7 +1051,8 @@ pub mod chain_runtime {
         let view = FinalizedChainView::connect().await?;
         let metadata = view.client.metadata();
         let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
-        Ok(pallet.call_variant_by_index(12).is_some_and(|call| call.name == "register_institution"))
+        Ok(metadata.runtime_api_trait_by_name("InstitutionApi").is_some()
+            && pallet.call_variant_by_index(12).is_some_and(|call| call.name == "register_institution"))
     }
 
     pub async fn read_finalized_registration_accounts(
@@ -1791,11 +1792,16 @@ pub mod chain_runtime {
     }
     fn funds_hex(account: &runtime::AccountId) -> String { format!("0x{}", hex::encode(<runtime::AccountId as AsRef<[u8]>>::as_ref(account))) }
 
+    /// 在调用方固定的最终区块读取账户链上余额；未建账的账户余额为零。 / Read the account balance at the caller's finalized block.
+    pub async fn account_free_balance_at(view: &FinalizedChainView, account: &[u8; 32]) -> Result<u128, String> {
+        let info = funds_runtime_value::<runtime::AccountId, _>(view, "System", "Account", vec![dynamic::Value::from_bytes(account)], runtime::System::account).await?;
+        Ok(info.map(|value| value.data.free).unwrap_or(0))
+    }
+
     pub(crate) async fn funds_balances(view: &FinalizedChainView, accounts: &[[u8; 32]]) -> Result<BTreeMap<String, u128>, String> {
         let mut balances = BTreeMap::new();
         for account in accounts {
-            let info = funds_runtime_value::<runtime::AccountId, _>(view, "System", "Account", vec![dynamic::Value::from_bytes(account)], runtime::System::account).await?;
-            balances.insert(format!("0x{}", hex::encode(account)), info.map(|value| value.data.free).unwrap_or(0));
+            balances.insert(format!("0x{}", hex::encode(account)), account_free_balance_at(view, account).await?);
         }
         Ok(balances)
     }
@@ -1938,6 +1944,8 @@ pub mod chain_identity {
         pub backups: Option<[[u8; 32]; 2]>,
         /// 该 CID 当前身份版本；每次身份写入单调 +1，尚无身份时为 0。 / The current identity version of the CID; each time the identity is written monotonous +1, it is 0 when there is no identity.
         pub identity_version: u64,
+        pub supports_real_name: bool,
+        pub real_name: Option<[u8; 32]>,
         pub voting: Option<FinalizedVotingIdentity>,
         pub candidate: Option<FinalizedCandidateIdentity>,
     }
@@ -1957,6 +1965,21 @@ pub mod chain_identity {
 
         pub fn active_binding(&self) -> Option<[u8; 32]> {
             (self.cid_status == FinalizedCidStatus::Active).then_some(self.account_id).flatten()
+        }
+
+        pub fn identity_level(&self) -> Option<&'static str> {
+            if self.cid_status != FinalizedCidStatus::Active {
+                return None;
+            }
+            Some(if self.candidate.is_some() {
+                "CANDIDATE"
+            } else if self.voting.is_some() {
+                "VOTING"
+            } else if self.real_name.is_some() {
+                "REAL_NAME"
+            } else {
+                "ANONYMOUS"
+            })
         }
 
         pub fn wallet_accounts(&self) -> [Option<[u8; 32]>; 3] {
@@ -2195,8 +2218,8 @@ pub mod chain_identity {
         Ok(read_personal_wallet_at(storage, account).await?.map(|(cid, _)| cid.into_bytes()))
     }
 
-    /// 任职姓名用于展示，可空。查询与岗位及钱包检查固定在同一最终块。
-    pub(crate) async fn read_candidate_name_at(
+    /// 在调用方固定的最终区块读取链上竞选身份的姓、名；没有记录时返回空值。 / Read the on-chain candidate name at the caller's finalized block.
+    pub async fn read_candidate_name_at(
         storage: &crate::chain_runtime::ChainStorage,
         cid: &str,
     ) -> Result<(String, String), String> {
@@ -2229,15 +2252,49 @@ pub mod chain_identity {
         })
     }
 
-    pub async fn read_finalized_cid_registrars(
+    pub struct FinalizedCitizenDirectory {
+        pub registrars: std::collections::HashMap<String, Option<String>>,
+        pub identity_levels: std::collections::HashMap<String, &'static str>,
+    }
+
+    pub async fn read_finalized_citizen_directory(
         cid_numbers: &[&str],
-    ) -> Result<std::collections::HashMap<String, Option<String>>, String> {
+    ) -> Result<FinalizedCitizenDirectory, String> {
         let view = crate::chain_runtime::FinalizedChainView::connect().await?;
         let storage = view.storage();
+        let pallet = storage.pallet_name(10)?;
+        let supports_real_name = view.metadata().pallet_by_name(&pallet)
+            .and_then(|pallet| pallet.storage())
+            .and_then(|entries| entries.entry_by_name("RealNameIdentityByCid"))
+            .is_some();
         let mut names = std::collections::HashMap::new();
-        let mut registrars = std::collections::HashMap::new();
+        let mut directory = FinalizedCitizenDirectory {
+            registrars: std::collections::HashMap::new(),
+            identity_levels: std::collections::HashMap::new(),
+        };
         for cid in cid_numbers {
             let record = read_cid_record(&storage, cid).await?;
+            if let Some(record) = &record {
+                let key = || vec![dynamic::Value::from_bytes(cid.as_bytes())];
+                let level = if record.status == 1 {
+                    "REVOKED"
+                } else if record.status != 0 {
+                    return Err(format!("unknown CID status {}", record.status));
+                } else if storage.fetch(&dynamic::storage(pallet.as_str(), "CandidateIdentityByCid", key())).await
+                    .map_err(|error| error.to_string())?.is_some() {
+                    "CANDIDATE"
+                } else if storage.fetch(&dynamic::storage(pallet.as_str(), "VotingIdentityByCid", key())).await
+                    .map_err(|error| error.to_string())?.is_some() {
+                    "VOTING"
+                } else if supports_real_name && storage.fetch(
+                    &dynamic::storage(pallet.as_str(), "RealNameIdentityByCid", key())
+                ).await.map_err(|error| error.to_string())?.is_some() {
+                    "REAL_NAME"
+                } else {
+                    "ANONYMOUS"
+                };
+                directory.identity_levels.insert((*cid).to_owned(), level);
+            }
             let registrar = match record {
                 Some(record) if !record.registrar_cid_number.is_empty()
                     && record.registrar_cid_number != b"SELF" =>
@@ -2261,9 +2318,9 @@ pub mod chain_identity {
                 }
                 _ => None,
             };
-            registrars.insert((*cid).to_owned(), registrar);
+            directory.registrars.insert((*cid).to_owned(), registrar);
         }
-        Ok(registrars)
+        Ok(directory)
     }
 
     pub async fn finalized_registrar_name(cid: &str, block_hash: [u8; 32]) -> Result<String, String> {
@@ -2379,6 +2436,20 @@ pub mod chain_identity {
             )?,
             None => 0,
         };
+        let pallet_name = storage.pallet_name(10)?;
+        let supports_real_name = client.metadata().pallet_by_name(&pallet_name)
+            .and_then(|pallet| pallet.storage())
+            .and_then(|entries| entries.entry_by_name("RealNameIdentityByCid"))
+            .is_some();
+        let real_name = if supports_real_name {
+            storage.fetch(&dynamic::storage(pallet_name, "RealNameIdentityByCid", cid_key()))
+                .await
+                .map_err(|error| format!("fetch RealNameIdentityByCid failed: {error}"))?
+                .map(|value| decode_all::<[u8; 32]>(value.encoded(), "RealNameIdentityByCid"))
+                .transpose()?
+        } else {
+            None
+        };
         let voting = read_voting_identity_at(&storage, cid_number).await?;
         let candidate = match storage
             .fetch(&dynamic::storage(
@@ -2458,6 +2529,8 @@ pub mod chain_identity {
             residence_city_code: city,
             account_id,
             backups,
+            supports_real_name,
+            real_name,
             voting,
             candidate,
         })

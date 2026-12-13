@@ -1096,19 +1096,8 @@ pub(crate) mod registration {
         state: &AppState,
         headers: &HeaderMap,
     ) -> Result<AdminAuthContext, Response> {
-        use entitybase::business_action::{
-            ACTION_REGISTER_INSTITUTION, MODULE_INSTITUTION_REGISTRATION,
-        };
         let ctx = require_admin_any(state, headers)?;
-        onchina::authorization::rules::ensure_registry_admin(&ctx)?;
-        onchina::authentication::login::validate_selected_permission(
-            state,
-            &ctx,
-            Some(MODULE_INSTITUTION_REGISTRATION),
-            Some(ACTION_REGISTER_INSTITUTION),
-        )
-        .await?;
-        Ok(ctx)
+        onchina::authentication::login::registry_commissioner_context(state, &ctx, None).await
     }
 
     async fn registration_actor(
@@ -1117,22 +1106,12 @@ pub(crate) mod registration {
         target: &str,
         institution: code::InstitutionCode,
     ) -> Result<AdminAuthContext, Response> {
-        use entitybase::business_action::{
-            ACTION_REGISTER_INSTITUTION, MODULE_INSTITUTION_REGISTRATION,
-        };
-        let roles: Vec<_> = ctx.roles.iter().filter(|role| {
+        let candidates = onchina::authentication::login::registry_commissioner_context(state, ctx, None).await?;
+        candidates.roles.iter().find_map(|role| {
             primitives::institution_constraints::registry_role_in_scope(
                 ctx.institution_cid_number.as_bytes(), role.code.as_bytes(), target.as_bytes(), institution,
-            )
-        }).cloned().collect();
-        if roles.is_empty() {
-            return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前岗位不能登记该机构"));
-        }
-        let candidates = ctx.clone().with_roles(roles);
-        onchina::authentication::login::select_permission_role(
-            state, &candidates, Some(MODULE_INSTITUTION_REGISTRATION),
-            Some(ACTION_REGISTER_INSTITUTION), None,
-        ).await
+            ).then(|| candidates.for_role(&role.code)).flatten()
+        }).ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前专员不能登记该机构"))
     }
 
     fn registration_kind(
@@ -1514,21 +1493,6 @@ pub(crate) mod registration {
         }
         let ctx = registration_actor(state, &ctx, &cid, code).await?;
         let role = ctx.role().ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "岗位已失效"))?;
-        let ordinary = entitybase::business_action::is_ordinary_institution(code, cid.as_bytes());
-        let members = input
-            .governance_members
-            .iter()
-            .map(|value| value.trim())
-            .collect::<Vec<_>>();
-        if ordinary
-            && (members.len() != 2
-                || members[0] == members[1]
-                || members
-                    .iter()
-                    .any(|member| number::parse_cid_number_parts(member).is_err()))
-        {
-            return Err(registration_error("请填写两名不同的初始治理人员身份CID号"));
-        }
         let passkey = passkey::require_passkey_assertion(state, headers, &ctx.account_id)?;
         let block_hash = onchina::chain_runtime::finalized_block_hash()
             .await
@@ -1549,12 +1513,6 @@ pub(crate) mod registration {
             || !entitybase::valid_legal_representative_name(&given_name)
         {
             return Err(registration_error("法定代表人的姓和名必须完整"));
-        }
-        if ordinary {
-            tokio::try_join!(
-                read_registration_person(state, &ctx, members[0], is_private, Some(block_hash)),
-                read_registration_person(state, &ctx, members[1], is_private, Some(block_hash)),
-            )?;
         }
         let scope = NameScope::for_cid(cid.as_bytes()).map_err(registration_error)?;
         let full_names = [
@@ -1627,14 +1585,6 @@ pub(crate) mod registration {
                 family_name,
                 given_name,
                 person_cid: person_cid.as_bytes().to_vec(),
-            },
-            governance_members: if ordinary {
-                members
-                    .iter()
-                    .map(|member| member.as_bytes().to_vec())
-                    .collect()
-            } else {
-                Vec::new()
             },
         };
         let pallet = if is_private { 31 } else { 30 };
@@ -2121,7 +2071,7 @@ pub(crate) mod roles {
             build_chain_sign_output, encode_register_institution_roles, fetch_registration_roles_at,
             fetch_registration_snapshot, parse_role_action, select_registration_role,
             validate_action_people, InstitutionAssignmentChangeInput, InstitutionChainSignRequest,
-            InstitutionRoleMutationInput, RegisterInstitutionRolesArgs,
+            RegisterInstitutionRolesArgs,
         },
     };
     use serde::{Deserialize, Serialize};
@@ -2133,9 +2083,6 @@ pub(crate) mod roles {
         #[serde(default)]
         pub actor_role_code: String,
         pub expected_state_hash: String,
-        pub initial_threshold: Option<u32>,
-        #[serde(default)]
-        pub role_mutations: Vec<InstitutionRoleMutationInput>,
         #[serde(default)]
         pub assignment_changes: Vec<InstitutionAssignmentChangeInput>,
     }
@@ -2164,10 +2111,10 @@ pub(crate) mod roles {
             let requested = input.actor_role_code.trim();
             let role = select_registration_role(&choices, (!requested.is_empty()).then_some(requested))
                 .map_err(|e|api_error(StatusCode::FORBIDDEN,1003,e))?;
-            let (role_mutations,assignment_changes)=parse_role_action(&snapshot,&input.role_mutations,&input.assignment_changes,true).map_err(input_error)?;
-            if role_mutations.is_empty()&&assignment_changes.is_empty(){return Err(input_error("岗位登记内容不能为空".into()));}
+            let (role_mutations,assignment_changes)=parse_role_action(&snapshot,&[],&input.assignment_changes,true).map_err(input_error)?;
+            if assignment_changes.is_empty(){return Err(input_error("岗位登记内容不能为空".into()));}
             validate_action_people(&snapshot,&role_mutations,&assignment_changes).await.map_err(input_error)?;
-            let call=encode_register_institution_roles(&RegisterInstitutionRolesArgs {is_private:snapshot.module_tag()==b"pri-mgmt",cid_number:input.cid_number.as_bytes().to_vec(),action:entitybase::InstitutionRoleRegistration{role_mutations,assignment_changes},institution_code:snapshot.institution.institution_code,actor_cid_number:ctx.institution_cid_number.as_bytes().to_vec(),actor_role_code:role.as_bytes().to_vec(),expected_state_hash:snapshot.state_hash(),initial_threshold:input.initial_threshold});
+            let call=encode_register_institution_roles(&RegisterInstitutionRolesArgs {is_private:snapshot.module_tag()==b"pri-mgmt",cid_number:input.cid_number.as_bytes().to_vec(),action:entitybase::InstitutionRoleRegistration{assignment_changes},institution_code:snapshot.institution.institution_code,actor_cid_number:ctx.institution_cid_number.as_bytes().to_vec(),actor_role_code:role.as_bytes().to_vec(),expected_state_hash:snapshot.state_hash()});
             let proof=authentication::passkey::require_passkey_assertion(&state,&headers,&ctx.account_id)?;
             build_chain_sign_output(&state,InstitutionChainSignRequest{account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:PURPOSE_INSTITUTION_REGISTER_ROLES,call_data:call.call_data,chain_action:call.action,context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":role,"op":"register_roles"})},&proof).await
         }.await;
@@ -2191,13 +2138,12 @@ pub(crate) mod roles {
         {
             return Err(input_error("会话用途与岗位登记调用不一致".into()));
         }
-        let (target, action, actor, role, expected, _): (
+        let (target, action, actor, role, expected): (
             Vec<u8>,
             entitybase::InstitutionRoleRegistration,
             Vec<u8>,
             Vec<u8>,
             [u8; 32],
-            Option<u32>,
         ) = DecodeAll::decode_all(&mut &session.call_data[2..])
             .map_err(|_| input_error("岗位登记调用损坏".into()))?;
         if actor != ctx.institution_cid_number.as_bytes()
@@ -2240,7 +2186,7 @@ pub(crate) mod roles {
             .map_err(|e| api_error(StatusCode::FORBIDDEN, 1003, e))?;
         validate_action_people(
             &snapshot,
-            &action.role_mutations,
+            &[],
             &action.assignment_changes,
         )
         .await

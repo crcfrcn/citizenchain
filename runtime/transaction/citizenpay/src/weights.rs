@@ -6,6 +6,7 @@ pub trait WeightInfo {
     fn pay_once() -> Weight;
     fn start_recurring() -> Weight;
     fn terminate() -> Weight;
+    fn payout(approvals: u32, institution: bool) -> Weight;
     fn idle() -> Weight;
     fn process() -> Weight;
 }
@@ -27,6 +28,20 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
         Weight::from_parts(2_000_000_000, 65_000)
             .saturating_add(T::DbWeight::get().reads_writes(18, 6))
     }
+    fn payout(approvals: u32, institution: bool) -> Weight {
+        let approvals = u64::from(approvals);
+        let mut weight = Weight::from_parts(7_000_000_000, 105_000)
+            .saturating_add(Weight::from_parts(10_000_000_000, 2_500).saturating_mul(approvals))
+            .saturating_add(T::DbWeight::get().reads_writes(12 + 5 * approvals, 9));
+        if institution {
+            // 保守预算覆盖完整任职名册及现绑定查询。
+            weight = weight
+                .saturating_add(Weight::from_parts(3_000_000_000_000, 980_000))
+                .saturating_add(T::DbWeight::get().reads(129));
+        }
+        weight
+    }
+
     fn idle() -> Weight {
         Weight::from_parts(12_000_000, 12_000).saturating_add(T::DbWeight::get().reads(3))
     }

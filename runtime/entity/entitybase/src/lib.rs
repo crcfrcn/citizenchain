@@ -24,9 +24,13 @@ use sp_runtime::Debug;
 // 仍以 primitives::multisig 为唯一真源，entitybase 只做实体侧统一出口。 / Still with primitives::multisig as the only true source, entitybase only acts as a unified export on the entity side.
 pub use primitives::multisig::{AccountValidator, ProtectedSourceChecker, ReservedAccountGuard};
 
+#[path = "business.rs"]
 pub mod business_action;
+#[path = "governance.rs"]
 pub mod institution_governance;
+#[path = "name.rs"]
 pub mod institution_name;
+#[path = "role.rs"]
 pub mod institution_role;
 pub use business_action::{
     fixed_institution_capability_allows, fixed_role_permission_specs, FixedRolePermissionSpec,
@@ -34,7 +38,7 @@ pub use business_action::{
 pub use institution_governance::{
     InstitutionAssignmentTarget, InstitutionGovernanceAction, InstitutionGovernanceProposal,
     InstitutionGovernanceResult, InstitutionGovernanceResultHandler,
-    InstitutionLegalRepresentativeChange, InstitutionPolicyAction, InstitutionPolicyProposal,
+    InstitutionLegalRepresentativeChange, InstitutionPolicyAction,
     InstitutionRoleAssignmentChange, InstitutionRoleMutation, InstitutionRoleRegistration,
     RolePermissionChange, RolePermissionSpec,
 };
@@ -260,6 +264,14 @@ pub trait RegistryAuthority<AccountId> {
         target_cid_number: &[u8],
         target_institution_code: InstitutionCode,
     ) -> bool;
+
+    /// 全国任免只识别总统府当前法定代表人。 / National appointments require the incumbent Presidential Office representative.
+    fn is_presidential_office_representative(_who: &AccountId) -> bool { false }
+
+    /// 联邦注册局自管任免的离线岗位签署。 / Detached role approval of Federal Registry appointments.
+    fn verify_role_signature(_who: &AccountId, _message: &[u8; 32], _signature: &[u8]) -> bool {
+        false
+    }
 }
 
 impl<AccountId> RegistryAuthority<AccountId> for () {

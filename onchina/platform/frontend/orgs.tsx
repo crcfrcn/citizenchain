@@ -4,7 +4,7 @@ import type { AdminAuth } from './auth';
 import { passkeySubmitHeaders, usePasskeyRegistration } from './auth';
 import { Button, Image, Modal, Card, Descriptions, Spin, Tag, Alert, Select, Space, Typography, Checkbox, Form, Input, InputNumber, Steps, Table } from 'antd';
 import { IdentityCidText, tryEncodeCc58, IdentityCidInput } from './codes';
-import { notice, CID_MODAL_Z_INDEX } from './controls';
+import { notice, CID_MODAL_Z_INDEX, DirectoryCard } from './controls';
 import { submitChainSign, useChainSign } from './qr';
 import type { CSSProperties } from 'react';
 
@@ -203,7 +203,6 @@ export interface CreateInstitutionInput {
   representativeFamilyName?: string;
   representativeGivenName?: string;
   representativePersonCid?: string;
-  governanceMembers?: string[];
   subjectProperty: string;
   p1?: string;
   provinceName?: string;
@@ -239,7 +238,6 @@ export interface InstitutionCreatePayload {
   representativeFamilyName?: string;
   representativeGivenName?: string;
   representativePersonCid?: string;
-  governanceMembers?: string[];
   subjectProperty: string;
   p1: string | null;
   provinceName: string | null;
@@ -274,7 +272,6 @@ export function buildInstitutionCreatePayload(input: CreateInstitutionInput): In
     representativeFamilyName: input.representativeFamilyName?.trim(),
     representativeGivenName: input.representativeGivenName?.trim(),
     representativePersonCid: input.representativePersonCid?.trim(),
-    governanceMembers: input.governanceMembers?.map((cid) => cid.trim()),
     subjectProperty: input.subjectProperty.trim(),
     p1: nullableTrim(input.p1),
     provinceName: nullableTrim(input.provinceName),
@@ -788,17 +785,20 @@ export type InstitutionRolePermissionInput = { moduleTag: string; actionCode: nu
 export type InstitutionGovernanceAssignmentTargetInput = { personCid: string; termStart: number; termEnd: number };
 export type InstitutionGovernanceAssignmentChangeInput = { roleCode: string; assignments: InstitutionGovernanceAssignmentTargetInput[] };
 export type InstitutionGovernanceRoleMutationInput = { mutation: 'CREATE' | 'RENAME' | 'DELETE' | 'CONFIGURE'; roleCode?: string; roleName?: string; active?: boolean; termRequired?: boolean; seats?: number; permissions?: InstitutionRolePermissionInput[]; assignments?: InstitutionGovernanceAssignmentTargetInput[] };
-export type InstitutionPolicyInput = { permissionChanges: { roleCode: string; permissions: GovernancePermission[] }[]; threshold?: number; expectedStateHash: string };
+export type InstitutionPolicyInput = { permissionChanges: { roleCode: string; permissions: GovernancePermission[] }[]; threshold?: number };
 export type PrepareInstitutionGovernanceInput = { cidNumber: string; proposerRoleCode: string; roleMutations?: InstitutionGovernanceRoleMutationInput[]; assignmentChanges?: InstitutionGovernanceAssignmentChangeInput[]; representativeCid?: string | null; clearLegalRepresentative?: boolean; representativeFamilyName?: string; representativeGivenName?: string; policy?: InstitutionPolicyInput };
 export type PrepareInstitutionChainOutput = { requestId: string; cidNumber: string; chainAction: number; callDataHex: string; signRequest: string; expiresAt: number };
 export type GovernancePermission = InstitutionRolePermissionInput;
 export type GovernanceAssignment = InstitutionGovernanceAssignmentTargetInput & { active: boolean; effective: boolean; sourceLabel: string; sourceRef: string };
 export type GovernanceRole = { roleCode: string; roleName: string; termRequired: boolean; seats: number; active: boolean; fixed: boolean; assignmentLocked: boolean; minAssignments: number; maxAssignments: number; permissions: GovernancePermission[]; assignments: GovernanceAssignment[] };
 export type RoleChoice = { roleCode: string; roleName: string };
-export type GovernanceState = { policyAvailable?: boolean; cidNumber: string; blockHash: string; blockNumber: number; currentDay: number; moduleTag: string; legalRoleCode: string; maxSeats: number; roles: GovernanceRole[]; representative: { familyName: string; givenName: string; personCid: string } | null; registrationStateHash: string; governanceThreshold: number | null; registrationRoles: RoleChoice[]; proposerRoles: RoleChoice[] };
-export type GovernanceChanges = Omit<PrepareInstitutionGovernanceInput, 'cidNumber' | 'proposerRoleCode'>;
-export type InstitutionRegistrationInput = { cidNumber: string; expectedStateHash: string; actorRoleCode: string; initialThreshold?: number; roleMutations?: InstitutionGovernanceRoleMutationInput[]; assignmentChanges?: InstitutionGovernanceAssignmentChangeInput[] };
-export type InstitutionRegistrationDraft = { initialRoles?: InstitutionGovernanceRoleMutationInput[]; initialThreshold?: number; assignments?: InstitutionGovernanceAssignmentChangeInput[] };
+type ConfigurationSigner = { roleCode: string; personCid: string };
+type PayoutPolicy = { roles: string[]; threshold: number };
+type ConfigurationState = { stateHash: string; signers: ConfigurationSigner[]; payout?: PayoutPolicy | null };
+export type GovernanceState = { configurationReview?: ConfigurationState | null; cidNumber: string; blockHash: string; blockNumber: number; currentDay: number; moduleTag: string; legalRoleCode: string; maxSeats: number; roles: GovernanceRole[]; representative: { familyName: string; givenName: string; personCid: string } | null; registrationStateHash: string; governanceThreshold: number | null; registrationRoles: RoleChoice[]; proposerRoles: RoleChoice[] };
+export type GovernanceChanges = Omit<PrepareInstitutionGovernanceInput, 'cidNumber' | 'proposerRoleCode'> & { payout?: PayoutPolicy };
+export type InstitutionRegistrationInput = { cidNumber: string; expectedStateHash: string; actorRoleCode: string; assignmentChanges?: InstitutionGovernanceAssignmentChangeInput[] };
+export type InstitutionRegistrationDraft = { assignments?: InstitutionGovernanceAssignmentChangeInput[] };
 export async function getOwnInstitution(auth: AdminAuth): Promise<InstitutionDetail> { return request('/api/admin/own-institution', { method: 'GET', headers: adminHeaders(auth) }); }
 const requests = new Map<string, Promise<GovernanceState>>();
 export function getGovernanceState(auth: AdminAuth, cidNumber: string): Promise<GovernanceState> {
@@ -836,7 +836,7 @@ export function validateAssignments(state: GovernanceState, role: Pick<Governanc
   }
 }
 export function buildGovernance(state: GovernanceState, changes: GovernanceChanges, proposerRoleCode: string): PrepareInstitutionGovernanceInput {
-  const fields = ['roleMutations', 'assignmentChanges', 'representativeCid', 'clearLegalRepresentative', 'representativeFamilyName', 'representativeGivenName', 'policy'];
+  const fields = ['roleMutations', 'assignmentChanges', 'representativeCid', 'clearLegalRepresentative', 'representativeFamilyName', 'representativeGivenName', 'policy', 'payout'];
   if (Object.keys(changes).some(key => !fields.includes(key))) throw new Error('此页面不接收管理员钱包或名单');
   if (!proposerRoleCode) throw new Error('请选择发起岗位');
   const checkPermissions = (values: GovernancePermission[]) => {
@@ -850,8 +850,7 @@ export function buildGovernance(state: GovernanceState, changes: GovernanceChang
   };
   if (changes.policy) {
     const p = changes.policy;
-    if (!state.policyAvailable || changes.roleMutations?.length || changes.assignmentChanges?.length || changes.representativeCid || changes.clearLegalRepresentative || changes.representativeFamilyName || changes.representativeGivenName) throw new Error('当前政策不可用或夹带人事变更');
-    if (p.expectedStateHash !== state.registrationStateHash || !/^0x[0-9a-f]{64}$/i.test(p.expectedStateHash)) throw new Error('政策状态指纹已变化');
+    if (!state.configurationReview || changes.representativeCid || changes.clearLegalRepresentative) throw new Error('当前配置不可用或含有受保护任免');
     if (p.threshold !== undefined && (!Number.isInteger(p.threshold) || p.threshold < 2 || p.threshold > 0xffffffff)) throw new Error('共同阈值无效');
     if (!p.permissionChanges.length && p.threshold === undefined) throw new Error('没有政策变更');
     const codes = new Set<string>();
@@ -859,7 +858,6 @@ export function buildGovernance(state: GovernanceState, changes: GovernanceChang
       if (!state.roles.some(r => r.roleCode === c.roleCode && !r.fixed && r.roleCode.startsWith('R_')) || codes.has(c.roleCode)) throw new Error('政策岗位无效或重复');
       codes.add(c.roleCode); checkPermissions(c.permissions);
     }
-    return { cidNumber: state.cidNumber, proposerRoleCode, policy: p };
   }
   const used = new Set<string>();
   for (const m of changes.roleMutations ?? []) {
@@ -872,7 +870,7 @@ export function buildGovernance(state: GovernanceState, changes: GovernanceChang
       if (!role || role.fixed || used.has(role.roleCode)) throw new Error('固定、重复或无效岗位不可改写');
       used.add(role.roleCode);
       if (m.mutation === 'CONFIGURE') {
-        if (!state.policyAvailable || !role.roleCode.startsWith('R_') || typeof m.active !== 'boolean' || typeof m.termRequired !== 'boolean' || !Number.isInteger(m.seats) || m.seats! < 1 || m.seats! > state.maxSeats || m.roleName !== undefined || m.permissions !== undefined || m.assignments !== undefined) throw new Error('岗位属性配置无效');
+        if (!state.configurationReview || !role.roleCode.startsWith('R_') || typeof m.active !== 'boolean' || typeof m.termRequired !== 'boolean' || !Number.isInteger(m.seats) || m.seats! < 1 || m.seats! > state.maxSeats || m.roleName !== undefined || m.permissions !== undefined || m.assignments !== undefined) throw new Error('岗位属性配置无效');
         const rows = changes.assignmentChanges?.find(c => c.roleCode === role.roleCode)?.assignments ?? role.assignments;
         if (!m.active && rows.length) throw new Error('停用岗位必须同案清空任职');
         validateAssignments(state, { termRequired: m.termRequired, minAssignments: 0, maxAssignments: m.seats! }, rows);
@@ -891,7 +889,7 @@ export function buildGovernance(state: GovernanceState, changes: GovernanceChang
     if (role.assignmentLocked && !(c.roleCode === state.legalRoleCode && (changes.representativeCid || changes.clearLegalRepresentative))) throw new Error('专属任职须使用所属业务入口');
     validateAssignments(state, config ? { termRequired: !!config.termRequired, minAssignments: 0, maxAssignments: config.seats! } : role, c.assignments);
   }
-  if (!changes.roleMutations?.length && !changes.assignmentChanges?.length && !changes.representativeCid && !changes.clearLegalRepresentative) throw new Error('没有治理变更');
+  if (!changes.roleMutations?.length && !changes.assignmentChanges?.length && !changes.representativeCid && !changes.clearLegalRepresentative && !changes.policy && !changes.payout) throw new Error('没有治理变更');
   return { cidNumber: state.cidNumber, proposerRoleCode, ...changes };
 }
 export function representativeChanges(state: GovernanceState, personCid: string | null, familyName = '', givenName = ''): GovernanceChanges {
@@ -903,7 +901,6 @@ export function representativeChanges(state: GovernanceState, personCid: string 
 }
 const registrationActions: [string, string, number][] = [['机构登记', 'ins-reg', 0], ['公民投票资格', 'cit-id', 0], ['公民参选资格', 'cit-id', 1], ['更新投票资格', 'cit-id', 2], ['更新参选资格', 'cit-id', 3], ['撤销资格', 'cit-id', 4], ['公民CID占号', 'cit-id', 6], ['换绑钱包', 'cit-id', 7], ['吊销CID', 'cit-id', 8], ['设置地址名称', 'addr-reg', 1], ['移除地址名称', 'addr-reg', 2], ['设置地址', 'addr-reg', 3], ['移除地址', 'addr-reg', 4]];
 export function permissionLabel(p: GovernancePermission): string { const funds: Record<number, string> = { 0: '转账', 1: '安全基金转账' }; const name = p.moduleTag === 'multisig' ? funds[p.actionCode] ?? `multisig / ${p.actionCode}` : p.actionCode === 3 && ['pub-mgmt', 'pri-mgmt'].includes(p.moduleTag) ? '机构治理' : registrationActions.find(([, tag, action]) => tag === p.moduleTag && action === p.actionCode)?.[0] ?? `${p.moduleTag} / ${p.actionCode}`; return `${name} · ${p.operation === 'PROPOSE' ? '发起' : '表决'}`; }
-export function institutionRegistrationPermissions(state: GovernanceState) { const choices: [string, string, number, 'PROPOSE' | 'VOTE'][] = [['机构治理：发起', state.moduleTag, 3, 'PROPOSE'], ['机构治理：表决', state.moduleTag, 3, 'VOTE'], ['转账：发起', 'multisig', 0, 'PROPOSE'], ['转账：表决', 'multisig', 0, 'VOTE']]; for (const [label, module, action] of registrationActions) if (state.cidNumber.includes('-CREG') || state.cidNumber.includes('-FRG')) choices.push([label, module, action, 'PROPOSE']); return choices.map(([label, moduleTag, actionCode, operation]) => ({ label, value: `${moduleTag}:${actionCode}:${operation}`, permission: { moduleTag, actionCode, operation } })); }
 export function registrationActorRole(state: GovernanceState, selected?: string): string {
   const choice = selected
     ? state.registrationRoles.find(role => role.roleCode === selected)
@@ -911,20 +908,10 @@ export function registrationActorRole(state: GovernanceState, selected?: string)
   if (!choice) throw new Error('请选择当前有效的办理岗位');
   return choice.roleCode;
 }
-export function buildInstitutionConfiguration(state: GovernanceState, draft: Pick<InstitutionRegistrationDraft, 'initialRoles' | 'initialThreshold'>, selected?: string): InstitutionRegistrationInput {
-  if (state.governanceThreshold !== null || !draft.initialRoles?.length) throw new Error('首次治理配置不能重置');
-  const threshold = draft.initialThreshold; if (!Number.isInteger(threshold) || threshold! < 1) throw new Error('请填写有效治理阈值');
-  buildGovernance(state, { roleMutations: draft.initialRoles }, 'validation');
-  let votes = 0, proposer = false;
-  for (const role of draft.initialRoles) { const active = (role.assignments ?? []).filter(a => role.termRequired ? a.termStart <= state.currentDay && state.currentDay <= a.termEnd : true); if (role.permissions?.some(p => p.moduleTag === state.moduleTag && p.actionCode === 3 && p.operation === 'VOTE')) votes += active.length; if (active.length && role.permissions?.some(p => p.moduleTag === state.moduleTag && p.actionCode === 3 && p.operation === 'PROPOSE')) proposer = true; }
-  if (!proposer || votes < 2 || threshold! > votes || threshold! * 2 <= votes) throw new Error('治理阈值须按有效岗位席位严格过半，并保留发起岗位');
-  return { cidNumber: state.cidNumber, actorRoleCode: registrationActorRole(state, selected), expectedStateHash: state.registrationStateHash, initialThreshold: threshold, roleMutations: draft.initialRoles };
-}
 export function institutionRegistrationMatches(state: GovernanceState, input: InstitutionRegistrationInput): boolean {
-  if (state.cidNumber !== input.cidNumber || 'admins' in input || 'walletChanges' in input || input.initialThreshold !== undefined && state.governanceThreshold !== input.initialThreshold) return false;
+  if (state.cidNumber !== input.cidNumber || 'admins' in input || 'walletChanges' in input) return false;
   const same = (actual: GovernanceAssignment[], expected: InstitutionGovernanceAssignmentTargetInput[]) => actual.length === expected.length && actual.every(a => a.active && expected.some(e => e.personCid === a.personCid && e.termStart === a.termStart && e.termEnd === a.termEnd));
   for (const change of input.assignmentChanges ?? []) { const role = state.roles.find(r => r.roleCode === change.roleCode); if (!role || !same(role.assignments, change.assignments)) return false; }
-  for (const m of input.roleMutations ?? []) { const role = state.roles.find(r => r.roleName === m.roleName && r.active); if (!role || role.seats !== m.seats || role.termRequired !== !!m.termRequired || !same(role.assignments, m.assignments ?? [])) return false; if (JSON.stringify([...role.permissions].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))) !== JSON.stringify([...(m.permissions ?? [])].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))))) return false; }
   return true;
 }
 export function buildInstitutionRoleGovernance(auth: AdminAuth, state: GovernanceState, draft: InstitutionRegistrationDraft, selected?: string): InstitutionRegistrationInput {
@@ -1226,6 +1213,161 @@ export function GovernanceStatus({ loading, error, reload }: {
         return <Alert type="error" showIcon message="治理数据读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>;
     return null;
 }
+type ConfigurationProof = ConfigurationSigner & { accountId: string; signature: string };
+
+export function configurationCanSubmit(
+    signers: readonly ConfigurationSigner[],
+    approvals: readonly ConfigurationSigner[],
+    submitter: ConfigurationSigner | undefined,
+): boolean {
+    const key = (signer: ConfigurationSigner) => JSON.stringify([signer.roleCode, signer.personCid]);
+    const eligible = new Set(signers.map(key));
+    const signed = new Set(approvals.map(key));
+    return !!submitter && signed.has(key(submitter)) && signed.size === approvals.length &&
+        approvals.every(signer => eligible.has(key(signer))) && signed.size * 2 > eligible.size &&
+        approvals.some(signer => signer.roleCode === 'LR');
+}
+
+function configurationDraft(state: GovernanceState, changes: GovernanceChanges): boolean {
+    return !!(changes.roleMutations?.length || changes.policy || changes.payout ||
+        changes.assignmentChanges?.some(change => state.roles.some(role => role.roleCode === change.roleCode && !role.fixed)));
+}
+
+function ConfigurationReview({ auth, state, draft, onClose, onSubmitted }: {
+    auth: AdminAuth;
+    state: GovernanceState;
+    draft: GovernanceDraft;
+    onClose: () => void;
+    onSubmitted: () => void;
+}) {
+    const [target, setTarget] = useState<number>();
+    const [account, setAccount] = useState('');
+    const [proofs, setProofs] = useState<ConfigurationProof[]>([]);
+    const [busy, setBusy] = useState(false);
+    const [expiresAt, setExpiresAt] = useState(0);
+    const [submitRole, setSubmitRole] = useState<string>();
+    const pending = useRef<{ requestId: string; accountId: string; signature: string } | null>(null);
+    const finalized = useRef<{ blockNumber: number } | null>(null);
+    const operation = useRef<AbortController | null>(null);
+    const { signChain, chainSignModal } = useChainSign('机构配置签名');
+    const review = state.configurationReview;
+    const signers = review?.signers ?? [];
+    const ownRoles = signers.filter(signer => signer.personCid === auth.personCid && auth.roleCodes.includes(signer.roleCode));
+    const canSubmit = configurationCanSubmit(signers, proofs, ownRoles.find(signer => signer.roleCode === submitRole)) &&
+        proofs.some(proof => proof.roleCode === submitRole && proof.accountId === auth.accountId);
+    useEffect(() => () => { operation.current?.abort(); }, []);
+
+    type Signing = ({ phase: 'approval'; accountId?: string } & ConfigurationSigner) |
+        ({ phase: 'verify'; accountId: string; signature: string } & ConfigurationSigner) |
+        { phase: 'transaction'; roleCode: string; approvals: { roleCode: string; accountId: string; signature: string }[] };
+    async function requestSignature(signing: Signing, expires: number, signal: AbortSignal) {
+        if (!review) throw new Error('当前链尚未开放配置签署');
+        const fresh = await getGovernanceState(auth, state.cidNumber);
+        signal.throwIfAborted();
+        if (fresh.configurationReview?.stateHash !== review.stateHash) {
+            throw new Error('配置或任职已变化，请关闭后重新审阅');
+        }
+        buildGovernance(fresh, draft.changes, ownRoles[0]?.roleCode ?? '');
+        const changes = draft.changes;
+        const policy = changes.policy && { permissionChanges: changes.policy.permissionChanges, threshold: changes.policy.threshold };
+        const headers = signing.phase === 'transaction'
+            ? await passkeySubmitHeaders(auth, { 'content-type': 'application/json' })
+            : { 'content-type': 'application/json' };
+        signal.throwIfAborted();
+        return adminRequest<PrepareInstitutionChainOutput & { verified?: boolean }>('/api/admin/institution/configuration/prepare', auth, {
+            method: 'POST', headers, signal,
+            body: JSON.stringify({ cidNumber: state.cidNumber, expectedStateHash: review.stateHash, expiresAt: expires,
+                roleMutations: changes.roleMutations, assignmentChanges: changes.assignmentChanges,
+                policy, payout: changes.payout, signing }),
+        });
+    }
+    async function run(task: (signal: AbortSignal) => Promise<void>) {
+        if (operation.current) return;
+        const controller = new AbortController();
+        operation.current = controller;
+        setBusy(true);
+        try {
+            await task(controller.signal);
+        } catch (error) {
+            if (!controller.signal.aborted) notice.error(error, '机构配置签署失败');
+        } finally {
+            if (operation.current === controller) operation.current = null;
+            if (!controller.signal.aborted) setBusy(false);
+        }
+    }
+    const collect = () => run(async signal => {
+        const signer = target === undefined ? undefined : signers[target];
+        if (!signer) return;
+        const expires = expiresAt || Math.floor(Date.now() / 1000) + 600;
+        setExpiresAt(expires);
+        const accountId = account.trim() || (signer.personCid === auth.personCid ? auth.accountId : undefined);
+        const prepared = await requestSignature({ phase: 'approval', ...signer, accountId }, expires, signal);
+        const signed = await signChain(prepared.requestId, prepared.signRequest, { signal, expiresAt: prepared.expiresAt });
+        signal.throwIfAborted();
+        const proof = { ...signer, accountId: signed.accountId, signature: signed.signature };
+        const result = await requestSignature({ phase: 'verify', ...proof }, expires, signal);
+        signal.throwIfAborted();
+        if (!result.verified) throw new Error('未取得有效签名回执');
+        setProofs(previous => [...previous.filter(item => item.roleCode !== signer.roleCode || item.personCid !== signer.personCid), proof]);
+        if (signed.accountId === auth.accountId && signer.personCid === auth.personCid) setSubmitRole(signer.roleCode);
+        setTarget(undefined);
+        setAccount('');
+    });
+    const submit = () => run(async signal => {
+        if (!canSubmit || !submitRole) return;
+        if (!pending.current) {
+            const prepared = await requestSignature({
+                phase: 'transaction', roleCode: submitRole,
+                approvals: proofs.map(({ roleCode, accountId, signature }) => ({ roleCode, accountId, signature })),
+            }, expiresAt, signal);
+            const signed = await signChain(prepared.requestId, prepared.signRequest, {
+                signal, expiresAt: prepared.expiresAt, expectedAccountId: auth.accountId,
+            });
+            signal.throwIfAborted();
+            pending.current = { requestId: prepared.requestId, ...signed };
+        }
+        const tx = pending.current;
+        if (!finalized.current) {
+            const receipt = await submitChainSign(auth, tx.requestId, tx.accountId, tx.signature);
+            signal.throwIfAborted();
+            if (receipt.blockNumber == null || !receipt.txHash) throw new Error('尚未取得最终确认');
+            finalized.current = { blockNumber: receipt.blockNumber };
+        }
+        const applied = await getGovernanceState(auth, state.cidNumber);
+        if (applied.blockNumber < finalized.current.blockNumber || !applied.configurationReview ||
+            applied.configurationReview.stateHash === review?.stateHash) {
+            throw new Error('交易已最终确认，链上配置读取尚未更新');
+        }
+        signal.throwIfAborted();
+        notice.success('机构配置已最终确认并生效');
+        onClose();
+        onSubmitted();
+    });
+    return <>
+      <Modal open title={draft.title} closable={!busy} maskClosable={!busy}
+        onCancel={() => { if (!busy) onClose(); }} zIndex={CID_MODAL_Z_INDEX.business}
+        footer={<Space><Button disabled={busy} onClick={onClose}>关闭</Button><Button type="primary"
+          loading={busy} disabled={!canSubmit} onClick={() => void submit()}>签名提交配置</Button></Space>}>
+        <Typography.Paragraph>机构 CID <IdentityCidText value={state.cidNumber} /></Typography.Paragraph>
+        <Descriptions column={1} bordered size="small">{draft.rows.map((row, index) =>
+          <Descriptions.Item key={index} label={row.label}><div>变更前 <IdentityCidText value={row.before || '无'} /></div>
+            <div>变更后 <IdentityCidText value={row.after || '无'} /></div></Descriptions.Item>)}</Descriptions>
+        {review && ownRoles.length > 0 ? <Space direction="vertical" style={{ width: '100%', marginTop: 16 }}>
+          <Typography.Text role="status">已签 {proofs.length}/{signers.length}，法定代表人{proofs.some(proof => proof.roleCode === 'LR') ? '已签' : '待签'}</Typography.Text>
+          <Select aria-label="选择签署岗位和人员" placeholder="选择签署岗位和人员" style={{ width: '100%' }}
+            value={target} onChange={setTarget} disabled={busy} options={signers.map((signer, index) => ({
+              value: index, label: `${signer.roleCode} · ${signer.personCid}${proofs.some(proof => proof.roleCode === signer.roleCode && proof.personCid === signer.personCid) ? ' · 已签' : ''}`,
+            }))}/>
+          <Input aria-label="签署钱包" placeholder="签署钱包（可选）" disabled={busy || !!pending.current} value={account} onChange={event => setAccount(event.target.value)}/>
+          <Button disabled={busy || !!pending.current || target === undefined || !signers.some(signer => signer.roleCode === 'LR')} onClick={() => void collect()}>扫码签署所选岗位</Button>
+          {ownRoles.length > 1 && <Select aria-label="提交岗位" placeholder="提交岗位" value={submitRole}
+            disabled={busy} onChange={setSubmitRole} options={ownRoles.map(signer => ({ value: signer.roleCode, label: signer.roleCode }))}/>}
+        </Space> : <Alert type="info" message="当前身份没有可用的配置签署岗位"/>}
+      </Modal>
+      {chainSignModal}
+    </>;
+}
+
 export function GovernanceReview({ auth, state, draft, onClose, onSubmitted }: {
     auth: AdminAuth;
     state: GovernanceState;
@@ -1249,7 +1391,7 @@ export function GovernanceReview({ auth, state, draft, onClose, onSubmitted }: {
         try {
             const fresh = await getGovernanceState(auth, state.cidNumber);
             controller.signal.throwIfAborted();
-            const fingerprint = (s: GovernanceState) => JSON.stringify([s.registrationStateHash, s.governanceThreshold, s.policyAvailable, s.roles, s.representative]);
+            const fingerprint = (s: GovernanceState) => JSON.stringify([s.registrationStateHash, s.governanceThreshold, s.configurationReview, s.roles, s.representative]);
             if (fingerprint(fresh) !== fingerprint(state))
                 throw new Error('链上治理数据已变化，请刷新后重新核对');
             if (!governanceProposers(auth, fresh).some(role => role.roleCode === roleCode))
@@ -1273,6 +1415,9 @@ export function GovernanceReview({ auth, state, draft, onClose, onSubmitted }: {
                 setBusy(false);
         }
     };
+    if (draft && configurationDraft(state, draft.changes)) {
+        return <ConfigurationReview auth={auth} state={state} draft={draft} onClose={onClose} onSubmitted={onSubmitted}/>;
+    }
     return <>
     <Modal open={!!draft} title={draft?.title} onCancel={() => {
             if (!busy)
@@ -1341,7 +1486,9 @@ function AssignmentsPanel(props: GovernanceViewProps) {
     if (!state)
         return <GovernanceStatus loading={loading} error={error} reload={reload}/>;
     const role = state.roles.find(r => r.roleCode === roleCode) ?? state.roles[0];
-    const writable = props.canWrite !== false && governanceProposers(props.auth, state).length > 0;
+    const writable = props.canWrite !== false && (governanceProposers(props.auth, state).length > 0 ||
+        (props.auth.institutionCidNumber === state.cidNumber && !!state.configurationReview?.signers.some(
+            signer => signer.personCid === props.auth.personCid && props.auth.roleCodes.includes(signer.roleCode))));
     const confirm = () => {
         if (!role)
             return;
@@ -1354,10 +1501,10 @@ function AssignmentsPanel(props: GovernanceViewProps) {
             notice.error(e, '任职校验失败');
         }
     };
-    return <Card title="任职管理" extra={<Space><Button onClick={reload}>刷新</Button><Button type="primary" disabled={!writable || !role?.active || role.assignmentLocked} onClick={() => { setRows(role.assignments.map(a => ({ personCid: a.personCid, start: dateFromDay(a.termStart), end: dateFromDay(a.termEnd) }))); setEdit(true); }}>发起任职变更</Button></Space>}>
-    <Space><Typography.Text>岗位</Typography.Text><Select aria-label="所选岗位" style={{ minWidth: 240 }} value={role?.roleCode} onChange={setRoleCode} options={state.roles.map(r => ({ value: r.roleCode, label: r.roleName }))}/></Space>
+    return <DirectoryCard title="任职管理" actions={<Space><Button onClick={reload}>刷新</Button><Button type="primary" disabled={!writable || !role?.active || role.assignmentLocked} onClick={() => { setRows(role.assignments.map(a => ({ personCid: a.personCid, start: dateFromDay(a.termStart), end: dateFromDay(a.termEnd) }))); setEdit(true); }}>发起任职变更</Button></Space>}>
+    <Space style={{ marginBottom: 16 }}><Typography.Text>岗位</Typography.Text><Select aria-label="所选岗位" style={{ minWidth: 240 }} value={role?.roleCode} onChange={setRoleCode} options={state.roles.map(r => ({ value: r.roleCode, label: r.roleName }))}/></Space>
     {role?.assignmentLocked && <Alert style={{ marginTop: 16 }} type="info" message={role.roleCode === state.legalRoleCode ? '法定代表人专属任职请在法定代表人页面办理' : '该岗位涉及专属治理或专属人员任免，本页只读'}/>}
-    <Table rowKey="personCid" pagination={false} dataSource={role?.assignments ?? []} columns={[
+    <Table className="onchina-list-surface" rowKey="personCid" pagination={false} dataSource={role?.assignments ?? []} columns={[
             { title: '任职人员', render: (_, a) => a.personCid },
             { title: '任期开始', render: (_, a) => role?.termRequired ? dateFromDay(a.termStart) || '-' : '无任期' },
             { title: '任期结束', render: (_, a) => role?.termRequired ? dateFromDay(a.termEnd) || '-' : '无任期' },
@@ -1372,7 +1519,7 @@ function AssignmentsPanel(props: GovernanceViewProps) {
       {role && <AssignmentEditor state={state} termRequired={role.termRequired} rows={rows} onChange={setRows}/>}
     </Modal>
     <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
-  </Card>;
+  </DirectoryCard>;
 }
 
 // 展示机构岗位并提供创建、改名和删除治理入口。 / Display institutional positions and provide entrances to create, change names and delete governance.
@@ -1423,24 +1570,26 @@ function RolesPanel(props: GovernanceViewProps) {
     const [enabled, setEnabled] = useState(true);
     const [thresholdEditing, setThresholdEditing] = useState(false);
     const [threshold, setThreshold] = useState<number>();
+    const [payoutEdit, setPayoutEdit] = useState<{ roles: string[]; threshold?: number }>();
     const [draft, setDraft] = useState<GovernanceDraft | null>(null);
     const [permissionDetails, setPermissionDetails] = useState<GovernanceRole | null>(null);
     if (!state)
         return <GovernanceStatus loading={loading} error={error} reload={reload}/>;
-    const writable = props.canWrite !== false && governanceProposers(props.auth, state).length > 0;
+    const writable = props.canWrite !== false && props.auth.institutionCidNumber === state.cidNumber &&
+        !!state.configurationReview?.signers.some(signer => signer.personCid === props.auth.personCid && props.auth.roleCodes.includes(signer.roleCode));
     const createDraft = () => {
         try {
             if (!name.trim() || !permissions.length || !Number.isInteger(seats) || seats! < 1 || seats! > state.maxSeats)
                 throw new Error('请填写岗位名称并添加权限');
             const targets = assignmentRows(state, { termRequired: term, minAssignments: 0, maxAssignments: seats ?? 0 }, assignments);
-            setDraft({ title: '确认岗位创建提案', changes: { roleMutations: [{ mutation: 'CREATE', roleName: name.trim(), termRequired: term, seats, permissions, assignments: targets }] }, rows: [{ label: '席位容量', before: '未创建', after: String(seats) }, { label: '岗位名称', before: '未创建', after: name.trim() }, { label: '岗位权限', before: '无', after: permissions.map(permissionLabel).join('；') }, { label: '任期规则', before: '无', after: term ? '要求任期' : '无任期' }, { label: '初始任职', before: '无', after: assignmentSummary(state, term, targets) }] });
+            setDraft({ title: '确认岗位创建', changes: { roleMutations: [{ mutation: 'CREATE', roleName: name.trim(), termRequired: term, seats, permissions, assignments: targets }] }, rows: [{ label: '席位容量', before: '未创建', after: String(seats) }, { label: '岗位名称', before: '未创建', after: name.trim() }, { label: '岗位权限', before: '无', after: permissions.map(permissionLabel).join('；') }, { label: '任期规则', before: '无', after: term ? '要求任期' : '无任期' }, { label: '初始任职', before: '无', after: assignmentSummary(state, term, targets) }] });
             setCreating(false);
         }
         catch (e) {
             notice.error(e, '岗位校验失败');
         }
     };
-    const remove = (role: GovernanceRole) => setDraft({ title: '确认岗位删除提案', changes: { roleMutations: [{ mutation: 'DELETE', roleCode: role.roleCode }] }, rows: [{ label: '岗位名称', before: role.roleName, after: '删除（以链端制度约束为准）' }, { label: '岗位权限', before: role.permissions.map(permissionLabel).join('；'), after: '删除' }, { label: '岗位任职', before: assignmentSummary(state, role.termRequired, role.assignments), after: '清空' }] });
+    const remove = (role: GovernanceRole) => setDraft({ title: '确认岗位删除', changes: { roleMutations: [{ mutation: 'DELETE', roleCode: role.roleCode }] }, rows: [{ label: '岗位名称', before: role.roleName, after: '删除（以链端制度约束为准）' }, { label: '岗位权限', before: role.permissions.map(permissionLabel).join('；'), after: '删除' }, { label: '岗位任职', before: assignmentSummary(state, role.termRequired, role.assignments), after: '清空' }] });
     const openEdit = (role: GovernanceRole, kind: 'attributes' | 'permissions') => {
         setTerm(role.termRequired); setSeats(role.seats); setEnabled(role.active);
         setPermissions(role.permissions.map(p => ({ ...p })));
@@ -1453,7 +1602,7 @@ function RolesPanel(props: GovernanceViewProps) {
             const role = editing.role;
             if (editing.kind === 'permissions') {
                 if (!permissions.length) throw new Error('链上岗位权限不能为空');
-                setDraft({ title: '确认岗位原生权限政策', changes: { policy: { permissionChanges: [{ roleCode: role.roleCode, permissions }], expectedStateHash: state.registrationStateHash } }, rows: [{ label: role.roleName, before: role.permissions.map(permissionLabel).join('；'), after: permissions.map(permissionLabel).join('；') }] });
+                setDraft({ title: '确认岗位原生权限政策', changes: { policy: { permissionChanges: [{ roleCode: role.roleCode, permissions }] } }, rows: [{ label: role.roleName, before: role.permissions.map(permissionLabel).join('；'), after: permissions.map(permissionLabel).join('；') }] });
             } else {
                 if (!Number.isInteger(seats) || seats! < 1 || seats! > state.maxSeats) throw new Error('岗位席位无效');
                 const targets = assignmentRows(state, { termRequired: term, minAssignments: 0, maxAssignments: seats! }, assignments);
@@ -1468,15 +1617,21 @@ function RolesPanel(props: GovernanceViewProps) {
             setEditing(null);
         } catch (error) { notice.error(error, '岗位校验失败'); }
     };
-    return <section>
-    <Space style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}><Typography.Title level={4}>岗位管理</Typography.Title><Space><Button onClick={() => { setPermissionDetails(null); reload(); }}>刷新</Button>{state.policyAvailable && <Button disabled={!writable} onClick={() => { setThreshold(state.governanceThreshold ?? undefined); setThresholdEditing(true); }}>治理阈值</Button>}<Button type="primary" disabled={!writable} onClick={() => { setName(''); setTerm(false); setSeats(undefined); setPermissions([]); setAssignments([]); setStep(0); setCreating(true); }}>新增岗位</Button></Space></Space>
-    <Input.Search aria-label="搜索岗位名称" placeholder="搜索岗位名称" value={query} onChange={e => setQuery(e.target.value)} style={{ maxWidth: 360, marginBottom: 16 }}/>
-    <Table rowKey="roleCode" pagination={false} tableLayout="fixed" scroll={{ x: 960 }} dataSource={state.roles.filter(r => r.roleName.includes(query))} columns={[
+    return <DirectoryCard title="岗位管理" actions={<Space wrap>
+      <Input.Search aria-label="搜索岗位名称" placeholder="搜索岗位名称" value={query} onChange={e => setQuery(e.target.value)} style={{ maxWidth: 360 }}/>
+      <Button onClick={() => { setPermissionDetails(null); reload(); }}>刷新</Button>
+      {state.configurationReview && <Button disabled={!writable} onClick={() => setPayoutEdit({
+          roles: state.configurationReview?.payout?.roles ?? [], threshold: state.configurationReview?.payout?.threshold,
+      })}>公民付出款策略</Button>}
+      {state.configurationReview && <Button disabled={!writable} onClick={() => { setThreshold(state.governanceThreshold ?? undefined); setThresholdEditing(true); }}>治理阈值</Button>}
+      <Button type="primary" disabled={!writable} onClick={() => { setName(''); setTerm(false); setSeats(undefined); setPermissions([]); setAssignments([]); setStep(0); setCreating(true); }}>新增岗位</Button>
+    </Space>}>
+    <Table className="onchina-list-surface" rowKey="roleCode" pagination={false} tableLayout="fixed" scroll={{ x: 960 }} dataSource={state.roles.filter(r => r.roleName.includes(query))} columns={[
             { title: '岗位名称', dataIndex: 'roleName', width: 160 }, { title: '席位容量', dataIndex: 'seats', width: 88 }, { title: '岗位类型', width: 100, render: (_, r) => r.fixed ? '固定岗位' : '自定义' },
             { title: '权限摘要', render: (_, r) => <PermissionSummary role={r} onMore={() => setPermissionDetails(r)}/> },
             { title: '有效任职', width: 88, render: (_, r) => `${r.assignments.filter(a => a.effective).length} 人` },
             { title: '任期规则', width: 100, render: (_, r) => r.termRequired ? '有任期' : '无任期' },
-            { title: '操作', width: 200, render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{writable && state.policyAvailable && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button><Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button></>}{writable && r.active && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
+            { title: '操作', width: 200, render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{writable && state.configurationReview && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button><Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button></>}{writable && r.active && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
         ]}/>
     <Modal title="全部权限" open={!!permissionDetails} onCancel={() => setPermissionDetails(null)} zIndex={CID_MODAL_Z_INDEX.business}
       footer={<Button onClick={() => setPermissionDetails(null)}>关闭</Button>}>
@@ -1510,7 +1665,7 @@ function RolesPanel(props: GovernanceViewProps) {
                 notice.error(new Error('请填写岗位名称'));
                 return;
             }
-            setDraft({ title: '确认岗位改名提案', changes: { roleMutations: [{ mutation: 'RENAME', roleCode: selected.roleCode, roleName: name.trim() }] }, rows: [{ label: '岗位名称', before: selected.roleName, after: name.trim() }] });
+            setDraft({ title: '确认岗位改名', changes: { roleMutations: [{ mutation: 'RENAME', roleCode: selected.roleCode, roleName: name.trim() }] }, rows: [{ label: '岗位名称', before: selected.roleName, after: name.trim() }] });
             setSelected(null);
         }} okText={mode === 'view' ? '关闭' : '核对变更'}>
       {mode === 'view' ? <><p>岗位码：{selected?.roleCode}</p><p>岗位名称：{selected?.roleName}</p><p>权限：{selected?.permissions.map(permissionLabel).join('；') || '无'}</p></> : <Input aria-label="新岗位名称" value={name} onChange={e => setName(e.target.value)} maxLength={128}/>}
@@ -1526,11 +1681,32 @@ function RolesPanel(props: GovernanceViewProps) {
     </Modal>
     <Modal cancelText="取消" title="共同治理阈值" open={thresholdEditing} onCancel={() => setThresholdEditing(false)} zIndex={CID_MODAL_Z_INDEX.business} onOk={() => {
         if (!Number.isInteger(threshold) || threshold! < 2) { notice.error(new Error('共同阈值必须至少为2')); return; }
-        setDraft({ title: '确认共同阈值政策', changes: { policy: { permissionChanges: [], threshold, expectedStateHash: state.registrationStateHash } }, rows: [{ label: '共同阈值', before: String(state.governanceThreshold), after: String(threshold) }] });
+        setDraft({ title: '确认共同阈值政策', changes: { policy: { permissionChanges: [], threshold } }, rows: [{ label: '共同阈值', before: String(state.governanceThreshold), after: String(threshold) }] });
         setThresholdEditing(false);
-    }} okText="核对变更"><InputNumber aria-label="共同阈值" min={2} precision={0} value={threshold} onChange={value => setThreshold(value ?? undefined)}/><p>按现有阈值表决，通过并执行后影响后续提案；新阈值须满足各已配置原生业务的选民约束。</p></Modal>
+    }} okText="核对变更"><InputNumber aria-label="共同阈值" min={2} precision={0} value={threshold} onChange={value => setThreshold(value ?? undefined)}/></Modal>
+    <Modal open={!!payoutEdit} title="公民付出款策略" onCancel={() => setPayoutEdit(undefined)}
+      okText="核对变更" zIndex={CID_MODAL_Z_INDEX.business} onOk={() => {
+          if (!payoutEdit?.roles.length || !Number.isInteger(payoutEdit.threshold) || payoutEdit.threshold! < 1) {
+              notice.error(new Error('请选择出款岗位并填写门槛')); return;
+          }
+          const previous = state.configurationReview?.payout;
+          const payout = { roles: payoutEdit.roles, threshold: payoutEdit.threshold! };
+          setDraft({ title: '确认出款策略', changes: { payout }, rows: [
+              { label: '出款岗位', before: previous?.roles.join('、') ?? '无', after: payout.roles.join('、') },
+              { label: '出款门槛', before: String(previous?.threshold ?? '无'), after: String(payout.threshold) },
+          ] });
+          setPayoutEdit(undefined);
+      }}>
+      <Form layout="vertical">
+        <Form.Item label="出款岗位"><Select mode="multiple" aria-label="出款岗位" value={payoutEdit?.roles}
+          onChange={roles => setPayoutEdit(current => current && { ...current, roles })}
+          options={state.roles.filter(role => role.active).map(role => ({ value: role.roleCode, label: role.roleName }))}/></Form.Item>
+        <Form.Item label="出款门槛"><InputNumber aria-label="出款门槛" min={1} max={state.maxSeats}
+          precision={0} value={payoutEdit?.threshold} onChange={threshold => setPayoutEdit(current => current && { ...current, threshold: threshold ?? undefined })}/></Form.Item>
+      </Form>
+    </Modal>
     <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
-  </section>;
+  </DirectoryCard>;
 }
 
 /** 创建与政策替换共用权限编辑器，链上权限由原生规则最终校验。 / Create a shared permission editor with policy replacement, and the on-chain permissions are finally verified by native rules. */

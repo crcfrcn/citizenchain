@@ -5,6 +5,7 @@ pub(crate) const fn has_more(cursor_present: bool) -> bool {
 }
 use crate::weights::WeightInfo;
 use crate::*;
+use frame_support::traits::Get;
 use frame_support::weights::Weight;
 
 impl<T: Config> engingcore::traits::LegislationCleanupHandler for Pallet<T> {
@@ -34,6 +35,7 @@ impl<T: Config> engingcore::traits::LegislationCleanupHandler for Pallet<T> {
     fn cleanup_legislation_terminal(proposal_id: u128) {
         pallet::RepresentativeMetas::<T>::remove(proposal_id);
         pallet::LegislationMetas::<T>::remove(proposal_id);
+        pallet::PresidentialSigners::<T>::remove(proposal_id);
         let _ = pallet::RepresentativeTallies::<T>::clear_prefix(
             proposal_id,
             MAX_REPRESENTATIVE_BODIES,
@@ -69,7 +71,7 @@ impl<T: Config>
             engingcore::STAGE_LEG_REFERENDUM => {
                 Self::finalize_legislation_referendum_timeout(proposal, proposal_id)
             }
-            engingcore::STAGE_LEG_SIGN => {
+            engingcore::STAGE_LEG_SIGN | engingcore::types::STAGE_LEG_WAIT_PRESIDENT => {
                 Self::finalize_legislation_sign_timeout(proposal, proposal_id)
             }
             engingcore::STAGE_LEG_OVERRIDE => {
@@ -117,12 +119,12 @@ impl<T: Config>
                 <T as Config>::WeightInfo::cast_representative_vote()
             }
             engingcore::STAGE_LEG_REFERENDUM => <T as Config>::WeightInfo::cast_referendum_vote(),
-            engingcore::STAGE_LEG_SIGN => <T as Config>::WeightInfo::executive_sign(),
+            engingcore::STAGE_LEG_SIGN | engingcore::types::STAGE_LEG_WAIT_PRESIDENT => <T as Config>::WeightInfo::executive_sign().saturating_add(T::DbWeight::get().reads_writes(12, 4)),
             engingcore::STAGE_LEG_OVERRIDE => <T as Config>::WeightInfo::override_sign(),
             engingcore::STAGE_LEG_CONSTITUTION_GUARD => <T as Config>::WeightInfo::guard_vote(),
             u8::MAX => <T as Config>::WeightInfo::cast_representative_vote()
                 .max(<T as Config>::WeightInfo::cast_referendum_vote())
-                .max(<T as Config>::WeightInfo::executive_sign())
+                .max(<T as Config>::WeightInfo::executive_sign().saturating_add(T::DbWeight::get().reads_writes(12, 4)))
                 .max(<T as Config>::WeightInfo::override_sign())
                 .max(<T as Config>::WeightInfo::guard_vote()),
             _ => return None,

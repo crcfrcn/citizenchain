@@ -19,10 +19,15 @@ describe('ScannerView', () => {
     await loadQrTransport();
     vi.useFakeTimers();
     const next=vi.spyOn(QrSession.prototype,'next'),close=vi.spyOn(QrSession.prototype,'close');
-    const view=render(<StrictMode><SigningQr value={'public-sign-response'.repeat(100)}/></StrictMode>);
+    const view=render(<StrictMode><SigningQr value={'public-sign-response'.repeat(100)} renderFrame={image => <div data-testid="qr-frame">{image}</div>}/></StrictMode>);
     try{
       await act(async()=>{for(let n=0;n<6;n++)await Promise.resolve()});
       expect(view.container.querySelector('svg path[fill="#007A74"]')).not.toBeNull();
+      expect(view.getByTestId('qr-frame').querySelector('svg')).not.toBeNull();
+      for (const label of ['上一帧', '暂停', '下一帧']) {
+        expect(view.getByTestId('qr-frame').contains(view.getByRole('button', {name: label}))).toBe(false);
+      }
+      expect(view.queryByText('请持续扫码，接收端会显示进度')).toBeNull();
       expect(next).toHaveBeenCalledTimes(1);
       act(()=>vi.advanceTimersByTime(799));expect(next).toHaveBeenCalledTimes(1);
       act(()=>vi.advanceTimersByTime(1));expect(next).toHaveBeenCalledTimes(2);

@@ -1766,7 +1766,6 @@
   "reviewGovernanceAction": "การดำเนินการกำกับดูแล",
   "reviewGovernanceDetails": "รายละเอียดการกำกับดูแล",
   "reviewVotingChamber": "ห้องลงคะแนนเสียง",
-  "reviewInitialGovernanceThreshold": "เกณฑ์การกำกับดูแลเริ่มต้น",
   "reviewIssuedAt": "เวลาออก",
   "reviewLawId": "รหัสกฎหมาย",
   "reviewLegislativeInstitutionCid": "สถาบันนิติบัญญัติ CID",

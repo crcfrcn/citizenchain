@@ -580,6 +580,56 @@ fn finalize_referendum(pid: u128) {
 
 // ───────────────── 护宪大法官终审(仅修宪,宪法第21条)───────────────── / ───────────────── Final judgment of the Supreme Court of the Constitution (only amending the constitution, Article 21 of the Constitution) ────────────────
 
+#[test]
+fn national_bill_waits_without_president_and_rejects_representative_signature() {
+    use engingcore::types::STAGE_LEG_WAIT_PRESIDENT;
+    new_test_ext().execute_with(|| {
+        set_president(None);
+        let pid = create_guard(member(1), single_house(), RepresentativeVoteRule::Major);
+        assert!(engingcore::RoleVoters::<Test>::get(pid, president_body()).is_none());
+        for i in 1..=8 { assert_ok!(cast(member(i), pid, true)); }
+        for i in 9..=10 { assert_ok!(cast(member(i), pid, false)); }
+        assert_eq!(stage(pid), STAGE_LEG_WAIT_PRESIDENT);
+        assert_noop!(exec_sign(exec_rep(), pid, true), Error::<Test>::NotLegalRepresentative);
+        let wait = engingcore::Proposals::<Test>::get(pid).unwrap();
+        System::set_block_number(wait.end + 1);
+        assert_ok!(Lib::do_finalize_sign_timeout(&wait, pid));
+        assert_eq!(stage(pid), STAGE_LEG_WAIT_PRESIDENT);
+        assert_eq!(status(pid), STATUS_VOTING);
+
+        let incoming = member(82);
+        set_president(Some(incoming.clone()));
+        assert_noop!(exec_sign(exec_rep(), pid, true), Error::<Test>::NotLegalRepresentative);
+        assert_ok!(exec_sign(incoming, pid, true));
+        assert_eq!(stage(pid), STAGE_LEG_CONSTITUTION_GUARD);
+    });
+}
+
+#[test]
+fn vacant_or_changed_president_reopens_the_signing_window() {
+    use engingcore::types::STAGE_LEG_WAIT_PRESIDENT;
+    new_test_ext().execute_with(|| {
+        let pid = create_guard(member(1), single_house(), RepresentativeVoteRule::Major);
+        for i in 1..=8 { assert_ok!(cast(member(i), pid, true)); }
+        for i in 9..=10 { assert_ok!(cast(member(i), pid, false)); }
+        assert_eq!(stage(pid), STAGE_LEG_SIGN);
+        let signing = engingcore::Proposals::<Test>::get(pid).unwrap();
+        set_president(None);
+        System::set_block_number(signing.end + 1);
+        assert_ok!(Lib::do_finalize_sign_timeout(&signing, pid));
+        assert_eq!(stage(pid), STAGE_LEG_WAIT_PRESIDENT);
+
+        set_president(Some(member(83)));
+        let waiting = engingcore::Proposals::<Test>::get(pid).unwrap();
+        System::set_block_number(waiting.end + 1);
+        assert_ok!(Lib::do_finalize_sign_timeout(&waiting, pid));
+        assert_eq!(stage(pid), STAGE_LEG_SIGN);
+        assert!(engingcore::Proposals::<Test>::get(pid).unwrap().end > System::block_number());
+        assert_noop!(exec_sign(exec_rep(), pid, true), Error::<Test>::NotLegalRepresentative);
+        assert_ok!(exec_sign(member(83), pid, true));
+    });
+}
+
 /// 修宪重要案(单院)推进到护宪大法官终审阶段(辅助)。 / Important constitutional amendment cases (single courts) have been advanced to the final trial stage (auxiliary) of the Supreme Court of the Constitution.
 fn constitution_amend_to_guard() -> u128 {
     let pid = create_guard(member(1), single_house(), RepresentativeVoteRule::Major);

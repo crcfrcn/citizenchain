@@ -2,9 +2,9 @@ import React from 'react';
 import { adminHeaders, request } from '@gmb/onchina-platform/http';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Card, Form, Input, Select, Space, Table, Typography } from 'antd';
+import { Button, Form, Input, Select, Space, Table, Typography } from 'antd';
 import { CopyOutlined, ReloadOutlined } from '@ant-design/icons';
-import { glassCardHeadStyle, glassCardStyle } from '@gmb/onchina-platform/controls/cardStyles';
+import { DirectoryCard, DirectoryPager, directoryActionStyle, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onchina-platform/controls/cardStyles';
 import { notice } from '@gmb/onchina-platform/controls/notice';
 
 // 调用地址名称、地址列表和变更签名准备接口。 / Call the address name, address list and change signature preparation interface.
@@ -73,6 +73,7 @@ function scopeQuery(params: {
   addressNameCode?: string;
   cursor?: number | null;
   pageSize?: number;
+  q?: string;
 }) {
   const q = new URLSearchParams();
   q.set('provinceCode', params.provinceCode);
@@ -81,15 +82,16 @@ function scopeQuery(params: {
   if (params.addressNameCode) q.set('addressNameCode', params.addressNameCode);
   if (typeof params.cursor === 'number') q.set('cursor', String(params.cursor));
   if (params.pageSize) q.set('pageSize', String(params.pageSize));
+  if (params.q) q.set('q', params.q);
   return q.toString();
 }
 
 export async function listAddressNames(
   auth: AdminAuth,
-  params: { provinceCode: string; cityCode: string; townCode: string; cursor?: number | null },
+  params: { provinceCode: string; cityCode: string; townCode: string; cursor?: number | null; pageSize?: number; q?: string },
 ): Promise<AddressPage<AddressNameRow>> {
   return request<AddressPage<AddressNameRow>>(
-    `/api/admin/address/names?${scopeQuery({ ...params, pageSize: 100 })}`,
+    `/api/admin/address/names?${scopeQuery(params)}`,
     { method: 'GET', headers: adminHeaders(auth) },
   );
 }
@@ -102,10 +104,12 @@ export async function listAddressItems(
     townCode: string;
     addressNameCode: string;
     cursor?: number | null;
+    pageSize?: number;
+    q?: string;
   },
 ): Promise<AddressPage<AddressRow>> {
   return request<AddressPage<AddressRow>>(
-    `/api/admin/address/items?${scopeQuery({ ...params, pageSize: 100 })}`,
+    `/api/admin/address/items?${scopeQuery(params)}`,
     { method: 'GET', headers: adminHeaders(auth) },
   );
 }
@@ -132,6 +136,7 @@ type ScopeForm = {
   provinceCode: string;
   cityCode: string;
   townCode: string;
+  q?: string;
 };
 
 const emptyScope: ScopeForm = {
@@ -150,6 +155,15 @@ export const AddressManageView: React.FC<Props> = ({ auth }) => {
   const [loadingNames, setLoadingNames] = useState(false);
   const [loadingItems, setLoadingItems] = useState(false);
   const [callData, setCallData] = useState('');
+  const [namesNext, setNamesNext] = useState<number>();
+  const [itemsNext, setItemsNext] = useState<number>();
+  const { frame: namesFrame, size: namesSize } = useDirectorySize();
+  const { frame: itemsFrame, size: itemsSize } = useDirectorySize();
+  const namesPager = useDirectoryCursor<number>(JSON.stringify([auth.accessToken, scope, namesSize]));
+  const [itemsSearch, setItemsSearch] = useState('');
+  const [itemsQuery, setItemsQuery] = useState('');
+  const itemsPager = useDirectoryCursor<number>(JSON.stringify([auth.accessToken, scope, selectedName?.addressNameCode, itemsSize, itemsQuery]));
+
 
   useEffect(() => {
     scopeForm.setFieldsValue(emptyScope);
@@ -166,58 +180,62 @@ export const AddressManageView: React.FC<Props> = ({ auth }) => {
     [scope],
   );
 
-  const loadNames = async (nextScope = scope) => {
-    if (!nextScope.provinceCode || !nextScope.cityCode || !nextScope.townCode) {
-      notice.warning('请先填写省码、市码、镇码');
-      return;
-    }
+  useEffect(() => {
+    if (!scopeReady) return;
+    let active = true;
     setLoadingNames(true);
-    setItems([]);
-    setSelectedName(null);
-    try {
-      const page = await listAddressNames(auth, nextScope);
+    setNamesNext(undefined);
+    listAddressNames(auth, { ...scope, pageSize: namesSize, cursor: namesPager.cursor }).then(page => {
+      if (!active) return;
       setNames(page.items);
-      chainForm.setFieldsValue(nextScope);
-    } catch (err) {
-      notice.error(err, '地址名称查询失败');
-    } finally {
-      setLoadingNames(false);
-    }
-  };
+      setNamesNext(page.nextCursor ?? undefined);
+    }).catch(err => {
+      if (active) { setNames([]); notice.error(err, '地址名称查询失败'); }
+    }).finally(() => { if (active) setLoadingNames(false); });
+    return () => { active = false; };
+  }, [auth, scope, scopeReady, namesSize, namesPager.cursor]);
 
-  const loadItems = async (row: AddressNameRow) => {
-    setSelectedName(row);
+  useEffect(() => {
+    setItemsNext(undefined);
+    if (!selectedName) return;
+    let active = true;
     setLoadingItems(true);
-    chainForm.setFieldsValue({
-      provinceCode: row.provinceCode,
-      cityCode: row.cityCode,
-      townCode: row.townCode,
-      addressNameCode: row.addressNameCode,
-      addressName: row.addressName,
-    });
-    try {
-      const page = await listAddressItems(auth, {
-        provinceCode: row.provinceCode,
-        cityCode: row.cityCode,
-        townCode: row.townCode,
-        addressNameCode: row.addressNameCode,
-      });
+    listAddressItems(auth, {
+      provinceCode: selectedName.provinceCode, cityCode: selectedName.cityCode, townCode: selectedName.townCode,
+      addressNameCode: selectedName.addressNameCode, pageSize: itemsSize, cursor: itemsPager.cursor, q: itemsQuery,
+    }).then(page => {
+      if (!active) return;
       setItems(page.items);
-    } catch (err) {
-      notice.error(err, '完整地址查询失败');
-    } finally {
-      setLoadingItems(false);
-    }
+      setItemsNext(page.nextCursor ?? undefined);
+    }).catch(err => {
+      if (active) { setItems([]); notice.error(err, '完整地址查询失败'); }
+    }).finally(() => { if (active) setLoadingItems(false); });
+    return () => { active = false; };
+  }, [auth, selectedName, itemsSize, itemsPager.cursor, itemsQuery]);
+
+  const selectName = (row: AddressNameRow) => {
+    setSelectedName(row);
+    setItems([]);
+    setItemsSearch('');
+    setItemsQuery('');
+    itemsPager.first();
+    chainForm.setFieldsValue({
+      provinceCode: row.provinceCode, cityCode: row.cityCode, townCode: row.townCode,
+      addressNameCode: row.addressNameCode, addressName: row.addressName,
+    });
   };
 
-  const onScopeFinish = async (values: ScopeForm) => {
-    const next = {
-      provinceCode: values.provinceCode.trim(),
-      cityCode: values.cityCode.trim(),
-      townCode: values.townCode.trim(),
-    };
+  const onScopeFinish = (values: ScopeForm) => {
+    const next = { provinceCode: values.provinceCode.trim(), cityCode: values.cityCode.trim(),
+      townCode: values.townCode.trim(), q: values.q?.trim() };
     setScope(next);
-    await loadNames(next);
+    setSelectedName(null);
+    setItems([]);
+    setItemsSearch('');
+    setItemsQuery('');
+    setLoadingItems(false);
+    namesPager.first();
+    chainForm.setFieldsValue(next);
   };
 
   const onPrepareChainCall = async () => {
@@ -244,44 +262,58 @@ export const AddressManageView: React.FC<Props> = ({ auth }) => {
   };
 
   return (
-    <Card title="地址库" bordered={false} style={glassCardStyle} headStyle={glassCardHeadStyle}>
+    <DirectoryCard title="地址库" actions={
+      <div style={directoryActionStyle}>
       <Form
         form={scopeForm}
         layout="inline"
         onFinish={onScopeFinish}
-        style={{ marginBottom: 16, rowGap: 12 }}
+        style={directoryActionStyle}
       >
-        <Form.Item name="provinceCode" rules={[{ required: true, message: '请输入省码' }]}>
+        <Form.Item name="provinceCode" style={{ margin: 0 }} rules={[{ required: true, message: '请输入省码' }]}>
           <Input placeholder="省码" style={{ width: 120 }} />
         </Form.Item>
-        <Form.Item name="cityCode" rules={[{ required: true, message: '请输入市码' }]}>
+        <Form.Item name="cityCode" style={{ margin: 0 }} rules={[{ required: true, message: '请输入市码' }]}>
           <Input placeholder="市码" style={{ width: 120 }} />
         </Form.Item>
-        <Form.Item name="townCode" rules={[{ required: true, message: '请输入镇码' }]}>
+        <Form.Item name="townCode" style={{ margin: 0 }} rules={[{ required: true, message: '请输入镇码' }]}>
           <Input placeholder="镇码" style={{ width: 120 }} />
         </Form.Item>
-        <Form.Item>
+        <Form.Item name="q" style={{ margin: 0 }}>
+          <Input placeholder="地址名称或编号" allowClear />
+        </Form.Item>
+        <Form.Item style={{ margin: 0 }}>
           <Button type="primary" htmlType="submit" icon={<ReloadOutlined />}>
             查询
           </Button>
         </Form.Item>
       </Form>
+      <Input.Search aria-label="查询详细地址" placeholder="查询详细地址" allowClear
+        style={{ width: 220 }} disabled={!selectedName} value={itemsSearch} onChange={event => setItemsSearch(event.target.value)}
+        onSearch={value => { setItemsQuery(value.trim()); itemsPager.first(); }} />
+      </div>
+    }>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '360px minmax(0, 1fr)', gap: 16 }}>
-        <Table<AddressNameRow>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 360px) minmax(0, 1fr)', gap: 16, flex: 1 }}>
+        <div ref={namesFrame} style={directoryListStyle}>
+        <Table<AddressNameRow> className="onchina-directory-table" tableLayout="fixed"
           rowKey={(row) => row.addressNameCode}
           size="small"
           loading={loadingNames}
           dataSource={names}
           pagination={false}
-          onRow={(record) => ({ onClick: () => loadItems(record) })}
+          onRow={(record) => ({ onClick: () => selectName(record) })}
           columns={[
             { title: '编号', dataIndex: 'addressNameCode', width: 72 },
             { title: '名称', dataIndex: 'addressName' },
             { title: '地址数', dataIndex: 'addressCount', width: 76 },
           ]}
         />
-        <Table<AddressRow>
+        <DirectoryPager page={namesPager.page} first={namesPager.first} previous={namesPager.previous}
+          busy={loadingNames} next={namesNext !== undefined ? () => namesPager.next(namesNext) : undefined} />
+        </div>
+        <div ref={itemsFrame} style={directoryListStyle}>
+        <Table<AddressRow> className="onchina-directory-table" tableLayout="fixed"
           rowKey={(row) => `${row.addressNameCode}-${row.addressLocalNo}-${row.addressDetail}`}
           size="small"
           loading={loadingItems}
@@ -294,6 +326,9 @@ export const AddressManageView: React.FC<Props> = ({ auth }) => {
             { title: '详细地址', dataIndex: 'addressDetail' },
           ]}
         />
+        <DirectoryPager page={itemsPager.page} first={itemsPager.first} previous={itemsPager.previous}
+          busy={loadingItems} next={itemsNext !== undefined ? () => itemsPager.next(itemsNext) : undefined} />
+        </div>
       </div>
 
       <div style={{ marginTop: 18, borderTop: '1px solid #e5e7eb', paddingTop: 16 }}>
@@ -377,6 +412,6 @@ export const AddressManageView: React.FC<Props> = ({ auth }) => {
           )}
         </Form>
       </div>
-    </Card>
+    </DirectoryCard>
   );
 };

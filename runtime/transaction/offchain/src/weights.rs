@@ -43,12 +43,12 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().writes(5))
 	}
 
-	/// L3 提现:余额校验、Currency transfer、DepositBalance/BankTotalDeposits 同步。 / L3 Cash withdrawal: balance verification, Currency transfer, DepositBalance/BankTotalDeposits synchronization.
+	/// L3 提现:存款及储备校验、执行费扣款及分账、转账和存款记账。 / L3 withdrawal: deposit and reserve checks, fee withdrawal and distribution, transfer, and deposit accounting.
 	fn withdraw() -> Weight {
-		Weight::from_parts(75_000_000, 0)
-			.saturating_add(Weight::from_parts(0, 7_000))
-			.saturating_add(T::DbWeight::get().reads(6))
-			.saturating_add(T::DbWeight::get().writes(5))
+		Weight::from_parts(180_000_000, 0)
+			.saturating_add(Weight::from_parts(0, 21_000))
+			.saturating_add(T::DbWeight::get().reads(18))
+			.saturating_add(T::DbWeight::get().writes(13))
 	}
 
 	/// L3 切换清算行:旧行余额清零校验 + 新行合法性校验 + 双索引改写。 / L3 Switching the clearing line: zero verification of the balance of the old bank + legality verification of the new bank + double index rewriting.
@@ -129,10 +129,10 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().writes(5))
 	}
 	fn withdraw() -> Weight {
-		Weight::from_parts(75_000_000, 0)
-			.saturating_add(Weight::from_parts(0, 7_000))
-			.saturating_add(RocksDbWeight::get().reads(6))
-			.saturating_add(RocksDbWeight::get().writes(5))
+		Weight::from_parts(180_000_000, 0)
+			.saturating_add(Weight::from_parts(0, 21_000))
+			.saturating_add(RocksDbWeight::get().reads(18))
+			.saturating_add(RocksDbWeight::get().writes(13))
 	}
 	fn switch_bank() -> Weight {
 		Weight::from_parts(70_000_000, 0)

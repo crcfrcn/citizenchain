@@ -137,6 +137,27 @@ pub const ROLE_CODE_REPRESENTATIVE: &[u8] = b"REPRESENTATIVE";
 pub const ROLE_CODE_COMMITTEE_MEMBER: &[u8] = b"COMMITTEE_MEMBER";
 /// 法定代表人岗位码，设一席且可空缺。 / Legal representative role code, with one seat that may be vacant.
 pub const ROLE_CODE_LEGAL_REPRESENTATIVE: &[u8] = b"LR";
+/// 总统府总统岗位。 / President of the Presidential Office.
+pub const ROLE_CODE_PRESIDENT: &[u8] = b"PRESIDENT";
+pub const ROLE_NAME_PRESIDENT: &[u8] = "总统".as_bytes();
+
+/// 总统府使用创世登记的唯一机构 CID。 / The Presidential Office uses its unique genesis CID.
+pub fn presidential_office_cid() -> &'static [u8] {
+    crate::cid::country::country_zf::COUNTRY_ZF
+        .iter()
+        .find(|entry| institution_code_from_cid_number(entry.cid_number) == Some(crate::cid::code::PRS))
+        .expect("COUNTRY_ZF must contain PRS").cid_number.as_bytes()
+}
+
+pub fn is_presidential_role(cid: &[u8], role: &[u8]) -> bool {
+    role == ROLE_CODE_PRESIDENT && cid == presidential_office_cid()
+}
+/// 每个已登记机构的系统管理员固定岗位。 / Fixed system administrator role for every registered institution.
+pub const ROLE_CODE_SYSTEM_ADMINISTRATOR: &[u8] = b"SYSTEM_ADINISTRATOR";
+pub const ROLE_NAME_SYSTEM_ADMINISTRATOR: &[u8] = "系统管理员".as_bytes();
+pub const SYSTEM_ADMINISTRATOR_SEATS: u32 = 4;
+/// 同一区块读取固定系统管理员岗位的 Runtime 接口。 / Runtime API for the fixed system administrator role at the selected block.
+pub const SYSTEM_ADMINISTRATOR_API: &str = "InstitutionApi_system_administrator";
 /// 局长或董事岗位码，展示名称按机构区分。 / Director role code. Its display name depends on the institution.
 pub const ROLE_CODE_DIRECTOR: &[u8] = b"DIRECTOR";
 
@@ -276,6 +297,27 @@ pub fn member_composition_by_identity(
 /// 国家立法院的两个组成机构。 / The two houses of the national legislature.
 pub fn national_legislature_components() -> [SingletonInstitution; 2] {
     [singleton_from_lf(NSN), singleton_from_lf(NRP)]
+}
+
+/// 市注册局的正式专员岗位。任职与业务辖区另行校验。
+pub const ROLE_CODE_CITY_REGISTRY_COMMISSIONER: &[u8] = b"CITY_REGISTRY_COMMISSIONER";
+pub const ROLE_NAME_CITY_REGISTRY_COMMISSIONER: &[u8] = "市注册局专员".as_bytes();
+
+/// 识别可直接办理登记业务的正式专员岗位。
+pub fn is_registry_commissioner_role(registry: &[u8], role: &[u8]) -> bool {
+    use crate::cid::{code, number};
+    let Ok(parts) = number::parse_cid_number_parts_bytes(registry) else {
+        return false;
+    };
+    if parts.institution == code::FRG {
+        return registry == governance_skeleton::federal_registry_institution().cid_number.as_bytes()
+            && code::PROVINCE_CODE_INFOS.iter().any(|province| {
+                governance_skeleton::province_commissioner_role_code(province.province_code) == role
+            });
+    }
+    parts.institution == *b"CREG"
+        && role == ROLE_CODE_CITY_REGISTRY_COMMISSIONER
+        && number::cid_scope_codes(registry).is_ok_and(|(_, city)| city != *b"000")
 }
 
 /// 检查注册局岗位的辖区。调用方另验任职和权限。 / Check the registry role’s jurisdiction. Callers check appointment and authority.

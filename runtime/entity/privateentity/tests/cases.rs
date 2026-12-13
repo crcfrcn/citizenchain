@@ -102,8 +102,7 @@ fn private_dynamic_role_is_authorized_only_for_assigned_admin() {
 fn private_legal_representative_role_is_unique_and_allows_zero_or_one_assignment() {
     new_test_ext().execute_with(|| {
         use entitybase::{
-            InstitutionLegalRepresentativeChange, InstitutionRoleAssignmentChange,
-            InstitutionRoleMutation, RolePermissionOperation,
+            InstitutionLegalRepresentativeChange, InstitutionRoleMutation, RolePermissionOperation,
         };
 
         let cid_number = generated_cid("private-lr", "SFLP");
@@ -146,136 +145,75 @@ fn private_legal_representative_role_is_unique_and_allows_zero_or_one_assignment
         );
 
         let lr_code = primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec();
-        assert_ok!(PrivateEntity::apply_institution_governance_result(
-            entitybase::InstitutionGovernanceResult {
-                institution_code: code,
-                cid_number: cid_number.to_vec(),
-                proposal_id: 53,
-                role_mutations: vec![],
-                assignment_changes: vec![InstitutionRoleAssignmentChange {
-                    role_code: lr_code.clone(),
-                    assignments: vec![governance_assignment(admin(1))],
-                }],
-                legal_representative_change: Some(InstitutionLegalRepresentativeChange::Set {
-                    family_name: "张".as_bytes().to_vec(),
-                    given_name: "三".as_bytes().to_vec(),
-                    person_cid: fixture_person(&admin(1), "CTZN").to_vec(),
-                }),
-                result_source_ref: b"proposal-53".to_vec(),
-            }
-        ));
+        use entitybase::institution_governance::InstitutionAppointment;
+        pallet::InstitutionRegistrarByCid::<Test>::insert(
+            &cid_number, pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap(),
+        );
+        let change = InstitutionLegalRepresentativeChange::Set {
+            family_name: "张".as_bytes().to_vec(),
+            given_name: "三".as_bytes().to_vec(),
+            person_cid: fixture_person(&admin(1), "CTZN").to_vec(),
+        };
+        assert_ok!(register_private_representative(&cid_number, change));
         assert_eq!(
             pallet::InstitutionRoleAssignments::<Test>::get(
                 &cid_number,
                 crate::RoleCodeOf::try_from(lr_code.clone()).expect("LR code fits"),
-            )
-            .len(),
+            ).len(),
             1
         );
-
         assert_noop!(PrivateEntity::apply_institution_governance_result(
             entitybase::InstitutionGovernanceResult {
-                institution_code: code,
-                cid_number: cid_number.to_vec(),
-                proposal_id: 54,
+                institution_code: code, cid_number: cid_number.to_vec(), proposal_id: 54,
                 role_mutations: vec![],
-                assignment_changes: vec![InstitutionRoleAssignmentChange {
-                    role_code: lr_code,
-                    assignments: vec![],
-                }],
+                assignment_changes: vec![],
                 legal_representative_change: Some(InstitutionLegalRepresentativeChange::Clear),
                 result_source_ref: b"proposal-54".to_vec(),
-            }), Error::<Test>::EmptyLegalRepresentativeCidNumber
-        );
-        let institution =
-            pallet::Institutions::<Test>::get(&cid_number).expect("private institution remains");
-        assert!(institution.legal_representative.is_some());
+            }), Error::<Test>::RegistrationRoleChangeDenied);
+        assert_ok!(register_private_representative(&cid_number, InstitutionLegalRepresentativeChange::Clear));
+        assert!(pallet::Institutions::<Test>::get(&cid_number).unwrap().legal_representative.is_none());
+        let read = InstitutionAppointment::Representative(InstitutionLegalRepresentativeChange::Clear);
+        assert!(PrivateEntity::appointment_state_hash(&cid_number, &read).is_some());
+
     });
 }
 
 
+fn register_private_representative(
+    cid: &pallet::CidNumberOf<Test>,
+    change: entitybase::InstitutionLegalRepresentativeChange,
+) -> frame_support::dispatch::DispatchResult {
+    use entitybase::institution_governance::{AppointmentRequest, InstitutionAppointment};
+    let actor = pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap();
+    let change = InstitutionAppointment::Representative(change);
+    let expected = PrivateEntity::appointment_state_hash(cid, &change).unwrap();
+    PrivateEntity::appoint_institution(
+        RuntimeOrigin::signed(registrar()), cid.clone(), actor,
+        b"REGISTRY-ROLE".to_vec().try_into().unwrap(),
+        AppointmentRequest { change, expected, expires_at: u64::MAX },
+    )
+}
+
 #[test]
 fn operation_phase_requires_complete_legal_representative() {
     new_test_ext().execute_with(|| {
-        use entitybase::{InstitutionLegalRepresentativeChange, InstitutionRoleAssignmentChange};
-        let cid_number = generated_cid("private-lr-operation", "SFLP");
-        let code = code_bytes("SFLP");
-        assert_ok!(create_institution(
-            cid_number.clone(),
-            code,
-            initial_accounts(&[
-                (crate::RESERVED_NAME_MAIN, 0),
-                (crate::RESERVED_NAME_PAY, 0),
-            ]),
-        ));
-        let lr_code = primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec();
+        use entitybase::InstitutionLegalRepresentativeChange::Set;
+        let cid = generated_cid("private-lr-operation", "SFLP");
+        assert_ok!(create_institution(cid.clone(), code_bytes("SFLP"),
+            initial_accounts(&[(crate::RESERVED_NAME_MAIN, 0), (crate::RESERVED_NAME_PAY, 0)])));
         set_operation_phase(true);
-
-        // 运行期:空姓名 → 拒。 / Running period: empty name → reject.
-        assert_noop!(
-            PrivateEntity::apply_institution_governance_result(
-                entitybase::InstitutionGovernanceResult {
-                    institution_code: code,
-                    cid_number: cid_number.to_vec(),
-                    proposal_id: 61,
-                    role_mutations: vec![],
-                    assignment_changes: vec![InstitutionRoleAssignmentChange {
-                        role_code: lr_code.clone(),
-                        assignments: vec![governance_assignment(admin(1))],
-                    }],
-                    legal_representative_change: Some(InstitutionLegalRepresentativeChange::Set {
-                        family_name: vec![],
-                        given_name: "三".as_bytes().to_vec(),
-                        person_cid: fixture_person(&admin(1), "CTZN").to_vec(),
-                    }),
-                    result_source_ref: b"proposal-61".to_vec(),
-                }
-            ),
-            Error::<Test>::EmptyLegalRepresentativeName
+        pallet::InstitutionRegistrarByCid::<Test>::insert(
+            &cid, pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap(),
         );
-
-        // 运行期:空 CID → 拒。 / Running period: empty CID → reject.
-        assert_noop!(
-            PrivateEntity::apply_institution_governance_result(
-                entitybase::InstitutionGovernanceResult {
-                    institution_code: code,
-                    cid_number: cid_number.to_vec(),
-                    proposal_id: 62,
-                    role_mutations: vec![],
-                    assignment_changes: vec![InstitutionRoleAssignmentChange {
-                        role_code: lr_code.clone(),
-                        assignments: vec![governance_assignment(admin(1))],
-                    }],
-                    legal_representative_change: Some(InstitutionLegalRepresentativeChange::Set {
-                        family_name: "张".as_bytes().to_vec(),
-                        given_name: "三".as_bytes().to_vec(),
-                        person_cid: vec![],
-                    }),
-                    result_source_ref: b"proposal-62".to_vec(),
-                }
-            ),
-            Error::<Test>::InvalidAssignmentPerson
-        );
-
-        // 运行期:四要素齐全 → Ok。 / Operation period: Four elements are complete → Ok.
-        assert_ok!(PrivateEntity::apply_institution_governance_result(
-            entitybase::InstitutionGovernanceResult {
-                institution_code: code,
-                cid_number: cid_number.to_vec(),
-                proposal_id: 63,
-                role_mutations: vec![],
-                assignment_changes: vec![InstitutionRoleAssignmentChange {
-                    role_code: lr_code,
-                    assignments: vec![governance_assignment(admin(1))],
-                }],
-                legal_representative_change: Some(InstitutionLegalRepresentativeChange::Set {
-                    family_name: "张".as_bytes().to_vec(),
-                    given_name: "三".as_bytes().to_vec(),
-                    person_cid: fixture_person(&admin(1), "CTZN").to_vec(),
-                }),
-                result_source_ref: b"proposal-63".to_vec(),
-            }
-        ));
+        let person = fixture_person(&admin(1), "CTZN").to_vec();
+        let change = |name: Vec<u8>, person_cid| Set {
+            family_name: name, given_name: "三".as_bytes().to_vec(), person_cid,
+        };
+        assert_noop!(register_private_representative(&cid, change(vec![], person.clone())),
+            Error::<Test>::EmptyLegalRepresentativeName);
+        assert_noop!(register_private_representative(&cid, change("张".as_bytes().to_vec(), vec![])),
+            Error::<Test>::InvalidAssignmentPerson);
+        assert_ok!(register_private_representative(&cid, change("张".as_bytes().to_vec(), person)));
     });
 }
 
@@ -943,200 +881,123 @@ fn policy_action(role: &crate::RoleCodeOf) -> entitybase::InstitutionPolicyActio
     }
 }
 
-fn policy_proposer() -> crate::RoleCodeOf {
-    b"TEST_CLOSE_ROLE".to_vec().try_into().unwrap()
+fn configuration_signers(cid: &pallet::CidNumberOf<Test>) {
+    use primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR;
+    let legal = fixture_person(&admin(1), "CTZN");
+    let other = fixture_person(&admin(2), "CTZN");
+    assert_ok!(PrivateEntity::appoint_representative(cid, entitybase::InstitutionLegalRepresentativeChange::Set {
+        family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(), person_cid: legal.to_vec(),
+    }, [1; 32]));
+    let role = crate::RoleCodeOf::try_from(ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec()).unwrap();
+    let rows: crate::institution::role::RoleAssignmentsOf<Test> = [legal, other].into_iter()
+        .map(|person_cid| InstitutionAssignment {
+            cid_number: cid.clone(), person_cid, role_code: role.clone(), term_start: 0, term_end: 0,
+            assignment_status: InstitutionAssignmentStatus::Active,
+            assignment_source: InstitutionAssignmentSource::NominationAppointment,
+            assignment_source_ref: vec![1].try_into().unwrap(),
+        }).collect::<Vec<_>>().try_into().unwrap();
+    pallet::InstitutionRoleAssignments::<Test>::insert(cid, role, rows);
 }
-fn policy_cast(wallet: AccountId32, id: u128) -> sp_runtime::DispatchResult {
-    InternalVote::cast(
-        RuntimeOrigin::signed(wallet),
-        id,
-        internalvote::InternalVoteTicketClaim::InstitutionRole(policy_proposer()),
-        true,
+
+fn configuration_request(
+    cid: &pallet::CidNumberOf<Test>,
+    policy: entitybase::InstitutionPolicyAction,
+) -> entitybase::institution_governance::ConfigurationRequest {
+    use entitybase::institution_governance::{ConfigurationRequest, InstitutionConfiguration};
+    ConfigurationRequest {
+        change: InstitutionConfiguration {
+            role_mutations: vec![], assignment_changes: vec![], policy: Some(policy), payout: None,
+        },
+        expected: PrivateEntity::configuration_state(cid).unwrap().hash,
+        expires_at: u64::MAX,
+    }
+}
+
+fn configuration_proof(
+    cid: &pallet::CidNumberOf<Test>,
+    request: &entitybase::institution_governance::ConfigurationRequest,
+    index: u8,
+    role: &[u8],
+) -> entitybase::institution_governance::RoleApproval<AccountId32> {
+    use entitybase::institution_governance::{configuration_message, ConfigurationSigner, RoleApproval};
+    let signer = admin(index);
+    let occupant = ConfigurationSigner { role: role.to_vec(), person: fixture_person(&signer, "CTZN").to_vec() };
+    let digest = configuration_message(&System::block_hash(0), cid, request, &occupant);
+    let signature = {
+        digest.to_vec()
+    };
+    RoleApproval { role: role.to_vec(), signer, signature }
+}
+
+fn configure_policy(
+    cid: &pallet::CidNumberOf<Test>,
+    policy: entitybase::InstitutionPolicyAction,
+) -> sp_runtime::DispatchResult {
+    let request = configuration_request(cid, policy);
+    let approvals = vec![
+        configuration_proof(cid, &request, 1, b"LR"),
+        configuration_proof(cid, &request, 1, primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR),
+    ];
+    PrivateEntity::configure_institution(
+        RuntimeOrigin::signed(admin(1)), cid.clone(), b"LR".to_vec().try_into().unwrap(),
+        request, approvals,
     )
-}
-fn policy_execute() {
-    <VotingEngine as frame_support::traits::Hooks<u64>>::on_initialize(System::block_number());
 }
 
 #[test]
-fn policy_rejects_empty_permissions_bad_threshold_stale_state_and_non_actor_atomically() {
+fn configuration_requires_a_majority_and_representative_even_when_one_person_holds_two_roles() {
+    use primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN;
     new_test_ext().execute_with(|| {
-        let (cid, role) = policy_fixture("policy-errors");
-        let state = PrivateEntity::registration_state_hash(&cid).unwrap();
-        assert_noop!(
-            PrivateEntity::propose_institution_policy(
-                RuntimeOrigin::signed(admin(9)),
-                cid.clone(),
-                policy_action(&role),
-                policy_proposer(),
-                state
-            ),
-            Error::<Test>::PermissionDenied
+        let (cid, role) = policy_fixture("configuration-quorum");
+        configuration_signers(&cid);
+        let request = configuration_request(&cid, policy_action(&role));
+        let legal = configuration_proof(&cid, &request, 1, b"LR");
+        let admin_partner = configuration_proof(&cid, &request, 1, ADMIN);
+        let other = configuration_proof(&cid, &request, 2, ADMIN);
+        let execute = |request, approvals| PrivateEntity::configure_institution(
+            RuntimeOrigin::signed(admin(1)), cid.clone(), b"LR".to_vec().try_into().unwrap(), request, approvals,
         );
-        assert_noop!(
-            PrivateEntity::propose_institution_policy(
-                RuntimeOrigin::signed(admin(1)),
-                cid.clone(),
-                policy_action(&role),
-                policy_proposer(),
-                [0; 32]
-            ),
-            Error::<Test>::StalePolicyState
-        );
+        assert_eq!(PrivateEntity::configuration_state(&cid).unwrap().signers.len(), 3);
+        assert_noop!(execute(request.clone(), vec![legal.clone()]), Error::<Test>::PermissionDenied);
+        assert_noop!(execute(request.clone(), vec![admin_partner.clone(), other]), Error::<Test>::PermissionDenied);
+        assert_noop!(execute(request.clone(), vec![legal.clone(), legal.clone()]), Error::<Test>::PermissionDenied);
+        let mut tampered = request.clone();
+        tampered.change.policy.as_mut().unwrap().threshold = Some(3);
+        assert_noop!(execute(tampered, vec![legal.clone(), admin_partner.clone()]), Error::<Test>::PermissionDenied);
+        let mut expired = request.clone();
+        expired.expires_at = 0;
+        assert_noop!(execute(expired, vec![legal.clone(), admin_partner.clone()]), Error::<Test>::StalePolicyState);
+
+        let before = VotingEngine::next_proposal_id();
+        assert_ok!(execute(request.clone(), vec![legal.clone(), admin_partner.clone()]));
+        assert_eq!(VotingEngine::next_proposal_id(), before);
+        assert_eq!(pallet::ConfigurationRevision::<Test>::get(&cid), 1);
+        assert_noop!(execute(request, vec![legal, admin_partner]), Error::<Test>::StalePolicyState);
+    });
+}
+
+#[test]
+fn configuration_policy_rejects_invalid_permissions_and_funding_threshold_atomically() {
+    new_test_ext().execute_with(|| {
+        let (cid, role) = policy_fixture("configuration-validation");
+        configuration_signers(&cid);
+        let state = PrivateEntity::configuration_state(&cid).unwrap();
         let mut empty = policy_action(&role);
         empty.permission_changes[0].permissions.clear();
-        assert_noop!(
-            PrivateEntity::propose_institution_policy(
-                RuntimeOrigin::signed(admin(1)),
-                cid.clone(),
-                empty,
-                policy_proposer(),
-                state
-            ),
-            Error::<Test>::RolePermissionsEmpty
-        );
+        assert_noop!(configure_policy(&cid, empty), Error::<Test>::RolePermissionsEmpty);
         let mut duplicate = policy_action(&role);
         let permission = duplicate.permission_changes[0].permissions[0].clone();
         duplicate.permission_changes[0].permissions.push(permission);
-        assert_noop!(
-            PrivateEntity::propose_institution_policy(
-                RuntimeOrigin::signed(admin(1)),
-                cid.clone(),
-                duplicate,
-                policy_proposer(),
-                state
-            ),
-            Error::<Test>::DuplicateRolePermission
-        );
+        assert_noop!(configure_policy(&cid, duplicate), Error::<Test>::DuplicateRolePermission);
         for threshold in [0, 1, 4] {
-            let mut action = policy_action(&role);
-            action.threshold = Some(threshold);
-            assert_noop!(
-                PrivateEntity::propose_institution_policy(
-                    RuntimeOrigin::signed(admin(1)),
-                    cid.clone(),
-                    action,
-                    policy_proposer(),
-                    state
-                ),
-                Error::<Test>::InvalidThreshold
-            );
+            let mut policy = policy_action(&role);
+            policy.threshold = Some(threshold);
+            assert_noop!(configure_policy(&cid, policy), Error::<Test>::InvalidThreshold);
         }
         let mut fixed = policy_action(&role);
         fixed.permission_changes[0].role_code = b"LR".to_vec();
-        assert_noop!(
-            PrivateEntity::propose_institution_policy(
-                RuntimeOrigin::signed(admin(1)),
-                cid.clone(),
-                fixed,
-                policy_proposer(),
-                state
-            ),
-            Error::<Test>::InstitutionPolicyDenied
-        );
-        assert_eq!(PrivateEntity::registration_state_hash(&cid).unwrap(), state);
-        assert_eq!(VotingEngine::next_proposal_id(), 0);
-    });
-}
-
-#[test]
-fn policy_uses_old_people_and_threshold_then_executes_after_passed() {
-    new_test_ext().execute_with(|| {
-        let (cid, role) = policy_fixture("policy-execute");
-        let state = PrivateEntity::registration_state_hash(&cid).unwrap();
-        assert_ok!(PrivateEntity::propose_institution_policy(
-            RuntimeOrigin::signed(admin(1)),
-            cid.clone(),
-            policy_action(&role),
-            policy_proposer(),
-            state
-        ));
-        let id = VotingEngine::next_proposal_id() - 1;
-        assert_eq!(
-            internalvote::InternalThresholdSnapshot::<Test>::get(id),
-            Some(2)
-        );
-        assert_eq!(
-            pallet::InstitutionRolePermissions::<Test>::get(&cid, &role).len(),
-            2
-        );
-        let old = admin(2);
-        let current = admin(8);
-        let person = fixture_person(&old, "CTZN");
-        PEOPLE.with(|people| {
-            people.borrow_mut().insert(person, current.clone());
-        });
-        assert!(policy_cast(old, id).is_err());
-        assert_ok!(policy_cast(current.clone(), id));
-        assert!(policy_cast(current, id).is_err());
-        assert_eq!(
-            VotingEngine::proposals(id).unwrap().status,
-            engingcore::STATUS_PASSED
-        );
-        assert_eq!(
-            pallet::InstitutionRolePermissions::<Test>::get(&cid, &role).len(),
-            2
-        );
-        policy_execute();
-        assert_eq!(
-            VotingEngine::proposals(id).unwrap().status,
-            engingcore::STATUS_EXECUTED
-        );
-        assert_eq!(
-            pallet::InstitutionRolePermissions::<Test>::get(&cid, &role).len(),
-            3
-        );
-        assert!(pallet::InstitutionRoles::<Test>::contains_key(&cid, &role));
-        assert_eq!(
-            pallet::InstitutionRoleAssignments::<Test>::get(&cid, &role).len(),
-            3
-        );
-    });
-}
-
-#[test]
-fn stale_policy_is_fatal_and_uses_existing_terminal_cleanup() {
-    new_test_ext().execute_with(|| {
-        let (cid, role) = policy_fixture("policy-stale");
-        let state = PrivateEntity::registration_state_hash(&cid).unwrap();
-        assert_ok!(PrivateEntity::propose_institution_policy(
-            RuntimeOrigin::signed(admin(1)),
-            cid.clone(),
-            policy_action(&role),
-            policy_proposer(),
-            state
-        ));
-        let id = VotingEngine::next_proposal_id() - 1;
-        assert_ok!(PrivateEntity::apply_institution_governance_result(
-            entitybase::InstitutionGovernanceResult {
-                institution_code: code_bytes("SFLP"),
-                cid_number: cid.to_vec(),
-                proposal_id: 901,
-                role_mutations: vec![entitybase::InstitutionRoleMutation::Rename {
-                    role_code: role.to_vec(),
-                    role_name: b"Renamed treasury".to_vec()
-                }],
-                assignment_changes: vec![entitybase::InstitutionRoleAssignmentChange {
-                    role_code: policy_proposer().to_vec(),
-                    assignments: vec![policy_assignment(admin(3)), policy_assignment(admin(4))]
-                }],
-                legal_representative_change: None,
-                result_source_ref: b"proposal-901".to_vec(),
-            }
-        ));
-        assert_ok!(policy_cast(admin(2), id));
-        policy_execute();
-        assert_eq!(
-            VotingEngine::proposals(id).unwrap().status,
-            engingcore::STATUS_EXECUTION_FAILED
-        );
-        assert_eq!(
-            pallet::InstitutionRolePermissions::<Test>::get(&cid, &role).len(),
-            2
-        );
-        assert!(!engingcore::ProposalExecutionRetryStates::<Test>::contains_key(id));
-        assert!(!engingcore::PendingProposalExecutions::<Test>::contains_key(id));
-        assert!(engingcore::ScheduledCleanupTail::<Test>::get() > 0);
+        assert_noop!(configure_policy(&cid, fixed), Error::<Test>::InstitutionPolicyDenied);
+        assert_eq!(PrivateEntity::configuration_state(&cid).unwrap(), state);
     });
 }
 
@@ -1247,16 +1108,10 @@ fn configure_is_atomic_for_capacity_term_and_stop_and_delete() {
             }]
         )));
         assert!(PrivateEntity::snapshot_role_persons(&cid, &role).is_empty());
-        assert_ok!(PrivateEntity::propose_institution_policy(
-            RuntimeOrigin::signed(admin(1)),
-            cid.clone(),
-            entitybase::InstitutionPolicyAction {
-                permission_changes: vec![],
-                threshold: Some(2)
-            },
-            policy_proposer(),
-            PrivateEntity::registration_state_hash(&cid).unwrap()
-        ));
+        configuration_signers(&cid);
+        assert_ok!(configure_policy(&cid, entitybase::InstitutionPolicyAction {
+            permission_changes: vec![], threshold: Some(2),
+        }));
         assert_ok!(PrivateEntity::apply_institution_governance_result(
             entitybase::InstitutionGovernanceResult {
                 institution_code: code_bytes("SFLP"),
@@ -1276,25 +1131,15 @@ fn configure_is_atomic_for_capacity_term_and_stop_and_delete() {
 }
 
 #[test]
-fn policy_missing_binding_cannot_reduce_denominator() {
+fn configuration_cannot_apply_funding_policy_with_an_unbound_business_voter() {
     new_test_ext().execute_with(|| {
-        let (cid, role) = policy_fixture("policy-binding");
+        let (cid, role) = policy_fixture("configuration-binding");
+        configuration_signers(&cid);
         let person = fixture_person(&admin(0), "CTZN");
-        PEOPLE.with(|people| {
-            people.borrow_mut().remove(&person);
-        });
-        let state = PrivateEntity::registration_state_hash(&cid).unwrap();
-        assert_noop!(
-            PrivateEntity::propose_institution_policy(
-                RuntimeOrigin::signed(admin(1)),
-                cid.clone(),
-                policy_action(&role),
-                policy_proposer(),
-                state
-            ),
-            Error::<Test>::InvalidAssignmentPerson
-        );
-        assert_eq!(PrivateEntity::registration_state_hash(&cid).unwrap(), state);
+        PEOPLE.with(|people| { people.borrow_mut().remove(&person); });
+        let state = PrivateEntity::configuration_state(&cid).unwrap();
+        assert_noop!(configure_policy(&cid, policy_action(&role)), Error::<Test>::InvalidAssignmentPerson);
+        assert_eq!(PrivateEntity::configuration_state(&cid).unwrap(), state);
     });
 }
 
@@ -1326,134 +1171,33 @@ fn common_threshold_rejects_disjoint_electorates_without_partial_roles() {
 }
 
 #[test]
-fn first_registration_rejects_empty_chain_rights_and_rolls_back_incomplete_governance() {
+fn existing_institution_has_fixed_system_administrator_without_storage_writes() {
     new_test_ext().execute_with(|| {
-        let (cid, _) = policy_fixture("policy-registration");
-        pallet::InstitutionRegistrarByCid::<Test>::insert(&cid, pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap());
-        let codes = pallet::InstitutionRoles::<Test>::iter_prefix(&cid)
-            .map(|(code, _)| code)
-            .collect::<Vec<_>>();
-        for code in codes {
-            if code.as_slice() != b"LR" {
-                pallet::InstitutionRoles::<Test>::remove(&cid, &code);
-                pallet::InstitutionRolePermissions::<Test>::remove(&cid, &code);
-                pallet::InstitutionRoleAssignments::<Test>::remove(&cid, &code);
-            }
-        }
-        pallet::InstitutionGovernanceThresholds::<Test>::remove(&cid);
+        let (cid, _) = policy_fixture("fixed-system-administrator");
         let state = PrivateEntity::registration_state_hash(&cid).unwrap();
-        let used = pallet::UsedRoleCodes::<Test>::iter_prefix(&cid).collect::<Vec<_>>();
-        let action = |operations: Vec<entitybase::RolePermissionOperation>| {
-            entitybase::InstitutionRoleRegistration {
-                role_mutations: vec![entitybase::InstitutionRoleMutation::Create {
-                    role_name: b"Initial native governance".to_vec(),
-                    term_required: false,
-                    seats: 2,
-                    permissions: operations
-                        .into_iter()
-                        .map(|operation| entitybase::RolePermissionSpec {
-                            business_action_id: entitybase::BusinessActionId {
-                                module_tag: crate::MODULE_TAG.to_vec(),
-                                action_code: 3,
-                            },
-                            operation,
-                        })
-                        .collect(),
-                    assignments: [admin(1), admin(2)]
-                        .into_iter()
-                        .map(|wallet| {
-                            let mut target = policy_assignment(wallet);
-                            target.assignment_source =
-                                entitybase::InstitutionAssignmentSource::Registry;
-                            target.assignment_source_ref.clear();
-                            target
-                        })
-                        .collect(),
-                }],
-                assignment_changes: vec![],
-            }
-        };
-        let register = |action, hash, threshold| {
-            PrivateEntity::register_institution_roles(
-                RuntimeOrigin::signed(registrar()),
-                cid.clone(),
-                action,
-                b"GD001-FRG00-000000001-2026".to_vec(),
-                b"REGISTRY-ROLE".to_vec(),
-                hash,
-                threshold,
-            )
-        };
-        assert_noop!(
-            register(action(vec![]), state, Some(2)),
-            Error::<Test>::RolePermissionsEmpty
-        );
-        assert_noop!(
-            register(
-                action(vec![entitybase::RolePermissionOperation::Propose]),
-                state,
-                Some(2)
-            ),
-            Error::<Test>::InvalidThreshold
-        );
-        let mut oversized = action(vec![
-            entitybase::RolePermissionOperation::Propose,
-            entitybase::RolePermissionOperation::Vote,
-        ]);
-        if let entitybase::InstitutionRoleMutation::Create {
-            seats, assignments, ..
-        } = &mut oversized.role_mutations[0]
-        {
-            *seats = 6;
-            *assignments = (0..6)
-                .map(|n| {
-                    let mut target = policy_assignment(admin(n));
-                    target.assignment_source = entitybase::InstitutionAssignmentSource::Registry;
-                    target.assignment_source_ref.clear();
-                    target
-                })
-                .collect();
-        }
-        let mut second = oversized.role_mutations[0].clone();
-        if let entitybase::InstitutionRoleMutation::Create { role_name, .. } = &mut second {
-            *role_name = b"Other initial governance".to_vec();
-        }
-        oversized.role_mutations.push(second);
-        assert_noop!(
-            register(oversized, state, Some(7)),
-            Error::<Test>::TooManyInstitutionAssignments
-        );
+        let fixed = PrivateEntity::system_administrator(&cid).unwrap();
+        assert_eq!(fixed.role_code.as_slice(), b"SYSTEM_ADINISTRATOR");
+        assert_eq!(fixed.role_name.as_slice(), "系统管理员".as_bytes());
+        assert_eq!(fixed.seats, 4);
+        assert!(!pallet::InstitutionRoles::<Test>::contains_key(&cid, &fixed.role_code));
+        assert!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).is_empty());
+        assert!(PrivateEntity::system_administrator(b"unknown").is_none());
         assert_eq!(PrivateEntity::registration_state_hash(&cid).unwrap(), state);
-        assert_eq!(
-            pallet::UsedRoleCodes::<Test>::iter_prefix(&cid).collect::<Vec<_>>(),
-            used
-        );
-        assert_eq!(
-            pallet::InstitutionRoles::<Test>::iter_prefix(&cid).count(),
-            1
-        );
-        assert_ok!(register(
-            action(vec![
-                entitybase::RolePermissionOperation::Propose,
-                entitybase::RolePermissionOperation::Vote
-            ]),
-            state,
-            Some(2)
-        ));
-        assert_eq!(
-            pallet::InstitutionGovernanceThresholds::<Test>::get(&cid),
-            Some(2)
+        pallet::InstitutionRegistrarByCid::<Test>::insert(
+            &cid, pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap(),
         );
         assert_noop!(
-            register(
+            PrivateEntity::register_institution_roles(
+                RuntimeOrigin::signed(registrar()), cid.clone(),
                 entitybase::InstitutionRoleRegistration {
-                    role_mutations: vec![],
-                    assignment_changes: vec![]
+                    assignment_changes: vec![entitybase::InstitutionRoleAssignmentChange {
+                        role_code: fixed.role_code.to_vec(),
+                        assignments: vec![],
+                    }],
                 },
-                PrivateEntity::registration_state_hash(&cid).unwrap(),
-                Some(2)
+                b"GD001-FRG00-000000001-2026".to_vec(), b"REGISTRY-ROLE".to_vec(), state,
             ),
-            Error::<Test>::AlreadyInitialized
+            Error::<Test>::RegistrationRoleChangeDenied
         );
     });
 }
@@ -1462,17 +1206,12 @@ fn first_registration_rejects_empty_chain_rights_and_rolls_back_incomplete_gover
 fn policy_rejects_oversized_changes_and_permission_sets_without_writes() {
     new_test_ext().execute_with(|| {
         let (cid, role) = policy_fixture("policy-capacity");
+        configuration_signers(&cid);
         let state = PrivateEntity::registration_state_hash(&cid).unwrap();
         let mut action = policy_action(&role);
         action.permission_changes = vec![action.permission_changes[0].clone(); 65];
         assert_noop!(
-            PrivateEntity::propose_institution_policy(
-                RuntimeOrigin::signed(admin(1)),
-                cid.clone(),
-                action,
-                policy_proposer(),
-                state
-            ),
+            configure_policy(&cid, action),
             Error::<Test>::TooManyGovernanceChanges
         );
         let mut action = policy_action(&role);
@@ -1486,13 +1225,7 @@ fn policy_rejects_oversized_changes_and_permission_sets_without_writes() {
             })
             .collect();
         assert_noop!(
-            PrivateEntity::propose_institution_policy(
-                RuntimeOrigin::signed(admin(1)),
-                cid.clone(),
-                action,
-                policy_proposer(),
-                state
-            ),
+            configure_policy(&cid, action),
             Error::<Test>::TooManyRolePermissions
         );
         assert_eq!(PrivateEntity::registration_state_hash(&cid).unwrap(), state);
@@ -1500,20 +1233,19 @@ fn policy_rejects_oversized_changes_and_permission_sets_without_writes() {
 }
 
 #[test]
-fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_governance() {
+fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_representative() {
     new_test_ext().execute_with(|| {
         let cid = generated_cid("direct-registry-private", "SFLP");
         let actor = pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap();
         let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
         let first = fixture_person(&admin(1), "CTZN").to_vec();
-        let second = fixture_person(&admin(2), "CTZN").to_vec();
         let mut payload = entitybase::institution_governance::NewInstitutionRegistration {
             names: core::array::from_fn(|_| b"Registered institution".to_vec()),
             town_code: vec![], parent_cid: None,
             representative: entitybase::LegalRepresentative {
-                family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(), person_cid: first.clone(),
+                family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(), person_cid: vec![0; 33],
             },
-            governance_members: vec![first.clone(), first],
+
         };
         let proposal_before = VotingEngine::next_proposal_id();
         let result = PrivateEntity::register_institution(
@@ -1523,12 +1255,15 @@ fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_gove
         assert!(!pallet::Institutions::<Test>::contains_key(&cid));
         assert!(!pallet::InstitutionRegistrarByCid::<Test>::contains_key(&cid));
         assert!(pallet::InstitutionAccounts::<Test>::iter_prefix(&cid).next().is_none());
-        payload.governance_members[1] = second;
+        payload.representative.person_cid = first;
         assert_ok!(PrivateEntity::register_institution(
             RuntimeOrigin::signed(registrar()), cid.clone(), payload, actor.clone(), role,
         ));
         assert_eq!(pallet::InstitutionRegistrarByCid::<Test>::get(&cid), Some(actor));
-        assert_eq!(pallet::InstitutionGovernanceThresholds::<Test>::get(&cid), Some(2));
+        assert_eq!(pallet::InstitutionGovernanceThresholds::<Test>::get(&cid), None);
+        let fixed = PrivateEntity::system_administrator(&cid).unwrap();
+        assert_eq!(fixed.seats, 4);
+        assert!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).is_empty());
         assert_eq!(VotingEngine::next_proposal_id(), proposal_before);
     });
 }
@@ -1545,7 +1280,6 @@ fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
             pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap();
         let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
         let rep = fixture_person(&admin(1), "CTZN").to_vec();
-        let member = fixture_person(&admin(2), "CTZN").to_vec();
         for (cid, name) in [
             (first.clone(), b"First".as_slice()),
             (second.clone(), b"Second".as_slice()),
@@ -1559,7 +1293,7 @@ fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
                     given_name: b"Ming".to_vec(),
                     person_cid: rep.clone(),
                 },
-                governance_members: vec![rep.clone(), member.clone()],
+
             };
             assert_ok!(PrivateEntity::register_institution(
                 RuntimeOrigin::signed(registrar()),

@@ -276,11 +276,40 @@ pub fn fetch_roles_at(cid: &str, at: &str) -> Result<Option<InstitutionRolesStat
         "InstitutionRoles",
         &[cid.as_bytes().to_vec().encode()],
     );
-    let mut roles = BTreeMap::new();
-    let mut people = BTreeMap::new();
+    let mut definitions = Vec::new();
     for key in keys_at(&prefix, at)? {
         let raw = nodeclient::query::fetch_storage_at(&key, at)?.ok_or("同块岗位值缺失")?;
-        let role: RawRole = decode_exact(&raw, "InstitutionRoles")?;
+        definitions.push(decode_exact::<RawRole>(&raw, "InstitutionRoles")?);
+    }
+    // 读取写入该状态的 Runtime，和链上中国使用同一个生效边界。 / Use the runtime that wrote the state, matching the OnChina activation boundary.
+    let header = nodeclient::signing::rpc_post("chain_getHeader", serde_json::json!([at]))?;
+    let writer = if header["number"].as_str() == Some("0x0") {
+        at
+    } else {
+        header["parentHash"].as_str().ok_or("链上区块父哈希缺失")?
+    };
+    let version = nodeclient::signing::rpc_post(
+        "state_getRuntimeVersion", serde_json::json!([writer]),
+    )?;
+    let apis = version["apis"].as_array().ok_or("链上 Runtime API 列表无效")?;
+    let api = format!("0x{}", hex::encode(sp_crypto_hashing::blake2_64(b"InstitutionApi")));
+    if apis.iter().any(|entry| entry[0].as_str() == Some(api.as_str())) {
+        let fixed = nodeclient::signing::rpc_post("state_call", serde_json::json!([
+            primitives::institution_constraints::SYSTEM_ADMINISTRATOR_API,
+            format!("0x{}", hex::encode(cid.as_bytes().encode())),
+            at
+        ]))?;
+        let fixed = fixed.as_str().ok_or("系统管理员岗位读取格式无效")?;
+        let fixed: Option<RawRole> = decode_exact(fixed, "系统管理员岗位")?;
+        let fixed = fixed.ok_or("已登记机构的系统管理员岗位缺失")?;
+        if fixed.role_code != primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR {
+            return Err("系统管理员岗位码无效".into());
+        }
+        definitions.push(fixed);
+    }
+    let mut roles = BTreeMap::new();
+    let mut people = BTreeMap::new();
+    for role in definitions {
         if role.cid_number != cid.as_bytes()
             || role.seats == 0
             || primitives::institution_constraints::is_legal_representative_role(&role.role_code)

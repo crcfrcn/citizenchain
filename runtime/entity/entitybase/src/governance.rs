@@ -20,7 +20,7 @@ use crate::{
 
 /// 普通机构政策扫描上限；任职总量另受实体的 MaxRoleEntries 限制。 / The upper limit of policy scanning of ordinary institutions; the total number of positions is also limited by the MaxRoleEntries of the entity.
 pub const MAX_POLICY_ROLES: u32 = 64;
-/// 单机构原生权限总量上限，覆盖原有单岗256项协议边界。 / The upper limit of the total amount of native permissions of a single institution covers the original 256 protocol boundaries of a single post.
+/// 单个机构的原生权限总量上限。 / Maximum number of native permissions across one institution.
 pub const MAX_POLICY_PERMISSIONS: u32 = 256;
 
 /// Runtime与登记客户端共用的授权状态指纹；snapshot只含机构授权事实，余额不参与。 / The authorization status fingerprint shared by Runtime and the registration client; snapshot only contains the fact of institutional authorization, and the balance does not participate.
@@ -115,15 +115,6 @@ pub struct InstitutionPolicyAction {
     pub threshold: Option<u32>,
 }
 
-/// 内部投票冻结的政策目标及原机构状态指纹；不建立新的政策存储。 / The policy goals frozen by internal voting and the fingerprint of the original institutional status; do not establish a new policy storage.
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct InstitutionPolicyProposal {
-    pub institution_code: InstitutionCode,
-    pub cid_number: Vec<u8>,
-    pub action: InstitutionPolicyAction,
-    pub expected_state_hash: [u8; 32],
-}
-
 /// 法定代表人公开信息目标变更。 / The objective of the legal representative's disclosure of information has been changed.
 ///
 /// 姓、名和人员 CID 一起登记或更换，并与法定代表人岗位任职一致。 / Names and person CID are recorded or replaced together and match the representative appointment.
@@ -148,12 +139,12 @@ pub struct InstitutionGovernanceResult {
     pub institution_code: InstitutionCode,
     /// 被治理机构的唯一身份 CID；不得使用主账户或任意账户代替。 / The governed institution's unique CID; neither its main account nor any arbitrary account may substitute for it.
     pub cid_number: Vec<u8>,
-    /// 投票引擎实际分配的提案 ID；动态岗位码必须使用该值生成。 / The proposal ID actually assigned by the voting engine; the dynamic job code must be generated using this value.
+    /// 投票引擎分配的提案 ID，用于从提案结果生成动态岗位码。 / Proposal ID assigned by the voting engine and used to derive dynamic role codes from proposal outcomes.
     pub proposal_id: u128,
     pub role_mutations: Vec<InstitutionRoleMutation>,
     pub assignment_changes: Vec<InstitutionRoleAssignmentChange>,
     pub legal_representative_change: Option<InstitutionLegalRepresentativeChange>,
-    /// 指向产生本结果的登记、选举、投票或其他业务记录；不存在 `creator_account_id` 字段。 / Point to the registration, election, voting or other business records that produce this result; there is no `creator_account_id` field.
+    /// 指向产生此结果的登记、选举、投票或其他业务记录。 / Reference to the registration, election, vote, or other business record that produced this result.
     pub result_source_ref: Vec<u8>,
 }
 
@@ -165,40 +156,184 @@ pub struct InstitutionGovernanceAction {
     pub legal_representative_change: Option<InstitutionLegalRepresentativeChange>,
 }
 
-/// 注册局登记的岗位和任职变更。法定代表人任免走机构治理结果。 / Changes in positions and positions registered by the Registry Bureau. The appointment and dismissal of the legal representative goes to the results of institutional governance.
+impl InstitutionGovernanceAction {
+    /// 宪制岗位的独立任职流程。 / Independent appointment workflow for constitutional roles.
+    pub fn is_independent_appointment(&self, code: InstitutionCode, cid: &[u8], private: bool) -> bool {
+        if !self.role_mutations.is_empty()
+            || self.legal_representative_change.is_some()
+            || self.assignment_changes.is_empty()
+        {
+            return false;
+        }
+        self.assignment_changes.iter().all(|change| {
+            let role = change.role_code.as_slice();
+            if private {
+                use primitives::cid::country::citizenchain::{fixed_role, is_citizenchain_foundation_identity};
+                is_citizenchain_foundation_identity(code, cid) && fixed_role(role).is_some()
+            } else {
+                primitives::governance_skeleton::fixed_role_seats_by_identity(code, cid, role).is_some()
+                    || primitives::institution_constraints::member_composition_by_identity(code, cid)
+                        .is_some_and(|spec| spec.role_code == role)
+            }
+        })
+    }
+}
+
+
+/// 注册局登记的现有岗位任职变更。 / Registry changes to appointments for existing roles.
 #[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
 pub struct InstitutionRoleRegistration {
-    pub role_mutations: Vec<InstitutionRoleMutation>,
     pub assignment_changes: Vec<InstitutionRoleAssignmentChange>,
 }
 
 impl InstitutionRoleRegistration {
-    /// 按编码长度和各类记录数计算登记工作量。 / Calculate the registration workload according to the length of the code and the number of records of each type.
+    /// 按编码长度和任职记录数计算登记工作量。 / Count registration work from encoded size and appointment rows.
     pub fn registration_work(&self) -> (u32, u32, u32, u32) {
         let encoded_units =
             u32::try_from(self.encoded_size().saturating_add(255) / 256).unwrap_or(u32::MAX);
-        let mut permissions = 0u32;
-        let mut assignments = self.assignment_changes.iter().fold(0u32, |count, change| {
+        let assignments = self.assignment_changes.iter().fold(0u32, |count, change| {
             count.saturating_add(change.assignments.len() as u32)
         });
-        for mutation in &self.role_mutations {
-            if let InstitutionRoleMutation::Create {
-                permissions: specs,
-                assignments: targets,
-                ..
-            } = mutation
-            {
-                permissions = permissions.saturating_add(specs.len() as u32);
-                assignments = assignments.saturating_add(targets.len() as u32);
-            }
-        }
-        (
-            encoded_units,
-            (self.role_mutations.len() as u32).saturating_add(self.assignment_changes.len() as u32),
-            permissions,
-            assignments,
-        )
+        (encoded_units, self.assignment_changes.len() as u32, 0, assignments)
     }
+}
+
+/// 全国统一的受保护任职变更。 / Protected institution appointments.
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub enum InstitutionAppointment {
+    Representative(InstitutionLegalRepresentativeChange),
+    Administrator { previous: Option<Vec<u8>>, person: Option<Vec<u8>> },
+    Commissioners { role: Vec<u8>, members: Vec<CommissionerAppointment> },
+    Federal {
+        representative: crate::LegalRepresentative<Vec<u8>, Vec<u8>>,
+        administrator: Vec<u8>,
+    },
+}
+
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct CommissionerAppointment {
+    pub person: Vec<u8>,
+    pub term_start: u32,
+    pub term_end: u32,
+}
+
+/// 姓名以外的签署资格来自当前人员 CID 与钱包绑定。 / An approval binds the acting role to its current wallet.
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct RoleApproval<AccountId> {
+    pub role: Vec<u8>,
+    pub signer: AccountId,
+    pub signature: Vec<u8>,
+}
+
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct AppointmentRequest {
+    pub change: InstitutionAppointment,
+    pub expected: [u8; 32],
+    pub expires_at: u64,
+}
+
+pub fn federal_appointment_message<Hash: Encode>(
+    genesis: &Hash,
+    cid: &[u8],
+    request: &AppointmentRequest,
+    role: &[u8],
+    person: &[u8],
+) -> [u8; 32] {
+    BlakeTwo256::hash_of(&(b"frg-appointment", genesis, cid, request, role, person)).into()
+}
+
+/// 机构配置的一次签署和原子写入目标。 / One signed target for an atomic institutional configuration.
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct InstitutionConfiguration {
+    pub role_mutations: Vec<InstitutionRoleMutation>,
+    pub assignment_changes: Vec<InstitutionRoleAssignmentChange>,
+    pub policy: Option<InstitutionPolicyAction>,
+    pub payout: Option<InstitutionPayoutPolicy>,
+}
+
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct InstitutionPayoutPolicy {
+    pub roles: Vec<Vec<u8>>,
+    pub threshold: u32,
+}
+
+/// 由公民付所有者提供策略查询摘要与写入。 / The CitizenPay owner supplies the policy fingerprint and applies the update.
+pub trait InstitutionPayoutConfig {
+    fn fingerprint(cid: &[u8]) -> [u8; 32];
+    fn apply(cid: &[u8], policy: InstitutionPayoutPolicy) -> DispatchResult;
+}
+
+impl InstitutionPayoutConfig for () {
+    fn fingerprint(_cid: &[u8]) -> [u8; 32] { [0; 32] }
+
+    fn apply(_cid: &[u8], _policy: InstitutionPayoutPolicy) -> DispatchResult {
+        Err(sp_runtime::DispatchError::Other("InstitutionPayoutConfigNotConfigured"))
+    }
+}
+
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct ConfigurationRequest {
+    pub change: InstitutionConfiguration,
+    pub expected: [u8; 32],
+    pub expires_at: u64,
+}
+
+/// 同一机构内的签署主体，按岗位与人员 CID 去重。 / A signer identified by role and person within the target institution.
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ConfigurationSigner {
+    pub role: Vec<u8>,
+    pub person: Vec<u8>,
+}
+
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct ConfigurationState {
+    pub hash: [u8; 32],
+    pub signers: Vec<ConfigurationSigner>,
+}
+
+pub fn configuration_message<Hash: Encode>(
+    genesis: &Hash,
+    cid: &[u8],
+    request: &ConfigurationRequest,
+    signer: &ConfigurationSigner,
+) -> [u8; 32] {
+    BlakeTwo256::hash_of(&(primitives::sign::INSTITUTION_CONFIGURATION_DOMAIN, genesis, cid, request, signer)).into()
+}
+
+/// 核对全部审批的当前钱包、有效岗位、严格过半及法代签署。 / Verify current bindings, distinct roles, strict majority, and representative approval.
+pub fn configuration_approved<AccountId: PartialEq, Hash: Encode>(
+    genesis: &Hash,
+    cid: &[u8],
+    request: &ConfigurationRequest,
+    signers: &[ConfigurationSigner],
+    approvals: &[RoleApproval<AccountId>],
+    submitter: &AccountId,
+    submitter_role: &[u8],
+    person_of: impl Fn(&AccountId) -> Option<Vec<u8>>,
+    verify: impl Fn(&AccountId, &[u8; 32], &[u8]) -> bool,
+) -> bool {
+    use alloc::collections::BTreeSet;
+    use primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE;
+    if approvals.len() <= signers.len() / 2 || approvals.len() > signers.len() {
+        return false;
+    }
+    let mut signed = BTreeSet::new();
+    let mut has_representative = false;
+    let mut has_submitter = false;
+    for approval in approvals {
+        let Some(person) = person_of(&approval.signer) else { return false };
+        let signer = ConfigurationSigner { role: approval.role.clone(), person };
+        if !signers.contains(&signer)
+            || !signed.insert(signer.clone())
+            || approval.signature.len() > 8192
+            || !verify(&approval.signer, &configuration_message(genesis, cid, request, &signer), &approval.signature)
+        {
+            return false;
+        }
+        has_representative |= signer.role.as_slice() == ROLE_CODE_LEGAL_REPRESENTATIVE;
+        has_submitter |= &approval.signer == submitter && signer.role.as_slice() == submitter_role;
+    }
+    has_representative && has_submitter
 }
 
 /// 写入 ProposalData 的机构治理提案载荷。 / The institutional governance proposal load written into ProposalData.
@@ -227,12 +362,11 @@ impl InstitutionGovernanceResultHandler for () {
 }
 
 
-/// A registration officer directly registers an institution with its initial configuration.
+/// 注册局直接登记机构时提交的名称、属地、上级机构和法定代表人。 / Names, locality, parent institution, and legal representative submitted for direct registration.
 #[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
 pub struct NewInstitutionRegistration {
     pub names: [Vec<u8>; 6],
     pub town_code: Vec<u8>,
     pub parent_cid: Option<Vec<u8>>,
     pub representative: crate::LegalRepresentative<Vec<u8>, Vec<u8>>,
-    pub governance_members: Vec<Vec<u8>>,
 }

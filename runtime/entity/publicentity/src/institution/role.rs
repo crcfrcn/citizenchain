@@ -62,19 +62,13 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 登记来源使用真实载荷引用；和治理共用单调nonce与永久占用检查。 / The registration source uses real payload reference; and governance share monotonous nonce and permanent occupancy check.
-    pub(crate) fn allocate_registration_role_code(
-        cid_number: &CidNumberOf<T>,
-        current_nonce: u64,
-        registration_ref: &[u8],
+    pub(crate) fn allocate_configured_role_code(
+        cid: &CidNumberOf<T>,
+        nonce: u64,
+        reference: &[u8],
     ) -> Result<(RoleCodeOf, u64), Error<T>> {
-        Self::allocate_role_code(cid_number, current_nonce, |nonce| {
-            entitybase::institution_role::generate_registration_role_code(
-                crate::MODULE_TAG,
-                cid_number.as_slice(),
-                nonce,
-                registration_ref,
-            )
+        Self::allocate_role_code(cid, nonce, |nonce| {
+            entitybase::institution_role::configured_role_code(crate::MODULE_TAG, cid, nonce, reference)
         })
     }
 
@@ -228,6 +222,58 @@ impl<T: Config> Pallet<T> {
             );
         }
 
+        Ok(())
+    }
+
+    fn role_definition(cid: &CidNumberOf<T>, code: &RoleCodeOf) -> Option<InstitutionRoleOf<T>> {
+        if code.as_slice() == primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR {
+            return Self::system_administrator(cid);
+        }
+        InstitutionRoles::<T>::get(cid, code)
+    }
+
+    /// 岗位随机构登记状态即时存在，人员任职另行读取。 / The role exists with the registered institution; appointments are read independently.
+    pub fn system_administrator(raw_cid: &[u8]) -> Option<InstitutionRoleOf<T>> {
+        let cid = CidNumberOf::<T>::try_from(raw_cid.to_vec()).ok()?;
+        Institutions::<T>::contains_key(&cid).then_some(())?;
+        InstitutionRole::system_administrator(cid)
+    }
+
+    /// 只在获准的 Runtime 升级配置中初始化总统府岗位和首任法代。 / Initialize the Presidential Office roles during the authorized runtime upgrade.
+    #[frame_support::transactional]
+    pub fn initialize_presidential_office() -> DispatchResult {
+        use primitives::institution_constraints::{
+            presidential_office_cid, ROLE_CODE_PRESIDENT, ROLE_NAME_PRESIDENT,
+            ROLE_CODE_LEGAL_REPRESENTATIVE,
+        };
+        use primitives::cid::country::citizenchain::{
+            LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER, LEGAL_REPRESENTATIVE_FAMILY_NAME,
+            LEGAL_REPRESENTATIVE_GIVEN_NAME,
+        };
+        let cid = CidNumberOf::<T>::try_from(presidential_office_cid().to_vec())
+            .map_err(|_| Error::<T>::InvalidCidNumber)?;
+        if crate::pallet::PresidentialOfficeInitialized::<T>::get() {
+            return Ok(());
+        }
+        Self::store_vacant_genesis_role(&cid, ROLE_CODE_PRESIDENT, ROLE_NAME_PRESIDENT)?;
+        let lr = RoleCodeOf::truncate_from(ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec());
+        Self::store_role_permissions_from_fixed_directory(&cid, &lr)?;
+        let person_cid = LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER.as_bytes();
+        if Institutions::<T>::get(&cid).is_some_and(|info| info.legal_representative.is_some()) {
+            crate::pallet::PresidentialOfficeInitialized::<T>::put(true);
+        } else if InstitutionRoleAssignments::<T>::get(&cid, &lr).is_empty()
+            && Self::has_person_binding(person_cid)
+        {
+            let reference = entitybase::institution_governance::registration_reference(
+                b"prs-first-lr", &(&cid, person_cid),
+            );
+            Self::appoint_representative(&cid, entitybase::InstitutionLegalRepresentativeChange::Set {
+                family_name: LEGAL_REPRESENTATIVE_FAMILY_NAME.as_bytes().to_vec(),
+                given_name: LEGAL_REPRESENTATIVE_GIVEN_NAME.as_bytes().to_vec(),
+                person_cid: person_cid.to_vec(),
+            }, reference)?;
+            crate::pallet::PresidentialOfficeInitialized::<T>::put(true);
+        }
         Ok(())
     }
 
@@ -438,7 +484,7 @@ impl<T: Config> InstitutionRoleQuery<T::AccountId> for Pallet<T> {
         if !Institutions::<T>::contains_key(&cid) {
             return false;
         }
-        let Some(role) = InstitutionRoles::<T>::get(&cid, &role_code) else {
+        let Some(role) = Self::role_definition(&cid, &role_code) else {
             return false;
         };
         role.role_status == InstitutionRoleStatus::Active
@@ -469,6 +515,7 @@ impl<T: Config> InstitutionRoleQuery<T::AccountId> for Pallet<T> {
             return Vec::new();
         }
         InstitutionRoles::<T>::iter_prefix(&cid)
+            .chain(Self::system_administrator(&cid).map(|role| (role.role_code.clone(), role)))
             .filter(|(code, role)| role.role_status == InstitutionRoleStatus::Active
                 && role.cid_number == cid && role.role_code == *code)
             .filter_map(|(code, role)| {
@@ -591,7 +638,7 @@ impl<T: Config> Pallet<T> {
         if !Institutions::<T>::contains_key(&cid) {
             return Vec::new();
         }
-        let Some(role) = InstitutionRoles::<T>::get(&cid, &code) else {
+        let Some(role) = Self::role_definition(&cid, &code) else {
             return Vec::new();
         };
         if role.role_status != InstitutionRoleStatus::Active

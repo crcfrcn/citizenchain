@@ -220,6 +220,7 @@ export function useScope(auth: AdminAuth | null): VisibleScope {
   }, [
     auth?.institutionCode,
     auth?.adminLevel,
+    auth?.scopeProvinceNames,
     auth?.scopeProvinceName,
     auth?.scopeCityName,
     auth?.scopeTownName,

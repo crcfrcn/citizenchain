@@ -26,7 +26,8 @@ pub type AreaCodeBound = BoundedVec<u8, ConstU32<16>>;
 pub type RoleCodeBound = BoundedVec<u8, ConstU32<64>>;
 
 /// 占号、注册局换绑和身份写入授权的最长有效期。 / Maximum lifetime for occupancy, registrar rebinding and identity authorizations.
-pub const MAX_CID_AUTHORIZATION_LIFETIME_SECS: u64 = 600;
+pub const MAX_CID_AUTHORIZATION_LIFETIME_SECS: u64 =
+    primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
 
 #[derive(Clone, Copy, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
 pub enum CidSlot {
@@ -222,6 +223,7 @@ pub enum CitizenSex {
 pub enum CitizenIdentityLevel {
     Voting = 1,
     Candidate = 2,
+    RealName = 3,
 }
 
 /// 公民授权主体。 / The subject of citizen authorization.
@@ -237,6 +239,19 @@ pub struct CitizenSubject<AccountId> {
     pub cid_number: CidNumberBound,
     /// 公民账户；用于验证签名，并与 `cid_number` 共同确认公民主体。 / Citizen account; used to verify the signature and confirm the citizen subject together with `cid_number`.
     pub account_id: AccountId,
+}
+
+#[derive(
+    Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
+)]
+pub struct RealNameIdentityPayload<AccountId> {
+    pub cid_number: CidNumberBound,
+    /// 本次实名授权所选的当前绑定钱包。
+    pub account_id: AccountId,
+    pub registrar_cid_number: CidNumberBound,
+    pub archive_commitment: [u8; 32],
+    pub residence_province_code: AreaCodeBound,
+    pub residence_city_code: AreaCodeBound,
 }
 
 #[derive(
@@ -760,6 +775,11 @@ pub mod pallet {
     pub type CidRegistry<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, CidRecord<BlockNumberFor<T>>, OptionQuery>;
 
+    /// 实名认证成功保存档案承诺。以独立键保存，兼容旧 CID 记录编码。
+    #[pallet::storage]
+    pub type RealNameIdentityByCid<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberBound, [u8; 32], OptionQuery>;
+
     /// 当前有效(Active)CID 数量:占号 +1、吊销 −1,恒等于 `CidRegistry` 里 Active 记录数。 / The number of current valid (Active) CID: occupant number +1, cancellation −1, which is always equal to the number of Active records in `CidRegistry`.
     ///
     /// `CidRegistry` 保留吊销墓碑,直接数键会把墓碑一起算进去;本计数只反映当前有效号, / `CidRegistry` retains the revocation of the tombstone, and the direct count key will count the tombstone together; this count only reflects the current valid number,
@@ -961,6 +981,11 @@ pub mod pallet {
             cid_number: CidNumberBound,
 
         },
+        RealNameIdentityRegistered {
+            cid_number: CidNumberBound,
+            registrar_cid_number: CidNumberBound,
+            archive_commitment: [u8; 32],
+        },
     }
 
     #[pallet::error]
@@ -1026,6 +1051,8 @@ pub mod pallet {
         /// 四级人口计数减法下溢，说明人口不变量已经损坏。 / The four-level population count subtraction method overflows, indicating that the population invariant has been damaged.
         PopulationCounterUnderflow,
         BackupAccountsAlreadyBound,
+        RealNameIdentityAlreadyRegistered,
+        InvalidArchiveCommitment,
     }
 
     #[pallet::hooks]
@@ -1461,7 +1488,7 @@ pub mod pallet {
 
         /// 注册局保留既有权限及辖区，新钱包授权。 / The registrar retains existing authority and scope; the new wallet authorizes.
         #[pallet::call_index(7)]
-        #[pallet::weight(<T as Config>::WeightInfo::registrar_rebind_cid().saturating_add(crate::weights::rebind_overhead::<T>()).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
+        #[pallet::weight(<T as Config>::WeightInfo::registrar_rebind_cid().saturating_add(crate::weights::rebind_overhead::<T>()).saturating_add(T::DbWeight::get().reads(2)).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get()))]
         #[allow(clippy::too_many_arguments)]
         pub fn registrar_rebind_cid(
             origin: OriginFor<T>,
@@ -1475,24 +1502,8 @@ pub mod pallet {
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
             let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id)?;
-            let authorized = match VotingIdentityByCid::<T>::get(&cid_number) {
-                Some(identity) => T::CitizenIdentityAuthority::can_manage_voting_identity(
-                    &registrar,
-                    actor_cid_number.as_slice(),
-                    actor_role_code.as_slice(),
-                    identity.residence_province_code.as_slice(),
-                    identity.residence_city_code.as_slice(),
-                    CitizenIdentityLevel::Voting,
-                    7,
-                ),
-                None => T::CitizenIdentityAuthority::can_manage_anonymous_cid(
-                    &registrar,
-                    actor_cid_number.as_slice(),
-                    actor_role_code.as_slice(),
-                    7,
-                ),
-            };
-            ensure!(authorized, Error::<T>::UnauthorizedRegistrar);
+            let record = Self::cid_for_registrar(&cid_number, &actor_cid_number, true)?;
+            Self::ensure_registrar_maintenance(&registrar, &actor_cid_number, &actor_role_code, &cid_number, &record, 7)?;
             let payload = CidRebindAuthorization {
                 genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
                 cid_number: cid_number.clone(),
@@ -1574,11 +1585,70 @@ pub mod pallet {
             Self::apply_rebind(cid_number, slot, accounts, new_account_id, proof)
         }
 
-        /// 吊销:登记表墓碑(Active→Revoked,永不复用);号已绑定链上身份 / Revocation: Registration form tombstone (Active→Revoked, never reused); the number has been bound to the identity on the chain
-        /// 则联动置 Revoked。已升级投票/竞选公民按其登记居住地作用域授权(防跨域吊销); / Then the linkage is Revoked. Citizens who have been upgraded to vote/run for election are authorized according to the scope of their registered place of residence (to prevent cross-domain revocation);
-        /// 匿名 CID(无投票身份、全国号无居住地)任一在册注册局可吊销。 / Anonymous CID (no voting status, no national number of residence) can be revoked by any registered registry.
+        /// 首次实名认证，同时接收本人自助占号形成的无归属 CID。
+        #[pallet::call_index(12)]
+        #[pallet::weight(T::WeightInfo::register_voting_identity().saturating_add(T::DbWeight::get().reads_writes(2, 2)))]
+        pub fn register_real_name_identity(
+            origin: OriginFor<T>,
+            actor_cid_number: CidNumberBound,
+            actor_role_code: RoleCodeBound,
+            payload: RealNameIdentityPayload<T::AccountId>,
+            expected_identity_version: u64,
+            expires_at: u64,
+            citizen_signature: SignatureOf<T>,
+        ) -> DispatchResult {
+            let registrar = ensure_signed(origin)?;
+            Self::ensure_valid_self_registrable_cid(&payload.cid_number)?;
+            ensure!(payload.registrar_cid_number == actor_cid_number, Error::<T>::UnauthorizedRegistrar);
+            ensure!(payload.archive_commitment != [0; 32], Error::<T>::InvalidArchiveCommitment);
+            Self::ensure_authorized(
+                &registrar,
+                actor_cid_number.as_slice(),
+                actor_role_code.as_slice(),
+                payload.residence_province_code.as_slice(),
+                payload.residence_city_code.as_slice(),
+                CitizenIdentityLevel::RealName,
+                12,
+            )?;
+            let mut record = Self::cid_for_registrar(&payload.cid_number, &actor_cid_number, true)?;
+            ensure!(
+                !RealNameIdentityByCid::<T>::contains_key(&payload.cid_number),
+                Error::<T>::RealNameIdentityAlreadyRegistered
+            );
+            Self::ensure_identity_authorization(&payload.cid_number, expected_identity_version, expires_at)?;
+            ensure!(
+                Self::person_cid(&payload.account_id).as_ref() == Some(&payload.cid_number),
+                Error::<T>::CidAccountIdBindingMismatch
+            );
+            let mut bytes = b"CID_REAL_NAME_V1".to_vec();
+            bytes.extend(Self::citizen_identity_authorization(
+                payload.clone(),
+                expected_identity_version,
+                expires_at,
+            ).encode());
+            ensure!(
+                T::CitizenIdentityAuthority::verify_registration_signature(&payload.account_id, &bytes, &citizen_signature),
+                Error::<T>::InvalidCitizenSignature
+            );
+
+            if record.registrar_cid_number.as_slice() == SELF_OCCUPY_REGISTRAR {
+                record.registrar_cid_number = actor_cid_number.clone();
+            }
+            record.residence_province_code = payload.residence_province_code;
+            record.residence_city_code = payload.residence_city_code;
+            CidRegistry::<T>::insert(&payload.cid_number, record);
+            RealNameIdentityByCid::<T>::insert(&payload.cid_number, payload.archive_commitment);
+            Self::deposit_event(Event::<T>::RealNameIdentityRegistered {
+                cid_number: payload.cid_number,
+                registrar_cid_number: actor_cid_number,
+                archive_commitment: payload.archive_commitment,
+            });
+            Ok(())
+        }
+
+        /// 吊销由归属注册局办理，并按已登记的投票或实名居住地核验辖区。
         #[pallet::call_index(8)]
-        #[pallet::weight(<T as Config>::WeightInfo::revoke_cid())]
+        #[pallet::weight(<T as Config>::WeightInfo::revoke_cid().saturating_add(T::DbWeight::get().reads(1)))]
         pub fn revoke_cid(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1586,26 +1656,8 @@ pub mod pallet {
             cid_number: CidNumberBound,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
-            Self::cid_for_registrar(&cid_number, &actor_cid_number, false)?;
-            // 居住地作用域取自投票身份(占号阶段已去地域,CidRecord 不再存居住地)。 / The territory of the place of residence is taken from the voting identity (the occupation stage has gone, and CidRecord no longer has a place of residence).
-            let authorized = match VotingIdentityByCid::<T>::get(&cid_number) {
-                Some(identity) => T::CitizenIdentityAuthority::can_manage_voting_identity(
-                    &registrar,
-                    actor_cid_number.as_slice(),
-                    actor_role_code.as_slice(),
-                    identity.residence_province_code.as_slice(),
-                    identity.residence_city_code.as_slice(),
-                    CitizenIdentityLevel::Voting,
-                    8,
-                ),
-                None => T::CitizenIdentityAuthority::can_manage_anonymous_cid(
-                    &registrar,
-                    actor_cid_number.as_slice(),
-                    actor_role_code.as_slice(),
-                    8,
-                ),
-            };
-            ensure!(authorized, Error::<T>::UnauthorizedRegistrar);
+            let record = Self::cid_for_registrar(&cid_number, &actor_cid_number, false)?;
+            Self::ensure_registrar_maintenance(&registrar, &actor_cid_number, &actor_role_code, &cid_number, &record, 8)?;
 
             if AccountIdByCid::<T>::contains_key(&cid_number) {
                 Self::revoke_bound_identity(&cid_number)?;
@@ -1672,7 +1724,36 @@ pub mod pallet {
 
         }
 
-        /// A self-issued CID may acquire a registry only when an identity is first registered.
+        fn ensure_registrar_maintenance(
+            registrar: &T::AccountId,
+            actor_cid: &CidNumberBound,
+            role: &RoleCodeBound,
+            cid: &CidNumberBound,
+            record: &CidRecord<BlockNumberFor<T>>,
+            action: u32,
+        ) -> DispatchResult {
+            if let Some(identity) = VotingIdentityByCid::<T>::get(cid) {
+                return Self::ensure_authorized(
+                    registrar, actor_cid, role, &identity.residence_province_code,
+                    &identity.residence_city_code, CitizenIdentityLevel::Voting, action,
+                );
+            }
+            if !record.residence_province_code.is_empty() && !record.residence_city_code.is_empty()
+                && RealNameIdentityByCid::<T>::contains_key(cid)
+            {
+                return Self::ensure_authorized(
+                    registrar, actor_cid, role, &record.residence_province_code,
+                    &record.residence_city_code, CitizenIdentityLevel::RealName, action,
+                );
+            }
+            ensure!(
+                T::CitizenIdentityAuthority::can_manage_anonymous_cid(registrar, actor_cid, role, action),
+                Error::<T>::UnauthorizedRegistrar
+            );
+            Ok(())
+        }
+
+        /// 读取归属；启用自助 CID 处理时只接受本局或 SELF。
         fn cid_for_registrar(
             cid_number: &CidNumberBound,
             registrar: &CidNumberBound,

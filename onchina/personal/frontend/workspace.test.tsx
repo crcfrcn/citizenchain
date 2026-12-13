@@ -3,18 +3,25 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PersonalWorkspace } from './workspace';
 
 vi.mock('@gmb/onchina-platform/workspace/modules', () => ({
-  moduleView: () => () => <div>共享公民付</div>,
+  moduleView: () => ({ personalView }: { personalView: string }) =>
+    <div data-view={personalView}>收款记录内容</div>,
 }));
 
+
 describe('个人工作台', () => {
-  it('显示个人资料和共享公民付入口', () => {
+  it('沿用机构横向导航，首页直接显示收款记录', () => {
+    const wallet = '0x' + '11'.repeat(32);
+    const mainWallet = '0x' + '22'.repeat(32);
     const html = renderToStaticMarkup(<PersonalWorkspace auth={{
-      cid: 'CN-PERSON', wallet: '0x01', mainWallet: '0x02', genesisHash: '0x03',
-      accessToken: 'session',
+      cid: 'CN-PERSON', wallet, mainWallet, genesisHash: '0x03', accessToken: 'session',
     }} />);
-    expect(html).toContain('个人信息');
-    expect(html).toContain('主钱包收款账户');
-    expect(html).toContain('公民付');
-    expect(html).toContain('0x02');
+    expect([...html.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(tab => tab[1]))
+      .toEqual(['首页', '公民付', '收款项目']);
+    expect(html.match(/aria-selected="true"[^>]*>首页/)).toBeTruthy();
+    expect(html).toContain('linear-gradient(135deg, #0d9488, #0f766e)');
+    expect(html).toContain('data-view="receipts"');
+    for (const removed of ['个人 CID', '登录钱包', '绑定主账户', mainWallet]) {
+      expect(html).not.toContain(removed);
+    }
   });
 });

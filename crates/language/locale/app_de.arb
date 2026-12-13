@@ -725,7 +725,6 @@
   "reviewGovernanceDetails": "Governance-Details",
   "reviewVotingChamber": "Abstimmungskammer",
   "reviewIdentityType": "Identitätstyp",
-  "reviewInitialGovernanceThreshold": "Anfänglicher Governance-Schwellenwert",
   "reviewInstitutionAccount": "Konto der Institution",
   "reviewInstitutionCode": "Institutionscode",
   "reviewIssuer": "Emittent",

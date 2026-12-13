@@ -76,6 +76,53 @@ describe('当前会话的密钥状态与工作台首屏', () => {
     } finally { register.mockRestore(); fetcher.mockRestore(); await context.dispose(); }
   });
 
+  browserTest('个人页头显示本人姓和名，退出后的迟到响应不能覆盖新会话', async () => {
+    const c = await browser();
+    const { React, root } = c;
+    const loader = await import('./modules');
+    const view = vi.spyOn(loader, 'moduleView').mockReturnValue((() => React.createElement('div')) as never);
+    const session = { cid: 'fixture-cid', wallet: 'fixture-wallet', mainWallet: 'fixture-main', genesisHash: 'fixture-chain' };
+    vi.doMock('./auth', async original => ({
+      ...await original<typeof import('./auth')>(),
+      LoginView: ({ onPersonalLogin }: { onPersonalLogin: (auth: import('./auth').PersonalAuth) => void }) =>
+        React.createElement(React.Fragment, null, ['first', 'second'].map(token => React.createElement('button', {
+          key: token, onClick: () => onPersonalLogin({ ...session, accessToken: token }),
+        }, token))),
+    }));
+    const reply = (data: object) => new Response(JSON.stringify({ code: 0, data }));
+    let finishFirst!: (response: Response) => void;
+    let firstSignal: AbortSignal | null | undefined;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+      if (path === '/api/health') return reply({ modules: [] });
+      if (path === '/api/personal/auth/logout') return reply({});
+      expect(path).toBe('/api/personal/auth/check');
+      if (new Headers(init?.headers).get('authorization') === 'Bearer first') {
+        firstSignal = init?.signal;
+        return new Promise(resolve => { finishFirst = resolve; });
+      }
+      return reply({ ...session, familyName: '李', givenName: '四' });
+    });
+    const click = (name: string) => React.act(async () =>
+      [...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === name)!.click());
+    const header = () => document.querySelector('header')?.textContent ?? '';
+    try {
+      const { default: App } = await import('./workspace');
+      await React.act(async () => root.render(React.createElement(App)));
+      await click('first');
+      expect(header()).toContain('个人·匿名用户');
+      expect(header()).not.toContain(session.cid);
+      await click('退出');
+      expect(firstSignal?.aborted).toBe(true);
+      await click('second');
+      expect(header()).toContain('个人·李四');
+      expect(sessionStorage.getItem('onchina_personal_auth')).not.toContain('李');
+      await React.act(async () => finishFirst(reply({ ...session, familyName: '旧', givenName: '用户' })));
+      expect(header()).toContain('个人·李四');
+      expect(header()).not.toContain('旧用户');
+      expect(fetcher.mock.calls.filter(([path]) => path === '/api/personal/auth/check')).toHaveLength(2);
+    } finally { view.mockRestore(); fetcher.mockRestore(); await c.dispose(); }
+  });
+
   browserTest('未设置密钥不能进入业务工作台；设置后刷新失败可恢复且不重复注册', async () => {
     const context = await browser();
     const { React, root, auth } = context;
@@ -94,6 +141,9 @@ describe('当前会话的密钥状态与工作台首屏', () => {
     const pending: ((value: Response) => void)[] = [];
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => {
       if (path === '/api/health') return new Response(JSON.stringify({ code: 0, data: { modules: [] } }));
+      if (path === '/api/admin/auth/check') return new Response(JSON.stringify({
+        code: 0, data: { familyName: '', givenName: '', shortName: '测试机构' },
+      }));
       expect(path).toBe('/api/admin/auth/passkey/status');
       return new Promise<Response>(resolve => pending.push(resolve));
     });
@@ -138,8 +188,10 @@ describe('宿主登录后顶部入口', () => {
     const client = await import('./auth');
     const register = vi.spyOn(client.passkeyClient, 'register').mockResolvedValue();
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => {
-      expect(path).toBe('/api/admin/auth/passkey/status');
-      return new Response(JSON.stringify({ code: 0, data: { registered: true } }));
+      expect(path).toBe('/api/admin/auth/check');
+      return new Response(JSON.stringify({ code: 0, data: {
+        familyName: '张', givenName: '三', shortName: '测试简称',
+      } }));
     });
     try {
       const { default: App } = await import('./workspace');
@@ -147,7 +199,9 @@ describe('宿主登录后顶部入口', () => {
       await React.act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === '测试登录')!.click());
       expect(document.body.textContent).toContain('业务工作台');
       expect(document.body.textContent).not.toContain('管理员列表');
-      expect(fetcher).not.toHaveBeenCalled();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('header')?.textContent).toContain('测试简称·张三');
+      expect(sessionStorage.getItem('onchina_admin_auth')).not.toContain('张');
       expect(document.querySelector('[aria-label="本人密钥设置"]')).toBeNull();
       expect(register).not.toHaveBeenCalled();
     } finally {

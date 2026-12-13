@@ -33,15 +33,60 @@ void main() {
     int action,
     List<int> bytes, {
     String? activeAccount,
+    String? requestedAccount,
   }) => service.verifyPayload(
     SignReviewRequest(
       action: action,
       payloadBytes: Uint8List.fromList(bytes),
-      signerAccountId: signer,
+      signerAccountId: requestedAccount ?? signer,
       expiresAt: 1800000000,
     ),
-    accountId: activeAccount ?? signer,
+    accountId: activeAccount ?? requestedAccount ?? signer,
   );
+  test('real-name authorization and admin call review the signed registry and archive', () {
+    const cid = 'CN220-NATP1-100000001-2026';
+    const registrar = 'ZS001-FRG07-249474503-2026';
+    final commitment = List<int>.filled(32, 0x77);
+    final payload = [
+      ...text(cid),
+      ...List<int>.filled(32, 0x33),
+      ...text(registrar),
+      ...commitment,
+      ...text('43'),
+      ...text('4301'),
+      ...List<int>.filled(8, 0),
+      ...u32(1800000000),
+      ...u32(0),
+    ];
+    final authorization = [...utf8.encode('CID_REAL_NAME_V1'), ...genesis, ...payload];
+    final realNameAction = GeneratedQrActionRegistry.actionCodeForKey('citizen_real_name')!;
+    final authorized = review(realNameAction, authorization);
+    expect(authorized.canSign, isTrue, reason: authorized.rejectReason);
+    expect(authorized.decoded?.reviewFields['actor_cid_number'], registrar);
+    expect(authorized.decoded?.reviewFields['archive_commitment'], hex(commitment));
+    expect(review(QrActions.citizenIdentity, authorization).canSign, isFalse);
+    for (final byte in [0x66, 0x77]) {
+      final backup = List<int>.filled(32, byte);
+      final backupAuthorization = [...authorization];
+      final accountOffset = utf8.encode('CID_REAL_NAME_V1').length + genesis.length + text(cid).length;
+      backupAuthorization.setRange(accountOffset, accountOffset + 32, backup);
+      final decoded = review(realNameAction, backupAuthorization, requestedAccount: hex(backup));
+      expect(decoded.canSign, isTrue, reason: decoded.rejectReason);
+      expect(decoded.decoded?.reviewFields['account_id'], hex(backup));
+      expect(review(realNameAction, backupAuthorization).canSign, isFalse);
+    }
+
+    List<int> call(String actor) => [
+      10, 12, ...text(actor), ...text('registry'), ...payload,
+      ...compact(64), ...List<int>.filled(64, 0x42),
+      0, 4, 0, 0, ...u32(12), ...u32(11), ...genesis, ...genesis, 0,
+    ];
+    final admin = review(0x0a0c, call(registrar));
+    expect(admin.canSign, isTrue, reason: admin.rejectReason);
+    expect(admin.decoded?.reviewFields['actor_cid_number'], registrar);
+    expect(review(0x0a0c, call('NX013-CREGN-937676656-2026')).canSign, isFalse);
+  });
+
   for (final candidate in [false, true]) {
     final action = candidate
         ? 'upgrade_to_candidate_identity'

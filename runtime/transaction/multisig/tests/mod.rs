@@ -1015,7 +1015,8 @@ pub(crate) fn measure_ordinary_snapshot(count: u8) -> (u128, frame_support::weig
             id
         ));
         assert_eq!(VotingEngine::proposals(id).unwrap().status, STATUS_EXECUTED);
-        assert_eq!(Balances::free_balance(account), 9_889);
+        assert_eq!(Balances::free_balance(account), 9_879);
+        assert_eq!(Balances::free_balance(institution_pay_account()), 10_000);
         (elapsed, declared)
     })
 }

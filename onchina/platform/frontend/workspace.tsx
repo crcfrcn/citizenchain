@@ -1,14 +1,14 @@
 import React from 'react';
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useId, useMemo, useState, useRef } from 'react';
 import { BankOutlined, IdcardOutlined, FolderOpenOutlined, HistoryOutlined, HomeOutlined, TeamOutlined, WalletOutlined, QrcodeOutlined } from '@ant-design/icons';
 import type { ReactNode } from 'react';
 import { Segmented, Typography, Empty, Alert, Button, Card, Select, Layout } from 'antd';
 import { RolesView, AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel } from './orgs';
 import type { AdminAuth, CapabilitySet, PersonalAuth } from './auth';
-import { AccountManageSection, InstitutionFundsPanel } from './accounts';
+import { AccountManageSection, InstitutionCitizenPay, InstitutionFundsPanel } from './accounts';
 import { moduleEntries, moduleView, resolveModuleLanding, workspaceView, initializeModules } from './modules';
 import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, checkAdminAuth, LoginView, checkPersonalAuth, personalLogout } from './auth';
-import { notice } from './controls';
+import { directoryStyles, notice, WORKSPACE_INSET } from './controls';
 import type { CidMetaResult } from './codes';
 
 // 机构工作台类型。字段名与后端 workspace DTO 保持 snake_case。 / Type of institutional workbench. The field name and the back-end workspace DTO maintain snake_case.
@@ -84,6 +84,7 @@ function defaultIcon(key: string) {
     case 'representative':
       return <IdcardOutlined />;
     case 'accounts':
+    case 'citizenpay':
       return <WalletOutlined />;
     case 'documents':
       return <FolderOpenOutlined />;
@@ -146,6 +147,9 @@ export const InstitutionDetailNavLayout: React.FC<Props> = ({
     <div
       style={{
         width: '100%',
+        minHeight: '100%',
+        display: 'flex',
+        flexDirection: 'column',
         padding: 14,
         borderRadius: 18,
         background: 'linear-gradient(180deg, rgba(240,253,250,0.96), rgba(248,250,252,0.96))',
@@ -201,6 +205,7 @@ export const InstitutionDetailNavLayout: React.FC<Props> = ({
       <div
         style={{
           display: 'grid',
+          flex: 1,
           gridTemplateColumns: '196px minmax(0, 1fr)',
           alignItems: 'stretch',
           width: '100%',
@@ -304,6 +309,8 @@ export const InstitutionDetailNavLayout: React.FC<Props> = ({
         </aside>
         <section
           style={{
+            display: 'flex',
+            flexDirection: 'column',
             minWidth: 0,
             padding: 18,
             border: '1px solid #d7ede8',
@@ -332,6 +339,67 @@ const TypographyTitle: React.FC<{ children: React.ReactNode }> = ({ children }) 
     {children}
   </div>
 );
+
+// 个人和机构共用顶层横向导航。 / Share the top-level tab bar between personal and institution workspaces.
+export function WorkspaceTabs<Key extends string>({ label, tabs, active, onChange, children }: {
+  label: string;
+  tabs: readonly { key: Key; title: string }[];
+  active: Key;
+  onChange: (key: Key) => void;
+  children: (key: Key) => ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div role="tablist" aria-label={label} style={{
+        display: 'flex', gap: 6, marginBottom: 20, padding: '8px 12px',
+        background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(12px)',
+        borderRadius: 14, border: '1px solid rgba(255,255,255,0.1)',
+        width: 'fit-content', flexWrap: 'wrap', flexShrink: 0,
+      }}>
+        {tabs.map((tab, index) => {
+          const selected = active === tab.key;
+          return <button
+            key={tab.key}
+            id={id + '-' + tab.key}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={id + '-panel-' + tab.key}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(tab.key)}
+            onKeyDown={event => {
+              let next: number;
+              switch (event.key) {
+                case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+                case 'ArrowRight': next = (index + 1) % tabs.length; break;
+                case 'Home': next = 0; break;
+                case 'End': next = tabs.length - 1; break;
+                default: return;
+              }
+              event.preventDefault();
+              const target = tabs[next];
+              event.currentTarget.ownerDocument.getElementById(id + '-' + target.key)?.focus();
+              onChange(target.key);
+            }}
+            style={{
+              padding: '8px 20px', borderRadius: 10, border: 'none', cursor: 'pointer',
+              fontSize: 14, fontWeight: 500, transition: 'all 0.2s ease',
+              background: selected ? 'linear-gradient(135deg, #0d9488, #0f766e)' : 'transparent',
+              color: selected ? '#fff' : 'rgba(255,255,255,0.7)',
+              boxShadow: selected ? '0 2px 8px rgba(13,148,136,0.35)' : undefined,
+            }}
+          >{tab.title}</button>;
+        })}
+      </div>
+      {tabs.map(tab => <div key={tab.key} id={id + '-panel-' + tab.key} role="tabpanel"
+        data-workspace-panel style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto' }}
+        aria-labelledby={id + '-' + tab.key} aria-hidden={tab.key !== active} hidden={tab.key !== active}>
+        {children(tab.key)}
+      </div>)}
+    </div>
+  );
+}
 
 // 通用机构工作台壳:只负责三段式导航和区块挂载,业务内容由各机构工作台注入。 / General institutional workbench shell: only responsible for three-segment navigation and block mounting, and the business content is injected by the workbench of each institution.
 
@@ -416,6 +484,7 @@ function GenericOperations({ auth, requestedModule }: GenericWorkspaceProps) {
   });
   return <InstitutionDetailNavLayout initialActiveKey={requestedModule ? `module:${requestedModule}` : 'accounts'} items={[
     {key:'accounts',label:'账户管理',content:<AccountManageSection auth={auth}/>},
+    {key:'citizenpay',label:'公民付',content:<InstitutionCitizenPay auth={auth}/>},
     {key:'governance',label:'机构治理',content:<InstitutionFundsPanel auth={auth} cidNumber={auth.institutionCidNumber} layout="governance"/>},
     {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={auth.institutionCidNumber}/>},
     {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber}/>},
@@ -531,12 +600,12 @@ function PasskeySetup() {
 
 const { Header, Content } = Layout;
 
-/** Header 右上角管理员身份；姓名仍保留姓、名两个精确字段，渲染时才拼接。 / The administrator identity in the upper right corner of the header; the name still retains the two precise fields of surname and first name, and it is only spliced when rendering. */
-function resolveHeaderAdminIdentity(auth: AdminAuth | null): { shortName: string; familyName: string; givenName: string } {
-  if (!auth) return { shortName: '', familyName: '', givenName: '' };
-  const shortName = typeof auth.shortName === 'string' ? auth.shortName.trim() : '';
-  return { shortName, familyName: auth.familyName.trim(), givenName: auth.givenName.trim() };
-}
+type SessionHeader = {
+  token: string;
+  familyName: string;
+  givenName: string;
+  shortName?: string | null;
+};
 
 function PersonalLanding({ auth }: { auth: PersonalAuth }) {
   try {
@@ -549,8 +618,10 @@ function PersonalLanding({ auth }: { auth: PersonalAuth }) {
 
 function AppInner() {
   const { auth, setAuth, personalAuth, setPersonalAuth, capabilities } = useAuth();
-  const authRef = useRef(auth);
-  authRef.current = auth;
+  const sessionRef = useRef({ auth, personalAuth });
+  sessionRef.current = { auth, personalAuth };
+  const token = (auth ?? personalAuth)?.accessToken;
+  const [header, setHeader] = useState<SessionHeader | null>(null);
   const requestedModule = new URLSearchParams(window.location.search).get('module');
   const [bootstrapping, setBootstrapping] = useState(true);
   const [cidMeta, setCidMeta] = useState<CidMetaResult | null>(null);
@@ -560,33 +631,44 @@ function AppInner() {
   }, [auth?.accountId, auth?.institutionCode]);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     const bootstrap = async () => {
       // 复用原启动等待状态；资源失败由原错误边界处理，不改变登录凭证。 / Reuse the original startup waiting state; resource failure is handled by the original error boundary, and the login credentials are not changed.
       await initializeModules().catch(() => undefined);
+      if (signal.aborted) return;
+      if (sessionRef.current.auth !== auth) {
+        setBootstrapping(false);
+        return;
+      }
       if (!auth) {
-        if (personalAuth) {
+        if (personalAuth && sessionRef.current.personalAuth === personalAuth) {
           try {
-            const checked = await checkPersonalAuth(personalAuth);
-            if (!cancelled) setPersonalAuth({ ...checked, accessToken: personalAuth.accessToken });
-          } catch {
-            if (!cancelled) {
-                setPersonalAuth(null);
+            const { familyName, givenName, cid, wallet, mainWallet, genesisHash } = await checkPersonalAuth(personalAuth, signal);
+            if (!signal.aborted && sessionRef.current.personalAuth === personalAuth) {
+              const { accessToken } = personalAuth;
+              setHeader({ token: accessToken, familyName, givenName });
+              setPersonalAuth({ accessToken, cid, wallet, mainWallet, genesisHash });
             }
+          } catch {
+            if (!signal.aborted && sessionRef.current.personalAuth === personalAuth) setPersonalAuth(null);
           }
         }
-        if (!cancelled) setBootstrapping(false);
+        if (!signal.aborted) setBootstrapping(false);
         return;
       }
       try {
-        const checked = await checkAdminAuth(auth);
+        const checked = await checkAdminAuth(auth, signal);
         // 启动核验期间退出或换会话，迟到结果不得恢复旧登录态。 / If you exit or change the session during the activation verification, you will not be allowed to return to the old login state if you are late.
-        if (cancelled || authRef.current !== auth) return;
+        if (signal.aborted || sessionRef.current.auth !== auth) return;
+        const { familyName, givenName, shortName } = checked;
+        setHeader({ token: auth.accessToken, familyName, givenName, shortName });
         const refreshedAuth: AdminAuth = {
           ...auth,
           walletEpoch: checked.walletEpoch,
           personCid: checked.personCid,
           roleCodes: checked.roleCodes,
+          occupyRoles: checked.occupyRoles,
           scopeProvinceNames: checked.scopeProvinceNames,
           setupRequired: checked.setupRequired,
           accountId: checked.accountId,
@@ -595,8 +677,6 @@ function AppInner() {
           adminLevel: checked.adminLevel ?? null,
           capabilities: checked.capabilities,
           workspace: checked.workspace ?? auth.workspace,
-          familyName: checked.familyName,
-          givenName: checked.givenName,
           scopeProvinceName: checked.scopeProvinceName ?? null,
           scopeCityName: checked.scopeCityName ?? null,
           scopeTownName: checked.scopeTownName ?? null,
@@ -605,21 +685,49 @@ function AppInner() {
         setAuth(refreshedAuth);
         writeStoredAuth(refreshedAuth);
       } catch {
-        if (!cancelled && authRef.current === auth) {
+        if (!signal.aborted && sessionRef.current.auth === auth) {
           clearStoredAuth();
           setAuth(null);
         }
       } finally {
-        if (!cancelled) setBootstrapping(false);
+        if (!signal.aborted) setBootstrapping(false);
       }
     };
-    bootstrap();
-    return () => {
-      cancelled = true;
-    };
+    void bootstrap();
+    return () => controller.abort();
   }, []);
 
-  const headerAdminIdentity = resolveHeaderAdminIdentity(auth);
+  const headerToken = header?.token;
+  useEffect(() => {
+    if (!token) {
+      setHeader(null);
+      return;
+    }
+    if (bootstrapping || headerToken === token) return;
+    const controller = new AbortController();
+    const { auth: admin, personalAuth: person } = sessionRef.current;
+    const checked = admin ? checkAdminAuth(admin, controller.signal)
+      : person ? checkPersonalAuth(person, controller.signal) : null;
+    void checked?.then(result => {
+      const current = sessionRef.current.auth ?? sessionRef.current.personalAuth;
+      if (controller.signal.aborted || current?.accessToken !== token) return;
+      const { familyName, givenName } = result;
+      if (sessionRef.current.auth && 'occupyRoles' in result) {
+        setAuth({ ...sessionRef.current.auth, occupyRoles: result.occupyRoles });
+      }
+      setHeader({
+        token, familyName, givenName,
+        shortName: 'shortName' in result ? result.shortName : undefined,
+      });
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [bootstrapping, headerToken, token, setAuth]);
+
+  const currentHeader = header && header.token === token ? header : null;
+  const headerShortName = personalAuth ? '个人' : (currentHeader?.shortName?.trim() ?? '');
+  const familyName = currentHeader?.familyName?.trim();
+  const givenName = currentHeader?.givenName?.trim();
+  const headerName = familyName && givenName ? familyName + givenName : '匿名用户';
 
   const onLogout = () => {
     // best-effort 通知后端销毁 session,不阻塞前端退出。 / Best-effort notifies the back-end to destroy the session without blocking the front-end exit.
@@ -628,6 +736,7 @@ function AppInner() {
     setPersonalAuth(null);
     setAuth(null);
     clearStoredAuth();
+    setHeader(null);
     setCidMeta(null);
     notice.success('已退出登录');
   };
@@ -636,11 +745,14 @@ function AppInner() {
     <Layout
       style={{
         minHeight: '100vh',
+        height: auth || personalAuth ? '100dvh' : undefined,
+        overflow: auth || personalAuth ? 'hidden' : undefined,
         background: 'linear-gradient(145deg, #0f172a 0%, #134e4a 42%, #0f766e 100%)',
         backgroundAttachment: 'fixed',
         position: 'relative',
       }}
     >
+      <style>{directoryStyles}</style>
       <Header
         style={{
           position: 'relative',
@@ -652,6 +764,7 @@ function AppInner() {
           justifyContent: 'space-between',
           paddingInline: 32,
           height: 72,
+          flexShrink: 0,
           borderBottom: '1px solid rgba(255,255,255,0.15)',
           boxShadow: '0 2px 16px rgba(0,0,0,0.12)',
         }}
@@ -705,16 +818,16 @@ function AppInner() {
                 gap: 8,
               }}
             >
-              {headerAdminIdentity.shortName && (
+              {headerShortName && (
                 <>
-                  <span>{headerAdminIdentity.shortName}</span>
+                  <span>{headerShortName}</span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>
                     ·
                   </span>
                 </>
               )}
               <span>
-                {personalAuth?.cid ?? (`${headerAdminIdentity.familyName}${headerAdminIdentity.givenName}` || '暂未设置')}
+                {headerName}
               </span>
             </Typography.Text>
             <Button
@@ -749,7 +862,7 @@ function AppInner() {
           <Card bordered={false} style={{ width: 520, maxWidth: '92vw' }} loading />
         </Content>
       ) : personalAuth ? (
-        <Content style={{ position: 'relative', zIndex: 1, padding: '16px 24px 24px' }}>
+        <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>
           <PersonalLanding auth={personalAuth} />
         </Content>
       ) : !auth ? (
@@ -767,7 +880,7 @@ function AppInner() {
           <LoginView onPersonalLogin={setPersonalAuth} />
         </Content>
       ) : (
-        <Content style={{ position: 'relative', zIndex: 1, padding: '16px 24px 24px' }}>
+        <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>
           <WorkspaceRouter
             requestedModule={requestedModule}
             auth={auth}

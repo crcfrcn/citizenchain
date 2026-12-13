@@ -31,15 +31,15 @@ pub const MODULE_RESOLUTION_DESTROY: &[u8] = b"res-dst";
 pub const MODULE_GRANDPA_KEY_CHANGE: &[u8] = b"gra-key";
 pub const MODULE_MULTISIG: &[u8] = b"multisig";
 pub const MODULE_CITIZENPAY: &[u8] = b"citizenpay";
-/// 可授予机构岗位的公民付操作权限。
+/// 可授予机构岗位的公民付操作权限。 / CitizenPay operation permission that can be granted to an institution role.
 pub const ACTION_CITIZENPAY_OPERATE: u32 = 0;
 pub const MODULE_OFFCHAIN: &[u8] = b"offchain";
 pub const MODULE_LEGISLATION_YUAN: &[u8] = b"leg-yuan";
-/// 第 7 步接入投票前先冻结公民身份业务标签，禁止复用为其它业务。 / Freeze the citizen-identity business tag before voting integration in step 7; do not reuse it for other business operations.
+/// 公民身份业务的固定模块标签。 / Stable module tag for citizen identity actions.
 pub const MODULE_CITIZEN_IDENTITY: &[u8] = b"cit-id";
-/// 第 7 步接入投票前先冻结地址登记业务标签，禁止复用为其它业务。 / Freeze the address-registration business tag before voting integration in step 7; do not reuse it for other business operations.
+/// 地址登记业务的固定模块标签。 / Stable module tag for address registration actions.
 pub const MODULE_ADDRESS_REGISTRY: &[u8] = b"addr-reg";
-/// 第 6 步原子机构登记模块的预留稳定标签。 / The reserved stable tag for the atomic institution-registration module in step 6.
+/// 机构登记业务的固定模块标签。 / Stable module tag for institution registration actions.
 pub const MODULE_INSTITUTION_REGISTRATION: &[u8] = b"ins-reg";
 
 /// 普通机构关闭；受保护创世机构仍由业务模块固定拒绝。 / Ordinary institution closure; the business module continues to reject closure of protected genesis institutions.
@@ -70,6 +70,7 @@ pub const ACTION_REVOKE_IDENTITY: u32 = 4;
 pub const ACTION_OCCUPY_CID: u32 = 6;
 pub const ACTION_REGISTRAR_REBIND_CID: u32 = 7;
 pub const ACTION_REVOKE_CID: u32 = 8;
+pub const ACTION_REGISTER_REAL_NAME_IDENTITY: u32 = 12;
 pub const ACTION_SET_ADDRESS_CATALOG: u32 = 0;
 pub const ACTION_SET_ADDRESS_NAME: u32 = 1;
 pub const ACTION_REMOVE_ADDRESS_NAME: u32 = 2;
@@ -154,11 +155,12 @@ pub fn fixed_role_permission_specs(
         return out;
     }
 
-    // 法律行政签署和三人会签都属于原法律动作的 Vote 权限。LR 是所有机构 / Legal administrative signing and three-person signing both belong to the Vote authority of the original legal action. LR is all institutions.
-    // 唯一固定岗位；这里只给承担法定签署职责的机构码配置权限，不把权限扩大到 / The only fixed position; here, only the agency code allocation authority that undertakes the statutory signing responsibilities is given, and the authority is not expanded to
-    // 其它机构的 LR，也不预建尚未依法组成的议员、参议员或委员岗位。 / LRs of other institutions do not pre-est up posts of parliamentarians, senators or members who have not been formed according to law.
-    if role_code == ROLE_CODE_LEGAL_REPRESENTATIVE
-        && legislation_legal_representative_code(institution_code)
+    // 法律行政签署和三人会签使用法律动作的 Vote 权限。 / Executive assent and three-party countersigning use the Vote permission for legislation actions.
+    // 行政签署匹配总统岗位，会签匹配指定机构的法定代表人岗位。 / Executive assent matches the President role, while countersigning matches the legal representative roles of the designated institutions.
+    if primitives::institution_constraints::is_presidential_role(cid_number, role_code)
+        || (role_code == ROLE_CODE_LEGAL_REPRESENTATIVE
+            && institution_code != primitives::cid::code::PRS
+            && legislation_legal_representative_code(institution_code))
     {
         let mut out = Vec::new();
         for action_code in [ACTION_ENACT_LAW, ACTION_AMEND_LAW, ACTION_REPEAL_LAW] {
@@ -480,8 +482,8 @@ pub fn registry_institution_capability_allows(
 
 /// 固定创世机构 CID 顶层能力白名单。 / Fixed creation institution CID top-level capability white list.
 ///
-/// 固定岗位权限必须是本白名单的子集。动态岗位后续需要新增业务时，应先由对应业务步骤 / The fixed position authority must be a subset of this white list. When the dynamic position needs to add new business in the future, the corresponding business steps should be followed first.
-/// 明确扩展 CID 顶层能力，再创建新岗位；不得借此函数给固定岗位追加权限。 / Explicitly extend the CID's top-level capabilities before creating a new role; do not use this function to add permissions to fixed roles.
+/// 白名单按机构 CID 限制可授予岗位的业务能力。 / This allowlist restricts which business capabilities may be granted to roles under an institution CID.
+/// 固定岗位的实际权限由固定岗位权限目录决定。 / The fixed-role permission catalog defines which permissions fixed roles hold.
 pub fn fixed_institution_capability_allows(
     institution_code: InstitutionCode,
     cid_number: &[u8],
@@ -502,6 +504,9 @@ pub fn fixed_institution_capability_allows(
             .iter()
             .map(|province| province_commissioner_role_code(province.province_code))
             .collect(),
+        _ if institution_code == primitives::cid::code::PRS => {
+            vec![primitives::institution_constraints::ROLE_CODE_PRESIDENT.to_vec()]
+        }
         _ if legislation_legal_representative_code(institution_code) => {
             vec![ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec()]
         }

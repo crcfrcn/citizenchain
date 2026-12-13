@@ -2,9 +2,13 @@
 
 use frame_support::{
     ensure,
+    storage::with_storage_layer,
     traits::{Currency, ExistenceRequirement::KeepAlive},
 };
-use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
+use primitives::{
+    fee_policy::{calculate_transfer_fee, OnchainFeeCharger},
+    institution_asset::{InstitutionAsset, InstitutionAssetAction},
+};
 use sp_runtime::{traits::SaturatedConversion, DispatchError, DispatchResult};
 
 use crate::{
@@ -69,36 +73,55 @@ pub fn do_deposit<T: Config>(user: T::AccountId, amount: u128) -> DispatchResult
     Ok(())
 }
 
-/// `withdraw`:清算行主账户 → L3 自持账户提现。 / `withdraw`: clearing bank main account → L3 self-held account withdrawal.
+/// 从清算存款扣除本金与执行费，钱包收到完整本金。 / Debit principal and execution fee from the deposit, and send full principal to the wallet.
 pub fn do_withdraw<T: Config>(user: T::AccountId, amount: u128) -> DispatchResult {
     ensure!(amount > 0, Error::<T>::WithdrawAmountTooSmall);
 
     let bank_cid = UserBank::<T>::get(&user).ok_or(Error::<T>::NoOpenedBank)?;
-    let current = DepositBalance::<T>::get(&bank_cid, &user);
-    ensure!(current >= amount, Error::<T>::InsufficientDepositBalance);
+    let fee = calculate_transfer_fee(amount, false);
+    let debit = amount
+        .checked_add(fee)
+        .ok_or(Error::<T>::InsufficientDepositBalance)?;
+    let remaining = DepositBalance::<T>::get(&bank_cid, &user)
+        .checked_sub(debit)
+        .ok_or(Error::<T>::InsufficientDepositBalance)?;
+    let total = BankTotalDeposits::<T>::get(&bank_cid);
+    let remaining_total = total
+        .checked_sub(debit)
+        .ok_or(Error::<T>::SolvencyProtected)?;
 
-    // 资金落点=CID 派生清算账户(L2 存款准备金池)。 / Fund landing point = CID derived liquidation account (L2 deposit reserve pool).
     let bank_clearing = bank_check::clearing_account_of::<T>(bank_cid.as_slice())?;
-
-    // 资金白名单:清算账户可向外转出(L3 提现,源=清算账户) / Fund white list: the clearing account can be transferred out (L3 withdrawal, source = clearing account)
+    ensure!(bank_clearing != user, Error::<T>::SelfTransferNotAllowed);
     ensure!(
         T::InstitutionAsset::can_spend(&bank_clearing, InstitutionAssetAction::L3WithdrawOut),
         Error::<T>::WithdrawForbidden
     );
+    ensure!(
+        T::Currency::free_balance(&bank_clearing).saturated_into::<u128>() >= total,
+        Error::<T>::SolvencyProtected
+    );
 
-    let balance: BalanceOf<T> = amount.saturated_into();
-    T::Currency::transfer(&bank_clearing, &user, balance, KeepAlive)
-        .map_err(|_| Error::<T>::InsufficientBankLiquidity)?;
+    with_storage_layer(|| {
+        let balance: BalanceOf<T> = amount.saturated_into();
+        let charged = T::OnchainFeeCharger::charge(&bank_clearing, balance, false)
+            .map_err(|_| Error::<T>::InsufficientBankLiquidity)?;
+        ensure!(
+            charged.saturated_into::<u128>() == fee,
+            Error::<T>::InsufficientBankLiquidity
+        );
+        T::Currency::transfer(&bank_clearing, &user, balance, KeepAlive)
+            .map_err(|_| Error::<T>::InsufficientBankLiquidity)?;
+        DepositBalance::<T>::insert(&bank_cid, &user, remaining);
+        BankTotalDeposits::<T>::insert(&bank_cid, remaining_total);
 
-    DepositBalance::<T>::mutate(&bank_cid, &user, |b| *b = b.saturating_sub(amount));
-    BankTotalDeposits::<T>::mutate(&bank_cid, |t| *t = t.saturating_sub(amount));
-
-    Pallet::<T>::deposit_event(Event::<T>::Withdrawn {
-        user,
-        bank_cid,
-        amount,
-    });
-    Ok(())
+        Pallet::<T>::deposit_event(Event::<T>::Withdrawn {
+            user,
+            bank_cid,
+            amount,
+            fee,
+        });
+        Ok(())
+    })
 }
 
 /// `switch_bank`:切换清算行。 / `switch_bank`: Switch the clearing line.

@@ -378,6 +378,12 @@ mod module {
                 ),
                 modules::model::ModuleRoute::new(
                     "admin",
+                    "/api/admin/citizens/{cid_number}/real-name/draft",
+                    &["POST"],
+                    post(crate::citizens::admin_entry::admin_start_real_name),
+                ),
+                modules::model::ModuleRoute::new(
+                    "admin",
                     "/api/admin/citizens/{cid_number}/edit",
                     &["POST"],
                     post(crate::citizens::admin_entry::admin_update_citizen),
@@ -466,6 +472,7 @@ mod module {
             ]
         }
         fn spawn_workers(&self, state: &AppState) {
+            tokio::spawn(crate::projection::real_name_worker(state.db.clone()));
             tokio::spawn(institutions::directory::sync());
             tokio::spawn(crate::projection::entity_projection_worker(
                 state.db.clone(),
@@ -498,10 +505,9 @@ mod module {
                 return crate::institutions::roles::recheck_registration(state, ctx, session).await;
             }
             if session.purpose == institutions::registration::PURPOSE {
-                return authentication::login::validate_selected_permission(
-                    state, ctx, Some(entitybase::business_action::MODULE_INSTITUTION_REGISTRATION),
-                    Some(entitybase::business_action::ACTION_REGISTER_INSTITUTION),
-                ).await;
+                return authentication::login::registry_commissioner_context(
+                    state, ctx, ctx.role().map(|role| role.code.as_str()),
+                ).await.map(|_| ());
             }
             citizens::authorization::recheck_submit(state, ctx, session).await
         }

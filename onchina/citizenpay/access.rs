@@ -74,10 +74,6 @@ fn verified_personal_recipient(
 }
 
 pub async fn merchant(state: &AppState, session: &RecipientSession) -> Result<Merchant, Response> {
-    if let RecipientSession::Institution(actor) = session {
-        operator(state, actor).await?;
-    }
-
     let view = FinalizedChainView::connect().await.map_err(chain_error)?;
     let (cid, kind, account, wallets) = match session {
         RecipientSession::Personal(person) => {
@@ -124,6 +120,14 @@ pub async fn merchant(state: &AppState, session: &RecipientSession) -> Result<Me
         wallets,
         view,
     })
+}
+
+/// 先核验操作权限，再解析该会话所属收款主体。 / Authorize the operation before resolving the session's merchant.
+pub async fn write_merchant(state: &AppState, session: &RecipientSession) -> Result<Merchant, Response> {
+    if let RecipientSession::Institution(actor) = session {
+        operator(state, actor).await?;
+    }
+    merchant(state, session).await
 }
 
 pub async fn operator(state: &AppState, actor: &AdminAuthContext) -> Result<AdminAuthContext, Response> {

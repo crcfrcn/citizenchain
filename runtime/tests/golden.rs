@@ -96,9 +96,14 @@ fn institution_call(name: &str) -> RuntimeCall {
         }],
         threshold: Some(2),
     };
+    let InstitutionRoleMutation::Create { assignments, .. } = role_mutation(true) else {
+        unreachable!("registration fixture uses appointment targets");
+    };
     let registration = InstitutionRoleRegistration {
-        role_mutations: vec![role_mutation(true)],
-        assignment_changes: vec![],
+        assignment_changes: vec![entitybase::InstitutionRoleAssignmentChange {
+            role_code: b"R_EXISTING".to_vec(),
+            assignments,
+        }],
     };
     macro_rules! build {
         ($module:ident, $variant:ident) => {{
@@ -113,7 +118,6 @@ fn institution_call(name: &str) -> RuntimeCall {
                             given_name: "明".as_bytes().to_vec(),
                             person_cid: PEOPLE[0].as_bytes().to_vec(),
                         },
-                        governance_members: PEOPLE.map(|cid| cid.as_bytes().to_vec()).to_vec(),
                     },
                     actor_cid_number: b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap(),
                     actor_role_code: b"RCHAIR".to_vec().try_into().unwrap(),
@@ -137,14 +141,23 @@ fn institution_call(name: &str) -> RuntimeCall {
                     actor_cid_number: b"ZS001-FRG07-249474503-2026".to_vec(),
                     actor_role_code: b"RCHAIR".to_vec(),
                     expected_state_hash: [0xab; 32],
-                    initial_threshold: Some(2),
                 }
-            } else if name.contains("_policy") {
-                $module::Call::<Runtime>::propose_institution_policy {
+            } else if name.starts_with("configure_") {
+                let is_policy = name.ends_with("_policy");
+                $module::Call::<Runtime>::configure_institution {
                     cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
-                    action: policy,
-                    proposer_role_code: b"R_GOV".to_vec().try_into().unwrap(),
-                    expected_state_hash: [9; 32],
+                    role_code: b"LR".to_vec().try_into().unwrap(),
+                    request: entitybase::institution_governance::ConfigurationRequest {
+                        change: entitybase::institution_governance::InstitutionConfiguration {
+                            role_mutations: if is_policy { vec![] } else { action.role_mutations },
+                            assignment_changes: vec![],
+                            policy: is_policy.then_some(policy),
+                            payout: None,
+                        },
+                        expected: [9; 32],
+                        expires_at: 2_000_000_000,
+                    },
+                    approvals: vec![],
                 }
             } else if name.starts_with("add_") {
                 $module::Call::<Runtime>::propose_add_institution_account {
@@ -159,13 +172,7 @@ fn institution_call(name: &str) -> RuntimeCall {
                     cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
                     action,
                     actor_cid_number: cid.as_bytes().to_vec(),
-                    proposer_role_code: if name.starts_with("configure_") {
-                        b"R_GOV".to_vec()
-                    } else {
-                        b"RCHAIR".to_vec()
-                    }
-                    .try_into()
-                    .unwrap(),
+                    proposer_role_code: b"RCHAIR".to_vec().try_into().unwrap(),
                 }
             };
             RuntimeCall::$variant(call)
@@ -225,10 +232,10 @@ fn call_for(name: &str) -> RuntimeCall {
         | "register_public_institution_roles"
         | "propose_private_institution_governance"
         | "register_private_institution_roles"
-        | "propose_public_institution_policy"
+        | "configure_public_institution_policy"
         | "configure_public_institution_role"
         | "add_public_institution_account"
-        | "propose_private_institution_policy"
+        | "configure_private_institution_policy"
         | "configure_private_institution_role"
         | "add_private_institution_account" => institution_call(name),
         _ => panic!("未登记的调用金标场景：{name}"),
@@ -258,10 +265,40 @@ fn encode_calls(value: &mut Value) {
                 fields.insert("representative_family_name".into(), json!("李"));
                 fields.insert("representative_given_name".into(), json!("明"));
                 fields.insert("representative_person_cid".into(), json!(PEOPLE[0]));
-                fields.insert("governance_members".into(), json!(PEOPLE.join("、")));
                 json!({"name": name, "pallet_index": pallet, "call_index": 12, "fields": fields})
             }).collect()
     );
+    use entitybase::institution_governance::{
+        configuration_message, ConfigurationRequest, ConfigurationSigner, InstitutionConfiguration,
+        InstitutionPayoutPolicy,
+    };
+    let genesis: [u8; 32] = hex::decode("18847a5dfd263272f2e7727836fe6582f8c4463ff48609df7b96d5e4d9dd24dd")
+        .unwrap().try_into().unwrap();
+    let cid = b"LN001-CGOV0-944805165-2026".as_slice();
+    let role = b"R_POLICY".to_vec();
+    let request = ConfigurationRequest {
+        change: InstitutionConfiguration {
+            role_mutations: vec![InstitutionRoleMutation::Configure {
+                role_code: role.clone(), term_required: true, seats: 2,
+                role_status: InstitutionRoleStatus::Active,
+            }],
+            assignment_changes: vec![],
+            policy: Some(InstitutionPolicyAction {
+                permission_changes: vec![RolePermissionChange {
+                    role_code: role.clone(), permissions: vec![permission(b"multisig")],
+                }],
+                threshold: Some(2),
+            }),
+            payout: Some(InstitutionPayoutPolicy { roles: vec![role], threshold: 2 }),
+        },
+        expected: [9; 32],
+        expires_at: 2_000_000_000,
+    };
+    let signer = ConfigurationSigner { role: b"LR".to_vec(), person: PEOPLE[0].as_bytes().to_vec() };
+    value["institution_configuration_approval"] = json!({
+        "expected_payload_hex": hex(&(genesis, cid, &request, &signer).encode()),
+        "expected_digest_hex": hex(&configuration_message(&genesis, cid, &request, &signer)),
+    });
     let mut names = std::collections::BTreeSet::new();
     for group in ["cases", "institution_extensions", "institution_names", "institution_registrations"] {
         for row in value[group].as_array_mut().unwrap() {

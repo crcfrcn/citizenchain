@@ -520,7 +520,8 @@ mod accounts {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct FundsQuote {
-        fee_fen: String,
+        execution_fee_fen: String,
+        operation_fee_fen: String,
         source_balance_fen: String,
         pay_balance_fen: String,
         minimum_balance_fen: String,
@@ -591,6 +592,26 @@ mod accounts {
         match result { Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(), Err(error) => error }
     }
 
+    fn funds_fees(
+        amount: u128,
+        has_remark: bool,
+        minimum: u128,
+        source_balance: u128,
+        pay_balance: u128,
+    ) -> Result<(u128, u128), &'static str> {
+        use primitives::fee_policy::{calculate_transfer_fee, ONCHAIN_MIN_FEE};
+
+        let execution_fee = calculate_transfer_fee(amount, has_remark);
+        let source_required = amount.checked_add(execution_fee).and_then(|total| total.checked_add(minimum));
+        if source_required.is_none_or(|needed| source_balance < needed) {
+            return Err("转出账户余额不足以支付本金和执行手续费，须保留链上最低余额");
+        }
+        if ONCHAIN_MIN_FEE.checked_add(minimum).is_none_or(|needed| pay_balance < needed) {
+            return Err("本机构公民付账户余额不足以支付提案操作费");
+        }
+        Ok((execution_fee, ONCHAIN_MIN_FEE))
+    }
+
     async fn funds_call(ctx: &AdminAuthContext, cid: &str, input: &FundsInput) -> Result<(super::ChainCall, FundsQuote, String), axum::response::Response> {
         if ctx.institution_cid_number != cid { return Err(api_error(StatusCode::FORBIDDEN, 1003, "资金提案只能由本机构当前岗位发起")); }
         let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(funds_read_error)?;
@@ -610,20 +631,24 @@ mod accounts {
         if source == target { return Err(funds_error("付款与收款账户不能相同")); }
         let minimum = crate::chain_runtime::funds_minimum_balance(&view).map_err(funds_read_error)?;
         if amount < minimum { return Err(funds_error("转账金额低于链上最低金额")); }
-        let fee = primitives::fee_policy::calculate_onchain_fee(amount).saturating_add(if input.remark.is_empty() { 0 } else { primitives::fee_policy::FLAT_FEE });
-        let source_balance = row.balance_fen.as_ref().and_then(|value| value.parse::<u128>().ok()).ok_or_else(|| funds_read_error("余额缺失"))?;
-        let pay_balance = pay_row.balance_fen.as_ref().and_then(|value| value.parse::<u128>().ok()).ok_or_else(|| funds_read_error("费用余额缺失"))?;
-        if amount.checked_add(minimum).is_none_or(|needed| source_balance < needed) {
-            return Err(funds_error("付款账户余额不足，须保留链上最低余额"));
-        }
-        if fee.checked_add(minimum).is_none_or(|needed| pay_balance < needed) {
-            return Err(funds_error("本机构公民付账户余额不足"));
-        }
+        let source_balance = row.balance_fen.as_ref().and_then(|value| value.parse::<u128>().ok()).ok_or_else(|| funds_read_error("转出账户余额缺失"))?;
+        let pay_balance = pay_row.balance_fen.as_ref().and_then(|value| value.parse::<u128>().ok()).ok_or_else(|| funds_read_error("公民付账户余额缺失"))?;
+        let (execution_fee, operation_fee) =
+            funds_fees(amount, !input.remark.is_empty(), minimum, source_balance, pay_balance)
+                .map_err(funds_error)?;
         let call = super::encode_funds_transfer(cid.as_bytes(), role.as_bytes(), source, target, amount, input.remark.as_bytes(), action == 1);
         use codec::DecodeAll;
         runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).map_err(|_| funds_error("金额、备注或调用参数超过链上限制"))?;
-        Ok((call, FundsQuote { fee_fen: fee.to_string(), source_balance_fen: source_balance.to_string(), pay_balance_fen: pay_balance.to_string(), minimum_balance_fen: minimum.to_string(),
-            beneficiary_account_id: format!("0x{}", hex::encode(target)), block_hash: format!("0x{}", hex::encode(view.block_hash.0)) }, role))
+        let quote = FundsQuote {
+            execution_fee_fen: execution_fee.to_string(),
+            operation_fee_fen: operation_fee.to_string(),
+            source_balance_fen: source_balance.to_string(),
+            pay_balance_fen: pay_balance.to_string(),
+            minimum_balance_fen: minimum.to_string(),
+            beneficiary_account_id: format!("0x{}", hex::encode(target)),
+            block_hash: format!("0x{}", hex::encode(view.block_hash.0)),
+        };
+        Ok((call, quote, role))
     }
     pub(crate) async fn quote_funds(State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>, Json(input): Json<FundsInput>) -> axum::response::Response {
         let result = async { let ctx = funds_reader(&state, &headers, &cid)?; funds_call(&ctx, &cid, &input).await.map(|(_, quote, _)| quote) }.await;
@@ -696,8 +721,6 @@ mod chain_call {
     pub const PRIVATE_MANAGE_PALLET_INDEX: u8 = 31;
     /// 机构内部治理提案 call index。 / Call index of institutional internal governance proposal.
     pub const PROPOSE_INSTITUTION_GOVERNANCE_CALL_INDEX: u8 = 8;
-    /// 普通机构原生权限及共同阈值政策 call index。 / The native authority of ordinary institutions and the common threshold policy call index.
-    pub const PROPOSE_INSTITUTION_POLICY_CALL_INDEX: u8 = 11;
     /// 注册局登记机构岗位和人员任职 call index。 / The registration bureau registers the position and personnel of the call index.
     pub const REGISTER_INSTITUTION_ROLES_CALL_INDEX: u8 = 9;
     /// 发起「新增机构自定义账户」提案 call index(公私权同为 7)。 / Launch the proposal of "New Institutional Custom Account" call index (public and private rights are 7).
@@ -721,38 +744,6 @@ mod chain_call {
         pub proposer_role_code: Vec<u8>,
     }
 
-    /// 政策载荷复用Runtime共用类型；状态指纹绑定用户审阅的原机构状态。 / Policy load reuse Runtime shared type; status fingerprint binds the original institutional state reviewed by the user.
-    pub struct ProposeInstitutionPolicyArgs {
-        pub is_private: bool,
-        pub cid_number: Vec<u8>,
-        pub action: entitybase::InstitutionPolicyAction,
-        pub proposer_role_code: Vec<u8>,
-        pub expected_state_hash: [u8; 32],
-    }
-
-    /// call11字段顺序必须与实际Runtime一致，不夹带其他机构或独立管理员名单。 / The order of call11 fields must be consistent with the actual Runtime, and the list of other institutions or independent administrators must not be included.
-    pub fn encode_propose_institution_policy(args: &ProposeInstitutionPolicyArgs) -> ChainCall {
-        let pallet = if args.is_private {
-            PRIVATE_MANAGE_PALLET_INDEX
-        } else {
-            PUBLIC_MANAGE_PALLET_INDEX
-        };
-        let mut call_data = vec![pallet, PROPOSE_INSTITUTION_POLICY_CALL_INDEX];
-        call_data.extend(
-            (
-                &args.cid_number,
-                &args.action,
-                &args.proposer_role_code,
-                args.expected_state_hash,
-            )
-                .encode(),
-        );
-        ChainCall {
-            action: chain_action_code(pallet, PROPOSE_INSTITUTION_POLICY_CALL_INDEX),
-            call_data,
-        }
-    }
-
     /// `register_institution_roles` 完整参数。 / `register_institution_roles` complete parameters.
     ///
     /// 授权由 runtime 在 origin 处以 `can_register_institution_origin` 校验(签名者是注册局 / Authorization is verified by runtime at the origin with `can_register_institution_origin` (the signer is the registry
@@ -768,7 +759,6 @@ mod chain_call {
         /// 当前注册局操作人的任职岗位；由现有链端权限规则最终核验。 / The current position of the operator of the registry; finally verified by the existing chain authority rules.
         pub actor_role_code: Vec<u8>,
         pub expected_state_hash: [u8; 32],
-        pub initial_threshold: Option<u32>,
     }
 
     /// `propose_add_institution_account` 完整参数(runtime call index 7)。 / `propose_add_institution_account` complete parameter (runtime call index 7).
@@ -871,7 +861,6 @@ mod chain_call {
         encode_bytes(&mut out, &args.actor_cid_number);
         encode_bytes(&mut out, &args.actor_role_code);
         out.extend(args.expected_state_hash.encode());
-        out.extend(args.initial_threshold.encode());
 
         ChainCall {
             action: chain_action_code(pallet_index, REGISTER_INSTITUTION_ROLES_CALL_INDEX),
@@ -997,80 +986,9 @@ mod governance {
         pub cid_number: String,
         #[serde(default)]
         pub proposer_role_code: String,
-        #[serde(default)]
-        pub role_mutations: Vec<InstitutionRoleMutationInput>,
-        #[serde(default)]
         pub assignment_changes: Vec<InstitutionAssignmentChangeInput>,
-        pub representative_cid: Option<String>,
-        #[serde(default)]
-        pub clear_legal_representative: bool,
-        pub representative_family_name: Option<String>,
-        pub representative_given_name: Option<String>,
-        /// 政策与岗位人事是互斥治理动作，复用同一准备入口和认证流程。 / Policies and post personnel are mutually exclusive governance actions, reusing the same preparation entrance and certification process.
-        pub policy: Option<InstitutionPolicyInput>,
     }
 
-    #[derive(Debug, Clone, Deserialize, Serialize)]
-    #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    pub(crate) struct InstitutionPolicyInput {
-        #[serde(default)]
-        pub permission_changes: Vec<RolePolicyInput>,
-        pub threshold: Option<u32>,
-        pub expected_state_hash: String,
-    }
-
-    #[derive(Debug, Clone, Deserialize, Serialize)]
-    #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    pub(crate) struct RolePolicyInput {
-        pub role_code: String,
-        pub permissions: Vec<InstitutionRolePermissionInput>,
-    }
-
-    pub(crate) fn parse_policy_action(
-        snapshot: &roles::RegistrationSnapshot,
-        input: &InstitutionPolicyInput,
-    ) -> Result<entitybase::InstitutionPolicyAction, String> {
-        if !entitybase::business_action::is_ordinary_institution(
-            snapshot.institution.institution_code,
-            &snapshot.cid_number,
-        ) || input.threshold.is_some_and(|value| value < 2)
-            || (input.threshold.is_none() && input.permission_changes.is_empty())
-            || input.permission_changes.len()
-                > entitybase::institution_governance::MAX_POLICY_ROLES as usize
-        {
-            return Err("机构政策或阈值无效".into());
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        let mut changes = Vec::new();
-        for change in &input.permission_changes {
-            if !change.role_code.starts_with("R_")
-                || !snapshot.roles.contains_key(change.role_code.as_bytes())
-                || !seen.insert(&change.role_code)
-                || change.permissions.is_empty()
-                || change.permissions.len()
-                    > entitybase::institution_governance::MAX_POLICY_PERMISSIONS as usize
-            {
-                return Err("只能替换本机构动态岗位的非空原生权限".into());
-            }
-            let mut permissions = Vec::new();
-            let mut keys = std::collections::BTreeSet::new();
-            for value in &change.permissions {
-                let value = permission(value)?;
-                if !keys.insert(value.encode()) {
-                    return Err("权限重复".into());
-                }
-                permissions.push(value);
-            }
-            changes.push(entitybase::RolePermissionChange {
-                role_code: change.role_code.as_bytes().to_vec(),
-                permissions,
-            });
-        }
-        Ok(entitybase::InstitutionPolicyAction {
-            permission_changes: changes,
-            threshold: input.threshold,
-        })
-    }
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct PrepareInstitutionChainOutput {
@@ -1266,11 +1184,25 @@ mod governance {
         let mut assignments = Vec::new();
         let mut keys = std::collections::BTreeSet::new();
         for c in changes {
-            let mut role = snapshot
-                .roles
-                .get(c.role_code.as_bytes())
-                .ok_or("任职岗位不存在")?
-                .clone();
+            use primitives::institution_constraints::{
+                ROLE_CODE_CITY_REGISTRY_COMMISSIONER, ROLE_NAME_CITY_REGISTRY_COMMISSIONER,
+            };
+            let commissioner = c.role_code.as_bytes() == ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+            if commissioner && (!registration || snapshot.institution.institution_code != *b"CREG") {
+                return Err("市注册局专员任职须由其登记注册局办理".into());
+            }
+            let mut role = match snapshot.roles.get(c.role_code.as_bytes()) {
+                Some(role) => role.clone(),
+                None if commissioner => entitybase::InstitutionRole {
+                    cid_number: snapshot.cid_number.clone(),
+                    role_code: ROLE_CODE_CITY_REGISTRY_COMMISSIONER.to_vec(),
+                    role_name: ROLE_NAME_CITY_REGISTRY_COMMISSIONER.to_vec(),
+                    term_required: true,
+                    role_status: entitybase::InstitutionRoleStatus::Active,
+                    seats: snapshot.max_seats,
+                },
+                None => return Err("任职岗位不存在".into()),
+            };
             for mutation in &output {
                 if let entitybase::InstitutionRoleMutation::Configure {
                     role_code,
@@ -1298,6 +1230,9 @@ mod governance {
                         .any(|m| m.mutation == "DELETE" && m.role_code.as_deref() == Some(&c.role_code))
             {
                 return Err("任职岗位无效或已删除".into());
+            }
+            if c.role_code.as_bytes() == primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR {
+                return Err("系统管理员任职需要专用入口".into());
             }
             let code = c.role_code.as_bytes();
             let fixed = primitives::governance_skeleton::fixed_role_assignment_bounds_by_identity(
@@ -1390,49 +1325,6 @@ mod governance {
             }
         }
         Ok((output, assignments))
-    }
-    /// 法代资料与唯一LR任职必须在同一治理动作中一致，不能只更改其中一侧。 / The legal information and the only LR position must be consistent in the same governance action, and only one side cannot be changed.
-    pub(crate) fn validate_legal_change(
-        snapshot: &roles::RegistrationSnapshot,
-        changes: &[entitybase::InstitutionRoleAssignmentChange],
-        change: Option<&entitybase::InstitutionLegalRepresentativeChange>,
-    ) -> Result<(), String> {
-        let expected = match change {
-            Some(entitybase::InstitutionLegalRepresentativeChange::Set { person_cid, .. }) => {
-                Some(person_cid.as_slice())
-            }
-            Some(entitybase::InstitutionLegalRepresentativeChange::Clear) => None,
-            None => snapshot
-                .institution
-                .legal_representative
-                .as_ref()
-                .map(|r| r.person_cid.as_slice()),
-        };
-        let persons = if let Some(change) = changes.iter().find(|c| c.role_code == b"LR") {
-            change
-                .assignments
-                .iter()
-                .map(|a| a.person_cid.as_slice())
-                .collect::<Vec<_>>()
-        } else {
-            snapshot
-                .assignments
-                .iter()
-                .find(|(r, _)| r == b"LR")
-                .map(|(_, a)| {
-                    a.iter()
-                        .map(|a| a.person_cid.as_slice())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-        };
-        if match expected {
-            Some(person) => persons.len() != 1 || persons[0] != person,
-            None => !persons.is_empty(),
-        } {
-            return Err("法代资料和唯一LR任职不一致".into());
-        }
-        Ok(())
     }
     fn validate_terms(
         required: bool,
@@ -1584,38 +1476,30 @@ mod governance {
         headers: HeaderMap,
         Json(input): Json<PrepareInstitutionGovernanceInput>,
     ) -> axum::response::Response {
-        if input.policy.is_some() {
-            return prepare_policy(&state, &headers, &input).await;
-        }
         let result=async {
             let ctx=require_admin_any(&state,&headers)?;
             if input.cid_number!=ctx.institution_cid_number {return Err(api_error(StatusCode::FORBIDDEN,1003,"只能使用当前所选机构和岗位"));}
             let snapshot=roles::fetch_registration_snapshot(&input.cid_number).await.map_err(read_error)?;
-            if input.role_mutations.iter().any(|m| m.mutation == "CONFIGURE") && !roles::supports_policy(&snapshot).await.map_err(read_error)? {
-                return Err(input_error("当前Runtime不支持岗位属性配置".into()));
-            }
             let identity=crate::chain_runtime::identity_from_binding_parts(&ctx.institution_code,Some(&ctx.institution_cid_number)).map_err(read_error)?;
             let view=crate::chain_runtime::FinalizedChainView::connect_at(Some(snapshot.block_hash)).await.map_err(read_error)?;
             let active=roles::fetch_active_assignments_at(&identity,&view,Some(&ctx.account_id)).await.map_err(read_error)?;
             let state_view=snapshot.governance_state(&active).map_err(read_error)?;
             let role = governance_role(&ctx, &state_view.proposer_roles, &input.proposer_role_code)?;
-            let (role_mutations,assignment_changes)=parse_role_action(&snapshot,&input.role_mutations,&input.assignment_changes,false).map_err(input_error)?;
-            validate_action_people(&snapshot,&role_mutations,&assignment_changes).await.map_err(input_error)?;
-            let legal_representative_change=if input.clear_legal_representative {
-                if input.representative_cid.is_some()||input.representative_family_name.is_some()||input.representative_given_name.is_some(){return Err(input_error("法代任免内容冲突".into()));}Some(entitybase::InstitutionLegalRepresentativeChange::Clear)
-            }else if let Some(person)=&input.representative_cid {
-                if !roles::person_allowed(person.as_bytes(),snapshot.owner)||crate::chain_identity::read_active_cid_account_id_at(&view.storage(),person).await.map_err(read_error)?.is_none(){return Err(input_error("法代人员CID或绑定无效".into()));}
-                let family=input.representative_family_name.as_deref().filter(|n|!n.trim().is_empty()).ok_or_else(||input_error("法代姓不能为空".into()))?;
-                let given=input.representative_given_name.as_deref().filter(|n|!n.trim().is_empty()).ok_or_else(||input_error("法代名不能为空".into()))?;
-                if family.len()>128||given.len()>128{return Err(input_error("法代姓名超过链上长度限制".into()));}
-                if let Some(record)=state.db.find_governance_citizen_by_cid(person).map_err(|_|api_error(StatusCode::INTERNAL_SERVER_ERROR,5001,"人员资料查询失败"))? {
-                    if !record.family_name.is_empty()&&!record.given_name.is_empty()&&(record.family_name!=family||record.given_name!=given){return Err(input_error("法代姓名与人员登记资料不一致".into()));}
-                }
-                Some(entitybase::InstitutionLegalRepresentativeChange::Set{family_name:family.trim().as_bytes().to_vec(),given_name:given.trim().as_bytes().to_vec(),person_cid:person.as_bytes().to_vec()})
-            }else{None};
-            if role_mutations.is_empty()&&assignment_changes.is_empty()&&legal_representative_change.is_none(){return Err(input_error("治理内容不能为空".into()));}
-            validate_legal_change(&snapshot,&assignment_changes,legal_representative_change.as_ref()).map_err(input_error)?;
-            let action=entitybase::InstitutionGovernanceAction{role_mutations,assignment_changes,legal_representative_change};
+            let (role_mutations, assignment_changes) =
+                parse_role_action(&snapshot, &[], &input.assignment_changes, false).map_err(input_error)?;
+            let action = entitybase::InstitutionGovernanceAction {
+                role_mutations,
+                assignment_changes,
+                legal_representative_change: None,
+            };
+            if !action.is_independent_appointment(
+                snapshot.institution.institution_code,
+                &snapshot.cid_number,
+                snapshot.owner == crate::chain_runtime::EntityPallet::Private,
+            ) {
+                return Err(input_error("该入口只办理有独立制度的岗位任职".into()));
+            }
+            validate_action_people(&snapshot, &[], &action.assignment_changes).await.map_err(input_error)?;
             let chain=encode_propose_institution_governance(&ProposeInstitutionGovernanceArgs{is_private:snapshot.owner==crate::chain_runtime::EntityPallet::Private,cid_number:input.cid_number.as_bytes().to_vec(),governance_action:action.encode(),institution_code:snapshot.institution.institution_code,actor_cid_number:ctx.institution_cid_number.as_bytes().to_vec(),proposer_role_code:role.as_bytes().to_vec()});
             let passkey=crate::authentication::passkey::require_passkey_assertion(&state,&headers,&ctx.account_id)?;
             build_chain_sign_output(&state,InstitutionChainSignRequest{account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:PURPOSE_INSTITUTION_GOVERNANCE,call_data:chain.call_data,chain_action:chain.action,context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":role,"op":"governance"})},&passkey).await
@@ -1631,58 +1515,283 @@ mod governance {
         }
     }
 
-    /// 原生政策沿用治理准备入口；原状态指纹必须与审阅时一致，不自动刷新签名内容。 / The original policy follows the governance preparation entrance; the original status fingerprint must be consistent with the time of review, and the signature content must not be automatically refreshed.
-    async fn prepare_policy(
-        state: &AppState,
-        headers: &HeaderMap,
-        input: &PrepareInstitutionGovernanceInput,
+    pub(crate) const PURPOSE_INSTITUTION_CONFIGURATION: &str = "institution_configuration";
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(crate) struct ConfigurationInput {
+        cid_number: String,
+        expected_state_hash: String,
+        expires_at: u64,
+        #[serde(default)]
+        role_mutations: Vec<InstitutionRoleMutationInput>,
+        #[serde(default)]
+        assignment_changes: Vec<InstitutionAssignmentChangeInput>,
+        policy: Option<ConfigurationPolicy>,
+        payout: Option<ConfigurationPayout>,
+        signing: ConfigurationSigning,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct ConfigurationPolicy {
+        #[serde(default)]
+        permission_changes: Vec<ConfigurationPermissions>,
+        threshold: Option<u32>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct ConfigurationPermissions {
+        role_code: String,
+        permissions: Vec<InstitutionRolePermissionInput>,
+    }
+
+    #[derive(Debug, Clone, Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub struct ConfigurationPayout {
+        pub roles: Vec<String>,
+        pub threshold: u32,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(tag = "phase", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+    enum ConfigurationSigning {
+        Approval { role_code: String, person_cid: String, account_id: Option<String> },
+        Verify { role_code: String, person_cid: String, account_id: String, signature: String },
+        Transaction { role_code: String, approvals: Vec<ConfigurationProof> },
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct ConfigurationProof {
+        role_code: String,
+        account_id: String,
+        signature: String,
+    }
+
+    use entitybase::institution_governance::{
+        ConfigurationRequest, ConfigurationSigner, ConfigurationState, InstitutionConfiguration,
+        InstitutionPayoutPolicy, RoleApproval, configuration_approved, configuration_message,
+    };
+
+    fn configuration_request(
+        snapshot: &roles::RegistrationSnapshot,
+        input: &ConfigurationInput,
+        expected: [u8; 32],
+    ) -> Result<ConfigurationRequest, String> {
+        let (role_mutations, assignment_changes) =
+            parse_role_action(snapshot, &input.role_mutations, &input.assignment_changes, false)?;
+        let policy = input.policy.as_ref().map(|policy| {
+            let permission_changes = policy.permission_changes.iter().map(|change| {
+                Ok(entitybase::RolePermissionChange {
+                    role_code: change.role_code.as_bytes().to_vec(),
+                    permissions: change.permissions.iter().map(permission).collect::<Result<Vec<_>, String>>()?,
+                })
+            }).collect::<Result<Vec<_>, String>>()?;
+            Ok::<_, String>(entitybase::InstitutionPolicyAction { permission_changes, threshold: policy.threshold })
+        }).transpose()?;
+        let payout = input.payout.as_ref().map(|policy| InstitutionPayoutPolicy {
+            roles: policy.roles.iter().map(|role| role.as_bytes().to_vec()).collect(),
+            threshold: policy.threshold,
+        });
+        if role_mutations.is_empty() && assignment_changes.is_empty() && policy.is_none() && payout.is_none() {
+            return Err("配置内容不能为空".into());
+        }
+        let request = ConfigurationRequest {
+            change: InstitutionConfiguration { role_mutations, assignment_changes, policy, payout },
+            expected,
+            expires_at: input.expires_at,
+        };
+        Ok(request)
+    }
+
+    fn decode_configuration_hash(hash: &str) -> Result<[u8; 32], String> {
+        hex::decode(hash.strip_prefix("0x").ok_or("配置摘要无效")?)
+            .map_err(|_| "配置摘要无效")?.try_into().map_err(|_| "配置摘要无效".into())
+    }
+
+    fn check_configuration_request(
+        state: &ConfigurationState,
+        request: &ConfigurationRequest,
+        now: u64,
+    ) -> Result<(), axum::response::Response> {
+        if state.hash != request.expected || request.expires_at <= now {
+            return Err(api_error(StatusCode::CONFLICT, 1001, "配置或任职已变化，或签署已过期，请重新审阅"));
+        }
+        if !state.signers.iter().any(|signer| signer.role == b"LR") {
+            return Err(api_error(StatusCode::CONFLICT, 1001, "当前没有有效法定代表人"));
+        }
+        Ok(())
+    }
+
+    async fn check_configuration_approvals(
+        view: &crate::chain_runtime::FinalizedChainView,
+        cid: &[u8],
+        request: &ConfigurationRequest,
+        submitter: &[u8; 32],
+        role: &[u8],
+        approvals: &[RoleApproval<[u8; 32]>],
+    ) -> Result<(), axum::response::Response> {
+        let text = std::str::from_utf8(cid).map_err(|_| input_error("机构 CID 无效".into()))?;
+        let state = roles::configuration_state_at(text, view).await.map_err(read_error)?
+            .ok_or_else(|| input_error("当前 Runtime 尚未提供配置审批".into()))?;
+        check_configuration_request(&state, request, Utc::now().timestamp() as u64)?;
+        if approvals.len() <= state.signers.len() / 2 || approvals.len() > state.signers.len() {
+            return Err(input_error("有效岗位签署须严格过半".into()));
+        }
+        let mut bindings = std::collections::BTreeMap::new();
+        for approval in approvals {
+            if !bindings.contains_key(&approval.signer) {
+                if let Some(cid) = crate::chain_identity::read_active_cid_number_by_account_id_at(
+                    &view.storage(), approval.signer,
+                ).await.map_err(read_error)? {
+                    bindings.insert(approval.signer, cid);
+                }
+            }
+        }
+        let verify = |wallet: &[u8; 32], message: &[u8; 32], signature: &[u8]| {
+            crate::authentication::login::verify_admin_signature_bytes(
+                &format!("0x{}", hex::encode(wallet)), message, &hex::encode(signature),
+            )
+        };
+        if !configuration_approved(
+            &view.client.genesis_hash().0, cid, request, &state.signers, approvals, submitter, role,
+            |wallet| bindings.get(wallet).cloned(), verify,
+        ) {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "签署重复、失效、缺少法定代表人或提交人本岗签署"));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn recheck_configuration(
+        ctx: &crate::authentication::login::AdminAuthContext,
+        call: &[u8],
+    ) -> Result<(), axum::response::Response> {
+        let (cid, role, request, approvals) = decode_configuration_call(call).map_err(|e| input_error(e.into()))?;
+        let account = crate::authentication::login::parse_account_id_bytes(&ctx.account_id)
+            .ok_or_else(|| input_error("提交账户无效".into()))?;
+        let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(read_error)?;
+        check_configuration_approvals(&view, &cid, &request, &account, &role, &approvals).await
+    }
+
+    type ConfigurationCall = (Vec<u8>, Vec<u8>, ConfigurationRequest, Vec<RoleApproval<[u8; 32]>>);
+
+    pub(crate) fn decode_configuration_call(call: &[u8]) -> Result<ConfigurationCall, &'static str> {
+        use codec::DecodeAll;
+        if !matches!(call.get(..2), Some([30 | 31, 14])) {
+            return Err("机构配置调用无效");
+        }
+        ConfigurationCall::decode_all(&mut &call[2..]).map_err(|_| "机构配置调用损坏")
+    }
+
+    pub(crate) async fn prepare_institution_configuration(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Json(input): Json<ConfigurationInput>,
     ) -> axum::response::Response {
         let result = async {
-            let ctx = require_admin_any(state, headers)?;
+            let ctx = require_admin_any(&state, &headers)?;
             if input.cid_number != ctx.institution_cid_number {
-                return Err(api_error(StatusCode::FORBIDDEN, 1003, "只能使用当前所选机构和岗位"));
+                return Err(api_error(StatusCode::FORBIDDEN, 1003, "只能配置当前机构"));
             }
-            if !input.role_mutations.is_empty() || !input.assignment_changes.is_empty() || input.clear_legal_representative
-                || input.representative_cid.is_some() || input.representative_family_name.is_some() || input.representative_given_name.is_some()
-            { return Err(input_error("政策不能夹带岗位人事变更".into())); }
-            let policy = input.policy.as_ref().ok_or_else(|| input_error("政策内容缺失".into()))?;
-            let snapshot = roles::fetch_registration_snapshot(&input.cid_number).await.map_err(read_error)?;
-            if !roles::supports_policy(&snapshot).await.map_err(read_error)? {
-                return Err(input_error("当前Runtime或机构不支持原生政策".into()));
+            let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(read_error)?;
+            let snapshot = roles::registration_snapshot_at(&input.cid_number, &view).await.map_err(read_error)?;
+            let state_at = roles::configuration_state_at(&input.cid_number, &view).await.map_err(read_error)?
+                .ok_or_else(|| input_error("当前 Runtime 尚未提供配置审批".into()))?;
+            if !state_at.signers.iter().any(|signer| signer.person == ctx.person_cid.as_bytes()) {
+                return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前人员没有本机构配置签署岗位"));
             }
-            let hash = policy.expected_state_hash.strip_prefix("0x").ok_or_else(|| input_error("状态指纹无效".into()))?;
-            let expected: [u8; 32] = hex::decode(hash).map_err(|_| input_error("状态指纹无效".into()))?.try_into().map_err(|_| input_error("状态指纹无效".into()))?;
-            if expected != snapshot.state_hash() {
-                return Err(api_error(StatusCode::CONFLICT, 1001, "机构状态已变化，请重新审阅"));
+            let expected = decode_configuration_hash(&input.expected_state_hash).map_err(input_error)?;
+            let request = configuration_request(&snapshot, &input, expected).map_err(input_error)?;
+            let now = Utc::now().timestamp() as u64;
+            check_configuration_request(&state_at, &request, now)?;
+            if request.expires_at > now + 15 * 60 {
+                return Err(input_error("配置签署期限不能超过 15 分钟".into()));
             }
-            let identity = crate::chain_runtime::identity_from_binding_parts(&ctx.institution_code, Some(&ctx.institution_cid_number)).map_err(read_error)?;
-            let view = crate::chain_runtime::FinalizedChainView::connect_at(Some(snapshot.block_hash)).await.map_err(read_error)?;
-            let active = roles::fetch_active_assignments_at(&identity, &view, Some(&ctx.account_id)).await.map_err(read_error)?;
-            let governance = snapshot.governance_state(&active).map_err(read_error)?;
-            let role = governance_role(&ctx, &governance.proposer_roles, &input.proposer_role_code)?;
-            let action = parse_policy_action(&snapshot, policy).map_err(input_error)?;
-            let chain = super::encode_propose_institution_policy(&super::ProposeInstitutionPolicyArgs {
-                is_private: snapshot.owner == crate::chain_runtime::EntityPallet::Private,
-                cid_number: input.cid_number.as_bytes().to_vec(), action,
-                proposer_role_code: role.as_bytes().to_vec(), expected_state_hash: expected,
-            });
-            let passkey = crate::authentication::passkey::require_passkey_assertion(state, headers, &ctx.account_id)?;
-            build_chain_sign_output(state, InstitutionChainSignRequest {
-                account_id: &ctx.account_id, cid_number: &input.cid_number, purpose: PURPOSE_INSTITUTION_GOVERNANCE,
-                call_data: chain.call_data, chain_action: chain.action,
-                context: serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":role,"op":"policy"}),
-            }, &passkey).await
+            if let ConfigurationSigning::Verify { role_code, person_cid, account_id, signature } = &input.signing {
+                let signer = ConfigurationSigner { role: role_code.as_bytes().to_vec(), person: person_cid.as_bytes().to_vec() };
+                let wallet = crate::authentication::login::parse_account_id_bytes(account_id)
+                    .ok_or_else(|| input_error("签署钱包无效".into()))?;
+                let verified_person = crate::chain_identity::read_active_cid_number_by_account_id_at(
+                    &view.storage(), wallet,
+                ).await.map_err(read_error)?;
+                let message = configuration_message(&view.client.genesis_hash().0, input.cid_number.as_bytes(), &request, &signer);
+                if !state_at.signers.contains(&signer) || verified_person.as_deref() != Some(person_cid.as_bytes())
+                    || signature.len() > 2 + 8192 * 2
+                    || !crate::authentication::login::verify_admin_signature_bytes(account_id, &message, signature) {
+                    return Err(api_error(StatusCode::FORBIDDEN, 1003, "签名、任职或钱包绑定无效"));
+                }
+                return Ok(serde_json::json!({ "verified": true }));
+            }
+            if let ConfigurationSigning::Approval { role_code, person_cid, account_id } = &input.signing {
+                let signer = ConfigurationSigner { role: role_code.as_bytes().to_vec(), person: person_cid.as_bytes().to_vec() };
+                if !state_at.signers.contains(&signer) {
+                    return Err(api_error(StatusCode::FORBIDDEN, 1003, "签署岗位已失效"));
+                }
+                let storage = view.storage();
+                let account_id = match account_id {
+                    Some(account) => {
+                        let wallet = crate::authentication::login::parse_account_id_bytes(account)
+                            .ok_or_else(|| input_error("签署钱包无效".into()))?;
+                        if crate::chain_identity::read_active_cid_number_by_account_id_at(&storage, wallet)
+                            .await.map_err(read_error)?.as_deref() != Some(person_cid.as_bytes()) {
+                            return Err(api_error(StatusCode::FORBIDDEN, 1003, "钱包已不属于该人员"));
+                        }
+                        format!("0x{}", hex::encode(wallet))
+                    }
+                    None => {
+                        let wallet = crate::chain_identity::read_active_cid_account_id_at(&storage, person_cid)
+                            .await.map_err(read_error)?.ok_or_else(|| input_error("该人员没有当前签署钱包".into()))?;
+                        format!("0x{}", hex::encode(wallet))
+                    }
+
+                };
+                let genesis = view.client.genesis_hash().0;
+                let payload = (&genesis, input.cid_number.as_bytes(), &request, &signer).encode();
+                let request_id = format!("institution-approval-{}", Uuid::new_v4());
+                let expires_at = request.expires_at.min(now + SESSION_TTL_SECS as u64) as i64;
+                let action = primitives::sign::QR_ACTION_INSTITUTION_CONFIGURATION_APPROVAL;
+                let sign_request = crate::qr::build_sign_request_bytes(
+                    &request_id, now as i64, expires_at, &account_id, &payload, action,
+                )?;
+                return Ok(serde_json::json!({
+                    "requestId": request_id, "cidNumber": input.cid_number,
+                    "chainAction": action, "signRequest": sign_request, "expiresAt": expires_at,
+                }));
+            }
+            let ConfigurationSigning::Transaction { role_code, approvals } = input.signing else { unreachable!() };
+            let sender = crate::authentication::login::parse_account_id_bytes(&ctx.account_id)
+                .ok_or_else(|| input_error("提交账户无效".into()))?;
+            if approvals.len() > state_at.signers.len() {
+                return Err(input_error("批准数量超出当前有效任职".into()));
+            }
+            let approvals = approvals.into_iter().map(|proof| {
+                let account = crate::authentication::login::parse_account_id_bytes(&proof.account_id)
+                    .ok_or("签署账户无效")?;
+                let signature = hex::decode(proof.signature.strip_prefix("0x").ok_or("签名格式无效")?)
+                    .map_err(|_| "签名格式无效")?;
+                Ok::<_, &str>(RoleApproval { role: proof.role_code.into_bytes(), signer: account, signature })
+            }).collect::<Result<Vec<_>, _>>().map_err(|e| input_error(e.into()))?;
+            check_configuration_approvals(&view, input.cid_number.as_bytes(), &request, &sender, role_code.as_bytes(), &approvals).await?;
+            let pallet = if snapshot.owner == crate::chain_runtime::EntityPallet::Private { 31 } else { 30 };
+            let mut call_data = vec![pallet, 14];
+            call_data.extend((input.cid_number.as_bytes(), role_code.as_bytes(), request, approvals).encode());
+            let passkey = crate::authentication::passkey::require_passkey_assertion(&state, &headers, &ctx.account_id)?;
+            let output = build_chain_sign_output(&state, InstitutionChainSignRequest {
+                account_id: &ctx.account_id, cid_number: &input.cid_number,
+                purpose: PURPOSE_INSTITUTION_CONFIGURATION, call_data,
+                chain_action: super::chain_action_code(pallet, 14),
+                context: serde_json::json!({"cid_number": input.cid_number, "actor_role_code": role_code}),
+            }, &passkey).await?;
+            serde_json::to_value(output).map_err(|error| read_error(error.to_string()))
         }.await;
         match result {
-            Ok(data) => Json(ApiResponse {
-                code: 0,
-                message: "ok".into(),
-                data,
-            })
-            .into_response(),
+            Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
             Err(error) => error,
         }
     }
+
     fn input_error(error: String) -> axum::response::Response {
         api_error(StatusCode::BAD_REQUEST, 1001, &error)
     }
@@ -1745,7 +1854,7 @@ mod governance {
                 Vec::new()
             };
             let mut data = snapshot.governance_state(&active).map_err(read_error)?;
-            data.policy_available = roles::supports_policy(&snapshot)
+            data.configuration_review = roles::configuration_review_at(&cid, &view)
                 .await
                 .map_err(read_error)?;
             if matches!(ctx.institution_code.as_str(), "FRG" | "CREG") {
@@ -1992,8 +2101,6 @@ mod model {
         pub representative_given_name: String,
         #[serde(default)]
         pub representative_person_cid: String,
-        #[serde(default)]
-        pub governance_members: Vec<String>,
 
     }
 
@@ -2393,14 +2500,19 @@ mod roles {
         }
         /// 字段顺序和排序直接对应所属entity的registration_state_hash；不含钱包或世代。 / The field order and sorting directly correspond to the registration_state_hash of the entity to which it belongs; it does not include the wallet or generation.
         pub fn state_hash(&self) -> [u8; 32] {
+            // 普通任职登记指纹只覆盖该入口可写的链上岗位目录。 / The ordinary registration hash covers the stored role catalog used by that call.
+            let code = primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR;
+            let roles = self.roles.iter().filter(|(key, _)| key.as_slice() != code).collect::<BTreeMap<_, _>>();
+            let permissions = self.permissions.iter().filter(|(key, _)| key.as_slice() != code).collect::<Vec<_>>();
+            let assignments = self.assignments.iter().filter(|(key, _)| key.as_slice() != code).collect::<Vec<_>>();
             entitybase::institution_governance::registration_state_hash(
                 self.module_tag(),
                 &(
                     &self.cid_number,
                     &self.institution,
-                    &self.roles,
-                    &self.permissions,
-                    &self.assignments,
+                    &roles,
+                    &permissions,
+                    &assignments,
                     self.nonce,
                     self.threshold,
                 ),
@@ -2482,6 +2594,23 @@ mod roles {
                 || roles.insert(role.role_code.clone(), role).is_some()
             {
                 return Err("invalid institution role".into());
+            }
+        }
+        // 该岗位随拥有此接口的 Runtime 生效。 / The role becomes active with the Runtime that defines this API.
+        if view.client.metadata().runtime_api_trait_by_name("InstitutionApi").is_some() {
+            let raw = view.rpc.state_call(
+                primitives::institution_constraints::SYSTEM_ADMINISTRATOR_API,
+                Some(&cid.as_bytes().encode()),
+                Some(view.block_hash),
+            ).await.map_err(|e| e.to_string())?;
+            let role = Option::<Role>::decode_all(&mut raw.as_slice()).map_err(|e| e.to_string())?
+                .ok_or("missing system administrator role")?;
+            if role.cid_number != cid.as_bytes()
+                || role.role_code != primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR
+                || role.seats == 0
+                || roles.insert(role.role_code.clone(), role).is_some()
+            {
+                return Err("invalid system administrator role".into());
             }
         }
         let mut permissions = Vec::new();
@@ -2661,6 +2790,20 @@ mod roles {
             })
             .collect())
     }
+    pub async fn fetch_registry_commissioners_at(
+        identity: &NodeInstitutionIdentity,
+        signer: &str,
+        block: [u8; 32],
+    ) -> Result<Vec<InstitutionAssignmentView>, String> {
+        let view = FinalizedChainView::connect_at(Some(block)).await?;
+        let assignments = fetch_active_assignments_at(identity, &view, Some(signer)).await?;
+        Ok(assignments.into_iter().filter(|assignment|
+            primitives::institution_constraints::is_registry_commissioner_role(
+                identity.cid_number.as_bytes(), assignment.role_code.as_bytes(),
+            )
+        ).collect())
+    }
+
     #[derive(Debug, Clone, Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct RegistrationRoleChoice {
@@ -2676,11 +2819,7 @@ mod roles {
         let code = primitives::cid::number::parse_cid_number_parts_bytes(target.as_bytes())
             .map_err(|_| "invalid target CID")?
             .institution;
-        let action = entitybase::BusinessActionId {
-            module_tag: entitybase::business_action::MODULE_INSTITUTION_REGISTRATION.to_vec(),
-            action_code: entitybase::business_action::ACTION_REGISTER_INSTITUTION,
-        };
-        Ok(fetch_authorized_roles_at(actor, signer, &action, block)
+        Ok(fetch_registry_commissioners_at(actor, signer, block)
             .await?
             .into_iter()
             .filter(|r| {
@@ -2750,8 +2889,6 @@ mod roles {
     #[derive(Debug, Clone, Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct GovernanceState {
-        /// 真实目标Runtime是否提供普通机构政策；未升级时不展示可执行入口。 / Does the real target Runtime provide general institutional policies? When it is not upgraded, the executable entrance is not displayed.
-        pub policy_available: bool,
         pub cid_number: String,
         pub block_hash: String,
         pub block_number: u32,
@@ -2762,10 +2899,26 @@ mod roles {
         pub roles: Vec<GovernanceRole>,
         pub representative: Option<GovernanceRepresentative>,
         pub registration_state_hash: String,
+        pub configuration_review: Option<ConfigurationReview>,
         pub governance_threshold: Option<u32>,
         pub proposer_roles: Vec<RegistrationRoleChoice>,
         pub registration_roles: Vec<RegistrationRoleChoice>,
     }
+    #[derive(Debug, Clone, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct ConfigurationReview {
+        pub state_hash: String,
+        pub signers: Vec<ConfigurationReviewer>,
+        pub payout: Option<super::governance::ConfigurationPayout>,
+    }
+
+    #[derive(Debug, Clone, Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct ConfigurationReviewer {
+        pub role_code: String,
+        pub person_cid: String,
+    }
+
     impl RegistrationSnapshot {
         pub fn governance_state(
             &self,
@@ -2788,6 +2941,10 @@ mod roles {
                     )
                 });
                 let legal = primitives::institution_constraints::is_legal_representative_role(key);
+                let commissioner = code == *b"CREG"
+                    && key.as_slice() == primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+                let system_administrator = key.as_slice()
+                    == primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR;
                 let perms = self
                     .permissions
                     .iter()
@@ -2800,8 +2957,8 @@ mod roles {
                     term_required: role.term_required,
                     seats: role.seats,
                     active: role.role_status == entitybase::InstitutionRoleStatus::Active,
-                    fixed: legal || bounds.is_some(),
-                    assignment_locked: legal,
+                    fixed: legal || commissioner || system_administrator || bounds.is_some(),
+                    assignment_locked: legal || commissioner || system_administrator,
                     min_assignments: bounds.map(|b| b.0).unwrap_or(0),
                     max_assignments: role.seats,
                     permissions: perms
@@ -2855,7 +3012,6 @@ mod roles {
                 })
                 .collect();
             Ok(GovernanceState {
-                policy_available: false,
                 cid_number: String::from_utf8_lossy(&self.cid_number).into_owned(),
                 block_hash: format!("0x{}", hex::encode(self.block_hash)),
                 block_number: self.block_number,
@@ -2872,6 +3028,7 @@ mod roles {
                     }
                 }),
                 registration_state_hash: format!("0x{}", hex::encode(self.state_hash())),
+                configuration_review: None,
                 governance_threshold: self.threshold,
                 proposer_roles,
                 registration_roles: Vec::new(),
@@ -2884,38 +3041,66 @@ mod roles {
         let view = FinalizedChainView::connect().await?;
         let snapshot = registration_snapshot_at(&identity.cid_number, &view).await?;
         let mut state = snapshot.governance_state(&[])?;
-        state.policy_available = supports_policy(&snapshot).await?;
+        state.configuration_review = configuration_review_at(&identity.cid_number, &view).await?;
         Ok(state)
     }
 
-    /// 交易能力取该最终块上的Runtime元数据；状态读取仍使用原有父Runtime规则。 / The transaction ability takes the Runtime metadata on the final block; the status reading still uses the original parent Runtime rule.
-    pub(crate) async fn supports_policy(snapshot: &RegistrationSnapshot) -> Result<bool, String> {
-        if !entitybase::business_action::is_ordinary_institution(
-            snapshot.institution.institution_code,
-            &snapshot.cid_number,
-        ) {
-            return Ok(false);
+    pub(super) async fn configuration_review_at(
+        cid: &str,
+        view: &FinalizedChainView,
+    ) -> Result<Option<ConfigurationReview>, String> {
+        let Some(state) = configuration_state_at(cid, view).await? else { return Ok(None) };
+        let mut review = configuration_review(state)?;
+        let entry = subxt::dynamic::storage(
+            view.storage().pallet_name(23)?, "PayoutPolicies",
+            vec![subxt::dynamic::Value::from_bytes(cid.as_bytes())],
+        );
+        if let Some(raw) = view.storage().fetch(&entry).await.map_err(|error| error.to_string())? {
+            let (roles, threshold) = <(Vec<Vec<u8>>, u32)>::decode_all(&mut raw.encoded())
+                .map_err(|error| error.to_string())?;
+            let roles = roles.into_iter().map(String::from_utf8)
+                .collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?;
+            review.payout = Some(super::governance::ConfigurationPayout { roles, threshold });
         }
-        let url = crate::chain_url::chain_ws_url()?;
-        let client = crate::chain_url::rpc_client(&url)
-            .await
-            .map_err(|e| e.to_string())?;
-        let rpc = subxt::backend::legacy::LegacyRpcMethods::<subxt::PolkadotConfig>::new(client);
-        let bytes = rpc
-            .state_get_metadata(Some(subxt::utils::H256(snapshot.block_hash)))
-            .await
-            .map_err(|e| e.to_string())?
-            .into_raw();
-        let metadata = subxt::Metadata::decode_all(&mut bytes.as_slice()).map_err(|e| e.to_string())?;
-        let index = if snapshot.owner == EntityPallet::Private {
-            31
-        } else {
-            30
-        };
-        Ok(metadata
-            .pallet_by_index(index)
-            .and_then(|p| p.call_variant_by_index(11))
-            .is_some_and(|call| call.name == "propose_institution_policy"))
+        Ok(Some(review))
+    }
+
+    pub(super) async fn configuration_state_at(
+        cid: &str, view: &FinalizedChainView,
+    ) -> Result<Option<entitybase::institution_governance::ConfigurationState>, String> {
+        let metadata = view.client.metadata();
+        let supported = metadata.runtime_api_trait_by_name("InstitutionApi")
+            .and_then(|api| api.method_by_name("configuration_state"))
+            .is_some();
+        if !supported {
+            return Ok(None);
+        }
+        let raw = view.rpc.state_call(
+            "InstitutionApi_configuration_state",
+            Some(&cid.as_bytes().encode()),
+            Some(view.block_hash),
+        ).await.map_err(|error| error.to_string())?;
+        decode_configuration_state(&raw).map(Some)
+    }
+
+    fn decode_configuration_state(mut raw: &[u8]) -> Result<entitybase::institution_governance::ConfigurationState, String> {
+        Option::<entitybase::institution_governance::ConfigurationState>::decode_all(&mut raw)
+            .map_err(|error| error.to_string())?.ok_or("missing institution configuration state".into())
+    }
+
+    #[cfg(test)]
+    fn decode_configuration_review(raw: &[u8]) -> Result<ConfigurationReview, String> {
+        configuration_review(decode_configuration_state(raw)?)
+    }
+
+    fn configuration_review(state: entitybase::institution_governance::ConfigurationState) -> Result<ConfigurationReview, String> {
+        let signers = state.signers.into_iter().map(|signer| {
+            Ok(ConfigurationReviewer {
+                role_code: String::from_utf8(signer.role).map_err(|error| error.to_string())?,
+                person_cid: String::from_utf8(signer.person).map_err(|error| error.to_string())?,
+            })
+        }).collect::<Result<Vec<_>, String>>()?;
+        Ok(ConfigurationReview { state_hash: format!("0x{}", hex::encode(state.hash)), signers, payout: None })
     }
     #[cfg(test)]
     mod scale_contract_tests {
@@ -4093,12 +4278,12 @@ pub(crate) use accounts::{
 pub use chain_call::{
     encode_funds_transfer, encode_funds_vote,
     chain_action_code, encode_propose_add_institution_account, encode_propose_close_institution,
-    encode_propose_institution_governance, encode_propose_institution_policy,
+    encode_propose_institution_governance,
     encode_register_institution_roles, ChainCall, ProposeAddInstitutionAccountArgs,
-    ProposeCloseInstitutionArgs, ProposeInstitutionGovernanceArgs, ProposeInstitutionPolicyArgs,
+    ProposeCloseInstitutionArgs, ProposeInstitutionGovernanceArgs,
     RegisterInstitutionRolesArgs, PRIVATE_MANAGE_PALLET_INDEX,
     PROPOSE_ADD_INSTITUTION_ACCOUNT_CALL_INDEX, PROPOSE_CLOSE_INSTITUTION_CALL_INDEX,
-    PROPOSE_INSTITUTION_GOVERNANCE_CALL_INDEX, PROPOSE_INSTITUTION_POLICY_CALL_INDEX,
+    PROPOSE_INSTITUTION_GOVERNANCE_CALL_INDEX,
     PUBLIC_MANAGE_PALLET_INDEX, REGISTER_INSTITUTION_ROLES_CALL_INDEX,
 };
 pub use entitybase::{business_action, BusinessActionId};
@@ -4109,7 +4294,8 @@ pub use governance::{
     PrepareInstitutionChainOutput,
 };
 pub(crate) use governance::{
-    get_governance_state, prepare_institution_governance, PURPOSE_INSTITUTION_GOVERNANCE,
+    decode_configuration_call, get_governance_state, prepare_institution_configuration, prepare_institution_governance,
+    recheck_configuration, PURPOSE_INSTITUTION_CONFIGURATION, PURPOSE_INSTITUTION_GOVERNANCE,
 };
 pub use model::{
     CreateAccountInput, CreateInstitutionInput, DeleteAccountInput, Institution,
@@ -4126,7 +4312,7 @@ pub use projection::{
 };
 pub(crate) use roles::{fetch_active_assignments_at, person_allowed, registration_snapshot_at};
 pub use roles::{
-    fetch_active_assignments_onchain, fetch_authorized_roles_at, fetch_governance_state,
+    fetch_active_assignments_onchain, fetch_authorized_roles_at, fetch_registry_commissioners_at, fetch_governance_state,
     fetch_registration_roles_at, fetch_registration_snapshot, select_registration_role,
     GovernanceAssignment, GovernancePermission, GovernanceRepresentative, GovernanceRole,
     GovernanceState, InstitutionAssignmentView, RegistrationRoleChoice, RegistrationSnapshot,

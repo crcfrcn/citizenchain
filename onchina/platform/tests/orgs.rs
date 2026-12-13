@@ -221,6 +221,17 @@ macro_rules! orgs_tests {
             for kind in ["main","named","stake","clearing"] {assert_eq!(super::funds_action("fund",kind),None);}
         }
         #[test]
+        fn funds_quote_checks_execution_and_operation_against_their_own_balances() {
+            let insufficient_source = "转出账户余额不足以支付本金和执行手续费，须保留链上最低余额";
+            let insufficient_pay = "本机构公民付账户余额不足以支付提案操作费";
+            assert_eq!(super::funds_fees(1_000, true, 111, 1_221, 121), Ok((110, 10)));
+            assert_eq!(super::funds_fees(1_000, false, 111, 1_121, 121), Ok((10, 10)));
+            assert_eq!(super::funds_fees(1_000, true, 111, 1_220, 1_000), Err(insufficient_source));
+            assert_eq!(super::funds_fees(1_000, true, 111, 1_221, 120), Err(insufficient_pay));
+            assert_eq!(super::funds_fees(u128::MAX, false, 111, u128::MAX, 121), Err(insufficient_source));
+        }
+
+        #[test]
         fn funds_decimal_identifiers_preserve_u128_and_reject_noncanonical_values() {
             assert_eq!(super::funds_id(&u128::MAX.to_string()).unwrap(),u128::MAX);
             for invalid in ["","01","+1","-1"," 1","1.0","340282366920938463463374607431768211456"] {assert!(super::funds_id(invalid).is_err(),"{invalid}");}
@@ -268,20 +279,18 @@ macro_rules! orgs_tests {
             }
         }
         #[test]
-        fn registration_action_is_a_distinct_two_vector_structure_in_runtime() {
+        fn registration_action_only_encodes_appointments() {
             for is_private in [false, true] {
                 let args = RegisterInstitutionRolesArgs {
                     is_private,
                     cid_number: b"target".to_vec(),
                     action: entitybase::InstitutionRoleRegistration {
-                        role_mutations: vec![],
                         assignment_changes: action().assignment_changes,
                     },
                     institution_code: *b"CREG",
                     actor_cid_number: b"actor".to_vec(),
                     actor_role_code: b"R1".to_vec(),
                     expected_state_hash: [7; 32],
-                    initial_threshold: Some(2),
                 };
                 let call = encode_register_institution_roles(&args);
                 let decoded = runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
@@ -328,59 +337,6 @@ macro_rules! orgs_tests {
             });
             assert_eq!(close.call_data[..2], [31, 1]);
             assert!(runtime::RuntimeCall::decode_all(&mut close.call_data.as_slice()).is_ok());
-        }
-
-        #[test]
-        fn policy_calls_and_configure_decode_with_actual_runtime_fields() {
-            for is_private in [false, true] {
-                let action = entitybase::InstitutionPolicyAction {
-                    permission_changes: vec![entitybase::RolePermissionChange {
-                        role_code: b"R_POLICY".to_vec(),
-                        permissions: vec![entitybase::RolePermissionSpec {
-                            business_action_id: entitybase::BusinessActionId {
-                                module_tag: b"multisig".to_vec(),
-                                action_code: 0,
-                            },
-                            operation: entitybase::RolePermissionOperation::Propose,
-                        }],
-                    }],
-                    threshold: Some(2),
-                };
-                let call = encode_propose_institution_policy(&ProposeInstitutionPolicyArgs {
-                    is_private,
-                    cid_number: b"fixture".to_vec(),
-                    action,
-                    proposer_role_code: b"R_GOV".to_vec(),
-                    expected_state_hash: [9; 32],
-                });
-                assert_eq!(call.call_data[..2], [if is_private { 31 } else { 30 }, 11]);
-                let decoded = runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
-                assert_eq!(decoded.encode(), call.call_data);
-                let configure = entitybase::InstitutionGovernanceAction {
-                    role_mutations: vec![entitybase::InstitutionRoleMutation::Configure {
-                        role_code: b"R_POLICY".to_vec(),
-                        term_required: true,
-                        seats: 2,
-                        role_status: entitybase::InstitutionRoleStatus::Active,
-                    }],
-                    assignment_changes: vec![],
-                    legal_representative_change: None,
-                };
-                let encoded = encode_propose_institution_governance(&ProposeInstitutionGovernanceArgs {
-                    is_private,
-                    cid_number: b"fixture".to_vec(),
-                    governance_action: configure.encode(),
-                    institution_code: *b"SFGY",
-                    actor_cid_number: b"fixture".to_vec(),
-                    proposer_role_code: b"R_GOV".to_vec(),
-                });
-                assert_eq!(
-                    runtime::RuntimeCall::decode_all(&mut encoded.call_data.as_slice())
-                        .unwrap()
-                        .encode(),
-                    encoded.call_data
-                );
-            }
         }
 
         #[test]
@@ -727,45 +683,62 @@ macro_rules! orgs_tests {
         }
 
         #[test]
-        fn legal_representative_and_unique_assignment_cannot_diverge() {
-            let s = fixture();
-            let person = crate::testing::person_cid();
-            let change = entitybase::InstitutionLegalRepresentativeChange::Set {
-                family_name: b"family".to_vec(),
-                given_name: b"given".to_vec(),
-                person_cid: person.as_bytes().to_vec(),
+        fn configuration_qr_round_trips_runtime_payload_and_verifies_wallet_signature() {
+            use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+            use entitybase::institution_governance::{
+                configuration_message, ConfigurationRequest, ConfigurationSigner,
             };
-            assert!(
-                crate::institutions::governance::validate_legal_change(&s, &[], Some(&change)).is_err()
-            );
-            let rows = crate::institutions::parse_role_action(
-                &s,
-                &[],
-                &[crate::institutions::InstitutionAssignmentChangeInput {
-                    role_code: "LR".into(),
-                    assignments: vec![target(person)],
-                }],
-                false,
-            )
-            .unwrap()
-            .1;
-            assert!(
-                crate::institutions::governance::validate_legal_change(&s, &rows, Some(&change)).is_ok()
-            );
-            assert!(crate::institutions::governance::validate_legal_change(&s, &rows, None).is_err());
-            assert!(crate::institutions::governance::validate_legal_change(
-                &s,
-                &rows,
-                Some(&entitybase::InstitutionLegalRepresentativeChange::Clear)
-            )
-            .is_err());
-            assert!(crate::institutions::governance::validate_legal_change(
-                &s,
-                &[],
-                Some(&entitybase::InstitutionLegalRepresentativeChange::Clear)
-            )
-            .is_ok());
+            use sp_core::{sr25519, Pair as _};
+            let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"), "/../../runtime/primitives/tests/fixtures/call.json"
+            ))).unwrap();
+            let vector = &fixture["institution_configuration_approval"];
+            let bytes = |key: &str| hex::decode(vector[key].as_str().unwrap().trim_start_matches("0x")).unwrap();
+            let raw = bytes("expected_payload_hex");
+            let pair = sr25519::Pair::from_seed(&[7; 32]);
+            let account = format!("0x{}", hex::encode(pair.public().0));
+            let qr = crate::qr::build_sign_request_bytes(
+                "institution-approval-fixture", 1_900_000_000, 1_900_000_300, &account, &raw,
+                primitives::sign::QR_ACTION_INSTITUTION_CONFIGURATION_APPROVAL,
+            ).unwrap();
+            let qr: serde_json::Value = serde_json::from_str(&qr).unwrap();
+            let raw = URL_SAFE_NO_PAD.decode(qr["b"]["d"].as_str().unwrap()).unwrap();
+            let (genesis, cid, request, signer) =
+                <([u8; 32], Vec<u8>, ConfigurationRequest, ConfigurationSigner)>::decode_all(
+                    &mut raw.as_slice(),
+                ).unwrap();
+            let message = configuration_message(&genesis, &cid, &request, &signer);
+            assert_eq!(message.as_slice(), bytes("expected_digest_hex"));
+            let proof = format!("0x{}", hex::encode(pair.sign(&message).0));
+            let verify = crate::authentication::login::verify_admin_signature_bytes;
+            assert!(verify(&account, &message, &proof));
+            let mut other = signer;
+            other.role = b"SYSTEM_ADINISTRATOR".to_vec();
+            assert!(!verify(&account, &configuration_message(&genesis, &cid, &request, &other), &proof));
         }
+
+        #[test]
+        fn configuration_review_preserves_both_roles_for_one_person() {
+            use entitybase::institution_governance::{ConfigurationSigner, ConfigurationState};
+            use primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR;
+            let person = crate::testing::person_cid();
+            let mut encoded = Some(ConfigurationState {
+                hash: [7; 32],
+                signers: [b"LR".as_slice(), ROLE_CODE_SYSTEM_ADMINISTRATOR].into_iter().map(|role| {
+                    ConfigurationSigner { role: role.to_vec(), person: person.as_bytes().to_vec() }
+                }).collect(),
+            }).encode();
+            let review = decode_configuration_review(&encoded).unwrap();
+            let json = serde_json::to_value(review).unwrap();
+            assert_eq!(json["stateHash"], format!("0x{}", "07".repeat(32)));
+            assert_eq!(json["signers"][0]["roleCode"], "LR");
+            assert_eq!(json["signers"][1]["roleCode"], "SYSTEM_ADINISTRATOR");
+            assert_eq!(json["signers"][0]["personCid"], person);
+            assert_eq!(json["signers"][1]["personCid"], person);
+            encoded.push(0);
+            assert!(decode_configuration_review(&encoded).is_err());
+        }
+
         #[test]
         fn registration_cannot_replace_protected_legal_assignments() {
             let s = fixture();
@@ -778,7 +751,7 @@ macro_rules! orgs_tests {
         }
 
         #[test]
-        fn ordinary_configure_preserves_or_explicitly_replaces_assignments_and_policy_is_nonempty() {
+        fn ordinary_configure_preserves_or_explicitly_replaces_assignments() {
             let s = fixture();
             let mut configure = crate::institutions::InstitutionRoleMutationInput {
                 mutation: "CONFIGURE".into(),
@@ -802,19 +775,6 @@ macro_rules! orgs_tests {
             configure.active = Some(true);
             configure.role_code = Some("LR".into());
             assert!(crate::institutions::parse_role_action(&s, &[configure], &[], false).is_err());
-            let mut input = crate::institutions::governance::InstitutionPolicyInput {
-                permission_changes: vec![],
-                threshold: Some(2),
-                expected_state_hash: format!("0x{}", hex::encode(s.state_hash())),
-            };
-            assert!(crate::institutions::governance::parse_policy_action(&s, &input).is_ok());
-            input
-                .permission_changes
-                .push(crate::institutions::governance::RolePolicyInput {
-                    role_code: "R_EDIT".into(),
-                    permissions: vec![],
-                });
-            assert!(crate::institutions::governance::parse_policy_action(&s, &input).is_err());
         }
     };
 

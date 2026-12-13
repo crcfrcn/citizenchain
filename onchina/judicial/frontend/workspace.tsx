@@ -5,7 +5,7 @@ import { AssignmentsView } from '@gmb/onchina-platform/institutions/AssignmentsV
 import { RepresentativeView } from '@gmb/onchina-platform/institutions/RepresentativeView';
 import { InstitutionDetailNavLayout } from '@gmb/onchina-platform/workspace/DetailLayout';
 import type { AdminAuth } from "@gmb/onchina-platform/authentication/types";
-import { AccountManageSection } from "@gmb/onchina-platform/accounts/AccountManageSection";
+import { AccountManageSection, InstitutionCitizenPay } from "@gmb/onchina-platform/accounts/AccountManageSection";
 import { WorkspaceShell } from "@gmb/onchina-platform/workspace/WorkspaceShell";
 import { OwnInstitutionInfoPanel, type OwnInstitutionInfoProps } from "@gmb/onchina-platform/institutions/InfoPanel";
 import { AuditOutlined, TeamOutlined } from "@ant-design/icons";
@@ -34,6 +34,7 @@ export function JudicialWorkspace({ auth }: JudicialWorkspaceProps) {
         // 账户管理归本机构在册管理员;司法类操作入口叠加显示。 / Account management belongs to the registered administrator of the institution; the entrance of judicial operation is superimposed and displayed.
         <InstitutionDetailNavLayout items={[
           {key:'accounts',label:'账户管理',content:<AccountManageSection auth={auth}/>},
+          {key:'citizenpay',label:'公民付',content:<InstitutionCitizenPay auth={auth}/>},
     {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={auth.institutionCidNumber}/>},
           {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber}/>},
           {key:'representative',label:'法定代表人',content:<RepresentativeView auth={auth} cidNumber={auth.institutionCidNumber}/>},

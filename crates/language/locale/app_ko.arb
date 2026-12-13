@@ -667,7 +667,6 @@
   "reviewGenesisHash": "창세기 해시",
   "reviewGovernanceDetails": "거버넌스 세부정보",
   "reviewIdentityType": "신원 유형",
-  "reviewInitialGovernanceThreshold": "초기 거버넌스 임계값",
   "reviewPaymentAsset": "결제 자산",
   "reviewInstitutionCode": "기관 코드",
   "reviewIssuer": "발급자",

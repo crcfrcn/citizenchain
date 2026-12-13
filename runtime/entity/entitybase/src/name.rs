@@ -1,4 +1,4 @@
-//! Institution full-name fields and locality shared by registration and chain storage.
+//! 机构登记与链上存储共用的全称字段及重名检查范围。 / Institution full-name fields and uniqueness scopes shared by registration and on-chain storage.
 
 use alloc::borrow::Cow;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
@@ -87,7 +87,7 @@ pub fn index_existing_names(names: [&[u8]; 3], scope: Scope, mut insert: impl Fn
     }
 }
 
-/// Validate every changed field first, then move its reservations without touching legacy duplicates.
+/// 先校验全部变更名称，再更新名称占用。名称未变更的字段保留原有索引。 / Validate all changed names before updating reservations. Keep the existing index entries for fields whose names did not change.
 pub fn update_names(
     old: [&[u8]; 3],
     new: [&[u8]; 3],

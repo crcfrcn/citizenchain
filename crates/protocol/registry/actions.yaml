@@ -38,6 +38,25 @@
     - config_hash
     - recovery_hash
 
+- action_key: citizen_real_name
+  action_code: 21
+  action_label_zh: 人员实名授权
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: citizen_real_name
+  hash_only_allowed: false
+  signing_category: citizen_identity
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - account_id
+    - actor_cid_number
+    - archive_commitment
+    - residence
+    - authorization_expires_at
+
 - action_key: citizen_identity
   action_code: 2
   action_label_zh: 公民签名确认
@@ -358,6 +377,65 @@
     - recipient_account_id
     - citizenpay_agreement_id
     - citizenpay_party
+
+- action_key: citizenpay_payout_approval
+  action_code: 22
+  action_label_zh: 公民付出款批准
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: citizenpay_payout_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - source_cid
+    - source_account_id
+    - recipient_account_id
+    - amount_yuan
+    - max_fee_yuan
+    - authorization_expires_at
+    - payout_id
+
+- action_key: institution_configuration_approval
+  action_code: 23
+  action_label_zh: 签署机构配置
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: institution_configuration_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_role_code
+    - signing_person_cid
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: citizenpay_payout
+  action_code: 0x1703
+  action_label_zh: 提交公民付出款
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenPay
+  call: payout
+  decoder: citizenpay_payout
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - genesis_hash
+    - source_cid
+    - source_account_id
+    - recipient_account_id
+    - amount_yuan
+    - max_fee_yuan
+    - authorization_expires_at
+    - payout_id
 
 - action_key: transfer
   action_code: 0x0400
@@ -751,26 +829,26 @@
     - cid_number
     - governance_detail
     - expected_state_hash
-    - initial_threshold
     - actor_cid_number
     - actor_role_code
     - fee_payer_description
 
-- action_key: propose_public_institution_policy
-  action_code: 0x1e0b
-  action_label_zh: 发起公权机构原生政策
+- action_key: configure_public_institution
+  action_code: 0x1e0e
+  action_label_zh: 提交公权机构配置
   kind: chain_call
   qr_kind: sign_request
   pallet: PublicEntity
-  call: propose_institution_policy
-  decoder: propose_public_institution_policy
+  call: configure_institution
+  decoder: configure_public_institution
   hash_only_allowed: false
   signing_category: chain_tx
   required_fields:
     - cid_number
     - governance_detail
-    - proposer_role_code
+    - actor_role_code
     - expected_state_hash
+    - authorization_expires_at
     - fee_payer_description
 
 - action_key: register_public_institution
@@ -794,7 +872,6 @@
     - representative_family_name
     - representative_given_name
     - representative_person_cid
-    - governance_members
     - actor_cid_number
     - actor_role_code
     - fee_payer_description
@@ -885,26 +962,26 @@
     - cid_number
     - governance_detail
     - expected_state_hash
-    - initial_threshold
     - actor_cid_number
     - actor_role_code
     - fee_payer_description
 
-- action_key: propose_private_institution_policy
-  action_code: 0x1f0b
-  action_label_zh: 发起私权机构原生政策
+- action_key: configure_private_institution
+  action_code: 0x1f0e
+  action_label_zh: 提交私权机构配置
   kind: chain_call
   qr_kind: sign_request
   pallet: PrivateEntity
-  call: propose_institution_policy
-  decoder: propose_private_institution_policy
+  call: configure_institution
+  decoder: configure_private_institution
   hash_only_allowed: false
   signing_category: chain_tx
   required_fields:
     - cid_number
     - governance_detail
-    - proposer_role_code
+    - actor_role_code
     - expected_state_hash
+    - authorization_expires_at
     - fee_payer_description
 
 - action_key: register_private_institution
@@ -928,7 +1005,6 @@
     - representative_family_name
     - representative_given_name
     - representative_person_cid
-    - governance_members
     - actor_cid_number
     - actor_role_code
     - fee_payer_description
@@ -1382,6 +1458,25 @@
     - cid_number
     - backup_accounts
     - expires_at
+
+- action_key: register_real_name_identity
+  action_code: 0x0a0c
+  action_label_zh: 登记实名身份
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: register_real_name_identity
+  decoder: register_real_name_identity
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - cid_number
+    - account_id
+    - archive_commitment
+    - residence
+    - authorization_expires_at
 
 - action_key: bind_clearing_bank
   action_code: 0x131e

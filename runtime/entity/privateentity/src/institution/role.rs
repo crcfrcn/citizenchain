@@ -62,19 +62,13 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    /// 登记来源使用真实载荷引用；和治理共用单调nonce与永久占用检查。 / The registration source uses real payload reference; and governance share monotonous nonce and permanent occupancy check.
-    pub(crate) fn allocate_registration_role_code(
-        cid_number: &CidNumberOf<T>,
-        current_nonce: u64,
-        registration_ref: &[u8],
+    pub(crate) fn allocate_configured_role_code(
+        cid: &CidNumberOf<T>,
+        nonce: u64,
+        reference: &[u8],
     ) -> Result<(RoleCodeOf, u64), Error<T>> {
-        Self::allocate_role_code(cid_number, current_nonce, |nonce| {
-            entitybase::institution_role::generate_registration_role_code(
-                crate::MODULE_TAG,
-                cid_number.as_slice(),
-                nonce,
-                registration_ref,
-            )
+        Self::allocate_role_code(cid, nonce, |nonce| {
+            entitybase::institution_role::configured_role_code(crate::MODULE_TAG, cid, nonce, reference)
         })
     }
 
@@ -217,6 +211,20 @@ impl<T: Config> Pallet<T> {
         }
 
         Ok(())
+    }
+
+    fn role_definition(cid: &CidNumberOf<T>, code: &RoleCodeOf) -> Option<InstitutionRoleOf<T>> {
+        if code.as_slice() == primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR {
+            return Self::system_administrator(cid);
+        }
+        InstitutionRoles::<T>::get(cid, code)
+    }
+
+    /// 岗位随机构登记状态即时存在，人员任职另行读取。 / The role exists with the registered institution; appointments are read independently.
+    pub fn system_administrator(raw_cid: &[u8]) -> Option<InstitutionRoleOf<T>> {
+        let cid = CidNumberOf::<T>::try_from(raw_cid.to_vec()).ok()?;
+        Institutions::<T>::contains_key(&cid).then_some(())?;
+        InstitutionRole::system_administrator(cid)
     }
 
     /// 为新机构写入唯一默认法定代表人岗位；首次登记允许岗位空缺。 / Write the position of the only default legal representative for the new institution; the first registration allows vacancies.
@@ -381,7 +389,7 @@ impl<T: Config> InstitutionRoleQuery<T::AccountId> for Pallet<T> {
         if !Institutions::<T>::contains_key(&cid) {
             return false;
         }
-        let Some(role) = InstitutionRoles::<T>::get(&cid, &role_code) else {
+        let Some(role) = Self::role_definition(&cid, &role_code) else {
             return false;
         };
         role.role_status == InstitutionRoleStatus::Active
@@ -412,6 +420,7 @@ impl<T: Config> InstitutionRoleQuery<T::AccountId> for Pallet<T> {
             return Vec::new();
         }
         InstitutionRoles::<T>::iter_prefix(&cid)
+            .chain(Self::system_administrator(&cid).map(|role| (role.role_code.clone(), role)))
             .filter(|(code, role)| role.role_status == InstitutionRoleStatus::Active
                 && role.cid_number == cid && role.role_code == *code)
             .filter_map(|(code, role)| {
@@ -534,7 +543,7 @@ impl<T: Config> Pallet<T> {
         if !Institutions::<T>::contains_key(&cid) {
             return Vec::new();
         }
-        let Some(role) = InstitutionRoles::<T>::get(&cid, &code) else {
+        let Some(role) = Self::role_definition(&cid, &code) else {
             return Vec::new();
         };
         if role.role_status != InstitutionRoleStatus::Active

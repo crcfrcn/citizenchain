@@ -13,9 +13,9 @@ import { submitChainSign, useChainSign } from '@gmb/onchina-platform/qr/useChain
 import { IdentityCidText, formatIdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
 import { encodeCc58 } from '@gmb/onchina-platform/codes/cc58';
 import type { CSSProperties } from 'react';
-import { ArrowLeftOutlined, CloudUploadOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, UploadOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CloudUploadOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, UploadOutlined } from '@ant-design/icons';
 import type { UploadFile } from 'antd/es/upload/interface';
-import { glassCardHeadStyle, glassCardStyle } from '@gmb/onchina-platform/controls/cardStyles';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, glassCardHeadStyle, glassCardStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onchina-platform/controls/cardStyles';
 import { CitizenSignatureModal } from '@gmb/onchina-platform/qr/CitizenSignatureModal';
 import type { ColumnsType } from 'antd/es/table';
 import { useAuth } from '@gmb/onchina-platform/authentication/useAuth';
@@ -26,7 +26,7 @@ import { useScope } from '@gmb/onchina-platform/authorization/useScope';
 
 export type CitizenState = 'NORMAL' | 'REVOKED';
 export type CitizenSex = 'MALE' | 'FEMALE';
-export type CitizenOnchainIdentityLevel = 'voting' | 'candidate';
+export type CitizenOnchainIdentityLevel = 'real_name' | 'voting' | 'candidate';
 
 function jsonAdminHeaders(auth: AdminAuth): Record<string, string> {
   return {
@@ -88,6 +88,7 @@ export type CitizenType = 'CTZN' | 'NATP';
 export type CreateCitizenInput = {
   cidType: CitizenType;
   accountIds: [string, string, string];
+  actorRoleCode?: string;
 };
 
 /** 直接录入公民返回 DTO。 / Directly enter the citizen to return to DTO. */
@@ -132,9 +133,10 @@ export type CompleteCitizenOnchainResult = {
   callDataHex: string;
   citizenSignature: string;
   identitySignRequest: string;
+  expiresAt: number;
 };
 
-export const CITIZEN_DOCUMENT_TYPES = ['护照相片', '出生证明', '监护人护照', '其他材料'] as const;
+export const CITIZEN_DOCUMENT_TYPES = ['护照相片', '出生证明', '监护人护照', '证件照片', '其他材料'] as const;
 
 export type CitizenDocumentType = (typeof CITIZEN_DOCUMENT_TYPES)[number];
 
@@ -159,17 +161,29 @@ export interface LegalRepresentativeCitizenSearchContext {
   parentCidNumber?: string;
 }
 
+export type CitizenIdentityDisplay = 'ANONYMOUS' | 'REAL_NAME' | 'VOTING' | 'CANDIDATE' | 'REVOKED';
+
 export type CitizenChainLookup = {
   cidNumber: string;
   status: 'MISSING' | 'ACTIVE' | 'REVOKED';
-  identityLevel: 'VOTING' | 'CANDIDATE' | null;
+  identityLevel: CitizenIdentityDisplay | null;
+  availableForRealName?: boolean;
 };
 
 type CitizenPage = PageResult<CitizenRow> & {
   registrars: Record<string, string | null>;
   chainLookup: CitizenChainLookup | null;
+  identityLevels?: Record<string, CitizenIdentityDisplay>;
   chainUnavailable: boolean;
 };
+
+export async function startCitizenRealName(auth: AdminAuth, cidNumber: string): Promise<CitizenRow> {
+  return adminRequest<CitizenRow>(
+    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/real-name/draft`,
+    auth,
+    { method: 'POST', headers: await passkeySubmitHeaders(auth) },
+  );
+}
 
 export async function listCitizens(
   auth: AdminAuth,
@@ -284,6 +298,9 @@ export type FinalizedCitizenBinding = {
   bindingActive: boolean;
   accountId?: string | null;
   backups: [string, string] | null;
+  supportsRealName?: boolean;
+  chainNowSeconds?: number;
+  realNameIdentity?: boolean;
   votingIdentity: boolean;
   candidateIdentity: boolean;
   registrarCidNumber?: string | null;
@@ -475,7 +492,7 @@ export async function uploadCitizenDocument(
 ): Promise<CitizenDocument> {
   const formData = new FormData();
   formData.append('file', file);
-  formData.append('documentType', documentType);
+  formData.append('document_type', documentType);
   return adminRequest<CitizenDocument>(
     `/api/admin/citizens/${encodeURIComponent(cidNumber)}/documents`,
     auth,
@@ -848,8 +865,6 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
 interface CitizenCreateModalProps {
   auth: AdminAuth | null;
   open: boolean;
-  provinceName: string | null;
-  cityName: string | null;
   onClose: () => void;
   /** 占号成功后回填新身份CID号 并刷新列表。 / After the account is successful, fill in the new identity CID number and refresh the list. */
   onCreated: (cidNumber: string) => Promise<void> | void;
@@ -860,13 +875,12 @@ interface CitizenCreateModalFormValues {
   mainAccount: string;
   firstBackup: string;
   secondBackup: string;
+  actorRoleCode?: string;
 }
 
 export function CitizenCreateModal({
   auth,
   open,
-  provinceName,
-  cityName,
   onClose,
   onCreated,
 }: CitizenCreateModalProps) {
@@ -880,19 +894,23 @@ export function CitizenCreateModal({
     '注册局管理员冷签占号交易',
   );
 
-  const scopeReady = Boolean(auth && provinceName);
+  const roles = auth?.occupyRoles ?? [];
+  const selectedCode = Form.useWatch('actorRoleCode', form);
+  const selectedRole = roles.length === 1 ? roles[0] : roles.find(role => role.code === selectedCode);
 
   const onSubmit = async (values: CitizenCreateModalFormValues) => {
     if (!auth) {
       notice.error('请先登录');
       return;
     }
-    if (!scopeReady) {
-      notice.error('当前登录缺少办理省份');
+    const role = roles.length === 1 ? roles[0] : roles.find(option => option.code === values.actorRoleCode);
+    if (!role) {
+      notice.error('请选择有效的办理岗位');
       return;
     }
     const payload: CreateCitizenInput = {
       cidType: values.cidType,
+      actorRoleCode: role.code,
       accountIds: [values.mainAccount, values.firstBackup, values.secondBackup],
     };
     setSubmitting(true);
@@ -949,21 +967,13 @@ export function CitizenCreateModal({
             key="submit"
             type="primary"
             loading={submitting}
-            disabled={!scopeReady}
+            disabled={!selectedRole}
             onClick={() => form.submit()}
           >
             {submitting ? '占号中...' : '发起占号'}
           </Button>,
         ]}
       >
-        {!scopeReady && (
-          <Alert
-            type="warning"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message="当前登录缺少办理省份"
-          />
-        )}
         <Alert
           type="info"
           showIcon
@@ -971,6 +981,14 @@ export function CitizenCreateModal({
           message="先填主账户和两个副账户。三个钱包分别扫码授权后，由注册局管理员冷签上链。"
         />
         <Form form={form} layout="vertical" onFinish={onSubmit} initialValues={{ cidType: 'CTZN' }}>
+          {roles.length > 1 && <Form.Item name="actorRoleCode" label="办理岗位"
+            rules={[{ required: true, message: '请选择办理岗位' }]}>
+            <Select options={roles.map(role => ({
+              value: role.code, label: auth?.institutionCode === 'FRG' ? `${role.province}专员`
+                : [role.province, role.city, role.code].filter(Boolean).join(' · '),
+            }))} />
+          </Form.Item>}
+
           <Form.Item
             label="人主体类型"
             name="cidType"
@@ -994,10 +1012,10 @@ export function CitizenCreateModal({
           ))}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16 }}>
             <Form.Item label="居住省">
-              <Input readOnly value={provinceName ?? ''} />
+              <Input readOnly value={selectedRole?.province ?? ''} />
             </Form.Item>
-            {cityName && <Form.Item label="居住市">
-              <Input readOnly value={cityName} />
+            {selectedRole?.city && <Form.Item label="居住市">
+              <Input readOnly value={selectedRole.city} />
             </Form.Item>}
           </div>
         </Form>
@@ -1103,11 +1121,11 @@ function formatDateTime(value?: string) {
   return date.toLocaleString('zh-CN');
 }
 
-function calculateAgeYears(birthDate?: string) {
+function calculateAgeYears(birthDate?: string, referenceDay?: string) {
   if (!birthDate) return null;
   const birth = new Date(`${birthDate}T00:00:00`);
   if (Number.isNaN(birth.getTime())) return null;
-  const today = new Date();
+  const today = referenceDay ? new Date(`${referenceDay}T00:00:00`) : new Date();
   let age = today.getFullYear() - birth.getFullYear();
   const beforeBirthday =
     today.getMonth() < birth.getMonth() ||
@@ -1143,14 +1161,17 @@ function CitizenDetailContent({
   currentRef.current = current;
   const [editOpen, setEditOpen] = useState(false);
   const [prepareLoading, setPrepareLoading] = useState(false);
-  const [signingWallets, setSigningWallets] = useState<FinalizedCitizenBinding | null>(null);
+  const [walletChoice, setWalletChoice] = useState<{
+    binding: FinalizedCitizenBinding;
+    target: CitizenOnchainIdentityLevel;
+  } | null>(null);
   const [completeLoading, setCompleteLoading] = useState(false);
   const [prepared, setPrepared] = useState<PrepareCitizenOnchainResult | null>(null);
   const [documents, setDocuments] = useState<CitizenDocument[]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [documentUploading, setDocumentUploading] = useState(false);
   const [selectedDocumentType, setSelectedDocumentType] = useState<CitizenDocumentType>('其他材料');
-  const { signChain, chainSignModal } = useChainSign('注册局链交易签名');
+  const { signChain, chainSignModal } = useChainSign('注册局链交易签名', true);
   const [chainSubmitting, setChainSubmitting] = useState(false);
   // 换绑钱包:新钱包本人扫「换绑签名」,再由管理员冷签(复用上面的 signChain)。 / Change the binding wallet: The new wallet will scan the "change the binding signature", and then the administrator will sign it coldly (reuse the above signChain).
   const { signChain: signNewWallet, chainSignModal: newWalletSignModal } = useChainSign(
@@ -1177,7 +1198,7 @@ function CitizenDetailContent({
   const identityValue = actualIdentity === 'candidate' ? 'candidate'
     : actualIdentity === 'voting' ? editingIdentity ? selectedIdentity ?? 'voting' : 'voting' : selectedIdentity;
   const changingIdentity = actualIdentity === 'voting' && !editingIdentity;
-  const busy = prepareLoading || completeLoading || chainSubmitting || rebinding || !!prepared || !!signingWallets;
+  const busy = prepareLoading || completeLoading || chainSubmitting || rebinding || !!prepared || !!walletChoice;
   const bindingReady = !!binding && !bindingLoading && !bindingError && binding.bindingActive
     && binding.cidStatus === 'ACTIVE' && !!binding.accountId;
   const boundAccounts: [string | null, string | null, string | null] = bindingReady
@@ -1190,7 +1211,23 @@ function CitizenDetailContent({
       || actualIdentity === 'voting' && editingIdentity && selectedIdentity === 'candidate');
   const canChangeIdentity = bindingReady && canPushOnchain && !busy && changingIdentity;
 
-  const titleText = provinceName && cityName ? `${provinceName} · ${cityName}` : '公民详情';
+  const kind = citizenTypeLabel(current.cidNumber) === '居民' ? '居民' : '公民';
+  const realNameDay = binding?.chainNowSeconds
+    ? new Date((binding.chainNowSeconds + 8 * 3600) * 1000).toISOString().slice(0, 10)
+    : undefined;
+  const realNameAge = calculateAgeYears(current.citizenBirthDate, realNameDay);
+  const realNameDocuments = kind === '居民' ? ['证件照片']
+    : typeof realNameAge !== 'number' ? []
+    : ['护照相片', realNameAge < 18 ? '监护人护照' : '出生证明'];
+  const missingRealNameDocuments = realNameDocuments.filter(type =>
+    !documents.some(document => document.documentType === type));
+  const canRegisterRealName = canWrite && bindingReady && !!binding?.supportsRealName
+    && !binding.realNameIdentity && !busy && !documentsLoading
+    && realNameDocuments.length > 0 && missingRealNameDocuments.length === 0;
+  const identityLabel = binding?.candidateIdentity ? '竞选'
+    : binding?.votingIdentity ? '投票'
+    : binding?.realNameIdentity ? '实名' : '匿名';
+  const titleText = provinceName && cityName ? `${provinceName} · ${cityName}` : `${kind}详情`;
 
   const loadDocuments = useCallback(() => {
     setDocumentsLoading(true);
@@ -1248,24 +1285,26 @@ function CitizenDetailContent({
     return () => { alive.current = false; bindingSequence.current++; };
   }, [loadFinalizedBinding]);
 
-  const prepareOnchainSignature = async (signer?: string) => {
-    if (!selectedIdentity || (signer ? !signingWallets || prepareLoading : !canSignIdentity)) return;
-    const target = selectedIdentity;
+  const prepareOnchainSignature = async (target: CitizenOnchainIdentityLevel | undefined = selectedIdentity, signer?: string) => {
+    if (!target || prepareLoading) return;
+    if (signer ? walletChoice?.target !== target
+      : !(target === 'real_name' ? canRegisterRealName : canSignIdentity)) return;
     let requested = false;
     setPrepareLoading(true);
     setPrepared(null);
     try {
       // 准备前重读：别人可能已经登记或升级，不能用旧选择生成重复授权。 / Reread before preparation: Others may have registered or upgraded, and duplicate authorization cannot be generated with the old selection.
-      const next = signingWallets ?? await loadFinalizedBinding();
+      const next = walletChoice?.binding ?? await loadFinalizedBinding();
       if (!next.bindingActive || !next.accountId) throw new Error('公民当前没有有效绑定钱包，不能生成身份授权');
-      if (next.candidateIdentity || next.votingIdentity && target !== 'candidate') {
+      if (target === 'real_name' ? next.realNameIdentity
+        : next.candidateIdentity || next.votingIdentity && target !== 'candidate') {
         throw new Error('链上身份已变化，请按当前身份重新操作');
       }
       if (!signer && next.backups) {
-        setSigningWallets(next);
+        setWalletChoice({ binding: next, target });
         return;
       }
-      setSigningWallets(null);
+      setWalletChoice(null);
       requested = true;
       const output = await prepareCitizenOnchainSignature(auth, currentRef.current.cidNumber, signer ?? next.accountId, target);
       if (!alive.current) return;
@@ -1297,7 +1336,7 @@ function CitizenDetailContent({
       setPrepared(null);
       notice.success('公民钱包签名已验证，请用注册局管理员公民钱包签名并提交上链');
       // 身份上链交易由 OnChina 组装提交，注册局管理员 CitizenWallet 只签名一次并显示响应二维码。 / Identity on-chain transactions are assembled and submitted by OnChina, and CitizenWallet, the administrator of the registry, only signs once and displays the response QR code.
-      const signed = await signChain(output.requestId, output.identitySignRequest);
+      const signed = await signChain(output.requestId, output.identitySignRequest, { expiresAt: output.expiresAt });
       if (!alive.current) return;
       setChainSubmitting(true);
       try {
@@ -1444,6 +1483,11 @@ function CitizenDetailContent({
                 <Button type="link" icon={<EditOutlined />} style={{ paddingRight: 0 }} onClick={() => setEditOpen(true)}>
                   编辑资料
                 </Button>
+                {binding?.supportsRealName &&
+                  <Button type="primary" disabled={!canRegisterRealName}
+                    onClick={() => void prepareOnchainSignature('real_name')}>
+                    保存并实名
+                  </Button>}
               </Space>
             )}
           </div>
@@ -1453,7 +1497,8 @@ function CitizenDetailContent({
         headStyle={glassCardHeadStyle}
       >
         <Typography.Title level={4} style={{ marginTop: 0, marginBottom: 16 }}>
-          公民详情
+          {kind}详情
+          <Tag style={{ marginLeft: 8 }}>{bindingLoading || bindingError ? '待核对' : identityLabel}</Tag>
         </Typography.Title>
 
         <style>{`.citizen-details.ant-descriptions-bordered > .ant-descriptions-view > table { table-layout: fixed; } .citizen-details .ant-descriptions-row { height: 40px; }`}</style>
@@ -1557,7 +1602,10 @@ function CitizenDetailContent({
           )
         }
       >
+        {!!missingRealNameDocuments.length && !binding?.realNameIdentity &&
+          <Alert type="info" showIcon message={`实名必交：${missingRealNameDocuments.join('、')}`} />}
         <Table<CitizenDocument>
+          className="onchina-list-surface"
           rowKey="id"
           loading={documentsLoading}
           dataSource={documents}
@@ -1654,23 +1702,31 @@ function CitizenDetailContent({
         <Typography.Paragraph>确认后由新钱包签名，并由当前管理员验证密钥、冷签提交。</Typography.Paragraph>
       </Modal>
 
-      {signingWallets && <Modal
-        title="选择签名钱包"
+      {walletChoice && <Modal
+        title={<div style={{ textAlign: 'center' }}>选择签名钱包</div>}
+        centered
+        width={720}
         open
         footer={null}
-        onCancel={() => setSigningWallets(null)}
+        onCancel={() => setWalletChoice(null)}
+        styles={{
+          content: { minHeight: 300, padding: '20px 16px', maxHeight: 'calc(100dvh - 32px)', overflow: 'auto' },
+          header: { borderBottom: '1px solid #e5e7eb', paddingBottom: 16, marginBottom: 16 },
+        }}
       >
-        <Space direction="vertical" size="middle">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: '100%' }}>
           {([0, 1, 2] as const).map(slot => {
-            const account = slot === 0 ? signingWallets.accountId : signingWallets.backups?.[slot - 1];
-            return account && (
-              <Button key={slot} onClick={() => void prepareOnchainSignature(account)}
-                style={{ whiteSpace: 'normal', height: 'auto', overflowWrap: 'anywhere' }}>
-                {encodeCc58(account)}
-              </Button>
-            );
+            const { binding, target } = walletChoice;
+            const account = slot === 0 ? binding.accountId : binding.backups?.[slot - 1];
+            if (!account) return null;
+            const address = encodeCc58(account);
+            return <Button key={slot} onClick={() => void prepareOnchainSignature(target, account)}
+              title={address} style={{ width: '100%', height: 56, justifyContent: 'flex-start', overflow: 'hidden' }}>
+              <span style={{ flexShrink: 0 }}>{slot === 0 ? '主账户' : '副账户'}｜</span>
+              <span style={{ overflowWrap: 'anywhere', textAlign: 'left', whiteSpace: 'normal' }}>{address}</span>
+            </Button>;
           })}
-        </Space>
+        </div>
       </Modal>}
 
       <CitizenSignatureModal
@@ -1700,8 +1756,6 @@ function CitizenDetailContent({
 // 包含:citizen 列表 + 搜索栏 + 表格 + 直接录入公民弹窗。 / Including: citizen list + search bar + table + direct input citizen pop-up window.
 
 
-const CITIZEN_PAGE_SIZE = 50;
-
 function CitizensViewMakeCitizenName(row: Pick<CitizenRow, 'familyName' | 'givenName'>) {
   return `${row.familyName ?? ''}${row.givenName ?? ''}`.trim() || '-';
 }
@@ -1719,17 +1773,22 @@ type CitizenListRow = CitizenRow | { id: null; cidNumber: string };
 export function CitizensView() {
   const { auth, capabilities } = useAuth();
   const scope = useScope(auth);
-  const [searchForm] = Form.useForm<{ cidNumber: string }>();
+  const [searchInput, setSearchInput] = useState('');
   const [rows, setRows] = useState<CitizenRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchCid, setSearchCid] = useState('');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [cursorStack, setCursorStack] = useState<string[]>([]);
+  const [refresh, setRefresh] = useState(0);
+  const { frame, size } = useDirectorySize();
+  const pager = useDirectoryCursor<string>(JSON.stringify([auth?.accessToken, searchCid, refresh, size]));
+  const { page, cursor } = pager;
 
   // 直接录入弹窗控制 / Directly enter the pop-up window control
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [draftOpening, setDraftOpening] = useState(false);
   const [selectedCitizen, setSelectedCitizen] = useState<CitizenRow | null>(null);
   const [registrars, setRegistrars] = useState<Record<string, string | null>>({});
+  const [identityLevels, setIdentityLevels] = useState<Record<string, CitizenIdentityDisplay>>({});
   const [chainLookup, setChainLookup] = useState<CitizenChainLookup | null>(null);
   const [chainUnavailable, setChainUnavailable] = useState(false);
   const requestVersion = useRef(0);
@@ -1741,11 +1800,12 @@ export function CitizensView() {
     const version = ++requestVersion.current;
     setLoading(true);
     try {
-      const page = await listCitizens(auth, cidNumber, cursor, CITIZEN_PAGE_SIZE);
+      const page = await listCitizens(auth, cidNumber, cursor, size);
       if (version !== requestVersion.current) return;
       setRows(page.items);
       setNextCursor(page.nextCursor ?? null);
       setRegistrars(page.registrars);
+      setIdentityLevels(page.identityLevels ?? {});
       setChainLookup(page.chainLookup);
       setChainUnavailable(page.chainUnavailable);
     } catch (error) {
@@ -1753,64 +1813,61 @@ export function CitizensView() {
       setRows([]);
       setNextCursor(null);
       setRegistrars({});
+      setIdentityLevels({});
       setChainLookup(null);
       setChainUnavailable(false);
       notice.error(error, '查询失败');
     } finally {
       if (version === requestVersion.current) setLoading(false);
     }
-  }, [auth]);
+  }, [auth, size]);
 
   useEffect(() => {
     setRows([]);
     setSearchCid('');
     setNextCursor(null);
-    setCursorStack([]);
     setSelectedCitizen(null);
     setCreateModalOpen(false);
     setRegistrars({});
+    setIdentityLevels({});
     setChainLookup(null);
     setChainUnavailable(false);
     setLoading(false);
-    searchForm.resetFields();
-    void refreshList('');
+    setSearchInput('');
+  }, [auth]);
+
+  const browsing = !selectedCitizen;
+  useEffect(() => {
+    if (!browsing) return;
+    void refreshList(searchCid, cursor);
     return () => { requestVersion.current++; };
-  }, [refreshList, searchForm]);
+  }, [browsing, refreshList, searchCid, cursor, refresh]);
 
-  const onSearch = async (values: { cidNumber: string }) => {
-    const cidNumber = values.cidNumber?.trim() || '';
-    setSearchCid(cidNumber);
-    setCursorStack([]);
-    await refreshList(cidNumber);
-  };
-
-  const onNextPage = async () => {
-    if (!nextCursor) return;
-    setCursorStack((prev) => [...prev, nextCursor]);
-    await refreshList(searchCid, nextCursor);
-  };
-
-  const onPrevPage = async () => {
-    if (cursorStack.length === 0) return;
-    const stack = [...cursorStack];
-    stack.pop();
-    const prevCursor = stack.length > 0 ? stack[stack.length - 1] : null;
-    setCursorStack(stack);
-    await refreshList(searchCid, prevCursor);
-  };
-
-  // 录入成功后，用返回的新身份CID号 自动回填搜索框并查询，让新公民立即显示在列表。 / After successful entry, automatically fill in the search box and query with the returned new identity CID number, so that the new citizen can be displayed in the list immediately.
-  // 拿不到新号(理论不应发生)时回退到沿用当前关键字刷新。 / When you can't get a new account (theory shouldn't happen), go back to the current cidNumber to refresh.
-  const handleCreated = async (createdCid?: string) => {
-    const next = createdCid?.trim();
-    if (next) {
-      searchForm.setFieldsValue({ cidNumber: next });
-      setSearchCid(next);
-      setCursorStack([]);
-      await refreshList(next);
+  const onSearch = (input: string) => {
+    const trimmed = input.trim();
+    const upper = trimmed.toUpperCase();
+    const cidNumber = upper.includes('-') ? upper : upper.replace(
+      /^([A-Z0-9]{5})((?:CTZN|NATP)[A-Z0-9])([0-9]{9})([0-9]{4,10})$/,
+      '$1-$2-$3-$4',
+    );
+    if (trimmed && (!/^[A-Za-z0-9-]+$/.test(trimmed)
+        || !/^[A-Z0-9]{5}-(CTZN|NATP)[A-Z0-9]-[0-9]{9}-[0-9]{4,10}$/.test(cidNumber))) {
+      notice.warning('请输入完整的公民或居民身份CID号');
       return;
     }
-    await refreshList(searchCid);
+    setSearchCid(cidNumber);
+    setRefresh(value => value + 1);
+    pager.first();
+  };
+
+  // 录入完成后，以实际返回的 CID 重新查询。 / Refresh by the returned CID after creation.
+  const handleCreated = (createdCid?: string) => {
+    const next = createdCid?.trim();
+    if (next) {
+      setSearchInput(next);
+      setSearchCid(next);
+    }
+    setRefresh(value => value + 1);
   };
 
   const handleCitizenUpdated = useCallback((next: CitizenRow) => {
@@ -1827,7 +1884,7 @@ export function CitizensView() {
       title: '序号',
       width: 80,
       align: 'center',
-      render: (_v: unknown, _r: CitizenListRow, idx: number) => cursorStack.length * CITIZEN_PAGE_SIZE + idx + 1,
+      render: (_v: unknown, _r: CitizenListRow, idx: number) => (page - 1) * size + idx + 1,
     },
     {
       title: '护照号',
@@ -1859,18 +1916,21 @@ export function CitizensView() {
       render: (_value, row) => chainUnavailable ? '读取失败' : registrars[row.cidNumber] ?? '无',
     },
     {
-      title: '投票状态',
-      dataIndex: 'voteStatus',
+      title: '链上身份',
       width: 120,
       align: 'center',
-      render: (v: string | undefined, row) => {
-        if (chainLookup?.cidNumber === row.cidNumber && chainLookup.status !== 'MISSING') {
-          if (chainLookup.status === 'REVOKED') return statusTag('REVOKED');
-          if (chainLookup.identityLevel === 'CANDIDATE') return <Tag color="blue">竞选身份</Tag>;
-          if (chainLookup.identityLevel === 'VOTING') return <Tag color="green">投票身份</Tag>;
-          return <Tag>仅占号</Tag>;
+      render: (_value: unknown, row) => {
+        const level = chainLookup?.cidNumber === row.cidNumber
+          ? chainLookup.status === 'REVOKED' ? 'REVOKED' : chainLookup.identityLevel
+          : identityLevels[row.cidNumber];
+        switch (level) {
+          case 'REVOKED': return statusTag('REVOKED');
+          case 'CANDIDATE': return <Tag color="blue">竞选</Tag>;
+          case 'VOTING': return <Tag color="green">投票</Tag>;
+          case 'REAL_NAME': return <Tag color="cyan">实名</Tag>;
+          case 'ANONYMOUS': return <Tag>匿名</Tag>;
+          default: return chainUnavailable ? '读取失败' : '-';
         }
-        return row.id === null ? '-' : statusTag(v);
       },
     },
   ];
@@ -1883,10 +1943,7 @@ export function CitizensView() {
         canWrite={capabilities.canBusinessWrite}
         provinceName={selectedCitizen.provinceName ?? activeProvinceName}
         cityName={selectedCitizen.cityName ?? activeCityName}
-        onBack={() => {
-          setSelectedCitizen(null);
-          void refreshList(searchCid, cursorStack.at(-1));
-        }}
+        onBack={() => setSelectedCitizen(null)}
         onUpdated={handleCitizenUpdated}
       />
     );
@@ -1899,59 +1956,28 @@ export function CitizensView() {
 
   return (
     <>
-      <Card
-        title={<Typography.Title level={4} style={{ margin: 0 }}>公民 / 居民列表</Typography.Title>}
-        bordered={false}
-        style={glassCardStyle}
-        headStyle={glassCardHeadStyle}
-        extra={
-          <Form form={searchForm} layout="inline" onFinish={onSearch} style={{ rowGap: 12 }}>
-            <Form.Item
-              name="cidNumber"
-              style={{ marginBottom: 0 }}
-              rules={[{ validator: async (_rule, value?: string) => {
-                const cid = value?.trim();
-                if (cid && !/^[A-Z0-9]{5}-(CTZN|NATP)[A-Z0-9]-[0-9]{9}-[0-9]{4,10}$/.test(cid)) {
-                  throw new Error('请输入完整的公民或居民身份CID号');
-                }
-              } }]}
-            >
-              <Input
-                style={{ width: 315, maxWidth: '72vw' }}
-                placeholder="请输入身份CID号查询"
-                allowClear
-                onClear={() => void onSearch({ cidNumber: '' })}
-                disabled={!auth}
-                onPressEnter={() => searchForm.submit()}
-                suffix={
-                  <SearchOutlined
-                    onClick={() => searchForm.submit()}
-                    style={{ color: loading ? '#999' : '#1677ff', cursor: 'pointer' }}
-                  />
-                }
-              />
-            </Form.Item>
-            {capabilities.canBusinessWrite && (
-              <Form.Item style={{ marginBottom: 0 }}>
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  disabled={!auth || !activeProvinceName}
-                  onClick={() => setCreateModalOpen(true)}
-                >
-                  新增公民 / 居民
-                </Button>
-              </Form.Item>
-            )}
-          </Form>
-        }
-      >
+      <DirectoryCard title="公民 / 居民列表" actions={
+        <DirectorySearch label="查询公民或居民" placeholder="请输入身份CID号查询"
+          value={searchInput} onChange={setSearchInput} onSearch={onSearch} disabled={!auth}
+          onCreate={capabilities.canBusinessWrite ? () => setCreateModalOpen(true) : undefined}
+          createDisabled={!auth?.occupyRoles?.length}
+        />
+      }>
+        <div ref={frame} style={directoryListStyle}>
         {chainUnavailable && <Alert type="warning" showIcon message="链上查询失败" style={{ marginBottom: 12 }} />}
         {chainLookup?.status === 'MISSING' && rows.length > 0 &&
           <Alert type="info" showIcon message="链上未查到该 CID" style={{ marginBottom: 12 }} />}
         {visibleRows[0]?.id === null &&
-          <Alert type="info" showIcon message="本局未建档" style={{ marginBottom: 12 }} />}
-        <Table<CitizenListRow>
+          <Alert type="info" showIcon message="本局未建档" style={{ marginBottom: 12 }}
+            action={auth && capabilities.canBusinessWrite && chainLookup?.availableForRealName &&
+              <Button size="small" loading={draftOpening} onClick={async () => {
+                setDraftOpening(true);
+                try {
+                  setSelectedCitizen(await startCitizenRealName(auth, chainLookup.cidNumber));
+                } catch (error) { notice.error(error, '创建实名档案失败'); }
+                finally { setDraftOpening(false); }
+              }}>建立实名档案</Button>} />}
+        <Table<CitizenListRow> className="onchina-directory-table" tableLayout="fixed"
           rowKey="cidNumber"
           dataSource={visibleRows}
           locale={{ emptyText: searchCid && !chainUnavailable ? '未查询到该 CID' : '暂无档案' }}
@@ -1969,25 +1995,15 @@ export function CitizensView() {
             style: { cursor: record.id === null ? 'default' : 'pointer' },
           })}
         />
-        {!searchCid && <Space style={{ marginTop: 12, width: '100%', justifyContent: 'flex-end' }}>
-          <Typography.Text type="secondary">
-            第 {cursorStack.length + 1} 页 · 每页 {CITIZEN_PAGE_SIZE} 条
-          </Typography.Text>
-          <Button disabled={loading || cursorStack.length === 0} onClick={onPrevPage}>
-            上一页
-          </Button>
-          <Button disabled={loading || !nextCursor} onClick={onNextPage}>
-            下一页
-          </Button>
-        </Space>}
-      </Card>
+        <DirectoryPager page={page} busy={loading} first={pager.first} previous={pager.previous}
+          next={!searchCid && nextCursor ? () => pager.next(nextCursor) : undefined} />
+        </div>
+      </DirectoryCard>
 
       {auth && capabilities.canBusinessWrite && (
         <CitizenCreateModal
           auth={auth}
           open={createModalOpen}
-          provinceName={activeProvinceName}
-          cityName={activeCityName}
           onClose={() => setCreateModalOpen(false)}
           onCreated={handleCreated}
         />

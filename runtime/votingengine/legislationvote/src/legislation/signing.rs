@@ -11,6 +11,7 @@ pub(crate) fn override_approved(approvals: usize) -> bool {
     approvals >= 3
 }
 use crate::*;
+use engingcore::InstitutionRoleProvider as _;
 
 impl<T: Config> Pallet<T> {
     /// 行政签署：只认建案时冻结的行政机构 LR 岗位任职。 / Administrative signature: Only the LR position of the administrative agency frozen at the time of the establishment of the case is recognized.
@@ -22,20 +23,28 @@ impl<T: Config> Pallet<T> {
             Error::<T>::NotInExpectedStage
         );
         ensure!(
-            proposal.stage == STAGE_LEG_SIGN,
+            matches!(proposal.stage, STAGE_LEG_SIGN | engingcore::types::STAGE_LEG_WAIT_PRESIDENT),
             Error::<T>::NotInExpectedStage
         );
         let meta = pallet::LegislationMetas::<T>::get(proposal_id)
             .ok_or(Error::<T>::ProposalMetaMissing)?;
         let executive = meta.executive.ok_or(Error::<T>::NotLegalRepresentative)?;
-        ensure!(
-            <engingcore::Pallet<T>>::is_subject_voter_in_snapshot(
-                proposal_id,
-                AuthorizationSubject::Institution(executive),
-                &who,
-            ),
-            Error::<T>::NotLegalRepresentative
-        );
+        let authorized = if Self::presidential_office(&executive) {
+            Self::current_president(&executive).is_some()
+                && T::InstitutionRoleProvider::is_active_assignment(
+                    &executive.cid_number,
+                    &who,
+                    primitives::institution_constraints::ROLE_CODE_PRESIDENT,
+                )
+        } else {
+            proposal.stage == STAGE_LEG_SIGN
+                && <engingcore::Pallet<T>>::is_subject_voter_in_snapshot(
+                    proposal_id,
+                    AuthorizationSubject::Institution(executive),
+                    &who,
+                )
+        };
+        ensure!(authorized, Error::<T>::NotLegalRepresentative);
         Self::deposit_event(pallet::Event::<T>::LegislationExecutiveSigned {
             proposal_id,
             who,
@@ -106,7 +115,7 @@ impl<T: Config> Pallet<T> {
         proposal_id: u128,
     ) -> DispatchResult {
         ensure!(
-            proposal.stage == STAGE_LEG_SIGN,
+            matches!(proposal.stage, STAGE_LEG_SIGN | engingcore::types::STAGE_LEG_WAIT_PRESIDENT),
             engingcore::Error::<T>::InvalidProposalStage
         );
         ensure!(
@@ -122,6 +131,15 @@ impl<T: Config> Pallet<T> {
         );
         let meta = pallet::LegislationMetas::<T>::get(proposal_id)
             .ok_or(Error::<T>::ProposalMetaMissing)?;
+        if let Some(office) = meta.executive.as_ref().filter(|role| Self::presidential_office(role)) {
+            let president = Self::current_president(office);
+            if president.is_none()
+                || proposal.stage == engingcore::types::STAGE_LEG_WAIT_PRESIDENT
+                || president != pallet::PresidentialSigners::<T>::get(proposal_id)
+            {
+                return Self::open_presidential_signing(proposal_id, office);
+            }
+        }
         if !meta.override_signers.is_empty() {
             Self::advance_to_override(proposal_id)
         } else {

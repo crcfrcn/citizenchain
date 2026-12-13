@@ -1,6 +1,28 @@
 // Regression tests, expanded in their original module scopes.
 
 macro_rules! registry_citizens_tests {
+    (citizens_signing_deadline) => {
+        #[test]
+        fn identity_review_uses_one_bounded_deadline() {
+            let issued = chrono::DateTime::<chrono::Utc>::from_timestamp(1_800_000_000, 0).unwrap();
+            let deadline = issued + chrono::Duration::seconds(600);
+            for elapsed in [0, 50, 300, 599] {
+                let resumed = issued + chrono::Duration::seconds(elapsed);
+                let expiry = identity_signing_deadline(resumed, deadline.timestamp() as u64).unwrap();
+                assert_eq!(expiry, deadline);
+                let request = onchina::qr::build_sign_request_bytes(
+                    "fixture-identity-admin-qr", resumed.timestamp(), expiry.timestamp(),
+                    &format!("0x{}", "11".repeat(32)), &[1, 2, 3], 2560,
+                ).unwrap();
+                let body: serde_json::Value = serde_json::from_str(&request).unwrap();
+                assert_eq!(body["e"], deadline.timestamp());
+            }
+            assert!(identity_signing_deadline(deadline, deadline.timestamp() as u64).is_none());
+            assert!(identity_signing_deadline(issued, deadline.timestamp() as u64 + 1).is_none());
+        }
+    };
+
+
     (citizens_admin_entry_chain_projection_tests) => {
         // 验证公民录入的恢复租约、投影事务及CID种子和nonce传递。 / Verify the restoration of leases, projection transactions and CID seeds and nonce transmissions entered by citizens.
 
@@ -74,6 +96,8 @@ macro_rules! registry_citizens_tests {
                 backups: None,
 
                 identity_version: 0,
+                supports_real_name: false,
+                real_name: None,
                 voting: None,
                 candidate: None,
             };
@@ -319,6 +343,39 @@ macro_rules! registry_citizens_tests {
             ] {
                 assert!(resolve_citizen_account(invalid).is_err());
             }
+        }
+
+        #[test]
+        #[ignore = "由控制台交付本机 onchina_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        fn citizen_list_uses_created_at_and_row_id_for_nonempty_pages() {
+            let sandbox = onchina::database::IsolatedTestDb::new();
+            let mut older = base_record();
+            let mut newer = base_record();
+            newer.cid_number = format!(
+                "CN000-CTZN{}-100000001-2026",
+                primitives::cid::number::checksum_char_m1("CN000CTZN1000000012026", true)
+            );
+            newer.updater_account_id = Some(format!("0x{}", "23".repeat(32)));
+            older.id = sandbox.db.upsert_citizen_row(&older).unwrap();
+            newer.id = sandbox.db.upsert_citizen_row(&newer).unwrap();
+            assert!(older.id < newer.id);
+            let scope = || Some(vec!["GZ"]);
+            let page = sandbox.db.list_citizens_page("", scope(), Some("018"), None, None, 1).unwrap();
+            assert_eq!(page.items[0].cid_number, newer.cid_number);
+            assert!(page.has_more);
+            let cursor = page.next_cursor.as_deref().unwrap();
+            let anchor = decode_db_page_cursor(Some(cursor)).unwrap().unwrap();
+            assert_eq!(anchor.created_at, newer.created_at);
+            assert_eq!(anchor.id, i64::try_from(newer.id).unwrap());
+
+            let page = sandbox.db.list_citizens_page("", scope(), Some("018"), None, Some(cursor), 1).unwrap();
+            assert_eq!(page.items[0].cid_number, older.cid_number);
+            assert!(!page.has_more);
+            assert!(page.next_cursor.is_none());
+
+            let page = sandbox.db.list_citizens_page(&newer.cid_number, scope(), Some("018"), None, None, 1).unwrap();
+            assert_eq!(page.items[0].cid_number, newer.cid_number);
+            assert!(sandbox.db.list_citizens_page("", Some(vec!["GD"]), None, None, None, 1).unwrap().items.is_empty());
         }
 
         fn input() -> AdminEditCitizenInput {
@@ -571,35 +628,12 @@ macro_rules! registry_citizens_tests {
         }
 
         #[test]
-        fn each_operation_uses_its_own_business_permission() {
-            for (operation, expected) in [
-                (
-                    CitizenOperation::OccupyCid,
-                    business_action::ACTION_OCCUPY_CID,
-                ),
-                (
-                    CitizenOperation::RegisterVotingIdentity,
-                    business_action::ACTION_REGISTER_VOTING_IDENTITY,
-                ),
-                (
-                    CitizenOperation::UpgradeCandidateIdentity,
-                    business_action::ACTION_UPGRADE_CANDIDATE_IDENTITY,
-                ),
-                (
-                    CitizenOperation::RebindWallet,
-                    business_action::ACTION_REGISTRAR_REBIND_CID,
-                ),
-                (
-                    CitizenOperation::RevokeIdentity,
-                    business_action::ACTION_REVOKE_CID,
-                ),
-            ] {
-                assert_eq!(
-                    operation.action().module_tag,
-                    business_action::MODULE_CITIZEN_IDENTITY
-                );
-                assert_eq!(operation.action().action_code, expected);
-            }
+        fn only_the_registered_commissioner_role_is_recognized() {
+            let cid = b"NX013-CREGN-937676656-2026";
+            let role = primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+            assert!(role_in_scope(cid, role, Some((b"NX", b"013"))));
+            assert!(!role_in_scope(cid, role, Some((b"NX", b"014"))));
+            assert!(!role_in_scope(cid, b"LR", Some((b"NX", b"013"))));
         }
 
         #[test]
@@ -615,9 +649,8 @@ macro_rules! registry_citizens_tests {
         }
 
         #[test]
-        fn public_requests_never_accept_an_actor_role() {
+        fn automatic_role_requests_never_accept_an_actor_role() {
             use super::super::{
-                admin_entry::AdminCreateCitizenInput,
                 chain_identity::{CompleteCitizenOnchainInput, PrepareCitizenOnchainInput},
                 occupy::{PrepareCitizenRebindInput, PrepareCitizenRevokeInput},
             };
@@ -629,10 +662,6 @@ macro_rules! registry_citizens_tests {
                     assert!(serde_json::from_value::<$kind>(value).is_err());
                 }};
             }
-            check!(
-                AdminCreateCitizenInput,
-                serde_json::json!({"cidType":"CTZN"})
-            );
             check!(
                 PrepareCitizenOnchainInput,
                 serde_json::json!({"accountId":"wallet","identityLevel":"voting"})
@@ -656,20 +685,20 @@ macro_rules! registry_citizens_tests {
             );
             assert!(role_in_scope(
                 cid.as_bytes(),
-                b"REGISTRAR",
+                primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
                 Some((b"GZ", b"018"))
             ));
             assert!(!role_in_scope(
                 cid.as_bytes(),
-                b"REGISTRAR",
+                primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
                 Some((b"GZ", b"019"))
             ));
             assert!(!role_in_scope(
                 cid.as_bytes(),
-                b"REGISTRAR",
+                primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
                 Some((b"GD", b"018"))
             ));
-            assert!(role_in_scope(cid.as_bytes(), b"REGISTRAR", None));
+            assert!(role_in_scope(cid.as_bytes(), primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER, None));
         }
 
         #[tokio::test]
@@ -873,18 +902,19 @@ macro_rules! registry_citizens_tests {
                 account_id,
                 backups: None,
                 identity_version: 0,
+                supports_real_name: false,
+                real_name: None,
                 voting: None,
                 candidate: None,
             }
         }
 
         #[test]
-        fn authorization_expiry_uses_chain_time_and_keeps_runtime_margin() {
-            // 服务端时钟不参与授权到期值；只以同一 finalized 快照中的链秒+300 签发。 / The server-side clock does not participate in the authorization expiration value; it is only issued with the chain seconds +300 in the same finalized snapshot.
-            assert_eq!(authorization_expires_at(1_000), Some(1_300));
-            assert!(authorization_is_live(1_000, 1_300));
-            assert!(authorization_is_live(1_299, 1_300));
-            assert!(!authorization_is_live(1_300, 1_300));
+        fn authorization_expiry_uses_the_shared_utc_window() {
+            assert_eq!(authorization_expires_at(1_000), Some(1_600));
+            assert!(authorization_is_live(1_000, 1_600));
+            assert!(authorization_is_live(1_599, 1_600));
+            assert!(!authorization_is_live(1_600, 1_600));
             // 即使传入未来超过 Runtime 最大窗口的时间也必须 fail-closed。 / Even if the time passed in the future exceeds the maximum window of Runtime, it must fail-closed.
             assert!(!authorization_is_live(1_000, 1_601));
             assert_eq!(authorization_expires_at(u64::MAX), None);
@@ -1237,13 +1267,14 @@ macro_rules! registry_citizens_tests {
         }
 
         #[test]
-        fn occupy_request_contains_only_subject_type_and_business_permission_stays_exact() {
+        fn occupy_request_accepts_role_choice_without_accepting_client_jurisdiction() {
             let input: crate::citizens::admin_entry::AdminCreateCitizenInput =
-                serde_json::from_value(serde_json::json!({"cidType":"NATP"})).unwrap();
+                serde_json::from_value(serde_json::json!({"cidType":"NATP","actorRoleCode":"REGISTRAR"})).unwrap();
             assert_eq!(input.cid_type, "NATP");
+            assert_eq!(input.actor_role_code.as_deref(), Some("REGISTRAR"));
             assert!(
                 serde_json::from_value::<crate::citizens::admin_entry::AdminCreateCitizenInput>(
-                    serde_json::json!({"cidType":"CTZN","actorRoleCode":"FORGED"})
+                    serde_json::json!({"cidType":"CTZN","provinceCode":"FORGED"})
                 )
                 .is_err()
             );

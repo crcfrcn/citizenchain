@@ -1,8 +1,11 @@
-import { Alert, Descriptions, Spin, Tabs, Typography } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Descriptions, Input, Modal, Select, Space, Spin, Tabs, Typography } from 'antd';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import { request } from '@gmb/onchina-platform/http';
-import { encodeCc58 } from '@gmb/onchina-platform/codes/cc58';
+import { decodeCc58, encodeCc58 } from '@gmb/onchina-platform/codes/cc58';
+import { passkeySubmitHeaders } from '@gmb/onchina-platform/authentication/security';
+import { useChainSign } from '@gmb/onchina-platform/qr/useChainSign';
+import { DirectoryCard } from '@gmb/onchina-platform/controls/cardStyles';
 import { Projects } from './projects';
 import { Receipts } from './receipts';
 import { Agreements } from './agreements';
@@ -16,7 +19,10 @@ type Context = {
   account: string;
   mainWallet?: string;
   backupWallets?: [string, string] | null;
+  userName?: string | null;
+  balances?: Record<string, string>;
   compatible: boolean;
+  canOperate: boolean;
   anchor: Anchor;
 };
 
@@ -26,6 +32,19 @@ function Address({ account }: { account?: string }) {
   if (!account || !/^0x[0-9a-f]{64}$/.test(account)) return '—';
   const address = encodeCc58(account);
   return <Typography.Text copyable={{ text: address, tooltips: false }}>{address}</Typography.Text>;
+}
+
+function AccountLabel({ name, kind }: { name: string; kind: '收款账户' | '签名账户' }) {
+  return <>{name}<Typography.Text type="secondary" style={{ fontSize: 12 }}>（{kind}）</Typography.Text></>;
+}
+
+function AccountValue({ account, fen }: { account?: string; fen?: string }) {
+  const amount = fen !== undefined && /^\d+$/.test(fen) ? BigInt(fen) : null;
+  const balance = amount === null ? '—' : `${amount / 100n}.${String(amount % 100n).padStart(2, '0')}元`;
+  return <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) max-content', alignItems: 'center', gap: 12 }}>
+    <span style={{ overflowWrap: 'anywhere' }}><Address account={account} /></span>
+    <span aria-label="链上余额" style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', maxWidth: 'min(22ch, 34vw)', overflowWrap: 'anywhere' }}>{balance}</span>
+  </div>;
 }
 
 export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: {
@@ -41,7 +60,7 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: 
   useEffect(() => {
     if (personalView === 'receipts') return;
     const abort = new AbortController();
-    call<Context>('context', { signal: abort.signal }).then(data => {
+    call<Context>(personalView === 'account' ? 'context?view=account' : 'context', { signal: abort.signal }).then(data => {
       if (!abort.signal.aborted) setResult({ token: accessToken, data });
     }).catch((error: unknown) => {
       if (!abort.signal.aborted) setResult({ token: accessToken, error: error instanceof Error ? error.message : '读取收款主体失败' });
@@ -56,25 +75,199 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: 
   if (personalView && merchant.kind !== 'personal') return null;
   if (personalView === 'projects') return <Projects key={accessToken} call={call} compatible={merchant.compatible} />;
   if (personalView === 'account') {
-    return <Descriptions bordered column={1} items={[
+    const accountRow = (key: string, name: string, kind: '收款账户' | '签名账户', account?: string) => ({
+      key, label: <AccountLabel name={name} kind={kind} />,
+      children: <AccountValue account={account} fen={account ? merchant.balances?.[account] : undefined} />,
+    });
+    return <DirectoryCard title="公民付">{merchant.anchor && <PayoutControl key={`${merchant.anchor.genesisHash}:${merchant.account}`} call={call} merchant={merchant} />}<Descriptions bordered column={1} styles={{ label: { width: 'clamp(8.25rem, 16%, 10.5rem)' } }} items={[
+      { key: 'name', label: '用户姓名', children: merchant.userName || '匿名用户' },
       { key: 'cid', label: '身份CID号', children: merchant.cid },
-      { key: 'account', label: '收款地址', children: <Address account={merchant.account} /> },
-      { key: 'main', label: '绑定主账户', children: <Address account={merchant.mainWallet} /> },
-      { key: 'first', label: '绑定副账户', children: <Address account={merchant.backupWallets?.[0]} /> },
-      { key: 'second', label: '绑定副账户', children: <Address account={merchant.backupWallets?.[1]} /> },
-    ]} />;
+      accountRow('account', '公民付账户', '收款账户', merchant.account),
+      accountRow('main', '绑定主账户', '签名账户', merchant.mainWallet),
+      accountRow('first', '绑定副账户', '签名账户', merchant.backupWallets?.[0]),
+      accountRow('second', '绑定副账户', '签名账户', merchant.backupWallets?.[1]),
+    ]} /></DirectoryCard>;
   }
-  if (merchant.kind !== 'institution') return null;
-  return <section key={accessToken} aria-label="公民付">
+  if (merchant.kind !== 'institution' || (institutionAuth && merchant.cid !== institutionAuth.institutionCidNumber)) return null;
+  return <section key={accessToken} aria-label="公民付" style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
     <Descriptions bordered column={1} items={[
       { key: 'cid', label: '收款 CID', children: merchant.cid },
-      { key: 'account', label: '机构公民付账户', children: merchant.account },
+      { key: 'account', label: '机构公民付账户', children: <Address account={merchant.account} /> },
     ]} />
+    {merchant.anchor && <PayoutControl key={`${merchant.anchor.genesisHash}:${merchant.account}`} call={call} merchant={merchant} institutionAuth={institutionAuth} />}
     {!merchant.compatible && <Alert type="info" showIcon message="当前链尚未开放可用的公民付接口。" />}
-    <Tabs items={[
-      { key: 'projects', label: '收款项目', children: <Projects call={call} compatible={merchant.compatible} /> },
+    <Tabs className="onchina-citizenpay-tabs" items={[
+      { key: 'projects', label: '收款项目', children: <Projects call={call} compatible={merchant.compatible} canOperate={merchant.canOperate === true} /> },
       { key: 'receipts', label: '到账记录', children: <Receipts call={call} /> },
-      { key: 'agreements', label: '续费合约', children: <Agreements call={call} institutionAuth={institutionAuth} /> },
+      { key: 'agreements', label: '续费合约', children: <Agreements call={call} institutionAuth={merchant.canOperate ? institutionAuth : undefined} /> },
     ]} />
   </section>;
+}
+
+type Approval = { accountId: string; signature: string };
+type PayoutQuote = {
+  payload: string; payoutId: string; threshold: number; wallets: string[] | null;
+  source: string; recipient: string; amount: string; maxFee: string; validUntilMs: number;
+};
+type PayoutQr = { requestId: string; signRequest: string; expiresAt: number };
+type PreparedPayout = PayoutQr & { nonce: number; signingHash: string; call: string };
+type Cursor = { height: number; hash: string };
+type Attempt = { txHash: string; payoutId: string; from: Cursor; cursor?: Cursor };
+type PayoutStatus = {
+  status: 'pending' | 'finalized' | 'failed' | 'receiptMismatch'; cursor?: Cursor;
+  amount?: string; fee?: string;
+};
+
+function payoutAccount(input: string) {
+  const value = input.trim();
+  return /^0x[0-9a-f]{64}$/.test(value) ? value : decodeCc58(value);
+}
+
+function money(fen: string) {
+  const value = BigInt(fen);
+  return `${value / 100n}.${String(value % 100n).padStart(2, '0')} 元`;
+}
+
+function PayoutControl({ call, merchant, institutionAuth }: {
+  call: MerchantRequest; merchant: Context; institutionAuth?: AdminAuth;
+}) {
+  const key = `citizenpay:payout:${merchant.anchor.genesisHash}:${merchant.account}`;
+  const [attempt, setAttempt] = useState<Attempt | null>(() => {
+    try { return JSON.parse(localStorage.getItem(key) ?? 'null') as Attempt | null; }
+    catch { return null; }
+  });
+  const [open, setOpen] = useState(false);
+  const [recipient, setRecipient] = useState('');
+  const [amount, setAmount] = useState('');
+  const [wallet, setWallet] = useState('');
+  const [submitter, setSubmitter] = useState(institutionAuth?.accountId ?? merchant.mainWallet ?? '');
+  const [quote, setQuote] = useState<PayoutQuote>();
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const operationLock = useRef(false);
+  const [receipt, setReceipt] = useState<PayoutStatus>({ status: 'pending' });
+  const { status } = receipt;
+  const { signChain, chainSignModal } = useChainSign('公民付出款签名');
+
+  function post<T>(endpoint: string, body: unknown, headers?: HeadersInit) {
+    return call<T>(`payout/${endpoint}`, { method: 'POST', body: JSON.stringify(body), headers });
+  }
+
+  async function run(operation: () => Promise<void>) {
+    if (operationLock.current) return;
+    operationLock.current = true;
+    setBusy(true);
+    setError('');
+    try { await operation(); }
+    catch (error) { setError(error instanceof Error ? error.message : '出款未完成'); }
+    finally { operationLock.current = false; setBusy(false); }
+  }
+
+  function save(record: Attempt) {
+    localStorage.setItem(key, JSON.stringify(record));
+    setAttempt(record);
+  }
+
+  async function inspect(record: Attempt) {
+    const result = await post<PayoutStatus>('status', record);
+    save({ ...record, cursor: result.cursor });
+    setReceipt(result);
+  }
+
+  function reset() {
+    localStorage.removeItem(key);
+    setAttempt(null);
+    setQuote(undefined);
+    setApprovals([]);
+    setReceipt({ status: 'pending' });
+    setError('');
+  }
+
+  return <>
+    <Button onClick={() => setOpen(true)}>{attempt ? '查看出款' : '公民付出款'}</Button>
+    <Modal title="公民付出款" open={open} onCancel={() => (!busy || attempt !== null) && setOpen(false)}
+      footer={null} maskClosable={false} closable={!busy || attempt !== null}>
+      <Space direction="vertical" style={{ width: '100%' }}>
+        {error && <Alert type="error" message={error} />}
+        {attempt ? <>
+          <Typography.Text copyable>{attempt.txHash}</Typography.Text>
+          <Typography.Text>{({
+            pending: '等待原交易最终确认',
+            finalized: '已最终确认',
+            failed: '原交易执行失败',
+            receiptMismatch: '原交易与出款回执不一致',
+          })[status]}</Typography.Text>
+          {status === 'finalized' && receipt.amount && receipt.fee &&
+            <Typography.Text>到账本金 {money(receipt.amount)} · 执行手续费 {money(receipt.fee)}</Typography.Text>}
+          <Button disabled={busy} onClick={() => void run(() => inspect(attempt))}>查询原交易</Button>
+          {status !== 'pending' && <Button onClick={reset}>发起新出款</Button>}
+        </> : !quote ? <>
+          <Input aria-label="收款账户" placeholder="收款账户" value={recipient} disabled={busy} onChange={e => setRecipient(e.target.value)} />
+          <Input aria-label="出款金额（元）" placeholder="出款金额（元）" value={amount} disabled={busy} onChange={e => setAmount(e.target.value)} />
+          <Button type="primary" disabled={busy} onClick={() => void run(async () => {
+            if (!/^\d+(?:\.\d{1,2})?$/.test(amount.trim())) throw new Error('请输入有效出款金额');
+            const [whole, fraction = ''] = amount.trim().split('.');
+            const principal = (BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))).toString();
+            setQuote(await post<PayoutQuote>('quote', { recipient: payoutAccount(recipient), amount: principal }));
+            setApprovals([]);
+            setWallet('');
+          })}>报价</Button>
+        </> : <>
+          <Descriptions column={1} items={[
+            { key: 'source', label: '转出账户', children: <Address account={quote.source} /> },
+            { key: 'recipient', label: '收款账户', children: <Address account={quote.recipient} /> },
+            { key: 'amount', label: '到账本金', children: money(quote.amount) },
+            { key: 'fee', label: '手续费上限', children: money(quote.maxFee) },
+          ]} />
+          {quote.wallets ? <Select aria-label="批准钱包" placeholder="批准钱包" disabled={busy} value={wallet || undefined}
+            options={quote.wallets.filter(account => approvals.every(item => item.accountId !== account))
+              .map(account => ({ value: account, label: encodeCc58(account) }))}
+            onChange={setWallet} style={{ width: '100%' }} /> :
+            <Input aria-label="批准钱包" placeholder="批准钱包" disabled={busy} value={wallet} onChange={e => setWallet(e.target.value)} />}
+          <Button disabled={busy || !wallet || approvals.length >= quote.threshold}
+            onClick={() => void run(async () => {
+              const signer = payoutAccount(wallet);
+              if (approvals.some(item => item.accountId === signer)) throw new Error('该钱包已批准');
+              const review = await post<PayoutQr>('review', { payload: quote.payload, signer });
+              const approval = await signChain(review.requestId, review.signRequest, {
+                expectedAccountId: signer, expiresAt: review.expiresAt,
+              });
+              setApprovals([...approvals, { accountId: approval.accountId, signature: approval.signature }]);
+              setWallet('');
+            })}>收集批准 ({approvals.length}/{quote.threshold})</Button>
+          <Input aria-label="提交钱包" placeholder="提交钱包" disabled={busy} value={submitter} onChange={e => setSubmitter(e.target.value)} />
+          <Space>
+            <Button disabled={busy} onClick={reset}>重新报价</Button>
+            <Button type="primary" disabled={busy || approvals.length < quote.threshold} onClick={() => void run(async () => {
+              const signer = payoutAccount(submitter);
+              const prepared = await post<PreparedPayout>('prepare', { payload: quote.payload, submitter: signer, approvals });
+              const outer = await signChain(prepared.requestId, prepared.signRequest, {
+                expectedAccountId: signer, expiresAt: prepared.expiresAt,
+              });
+              const signed = {
+                submitter: signer, signature: outer.signature,
+                nonce: prepared.nonce, call: prepared.call, signingHash: prepared.signingHash,
+              };
+              const packed = await post<{ txHash: string; anchor: Anchor }>('pack', signed);
+              const headers = institutionAuth ? await passkeySubmitHeaders(institutionAuth) : undefined;
+              const record = { txHash: packed.txHash, payoutId: quote.payoutId,
+                from: { height: packed.anchor.blockHeight, hash: packed.anchor.blockHash } };
+              save(record);
+              const result = await post<{ status: string; message?: string }>(
+                'submit', { ...signed, txHash: packed.txHash }, headers,
+              );
+              if (result.status === 'notSubmitted') {
+                localStorage.removeItem(key);
+                setAttempt(null);
+                throw new Error(result.message ?? '交易未提交');
+              }
+              await inspect(record);
+            })}>签名并提交</Button>
+          </Space>
+        </>}
+      </Space>
+    </Modal>
+    {chainSignModal}
+  </>;
 }

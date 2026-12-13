@@ -155,6 +155,14 @@ impl<T: Config> Pallet<T> {
         let mut additional_institutions = sp_runtime::sp_std::vec::Vec::new();
         if let Some(meta) = legislation_meta.as_ref() {
             if let Some(executive) = meta.executive.as_ref() {
+                ensure!(
+                    executive.cid_number.as_slice()
+                        != primitives::institution_constraints::presidential_office_cid()
+                        || primitives::institution_constraints::is_presidential_role(
+                            &executive.cid_number, &executive.role_code,
+                        ),
+                    engingcore::Error::<T>::InvalidVotePlan
+                );
                 additional_institutions.push(executive.clone());
             }
             additional_institutions.extend(meta.override_signers.iter().cloned());
@@ -168,6 +176,8 @@ impl<T: Config> Pallet<T> {
         expected_voters.extend(
             additional_institutions
                 .iter()
+                .filter(|role| role.cid_number.as_slice()
+                    != primitives::institution_constraints::presidential_office_cid())
                 .cloned()
                 .map(AuthorizationSubject::Institution),
         );

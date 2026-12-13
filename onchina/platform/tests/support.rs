@@ -484,11 +484,15 @@ pub mod testing {
     #[cfg(test)]
     use axum::http::HeaderMap;
     pub fn router_for(module: Arc<dyn modules::model::ModuleBusiness>) -> Router {
-        build_routes(AppState {
-            db: Db::empty_for_route_test(),
+        build_routes(state_for(Db::empty_for_route_test(), module))
+    }
+
+    pub fn state_for(db: Db, module: Arc<dyn modules::model::ModuleBusiness>) -> AppState {
+        AppState {
+            db,
             rate_limiter: Arc::new(LocalRateLimiter::new()),
             modules: Arc::new(modules::ModuleCatalog::new(Some(module))),
-        })
+        }
     }
 
     /// 真实隔离库内签发一份登录快照；不建本地管理员行，显式注入当前人员岗位权威快照；本地行不授予资格。 / A login snapshot is issued in the real quarantine library; do not build a local administrator line, and explicitly inject the authoritative snapshot of the current personnel position; the local bank does not grant qualifications.

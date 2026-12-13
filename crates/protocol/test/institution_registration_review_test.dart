@@ -37,6 +37,22 @@ void main() {
         '${call}ff$suffix', expectedAction: action, context: context,
       ), isNull);
     }
+    final appointments = (fixture['cases'] as List).cast<Map<String, dynamic>>()
+        .where((row) => row['call_index'] == 9 && [30, 31].contains(row['pallet_index']));
+    expect(appointments, hasLength(2));
+    for (final row in appointments) {
+      final call = row['expected_call_data_hex'] as String;
+      final action = row['name'] as String;
+      final decoded = PayloadDecoder.decode(
+        '$call$suffix', expectedAction: action, context: context,
+      );
+      expect(decoded?.action, action);
+      expect(decoded?.fields['governance_detail'], contains('R_EXISTING'));
+      expect(decoded?.fields['expected_state_hash'], '0x${'ab' * 32}');
+      expect(PayloadDecoder.decode(
+        '${call}0102000000$suffix', expectedAction: action, context: context,
+      ), isNull);
+    }
   });
 }
 

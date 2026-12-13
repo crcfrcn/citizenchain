@@ -8,6 +8,57 @@ pub type AgreementId = [u8; 32];
 pub type AuthorizationId = [u8; 32];
 pub type RecipientCid = BoundedVec<u8, ConstU32<32>>;
 
+/// 公民付余额的持有人。地址由签名绑定，并按持有人核对。
+#[derive(
+    Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
+)]
+pub enum PayoutSource {
+    #[codec(index = 0)]
+    Institution(RecipientCid),
+    #[codec(index = 1)]
+    Person(RecipientCid),
+}
+
+#[derive(
+    Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
+)]
+pub struct Payout<Hash, AccountId> {
+    pub genesis_hash: Hash,
+    pub source: PayoutSource,
+    pub source_account_id: AccountId,
+    pub recipient_account_id: AccountId,
+    pub amount: u128,
+    pub max_fee: u128,
+    pub valid_until_ms: u64,
+    pub payout_id: AuthorizationId,
+}
+
+#[derive(
+    Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
+)]
+pub struct PayoutApproval<AccountId, Signature> {
+    pub account_id: AccountId,
+    pub signature: Signature,
+}
+
+#[derive(
+    Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
+)]
+pub struct PayoutPolicy<Roles> {
+    pub roles: Roles,
+    pub threshold: u32,
+}
+
+#[derive(
+    Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
+)]
+pub struct PayoutReceipt<AccountId, BlockNumber> {
+    pub recipient_account_id: AccountId,
+    pub amount: u128,
+    pub fee: u128,
+    pub block_number: BlockNumber,
+}
+
 /// 公民付资金收款主体。地址单独签署，并由 Runtime 核对。
 #[derive(
     Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,

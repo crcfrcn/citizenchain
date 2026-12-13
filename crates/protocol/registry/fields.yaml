@@ -22,6 +22,10 @@
   field_label_zh: 管理员人数
 - field_key: actor_cid_number
   field_label_zh: 操作机构CID
+- field_key: archive_commitment
+  field_label_zh: 档案承诺
+- field_key: signing_person_cid
+  field_label_zh: 签署人员 CID
 - field_key: actor_role_code
   field_label_zh: 操作岗位码
 - field_key: allocation_count
@@ -62,8 +66,6 @@
   field_label_zh: 法定代表人身份CID号
 - field_key: parent_cid_number
   field_label_zh: 所属法人身份CID号
-- field_key: governance_members
-  field_label_zh: 初始治理人员
 - field_key: city_code
   field_label_zh: 市级代码
 - field_key: citizen_status
@@ -279,11 +281,9 @@
 - field_key: recovery_hash
   field_label_zh: 本次申请随机摘要
 
-# 机构登记调用 9 的状态锁与初始化字段。 / State lock and initialization fields for institution registration call 9.
+# 机构登记调用 9 的状态锁。 / State lock for institution registration call 9.
 - field_key: expected_state_hash
   field_label_zh: 登记前机构状态指纹
-- field_key: initial_threshold
-  field_label_zh: 初始治理阈值
 
 - field_key: batch_id
   field_label_zh: 删除批次
@@ -360,6 +360,14 @@
   field_label_zh: 付款方CID
 - field_key: payer_account_id
   field_label_zh: 付款账户
+- field_key: source_cid
+  field_label_zh: 出款主体CID
+- field_key: source_account_id
+  field_label_zh: 转出账户
+- field_key: max_fee_yuan
+  field_label_zh: 手续费上限
+- field_key: payout_id
+  field_label_zh: 出款编号
 - field_key: citizenpay_interval
   field_label_zh: 付款周期
 - field_key: citizenpay_agreement_id

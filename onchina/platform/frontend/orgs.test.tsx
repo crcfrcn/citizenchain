@@ -1,16 +1,34 @@
 // 验证机构岗位、任职和代表人治理的载荷、身份及真实DOM交互。 / Verify the load, identity and real DOM interaction of institutional positions, positions and representative governance.
 
 import { describe, expect, it, vi } from 'vitest';
-import { dateFromDay, dayFromDate, governanceProposers, buildGovernance, representativeChanges, validateAssignments, getGovernanceState, type GovernanceState, type GovernancePermission } from './orgs';
+import { configurationCanSubmit, dateFromDay, dayFromDate, governanceProposers, buildGovernance, representativeChanges, validateAssignments, getGovernanceState, type GovernanceState, type GovernancePermission } from './orgs';
 const anchor = 'CN220-CTZN2-198805200-2026', signer = '0x' + '22'.repeat(32);
-const role = { roleCode: 'GOV', roleName: '治理委员', active: true, fixed: false, assignmentLocked: false, termRequired: false, seats: 2, minAssignments: 0, maxAssignments: 2,
+const role = { roleCode: 'GOV', roleName: '财务岗位', active: true, fixed: false, assignmentLocked: false, termRequired: false, seats: 2, minAssignments: 0, maxAssignments: 2,
     permissions: [{ moduleTag: 'pri-mgmt', actionCode: 3, operation: 'PROPOSE' as const }],
     assignments: [{ personCid: anchor, termStart: 0, termEnd: 0, active: true, effective: true, sourceLabel: '机构内部治理', sourceRef: '0x01' }] };
 const state: GovernanceState = { cidNumber: 'fixture-institution', blockHash: '0x01', blockNumber: 1, currentDay: 20000, moduleTag: 'pri-mgmt', legalRoleCode: 'LR',maxSeats: 64,
-    proposerRoles:[{roleCode:'GOV',roleName:'治理委员'}],registrationRoles:[],registrationStateHash:'0x'+'ab'.repeat(32),governanceThreshold:2,
+    proposerRoles:[{roleCode:'GOV',roleName:'财务岗位'}],registrationRoles:[],registrationStateHash:'0x'+'ab'.repeat(32),governanceThreshold:2,
     roles: [role, { ...role, roleCode: 'LR', roleName: '法定代表人', fixed: true, assignmentLocked: true, seats:1,maxAssignments: 1 }],
     representative: { familyName: '测', givenName: '试', personCid: anchor } };
 const auth = { walletEpoch:'1', personCid:anchor,roleCodes:['GOV'],scopeProvinceNames:['贵州省'],setupRequired: false, accessToken: 'fixture-session', accountId: signer, institutionCidNumber: state.cidNumber, institutionCode: 'SFGY', familyName: '测', givenName: '试' };
+const administrator = 'SYSTEM_ADINISTRATOR';
+const configurationSigners = [
+    { roleCode: 'LR', personCid: anchor },
+    { roleCode: administrator, personCid: anchor },
+    { roleCode: administrator, personCid: 'CN951-CTZN1-539598435-2026' },
+];
+const configurationState = { ...state, configurationReview: { stateHash: state.registrationStateHash, signers: configurationSigners } };
+const configurationAuth = { ...auth, roleCodes: [...auth.roleCodes, 'LR', administrator] };
+
+it('配置严格过半，法代和提交岗位必签，同一任职重复提交不计', () => {
+    const [legal, admin, other] = configurationSigners;
+    expect(configurationCanSubmit(configurationSigners, [legal, admin], legal)).toBe(true);
+    expect(configurationCanSubmit(configurationSigners, [admin, other], admin)).toBe(false);
+    expect(configurationCanSubmit(configurationSigners, [legal], legal)).toBe(false);
+    expect(configurationCanSubmit(configurationSigners, [legal, legal], legal)).toBe(false);
+    expect(configurationCanSubmit(configurationSigners, [legal, admin], other)).toBe(false);
+});
+
 describe('独立治理页载荷及身份边界', () => {
     it('发起岗位限定本次所选，任职直接使用人员CID，其他机构只读', () => {
         expect(governanceProposers(auth, state).map(r => r.roleCode)).toEqual(['GOV']);
@@ -92,6 +110,7 @@ describe('治理独立页面真实DOM交互', () => {
         funds?: import('./accounts').FundsState;
         fundsProposals?: import('./accounts').FundsProposal[];
         uncertainSubmit?: boolean;
+        delayFinalization?: boolean;
         permissionWidths?: { container: number; text: number };
         photo?: { path: string; personCid?: string };
         failedPhoto?: boolean;
@@ -107,7 +126,7 @@ describe('治理独立页面真实DOM交互', () => {
         // jsdom不实现伪元素布局，本组只验证业务交互，不以模拟值验收视觉尺寸。 / Jsdom does not realize the pseudo-element layout. This group only verifies the business interaction and does not accept the visual size by analog values.
         const computedStyle = dom.window.getComputedStyle.bind(dom.window);
         dom.window.getComputedStyle = (element: Element) => computedStyle(element);
-        for (const key of ['window', 'document', 'navigator', 'sessionStorage', 'HTMLElement', 'HTMLBodyElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle'])
+        for (const key of ['window', 'document', 'navigator', 'sessionStorage', 'HTMLElement', 'HTMLBodyElement', 'Element', 'ShadowRoot', 'SVGElement', 'Node', 'MutationObserver', 'getComputedStyle'])
             vi.stubGlobal(key, dom.window[key]);
         dom.window.matchMedia = () => ({ matches: false, addListener() { }, removeListener() { }, addEventListener() { }, removeEventListener() { }, dispatchEvent() { return false; } });
         vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -126,7 +145,13 @@ describe('治理独立页面真实DOM交互', () => {
         let releaseKey!: (value: string) => void;
         const assertion = vi.fn(() => options.delayedPasskey ? new Promise<string>(resolve => { releaseKey = resolve; }) : Promise.resolve('fixture-assertion'));
         const signChain = vi.fn(async () => ({ accountId: signer, signature: 'fixture-signature' }));
-        const submit = vi.fn(async () => ({ txHash: 'fixture-transaction' }));
+        let configurationApplied = false;
+        let releaseFinalization: (() => void) | undefined;
+        const submit = vi.fn(async () => {
+            if (options.delayFinalization) await new Promise<void>(resolve => { releaseFinalization = resolve; });
+            configurationApplied = true;
+            return { txHash: 'fixture-transaction', blockNumber: 2 };
+        });
         if (options.uncertainSubmit) submit.mockRejectedValueOnce(new Error('network response lost'));
         const registerPasskey = vi.fn(async () => {});
         const { passkeyClient } = await import('./auth');
@@ -139,18 +164,24 @@ describe('治理独立页面真实DOM交互', () => {
         let fail = options.failedRead;
         let failPhoto = options.failedPhoto;
         let failMetadata = options.failedPhotoMetadata;
-        const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
+        const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
             if (String(path).endsWith('/accounts')) return new Response(JSON.stringify({code:0,data:[]}));
             if (String(path).endsWith('/funds')) return new Response(JSON.stringify({code:0,data: options.funds}));
             if (String(path).includes('/funds/proposals')) return new Response(JSON.stringify({code:0,data:{items:options.fundsProposals??[],nextCursor:null,blockHash:'0x01'}}));
-            if (String(path).endsWith('/funds/quote')) return new Response(JSON.stringify({code:0,data:{feeFen:'10',sourceBalanceFen:'10000',payBalanceFen:'10000',minimumBalanceFen:'1',beneficiaryAccountId:signer,blockHash:'0x01'}}));
+            if (String(path).endsWith('/funds/quote')) return new Response(JSON.stringify({code:0,data:{executionFeeFen:'10',operationFeeFen:'10',sourceBalanceFen:'10000',payBalanceFen:'10000',minimumBalanceFen:'1',beneficiaryAccountId:signer,blockHash:'0x01'}}));
             if (String(path).endsWith('/governance')) {
                 if (fail) {
                     fail = false;
                     return new Response('unavailable', { status: 503 });
                 }
-                return new Response(JSON.stringify({ code: 0, data: options.state ?? state }));
+                const current = options.state ?? (options.view ? state : configurationState);
+                const data = configurationApplied && current.configurationReview
+                    ? { ...current, blockNumber: 2, configurationReview: { ...current.configurationReview, stateHash: '0x' + 'cd'.repeat(32) } }
+                    : current;
+                return new Response(JSON.stringify({ code: 0, data }));
             }
+            if (String(path).endsWith('/configuration/prepare') && JSON.parse(String(init?.body)).signing.phase === 'verify')
+                return new Response(JSON.stringify({ code: 0, data: { verified: true } }));
             if (String(path).endsWith('/prepare'))
                 return new Response(JSON.stringify({ code: 0, data: { requestId: 'fixture-request', signRequest: 'fixture-request-code' } }));
             if (options.photo && String(path) === options.photo.path) {
@@ -179,7 +210,7 @@ describe('治理独立页面真实DOM交互', () => {
         } as never } : {};
         const root = createRoot(document.getElementById('root')!);
         const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
-        await React.act(async () => { root.render(React.createElement(View, { auth: options.view === 'generic' ? {...auth,workspace:{workspace_title:'测试机构',workspace_sections:[]}} as never : options.readonly ? { ...auth, institutionCidNumber: 'other' } : auth, cidNumber: state.cidNumber, ...representativeProps })); });
+        await React.act(async () => { root.render(React.createElement(View, { auth: options.view === 'generic' ? {...auth,workspace:{workspace_title:'测试机构',workspace_sections:[]}} as never : options.readonly ? { ...auth, institutionCidNumber: 'other' } : options.view ? auth : configurationAuth, cidNumber: state.cidNumber, ...representativeProps })); });
         await flush();
         const button = (text: string) => [...document.querySelectorAll('button')].find(b => (b.textContent || '').replace(/\s/g, '') === text) as HTMLButtonElement;
         const click = async (text: string) => { expect(button(text), text).toBeTruthy(); await React.act(async () => button(text).click()); await flush(); };
@@ -194,20 +225,28 @@ describe('治理独立页面真实DOM交互', () => {
         };
         const confirm = async () => {
             await click('删除');
-            const selector = document.querySelector('.ant-select-selector')!;
-            expect(selector).toBeTruthy();
-            await React.act(async () => selector.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
-            await flush();
-            const option = document.querySelector('.ant-select-item-option[title="治理委员"]') as HTMLElement;
-            expect(option).toBeTruthy();
-            await React.act(async () => option.click());
-            await flush();
-            await click('验证并签名提交提案');
+            const collect = async (value: string) => {
+                const selector = document.querySelector('[aria-label="选择签署岗位和人员"]')!.closest('.ant-select')!.querySelector('.ant-select-selector')!;
+                await React.act(async () => selector.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
+                await flush();
+                const option = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].find(element => element.title === value);
+                expect(option).toBeTruthy();
+                await React.act(async () => option!.click());
+                await flush();
+                await click('扫码签署所选岗位');
+            };
+            expect(button('签名提交配置').disabled).toBe(true);
+            await collect(`LR · ${anchor}`);
+            expect(button('签名提交配置').disabled).toBe(true);
+            await collect(`${administrator} · ${anchor}`);
+            expect(button('签名提交配置').disabled).toBe(false);
+            await click('签名提交配置');
         };
         const unmount = () => React.act(async () => root.unmount());
         const changeSession = () => React.act(async () => root.render(React.createElement(View, { auth: { ...auth, accessToken: 'another-session' }, cidNumber: state.cidNumber, ...representativeProps })));
         const changeRole = () => React.act(async () => root.render(React.createElement(View, { auth: {...auth,roleCodes:["OTHER"]},cidNumber:state.cidNumber, ...representativeProps })));
-        return { changeRole, changeSession, registerPasskey, assertion, signChain, submit, fetcher, click, fill, confirm, button, flush, unmount, releaseKey: () => releaseKey('fixture-assertion'), dispose: async () => { await unmount(); fetcher.mockRestore(); passkey.mockRestore(); for (const measurement of measurements) measurement.mockRestore(); vi.doUnmock('./auth'); vi.doUnmock('./qr'); vi.doUnmock('./controls'); dom.window.close(); vi.unstubAllGlobals(); } };
+        const finalize = async () => { expect(releaseFinalization).toBeDefined(); releaseFinalization!(); await flush(); };
+        return { finalize, changeRole, changeSession, registerPasskey, assertion, signChain, submit, fetcher, click, fill, confirm, button, flush, unmount, releaseKey: () => releaseKey('fixture-assertion'), dispose: async () => { await unmount(); fetcher.mockRestore(); passkey.mockRestore(); for (const measurement of measurements) measurement.mockRestore(); vi.doUnmock('./auth'); vi.doUnmock('./qr'); vi.doUnmock('./controls'); dom.window.close(); vi.unstubAllGlobals(); } };
     }
 
     const fundsAccount=(accountKind:string,index:number)=>({cidNumber:state.cidNumber,accountName:({main:'主账户',pay:'公民付账户',named:'经营账户',stake:'永久质押账户',clearing:'清算账户',safety_fund:'安全基金',he:'和基金',federal_citizen_security_fund:'联邦安全基金'} as Record<string,string>)[accountKind],accountKind:accountKind as import('./accounts').InstitutionAccount['accountKind'],accountId:'0x'+index.toString(16).padStart(2,'0').repeat(32),balanceFen:'10000',canClose:accountKind==='named',canDelete:accountKind==='named',chainStatus:'ACTIVE_ON_CHAIN' as const,chainTxHash:null,chainBlockNumber:null,creatorAccountId:null,createdAt:null,txHash:null,blockNumber:null});
@@ -267,8 +306,30 @@ describe('治理独立页面真实DOM交互', () => {
             const request=c.fetcher.mock.calls.find(([p])=>String(p).endsWith('/funds/quote'))!;
             expect(JSON.parse(String(request[1]?.body))).toMatchObject({sourceAccountId:fundsModel.accounts[2].accountId,amountFen:'1234'});
             expect(new Headers(request[1]?.headers).has('x-passkey-assertion')).toBe(false);
+            for (const label of ['执行手续费', '转出账户余额', '提案操作费', '公民付账户余额']) {
+                expect(document.body.textContent).toContain(label);
+            }
             expect(c.assertion).not.toHaveBeenCalled();expect(c.signChain).not.toHaveBeenCalled();
         } finally {await c.dispose();}
+    });
+    browserTest('签名前操作费变化时保留资金表单并阻止签名', async () => {
+        const c = await mount({ view: 'funds', funds: fundsModel });
+        try {
+            await c.click('转账');
+            await c.fill('收款账户', signer);
+            await c.fill('资金金额', '1');
+            await c.click('估算费用');
+            c.fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: {
+                executionFeeFen: '10', operationFeeFen: '11', sourceBalanceFen: '10000',
+                payBalanceFen: '10000', minimumBalanceFen: '1', beneficiaryAccountId: signer, blockHash: '0x02',
+            } })));
+            await c.click('签名并提交提案');
+            expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/funds/quote'))).toHaveLength(2);
+            expect(c.fetcher.mock.calls.some(([path]) => String(path).endsWith('/prepare'))).toBe(false);
+            expect(c.assertion).not.toHaveBeenCalled();
+            expect(c.signChain).not.toHaveBeenCalled();
+            expect(document.querySelector<HTMLInputElement>('[aria-label="资金金额"]')?.value).toBe('1');
+        } finally { await c.dispose(); }
     });
     browserTest('离开资金页后迟到的Passkey不创建冷签会话，也不提交或打开钱包',async()=>{
         const c=await mount({view:'funds',funds:fundsModel,delayedPasskey:true});
@@ -310,7 +371,7 @@ describe('治理独立页面真实DOM交互', () => {
         }finally{await c.dispose();}
     });
     browserTest('原生权限入口复用治理审阅，核对前不发链请求', async () => {
-        const c = await mount({ state: { ...state, policyAvailable: true, roles: [...state.roles, { ...role, roleCode: 'R_POLICY', roleName: '业务岗位' }] } });
+        const c = await mount({ state: { ...configurationState, roles: [...state.roles, { ...role, roleCode: 'R_POLICY', roleName: '业务岗位' }] } });
         try {
             await c.click('权限');
             expect(document.body.textContent).toContain('原生权限政策');
@@ -323,7 +384,7 @@ describe('治理独立页面真实DOM交互', () => {
     browserTest('其它机构可读岗位，但没有写入口，读取不触发密钥认证', async () => {
         const c = await mount({ readonly: true });
         try {
-            expect(document.body.textContent).toContain('治理委员');
+            expect(document.body.textContent).toContain('财务岗位');
             expect(c.button('新增岗位').disabled).toBe(true);
             expect(c.button('删除')).toBeUndefined();
             expect(c.assertion).not.toHaveBeenCalled();
@@ -345,18 +406,22 @@ describe('治理独立页面真实DOM交互', () => {
             await c.dispose();
         }
     }, 15000);
-    browserTest('确认后只认证一次和签名一次，非名册载荷原样提交', async () => {
-        const c = await mount();
+    browserTest('逐岗收签后只认证一次，双方签的是同一份配置，最终确认后更新', async () => {
+        const c = await mount({ delayFinalization: true });
         try {
             await c.confirm();
             expect(c.assertion).toHaveBeenCalledTimes(1);
-            expect(c.signChain).toHaveBeenCalledTimes(1);
+            expect(c.signChain).toHaveBeenCalledTimes(3);
             expect(c.submit).toHaveBeenCalledTimes(1);
-            const posts = c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/prepare'));
-            expect(posts).toHaveLength(1);
-            const input = JSON.parse(String(posts[0][1]?.body));
-            expect(input).not.toHaveProperty('admins');
-            expect(input.roleMutations).toEqual([{ mutation: 'DELETE', roleCode: 'GOV' }]);
+            const posts = c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/configuration/prepare'));
+            const inputs = posts.map(([, init]) => JSON.parse(String(init?.body)));
+            expect(inputs.map(input => input.signing.phase)).toEqual(['approval', 'verify', 'approval', 'verify', 'transaction']);
+            const configurations = inputs.map(({ signing: _, ...input }) => input);
+            expect(configurations.every(input => JSON.stringify(input) === JSON.stringify(configurations[0]))).toBe(true);
+            expect(configurations[0].roleMutations).toEqual([{ mutation: 'DELETE', roleCode: 'GOV' }]);
+            expect(c.button('签名提交配置')).toBeTruthy();
+            await c.finalize();
+            expect(c.button('签名提交配置')).toBeUndefined();
         }
         finally {
             await c.dispose();
@@ -370,9 +435,9 @@ describe('治理独立页面真实DOM交互', () => {
             await c.unmount();
             c.releaseKey();
             await c.flush();
-            expect(c.signChain).not.toHaveBeenCalled();
+            expect(c.signChain).toHaveBeenCalledTimes(2);
             expect(c.submit).not.toHaveBeenCalled();
-            expect(c.fetcher.mock.calls.some(([path]) => String(path).endsWith('/prepare'))).toBe(false);
+            expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/configuration/prepare'))).toHaveLength(4);
         }
         finally {
             await c.dispose();
@@ -380,7 +445,7 @@ describe('治理独立页面真实DOM交互', () => {
     }, 15000);
     browserTest('同令牌切换岗位也销毁草稿并拒绝迟到认证', async()=>{
         const c=await mount({delayedPasskey:true});
-        try {await c.confirm();expect(c.assertion).toHaveBeenCalledTimes(1);await c.changeRole();await c.flush();c.releaseKey();await c.flush();expect(c.signChain).not.toHaveBeenCalled();expect(c.fetcher.mock.calls.some(([path])=>String(path).endsWith('/prepare'))).toBe(false);}
+        try {await c.confirm();expect(c.assertion).toHaveBeenCalledTimes(1);await c.changeRole();await c.flush();c.releaseKey();await c.flush();expect(c.signChain).toHaveBeenCalledTimes(2);expect(c.fetcher.mock.calls.filter(([path])=>String(path).endsWith('/configuration/prepare'))).toHaveLength(4);}
         finally {await c.dispose();}
     },15000);
     browserTest('读取失败显示错误并可重试，不伪装为空岗位', async () => {
@@ -388,7 +453,7 @@ describe('治理独立页面真实DOM交互', () => {
         try {
             expect(document.body.textContent).toContain('治理数据读取失败');
             await c.click('重试');
-            expect(document.body.textContent).toContain('治理委员');
+            expect(document.body.textContent).toContain('财务岗位');
             expect(c.assertion).not.toHaveBeenCalled();
         }
         finally {
@@ -552,9 +617,9 @@ describe('治理独立页面真实DOM交互', () => {
             await c.flush();
             c.releaseKey();
             await c.flush();
-            expect(document.body.textContent).not.toContain('确认岗位删除提案');
-            expect(c.signChain).not.toHaveBeenCalled();
-            expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/prepare'))).toHaveLength(0);
+            expect(document.body.textContent).not.toContain('确认岗位删除');
+            expect(c.signChain).toHaveBeenCalledTimes(2);
+            expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/configuration/prepare'))).toHaveLength(4);
         }
         finally {
             await c.dispose();
@@ -578,7 +643,7 @@ describe('通用链签名二维码传输回归', () => {
         const computed = dom.window.getComputedStyle.bind(dom.window);
         dom.window.getComputedStyle = (element: Element) => computed(element);
         dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
-        for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLBodyElement', 'HTMLInputElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle']) vi.stubGlobal(key, dom.window[key]);
+        for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLBodyElement', 'HTMLInputElement', 'Element', 'ShadowRoot', 'SVGElement', 'Node', 'MutationObserver', 'getComputedStyle']) vi.stubGlobal(key, dom.window[key]);
         vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
         const React = await import('react');
         const proof = '0x' + 'ab'.repeat(64), calls: string[] = [];
@@ -812,20 +877,19 @@ it('人员CID年份接受规范u32边界，拒绝溢出、多余前导零和空�
 
 describe('原生政策和岗位属性接线', () => {
     const dynamic = { ...role, roleCode: 'R_POLICY' };
-    const current: GovernanceState = { ...state, policyAvailable: true, roles: [dynamic, state.roles[1]] };
+    const current: GovernanceState = { ...state, configurationReview: { stateHash: state.registrationStateHash, signers: [] }, roles: [dynamic, state.roles[1]] };
     it('配置属性与目标任职同案，停用必须显式清空，固定岗位拒绝', () => {
         const configuration = { mutation: 'CONFIGURE' as const, roleCode: dynamic.roleCode, termRequired: false, seats: 2, active: false };
         expect(() => buildGovernance(current, { roleMutations: [configuration] }, 'GOV')).toThrow('清空');
         expect(buildGovernance(current, { roleMutations: [configuration], assignmentChanges: [{ roleCode: dynamic.roleCode, assignments: [] }] }, 'GOV').roleMutations?.[0].active).toBe(false);
         expect(() => buildGovernance(current, { roleMutations: [{ ...configuration, roleCode: 'LR' }] }, 'GOV')).toThrow('固定');
-        expect(() => buildGovernance({ ...current, policyAvailable: false }, { roleMutations: [{ ...configuration, active: true }] }, 'GOV')).toThrow('配置无效');
+        expect(() => buildGovernance({ ...current, configurationReview: null }, { roleMutations: [{ ...configuration, active: true }] }, 'GOV')).toThrow('配置无效');
     });
-    it('政策完整替换非空权限并绑定原指纹，拒绝混入人事及陈旧状态', () => {
-        const policy = { permissionChanges: [{ roleCode: dynamic.roleCode, permissions: dynamic.permissions }], threshold: 3, expectedStateHash: current.registrationStateHash };
+    it('政策完整替换非空权限，可与普通岗位任职一并审阅', () => {
+        const policy = { permissionChanges: [{ roleCode: dynamic.roleCode, permissions: dynamic.permissions }], threshold: 3 };
         expect(buildGovernance(current, { policy }, 'GOV').policy).toEqual(policy);
         expect(() => buildGovernance(current, { policy: { ...policy, permissionChanges: [{ roleCode: dynamic.roleCode, permissions: [] }] } }, 'GOV')).toThrow('不能为空');
-        expect(() => buildGovernance(current, { policy: { ...policy, expectedStateHash: '0x' + 'cd'.repeat(32) } }, 'GOV')).toThrow('指纹');
-        expect(() => buildGovernance(current, { policy, assignmentChanges: [{ roleCode: dynamic.roleCode, assignments: [] }] }, 'GOV')).toThrow('人事');
+        expect(buildGovernance(current, { policy, assignmentChanges: [{ roleCode: dynamic.roleCode, assignments: [] }] }, 'GOV').policy).toEqual(policy);
         expect(() => buildGovernance(current, { policy: { ...policy, threshold: 1 } }, 'GOV')).toThrow('阈值');
     });
 });

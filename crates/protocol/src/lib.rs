@@ -9,7 +9,7 @@ extern crate alloc;
 pub mod qr;
 #[cfg(feature = "registry")]
 pub mod registry;
-#[cfg(any(feature = "registry", feature = "signing"))]
+#[cfg(any(feature = "registry", feature = "signing", feature = "transport"))]
 pub mod sign;
 #[cfg(feature = "transport")]
 pub mod transport;

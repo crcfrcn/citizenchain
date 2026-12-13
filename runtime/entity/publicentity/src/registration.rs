@@ -1,12 +1,9 @@
 //! 注册局直接登记与初始机构状态。 / Direct institution registration and initialization.
 
-extern crate alloc;
-use alloc::vec::Vec;
-
 use super::*;
 use crate::institution::role::RoleCodeOf;
 use entitybase::institution_governance::{self, NewInstitutionRegistration};
-use entitybase::{InstitutionLegalRepresentativeChange, RegistryAuthority as _};
+use entitybase::RegistryAuthority as _;
 use frame_support::pallet_prelude::*;
 use frame_support::traits::OnNewAccount;
 use primitives::{
@@ -37,12 +34,7 @@ impl<T: Config> Pallet<T> {
             Error::<T>::EmptyLegalRepresentativeName
         );
         ensure!(
-            representative.person_cid.len() <= max_cid
-                && registration.governance_members.len() <= 2
-                && registration
-                    .governance_members
-                    .iter()
-                    .all(|person| person.len() <= max_cid),
+            representative.person_cid.len() <= max_cid,
             Error::<T>::InvalidAssignmentPerson
         );
         ensure!(
@@ -116,10 +108,6 @@ impl<T: Config> Pallet<T> {
         ensure!(
             Self::has_person_binding(&representative.person_cid),
             Error::<T>::InvalidAssignmentPerson
-        );
-        ensure!(
-            registration.governance_members.len() == if ordinary { 2 } else { 0 },
-            Error::<T>::MissingInitialConfiguration
         );
         let name = |bytes: &[u8]| -> Result<AccountNameOf<T>, DispatchError> {
             ensure!(
@@ -233,52 +221,6 @@ impl<T: Config> Pallet<T> {
                 },
             );
             <T::OnAccountRegistered as OnNewAccount<T::AccountId>>::on_new_account(&account_id);
-        }
-
-        if ordinary {
-            let module = entitybase::business_action::MODULE_PUBLIC_MANAGE;
-            let permissions = [
-                RolePermissionOperation::Propose,
-                RolePermissionOperation::Vote,
-            ]
-            .into_iter()
-            .map(|operation| entitybase::RolePermissionSpec {
-                business_action_id: BusinessActionId {
-                    module_tag: module.to_vec(),
-                    action_code: entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE,
-                },
-                operation,
-            })
-            .collect();
-            let assignments = registration
-                .governance_members
-                .into_iter()
-                .map(|person_cid| entitybase::InstitutionAssignmentTarget {
-                    person_cid,
-                    term_start: 0,
-                    term_end: 0,
-                    assignment_source: InstitutionAssignmentSource::Registry,
-                    assignment_source_ref: Vec::new(),
-                    assignment_status: InstitutionAssignmentStatus::Active,
-                })
-                .collect();
-            Self::apply_role_changes(
-                code,
-                cid.to_vec(),
-                alloc::vec![entitybase::InstitutionRoleMutation::Create {
-                    role_name: "治理委员".as_bytes().to_vec(),
-                    term_required: false,
-                    seats: 2,
-                    permissions,
-                    assignments,
-                }],
-                Vec::new(),
-                None::<InstitutionLegalRepresentativeChange>,
-                reference.to_vec(),
-                None,
-            )?;
-            InstitutionGovernanceThresholds::<T>::insert(&cid, 2);
-            Self::ensure_configuration(&cid)?;
         }
 
         Self::deposit_event(Event::<T>::InstitutionRegistered {

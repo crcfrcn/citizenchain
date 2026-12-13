@@ -11,6 +11,8 @@ pub(crate) mod handler {
     };
     use chrono::Utc;
     use sha2::{Digest, Sha256};
+    #[cfg(test)]
+    use std::path::PathBuf;
     use uuid::Uuid;
 
     use crate::*;
@@ -280,6 +282,7 @@ pub(crate) mod handler {
         State(state): State<AppState>,
         headers: HeaderMap,
         Path(cid_number): Path<String>,
+        #[cfg(test)] data_root: Option<axum::Extension<PathBuf>>,
         mut multipart: Multipart,
     ) -> impl IntoResponse {
         let ctx = match require_admin_any(&state, &headers) {
@@ -354,29 +357,27 @@ pub(crate) mod handler {
         let mut hasher = Sha256::new();
         hasher.update(&file_data);
         let file_hash = format!("0x{}", hex::encode(hasher.finalize()));
-        let doc_dir = format!("data/citizen-documents/{}", record.cid_number);
-        if let Err(e) = std::fs::create_dir_all(&doc_dir) {
-            tracing::error!(error = %e, "create citizen document dir failed");
-            return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "create dir failed");
-        }
-        let file_ext = std::path::Path::new(&file_name)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("bin");
-        let stored_name = format!(
-            "{}_{}.{}",
-            Utc::now().format("%Y%m%d%H%M%S"),
-            Uuid::new_v4().as_simple(),
-            file_ext
-        );
-        let stored_path = format!("{doc_dir}/{stored_name}");
-        if let Err(e) = std::fs::write(&stored_path, &file_data) {
-            if let Err(cleanup) = std::fs::remove_file(&stored_path) {
-                if cleanup.kind() != std::io::ErrorKind::NotFound {
-                    tracing::error!(error = %cleanup, "remove partial upload failed");
-                }
+        #[cfg(not(test))]
+        let data_root = || private::national_data_dir(primitives::core_const::CHAIN_ID);
+        #[cfg(test)]
+        let data_root = || data_root.map(|axum::Extension(root)| root)
+            .ok_or_else(|| "document test data directory required".to_string());
+        let stored_path = match data_root().and_then(|root| {
+            // 文件名由服务端生成，上传原名只保存在资料记录。 / The server chooses the storage name; the uploaded name stays in document metadata.
+            let dir = private::country_dir(&root.join("citizen-documents"), &record.cid_number)?;
+            private::Directory::open(&dir, true)?;
+            dir.join(Uuid::new_v4().simple().to_string())
+                .into_os_string().into_string()
+                .map_err(|_| "invalid document storage path encoding".to_string())
+        }) {
+            Ok(path) => path,
+            Err(error) => {
+                tracing::error!(%error, "create citizen document dir failed");
+                return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "create dir failed");
             }
-            tracing::error!(error = %e, "write citizen document file failed");
+        };
+        if let Err(error) = private::write_secret_bytes_atomic(std::path::Path::new(&stored_path), &file_data) {
+            tracing::error!(%error, "write citizen document file failed");
             return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "write file failed");
         }
 
@@ -553,19 +554,197 @@ pub(crate) mod handler {
         })
         .into_response()
     }
+
+    #[cfg(test)]
+    #[allow(clippy::unwrap_used)]
+    mod tests {
+        use super::*;
+        use axum::{Extension, Router, body::to_bytes, http::Request};
+        use onchina::{database::IsolatedTestDb, modules::model::ModuleBusiness};
+        use tower::ServiceExt;
+
+        #[tokio::test]
+        #[ignore = "由控制台提供隔离 PostgreSQL 和临时文件目录"]
+        async fn citizen_photo_round_trip() {
+            let sandbox = IsolatedTestDb::new();
+            let root = PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap())
+                .join(Uuid::new_v4().to_string());
+            std::fs::create_dir(&root).unwrap();
+            let cid = onchina::testing::person_for("CTZN", "registry-photo-fixture");
+            let institution = "GZ018-CREG00-000000001-2026";
+            let person = onchina::testing::person_cid();
+            let account = format!("0x{}", "51".repeat(32));
+            let token = "registry-photo-fixture-session";
+            let cid_for_db = cid.clone();
+            let account_for_db = account.clone();
+            sandbox.db.with_client(move |conn| {
+                let now = Utc::now();
+                let binding = authentication::login::NodeInstitutionBinding {
+                    binding_id: "photo-fixture-binding".into(),
+                    candidate_id: "photo-fixture-candidate".into(),
+                    institution_code: "CREG".into(),
+                    institution_cid_number: institution.into(),
+                    bound_account_id: account_for_db.clone(),
+                    bound_at: now,
+                    status: "ACTIVE".into(),
+                };
+                authentication::repo::upsert_active_node_binding_conn(conn, &binding)?;
+                let expires = now + chrono::Duration::minutes(10);
+                let session = serde_json::json!({
+                    "walletEpoch":"1","personCid":person,"accountId":account_for_db,
+                    "institutionCode":"CREG","institutionCidNumber":institution,"adminLevel":"NATIONAL",
+                    "familyName":"测","givenName":"试","capabilities":modules::capability::EMPTY,
+                    "workspace":{"workspace_kind":"registry","workspace_title":"fixture",
+                        "workspace_sections":[],"workspace_modules":[]},
+                    "setupRequired":false,"expiresAt":expires.timestamp_millis(),
+                    "lastActiveAt":now.timestamp_millis()
+                });
+                let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
+                conn.execute("INSERT INTO session(token_hash,payload_json) VALUES($1,$2)",
+                    &[&token_hash, &session]).map_err(|e| e.to_string())?;
+                for assertion in ["photo-upload", "photo-delete", "photo-write-failure"] {
+                    conn.execute(
+                        "INSERT INTO assertion(assertion_id,person_cid,wallet_epoch,account_id,institution_cid,expires_at)
+                         VALUES($1,$2,'1',$3,$4,$5)",
+                        &[&assertion,&person,&account_for_db,&institution,&expires],
+                    ).map_err(|e| e.to_string())?;
+                }
+                conn.execute(
+                    "INSERT INTO citizen(cid_number,province_code,city_code,citizen_status,voting_eligible,creator_account)
+                     VALUES($1,'GD','001','ACTIVE',false,$2)",
+                    &[&cid_for_db,&account_for_db],
+                ).map_err(|e| e.to_string())?;
+                Ok(())
+            }).unwrap();
+
+            // 调用实际登记的资料路由，隔离会话与断言代替外部链登录。 / Exercise the registered document routes with an isolated session and assertion in place of external chain login.
+            let module = Arc::new(crate::module::Module::default());
+            let mut router = Router::new();
+            for route in module.routes().into_iter().filter(|route| {
+                route.description.path.starts_with("/api/admin/citizens/{cid_number}/documents")
+            }) {
+                router = router.route(&route.description.path, route.handler);
+            }
+            let router = router.layer(Extension(root.clone()))
+                .with_state(onchina::testing::state_for(sandbox.db.clone(), module));
+            let path = format!("/api/admin/citizens/{cid}/documents");
+            let photo = hex::decode(concat!(
+                "89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02",
+                "0000000b4944415478da63fcff1f0003030200ee7e6cf70000000049454e44ae426082",
+            )).unwrap();
+            let upload = |field: &str, assertion: Option<&str>| {
+                let mut builder = Request::builder().method("POST").uri(&path)
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("content-type", "multipart/form-data; boundary=photo-fixture");
+                if let Some(assertion) = assertion {
+                    builder = builder.header("x-passkey-assertion", assertion);
+                }
+                let mut body = b"--photo-fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
+                body.extend_from_slice(&photo);
+                body.extend_from_slice(format!(
+                    "\r\n--photo-fixture\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n证件照片\r\n--photo-fixture--\r\n"
+                ).as_bytes());
+                builder.body(Body::from(body)).unwrap()
+            };
+            for (field, assertion, status) in [
+                ("documentType", Some("photo-upload"), StatusCode::BAD_REQUEST),
+                ("document_type", None, StatusCode::FORBIDDEN),
+            ] {
+                let response = router.clone().oneshot(upload(field, assertion)).await.unwrap();
+                assert_eq!(response.status(), status);
+                assert!(std::fs::read_dir(&root).unwrap().next().is_none());
+            }
+            let response = router.clone().oneshot(upload("document_type", Some("photo-upload"))).await.unwrap();
+            let status = response.status();
+            let uploaded: serde_json::Value = serde_json::from_slice(
+                &to_bytes(response.into_body(), 16_384).await.unwrap(),
+            ).unwrap();
+            assert_eq!(status, StatusCode::OK, "{uploaded}");
+            let id = uploaded["data"]["id"].as_u64().unwrap();
+            assert_eq!(uploaded["data"]["documentType"], "证件照片");
+            assert_eq!(uploaded["data"]["fileName"], "photo.png");
+            assert_eq!(uploaded["data"]["fileHash"], format!("0x{}", hex::encode(Sha256::digest(&photo))));
+            let stored = sandbox.db.get_citizen_document("GD", &cid, id).unwrap().unwrap();
+            let photo_path = std::path::Path::new(&stored.file_path);
+            assert_eq!(photo_path.parent().unwrap(), root.join("citizen-documents").join(&cid));
+            assert_eq!(std::fs::read(photo_path).unwrap(), photo);
+            assert_eq!(router.clone().oneshot(upload("document_type", Some("photo-upload")))
+                .await.unwrap().status(), StatusCode::FORBIDDEN);
+
+            let request = |method: &str, uri: &str, assertion: Option<&str>| {
+                let mut builder = Request::builder().method(method).uri(uri)
+                    .header("authorization", format!("Bearer {token}"));
+                if let Some(assertion) = assertion {
+                    builder = builder.header("x-passkey-assertion", assertion);
+                }
+                builder.body(Body::empty()).unwrap()
+            };
+            let response = router.clone().oneshot(request("GET", &path, None)).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let listing: serde_json::Value = serde_json::from_slice(
+                &to_bytes(response.into_body(), 16_384).await.unwrap(),
+            ).unwrap();
+            let documents = listing["data"].as_array().unwrap();
+            assert_eq!(documents.len(), 1);
+            for field in ["id", "documentType", "fileName", "fileSize", "fileHash"] {
+                assert_eq!(documents[0][field], uploaded["data"][field]);
+            }
+            let download = format!("{path}/{id}/download");
+            let response = router.clone().oneshot(request("GET", &download, None)).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(to_bytes(response.into_body(), 4096).await.unwrap().as_ref(), photo.as_slice());
+
+            let file = format!("{path}/{id}");
+            let response = router.clone().oneshot(request("DELETE", &file, Some("photo-delete"))).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(!photo_path.exists());
+            assert!(sandbox.db.list_citizen_documents("GD", &cid).unwrap().is_empty());
+            assert_eq!(router.clone().oneshot(request("GET", &download, None))
+                .await.unwrap().status(), StatusCode::NOT_FOUND);
+
+            sandbox.db.with_client(|conn| {
+                conn.batch_execute("ALTER TABLE document ADD CONSTRAINT fixture_reject_upload CHECK(file_size=0)")
+                    .map_err(|e| e.to_string())
+            }).unwrap();
+            let response = router.oneshot(upload("document_type", Some("photo-write-failure"))).await.unwrap();
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            assert!(std::fs::read_dir(photo_path.parent().unwrap()).unwrap().next().is_none());
+            assert!(sandbox.db.list_citizen_documents("GD", &cid).unwrap().is_empty());
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
 }
 pub(crate) mod model {
     //! 定义公民证件资料记录及接口序列化字段。 / Define the data records and interface serialization fields of citizens' certificates.
 
     use chrono::{DateTime, Utc};
     use serde::Serialize;
-    pub(crate) const CITIZEN_DOCUMENT_TYPES: [&str; 4] =
-        ["护照相片", "出生证明", "监护人护照", "其他材料"];
+    pub(crate) const CITIZEN_DOCUMENT_TYPES: [&str; 5] =
+        ["护照相片", "出生证明", "监护人护照", "证件照片", "其他材料"];
+
+    pub(crate) fn required_real_name_documents(
+        resident: bool,
+        minor: bool,
+    ) -> &'static [&'static str] {
+        match (resident, minor) {
+            (true, _) => &["证件照片"],
+            (false, true) => &["护照相片", "监护人护照"],
+            (false, false) => &["护照相片", "出生证明"],
+        }
+    }
+
+    #[test]
+    fn real_name_documents_depend_on_person_type_and_age() {
+        assert_eq!(required_real_name_documents(false, false), ["护照相片", "出生证明"]);
+        assert_eq!(required_real_name_documents(false, true), ["护照相片", "监护人护照"]);
+        assert_eq!(required_real_name_documents(true, false), ["证件照片"]);
+        assert_eq!(required_real_name_documents(true, true), ["证件照片"]);
+    }
 
     /// 公民独立资料库文件元数据。 / Civil independent database file metadata.
     ///
     /// 公民资料库必须独立于机构 docs 表;文件本体存磁盘, / The citizen database must be independent of the institutional docs table; file ontology storage disk,
-    /// citizen_documents 只保存当前公民资料文件的元数据和内容哈希。 / citizen_documents only saves the metadata and content hash of the current citizen information file.
+    /// document 表只保存文件元数据和内容哈希。 / The document table stores file metadata and the content hash.
     #[derive(Debug, Clone, Serialize)]
     #[serde(rename_all = "camelCase")]
     pub(crate) struct CitizenDocument {

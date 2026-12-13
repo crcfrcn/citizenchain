@@ -1,6 +1,7 @@
 // 调用公共Rust的WASM，统一二维码播放、绿色静区、会话释放和接收进度。 / Call the WASM of public Rust to unify the progress of QR code playback, green still zone, session release and reception.
 
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import type {ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 
 declare const __CITIZEN_QR_WASM__: string;
@@ -95,7 +96,9 @@ export function createQrAssembler(onProgress?: (value: number) => void) {
   return Object.assign(accept, {close: () => { closed = true; void session?.then(value => value.close(), () => {}); session = undefined; }});
 }
 
-export function SigningQr({value, size = 320}: {value: string; size?: number}) {
+export function SigningQr({value, size = 320, renderFrame}: {
+  value: string; size?: number; renderFrame?: (image: ReactNode) => ReactNode;
+}) {
   const [source, setSource] = useState<string | null>(null);
   const [frame, setFrame] = useState<Frame | null>(null), [profile, setProfile] = useState<QrProfile | null>(null);
   const [error, setError] = useState<string | null>(null), [paused, setPaused] = useState(false), [side, setSide] = useState(size);
@@ -131,17 +134,22 @@ export function SigningQr({value, size = 320}: {value: string; size?: number}) {
     setSide(Math.floor(available * ratio / modules) * modules / ratio);
   }, [frame?.text, size]);
   const pause = (next: boolean) => { pausedRef.current = next; setPaused(next); };
-  return <div ref={container} className="citizen-qr">
-    <style>{`.citizen-qr{max-width:100%;width:320px;text-align:center}.citizen-qr-image{display:block;margin:auto;max-width:100%;height:auto;shape-rendering:crispEdges}.citizen-qr-controls{display:flex;justify-content:center;gap:8px}.citizen-qr-controls button{min-height:44px;min-width:48px;padding:8px;cursor:pointer}.citizen-qr-controls button:disabled{cursor:default;opacity:.5}`}</style>
-    {error ? <p role="alert">{error}</p> : frame && profile && source === value ? <>
-      <QRCodeSVG ref={svg} value={frame.text} size={side} level="M" boostLevel={false}
+  const ready = frame !== null && profile !== null && source === value;
+  const picture = error ? <p role="alert">{error}</p> : ready ?
+    <QRCodeSVG ref={svg} value={frame.text} size={side} level="M" boostLevel={false}
         minVersion={frame.animated ? profile.max_version : 1} marginSize={profile.quiet_zone}
         fgColor={profile.foreground} bgColor={profile.background} className="citizen-qr-image" />
-      {frame.animated && <><p>请持续扫码，接收端会显示进度</p><div className="citizen-qr-controls">
+    : <p role="status">正在准备二维码</p>;
+  return <div ref={container} className="citizen-qr">
+    <style>{`.citizen-qr{max-width:100%;width:320px;text-align:center}.citizen-qr-image{display:block;margin:auto;max-width:100%;height:auto;shape-rendering:crispEdges}.citizen-qr-controls{display:flex;justify-content:center;gap:8px}.citizen-qr-controls button{min-height:44px;min-width:48px;padding:8px;cursor:pointer}.citizen-qr-controls button:disabled{cursor:default;opacity:.5}`}</style>
+    {renderFrame ? renderFrame(picture) : picture}
+    {ready && frame?.animated && <>
+      {!renderFrame && <p>请持续扫码，接收端会显示进度</p>}
+      <div className="citizen-qr-controls" style={renderFrame ? {marginTop: 12} : undefined}>
         <button type="button" disabled={index.current === 0} onClick={() => { pause(true); setFrame(history.current[--index.current]!); }}>上一帧</button>
         <button type="button" aria-pressed={paused} onClick={() => pause(!paused)}> {paused ? '继续' : '暂停'} </button>
         <button type="button" onClick={() => { pause(true); advance(); }}>下一帧</button>
-      </div></>}
-    </> : <p role="status">正在准备二维码</p>}
+      </div>
+    </>}
   </div>;
 }

@@ -1,8 +1,8 @@
 //! Receipt projects and immutable payment request terms.
 
 use axum::{
-    extract::{Extension, Path, State},
-    http::StatusCode,
+    extract::{Extension, Path, Query, State},
+    http::{header, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -59,6 +59,11 @@ fn project(row: postgres::Row) -> Project {
     }
 }
 
+#[derive(Deserialize)]
+pub struct ContextQuery {
+    view: Option<String>,
+}
+
 pub(crate) fn ok<T: Serialize>(data: T) -> Response {
     Json(ApiResponse {
         code: 0,
@@ -71,16 +76,45 @@ pub(crate) fn ok<T: Serialize>(data: T) -> Response {
 pub async fn context(
     State(state): State<AppState>,
     Extension(session): Extension<RecipientSession>,
+    Query(query): Query<ContextQuery>,
 ) -> Response {
     match access::merchant(&state, &session).await {
         Ok(merchant) => {
+            let can_operate = match &session {
+                RecipientSession::Personal(_) => true,
+                RecipientSession::Institution(actor) => access::operator(&state, actor).await.is_ok(),
+            };
             let mut context = json!({
                 "cid": merchant.cid, "kind": merchant.kind, "account": chain::hex_id(&merchant.account),
-                "compatible": merchant.compatible(), "anchor": merchant.anchor(),
+                "compatible": merchant.compatible(), "anchor": merchant.anchor(), "canOperate": can_operate,
             });
             if let Some(wallets) = merchant.wallets {
                 context["mainWallet"] = json!(chain::hex_id(&wallets.main));
                 context["backupWallets"] = json!(wallets.backups.map(|accounts| accounts.map(|account| chain::hex_id(&account))));
+                if query.view.as_deref() == Some("account") {
+                    // 使用已核验的 CID 和钱包集合，在同一最终块读取姓名和余额。
+                    let user_name = match onchina::chain_identity::read_candidate_name_at(&merchant.view.storage(), &merchant.cid).await {
+                        Ok((family, given)) if !family.trim().is_empty() && !given.trim().is_empty() => {
+                            Some(format!("{}{}", family.trim(), given.trim()))
+                        }
+                        Ok(_) => None,
+                        Err(_) => {
+                            tracing::warn!("personal citizenpay chain name unavailable");
+                            None
+                        }
+                    };
+                    let accounts = [merchant.account, wallets.main].into_iter().chain(wallets.backups.into_iter().flatten());
+                    let mut balances = serde_json::Map::new();
+                    for account in accounts {
+                        match onchina::chain_runtime::account_free_balance_at(&merchant.view, &account).await {
+                            Ok(fen) => { balances.insert(chain::hex_id(&account), json!(fen.to_string())); }
+                            Err(_) => tracing::warn!("personal citizenpay chain balance unavailable"),
+                        }
+                    }
+                    context["userName"] = json!(user_name);
+                    context["balances"] = json!(balances);
+                    return ([(header::CACHE_CONTROL, "no-store")], ok(context)).into_response();
+                }
             }
             ok(context)
         }
@@ -124,7 +158,7 @@ pub async fn save(
             "请填写项目名称、正整数金额（分）和有效的付款方式",
         );
     }
-    let merchant = match access::merchant(&state, &session).await {
+    let merchant = match access::write_merchant(&state, &session).await {
         Ok(merchant) => merchant,
         Err(response) => return response,
     };
@@ -180,7 +214,7 @@ pub async fn request(
     Extension(session): Extension<RecipientSession>,
     Path(id): Path<String>,
 ) -> Response {
-    let merchant = match access::merchant(&state, &session).await {
+    let merchant = match access::write_merchant(&state, &session).await {
         Ok(merchant) => merchant,
         Err(response) => return response,
     };

@@ -1,5 +1,6 @@
 //! 管理PostgreSQL连接池、短事务及最终结构的初始化和核验。 / Manage the initialization and verification of PostgreSQL connection pools, short transactions and final structures.
 
+use crate::codes::canonical_search_cid;
 use crate::*;
 
 #[cfg(test)]
@@ -58,6 +59,19 @@ const SCHEMA_BASE: SchemaVersion = SchemaVersion {
     tables: 26,
     columns: 204,
 };
+const REAL_NAME_SCHEMA_VERSION: SchemaVersion = SchemaVersion {
+    version: 14,
+    tables: 31,
+    columns: 235,
+};
+const REAL_NAME_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS realname (
+    genesis_hash TEXT NOT NULL,
+    cid_number TEXT NOT NULL,
+    block_number BIGINT NOT NULL,
+    block_hash TEXT NOT NULL,
+    retry_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (genesis_hash, cid_number)
+)";
 const SCHEMA_CHANGES: &[SchemaChange] = &[
     SchemaChange {
         target: SchemaVersion {
@@ -207,6 +221,16 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
                   ELSE FALSE
               END",
     },
+    SchemaChange {
+        target: REAL_NAME_SCHEMA_VERSION,
+        sql: REAL_NAME_SCHEMA,
+    },
+    SchemaChange {
+        target: SchemaVersion { version: 15, tables: 31, columns: 234 },
+        // 将已签期限保留为唯一截止时间；旧回签的签名载荷不得被延长。 / Keep the signed deadline as the only expiry without extending old signatures.
+        sql: "UPDATE operation SET expires_at = to_timestamp(authorization_until);
+              ALTER TABLE operation DROP COLUMN authorization_until",
+    },
 ];
 
 fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {
@@ -346,6 +370,35 @@ impl Db {
             && row.get::<_, bool>(3)
     }
 
+    // 既有回执表须与正式结构一致，才可原地纳入宿主版本。 / Adopt an existing receipt table only when it matches the managed schema.
+    fn real_name_schema_matches(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
+        conn.query_one(
+            "SELECT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_class c
+                WHERE c.relnamespace=current_schema()::regnamespace
+                  AND c.relname='realname' AND c.relkind='r' AND NOT c.relispartition
+                  AND ARRAY(
+                      SELECT a.attname || ':' || format_type(a.atttypid,a.atttypmod) || ':' ||
+                             a.attnotnull::text || ':' || COALESCE(pg_get_expr(d.adbin,d.adrelid),'-')
+                      FROM pg_catalog.pg_attribute a
+                      LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+                      WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+                      ORDER BY a.attname
+                  )=ARRAY['block_hash:text:true:-','block_number:bigint:true:-',
+                          'cid_number:text:true:-','genesis_hash:text:true:-',
+                          'retry_at:timestamp with time zone:true:now()']
+                  AND EXISTS (
+                      SELECT 1 FROM pg_catalog.pg_constraint p
+                      WHERE p.conrelid=c.oid AND p.contype='p'
+                        AND pg_get_constraintdef(p.oid)='PRIMARY KEY (genesis_hash, cid_number)'
+                  )
+            )",
+            &[],
+        )
+        .map(|row| row.get(0))
+        .map_err(|error| format!("inspect real-name receipt schema failed: {}", postgres_error_text(&error)))
+    }
+
     fn schema_state(
         conn: &mut impl postgres::GenericClient,
         changes: &[SchemaChange],
@@ -359,9 +412,19 @@ impl Db {
         for target in std::iter::once(&SCHEMA_BASE).chain(changes.iter().map(|change| &change.target)) {
             if format.as_deref() == Some(format!("onchina:{}", target.version).as_str())
                 && Self::schema_matches(&row, target)
+                && (target.version < REAL_NAME_SCHEMA_VERSION.version || Self::real_name_schema_matches(conn)?)
             {
                 return Ok(Some(target.version));
             }
+        }
+        // 第 13 版在注册局启动后可能已多出回执表；按第 14 版迁移认领，既有行原地保留。
+        // A version 13 registry may have created the receipt table already. Version 14 adopts it in place.
+        if format.as_deref() == Some("onchina:13")
+            && schema_target(changes).version >= REAL_NAME_SCHEMA_VERSION.version
+            && Self::schema_matches(&row, &REAL_NAME_SCHEMA_VERSION)
+            && Self::real_name_schema_matches(conn)?
+        {
+            return Ok(Some(13));
         }
         Err("onchina database format mismatch; explicit data operation required".into())
     }
@@ -1914,7 +1977,7 @@ impl Db {
             .map(str::to_string);
         let province_codes: Vec<_> = province_codes.iter().map(|code| (*code).to_owned()).collect();
         let city_code = city_code.map(str::to_string);
-        let cid = institution_search_cid(keyword);
+        let cid = canonical_search_cid(keyword);
         let keyword = keyword.to_owned();
         self.with_client(move |conn| {
             let cursor_created_at = cursor.as_ref().and_then(|c| c.0);
@@ -2006,7 +2069,7 @@ impl Db {
         offset: usize,
         page_size: usize,
     ) -> Result<PageResult<crate::institutions::InstitutionListRow>, String> {
-        let cid = institution_search_cid(keyword);
+        let cid = canonical_search_cid(keyword);
         let keyword = keyword.trim().to_ascii_lowercase();
         let province_codes: Vec<_> = province_codes.iter().map(|code| (*code).to_owned()).collect();
         let city_code = city_code.map(str::to_string);
@@ -2086,29 +2149,6 @@ impl Db {
             Ok(offset_page_from_window(items, offset, page_size))
         })
     }
-}
-
-/// 将完整搜索 CID 转成链上规范键，名称和原有片段查询保留原词。 / Canonicalize complete CID searches while preserving name and partial queries.
-fn institution_search_cid(keyword: &str) -> Option<String> {
-    use primitives::cid::number::{
-        validate_cid_number_format, CID_NUMBER_SEGMENT_K3P1C1_LEN, CID_NUMBER_SEGMENT_N9_LEN,
-        CID_NUMBER_SEGMENT_R5_LEN, CID_NUMBER_SEGMENT_YEAR_MAX_LEN,
-    };
-    const CORE_END: usize = CID_NUMBER_SEGMENT_R5_LEN + CID_NUMBER_SEGMENT_K3P1C1_LEN;
-    const NUMBER_END: usize = CORE_END + CID_NUMBER_SEGMENT_N9_LEN;
-    let keyword = keyword.trim();
-    if !keyword.is_ascii() || keyword.len() > NUMBER_END + CID_NUMBER_SEGMENT_YEAR_MAX_LEN + 3 {
-        return None;
-    }
-    let keyword = keyword.to_ascii_uppercase();
-    if keyword.contains('-') {
-        return validate_cid_number_format(&keyword).ok();
-    }
-    let region = keyword.get(..CID_NUMBER_SEGMENT_R5_LEN)?;
-    let core = keyword.get(CID_NUMBER_SEGMENT_R5_LEN..CORE_END)?;
-    let number = keyword.get(CORE_END..NUMBER_END)?;
-    let year = keyword.get(NUMBER_END..)?;
-    validate_cid_number_format(&format!("{region}-{core}-{number}-{year}")).ok()
 }
 
 // 机构与公民共用的查询索引写入，保持唯一实现。 / The query index writing shared by institutions and citizens remains unique.

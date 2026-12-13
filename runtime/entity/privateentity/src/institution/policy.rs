@@ -1,4 +1,4 @@
-//! 普通私权机构原生政策：原选民批准、目标状态重验及事务内更新。 / The original policy of ordinary private rights institutions: original voter approval, target status re-check and internal update.
+//! 机构配置的共同签署校验和原子执行。 / Validate and apply jointly signed institution configuration.
 
 extern crate alloc;
 
@@ -9,17 +9,21 @@ use crate::{
 };
 use alloc::{collections::BTreeSet, vec::Vec};
 use codec::Encode;
-use engingcore::InternalVoteEngine as _;
+use engingcore::CitizenIdentityReader as _;
 use entitybase::{
-    business_action::{
-        is_ordinary_institution, ACTION_INSTITUTION_CLOSE, ACTION_INSTITUTION_GOVERNANCE,
-        ACTION_MULTISIG_TRANSFER, MODULE_MULTISIG,
+    business_action::{ACTION_INSTITUTION_CLOSE, ACTION_MULTISIG_TRANSFER, MODULE_MULTISIG},
+    institution_governance::{
+        configuration_approved, ConfigurationRequest, ConfigurationSigner, ConfigurationState,
+        InstitutionPayoutConfig as _, RoleApproval, MAX_POLICY_PERMISSIONS, MAX_POLICY_ROLES,
     },
-    institution_governance::{MAX_POLICY_PERMISSIONS, MAX_POLICY_ROLES},
-    InstitutionCapabilityPolicy as _, InstitutionPolicyAction, InstitutionPolicyProposal,
-    InstitutionRoleStatus, RoleBusinessPermission, RolePermissionOperation, RoleSubject,
+    InstitutionCapabilityPolicy as _, InstitutionPolicyAction, InstitutionRoleStatus,
+    RegistryAuthority as _, RoleBusinessPermission, RolePermissionOperation, RoleSubject,
 };
+use frame_support::traits::UnixTime;
 use frame_support::{dispatch::DispatchResult, ensure, traits::Get};
+use primitives::institution_constraints::{
+    ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR,
+};
 
 impl<T: Config> Pallet<T> {
     /// 入池阶段只读compact长度，预算包括原状态、暂存目标及完整载荷。 / During pool admission, read only compact lengths; the budget includes the original state, temporarily stored target, and complete payload.
@@ -43,27 +47,8 @@ impl<T: Config> Pallet<T> {
         )
     }
 
-    /// 三次扫描的耗时相加；相同存储键的证明共享，不重复累计同一证明。 / The time consumption of three scans is added together; the certificate of the same storage key is shared, and the same certificate is not repeated.
-    pub fn policy_weight(
-        cid: &CidNumberOf<T>,
-        action: &InstitutionPolicyAction,
-    ) -> frame_support::weights::Weight {
-        let state = Self::policy_state_weight(cid, action.encoded_size() as u32);
-        <T as Config>::WeightInfo::propose_institution_governance().saturating_add(
-            frame_support::weights::Weight::from_parts(
-                state.ref_time().saturating_mul(3),
-                state.proof_size(),
-            ),
-        )
-    }
-
-    /// 只允许普通机构修改由本机构真实分配、永久占用的动态岗位。 / Only ordinary institutions are allowed to modify the dynamic positions that are really assigned and permanently occupied by the institution.
+    /// 只能修改由本机构分配且永久占用岗位码的普通岗位。 / Change only ordinary roles whose codes this institution allocated and permanently reserved.
     pub(crate) fn ensure_policy_role(cid: &CidNumberOf<T>, role: &RoleCodeOf) -> DispatchResult {
-        let info = Institutions::<T>::get(cid).ok_or(Error::<T>::InstitutionNotFound)?;
-        ensure!(
-            is_ordinary_institution(info.institution_code, cid),
-            Error::<T>::InstitutionPolicyDenied
-        );
         ensure!(
             role.starts_with(b"R_") && UsedRoleCodes::<T>::get(cid, role),
             Error::<T>::InstitutionPolicyDenied
@@ -79,16 +64,14 @@ impl<T: Config> Pallet<T> {
 
     /// 当前原生内部业务共同使用一个阈值；链下岗位不进入本表或选民分母。 / At present, the native internal business uses a threshold together; off-chain positions do not enter this table or the voter denominator.
     pub(crate) fn ensure_configuration(cid: &CidNumberOf<T>) -> DispatchResult {
-        let threshold = InstitutionGovernanceThresholds::<T>::get(cid)
-            .ok_or(Error::<T>::MissingInitialConfiguration)?;
+        let threshold = InstitutionGovernanceThresholds::<T>::get(cid);
         let actions = [
-            (crate::MODULE_TAG, ACTION_INSTITUTION_GOVERNANCE),
             (crate::MODULE_TAG, ACTION_INSTITUTION_CLOSE),
             (MODULE_MULTISIG, ACTION_MULTISIG_TRANSFER),
         ];
-        let mut proposers = [false; 4];
-        let mut voters = [0u32; 4];
-        let mut configured = [true, false, false, false];
+        let mut proposers = [false; 2];
+        let mut voters = [0u32; 2];
+        let mut configured = [false; 2];
         let mut role_count = 0u32;
         let mut permission_count = 0u32;
         let mut assignment_count = 0u32;
@@ -172,6 +155,7 @@ impl<T: Config> Pallet<T> {
         }
         for index in 0..actions.len() {
             if configured[index] {
+                let threshold = threshold.ok_or(Error::<T>::MissingInitialConfiguration)?;
                 let count = voters[index];
                 ensure!(
                     proposers[index]
@@ -187,7 +171,10 @@ impl<T: Config> Pallet<T> {
     }
 
     /// 暂存目标后复用同一最终校验；调用者必须持有存储事务，失败全部回滚。 / Temporarily store the target and reuse the same final validation; the caller must hold a storage transaction, and any failure rolls back all changes.
-    fn apply_policy(cid: &CidNumberOf<T>, action: &InstitutionPolicyAction) -> DispatchResult {
+    pub(crate) fn apply_policy(
+        cid: &CidNumberOf<T>,
+        action: &InstitutionPolicyAction,
+    ) -> DispatchResult {
         ensure!(
             action.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
             Error::<T>::TooManyGovernanceChanges
@@ -199,10 +186,6 @@ impl<T: Config> Pallet<T> {
         ensure!(
             action.permission_changes.len() <= MAX_POLICY_ROLES as usize,
             Error::<T>::TooManyGovernanceChanges
-        );
-        ensure!(
-            InstitutionGovernanceThresholds::<T>::contains_key(cid),
-            Error::<T>::MissingInitialConfiguration
         );
         let mut seen = BTreeSet::new();
         for change in &action.permission_changes {
@@ -276,106 +259,165 @@ impl<T: Config> Pallet<T> {
         Self::ensure_configuration(cid)
     }
 
-    /// 建案校验目标时始终回滚暂存，真正投票仍冻结原任职、原权限和原阈值。 / Always roll back temporary state after validating proposal targets; actual voting still freezes the original appointments, permissions, and threshold.
-    #[frame_support::transactional]
-    pub(crate) fn do_propose_institution_policy(
-        who: T::AccountId,
-        cid: CidNumberOf<T>,
-        action: InstitutionPolicyAction,
-        proposer_role: RoleCodeOf,
-        expected_state_hash: [u8; 32],
-    ) -> DispatchResult {
-        let info = Institutions::<T>::get(&cid).ok_or(Error::<T>::InstitutionNotFound)?;
-        ensure!(
-            is_ordinary_institution(info.institution_code, &cid),
-            Error::<T>::InstitutionPolicyDenied
+    pub fn configuration_state(cid: &CidNumberOf<T>) -> Option<ConfigurationState> {
+        let info = Institutions::<T>::get(cid)?;
+        let mut signers = Vec::new();
+        if let Some(lr) = info.legal_representative {
+            let people = Self::snapshot_role_persons(cid, ROLE_CODE_LEGAL_REPRESENTATIVE);
+            if let [person] = people.as_slice() {
+                if person.as_slice() == lr.person_cid.as_slice() {
+                    signers.push(ConfigurationSigner {
+                        role: ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec(),
+                        person: person.clone(),
+                    });
+                }
+            }
+        }
+        signers.extend(
+            Self::snapshot_role_persons(cid, ROLE_CODE_SYSTEM_ADMINISTRATOR)
+                .into_iter()
+                .map(|person| ConfigurationSigner {
+                    role: ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec(),
+                    person,
+                }),
         );
-        ensure!(
-            Self::registration_state_hash(&cid)? == expected_state_hash,
-            Error::<T>::StalePolicyState
+        signers.sort();
+        signers.dedup();
+        let hash = entitybase::institution_governance::registration_state_hash(
+            crate::MODULE_TAG,
+            &(
+                Self::registration_state_hash(cid).ok()?,
+                ConfigurationRevision::<T>::get(cid),
+                AppointmentRevision::<T>::get(cid),
+                T::PayoutConfig::fingerprint(cid),
+                &signers,
+            ),
         );
-        frame_support::storage::with_transaction(|| {
-            frame_support::storage::TransactionOutcome::Rollback(Self::apply_policy(&cid, &action))
-        })?;
-        let proposal = InstitutionPolicyProposal {
-            institution_code: info.institution_code,
-            cid_number: cid.to_vec(),
-            action,
-            expected_state_hash,
-        };
-        let mut data = Vec::from(crate::MODULE_TAG);
-        data.push(ACTION_POLICY);
-        data.extend_from_slice(&proposal.encode());
-        let plan = Self::build_institution_vote_plan(
-            &who,
-            &cid,
-            &proposer_role,
-            ACTION_INSTITUTION_GOVERNANCE,
-            &data,
-        )?;
-        let proposal_id = T::InternalVoteEngine::create_institution_proposal_with_data(
-            who.clone(),
-            info.institution_code,
-            cid.to_vec(),
-            None,
-            Vec::new(),
-            plan,
-            data,
-        )?;
-        Self::deposit_event(Event::<T>::InstitutionPolicyProposed {
-            proposal_id,
-            cid_number: cid,
-            proposer_account_id: who,
-        });
-        Ok(())
+        Some(ConfigurationState { hash, signers })
     }
 
-    /// PASSED仅为排队；本入口成功提交后引擎才推进EXECUTED。 / PASSED is only for queuing; after this entrance is successfully submitted, the engine will advance to EXECUTED.
-    pub(crate) fn execute_policy_proposal(
-        proposal_id: u128,
-        proposal: InstitutionPolicyProposal,
+    pub fn configuration_weight(
+        cid: &CidNumberOf<T>,
+        request: &ConfigurationRequest,
+        approvals: usize,
+    ) -> frame_support::weights::Weight {
+        use frame_support::weights::Weight;
+        let state = Self::policy_state_weight(cid, request.encoded_size() as u32);
+        let appointments = request
+            .change
+            .assignment_changes
+            .iter()
+            .map(|c| c.assignments.len() as u64)
+            .chain(request.change.role_mutations.iter().filter_map(|m| {
+                if let entitybase::InstitutionRoleMutation::Create { assignments, .. } = m {
+                    Some(assignments.len() as u64)
+                } else {
+                    None
+                }
+            }))
+            .fold(0u64, u64::saturating_add);
+        let weights = T::DbWeight::get();
+        Weight::from_parts(state.ref_time().saturating_mul(4), state.proof_size())
+            .saturating_add(Weight::from_parts(400_000_000, 180_000))
+            .saturating_add(
+                Weight::from_parts(1_000_000_000, 100_000).saturating_mul(approvals as u64),
+            )
+            .saturating_add(weights.reads_writes(16, 6))
+            .saturating_add(weights.reads(8).saturating_mul(appointments))
+    }
+
+    pub(crate) fn apply_configuration(
+        who: T::AccountId,
+        cid: CidNumberOf<T>,
+        role: RoleCodeOf,
+        request: ConfigurationRequest,
+        approvals: Vec<RoleApproval<T::AccountId>>,
     ) -> DispatchResult {
         ensure!(
-            engingcore::Pallet::<T>::is_callback_execution_scope(proposal_id)
-                && engingcore::Pallet::<T>::is_proposal_owner(proposal_id, crate::MODULE_TAG),
-            Error::<T>::PermissionDenied
-        );
-        let stored = engingcore::Pallet::<T>::proposals(proposal_id)
-            .ok_or(Error::<T>::ProposalActionNotFound)?;
-        let cid: CidNumberOf<T> = proposal
-            .cid_number
-            .try_into()
-            .map_err(|_| Error::<T>::InvalidCidNumber)?;
-        ensure!(
-            stored.kind == engingcore::PROPOSAL_KIND_INTERNAL
-                && stored.stage == engingcore::STAGE_INTERNAL
-                && stored.status == engingcore::STATUS_PASSED
-                && stored.internal_code == Some(proposal.institution_code)
-                && stored
-                    .actor_cid_number
-                    .as_ref()
-                    .is_some_and(|actor| actor.as_slice() == cid.as_slice())
-                && stored.execution_account_id.is_none()
-                && stored.subject_cid_numbers.is_empty(),
-            Error::<T>::PermissionDenied
-        );
-        let info = Institutions::<T>::get(&cid).ok_or(Error::<T>::InstitutionNotFound)?;
-        ensure!(
-            info.institution_code == proposal.institution_code
-                && is_ordinary_institution(info.institution_code, &cid),
-            Error::<T>::InstitutionPolicyDenied
-        );
-        ensure!(
-            Self::registration_state_hash(&cid)? == proposal.expected_state_hash,
+            request.expires_at > <T::TimeProvider as UnixTime>::now().as_secs(),
             Error::<T>::StalePolicyState
         );
-        Self::apply_policy(&cid, &proposal.action)?;
-        Self::deposit_event(Event::<T>::InstitutionPolicyApplied {
-            proposal_id,
-            cid_number: cid.clone(),
-            permission_changes: proposal.action.permission_changes.len() as u32,
-            threshold: InstitutionGovernanceThresholds::<T>::get(&cid)
-                .ok_or(Error::<T>::MissingInitialConfiguration)?,
+        ensure!(
+            request.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
+            Error::<T>::TooManyGovernanceChanges
+        );
+        let state = Self::configuration_state(&cid).ok_or(Error::<T>::InstitutionNotFound)?;
+        ensure!(state.hash == request.expected, Error::<T>::StalePolicyState);
+        let genesis = frame_system::Pallet::<T>::block_hash(
+            frame_system::pallet_prelude::BlockNumberFor::<T>::default(),
+        );
+        ensure!(
+            configuration_approved(
+                &genesis,
+                &cid,
+                &request,
+                &state.signers,
+                &approvals,
+                &who,
+                &role,
+                |wallet| T::CitizenIdentityReader::person_cid(wallet).map(|cid| cid.to_vec()),
+                T::RegistryAuthority::verify_role_signature,
+            ),
+            Error::<T>::PermissionDenied
+        );
+
+        let revision = ConfigurationRevision::<T>::get(&cid)
+            .checked_add(1)
+            .ok_or(Error::<T>::RoleNonceOverflow)?;
+        let reference = entitybase::institution_governance::registration_reference(
+            crate::MODULE_TAG,
+            &(&cid, revision, &request),
+        );
+        let change = request.change;
+        let roles = !change.role_mutations.is_empty() || !change.assignment_changes.is_empty();
+        ensure!(
+            roles || change.policy.is_some() || change.payout.is_some(),
+            Error::<T>::GovernanceResultEmpty
+        );
+        if roles {
+            for mutation in &change.role_mutations {
+                use entitybase::InstitutionRoleMutation::{Configure, Create, Delete, Rename};
+                match mutation {
+                    Create { .. } => (),
+                    Configure { role_code, .. }
+                    | Delete { role_code }
+                    | Rename { role_code, .. } => {
+                        let code = RoleCodeOf::try_from(role_code.clone())
+                            .map_err(|_| Error::<T>::InvalidRoleCode)?;
+                        Self::ensure_policy_role(&cid, &code)?;
+                    }
+                }
+            }
+            for change in &change.assignment_changes {
+                let code = RoleCodeOf::try_from(change.role_code.clone())
+                    .map_err(|_| Error::<T>::InvalidRoleCode)?;
+                Self::ensure_policy_role(&cid, &code)?;
+            }
+            let info = Institutions::<T>::get(&cid).ok_or(Error::<T>::InstitutionNotFound)?;
+            Self::apply_role_changes(
+                info.institution_code,
+                cid.to_vec(),
+                change.role_mutations,
+                change.assignment_changes,
+                None,
+                reference.to_vec(),
+                None,
+                true,
+            )?;
+        }
+        if let Some(policy) = change.policy {
+            Self::apply_policy(&cid, &policy)?;
+        } else if roles {
+            Self::ensure_configuration(&cid)?;
+        }
+        if let Some(policy) = change.payout {
+            T::PayoutConfig::apply(&cid, policy)?;
+        }
+        ConfigurationRevision::<T>::insert(&cid, revision);
+        Self::deposit_event(Event::<T>::InstitutionConfigured {
+            cid_number: cid,
+            revision,
+            reference,
         });
         Ok(())
     }

@@ -855,6 +855,101 @@ pub(crate) mod genesis {
     }
 }
 
+/// 待送回执与注册局最终确认同事务提交，失败后只重送回执。
+pub(crate) fn queue_real_name(
+    tx: &mut postgres::Transaction<'_>,
+    cid: &str,
+    snapshot: &onchina::chain_identity::FinalizedCitizenIdentity,
+) -> Result<(), String> {
+    let genesis_hash = format!("0x{}", hex::encode(snapshot.genesis_hash));
+    let block_number = i64::from(snapshot.finalized_block_number);
+    let block_hash = format!("0x{}", hex::encode(snapshot.finalized_block_hash));
+    tx.execute(
+        "INSERT INTO realname (genesis_hash,cid_number,block_number,block_hash)
+         VALUES ($1,$2,$3,$4)
+         ON CONFLICT (genesis_hash,cid_number) DO UPDATE
+         SET block_number=EXCLUDED.block_number,block_hash=EXCLUDED.block_hash,retry_at=now()
+         WHERE realname.block_number < EXCLUDED.block_number",
+        &[&genesis_hash, &cid, &block_number, &block_hash],
+    )
+    .map(|_| ())
+    .map_err(|error| error.to_string())
+}
+
+pub(crate) async fn real_name_worker(db: Db) {
+    let Ok(key) = std::env::var("REAL_NAME_SYNC_KEY") else {
+        tracing::warn!("实名回执密钥未配置，保留待送记录");
+        return;
+    };
+    if key.len() != 64 || !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        tracing::warn!("实名回执密钥格式无效，保留待送记录");
+        return;
+    }
+    let Ok(client) = reqwest::Client::builder()
+        .no_proxy()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(8))
+        .build() else {
+        tracing::warn!("实名回执 HTTPS 客户端不可用，保留待送记录");
+        return;
+    };
+    loop {
+        if let Err(error) = send_real_name(&db, &client, &key).await {
+            tracing::warn!(error = %error, "实名回执待重试");
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    }
+}
+
+async fn send_real_name(db: &Db, client: &reqwest::Client, key: &str) -> Result<(), String> {
+    let rows = db.with_client(|conn| {
+        conn.query(
+            "WITH due AS (
+                SELECT genesis_hash,cid_number FROM realname WHERE retry_at<=now()
+                ORDER BY retry_at,block_number LIMIT 1 FOR UPDATE SKIP LOCKED
+             )
+             UPDATE realname r SET retry_at=now()+interval '1 minute' FROM due
+             WHERE r.genesis_hash=due.genesis_hash AND r.cid_number=due.cid_number
+             RETURNING r.genesis_hash,r.cid_number,r.block_number,r.block_hash",
+            &[],
+        )
+        .map_err(|error| error.to_string())
+    })?;
+    let Some(row) = rows.first() else { return Ok(()) };
+    let genesis: String = row.get(0);
+    let cid: String = row.get(1);
+    let block_number: i64 = row.get(2);
+    let block_hash: String = row.get(3);
+    let spec = chains::by_genesis(&genesis)?;
+    let chain_id = spec["id"].as_str().ok_or("实名回执缺少链 ID")?;
+    let origin = spec["properties"]["apiUrl"].as_str().ok_or("实名回执缺少服务地址")?;
+    let endpoint = format!("{}/user/identity/real-name", origin.trim_end_matches('/'));
+    let body = serde_json::json!({
+        "user": {"cid_number":cid,"chain_id":chain_id,"genesis_hash":genesis},
+        "block_number":block_number,
+        "block_hash":block_hash
+    });
+    let reply = client.post(endpoint).bearer_auth(key).json(&body).send().await
+        .map_err(|_| "实名回执 HTTPS 请求失败")?;
+    if reply.status() != reqwest::StatusCode::OK {
+        return Err(format!("实名回执 HTTP {}", reply.status().as_u16()));
+    }
+    let ack = reply.json::<serde_json::Value>().await.map_err(|_| "实名回执响应无效")?;
+    if ack != serde_json::json!({"is_ok":true}) {
+        return Err("实名回执响应无效".into());
+    }
+    db.with_client(|conn| {
+        conn.execute(
+            "DELETE FROM realname WHERE genesis_hash=$1 AND cid_number=$2
+             AND block_number=$3 AND block_hash=$4",
+            &[&genesis, &cid, &block_number, &block_hash],
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+    })
+}
+
 pub(crate) async fn entity_projection_worker(db_pool: Db) {
     loop {
         if let Err(error) = project_entities_once(&db_pool).await {

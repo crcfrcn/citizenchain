@@ -1,5 +1,7 @@
-//! 第三方协议付款。签约首付、授权管理和自动续期共用同一资金规则。
+//! 处理公民付按次付款、续费合约和公民付余额出款。
 #![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
 
 mod authorization;
 mod schedule;
@@ -29,6 +31,18 @@ pub mod pallet {
     use frame_system::pallet_prelude::*;
     use primitives::fee_policy::OnchainFeeCharger;
 
+    pub type PayoutOf<T> = Payout<<T as frame_system::Config>::Hash, <T as frame_system::Config>::AccountId>;
+    pub type PayoutRoleOf<T> = BoundedVec<u8, <T as Config>::MaxPayoutRoleLength>;
+    pub type PayoutPolicyOf<T> =
+        PayoutPolicy<BoundedVec<PayoutRoleOf<T>, <T as Config>::MaxPayoutRoles>>;
+    pub type PayoutApprovalsOf<T> = BoundedVec<
+        PayoutApproval<
+            <T as frame_system::Config>::AccountId,
+            BoundedVec<u8, <T as Config>::MaxPayoutSignatureLength>,
+        >,
+        <T as Config>::MaxPayoutApprovals,
+    >;
+
     #[pallet::config]
     pub trait Config: frame_system::Config<RuntimeEvent: From<Event<Self>>> {
         type Currency: Currency<Self::AccountId, Balance = u128>;
@@ -39,6 +53,14 @@ pub mod pallet {
         #[pallet::constant]
         type MaxWorkPerBlock: Get<u32>;
         type MaintenanceBudget: Get<Weight>;
+        #[pallet::constant]
+        type MaxPayoutRoleLength: Get<u32>;
+        #[pallet::constant]
+        type MaxPayoutRoles: Get<u32>;
+        #[pallet::constant]
+        type MaxPayoutApprovals: Get<u32>;
+        #[pallet::constant]
+        type MaxPayoutSignatureLength: Get<u32>;
     }
 
     #[pallet::pallet]
@@ -89,6 +111,21 @@ pub mod pallet {
     pub type Retries<T: Config> =
         StorageDoubleMap<_, Identity, [u8; 8], Blake2_128Concat, AgreementId, ()>;
 
+    /// 机构的余额出款策略按机构 CID 保存。
+    #[pallet::storage]
+    pub type PayoutPolicies<T: Config> = StorageMap<_, Blake2_128Concat, RecipientCid, PayoutPolicyOf<T>>;
+
+    /// 出款成功后保存回执，同时消费该来源的唯一编号。
+    #[pallet::storage]
+    pub type Payouts<T: Config> = StorageDoubleMap<
+        _,
+        Blake2_128Concat,
+        T::AccountId,
+        Identity,
+        AuthorizationId,
+        PayoutReceipt<T::AccountId, BlockNumberFor<T>>,
+    >;
+
     #[pallet::event]
     #[pallet::generate_deposit(pub(crate) fn deposit_event)]
     pub enum Event<T: Config> {
@@ -103,6 +140,12 @@ pub mod pallet {
         AgreementTerminated {
             agreement_id: AgreementId,
             reason: Termination,
+        },
+        PayoutPolicySet { cid: RecipientCid },
+        PayoutExecuted {
+            source_account_id: T::AccountId,
+            payout_id: AuthorizationId,
+            receipt: PayoutReceipt<T::AccountId, BlockNumberFor<T>>,
         },
     }
 
@@ -122,6 +165,11 @@ pub mod pallet {
         ScheduleExhausted,
         UnknownAgreement,
         AccountMismatch,
+        InvalidPayoutPolicy,
+        DuplicateApproval,
+        InvalidPayoutSignature,
+        PayoutFeeLimit,
+        PayoutChainMismatch,
     }
 
     #[pallet::hooks]
@@ -292,10 +340,26 @@ pub mod pallet {
             Self::finish(agreement_id, agreement, Termination::ByParty(party));
             Ok(())
         }
+        /// 以当前有效签名对公民付余额一次性出款。
+        #[pallet::call_index(3)]
+        #[pallet::weight(T::WeightInfo::payout(
+            approvals.len() as u32,
+            matches!(&payout.source, PayoutSource::Institution(_)),
+        ))]
+        pub fn payout(
+            origin: OriginFor<T>,
+            payout: PayoutOf<T>,
+            approvals: PayoutApprovalsOf<T>,
+        ) -> DispatchResult {
+            // 执行费由实际出款账户承担，提交者仅承载签好的调用。
+            ensure_signed(origin)?;
+            authorization::authorize_payout::<T>(&payout, &approvals)?;
+            Self::settle_payout(payout)
+        }
     }
 
     impl<T: Config> Pallet<T> {
-        fn payment_error(reason: Failure) -> Error<T> {
+        pub(crate) fn payment_error(reason: Failure) -> Error<T> {
             match reason {
                 Failure::Unavailable => Error::<T>::Unavailable,
                 Failure::RecipientIneligible => Error::<T>::RecipientIneligible,

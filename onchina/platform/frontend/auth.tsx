@@ -13,10 +13,13 @@ import { parseSignedLoginPayload, CitizenSignaturePanel, parseQrEnvelope } from 
 // 定义管理员登录身份、令牌及后端工作台能力的前端类型。 / Define the front-end type of administrator login identity, token and back-end workbench capabilities.
 
 
+export type CitizenOccupyRole = { code: string; province: string; city?: string | null; town?: string | null };
+
 export type TokenAdminAuth = {
   walletEpoch: string;
   personCid: string;
   roleCodes: string[];
+  occupyRoles?: CitizenOccupyRole[];
   scopeProvinceNames: string[];
   /** 服务端会话阶段；未完成首次密钥设置时不得进入业务工作台。 / Server session stage; do not enter the business workbench when the initial key setting is not completed. */
   setupRequired: boolean;
@@ -85,7 +88,9 @@ export function readStoredAuth(): AdminAuth | null {
 
 export function writeStoredAuth(auth: AdminAuth) {
   try {
-    sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
+    const stored = { ...auth };
+    delete stored.occupyRoles;
+    sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(stored));
   } catch {
     // 静默:隐身模式或 sessionStorage 不可用时不阻塞流程 / Silent: Do not block the flow when stealth mode or sessionStorage is not available
   }
@@ -106,6 +111,7 @@ export type AdminAuthCheck = {
   walletEpoch: string;
   personCid: string;
   roleCodes: string[];
+  occupyRoles: CitizenOccupyRole[];
   scopeProvinceNames: string[];
   setupRequired: boolean;
   ok: boolean;
@@ -208,8 +214,10 @@ export function savePersonalAuth(auth: PersonalAuth | null) {
   }
 }
 
-export function checkPersonalAuth(auth: PersonalAuth): Promise<PersonalIdentity> {
-  return request('/api/personal/auth/check', { headers: { Authorization: `Bearer ${auth.accessToken}` } });
+type PersonalAuthCheck = PersonalIdentity & { familyName: string; givenName: string };
+
+export function checkPersonalAuth(auth: PersonalAuth, signal?: AbortSignal): Promise<PersonalAuthCheck> {
+  return request('/api/personal/auth/check', { headers: { Authorization: `Bearer ${auth.accessToken}` }, signal });
 }
 
 export function personalLogout(auth: PersonalAuth): Promise<void> {
@@ -293,9 +301,9 @@ export async function adminLogout(auth: AdminAuth): Promise<void> {
   }
 }
 
-export async function checkAdminAuth(auth: AdminAuth): Promise<AdminAuthCheck> {
+export async function checkAdminAuth(auth: AdminAuth, signal?: AbortSignal): Promise<AdminAuthCheck> {
   return request<AdminAuthCheck>('/api/admin/auth/check', {
-    headers: adminHeaders(auth),
+    headers: adminHeaders(auth), signal,
   });
 }
 

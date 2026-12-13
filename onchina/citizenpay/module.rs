@@ -40,6 +40,42 @@ impl ModuleBusiness for CitizenPay {
         vec![
             ModuleRoute::new(
                 "recipient",
+                "/api/citizenpay/payout/quote",
+                &["POST"],
+                post(chain::payout_quote),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/payout/review",
+                &["POST"],
+                post(chain::payout_review),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/payout/prepare",
+                &["POST"],
+                post(chain::payout_prepare),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/payout/pack",
+                &["POST"],
+                post(chain::payout_pack),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/payout/submit",
+                &["POST"],
+                post(chain::payout_submit),
+            ),
+            ModuleRoute::new(
+                "recipient",
+                "/api/citizenpay/payout/status",
+                &["POST"],
+                post(chain::payout_status),
+            ),
+            ModuleRoute::new(
+                "recipient",
                 "/api/citizenpay/context",
                 &["GET"],
                 get(projects::context),

@@ -687,6 +687,94 @@ pub use primitives::cid::code;
 pub use primitives::cid::code::AdminLevel;
 pub use primitives::cid::number::{parse_cid_number_parts, validate_cid_number_format};
 
+/// 将完整搜索 CID 转成链上规范键，名称和原有片段查询保留原词。 / Canonicalize complete CID searches while preserving name and partial queries.
+pub fn canonical_search_cid(keyword: &str) -> Option<String> {
+    use primitives::cid::number::{
+        validate_cid_number_format, CID_NUMBER_SEGMENT_K3P1C1_LEN, CID_NUMBER_SEGMENT_N9_LEN,
+        CID_NUMBER_SEGMENT_R5_LEN, CID_NUMBER_SEGMENT_YEAR_MAX_LEN,
+    };
+    const CORE_END: usize = CID_NUMBER_SEGMENT_R5_LEN + CID_NUMBER_SEGMENT_K3P1C1_LEN;
+    const NUMBER_END: usize = CORE_END + CID_NUMBER_SEGMENT_N9_LEN;
+    let keyword = keyword.trim();
+    if !keyword.is_ascii() || keyword.len() > NUMBER_END + CID_NUMBER_SEGMENT_YEAR_MAX_LEN + 3 {
+        return None;
+    }
+    let keyword = keyword.to_ascii_uppercase();
+    if keyword.contains('-') {
+        return validate_cid_number_format(&keyword).ok();
+    }
+    let region = keyword.get(..CID_NUMBER_SEGMENT_R5_LEN)?;
+    let core = keyword.get(CID_NUMBER_SEGMENT_R5_LEN..CORE_END)?;
+    let number = keyword.get(CORE_END..NUMBER_END)?;
+    let year = keyword.get(NUMBER_END..)?;
+    validate_cid_number_format(&format!("{region}-{core}-{number}-{year}")).ok()
+}
+
+/// 人员目录只接收完整的公民或居民 CID。
+pub fn canonical_person_search_cid(keyword: &str) -> Option<String> {
+    canonical_search_cid(keyword).filter(|cid| {
+        matches!(
+            cid.split('-').nth(1).and_then(|segment| segment.get(..4)),
+            Some("CTZN" | "NATP")
+        )
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn person_cid_search_accepts_case_and_compact_forms() {
+    use primitives::cid::number::checksum_char_m1;
+
+    for kind in ["CTZN", "NATP"] {
+        let check = checksum_char_m1(&format!("CN220{kind}1000000012026"), true);
+        let cid = format!("CN220-{kind}{check}-100000001-2026");
+        let compact = cid.replace('-', "");
+        for variant in [
+            cid.clone(),
+            cid.to_ascii_lowercase(),
+            compact.clone(),
+            compact.to_ascii_lowercase(),
+        ] {
+            assert_eq!(canonical_person_search_cid(&variant).as_deref(), Some(cid.as_str()));
+        }
+        assert!(canonical_person_search_cid(&compact[..19]).is_none());
+        let wrong_check = if check == '0' { '1' } else { '0' };
+        assert!(canonical_person_search_cid(
+            &format!("CN220-{kind}{wrong_check}-100000001-2026")
+        ).is_none());
+    }
+    assert!(canonical_person_search_cid("ZS001-FRG07-249474503-2026").is_none());
+}
+
+#[cfg(test)]
+#[tokio::test]
+#[ignore = "需要本机节点和真实人员 CID 测试输入"]
+async fn person_cid_search_reads_local_finalized_state() {
+    let url = crate::chain_url::chain_ws_url().unwrap();
+    assert_eq!(reqwest::Url::parse(&url).unwrap().host_str(), Some("127.0.0.1"));
+    let fixture = std::env::var("ONCHINA_LOCAL_PERSON_CID_FIXTURES").unwrap();
+    let mut anchor = None;
+    let verify_real_name = std::env::var_os("ONCHINA_TEST_EXPECT_REAL_NAME").is_some();
+    for (sample, kind) in fixture.split(',').zip(["CTZN", "NATP"]) {
+        let compact = sample.replace('-', "");
+        let canonical = canonical_person_search_cid(&compact.to_ascii_lowercase()).unwrap();
+        assert_eq!(canonical, sample);
+        assert_eq!(&canonical[6..10], kind);
+        let snapshot = crate::chain_identity::read_citizen_identity_at(&canonical, anchor)
+            .await
+            .unwrap();
+        assert_eq!(snapshot.cid_status, crate::chain_identity::FinalizedCidStatus::Active);
+        assert!(snapshot.active_binding().is_some());
+        if verify_real_name {
+            assert!(snapshot.supports_real_name);
+            assert_eq!(snapshot.identity_level(),
+                if kind == "CTZN" { Some("ANONYMOUS") } else { Some("REAL_NAME") });
+        }
+        anchor = Some(snapshot.finalized_block_hash);
+    }
+    assert_eq!(fixture.split(',').count(), 2);
+}
+
 pub fn citizen_region_names(
     province_code: Option<&str>,
     city_code: Option<&str>,

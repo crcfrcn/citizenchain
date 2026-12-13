@@ -1007,7 +1007,6 @@
   "reviewGenesisHash": "هش پیدایش",
   "reviewGovernanceAction": "اقدام حاکمیتی",
   "reviewVotingChamber": "اتاق رای گیری",
-  "reviewInitialGovernanceThreshold": "آستانه حاکمیت اولیه",
   "reviewIssuedAt": "زمان صدور",
   "reviewIssuer": "صادر کننده",
   "reviewLegislativeInstitutionCid": "نهاد قانونگذاری CID",

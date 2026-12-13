@@ -682,6 +682,10 @@ pub fn export_registry_dart() -> Result<String, RegistryError> {
     );
     out.push_str("class GeneratedQrActionRegistry {\n");
     out.push_str("  const GeneratedQrActionRegistry._();\n\n");
+    out.push_str(&format!(
+        "  static const int maxRequestLifetimeSeconds = {};\n\n",
+        crate::sign::QR_SIGN_REQUEST_LIFETIME_SECS
+    ));
 
     out.push_str("  static const Map<int, String> actionKeyByCode = {\n");
     for action in &actions {

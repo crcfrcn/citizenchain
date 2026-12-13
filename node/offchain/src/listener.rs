@@ -25,6 +25,7 @@ pub(crate) enum OffchainChainEvent {
         user: AccountId32,
         bank_cid: Vec<u8>,
         amount: u128,
+        fee: u128,
     },
     /// `offchain::Event::PaymentSettled`
     PaymentSettled {
@@ -79,9 +80,14 @@ impl EventListener {
                 user,
                 bank_cid,
                 amount,
+                fee,
             } => {
                 if bank_cid == self.my_bank_cid {
-                    self.ledger.on_withdrawn(&user, amount);
+                    if let Some(debit) = amount.checked_add(fee) {
+                        self.ledger.on_withdrawn(&user, debit);
+                    } else {
+                        log::warn!("[EventListener] 提现金额与手续费合计溢出");
+                    }
                 }
             }
             crate::listener::OffchainChainEvent::PaymentSettled {
@@ -199,10 +205,12 @@ pub fn convert_event(ev: runtime::RuntimeEvent) -> Option<OffchainChainEvent> {
                 user,
                 bank_cid,
                 amount,
+                fee,
             } => Some(crate::listener::OffchainChainEvent::Withdrawn {
                 user,
                 bank_cid: bank_cid.into_inner(),
                 amount,
+                fee,
             }),
             OffchainEvent::PaymentSettled {
                 tx_id,

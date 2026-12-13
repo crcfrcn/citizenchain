@@ -1046,7 +1046,6 @@
   "reviewFullInstitutionNameIn281": "Fullständigt namn på institutionen på engelska",
   "reviewGovernanceAction": "Styrningsåtgärder",
   "reviewGovernanceDetails": "Styrningsdetaljer",
-  "reviewInitialGovernanceThreshold": "Inledande tröskel för styrning",
   "reviewLawId": "Lag-ID",
   "reviewOffChainFeeRate": "Avgiftssats utanför kedjan",
   "reviewReceivingAsset": "Tillgång att ta emot",

@@ -32,14 +32,46 @@ fn bind_deposit_withdraw_full_cycle() {
             RuntimeOrigin::signed(alice.clone()),
             3_000
         ));
-        assert_eq!(DepositBalance::<Test>::get(bank_cid(), &alice), 7_000);
-        assert_eq!(BankTotalDeposits::<Test>::get(bank_cid()), 7_000);
+        assert_eq!(DepositBalance::<Test>::get(bank_cid(), &alice), 6_990);
+        assert_eq!(BankTotalDeposits::<Test>::get(&bank_cid()), 6_990);
+        assert_eq!(Balances::free_balance(&alice), 993_000);
+        assert_eq!(Balances::free_balance(bank_clearing()), 10_000_006_990);
+        assert_eq!(Balances::free_balance(bank_fee()), 1_000_000);
+        assert!(System::events().iter().any(|record| matches!(
+            &record.event,
+            RuntimeEvent::OffchainTx(Event::Withdrawn { user, amount: 3_000, fee: 10, .. })
+                if user == &alice
+        )));
 
         // 4. 提现过量应拒绝 / 4. Overpayment should be refused.
         assert_noop!(
             OffchainTx::withdraw(RuntimeOrigin::signed(alice.clone()), 1_000_000),
             Error::<Test>::InsufficientDepositBalance
         );
+    });
+}
+
+#[test]
+fn withdrawal_rolls_back_fee_when_principal_cannot_preserve_reserve_account() {
+    new_test_ext().execute_with(|| {
+        let (alice, _) = new_l3_user(&[1u8; 32], 1_000_000);
+        assert_ok!(OffchainTx::bind_clearing_bank(
+            RuntimeOrigin::signed(alice.clone()),
+            bank_cid()
+        ));
+        assert_ok!(OffchainTx::deposit(RuntimeOrigin::signed(alice.clone()), 1_010));
+        drop(Balances::make_free_balance_be(&bank_clearing(), 1_010));
+        let issuance = Balances::total_issuance();
+
+        assert_noop!(
+            OffchainTx::withdraw(RuntimeOrigin::signed(alice.clone()), 1_000),
+            Error::<Test>::InsufficientBankLiquidity
+        );
+        assert_eq!(Balances::free_balance(bank_clearing()), 1_010);
+        assert_eq!(Balances::free_balance(&alice), 998_990);
+        assert_eq!(DepositBalance::<Test>::get(bank_cid(), &alice), 1_010);
+        assert_eq!(BankTotalDeposits::<Test>::get(bank_cid()), 1_010);
+        assert_eq!(Balances::total_issuance(), issuance);
     });
 }
 
@@ -116,9 +148,13 @@ fn switch_after_withdraw_all_works() {
             RuntimeOrigin::signed(alice.clone()),
             10_000
         ));
+        assert_noop!(
+            OffchainTx::withdraw(RuntimeOrigin::signed(alice.clone()), 9_991),
+            Error::<Test>::InsufficientDepositBalance
+        );
         assert_ok!(OffchainTx::withdraw(
             RuntimeOrigin::signed(alice.clone()),
-            10_000
+            9_990
         ));
         assert_eq!(DepositBalance::<Test>::get(&old_bank, &alice), 0);
         assert_noop!(
