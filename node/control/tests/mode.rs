@@ -2,6 +2,15 @@
 
 use crate::mode::{build_node_mode_state, NodeMode, NodeModeStatus, read_selected_mode, write_selected_mode};
 
+fn mode_test_directory() -> std::path::PathBuf {
+    let parent = std::env::var_os("CITIZENCHAIN_WORK_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    // 测试根目录必须使用实路径。macOS 的临时目录可能经由 /var 符号链接。
+    // Use a canonical fixture root since macOS temporary paths can traverse /var.
+    parent.canonicalize().unwrap()
+}
+
 #[test]
 fn canon_and_pruned_are_enabled_with_sdk_arguments() {
     let state = build_node_mode_state(NodeMode::Canon, None, false);
@@ -25,8 +34,7 @@ fn selected_mode_does_not_pretend_to_change_running_configuration() {
 
 #[test]
 fn mode_selection_defaults_to_canon_and_persists_until_changed() {
-    let root = std::path::PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap_or_else(|| std::env::temp_dir().into_os_string()))
-        .join(format!("mode-selection-{}", std::process::id()));
+    let root = mode_test_directory().join(format!("mode-selection-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap(); }
     let path = root.join("node-mode.json");
@@ -75,7 +83,7 @@ fn boot_and_finality_identities_lock_selection_without_faking_effective_mode() {
 
 #[test]
 fn startup_persists_canon_for_required_roles_and_keeps_existing_ledger_paths() {
-    let root = std::env::temp_dir().join(format!("role-mode-{}-{}", std::process::id(),
+    let root = mode_test_directory().join(format!("role-mode-{}-{}", std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     std::fs::create_dir(&root).unwrap();
     #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap(); }
