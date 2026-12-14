@@ -572,12 +572,20 @@ macro_rules! orgs_tests {
         }
         #[test]
         fn unassigned_roles_and_unique_legal_seat_are_visible_without_member_list() {
+            use primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+
             let s = fixture();
             let state = s.governance_state(&[]).unwrap();
-            assert_eq!(state.roles.len(), 2);
-            assert_eq!(state.roles[0].role_code, "LR");
-            assert_eq!(state.roles[0].seats, 1);
-            assert!(state.roles[0].assignments.is_empty());
+            let role_codes: Vec<_> = state.roles.iter().map(|role| role.role_code.as_bytes()).collect();
+            assert_eq!(role_codes, [b"LR".as_slice(), b"R_EDIT".as_slice(), ROLE_CODE_CITY_REGISTRY_COMMISSIONER]);
+            let representative = &state.roles[0];
+            assert_eq!(representative.seats, 1);
+            assert!(representative.fixed && representative.assignment_locked);
+            assert!(representative.assignments.is_empty());
+            let commissioner = &state.roles[2];
+            assert_eq!(commissioner.seats, s.max_seats);
+            assert!(commissioner.fixed && commissioner.assignment_locked);
+            assert!(commissioner.assignments.is_empty());
             let json = serde_json::to_value(state).unwrap();
             assert!(json.get("members").is_none());
             assert!(json.get("walletRevision").is_none());
