@@ -19,6 +19,7 @@ export type TokenAdminAuth = {
   walletEpoch: string;
   personCid: string;
   roleCodes: string[];
+  localPermissions?: string[];
   occupyRoles?: CitizenOccupyRole[];
   scopeProvinceNames: string[];
   /** 服务端会话阶段；未完成首次密钥设置时不得进入业务工作台。 / Server session stage; do not enter the business workbench when the initial key setting is not completed. */
@@ -111,6 +112,7 @@ export type AdminAuthCheck = {
   walletEpoch: string;
   personCid: string;
   roleCodes: string[];
+  localPermissions?: string[];
   occupyRoles: CitizenOccupyRole[];
   scopeProvinceNames: string[];
   setupRequired: boolean;

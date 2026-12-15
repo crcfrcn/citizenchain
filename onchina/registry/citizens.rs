@@ -40,6 +40,7 @@ pub(crate) mod admin_entry {
     #[serde(rename_all = "camelCase")]
     pub(crate) struct AdminCreateCitizenInput {
         /// 人主体类型:CTZN(公民)/ NATP(居民)。必填,决定发号机构码,区分公民与居民。 / Human subject type: CTZN (citizen)/ NATP (resident). Required, decide the issuing agency code, distinguish between citizens and residents.
+        pub(crate) province_name: Option<String>,
         pub(crate) cid_type: String,
         #[serde(default)]
         pub(crate) account_ids: Option<[String; 3]>,
@@ -116,11 +117,16 @@ pub(crate) mod admin_entry {
         if !scope.can_write {
             return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无办理权限"));
         }
-        let Some(province_name) = scope.locked_province_name.clone() else {
+        let province_name = if scope.nationwide {
+            input.province_name.as_deref().map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned)
+        } else {
+            scope.locked_province_name.clone()
+        };
+        let Some(province_name) = province_name else {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
                 1001,
-                "当前注册局缺少省作用域,无法占号",
+                "请选择居住省",
             ));
         };
         let Some(province_code) = onchina::codes::china::province_code_by_name(province_name.as_str())
@@ -536,6 +542,7 @@ pub(crate) mod admin_entry {
     #[serde(rename_all = "camelCase")]
     pub(crate) struct AdminEditCitizenInput {
         pub(crate) actor_role_code: Option<String>,
+        pub(crate) province_name: Option<String>,
         // ── 可变:姓名与居住市镇 ── / ── Variable: name and town of residence ──
         #[serde(default)]
         pub(crate) family_name: String,
@@ -727,6 +734,7 @@ pub(crate) mod admin_entry {
         ctx: &onchina::authentication::login::AdminAuthContext,
         cid: &str,
         actor_role_code: Option<&str>,
+        province_name: Option<&str>,
     ) -> Result<(onchina::authentication::login::AdminAuthContext, ValidatedCitizenInput, FinalizedCitizenIdentity), axum::response::Response> {
         let ctx = onchina::authentication::login::select_citizen_occupy_role(
             state, ctx, actor_role_code,
@@ -743,16 +751,19 @@ pub(crate) mod admin_entry {
         })?;
         if snapshot.active_binding().is_none()
             || !snapshot.registrar_cid_number.as_deref().is_some_and(|registry|
-                registry == b"SELF" || registry == ctx.institution_cid_number.as_bytes())
+                primitives::roles::registry_can_handle_person(ctx.institution_cid_number.as_bytes(), registry, crate::citizens::chain_identity::is_first_identity(&snapshot)))
         {
             return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 无法由本局建档"));
         }
+        let profile = super::chain_identity::ChainCitizenProfile::from_snapshot(&snapshot);
+        let known_province = profile.province_code.as_deref().and_then(|code|
+            onchina::codes::china::area_name_by_codes(code, None, None).map(|(name, _, _)| name));
         let mut validated = validate_citizen_input(&ctx, &AdminCreateCitizenInput {
+            province_name: known_province.map(str::to_owned).or_else(|| province_name.map(str::to_owned)),
             cid_type: cid[6..10].to_string(),
             account_ids: None,
             actor_role_code: None,
         })?;
-        let profile = super::chain_identity::ChainCitizenProfile::from_snapshot(&snapshot);
         if profile.province_code.as_ref().is_some_and(|province| *province != validated.province_code) {
             return Err(api_error(StatusCode::FORBIDDEN, 1003, "链上居住省不在本次办理岗位范围内"));
         }
@@ -789,6 +800,9 @@ pub(crate) mod admin_entry {
         };
         let first_archive = match state.db.find_citizen_by_cid(cid_number.as_str()) {
             Ok(Some(record)) => {
+                if let Err(response) = crate::citizens::chain_identity::require_citizen_registrar(&ctx, &cid_number, true).await {
+                    return response;
+                }
                 if let Err(response) = crate::citizens::chain_identity::ensure_record_in_admin_scope(&ctx, &record) {
                     return response;
                 }
@@ -797,7 +811,7 @@ pub(crate) mod admin_entry {
                 }
                 None
             }
-            Ok(None) => match prepare_first_archive(&state, &ctx, &cid_number, input.actor_role_code.as_deref()).await {
+            Ok(None) => match prepare_first_archive(&state, &ctx, &cid_number, input.actor_role_code.as_deref(), input.province_name.as_deref()).await {
                 Ok(archive) => Some(archive),
                 Err(response) => return response,
             },
@@ -2199,6 +2213,54 @@ pub(crate) mod chain_identity {
         out
     }
 
+    pub(crate) fn is_first_identity(snapshot: &onchina::chain_identity::FinalizedCitizenIdentity) -> bool {
+        snapshot.real_name.is_none() && snapshot.voting.is_none() && snapshot.candidate.is_none()
+    }
+
+    #[cfg(test)]
+    tokio::task_local! {
+        pub(crate) static TEST_CITIZEN_REGISTRAR: (String, FinalizedCitizenIdentity);
+    }
+
+    pub(crate) async fn require_citizen_registrar(
+        ctx: &onchina::authentication::login::AdminAuthContext,
+        cid: &str,
+        first_registration: bool,
+    ) -> Result<(), axum::response::Response> {
+        onchina::authorization::rules::ensure_registry_admin(ctx)?;
+        let mock_snapshot: Option<FinalizedCitizenIdentity> = {
+            #[cfg(test)]
+            {
+                TEST_CITIZEN_REGISTRAR.try_with(|(number, snapshot)| {
+                    (number == cid).then(|| snapshot.clone())
+                }).ok().flatten()
+            }
+            #[cfg(not(test))]
+            {
+                None
+            }
+        };
+        let snapshot = match mock_snapshot {
+            Some(snapshot) => snapshot,
+            None => onchina::chain_identity::read_finalized_citizen_identity(cid)
+                .await
+                .map_err(|error| {
+                    tracing::warn!(%error, "read citizen registrar failed");
+                    api_error(StatusCode::BAD_GATEWAY, 2004, "链上公民归属读取失败")
+                })?,
+        };
+        if snapshot.cid_status == onchina::chain_identity::FinalizedCidStatus::Active
+            && snapshot.registrar_cid_number.as_deref().is_some_and(|registrar|
+                primitives::roles::registry_can_handle_person(
+                    ctx.institution_cid_number.as_bytes(), registrar, first_registration && is_first_identity(&snapshot),
+                ))
+        {
+            Ok(())
+        } else {
+            Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 不属于本注册局办理范围"))
+        }
+    }
+
     pub(crate) fn ensure_record_in_admin_scope(
         ctx: &onchina::authentication::login::AdminAuthContext,
         record: &CitizenRecord,
@@ -2871,7 +2933,7 @@ pub(crate) mod handler {
                     "identityLevel": snapshot.identity_level(),
                     "availableForRealName": snapshot.active_binding().is_some()
                         && snapshot.registrar_cid_number.as_deref().is_some_and(|registry|
-                            registry == b"SELF" || registry == auth_ctx.institution_cid_number.as_bytes()),
+                            primitives::roles::registry_can_handle_person(auth_ctx.institution_cid_number.as_bytes(), registry, crate::citizens::chain_identity::is_first_identity(&snapshot))),
                 }));
             }
             Some(Err(error)) => {
@@ -5414,11 +5476,7 @@ pub(crate) mod authorization {
             return false;
         };
         if parts.institution == primitives::cid::code::FRG {
-            let Ok(province) = <[u8; 2]>::try_from(province) else {
-                return false;
-            };
-            return role_code
-                == primitives::governance_skeleton::province_commissioner_role_code(province);
+            return true;
         }
         if parts.institution != *b"CREG" {
             return false;
@@ -5486,24 +5544,28 @@ pub(crate) mod authorization {
             .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前管理员无此业务办理权限"))
     }
 
-    /// 身份等级只允许首次登记或投票升级竞选；其它业务不受本控件等级锁定影响。 / The identity level is only allowed to register for the first time or vote to upgrade the campaign; other businesses are not affected by the pinned level of this control.
+    use primitives::citizen_const::IdentityStage;
+
     fn ensure_identity_transition(
         operation: CitizenOperation,
-        voting: bool,
-        candidate: bool,
+        stage: IdentityStage,
     ) -> Result<(), Response> {
-        match operation {
-            CitizenOperation::RegisterVotingIdentity if voting || candidate => Err(api_error(
-                StatusCode::CONFLICT,
-                1005,
-                "链上身份已存在，不能重复登记投票身份",
-            )),
-            CitizenOperation::UpgradeCandidateIdentity if candidate => Err(api_error(
-                StatusCode::CONFLICT,
-                1005,
-                "已是竞选身份，不能再次更换或签名",
-            )),
-            _ => Ok(()),
+        let (target, error) = match operation {
+            CitizenOperation::RegisterRealNameIdentity => (
+                IdentityStage::RealName, "当前身份已实名，不能重复登记实名认证",
+            ),
+            CitizenOperation::RegisterVotingIdentity => (
+                IdentityStage::Voting, "链上身份已存在，不能重复登记投票身份",
+            ),
+            CitizenOperation::UpgradeCandidateIdentity => (
+                IdentityStage::Candidate, "已是竞选身份，不能再次更换或签名",
+            ),
+            _ => return Ok(()),
+        };
+        if stage.can_upgrade_to(target) {
+            Ok(())
+        } else {
+            Err(api_error(StatusCode::CONFLICT, 1005, error))
         }
     }
 
@@ -5539,25 +5601,23 @@ pub(crate) mod authorization {
         }
         let registered_by = snapshot.registrar_cid_number.as_deref();
         let own_registry = Some(ctx.institution_cid_number.as_bytes());
+        let can_register = registered_by.is_some_and(|registrar| primitives::roles::registry_can_handle_person(
+            ctx.institution_cid_number.as_bytes(), registrar, super::chain_identity::is_first_identity(&snapshot),
+        ));
         match operation {
             CitizenOperation::RegisterRealNameIdentity
-                if !snapshot.supports_real_name || snapshot.real_name.is_some() =>
+                if !snapshot.supports_real_name =>
             {
-                return Err(api_error(StatusCode::CONFLICT, 1005, "当前链不支持首次实名或该 CID 已实名"));
+                return Err(api_error(StatusCode::CONFLICT, 1005, "当前链不支持首次实名"));
             }
             CitizenOperation::RegisterVotingIdentity | CitizenOperation::UpgradeCandidateIdentity
             | CitizenOperation::RegisterRealNameIdentity
-                if registered_by != own_registry && registered_by != Some(b"SELF".as_slice()) =>
+                if !can_register =>
             {
                 return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 已归属其他注册局"));
             }
-            CitizenOperation::UpgradeCandidateIdentity
-                if registered_by == Some(b"SELF".as_slice()) && snapshot.voting.is_some() =>
-            {
-                return Err(api_error(StatusCode::CONFLICT, 1005, "该 CID 的历史办理注册局尚未核实"));
-            }
             CitizenOperation::RebindWallet
-                if registered_by != own_registry && registered_by != Some(b"SELF".as_slice()) =>
+                if registered_by != own_registry =>
             {
                 return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 已归属其他注册局"));
             }
@@ -5567,11 +5627,7 @@ pub(crate) mod authorization {
             _ => {}
         }
         // prepare、complete和首次实际提交均复用该快照，不增加额外RPC；finalized恢复沿用原路径。 / Prepare, complete and the first actual submission reuse the snapshot without adding additional RPC; finalized recovery follows the original path.
-        ensure_identity_transition(
-            operation,
-            snapshot.voting.is_some(),
-            snapshot.candidate.is_some(),
-        )?;
+        ensure_identity_transition(operation, snapshot.identity_stage())?;
         let scope = match operation {
             CitizenOperation::RegisterVotingIdentity | CitizenOperation::UpgradeCandidateIdentity
             | CitizenOperation::RegisterRealNameIdentity => {

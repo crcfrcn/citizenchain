@@ -477,30 +477,8 @@ fn registration_fixture<T: BenchmarkSetup>(
         work,
     }
 }
-fn verify_registration<T: Config>(cid: &CidNumberOf<T>, _n: u32, r: u32, p: u32, a: u32) {
-    let a = a.min(T::MaxRoleEntries::get() / r);
-    assert_eq!(
-        InstitutionGovernanceThresholds::<T>::get(cid),
-        Some(r.saturating_mul(a) / 2 + 1)
-    );
-    // 岗位编号只在新增岗位时推进。 / The job number is only promoted when the new position is added.
-    assert_eq!(InstitutionRoleNonce::<T>::get(cid), u64::from(r) + 1);
-    let mut dynamic = 0;
-    for (code, _) in InstitutionRoles::<T>::iter_prefix(cid) {
-        if code.as_slice() == primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE {
-            continue;
-        }
-        dynamic += 1;
-        assert_eq!(
-            InstitutionRolePermissions::<T>::get(cid, &code).len(),
-            p as usize
-        );
-        assert_eq!(
-            InstitutionRoleAssignments::<T>::get(cid, &code).len(),
-            a as usize
-        );
-    }
-    assert_eq!(dynamic, r);
+fn verify_retired_registration<T: Config>(cid: &CidNumberOf<T>, state: [u8; 32]) {
+    assert_eq!(Pallet::<T>::registration_state_hash(cid), Ok(state));
 }
 
 /// 原生内存实测：setup、状态哈希准备和verify均在计时外；不是WASM/数据库权重跑分。 / Native memory measurement: setup, status hash preparation and verify are all out of time; it is not WASM/database weight running.
@@ -514,17 +492,16 @@ pub fn measure_registration<T: BenchmarkSetup>(
 ) -> (u128, (u32, u32, u32, u32)) {
     let f = registration_fixture::<T>(n, r, p, a, existing, false);
     let started = std::time::Instant::now();
-    Pallet::<T>::register_institution_roles(
+    assert_eq!(Pallet::<T>::register_institution_roles(
         RawOrigin::Signed(f.registry.caller).into(),
         f.cid.clone(),
         f.action,
         f.registry.cid,
         f.registry.role,
         f.state,
-    )
-    .unwrap();
+    ), Err(crate::Error::<T>::RegistrationRoleChangeDenied.into()));
     let elapsed = started.elapsed().as_nanos();
-    verify_registration::<T>(&f.cid, n, r, p, a);
+    verify_retired_registration::<T>(&f.cid, f.state);
     (elapsed, f.work)
 }
 
@@ -537,17 +514,16 @@ pub fn measure_operation_registration<T: BenchmarkSetup>(
 ) -> (u128, (u32, u32, u32, u32)) {
     let f = registration_fixture::<T>(n, r, p, a, true, true);
     let started = std::time::Instant::now();
-    Pallet::<T>::register_institution_roles(
+    assert_eq!(Pallet::<T>::register_institution_roles(
         RawOrigin::Signed(f.registry.caller).into(),
         f.cid.clone(),
         f.action,
         f.registry.cid,
         f.registry.role,
         f.state,
-    )
-    .unwrap();
+    ), Err(crate::Error::<T>::RegistrationRoleChangeDenied.into()));
     let elapsed = started.elapsed().as_nanos();
-    verify_registration::<T>(&f.cid, n, r, p, a);
+    verify_retired_registration::<T>(&f.cid, f.state);
     (elapsed, f.work)
 }
 
@@ -896,18 +872,20 @@ mod benchmarks {
         a: Linear<2, 1989>,
     ) {
         let f = registration_fixture::<T>(n, r, p, a, false, false);
-        #[extrinsic_call]
-        _(
-            RawOrigin::Signed(f.registry.caller),
+        #[block]
+        {
+            assert_eq!(Pallet::<T>::register_institution_roles(
+            RawOrigin::Signed(f.registry.caller).into(),
             f.cid.clone(),
             f.action,
             f.registry.cid,
             f.registry.role,
             f.state,
-        );
-        verify_registration::<T>(&f.cid, n, r, p, a);
+            ), Err(crate::Error::<T>::RegistrationRoleChangeDenied.into()));
+        }
+        verify_retired_registration::<T>(&f.cid, f.state);
     }
-    /// 额外基准覆盖已初始化机构的快照读取；仍执行同一个已有call 9。 / The additional benchmark covers the snapshot reading of the initialized institution; still executes the same existing call 9.
+    /// 核对旧 call 9 拒绝已配置机构的岗位登记。
     #[benchmark(extra)]
     fn registration_existing(
         n: Linear<2, 1989>,
@@ -918,19 +896,18 @@ mod benchmarks {
         let f = registration_fixture::<T>(n, r, p, a, true, false);
         #[block]
         {
-            Pallet::<T>::register_institution_roles(
+            assert_eq!(Pallet::<T>::register_institution_roles(
                 RawOrigin::Signed(f.registry.caller).into(),
                 f.cid.clone(),
                 f.action,
                 f.registry.cid,
                 f.registry.role,
                 f.state,
-            )
-            .unwrap();
+            ), Err(crate::Error::<T>::RegistrationRoleChangeDenied.into()));
         }
-        verify_registration::<T>(&f.cid, n, r, p, a);
+        verify_retired_registration::<T>(&f.cid, f.state);
     }
-    /// 运行期四要素和每人4个身份存储读取，不能用创世空CID样本冒充该路径权重。 / Runtime reads of all four factors and four identity-storage entries per person; a genesis sample with an empty CID cannot stand in for this path's weight.
+    /// 核对运行期身份绑定仍不能启用旧岗位登记入口。
     #[benchmark(extra)]
     fn registration_operation(
         n: Linear<2, 1989>,
@@ -941,17 +918,16 @@ mod benchmarks {
         let f = registration_fixture::<T>(n, r, p, a, true, true);
         #[block]
         {
-            Pallet::<T>::register_institution_roles(
+            assert_eq!(Pallet::<T>::register_institution_roles(
                 RawOrigin::Signed(f.registry.caller).into(),
                 f.cid.clone(),
                 f.action,
                 f.registry.cid,
                 f.registry.role,
                 f.state,
-            )
-            .unwrap();
+            ), Err(crate::Error::<T>::RegistrationRoleChangeDenied.into()));
         }
-        verify_registration::<T>(&f.cid, n, r, p, a);
+        verify_retired_registration::<T>(&f.cid, f.state);
     }
     #[benchmark]
     fn add_institution_account() {

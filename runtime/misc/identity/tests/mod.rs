@@ -272,7 +272,7 @@ fn given_name(bytes: &[u8]) -> GivenName {
 
 /// 测试注册局管理员必须以明确岗位主体发起业务，管理员账户本身不产生权限。 / The administrator of the test registry must initiate business with a clear subject of the position, and the administrator account itself does not generate permission.
 fn registrar_role_code() -> RoleCodeBound {
-    b"PROVINCE_COMMISSIONER_43"
+    primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER
         .to_vec()
         .try_into()
         .expect("registrar role code should fit")

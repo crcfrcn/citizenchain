@@ -86,7 +86,6 @@ pub(crate) fn normalize_transfers(account_id: &str, mode: crate::types::Transfer
     let mut total = 0u128;
     let mut fee = 0u128;
     for item in &mut items {
-        if item.to_address.len()>64 {return Err("收款地址过长".into());}
         let recipient = nodeclient::signing::resolve_recipient_account_id(&item.to_address)?;
         if format!("0x{}", hex::encode(recipient)) == account_id { return Err("收款账户不能与付款账户相同".into()); }
         item.to_address = nodeclient::signing::account_id_to_cc58(&recipient)?;

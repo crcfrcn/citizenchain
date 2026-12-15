@@ -380,6 +380,7 @@ macro_rules! registry_citizens_tests {
 
         fn input() -> AdminEditCitizenInput {
             AdminEditCitizenInput {
+                province_name: None,
                 actor_role_code: None,
                 family_name: "程".to_string(),
                 given_name: "伟".to_string(),
@@ -406,7 +407,7 @@ macro_rules! registry_citizens_tests {
             let ctx = onchina::authentication::login::AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: onchina::testing::person_cid(),
-                roles: vec![onchina::authentication::login::AdminRole { code: "REGISTRAR".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
+                roles: vec![onchina::authentication::login::AdminRole { code: "CITY_REGISTRY_COMMISSIONER".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
                 account_id: format!("0x{}", "9c".repeat(32)),
                 institution_cid_number: owner.clone(),
                 institution_code: "CREG".into(),
@@ -439,6 +440,7 @@ macro_rules! registry_citizens_tests {
                 primitives::cid::number::checksum_char_m1("CN000CTZN1000000012026", true),
             );
             let initial_fields = validate_citizen_input(&ctx, &AdminCreateCitizenInput {
+                province_name: None,
                 cid_type: "CTZN".into(), account_ids: None, actor_role_code: None,
             }).ok().expect("valid test registry scope");
             let snapshot = FinalizedCitizenIdentity {
@@ -679,14 +681,14 @@ macro_rules! registry_citizens_tests {
         }
 
         #[test]
-        fn frg_named_identity_uses_exact_province_role_but_anonymous_has_no_region() {
+        fn federal_commissioner_has_nationwide_business_scope() {
             let registry = primitives::governance_skeleton::federal_registry_institution();
             let cid = registry.cid_number.as_bytes();
-            let role = primitives::governance_skeleton::province_commissioner_role_code(*b"GD");
-            assert!(role_in_scope(cid, &role, None));
-            assert!(role_in_scope(cid, &role, Some((b"GD", b"001"))));
-            assert!(!role_in_scope(cid, &role, Some((b"GZ", b"001"))));
-            assert!(!role_in_scope(cid, &role, Some((b"", b"001"))));
+            let role = primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER;
+            assert!(role_in_scope(cid, role, None));
+            assert!(role_in_scope(cid, role, Some((b"GD", b"001"))));
+            assert!(role_in_scope(cid, role, Some((b"GZ", b"001"))));
+            assert!(!role_in_scope(cid, b"PROVINCE_COMMISSIONER_GD", Some((b"GD", b"001"))));
             assert!(!role_in_scope(cid, b"LR", Some((b"GD", b"001"))));
         }
 
@@ -780,36 +782,29 @@ macro_rules! registry_citizens_tests {
         }
 
         #[test]
-        fn identity_levels_allow_first_registration_and_only_voting_to_candidate_upgrade() {
-            for operation in [
+        fn identity_levels_accept_only_strict_upgrades() {
+            let registrations = [
+                CitizenOperation::RegisterRealNameIdentity,
                 CitizenOperation::RegisterVotingIdentity,
                 CitizenOperation::UpgradeCandidateIdentity,
-            ] {
-                assert!(ensure_identity_transition(operation, false, false).is_ok());
-            }
-            assert!(
-                ensure_identity_transition(CitizenOperation::UpgradeCandidateIdentity, true, false).is_ok()
-            );
-            assert_eq!(
-                ensure_identity_transition(CitizenOperation::RegisterVotingIdentity, true, false)
-                    .unwrap_err()
-                    .status(),
-                StatusCode::CONFLICT
-            );
-            // 竞选同时具有投票记录，必须优先锁定竞选；即使收到异常缺少投票记录的快照也不能降级。 / If you have a voting record at the same time, you must give priority to pinned the campaign; even if you receive a snapshot with an abnormal lack of voting records, you can't be downgraded.
-            for voting in [false, true] {
-                for operation in [
-                    CitizenOperation::RegisterVotingIdentity,
-                    CitizenOperation::UpgradeCandidateIdentity,
-                ] {
-                    assert_eq!(
-                        ensure_identity_transition(operation, voting, true)
-                            .unwrap_err()
-                            .status(),
-                        StatusCode::CONFLICT
-                    );
+            ];
+            let cases = [
+                (IdentityStage::Anonymous, [true, true, true]),
+                (IdentityStage::RealName, [false, true, true]),
+                (IdentityStage::Voting, [false, false, true]),
+                (IdentityStage::Candidate, [false, false, false]),
+            ];
+            for (stage, allowed) in cases {
+                for (operation, allowed) in registrations.into_iter().zip(allowed) {
+                    let result = ensure_identity_transition(operation, stage);
+                    if allowed {
+                        assert!(result.is_ok());
+                    } else {
+                        assert_eq!(result.unwrap_err().status(), StatusCode::CONFLICT);
+                    }
                 }
             }
+            assert_eq!(IdentityStage::from_records(false, false, true), IdentityStage::Candidate);
         }
 
         #[test]
@@ -819,7 +814,7 @@ macro_rules! registry_citizens_tests {
                 CitizenOperation::RebindWallet,
                 CitizenOperation::RevokeIdentity,
             ] {
-                assert!(ensure_identity_transition(operation, true, true).is_ok());
+                assert!(ensure_identity_transition(operation, IdentityStage::Candidate).is_ok());
             }
         }
     };

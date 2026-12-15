@@ -203,16 +203,6 @@ fn chain_citizen_from_detail(d: OnChainCitizenDetail) -> Result<ChainCitizen, St
     })
 }
 
-/// 按 CID 投影单个公民进本地库(读链→映射→保正本 merge→upsert)。 / Project a single citizen into the local library according to CID (read chain → map → protect the original merge → upsert).
-/// `false` = 链上无此公民或不在本作用域(跳过)。 / `false` = There is no such citizen on the chain or not in this scope (skip).
-pub(crate) async fn project_citizen_by_cid(
-    db: &Db,
-    cid_number: &str,
-    scope: &NodeScope,
-) -> Result<bool, String> {
-    project_citizen_by_cid_at(db, cid_number, scope, None).await
-}
-
 /// Indexer 必须投影事件所在 finalized 块，不能在追块时偷读更晚 head。 / Indexer must project the finalized block where the event is located, and cannot steal the later head when chasing the block.
 pub(crate) async fn project_citizen_by_cid_at(
     db: &Db,
@@ -492,7 +482,7 @@ fn valid_projection_advance(previous: Option<i64>, next: i64) -> bool {
     next >= 0 && previous.map_or(true, |previous| previous.checked_add(1) == Some(next))
 }
 
-/// M3 联邦 drill-in:把目标 (省,市) 的链上全部公民 + 私权机构投影进本地库。 / M3 Federal drill-in: Project all citizens + private rights institutions on the chain of the target (provinces, cities) into the local library.
+/// 投影目标市中归属联邦注册局的公民和私权机构。
 /// 返回 (投影公民数, 投影私权机构数)。公权机构由 gov 投影负责,不在此。 / Return (project the number of citizens, project the number of private rights institutions). The public authority is the responsibility of the gov projection, not here.
 /// 每条内部按作用域 + 保正本 merge;单条失败向上抛(由调用方决定是否整体失败)。 / Each internal merge by scope + protect the original; a single failure is thrown up (it is up to the caller to decide whether the whole fails).
 pub(crate) async fn drill_in_project_scope(
@@ -509,7 +499,11 @@ pub(crate) async fn drill_in_project_scope(
     .await?;
     let mut citizens = 0usize;
     for cid in citizen_cids {
-        if project_citizen_by_cid(db, cid.as_str(), scope).await? {
+        let snapshot = onchina::chain_identity::read_finalized_citizen_identity(&cid).await?;
+        if snapshot.registrar_cid_number.as_deref()
+            == Some(primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes())
+            && project_citizen_by_cid_at(db, &cid, scope, Some(snapshot.finalized_block_hash)).await?
+        {
             citizens += 1;
         }
     }
@@ -519,9 +513,7 @@ pub(crate) async fn drill_in_project_scope(
     Ok((citizens, institutions))
 }
 
-/// M3 私权部分:只投影目标 (省,市) 的链上私权机构。 / M3 Private rights part: on-chain private rights institutions that only project the target (provincial, city).
-/// 联邦(Tier1)省组管理员按市查看私权机构列表时触发它(枚举全部私权 CID,按 CID 市码粗过滤本市, / Federal (Tier1) provincial group administrators trigger it when viewing the list of private rights institutions by city (enumerate all private rights CID, coarsely filter the city by CID city code,
-/// 逐个投影;私权数量有限,不涉及公民全表扫)。返回投影的私权机构数。 / Projection one by one; the number of private rights is limited, and it does not involve citizens' full-table scanning). Return the number of private institutions projected.
+/// 投影目标市中归属本节点注册局的私权机构。
 pub(crate) async fn drill_in_project_private_scope(
     db: &Db,
     scope: &NodeScope,
@@ -553,9 +545,7 @@ pub(crate) struct DrillInProjectQuery {
     pub(crate) city_name: String,
 }
 
-/// 联邦注册局省组管理员进入本省某市 → 把该市链上全部公民 + 私权机构投影进联邦本地库。 / The administrator of the provincial group of the Federal Registry entered a city in the province → projected all citizens + private rights institutions on the city chain into the federal local library.
-///
-/// 访问控制:仅联邦(Tier1)可调;目标省必须是该省组管理员分管的省,越省 403。 / Access control: only the federal (Tier1) can be adjusted; the target province must be the province under the responsibility of the provincial group administrator, and the province is 403.
+/// 联邦专员可以进入全国各市，投影本局登记的档案。
 pub(crate) async fn drill_in_project_city(
     axum::extract::State(state): axum::extract::State<onchina::AppState>,
     headers: axum::http::HeaderMap,
@@ -571,9 +561,8 @@ pub(crate) async fn drill_in_project_city(
     if !is_tier1_registry(ctx.institution_code.as_str()) {
         return onchina::api_error(StatusCode::FORBIDDEN, 1003, "只有联邦注册局可以按市投影");
     }
-    // 省级访问控制:目标省必须是该省组管理员分管的省。 / Provincial access control: The target province must be the province under the responsibility of the provincial group administrator.
-    if !onchina::authorization::get_visible_scope(&ctx).includes_province(&query.province_name) {
-        return onchina::api_error(StatusCode::FORBIDDEN, 1003, "只能进入本省下辖的市");
+    if let Err(response) = onchina::authorization::rules::ensure_registry_admin(&ctx) {
+        return response;
     }
     let Some(province_code) =
         onchina::codes::china::province_code_by_name(query.province_name.as_str())

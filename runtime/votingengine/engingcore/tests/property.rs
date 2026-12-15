@@ -10,12 +10,12 @@ fn tag() -> BoundedVec<u8, ConstU32<32>> {
 proptest! {
     #![proptest_config(ProptestConfig {cases: 128, failure_persistence: None, rng_seed: proptest::test_runner::RngSeed::Fixed(20261029), ..ProptestConfig::default()})]
     #[test]
-    fn personal_vote_plan_never_accepts_a_different_voter(account in any::<[u8;32]>(), other in any::<[u8;32]>(), action in any::<u32>(), hash in any::<[u8;32]>()) {
+    fn voting_engine_rejects_every_personal_vote_plan(account in any::<[u8;32]>(), other in any::<[u8;32]>(), action in any::<u32>(), hash in any::<[u8;32]>()) {
         prop_assume!(account!=other);
         let business=BusinessActionId {module_tag:tag(),action_code:action};
         let subject=AuthorizationSubject::PersonalMultisig(account);
-        let good=Plan::try_new(business.clone(),tag(),subject.clone(),vec![subject.clone()],VotingEngineKind::Internal,hash);
-        prop_assert!(good.is_ok());
+        let same_account=Plan::try_new(business.clone(),tag(),subject.clone(),vec![subject.clone()],VotingEngineKind::Internal,hash);
+        prop_assert!(matches!(same_account,Err(VotePlanValidationError::AuthorizationSubjectMismatch)));
         let bad=Plan::try_new(business,tag(),subject,vec![AuthorizationSubject::PersonalMultisig(other)],VotingEngineKind::Internal,hash);
         prop_assert!(matches!(bad,Err(VotePlanValidationError::AuthorizationSubjectMismatch)));
     }

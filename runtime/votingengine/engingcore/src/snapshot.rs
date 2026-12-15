@@ -1,4 +1,4 @@
-//! 冻结个人管理员及机构岗位投票人快照，提供投票资格和票据查询。 / Freeze snapshots of voters for individual administrators and institutional positions, and provide voting qualifications and ticket inquiries.
+//! 冻结机构岗位投票人快照，提供资格和票据查询。 / Freeze institutional role voters and expose their eligibility and tickets.
 
 use frame_support::{
     pallet_prelude::{BoundedVec, DispatchResult},
@@ -7,10 +7,10 @@ use frame_support::{
 };
 
 use crate::pallet::{
-    self, AdminSnapshot, Error, InstitutionTicketCountSnapshot, ProposalVotePlans, RoleVoters,
+    self, Error, InstitutionTicketCountSnapshot, ProposalVotePlans, RoleVoters,
 };
-use crate::types::{AuthorizationSubject, CidNumber, ProposalSubject};
-use crate::{CitizenIdentityReader, InternalVoteProvider};
+use crate::types::{AuthorizationSubject, CidNumber};
+use crate::CitizenIdentityReader;
 
 impl<T: pallet::Config> pallet::Pallet<T> {
     /// 冻结资格及当前人员绑定查询的保守附加预算，非新实测基准；个人票不使用。 / The conservative additional budget for frozen qualifications and current personnel binding inquiries is not the new actual measurement benchmark; personal tickets are not used.
@@ -120,80 +120,5 @@ impl<T: pallet::Config> pallet::Pallet<T> {
         InstitutionTicketCountSnapshot::<T>::insert(proposal_id, &role.cid_number, updated);
         RoleVoters::<T>::insert(proposal_id, role, persons);
         Ok(())
-    }
-
-    /// 查询账户是否在指定个人多签主体的冻结管理员快照中。 / Check whether the account is in the frozen administrator snapshot of the designated individual's multi-signature subject.
-    pub fn is_admin_in_snapshot(
-        proposal_id: u128,
-        subject: ProposalSubject<T::AccountId>,
-        who: &T::AccountId,
-    ) -> bool {
-        AdminSnapshot::<T>::get(proposal_id, subject)
-            .map(|admins| admins.iter().any(|a| a == who))
-            .unwrap_or(false)
-    }
-
-    /// 查询指定个人多签主体的冻结管理员数量。 / Check the number of frozen administrators of the designated individual's multi-signature subject.
-    pub fn snapshot_admins_len(
-        proposal_id: u128,
-        subject: ProposalSubject<T::AccountId>,
-    ) -> Option<u32> {
-        AdminSnapshot::<T>::get(proposal_id, subject).map(|admins| admins.len() as u32)
-    }
-
-    fn ensure_valid_admin_snapshot(admins: &[T::AccountId]) -> DispatchResult {
-        // 内部投票一旦创建就只认快照；空快照会导致提案无人可投， / Once the internal vote is created, only snapshots will be recognized; empty snapshots will cause no one to vote for the proposal.
-        // 重复管理员会破坏“一管理员一票”的票权语义，所以必须在写快照前拒绝。 / Repeated administrators will destroy the voting semantics of "one administrator, one vote", so you must refuse before writing a snapshot.
-        frame_support::ensure!(!admins.is_empty(), Error::<T>::MissingAdminSnapshot);
-        for i in 0..admins.len() {
-            for j in i.saturating_add(1)..admins.len() {
-                frame_support::ensure!(admins[i] != admins[j], Error::<T>::InvalidInstitution);
-            }
-        }
-        Ok(())
-    }
-
-    /// 将个人多签当前或待注册管理员列表写入快照。 / Write the personal multi-sign current or pending administrator list into a snapshot.
-    pub fn snapshot_personal_admins(
-        proposal_id: u128,
-        personal_account_id: T::AccountId,
-        pending_account: bool,
-    ) -> DispatchResult {
-        let admins = if pending_account {
-            T::InternalVoteProvider::get_pending_personal_admins(personal_account_id.clone())
-        } else {
-            T::InternalVoteProvider::get_personal_admins(personal_account_id.clone())
-        }
-        .ok_or(Error::<T>::InvalidInstitution)?;
-
-        Self::write_admin_snapshot(
-            proposal_id,
-            ProposalSubject::PersonalAccount(personal_account_id),
-            admins,
-        )
-    }
-
-    fn write_admin_snapshot(
-        proposal_id: u128,
-        subject: ProposalSubject<T::AccountId>,
-        admins: sp_std::vec::Vec<T::AccountId>,
-    ) -> DispatchResult {
-        Self::ensure_valid_admin_snapshot(admins.as_slice())?;
-
-        match BoundedVec::<
-            T::AccountId,
-            frame_support::traits::ConstU32<{ primitives::multisig::MAX_PERSONAL_ADMINS }>,
-        >::try_from(admins) {
-            Ok(bounded) => {
-                AdminSnapshot::<T>::insert(proposal_id, subject, bounded);
-                Ok(())
-            }
-            Err(_) => {
-                frame_support::defensive!(
-                    "write_admin_snapshot: personal admin list exceeds MAX_PERSONAL_ADMINS, snapshot not written"
-                );
-                Err(Error::<T>::InvalidInstitution.into())
-            }
-        }
     }
 }

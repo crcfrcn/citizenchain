@@ -127,7 +127,7 @@ fn institution_proposal_rejects_personal_code() {
     new_test_ext().execute_with(|| {
         assert_noop!(
             <InternalVote as InternalVoteEngine<AccountId32>>::create_institution_proposal_with_data(
-                pending_personal_admin(0),
+                nrc_admin(0),
                 PERSONAL_CODE,
                 nrc_cid().to_vec(),
                 None,

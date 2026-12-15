@@ -163,7 +163,6 @@ macro_rules! chain_tests {
                 role_code: "ROLE_A".into(),
                 role_name: "岗位A".into(),
                 town_code: vec![],
-                frg_province_code: Some(*b"GZ"),
             };
             let other = ActiveMembership {
                 role_code: "ROLE_B".into(),
@@ -171,11 +170,7 @@ macro_rules! chain_tests {
             };
             assert_ne!(member.candidate_id(), other.candidate_id());
             assert_eq!(member.candidate_id(), "institution:ROLE_A");
-            let rebound = ActiveMembership {
-                frg_province_code: Some(*b"GD"),
-                ..member.clone()
-            };
-            assert_eq!(member.candidate_id(), rebound.candidate_id());
+            assert_eq!(crate::chain_runtime::role_scope(&member.institution_code, &member.cid_number, &member.role_code, &member.town_code).unwrap(), (None, None, None));
         }
 
         #[test]

@@ -10,11 +10,11 @@ use primitives::{
             is_citizenchain_foundation_identity, ROLE_CODE_GENESIS_PRODUCT_MANAGER,
             ROLE_CODE_GENESIS_PROGRAMMER,
         },
-        code::{InstitutionCode, FRG, FSC, NJD, NRC, PRB, PRC, PROVINCE_CODE_INFOS},
+        code::{InstitutionCode, FRG, FSC, NJD, NRC, PRB, PRC},
     },
     governance_skeleton::{
-        fixed_institution_by_identity, fixed_role_seats_by_identity,
-        province_commissioner_role_code, ROLE_CODE_CHIEF_JUSTICE, ROLE_CODE_COMMITTEE_MEMBER,
+        fixed_institution_by_identity,
+        ROLE_CODE_CHIEF_JUSTICE, ROLE_CODE_COMMITTEE_MEMBER,
         ROLE_CODE_CONSTITUTION_GUARD, ROLE_CODE_DEPUTY_CHIEF_JUSTICE, ROLE_CODE_DIRECTOR,
         ROLE_CODE_JUSTICE,
     },
@@ -127,16 +127,6 @@ fn push_both(out: &mut Vec<FixedRolePermissionSpec>, module_tag: &'static [u8], 
     push_permission(out, module_tag, action_code, RolePermissionOperation::Vote);
 }
 
-fn push_actions_both(
-    out: &mut Vec<FixedRolePermissionSpec>,
-    module_tag: &'static [u8],
-    action_codes: &[u32],
-) {
-    for action_code in action_codes {
-        push_both(out, module_tag, *action_code);
-    }
-}
-
 /// 返回准确创世机构固定岗位的永久权限。 / Return the permanent authority of the fixed position of the accurate creation agency.
 ///
 /// 返回空数组有两种合法含义：该岗位固定为空权限，或输入不是受保护创世固定岗位。 / Returning an empty array has two legal meanings: the position is fixed as an empty authority, or the input is not a protected Genesis fixed position.
@@ -146,17 +136,6 @@ pub fn fixed_role_permission_specs(
     cid_number: &[u8],
     role_code: &[u8],
 ) -> Vec<FixedRolePermissionSpec> {
-    // 联邦安全局(FSC):唯一持有「联邦公民安全基金」的机构。给该局的法定代表人与 / Federal Security Agency (FSC): The only institution holding the "Federal Citizens' Safety Fund". To the legal representative of the bureau and
-    // 局长两岗授「多签转账」Propose+Vote,使其经内部投票从该基金转出(选民=两岗、 / The Director'S Two Posts Granted "Multi-Sign Transfer" Proposal + Vote, So That It Can Be Transferred Out Of The Fund Through Internal Voting (Voters = Two Posts,
-    // 票据 2,严格过半阈值 2)。机构码严格限定为 FSC,不外溢到其它机构的同名岗位。 / Bill 2, strictly more than half the threshold 2). The institution code is strictly limited to FSC, and does not spill over to the positions of the same name in other institutions.
-    if institution_code == FSC
-        && (role_code == ROLE_CODE_LEGAL_REPRESENTATIVE || role_code == ROLE_CODE_DIRECTOR)
-    {
-        let mut out = Vec::new();
-        push_both(&mut out, MODULE_MULTISIG, ACTION_MULTISIG_TRANSFER);
-        return out;
-    }
-
     // 法律行政签署和三人会签使用法律动作的 Vote 权限。 / Executive assent and three-party countersigning use the Vote permission for legislation actions.
     // 行政签署匹配总统岗位，会签匹配指定机构的法定代表人岗位。 / Executive assent matches the President role, while countersigning matches the legal representative roles of the designated institutions.
     if primitives::institution_constraints::is_presidential_role(cid_number, role_code)
@@ -217,14 +196,6 @@ pub fn fixed_role_permission_specs(
                 ACTION_GRANDPA_KEY_ROTATION,
                 RolePermissionOperation::Propose,
             );
-            push_actions_both(
-                &mut out,
-                MODULE_MULTISIG,
-                &[
-                    ACTION_MULTISIG_TRANSFER,
-                    ACTION_SAFETY_FUND_TRANSFER,
-                ],
-            );
         }
         PRC if role_code == ROLE_CODE_COMMITTEE_MEMBER => {
             push_both(
@@ -255,11 +226,6 @@ pub fn fixed_role_permission_specs(
                 ACTION_GRANDPA_KEY_ROTATION,
                 RolePermissionOperation::Propose,
             );
-            push_actions_both(
-                &mut out,
-                MODULE_MULTISIG,
-                &[ACTION_MULTISIG_TRANSFER],
-            );
         }
         PRB if role_code == ROLE_CODE_DIRECTOR => {
             push_both(
@@ -284,11 +250,6 @@ pub fn fixed_role_permission_specs(
                 &mut out,
                 MODULE_RESOLUTION_DESTROY,
                 ACTION_RESOLUTION_DESTROY,
-            );
-            push_actions_both(
-                &mut out,
-                MODULE_MULTISIG,
-                &[ACTION_MULTISIG_TRANSFER],
             );
         }
         NJD if role_code == ROLE_CODE_CHIEF_JUSTICE => {
@@ -320,42 +281,24 @@ pub fn fixed_role_permission_specs(
                 RolePermissionOperation::Vote,
             );
         }
-        FRG if fixed_role_seats_by_identity(institution_code, cid_number, role_code).is_some() => {
-            push_both(
-                &mut out,
-                MODULE_PUBLIC_MANAGE,
-                ACTION_INSTITUTION_GOVERNANCE,
+        FRG if primitives::roles::is_registry_commissioner_role(cid_number, role_code) => {
+            push_permission(
+                &mut out, MODULE_INSTITUTION_REGISTRATION, ACTION_REGISTER_INSTITUTION,
+                RolePermissionOperation::Propose,
             );
-            push_both(
-                &mut out,
-                MODULE_INSTITUTION_REGISTRATION,
-                ACTION_REGISTER_INSTITUTION,
-            );
-            push_actions_both(
-                &mut out,
-                MODULE_CITIZEN_IDENTITY,
-                &[
-                    ACTION_REGISTER_VOTING_IDENTITY,
-                    ACTION_UPGRADE_CANDIDATE_IDENTITY,
-                    ACTION_UPDATE_VOTING_IDENTITY,
-                    ACTION_UPDATE_CANDIDATE_IDENTITY,
-                    ACTION_REVOKE_IDENTITY,
-                    ACTION_OCCUPY_CID,
-                    ACTION_REGISTRAR_REBIND_CID,
-                    ACTION_REVOKE_CID,
-                ],
-            );
-            push_actions_both(
-                &mut out,
-                MODULE_ADDRESS_REGISTRY,
-                &[
-                    ACTION_SET_ADDRESS_CATALOG,
-                    ACTION_SET_ADDRESS_NAME,
-                    ACTION_REMOVE_ADDRESS_NAME,
-                    ACTION_SET_ADDRESS,
-                    ACTION_REMOVE_ADDRESS,
-                ],
-            );
+            for action in [
+                ACTION_REGISTER_VOTING_IDENTITY,
+                ACTION_UPGRADE_CANDIDATE_IDENTITY,
+                ACTION_UPDATE_VOTING_IDENTITY,
+                ACTION_UPDATE_CANDIDATE_IDENTITY,
+                ACTION_REVOKE_IDENTITY,
+                ACTION_OCCUPY_CID,
+                ACTION_REGISTRAR_REBIND_CID,
+                ACTION_REVOKE_CID,
+                ACTION_REGISTER_REAL_NAME_IDENTITY,
+            ] {
+                push_permission(&mut out, MODULE_CITIZEN_IDENTITY, action, RolePermissionOperation::Propose);
+            }
         }
         _ if is_technology
             && matches!(
@@ -502,10 +445,7 @@ pub fn fixed_institution_capability_allows(
             ROLE_CODE_DEPUTY_CHIEF_JUSTICE.to_vec(),
             ROLE_CODE_JUSTICE.to_vec(),
         ],
-        FRG => PROVINCE_CODE_INFOS
-            .iter()
-            .map(|province| province_commissioner_role_code(province.province_code))
-            .collect(),
+        FRG => vec![primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER.to_vec()],
         _ if institution_code == primitives::cid::code::PRS => {
             vec![primitives::institution_constraints::ROLE_CODE_PRESIDENT.to_vec()]
         }

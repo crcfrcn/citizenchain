@@ -3,6 +3,7 @@
 extern crate alloc;
 
 use codec::Encode;
+use engingcore::InternalVoteEngine;
 use frame_support::{
     ensure,
     traits::{Currency, ReservableCurrency},
@@ -10,7 +11,6 @@ use frame_support::{
 use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
 use primitives::{account_derive::RESERVED_NAME_PAY, fee_policy::OnchainFeeCharger};
 use sp_runtime::{traits::Zero, DispatchResult};
-use engingcore::InternalVoteEngine;
 
 use crate::institution::types::CloseInstitutionAction;
 use crate::pallet::{
@@ -79,6 +79,11 @@ pub(crate) fn do_propose_institution_close<T: Config>(
         Error::<T>::ReservedBalanceRemaining
     );
 
+    ensure!(
+        T::Currency::free_balance(&institution_account_id).is_zero(),
+        Error::<T>::TransferFailed
+    );
+
     let action = CloseInstitutionAction {
         actor_cid_number: actor_cid_number.clone(),
         institution_account_id: institution_account_id.clone(),
@@ -119,38 +124,6 @@ pub(crate) fn execute_institution_close_with_finalizer<T: Config>(
     proposal_id: u128,
     action: &CloseInstitutionAction<T::AccountId, CidNumberOf<T>>,
 ) -> DispatchResult {
-    use entitybase::InstitutionMultisigQuery;
-    use frame_support::traits::ExistenceRequirement;
-
-    let registered = AccountRegisteredCid::<T>::get(&action.institution_account_id)
-        .ok_or(Error::<T>::AccountNotFound)?;
-    ensure!(
-        registered.cid_number == action.actor_cid_number,
-        Error::<T>::AccountNotFound
-    );
-    let account_info =
-        InstitutionAccounts::<T>::get(&action.actor_cid_number, &registered.account_name)
-            .ok_or(Error::<T>::AccountNotFound)?;
-    ensure!(
-        account_info.account_id == action.institution_account_id,
-        Error::<T>::AccountNotFound
-    );
-    let (derived, kind) = Pallet::<T>::derive_institution_account(
-        action.actor_cid_number.as_slice(),
-        registered.account_name.as_slice(),
-    )?;
-    ensure!(
-        kind.is_closable_institution_account() && derived == action.institution_account_id,
-        Error::<T>::CannotCloseProtectedInstitution
-    );
-    ensure!(
-        T::InstitutionAsset::can_spend(
-            &action.institution_account_id,
-            InstitutionAssetAction::MultisigCloseExecute,
-        ),
-        Error::<T>::ProtectedSource
-    );
-
     let institution_code =
         Pallet::<T>::resolve_institution_code_for_account(&action.institution_account_id)
             .ok_or(Error::<T>::AccountNotFound)?;
@@ -170,49 +143,126 @@ pub(crate) fn execute_institution_close_with_finalizer<T: Config>(
                 == Some(proposal_id),
         Error::<T>::ProposalActionNotFound
     );
+    // 空账户仍可使用生命周期治理；投票回调不得转移资金。
+    let amount = BalanceOf::<T>::zero();
+    settle_close::<T>(
+        proposal_id,
+        &action.actor_cid_number,
+        &action.institution_account_id,
+        &action.beneficiary_account_id,
+        amount,
+    )
+    .map(|_| ())
+}
+
+fn closable_account<T: Config>(
+    cid: &CidNumberOf<T>,
+    source: &T::AccountId,
+    recipient: &T::AccountId,
+    amount: BalanceOf<T>,
+) -> Result<crate::AccountNameOf<T>, sp_runtime::DispatchError> {
+    let registered = AccountRegisteredCid::<T>::get(source).ok_or(Error::<T>::AccountNotFound)?;
+    ensure!(registered.cid_number == *cid, Error::<T>::AccountNotFound);
+    let account_info = InstitutionAccounts::<T>::get(&*cid, &registered.account_name)
+        .ok_or(Error::<T>::AccountNotFound)?;
     ensure!(
-        action.beneficiary_account_id != action.institution_account_id
-            && !T::ReservedAccountChecker::is_reserved(&action.beneficiary_account_id)
-            && T::AccountValidator::is_valid(&action.beneficiary_account_id)
-            && !T::ProtectedSourceChecker::is_protected(&action.beneficiary_account_id),
+        account_info.account_id == *source,
+        Error::<T>::AccountNotFound
+    );
+    let (derived, kind) = Pallet::<T>::derive_institution_account(
+        cid.as_slice(),
+        registered.account_name.as_slice(),
+    )?;
+    ensure!(
+        kind.is_closable_institution_account() && derived == *source,
+        Error::<T>::CannotCloseProtectedInstitution
+    );
+    ensure!(
+        T::InstitutionAsset::can_spend(source, InstitutionAssetAction::MultisigCloseExecute,),
+        Error::<T>::ProtectedSource
+    );
+
+    use entitybase::InstitutionMultisigQuery;
+    let own_main = T::InstitutionQuery::lookup_institution_account(
+        cid,
+        primitives::account_derive::RESERVED_NAME_MAIN,
+    )
+    .as_ref()
+        == Some(recipient);
+    ensure!(
+        source != recipient
+            && !T::ProtectedSourceChecker::is_protected(source)
+            && (own_main || !T::ReservedAccountChecker::is_reserved(recipient))
+            && T::AccountValidator::is_valid(recipient)
+            && !T::ProtectedSourceChecker::is_protected(recipient),
         Error::<T>::InvalidBeneficiary
     );
     ensure!(
-        T::Currency::reserved_balance(&action.institution_account_id).is_zero(),
+        T::Currency::reserved_balance(source).is_zero(),
         Error::<T>::ReservedBalanceRemaining
     );
+    ensure!(
+        T::Currency::free_balance(source) == amount,
+        Error::<T>::TransferFailed
+    );
+    Ok(registered.account_name)
+}
 
-    let balance = T::Currency::free_balance(&action.institution_account_id);
-    let mut transferred = BalanceOf::<T>::zero();
-    let mut fee = BalanceOf::<T>::zero();
-    let pay_account = T::InstitutionQuery::lookup_institution_account(
-        action.actor_cid_number.as_slice(),
-        RESERVED_NAME_PAY,
-    )
-    .ok_or(Error::<T>::FeeWithdrawFailed)?;
-    if !balance.is_zero() {
-        fee = T::OnchainFeeCharger::charge(&pay_account, balance, false)
-            .map_err(|_| Error::<T>::FeeWithdrawFailed)?;
-        T::Currency::transfer(
-            &action.institution_account_id,
-            &action.beneficiary_account_id,
-            balance,
-            ExistenceRequirement::AllowDeath,
-        )
-        .map_err(|_| Error::<T>::TransferFailed)?;
-        transferred = balance;
-    }
+pub fn check_signed_close<T: Config>(
+    cid: &CidNumberOf<T>,
+    source: &T::AccountId,
+    recipient: &T::AccountId,
+    amount: BalanceOf<T>,
+) -> DispatchResult {
+    ensure!(!amount.is_zero(), Error::<T>::TransferFailed);
+    closable_account::<T>(cid, source, recipient, amount).map(|_| ())
+}
 
-    InstitutionAccounts::<T>::remove(&action.actor_cid_number, &registered.account_name);
-    AccountRegisteredCid::<T>::remove(&action.institution_account_id);
-    InstitutionPendingClose::<T>::remove(&action.institution_account_id);
-    Pallet::<T>::deposit_event(Event::<T>::InstitutionClosed {
-        proposal_id,
-        account_id: action.institution_account_id.clone(),
-        fee_payer: pay_account,
-        beneficiary_account_id: action.beneficiary_account_id.clone(),
-        amount: transferred,
-        fee,
-    });
-    Ok(())
+pub fn settle_signed_close<T: Config>(
+    payment_id: u128,
+    cid: &CidNumberOf<T>,
+    source: &T::AccountId,
+    recipient: &T::AccountId,
+    amount: BalanceOf<T>,
+) -> Result<(T::AccountId, BalanceOf<T>), sp_runtime::DispatchError> {
+    ensure!(!amount.is_zero(), Error::<T>::TransferFailed);
+    settle_close::<T>(payment_id, cid, source, recipient, amount)
+}
+
+fn settle_close<T: Config>(
+    id: u128,
+    cid: &CidNumberOf<T>,
+    source: &T::AccountId,
+    recipient: &T::AccountId,
+    amount: BalanceOf<T>,
+) -> Result<(T::AccountId, BalanceOf<T>), sp_runtime::DispatchError> {
+    use entitybase::InstitutionMultisigQuery;
+    use frame_support::traits::ExistenceRequirement;
+    frame_support::storage::with_storage_layer(|| {
+        let name = closable_account::<T>(cid, source, recipient, amount)?;
+        let pay_account = T::InstitutionQuery::lookup_institution_account(cid, RESERVED_NAME_PAY)
+            .ok_or(Error::<T>::FeeWithdrawFailed)?;
+        let fee = if amount.is_zero() {
+            BalanceOf::<T>::zero()
+        } else {
+            let fee = T::OnchainFeeCharger::charge(&pay_account, amount, false)
+                .map_err(|_| Error::<T>::FeeWithdrawFailed)?;
+            T::Currency::transfer(source, recipient, amount, ExistenceRequirement::AllowDeath)
+                .map_err(|_| Error::<T>::TransferFailed)?;
+            fee
+        };
+        InstitutionAccounts::<T>::remove(cid, name);
+        AccountRegisteredCid::<T>::remove(source);
+        T::InstitutionAsset::on_account_closed(source);
+        InstitutionPendingClose::<T>::remove(source);
+        Pallet::<T>::deposit_event(Event::<T>::InstitutionClosed {
+            proposal_id: id,
+            account_id: source.clone(),
+            fee_payer: pay_account.clone(),
+            beneficiary_account_id: recipient.clone(),
+            amount,
+            fee,
+        });
+        Ok((pay_account, fee))
+    })
 }

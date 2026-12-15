@@ -53,7 +53,6 @@ pub enum SigningCategory {
     CitizenRebind,
     MlsDeviceBind,
     Publish,
-    NodeDeploy,
 }
 
 /// 动作登记项。 / Action entry.

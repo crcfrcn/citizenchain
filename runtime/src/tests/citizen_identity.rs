@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn runtime_real_name_registry_claim_accepts_all_current_wallets_without_permission_grants() {
     new_test_ext().execute_with(|| {
-        let (_, registrar, registry_cid, role) = setup_frg_citizen_identity_admin(b"HU");
+        let (_, registrar, registry_cid, role) = setup_frg_citizen_identity_admin();
         publicentity::InstitutionRolePermissions::<Runtime>::remove(&registry_cid, &role);
         let foreign = sr25519::Pair::from_string("//unbound-real-name-fixture", None).unwrap();
         let expires_at = cid_authorization_expires_at();
@@ -41,9 +41,9 @@ fn runtime_real_name_registry_claim_accepts_all_current_wallets_without_permissi
                         sign_citizen_identity_message(pair, primitives::sign::OP_SIGN_CITIZEN_IDENTITY, &bytes),
                     )
                 };
-                let mut wrong_scope = payload.clone();
-                wrong_scope.residence_province_code = test_area_code(b"NX");
-                assert_noop!(submit(signer, wrong_scope), identity::Error::<Runtime>::UnauthorizedRegistrar);
+                let mut wrong_registrar = payload.clone();
+                wrong_registrar.registrar_cid_number = test_cid_number(b"NX013-CREGN-937676656-2026");
+                assert_noop!(submit(signer, wrong_registrar), identity::Error::<Runtime>::UnauthorizedRegistrar);
                 let mut foreign_payload = payload.clone();
                 foreign_payload.account_id = AccountId::new(foreign.public().0);
                 assert_noop!(submit(&foreign, foreign_payload), identity::Error::<Runtime>::CidAccountIdBindingMismatch);
@@ -87,10 +87,10 @@ fn runtime_real_name_registry_claim_accepts_all_current_wallets_without_permissi
 
 // 公民身份上链统一由 identity 承载：注册局管理员提交交易，公民钱包签名确认。 / The identity on the chain of citizenship is unified and carried by identity: the administrator of the registry submits the transaction, and the CitizenWallet signs for confirmation.
 #[test]
-fn runtime_citizen_identity_frg_province_admin_registers_voting_identity() {
+fn runtime_citizen_identity_frg_admin_registers_voting_identity() {
     new_test_ext().execute_with(|| {
         let (_, registrar, actor_cid_number, actor_role_code) =
-            setup_frg_citizen_identity_admin(b"HU");
+            setup_frg_citizen_identity_admin();
         let signer_pair =
             sr25519::Pair::from_string("//citizen-wallet-1", None).expect("signer pair");
         let account_id = AccountId::new(signer_pair.public().0);
@@ -154,7 +154,7 @@ fn registration_accepts_all_three_wallets_and_rewards_the_main_account() {
     for candidate in [false, true] {
         for slot in 0..3 {
             new_test_ext().execute_with(|| {
-                let (_, registrar, actor_cid, actor_role) = setup_frg_citizen_identity_admin(b"HU");
+                let (_, registrar, actor_cid, actor_role) = setup_frg_citizen_identity_admin();
                 let main_pair = sr25519::Pair::from_seed(&[51; 32]);
                 let backup_pair = sr25519::Pair::from_seed(&[52; 32]);
                 let pq_seed = [53; 32];
@@ -248,10 +248,10 @@ fn registration_accepts_all_three_wallets_and_rewards_the_main_account() {
 }
 
 #[test]
-fn runtime_citizen_identity_frg_admin_cannot_register_other_province() {
+fn runtime_federal_commissioner_can_register_self_cid_in_another_province() {
     new_test_ext().execute_with(|| {
         let (_, registrar, actor_cid_number, actor_role_code) =
-            setup_frg_citizen_identity_admin(b"HU");
+            setup_frg_citizen_identity_admin();
         let signer_pair =
             sr25519::Pair::from_string("//citizen-wallet-2", None).expect("signer pair");
         let account_id = AccountId::new(signer_pair.public().0);
@@ -262,6 +262,8 @@ fn runtime_citizen_identity_frg_admin_cannot_register_other_province() {
             b"4401",
             b"4401001",
         );
+        let cid = payload.cid_number.clone();
+        assert_ok!(self_occupy(payload.account_id.clone(), cid.clone()));
         let (identity_version, authorization_expires_at, signature) =
             sign_citizen_identity_authorization(
                 &signer_pair,
@@ -269,18 +271,31 @@ fn runtime_citizen_identity_frg_admin_cannot_register_other_province() {
                 &payload,
             );
 
-        assert_noop!(
-            Identity::register_voting_identity(
-                RuntimeOrigin::signed(registrar),
-                actor_cid_number,
-                actor_role_code,
-                payload,
-                identity_version,
-                authorization_expires_at,
-                signature,
-            ),
-            identity::Error::<Runtime>::UnauthorizedRegistrar
-        );
+        identity::CidRegistry::<Runtime>::mutate(&cid, |record| {
+            record.as_mut().unwrap().registrar_cid_number = test_cid_number(b"NX013-CREGN-937676656-2026");
+        });
+        assert_noop!(Identity::register_voting_identity(
+            RuntimeOrigin::signed(registrar.clone()),
+            actor_cid_number.clone(),
+            actor_role_code.clone(),
+            payload.clone(),
+            identity_version,
+            authorization_expires_at,
+            signature.clone(),
+        ), identity::Error::<Runtime>::UnauthorizedRegistrar);
+        identity::CidRegistry::<Runtime>::mutate(&cid, |record| {
+            record.as_mut().unwrap().registrar_cid_number = test_cid_number(b"SELF");
+        });
+        assert_ok!(Identity::register_voting_identity(
+            RuntimeOrigin::signed(registrar),
+            actor_cid_number.clone(),
+            actor_role_code,
+            payload,
+            identity_version,
+            authorization_expires_at,
+            signature,
+        ));
+        assert_eq!(identity::CidRegistry::<Runtime>::get(&cid).unwrap().registrar_cid_number, actor_cid_number);
     });
 }
 
@@ -288,7 +303,7 @@ fn runtime_citizen_identity_frg_admin_cannot_register_other_province() {
 fn runtime_citizen_identity_reader_reads_voting_and_candidate_identity() {
     new_test_ext().execute_with(|| {
         let (_, registrar, actor_cid_number, actor_role_code) =
-            setup_frg_citizen_identity_admin(b"HU");
+            setup_frg_citizen_identity_admin();
         let signer_pair =
             sr25519::Pair::from_string("//citizen-wallet-3", None).expect("signer pair");
         let account_id = AccountId::new(signer_pair.public().0);
@@ -360,10 +375,10 @@ fn runtime_citizen_identity_reader_reads_voting_and_candidate_identity() {
 }
 
 #[test]
-fn runtime_registrar_rebind_preserves_candidate_cid_and_enforces_residence_scope() {
+fn runtime_federal_registrar_rebind_preserves_candidate_cid() {
     new_test_ext().execute_with(|| {
         let (_, registrar, actor_cid_number, hu_role_code) =
-            setup_frg_citizen_identity_admin(b"HU");
+            setup_frg_citizen_identity_admin();
         let current_pair =
             sr25519::Pair::from_string("//candidate-current-account", None).expect("current pair");
         let current_account_id = AccountId::new(current_pair.public().0);
@@ -436,29 +451,7 @@ fn runtime_registrar_rebind_preserves_candidate_cid_and_enforces_residence_scope
             expires_at,
         );
 
-        // 同一 FRG 管理员即使另持异省岗位，也不能越过目标公民居住省辖区。 / Even if the same FRG administrator holds a different provincial position, he cannot cross the jurisdiction of the target citizen's province.
-        let (_, other_registrar, other_actor_cid_number, gd_role_code) =
-            setup_frg_citizen_identity_admin(b"GD");
-        assert_eq!(other_registrar, registrar);
-        assert_noop!(
-            Identity::registrar_rebind_cid(
-                RuntimeOrigin::signed(other_registrar),
-                other_actor_cid_number,
-                gd_role_code,
-                citizen_cid_number.clone(),
-                identity::CidSlot::Main,
-                new_account_id.clone(),
-                expires_at,
-                new_account_signature.clone(),
-            ),
-            identity::Error::<Runtime>::UnauthorizedRegistrar
-        );
-        assert_eq!(
-            identity::AccountIdByCid::<Runtime>::get(&citizen_cid_number),
-            Some(current_account_id.clone())
-        );
-
-        // 对应省 FRG 直接办理换绑；不创建换绑投票，也不要求当前账户签名。 / The corresponding provincial FRG directly handles the change of binding; no change of binding voting is created, and the signature of the current account is not required.
+        // 联邦专员可以为本局 CID 办理换绑。
         assert_ok!(Identity::registrar_rebind_cid(
             RuntimeOrigin::signed(registrar),
             actor_cid_number,

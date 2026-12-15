@@ -358,16 +358,26 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     } finally { await c.dispose(); }
   });
 
-  browserTest('已有竞选身份但未实名可在同一下拉框补实名', async () => {
+  browserTest('已有竞选身份即锁定，即使没有单独的实名认证记录', async () => {
     const c = await mount({ identity: 'candidate', supportsRealName: true, stableWallet: true,
       documentTypes: ['护照相片', '出生证明'] });
     try {
-      await c.choose('实名认证');
-      await c.signIdentity();
-      expect(JSON.parse(String(c.writes()[0][1]?.body)).identityLevel).toBe('real_name');
-      await c.click('模拟公民回签');
       expect(c.row('身份上链').textContent).toContain('竞选身份');
+      expect(c.row('身份上链').textContent).not.toContain('实名认证');
       expect(c.input().disabled).toBe(true);
+      expect(c.action().disabled).toBe(true);
+      await c.signIdentity();
+      expect(c.writes()).toHaveLength(0);
+    } finally { await c.dispose(); }
+  });
+
+  browserTest('已实名公民只可选择投票或竞选', async () => {
+    const c = await mount({ identity: 'real_name', supportsRealName: true, stableWallet: true });
+    try {
+      await c.openSelect();
+      expect(document.querySelector('.ant-select-item-option[title="实名认证"]')).toBeNull();
+      expect(document.querySelector('.ant-select-item-option[title="投票身份"]')).not.toBeNull();
+      expect(document.querySelector('.ant-select-item-option[title="竞选身份"]')).not.toBeNull();
     } finally { await c.dispose(); }
   });
 
@@ -557,7 +567,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     } finally { await c.dispose(); }
   }, 15000);
   browserTest('投票身份红更换只解锁，选竞选后才蓝签名，完成后永久锁定该控件', async () => {
-    const c = await mount({ identity: 'voting', stableWallet: true });
+    const c = await mount({ identity: 'voting', supportsRealName: true, stableWallet: true });
     try {
       expect(c.input().disabled).toBe(true); expect(c.action().className).toContain('ant-btn-dangerous');
       const reads = c.fetcher.mock.calls.length;
@@ -566,7 +576,8 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       expect(c.input().disabled).toBe(false); expect(c.action().disabled).toBe(true);
       expect(c.row('身份上链').textContent).toContain('投票身份');
       await c.openSelect();
-      expect(document.querySelector('.ant-select-item-option[title="投票身份"]')?.className).toContain('ant-select-item-option-disabled');
+      expect(document.querySelector('.ant-select-item-option[title="投票身份"]')).toBeNull();
+      expect(document.querySelector('.ant-select-item-option[title="实名认证"]')).toBeNull();
       const option = document.querySelector('.ant-select-item-option[title="竞选身份"]') as HTMLElement;
       const React = await import('react'); await React.act(async () => option.click()); await c.flush();
       expect(c.action().disabled).toBe(false);

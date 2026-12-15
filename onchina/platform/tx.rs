@@ -55,7 +55,7 @@ pub mod handler {
     fn funds_purpose(purpose: &str) -> bool {
         matches!(purpose, crate::institutions::PURPOSE_FUNDS_TRANSFER
             | crate::institutions::PURPOSE_FUNDS_FUND
-            | crate::institutions::PURPOSE_FUNDS_VOTE)
+            | crate::institutions::PURPOSE_FUNDS_SIGN)
     }
 
     // 资金交易完成后保留原会话回执；丢失响应的重试只能读取，不再提交或执行投影。
@@ -302,7 +302,7 @@ pub mod handler {
                 "原人员绑定或所选岗位已变化",
             ));
         }
-        let current = crate::authentication::login::current_context(state, ctx).await?;
+        let current = crate::authentication::login::current_chain_context(state, ctx).await?;
         let actor = match role {
             Some(role) => current.for_role(role)
                 .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "原办理岗位已失效"))?,
@@ -338,7 +338,7 @@ pub mod handler {
         if builtin_purposes().contains(&session.purpose.as_str()) && state.modules.local.is_none() {
             if matches!(session.purpose.as_str(), crate::institutions::PURPOSE_FUNDS_TRANSFER
                 | crate::institutions::PURPOSE_FUNDS_FUND
-                | crate::institutions::PURPOSE_FUNDS_VOTE) {
+                | crate::institutions::PURPOSE_FUNDS_SIGN) {
                 return crate::institutions::recheck_funds(ctx, session).await;
             }
             if session.purpose == crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT {
@@ -832,7 +832,7 @@ pub mod handler {
         vec![
             crate::institutions::PURPOSE_FUNDS_TRANSFER,
             crate::institutions::PURPOSE_FUNDS_FUND,
-            crate::institutions::PURPOSE_FUNDS_VOTE,
+            crate::institutions::PURPOSE_FUNDS_SIGN,
             crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT,
             crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION,
             crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE,
@@ -946,6 +946,18 @@ pub mod handler {
             Some(12) => {
                 let (_, _, actor, role): (Vec<u8>, entitybase::institution_governance::NewInstitutionRegistration, Vec<u8>, Vec<u8>) =
                     DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构登记调用损坏")?;
+                Some((actor, role))
+            }
+            Some(13) | Some(15) if matches!(call.get(..2), Some([30, 13] | [31, 15])) => {
+                use entitybase::institution_governance::{AppointmentRequest, RoleApproval};
+                let (_, actor, role, _, _): (Vec<u8>, Vec<u8>, Vec<u8>, AppointmentRequest, Vec<RoleApproval<[u8;32]>>) =
+                    DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构联署任免调用损坏")?;
+                Some((actor, role))
+            }
+            Some(13) if call[0] == 31 => {
+                use entitybase::institution_governance::AppointmentRequest;
+                let (_, actor, role, _): (Vec<u8>, Vec<u8>, Vec<u8>, AppointmentRequest) =
+                    DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构任免调用损坏")?;
                 Some((actor, role))
             }
             Some(14) => {
@@ -1543,8 +1555,8 @@ pub mod chain_submit {
         use codec::DecodeAll;
         match runtime::RuntimeCall::decode_all(&mut &call[..]) {
             Ok(runtime::RuntimeCall::CitizenPay(_)) if call.starts_with(&[23, 4]) => Ok(()),
-            Ok(runtime::RuntimeCall::InternalVote(_)) if call.starts_with(&[20, 0]) => Ok(()),
-            _ => Err("机构出款接口只接受建案或单笔内部投票".into()),
+            Ok(runtime::RuntimeCall::Multisig(_)) if call.starts_with(&[17, 3]) => Ok(()),
+            _ => Err("机构出款接口只接受发起付款或单笔签名".into()),
         }
     }
 

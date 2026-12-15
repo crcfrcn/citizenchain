@@ -3,6 +3,29 @@
 use super::*;
 
 #[test]
+fn fixed_role_catalog_api_exposes_vacancies_without_registering_assignments() {
+    use codec::{DecodeAll, Encode};
+    use primitives::cid::country::country_zf::COUNTRY_ZF;
+
+    new_test_ext().execute_with(|| {
+        let foreign_affairs = COUNTRY_ZF.iter().find(|entry| entry.cid_number.contains("-MFA")).unwrap();
+        let cid = test_cid_number(foreign_affairs.cid_number.as_bytes());
+        let secretary = publicentity::RoleCodeOf::truncate_from(b"SECRETARY".to_vec());
+        assert!(!publicentity::InstitutionRoles::<Runtime>::contains_key(&cid, &secretary));
+        let read = |cid: &[u8]| {
+            let bytes = crate::apis::api::dispatch("InstitutionApi_fixed_role_catalog", &cid.encode()).unwrap();
+            Option::<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>::decode_all(&mut bytes.as_slice()).unwrap()
+        };
+        let roles = read(&cid).unwrap();
+        assert!(roles.contains(&(b"SECRETARY".to_vec(), "部长".as_bytes().to_vec(), 1, 1)));
+        assert!(roles.contains(&(b"DEPUTY_SECRETARY".to_vec(), "副部长".as_bytes().to_vec(), 0, 3)));
+        assert!(read(b"unregistered").is_none());
+        assert!(!publicentity::InstitutionRoles::<Runtime>::contains_key(&cid, &secretary));
+        assert!(!publicentity::InstitutionRoleAssignments::<Runtime>::contains_key(&cid, &secretary));
+    });
+}
+
+#[test]
 fn presets_match_builder_and_runtime_api() {
     use codec::{DecodeAll, Encode};
     use sp_genesis_builder::{PresetId, LOCAL_TESTNET_RUNTIME_PRESET};
@@ -284,7 +307,7 @@ fn frozen_grandpa_registrations_match_cids_and_valid_keys() {
 fn fixed_institution_seats_match_declared_positions() {
     use primitives::cid::code::{FRG, NJD, NRC, PRB, PRC};
     use primitives::count_const::*;
-    use primitives::governance_skeleton::{fixed_role_specs, frg_province_groups};
+    use primitives::governance_skeleton::fixed_role_specs;
     use primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE;
 
     for (code, count) in [
@@ -301,14 +324,7 @@ fn fixed_institution_seats_match_declared_positions() {
         assert_eq!(representative[0].seats, 1);
         assert_eq!(ordinary.iter().map(|role| role.seats).sum::<u32>(), count);
     }
-    let groups = frg_province_groups();
-    assert_eq!(
-        groups.len(),
-        primitives::cid::code::PROVINCE_CODE_INFOS.len()
-    );
-    assert!(groups
-        .iter()
-        .all(|(_, seats)| *seats == FRG_COMMISSIONER_SEATS));
+    assert_eq!(primitives::roles::FEDERAL_REGISTRY_COMMISSIONER.seats.min, 0);
     assert_eq!(fixed_role_specs(FRG).len(), 0);
 }
 
@@ -739,10 +755,9 @@ fn genesis_fixed_institution_roles_and_assignments_are_complete() {
                 1
             );
             let expected = if institution.code == FRG {
-                frg_province_groups()
-                    .into_iter()
-                    .map(|(province, seats)| (province_commissioner_role_code(province), seats))
-                    .collect::<Vec<_>>()
+                let spec = primitives::roles::FEDERAL_REGISTRY_COMMISSIONER;
+                assert!(spec.seats.contains(0));
+                vec![(spec.role_code.as_bytes().to_vec(), spec.capacity(<Runtime as publicentity::Config>::MaxRoleEntries::get()))]
             } else {
                 fixed_role_specs(institution.code)
                     .into_iter()

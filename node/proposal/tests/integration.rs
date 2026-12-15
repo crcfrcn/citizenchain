@@ -8,7 +8,7 @@ fn proposal_adapter_keeps_multisig_summary_and_detail_variants_together() {
         ProposalAction::TransferModule(Box::new(nodemultisig::types::ProposalAction::Transfer(
             Box::new(nodemultisig::types::TransferProposalDetail {
                 proposal_id: 7,
-                actor_cid_number: None,
+                actor_cid_number: Some("CHN-ORG-001".into()),
                 funding_account_id: String::new(),
                 beneficiary_account_id: String::new(),
                 amount_fen: "111".into(),
@@ -18,7 +18,7 @@ fn proposal_adapter_keeps_multisig_summary_and_detail_variants_together() {
         )));
     assert_eq!(
         format_summary(&action, |_| None),
-        "个人多签转账 1.11 元：公开备注"
+        "CHN-ORG-001转账 1.11 元：公开备注"
     );
     let details = action.into_details();
     assert_eq!(details.transfer_detail.unwrap().proposal_id, 7);

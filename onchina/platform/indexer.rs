@@ -1563,7 +1563,7 @@ pub mod event_parser {
                 | ("ResolutionIssue", "ResolutionIssuanceExecuted")
                 | ("CitizenIssue", "CertificationRewardIssued")
                 | ("Multisig", "TransferExecuted")
-                | ("Personal", "PersonalCreated" | "PersonalClosed")
+                | ("Personal", "PersonalCreated" | "PersonalClosed" | "TransferExecuted")
                 | ("Destroy", "DestroyExecuted")
         ) {
             return Ok(None);
@@ -1703,6 +1703,22 @@ pub mod event_parser {
                         event_index: 0,
                         tx_type: "proposal_transfer",
                         sender_account_id: None,
+                        recipient_account_id: Some(account_id_text(&beneficiary)),
+                        amount_fen: balance_to_i64(amount)?,
+                        fee_fen: Some(balance_to_i64(fee)?),
+                        block_timestamp: block_ts,
+                    })
+                }
+
+                ("Personal", "TransferExecuted") => {
+                    let source = fields.at("funding_account_id").and_then(extract_account_id)?;
+                    let beneficiary = fields.at("beneficiary_account_id").and_then(extract_account_id)?;
+                    let amount = fields.at("amount").and_then(extract_balance)?;
+                    let fee = fields.at("fee").and_then(extract_balance)?;
+                    Some(TxRecordInsert {
+                        block_number, extrinsic_index, event_index: 0,
+                        tx_type: "proposal_transfer",
+                        sender_account_id: Some(account_id_text(&source)),
                         recipient_account_id: Some(account_id_text(&beneficiary)),
                         amount_fen: balance_to_i64(amount)?,
                         fee_fen: Some(balance_to_i64(fee)?),

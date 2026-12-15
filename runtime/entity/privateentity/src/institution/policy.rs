@@ -11,7 +11,7 @@ use alloc::{collections::BTreeSet, vec::Vec};
 use codec::Encode;
 use engingcore::CitizenIdentityReader as _;
 use entitybase::{
-    business_action::{ACTION_INSTITUTION_CLOSE, ACTION_MULTISIG_TRANSFER, MODULE_MULTISIG},
+    business_action::ACTION_INSTITUTION_CLOSE,
     institution_governance::{
         configuration_approved, ConfigurationRequest, ConfigurationSigner, ConfigurationState,
         RoleApproval, MAX_POLICY_PERMISSIONS, MAX_POLICY_ROLES,
@@ -50,7 +50,8 @@ impl<T: Config> Pallet<T> {
     /// 只能修改由本机构分配且永久占用岗位码的普通岗位。 / Change only ordinary roles whose codes this institution allocated and permanently reserved.
     pub(crate) fn ensure_policy_role(cid: &CidNumberOf<T>, role: &RoleCodeOf) -> DispatchResult {
         ensure!(
-            role.starts_with(b"R_") && UsedRoleCodes::<T>::get(cid, role),
+            role.starts_with(b"R_") && UsedRoleCodes::<T>::get(cid, role)
+                && !primitives::roles::is_fixed_role(cid, role),
             Error::<T>::InstitutionPolicyDenied
         );
         let stored =
@@ -65,13 +66,10 @@ impl<T: Config> Pallet<T> {
     /// 当前原生内部业务共同使用一个阈值；链下岗位不进入本表或选民分母。 / At present, the native internal business uses a threshold together; off-chain positions do not enter this table or the voter denominator.
     pub(crate) fn ensure_configuration(cid: &CidNumberOf<T>) -> DispatchResult {
         let threshold = InstitutionGovernanceThresholds::<T>::get(cid);
-        let actions = [
-            (crate::MODULE_TAG, ACTION_INSTITUTION_CLOSE),
-            (MODULE_MULTISIG, ACTION_MULTISIG_TRANSFER),
-        ];
-        let mut proposers = [false; 2];
-        let mut voters = [0u32; 2];
-        let mut configured = [false; 2];
+        let actions = [(crate::MODULE_TAG, ACTION_INSTITUTION_CLOSE)];
+        let mut proposers = [false; 1];
+        let mut voters = [0u32; 1];
+        let mut configured = [false; 1];
         let mut role_count = 0u32;
         let mut permission_count = 0u32;
         let mut assignment_count = 0u32;
@@ -368,10 +366,22 @@ impl<T: Config> Pallet<T> {
             crate::MODULE_TAG,
             &(&cid, revision, &request),
         );
-        let change = request.change;
+        let mut change = request.change;
+        let mut payment_roster_changed = false;
+        let mut ordinary_assignments = Vec::new();
+        for assignment in core::mem::take(&mut change.assignment_changes) {
+            if assignment.role_code == primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR {
+                ensure!(!payment_roster_changed, Error::<T>::DuplicateGovernanceAssignmentChange);
+                Self::set_account_administrators(&cid, assignment.assignments, &reference)?;
+                payment_roster_changed = true;
+            } else {
+                ordinary_assignments.push(assignment);
+            }
+        }
+        change.assignment_changes = ordinary_assignments;
         let roles = !change.role_mutations.is_empty() || !change.assignment_changes.is_empty();
         ensure!(
-            roles || change.policy.is_some(),
+            payment_roster_changed || roles || change.policy.is_some(),
             Error::<T>::GovernanceResultEmpty
         );
         if roles {

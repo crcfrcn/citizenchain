@@ -6,6 +6,152 @@ use crate::database::{database_url_targets_local_host_only, disable_core_dumps, 
 #[cfg(test)]
 include!("tests/security.rs");
 
+pub(crate) mod module_diagnostics {
+    use axum::{http::{header::ORIGIN, HeaderMap, StatusCode}, Json};
+    use serde::{Deserialize, Serialize};
+    use std::{
+        io::{Seek, SeekFrom, Write},
+        path::Path,
+        sync::Mutex,
+    };
+
+    const LOG_NAME: &str = "onchina-module-diagnostics.log";
+    const MAX_LOG_BYTES: u64 = 256 * 1024;
+    static LOG_LOCK: Mutex<()> = Mutex::new(());
+
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    enum FailureReason {
+        HealthNetwork,
+        HealthTimeout,
+        HealthHttp,
+        ManifestInvalid,
+        ModuleMissing,
+        DeclarationInvalid,
+        DuplicateDeclaration,
+        AssetAddress,
+        StylesheetError,
+        ScriptError,
+        StylesheetTimeout,
+        ScriptTimeout,
+        AssetsTimeout,
+        MetadataMissing,
+        MetadataMismatch,
+        ExportsMissing,
+    }
+
+    #[derive(Deserialize, Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(crate) struct ModuleDiagnostic {
+        reason: FailureReason,
+        module_id: Option<String>,
+        attempt: u8,
+        elapsed_ms: u32,
+        observed_at: u64,
+        status: Option<u16>,
+        trace_id: Option<uuid::Uuid>,
+    }
+
+    impl ModuleDiagnostic {
+        fn valid(&self) -> bool {
+            (1..=2).contains(&self.attempt)
+                && self.elapsed_ms <= 60_000
+                && self.status.is_none_or(|code| (100..=599).contains(&code))
+                && self.module_id.as_deref().is_none_or(|id| {
+                    id.len() <= 64
+                        && id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                        && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                })
+        }
+    }
+
+    fn append_at(base: &Path, event: &ModuleDiagnostic) -> Result<(), String> {
+        let _guard = LOG_LOCK.lock().map_err(|_| "module diagnostic log lock poisoned")?;
+        let directory = private::Directory::open(base, false)?;
+        if let Some(file) = directory.open_file(LOG_NAME)? {
+            let size = file.metadata().map_err(|e| e.to_string())?.len();
+            drop(file);
+            if size >= MAX_LOG_BYTES {
+                std::fs::rename(base.join(LOG_NAME), base.join(format!("{LOG_NAME}.1")))
+                    .or_else(|error| {
+                        // Windows rename cannot replace an existing destination.
+                        if cfg!(windows) && error.kind() == std::io::ErrorKind::AlreadyExists {
+                            std::fs::remove_file(base.join(format!("{LOG_NAME}.1")))?;
+                            std::fs::rename(base.join(LOG_NAME), base.join(format!("{LOG_NAME}.1")))
+                        } else {
+                            Err(error)
+                        }
+                    }).map_err(|e| e.to_string())?;
+            }
+        }
+        let mut file = directory.create_file(LOG_NAME, false)?;
+        file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
+        let entry = serde_json::json!({ "receivedAt": chrono::Utc::now(), "moduleLoad": event });
+        writeln!(file, "{entry}").map_err(|e| e.to_string())
+    }
+
+    pub(crate) async fn record(
+        headers: HeaderMap,
+        Json(event): Json<ModuleDiagnostic>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse;
+        if headers.get(ORIGIN).and_then(|value| value.to_str().ok())
+            != Some(crate::platform_url().trim_end_matches('/'))
+        {
+            return crate::api_error(StatusCode::FORBIDDEN, 1003, "模块诊断仅接受平台同源请求");
+        }
+        if !event.valid() {
+            return crate::api_error(StatusCode::BAD_REQUEST, 1001, "模块诊断字段无效");
+        }
+        let result = tokio::task::spawn_blocking(move || {
+            let base = private::national_data_dir(primitives::core_const::CHAIN_ID)?;
+            append_at(&base, &event)
+        }).await.map_err(|e| e.to_string()).and_then(|result| result);
+        match result {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(error) => {
+                tracing::warn!(%error, "write module diagnostic log failed");
+                crate::api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, "模块诊断日志写入失败")
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn module_diagnostics_are_structured_and_reject_fields_outside_the_contract() {
+            let path = std::env::temp_dir().join(format!("onchina-module-log-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&path).unwrap();
+            let path = std::fs::canonicalize(path).unwrap();
+            let result = (|| {
+                let event: ModuleDiagnostic = serde_json::from_value(serde_json::json!({
+                    "moduleId":"registry","reason":"script_timeout","attempt":1,
+                    "elapsedMs":15000,"observedAt":1700000000000_u64
+                })).unwrap();
+                assert!(event.valid());
+                append_at(&path, &event).unwrap();
+                append_at(&path, &event).unwrap();
+                let log = std::fs::read_to_string(path.join(LOG_NAME)).unwrap();
+                let entries: Vec<serde_json::Value> = log.lines()
+                    .map(|line| serde_json::from_str(line).unwrap()).collect();
+                assert_eq!(entries.len(), 2);
+                assert_eq!(entries[0]["moduleLoad"]["reason"], "script_timeout");
+                assert_eq!(entries[0]["moduleLoad"]["moduleId"], "registry");
+                let mut invalid = serde_json::to_value(&event).unwrap();
+                invalid["moduleId"] = "../registry".into();
+                assert!(!serde_json::from_value::<ModuleDiagnostic>(invalid).unwrap().valid());
+                let mut extra = serde_json::to_value(&event).unwrap();
+                extra["body"] = "arbitrary text".into();
+                assert!(serde_json::from_value::<ModuleDiagnostic>(extra).is_err());
+            })();
+            std::fs::remove_dir_all(path).unwrap();
+            result
+        }
+    }
+}
+
 pub mod crypto {
     //! 组织业务无关的账户公钥和低层密码学辅助接口。 / Organization business-related account public key and low-level cryptographic auxiliary interface.
 

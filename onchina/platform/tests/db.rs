@@ -532,7 +532,7 @@ macro_rules! db_tests {
             let first = city(0).unwrap();
             let next = first.next_cursor.as_deref().unwrap().parse().unwrap();
             assert_eq!(first.items[0].cid_number, "city-one");
-            assert_eq!(first.items[0].registrar_cid_number, None);
+            assert_eq!(first.items[0].registrar_cid_number.as_deref(), Some("city-one"));
             assert_eq!(city(next).unwrap().items[0].cid_number, "city-two");
             assert_eq!(db.chain_public_institution_cid_by_code("FRG").unwrap().as_deref(), Some("federal"));
             let (federal, accounts) = db.get_institution_with_accounts("federal").unwrap().unwrap();
@@ -731,11 +731,10 @@ macro_rules! db_tests {
                 Db::init_current_schema(conn)?;
                 assert!(Db::schema_ready(conn)?);
                 let (added, retained): (Vec<_>, Vec<_>) = original_rows(conn)
-                    .into_iter().partition(|(table, _)| table == "realname");
+                    .into_iter().partition(|(table, _)| matches!(table.as_str(), "realname" | "localrole" | "localrolestate"));
                 assert_eq!(retained, rows);
-                assert_eq!(added.len(), 1);
-                assert_eq!(added[0].0, "realname");
-                assert!(added[0].1.is_empty());
+                assert_eq!(added.len(), 3);
+                assert!(added.iter().all(|(_, rows)| rows.is_empty()));
                 let original_objects_after = original_objects(conn);
                 assert!(objects.iter().all(|object| original_objects_after.contains(object)), "禁止重建原表、分区或索引");
                 let definitions = conn.query_one("SELECT
@@ -1069,7 +1068,7 @@ macro_rules! db_tests {
                     (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                         &[],
                     ).map_err(|e| e.to_string())?;
-                    for (index,expected) in [31_i64,234,51,7,301].into_iter().enumerate() {
+                    for (index,expected) in [33_i64,243,52,7,301].into_iter().enumerate() {
                         assert_eq!(counts.get::<_,i64>(index),expected);
                     }
                     for table in ["admin","member","replay","request","nonce","private"] {

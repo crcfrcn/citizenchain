@@ -1,57 +1,47 @@
-//! 通过统一内部投票治理机构和个人多签转账及安全基金资金操作。 / Through the unified internal voting governance agency and individual multi-sign transfer and safety fund fund operation.
+//! 机构资金逐笔签署。 / On-chain signatures for institution payments.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+extern crate alloc;
+
 use codec::{Decode, Encode, MaxEncodedLen};
+use engingcore::InstitutionCode;
+use entitybase::payment::{
+    InstitutionPayment, InstitutionPaymentKind, InstitutionPaymentPolicy, InstitutionPayments,
+    PaymentCid as CidNumber, PaymentRemark,
+};
 use frame_support::{ensure, pallet_prelude::*, traits::Currency, BoundedVec};
 use frame_system::pallet_prelude::*;
 use scale_info::TypeInfo;
-use sp_runtime::traits::{CheckedAdd, SaturatedConversion, Zero};
-
-extern crate alloc;
-
-use alloc::{vec, vec::Vec};
-
-use primitives::cid::country::country_cb::{COUNTRY_CB, SAFETY_FUND_ACCOUNT};
-use primitives::fee_policy::OnchainFeeCharger;
-use engingcore::{
-    types::{
-        institution_code_from_cid_number, AuthorizationSubject, BusinessActionId, CidNumber,
-        InstitutionCode, RoleCode, RoleSubject, VotePlanOf, VotingEngineKind, NRC, PMUL,
-    },
-    InternalVoteResultCallback, ProposalExecutionOutcome, PROPOSAL_KIND_INTERNAL, STAGE_INTERNAL,
-    STATUS_PASSED,
-};
+use sp_runtime::traits::{BlakeTwo256, Hash, SaturatedConversion, Saturating};
 
 pub use pallet::*;
-/// 模块标识前缀，用于在 ProposalData 中区分不同业务模块，防止跨模块误解码。 / The module identification prefix is used to distinguish different business modules in ProposalData to prevent cross-module misunderstanding codes.
 pub const MODULE_TAG: &[u8] = b"multisig";
-const SAFETY_FUND_OWNER_DATA: &[u8] = b"multisig:safety";
+const FIRST_PAYMENT_ID: u128 = 1 << 127;
+const DEFAULT_LIFETIME: u32 = 1_200;
+const MAX_SIGNERS: u32 = 1_989;
 
 #[cfg(feature = "runtime-benchmarks")]
 #[path = "../tests/benchmarks.rs"]
 mod benchmarks;
 pub mod weights;
 
+#[cfg(feature = "runtime-benchmarks")]
+pub trait BenchmarkSetup<AccountId> {
+    fn payment() -> (alloc::vec::Vec<AccountId>, InstitutionPayment<AccountId>);
+}
+
 type BalanceOf<T> =
     <<T as pallet::Config>::Currency as Currency<<T as frame_system::Config>::AccountId>>::Balance;
 
-/// 转账动作：记录一次转账提案的完整业务参数。 / Transfer action: record the complete business parameters of a transfer proposal.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, TypeInfo, MaxEncodedLen)]
-#[scale_info(skip_type_params(MaxRemarkLen))]
-pub struct TransferAction<AccountId, Balance, MaxRemarkLen: Get<u32>> {
-    /// 机构转账必须存在 CID；个人多签没有 CID，严格使用 None。 / There must be CID for institutional transfer; there is no CID for personal multiple signatures, and None is strictly used.
-    pub actor_cid_number: Option<CidNumber>,
-    /// 实际转出资金的机构账户或个人多签账户。 / The institutional account or the individual multi-signed account that actually transferred the funds.
-    pub funding_account_id: AccountId,
-    /// 收款地址 / Receiving address
-    pub beneficiary_account_id: AccountId,
-    /// 转账金额 / Transfer amount
-    pub amount: Balance,
-    /// 备注 / Remarks
-    pub remark: BoundedVec<u8, MaxRemarkLen>,
-    /// 发起管理员 / Initiate the administrator
-    pub proposer_account_id: AccountId,
+pub struct PaymentRequest<AccountId, BlockNumber> {
+    pub payment: InstitutionPayment<AccountId>,
+    pub roster_hash: [u8; 32],
+    pub required: u32,
+    pub expires_at: BlockNumber,
+    pub signers: BoundedVec<CidNumber, ConstU32<MAX_SIGNERS>>,
+    pub executed_at: Option<BlockNumber>,
 }
 
 /// 安全基金转账动作：从国家储委会安全基金账户向指定收款地址转账。 / Safety fund transfer action: transfer money from the safety fund account of the National Reserve Board to the designated collection address.
@@ -72,81 +62,28 @@ pub struct SafetyFundAction<AccountId, Balance, MaxRemarkLen: Get<u32>> {
     pub proposer_account_id: AccountId,
 }
 
-fn decode_raw_account<T: frame_system::Config>(raw: &[u8; 32]) -> Option<T::AccountId> {
-    T::AccountId::decode(&mut &raw[..]).ok()
-}
-
-fn nrc_cid() -> CidNumber {
-    COUNTRY_CB[0]
-        .cid_number
-        .as_bytes()
-        .to_vec()
-        .try_into()
-        .expect("NRC CID must fit protocol bound")
-}
-
 #[frame_support::pallet]
 pub mod pallet {
     use super::*;
     use crate::weights::WeightInfo;
-    use entitybase::ProtectedSourceChecker;
-    use frame_support::traits::ExistenceRequirement;
-    use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
-    use engingcore::InternalVoteProvider;
-    use engingcore::InternalVoteEngine;
 
     #[pallet::config]
-    pub trait Config: frame_system::Config + engingcore::Config {
+    pub trait Config: frame_system::Config {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
-
-        /// 链上基础货币。 / The base currency on the chain.
         type Currency: Currency<Self::AccountId>;
-
-        /// 内部投票引擎。 / Internal voting engine.
-        type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
-
-        /// 机构岗位业务授权真源；个人多签不经过该接口。 / The business authorization of institutional positions is the real source; personal multi-signing does not go through this interface.
-        type InstitutionRoleAuthorization: entitybase::InstitutionRoleAuthorizationQuery<
-            Self::AccountId,
-        >;
-
-        /// 机构有效人员快照，只读复用现有提供器，不解释模块业务权限。 / The snapshot of the effective personnel of the institution is read-only and reused by the existing provider, and does not explain the business permissions of the module.
-        type InstitutionRoleProvider: engingcore::InstitutionRoleProvider<Self::AccountId>;
-
-        /// 资金白名单检查器。 / Fund whitelist checker.
-        type InstitutionAsset: primitives::institution_asset::InstitutionAsset<Self::AccountId>;
-
-        /// 资金源保护检查器。 / Fund source protection checker.
-        type ProtectedSourceChecker: ProtectedSourceChecker<Self::AccountId>;
-
-        /// 备注最大长度 / Note the maximum length
         #[pallet::constant]
         type MaxRemarkLen: Get<u32>;
-
-        /// 投票通过后的链上交易费统一执行器。 / The on-chain transaction fee unified actuator after the vote is passed.
-        type OnchainFeeCharger: primitives::fee_policy::OnchainFeeCharger<
-            Self::AccountId,
-            BalanceOf<Self>,
-        >;
-
-        /// 个人多签账户状态与管理员配置查询,由 personal 直接提供。 / Personal multi-sign account status and administrator configuration query are directly provided by personal.
-        type PersonalQuery: personal::traits::PersonalMultisigQuery<Self::AccountId>;
-
-        /// 注册机构账户状态与管理员配置查询,由 runtime 聚合 public/private 生命周期模块提供。 / The account status of the registered institution and the administrator configuration query are provided by the runtime aggregation public/private lifecycle module.
-        type InstitutionQuery: entitybase::InstitutionMultisigQuery<Self::AccountId>;
-
-        /// Weight 配置 / Weight configuration
+        type PaymentPolicy: InstitutionPaymentPolicy<Self::AccountId>;
+        #[cfg(feature = "runtime-benchmarks")]
+        type BenchmarkSetup: crate::BenchmarkSetup<Self::AccountId>;
         type WeightInfo: crate::weights::WeightInfo;
     }
 
     #[pallet::pallet]
     pub struct Pallet<T>(_);
 
-    // 活跃提案数限制已移至 engingcore::active_proposal_limit 全局管控。 / The limit of the number of active proposals has been moved to engingcore::active_proposal_limit global control.
-    // 提案业务数据和元数据已统一存储到 engingcore（ProposalData / ProposalMeta）。 / Proposal business data and metadata have been stored in engingcore (ProposalData / ProposalMeta).
-
-    /// 安全基金转账提案动作存储。 / Safety fund transfer proposal action storage.
+    /// 旧安全基金提案历史，由归档读取。 / Archived proposals used by historical reads.
     #[pallet::storage]
     #[pallet::getter(fn funds_safety_action)]
     pub type SafetyFundProposalActions<T: Config> = StorageMap<
@@ -157,10 +94,32 @@ pub mod pallet {
         OptionQuery,
     >;
 
+    #[pallet::storage]
+    pub type NextPaymentId<T: Config> = StorageValue<_, u128>;
+
+    #[pallet::storage]
+    pub type InstitutionPaymentRequests<T: Config> = StorageDoubleMap<
+        _,
+        Blake2_128Concat,
+        CidNumber,
+        Twox64Concat,
+        u128,
+        PaymentRequest<T::AccountId, BlockNumberFor<T>>,
+        OptionQuery,
+    >;
+
+    #[pallet::storage]
+    pub type InstitutionPaymentCount<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumber, u64, ValueQuery>;
+
+    #[pallet::storage]
+    pub type InstitutionPaymentByNumber<T: Config> =
+        StorageDoubleMap<_, Blake2_128Concat, CidNumber, Twox64Concat, u64, u128>;
+
     #[pallet::event]
     #[pallet::generate_deposit(pub(super) fn deposit_event)]
     pub enum Event<T: Config> {
-        /// 转账提案已创建。citizenapp 可扫描此事件展示投票详情。 / The transfer proposal has been created. Citizenapp can scan this event to display the voting details.
+        /// 旧版转账提案事件，供历史区块解码。 / Legacy transfer proposal event for decoding historical blocks.
         TransferProposed {
             proposal_id: u128,
             institution_code: InstitutionCode,
@@ -179,7 +138,7 @@ pub mod pallet {
             proposal_id: u128,
             funding_account_id: T::AccountId,
         },
-        /// 转账已执行（投票通过后自动触发，含手续费分账） / The transfer has been executed (automatically triggered after the vote is passed, including the handling fee)
+        /// 付款已执行，含手续费。 / The payment settled, including its fee.
         TransferExecuted {
             proposal_id: u128,
             funding_account_id: T::AccountId,
@@ -188,7 +147,7 @@ pub mod pallet {
             amount: BalanceOf<T>,
             fee: BalanceOf<T>,
         },
-        /// 安全基金转账提案已创建。 / The safety fund transfer proposal has been created.
+        /// 旧版安全基金提案事件，供历史区块解码。 / Legacy safety fund proposal event for decoding historical blocks.
         SafetyFundTransferProposed {
             proposal_id: u128,
             actor_cid_number: CidNumber,
@@ -208,696 +167,289 @@ pub mod pallet {
             amount: BalanceOf<T>,
             fee: BalanceOf<T>,
         },
-        /// 安全基金投票通过但执行失败 / Safety fund voted through but failed to execute
+        /// 旧版安全基金执行失败事件，供历史区块解码。 / Legacy safety fund settlement failure event for decoding historical blocks.
         SafetyFundExecutionFailed { proposal_id: u128 },
+        PaymentRequested {
+            institution: CidNumber,
+            payment_id: u128,
+            person: CidNumber,
+            required: u32,
+        },
+        PaymentSigned {
+            institution: CidNumber,
+            payment_id: u128,
+            person: CidNumber,
+            signed: u32,
+        },
     }
 
     #[pallet::error]
     pub enum Error<T> {
-        /// 资金账户不属于有效机构或个人多签账户。 / The fund account is not a valid institution or individual multi-signing account.
-        InvalidInstitution,
-        /// 调用者声明的机构码与资金账户实际分类不一致。 / The institutional code declared by the caller is inconsistent with the actual classification of the fund account.
-        InstitutionCodeMismatch,
-        /// 调用者不是该多签资金账户的管理员。 / The caller is not the administrator of the multi-sign fund account.
         UnauthorizedAdmin,
-        /// 资金账户保护检查未通过（如冻结期间禁止支出）。 / The fund account protection check failed (such as prohibiting spending during the freeze period).
-        InstitutionSpendNotAllowed,
-        /// 转账金额不能为零。 / The transfer amount cannot be zero.
-        ZeroAmount,
-        /// 转账金额低于 ED（存在性保证金），收款地址可能无法创建。 / If the transfer amount is lower than ED (existence margin), the receiving address may not be created.
-        AmountBelowExistentialDeposit,
-        /// 不允许转账给转出资金账户自身。 / It is not allowed to transfer money to the transferred funds account itself.
-        SelfTransferNotAllowed,
-        /// 收款地址是受保护地址（如质押地址），不允许作为收款方。 / The collection address is a protected address (such as a pledge address) and is not allowed to be used as a payee.
-        BeneficiaryIsProtectedAddress,
-        /// 提案动作数据未找到或解码失败。 / The proposal action data was not found or decoding failed.
-        ProposalActionNotFound,
-        /// 机构账户地址解码失败。 / The decoding of the institutional account address failed.
-        InstitutionAccountDecodeFailed,
-        /// 资金账户余额不足（需 amount + fee + ED）。 / The balance of the fund account is insufficient (amount + fee + ED is required).
-        InsufficientBalance,
-        /// 提案未达到通过状态，不可执行。 / The proposal has not reached the status of approval and cannot be implemented.
-        ProposalNotPassed,
-        /// 链上转账操作失败。 / The on-chain transfer operation failed.
-        TransferFailed,
-        /// 安全基金提案未找到。 / The safety fund proposal has not been found.
-        SafetyFundProposalNotFound,
-        /// 安全基金余额不足。 / The balance of the safety fund is insufficient.
-        SafetyFundInsufficientBalance,
-        /// 安全基金提案未通过。 / The safety fund proposal was not approved.
-        SafetyFundProposalNotPassed,
+        InvalidInstitution,
+        TooFewAccountAdministrators,
+        InvalidRoster,
+        RosterChanged,
+        PaymentMissing,
+        PaymentMismatch,
+        AlreadySigned,
+        AlreadyExecuted,
+        InvalidExpiry,
+        PaymentIdExhausted,
+        InvalidAmount,
+        InvalidRemark,
     }
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
-        /// 发起多签资金账户转账提案。 / Launch a multi-sign fund account transfer proposal.
+        /// 发起普通机构付款。 / Start a native institution payment.
         #[pallet::call_index(0)]
-        #[pallet::weight(Pallet::<T>::transfer_weight(&actor_cid_number))]
+        #[pallet::weight(T::WeightInfo::propose_transfer().max(Pallet::<T>::payment_weight()))]
+        #[frame_support::transactional]
         pub fn propose_transfer(
             origin: OriginFor<T>,
             actor_cid_number: Option<CidNumber>,
-            proposer_role_code: Option<RoleCode>,
+            proposer_role_code: Option<engingcore::RoleCode>,
             funding_account_id: T::AccountId,
             beneficiary_account_id: T::AccountId,
             amount: BalanceOf<T>,
             remark: BoundedVec<u8, T::MaxRemarkLen>,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
-
-            ensure!(amount > Zero::zero(), Error::<T>::ZeroAmount);
-            let (institution_code, subject_cid_numbers) =
-                Self::resolve_funding_authority(actor_cid_number.as_ref(), &funding_account_id)?;
-            if actor_cid_number.is_none() {
-                ensure!(proposer_role_code.is_none(), Error::<T>::UnauthorizedAdmin);
-                ensure!(
-                    <T as engingcore::Config>::InternalVoteProvider::is_personal_admin(
-                        funding_account_id.clone(),
-                        &who,
-                    ),
-                    Error::<T>::UnauthorizedAdmin
-                );
-            }
             ensure!(
-                <T as Config>::InstitutionAsset::can_spend(
-                    &funding_account_id,
-                    InstitutionAssetAction::MultisigTransferExecute,
-                ),
-                Error::<T>::InstitutionSpendNotAllowed
-            );
-
-            // 转账金额必须 >= ED，防止收款地址不存在时创建失败 / The transfer amount must be >= ED to prevent the failure of creation when the receiving address does not exist.
-            let ed = <T as Config>::Currency::minimum_balance();
-            ensure!(amount >= ed, Error::<T>::AmountBelowExistentialDeposit);
-
-            // 不允许自转账 / Self-transfer is not allowed.
-            ensure!(
-                beneficiary_account_id != funding_account_id,
-                Error::<T>::SelfTransferNotAllowed
-            );
-
-            // 不允许转到受保护地址（质押地址） / It is not allowed to transfer to a protected address (pledge address)
-            ensure!(
-                !<T as Config>::ProtectedSourceChecker::is_protected(&beneficiary_account_id,),
-                Error::<T>::BeneficiaryIsProtectedAddress
-            );
-
-            // 活跃提案数由 engingcore 在 create_internal_proposal 中统一检查 / The number of active proposals is checked by engingcore in create_internal_proposal.
-
-            ensure!(
-                Self::has_transfer_balance(&funding_account_id, amount, !remark.is_empty()),
-                Error::<T>::InsufficientBalance
-            );
-
-            let action = TransferAction {
-                actor_cid_number: actor_cid_number.clone(),
-                funding_account_id: funding_account_id.clone(),
-                beneficiary_account_id: beneficiary_account_id.clone(),
-                amount,
-                remark: remark.clone(),
-                proposer_account_id: who.clone(),
-            };
-            let mut encoded = sp_runtime::Vec::from(crate::MODULE_TAG);
-            encoded.extend_from_slice(&action.encode());
-            // 创建提案时同步写入 owner/data/meta，禁止后续跨模块覆写业务数据。 / When creating a proposal, write owner/data/meta synchronously, and prohibit subsequent cross-module overwriting of business data.
-            let proposal_id = if let Some(cid_number) = actor_cid_number.as_ref() {
-                let role_code = proposer_role_code
+                proposer_role_code
                     .as_ref()
-                    .ok_or(Error::<T>::UnauthorizedAdmin)?;
-                let vote_plan = Self::build_institution_vote_plan(
-                    &who,
-                    cid_number.as_slice(),
-                    role_code.as_slice(),
-                    entitybase::business_action::ACTION_MULTISIG_TRANSFER,
-                    &encoded,
-                )?;
-                <T as Config>::InternalVoteEngine::create_institution_proposal_with_data(
-                    who.clone(),
-                    institution_code,
-                    cid_number.to_vec(),
-                    Some(funding_account_id.clone()),
-                    subject_cid_numbers,
-                    vote_plan,
-                    encoded,
-                )?
-            } else {
-                <T as Config>::InternalVoteEngine::create_personal_proposal_with_data(
-                    who.clone(),
-                    funding_account_id.clone(),
-                    crate::MODULE_TAG,
-                    encoded,
-                )?
+                    .is_some_and(|role| role.as_slice()
+                        == primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR),
+                Error::<T>::UnauthorizedAdmin
+            );
+            let institution = actor_cid_number.ok_or(Error::<T>::InvalidInstitution)?;
+            let payment = InstitutionPayment {
+                kind: InstitutionPaymentKind::Native,
+                institution,
+                source: funding_account_id,
+                recipient: beneficiary_account_id,
+                amount: amount.saturated_into(),
+                remark: PaymentRemark::try_from(remark.into_inner())
+                    .map_err(|_| Error::<T>::InvalidRemark)?,
             };
-
-            // 从投票引擎回读 proposal.end 作为 expires_at,供 citizenapp 倒计时。 / Read proposal.end back from the voting engine as expires_at for citizenapp countdown.
-            let expires_at = engingcore::Pallet::<T>::proposals(proposal_id)
-                .map(|p| p.end)
-                .ok_or(Error::<T>::ProposalActionNotFound)?;
-
-            Self::deposit_event(Event::<T>::TransferProposed {
-                proposal_id,
-                institution_code,
-                actor_cid_number,
-                proposer_account_id: who,
-                funding_account_id,
-                beneficiary_account_id,
-                amount,
-                remark,
-                expires_at,
-            });
-            Ok(())
+            <Self as InstitutionPayments<T::AccountId>>::start(who, payment).map(|_| ())
         }
 
-        /// 发起国家储委会安全基金转账提案（内部投票）。 / Launch the National Reserve Commission safety fund transfer proposal (internal voting).
-        ///
-        /// 从安全基金账户（`SAFETY_FUND_ACCOUNT`）向指定收款地址转账。 / Transfer money from the safety fund account (`SAFETY_FUND_ACCOUNT`) to the designated collection address.
-        /// 仅国家储委会委员岗位有效任职人可发起。 / Only those who are active in the position of members of the National Reserve Committee can initiate it.
+        /// 发起安全基金付款。 / Start a safety fund payment.
         #[pallet::call_index(1)]
-        #[pallet::weight(<T as Config>::WeightInfo::propose_safety_fund_transfer())]
+        #[pallet::weight(T::WeightInfo::propose_safety_fund_transfer().max(Pallet::<T>::payment_weight()))]
+        #[frame_support::transactional]
         pub fn propose_safety_fund_transfer(
             origin: OriginFor<T>,
             actor_cid_number: CidNumber,
-            proposer_role_code: RoleCode,
+            proposer_role_code: engingcore::RoleCode,
             institution_account_id: T::AccountId,
             beneficiary_account_id: T::AccountId,
             amount: BalanceOf<T>,
             remark: BoundedVec<u8, T::MaxRemarkLen>,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
-            ensure!(amount > Zero::zero(), Error::<T>::ZeroAmount);
-
-            // 安全基金业务永久绑定国家储委会及其委员岗位权限。 / The safety fund business is permanently bound to the authority of the National Reserve Committee and its members.
             ensure!(
-                actor_cid_number == nrc_cid(),
-                Error::<T>::InvalidInstitution
+                proposer_role_code.as_slice() == primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR,
+                Error::<T>::UnauthorizedAdmin
             );
-            let expected_safety_fund = Self::decode_institution_account(&SAFETY_FUND_ACCOUNT)?;
-            ensure!(
-                institution_account_id == expected_safety_fund,
-                Error::<T>::InvalidInstitution
-            );
-            // 验证安全基金账户余额 / Verify the safety fund account balance
-            ensure!(
-                <T as Config>::InstitutionAsset::can_spend(
-                    &institution_account_id,
-                    InstitutionAssetAction::NrcSafetyFundTransfer,
-                ),
-                Error::<T>::InstitutionSpendNotAllowed
-            );
-
-            ensure!(
-                beneficiary_account_id != institution_account_id,
-                Error::<T>::SelfTransferNotAllowed
-            );
-            ensure!(
-                Self::has_transfer_balance(&institution_account_id, amount, !remark.is_empty()),
-                Error::<T>::SafetyFundInsufficientBalance
-            );
-
-            let proposal_data = sp_runtime::Vec::from(SAFETY_FUND_OWNER_DATA);
-            let vote_plan = Self::build_institution_vote_plan(
-                &who,
-                actor_cid_number.as_slice(),
-                proposer_role_code.as_slice(),
-                entitybase::business_action::ACTION_SAFETY_FUND_TRANSFER,
-                &proposal_data,
-            )?;
-            let proposal_id =
-                <T as Config>::InternalVoteEngine::create_institution_proposal_with_data(
-                    who.clone(),
-                    NRC,
-                    actor_cid_number.to_vec(),
-                    Some(institution_account_id.clone()),
-                    vec![actor_cid_number.to_vec()],
-                    vote_plan,
-                    proposal_data,
-                )?;
-
-            SafetyFundProposalActions::<T>::insert(
-                proposal_id,
-                SafetyFundAction {
-                    actor_cid_number: actor_cid_number.clone(),
-                    institution_account_id: institution_account_id.clone(),
-                    beneficiary_account_id: beneficiary_account_id.clone(),
-                    amount,
-                    remark: remark.clone(),
-                    proposer_account_id: who.clone(),
-                },
-            );
-
-            // 从投票引擎回读 proposal.end 作为 expires_at。 / Read proposal.end from the voting engine as expires_at.
-            let expires_at = engingcore::Pallet::<T>::proposals(proposal_id)
-                .map(|p| p.end)
-                .ok_or(Error::<T>::SafetyFundProposalNotFound)?;
-
-            Self::deposit_event(Event::SafetyFundTransferProposed {
-                proposal_id,
-                actor_cid_number,
-                proposer_account_id: who,
-                institution_account_id,
-                beneficiary_account_id,
-                amount,
-                remark,
-                expires_at,
-            });
-            Ok(())
+            let payment = InstitutionPayment {
+                kind: InstitutionPaymentKind::SafetyFund,
+                institution: actor_cid_number,
+                source: institution_account_id,
+                recipient: beneficiary_account_id,
+                amount: amount.saturated_into(),
+                remark: PaymentRemark::try_from(remark.into_inner())
+                    .map_err(|_| Error::<T>::InvalidRemark)?,
+            };
+            <Self as InstitutionPayments<T::AccountId>>::start(who, payment).map(|_| ())
         }
 
-        // call_index 2/3/4/5 永久保留空位,不复用。 / call_index 2/3/4/5 Permanently leave blank and do not reuse.
+        /// 发起付款并记录第一位账户管理员的签名。 / Start a payment and record the first signature.
+        #[pallet::call_index(2)]
+        #[pallet::weight(Pallet::<T>::payment_weight())]
+        #[frame_support::transactional]
+        pub fn start_payment(
+            origin: OriginFor<T>,
+            payment: InstitutionPayment<T::AccountId>,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            <Self as InstitutionPayments<T::AccountId>>::start(who, payment).map(|_| ())
+        }
+
+        /// 独立确认完整付款对象。达到门槛的签名与划款在同一事务中执行。 / Confirm the exact payment and settle atomically at quorum.
+        #[pallet::call_index(3)]
+        #[pallet::weight(Pallet::<T>::payment_weight())]
+        #[frame_support::transactional]
+        pub fn sign_payment(
+            origin: OriginFor<T>,
+            payment_id: u128,
+            payment: InstitutionPayment<T::AccountId>,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            let institution = &payment.institution;
+            InstitutionPaymentRequests::<T>::try_mutate(institution, payment_id, |stored| {
+                let request = stored.as_mut().ok_or(Error::<T>::PaymentMissing)?;
+                ensure!(request.payment == payment, Error::<T>::PaymentMismatch);
+                ensure!(request.executed_at.is_none(), Error::<T>::AlreadyExecuted);
+                let now = frame_system::Pallet::<T>::block_number();
+                ensure!(now < request.expires_at, Error::<T>::InvalidExpiry);
+                let (person, hash, required) = Self::signer_and_roster(&who, institution)?;
+                ensure!(
+                    request.roster_hash == hash && request.required == required,
+                    Error::<T>::RosterChanged
+                );
+                ensure!(
+                    !request.signers.contains(&person),
+                    Error::<T>::AlreadySigned
+                );
+                T::PaymentPolicy::check(&payment)?;
+                request
+                    .signers
+                    .try_push(person.clone())
+                    .map_err(|_| Error::<T>::InvalidRoster)?;
+                let signed = request.signers.len() as u32;
+                Self::deposit_event(Event::PaymentSigned {
+                    institution: institution.clone(),
+                    payment_id,
+                    person,
+                    signed,
+                });
+                if signed == required {
+                    let (fee_payer, fee) = T::PaymentPolicy::execute(payment_id, &payment)?;
+                    request.executed_at = Some(now);
+                    Self::deposit_event(Event::TransferExecuted {
+                        proposal_id: payment_id,
+                        funding_account_id: payment.source.clone(),
+                        fee_payer,
+                        beneficiary_account_id: payment.recipient.clone(),
+                        amount: payment.amount.saturated_into(),
+                        fee: fee.saturated_into(),
+                    });
+                }
+                Ok(())
+            })
+        }
     }
 
     impl<T: Config> Pallet<T> {
-        /// 机构资金提案按实际冻结岗位和人员计入读取预算，不按机构类别遗漏快照成本。
-        pub fn transfer_weight(cid: &Option<CidNumber>) -> frame_support::weights::Weight {
-            let base = <T as Config>::WeightInfo::propose_transfer();
-            cid.as_ref().map_or(base, |cid| Self::funds_weight(cid, entitybase::business_action::ACTION_MULTISIG_TRANSFER, base))
+        fn payment_weight() -> Weight {
+            T::DbWeight::get()
+                .reads_writes(70, 36)
+                .saturating_add(Weight::from_parts(1_200_000_000, 850_000))
         }
 
-        fn funds_weight(cid: &CidNumber, action_code: u32, base: frame_support::weights::Weight) -> frame_support::weights::Weight {
-            use engingcore::InstitutionRoleProvider as _;
-            use entitybase::InstitutionRoleAuthorizationQuery as _;
-            let action = entitybase::BusinessActionId { module_tag: crate::MODULE_TAG.to_vec(), action_code };
-            let roles = T::InstitutionRoleAuthorization::role_subjects_with_permission(
-                cid, &action, entitybase::RolePermissionOperation::Vote);
-            let persons = roles.iter().fold(0u32, |n, role| n.saturating_add(
-                T::InstitutionRoleProvider::active_persons_for_role(cid, &role.role_code).len() as u32));
-            base.saturating_add(<T as Config>::WeightInfo::institution_snapshot(roles.len() as u32, persons))
-        }
-
-        fn decode_institution_account(raw: &[u8; 32]) -> Result<T::AccountId, Error<T>> {
-            decode_raw_account::<T>(raw).ok_or(Error::<T>::InstitutionAccountDecodeFailed)
-        }
-
-        fn resolve_funding_authority(
-            actor_cid_number: Option<&CidNumber>,
-            funding_account_id: &T::AccountId,
-        ) -> Result<(InstitutionCode, Vec<Vec<u8>>), Error<T>> {
-            use entitybase::InstitutionMultisigQuery;
-            use personal::traits::PersonalMultisigQuery;
-
-            let Some(cid_number) = actor_cid_number else {
-                ensure!(
-                    <T as Config>::PersonalQuery::is_active(funding_account_id),
-                    Error::<T>::InvalidInstitution
-                );
-                return Ok((PMUL, Vec::new()));
-            };
-
-            ensure!(
-                <T as Config>::InstitutionQuery::account_exists(funding_account_id),
-                Error::<T>::InvalidInstitution
-            );
-            let stored_cid = <T as Config>::InstitutionQuery::lookup_cid(funding_account_id)
-                .ok_or(Error::<T>::InvalidInstitution)?;
-            ensure!(
-                stored_cid.as_slice() == cid_number.as_slice(),
-                Error::<T>::InvalidInstitution
-            );
-            let cid_text = core::str::from_utf8(cid_number.as_slice())
-                .map_err(|_| Error::<T>::InvalidInstitution)?;
-            let institution_code =
-                institution_code_from_cid_number(cid_text).ok_or(Error::<T>::InvalidInstitution)?;
-            let stored_code = <T as Config>::InstitutionQuery::lookup_org(funding_account_id)
-                .ok_or(Error::<T>::InvalidInstitution)?;
-            ensure!(
-                stored_code == institution_code,
-                Error::<T>::InstitutionCodeMismatch
-            );
-            Ok((institution_code, vec![cid_number.to_vec()]))
-        }
-
-        fn build_institution_vote_plan(
+        fn signer_and_roster(
             who: &T::AccountId,
-            cid_number: &[u8],
-            proposer_role_code: &[u8],
-            action_code: u32,
-            proposal_data: &[u8],
-        ) -> Result<VotePlanOf<T::AccountId>, sp_runtime::DispatchError> {
-            use entitybase::{InstitutionRoleAuthorizationQuery, RolePermissionOperation};
-
-            let action_id = BusinessActionId {
-                module_tag: crate::MODULE_TAG.to_vec(),
-                action_code,
-            };
-            let proposer_account_id = entitybase::RoleSubject {
-                cid_number: cid_number.to_vec(),
-                role_code: proposer_role_code.to_vec(),
-            };
+            institution: &CidNumber,
+        ) -> Result<(CidNumber, [u8; 32], u32), sp_runtime::DispatchError> {
+            let person = T::PaymentPolicy::person(who).ok_or(Error::<T>::UnauthorizedAdmin)?;
+            let mut roster = T::PaymentPolicy::roster(institution);
             ensure!(
-                T::InstitutionRoleAuthorization::is_authorized(
-                    who,
-                    &proposer_account_id,
-                    &action_id,
-                    RolePermissionOperation::Propose,
-                ),
+                roster.len() <= MAX_SIGNERS as usize,
+                Error::<T>::InvalidRoster
+            );
+            ensure!(roster.len() >= 3, Error::<T>::TooFewAccountAdministrators);
+            roster.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+            ensure!(
+                roster.windows(2).all(|pair| pair[0].0 != pair[1].0),
+                Error::<T>::InvalidRoster
+            );
+            ensure!(
+                roster
+                    .binary_search_by(|entry| entry.0.cmp(&person))
+                    .is_ok(),
                 Error::<T>::UnauthorizedAdmin
             );
-            let ordinary = primitives::cid::number::parse_cid_number_parts_bytes(cid_number)
-                .is_ok_and(|parts| {
-                    entitybase::business_action::is_ordinary_institution(
-                        parts.institution,
-                        cid_number,
-                    )
-                });
-            let voter_subjects = T::InstitutionRoleAuthorization::role_subjects_with_permission(
-                cid_number,
-                &action_id,
-                RolePermissionOperation::Vote,
-            )
-            .into_iter()
-            .filter(|role| {
-                use engingcore::InstitutionRoleProvider as _;
-                !ordinary
-                    || !T::InstitutionRoleProvider::active_persons_for_role(
-                        cid_number,
-                        &role.role_code,
-                    )
-                    .is_empty()
-            })
-            .map(|role| {
-                Ok(AuthorizationSubject::Institution(RoleSubject {
-                    cid_number: CidNumber::try_from(role.cid_number)
-                        .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
-                    role_code: RoleCode::try_from(role.role_code)
-                        .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
-                }))
-            })
-            .collect::<Result<Vec<_>, sp_runtime::DispatchError>>()?;
-            let owner: frame_support::BoundedVec<
-                u8,
-                frame_support::traits::ConstU32<{ entitybase::BUSINESS_MODULE_TAG_MAX_BYTES }>,
-            > = crate::MODULE_TAG
-                .to_vec()
-                .try_into()
-                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
-            VotePlanOf::<T::AccountId>::try_new(
-                BusinessActionId {
-                    module_tag: owner.clone(),
-                    action_code,
-                },
-                owner,
-                AuthorizationSubject::Institution(RoleSubject {
-                    cid_number: CidNumber::try_from(cid_number.to_vec())
-                        .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
-                    role_code: RoleCode::try_from(proposer_role_code.to_vec())
-                        .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
-                }),
-                voter_subjects,
-                VotingEngineKind::Internal,
-                sp_io::hashing::blake2_256(proposal_data),
-            )
-            .map_err(|_| engingcore::Error::<T>::InvalidVotePlan.into())
+            let hash = BlakeTwo256::hash_of(&roster).into();
+            Ok((person, hash, roster.len() as u32 / 2 + 1))
         }
 
-        /// 复核内部投票提案与具体资金业务的完整绑定。 / Review the complete binding of the internal voting proposal with the specific capital business.
-        ///
-        /// 投票引擎只证明内部投票已经通过；资金模块仍须证明通过的是当前机构、 / The voting engine only proves that the internal vote has been passed; the fund module still needs to prove that the current institution has been passed,
-        /// 当前账户和当前 CID 的本模块提案。自动执行与统一重试共用本校验。 / This module proposal of the current account and the current CID. Automatic execution and unified retry share the main test.
-        fn ensure_internal_business_proposal(
-            proposal_id: u128,
-            institution_code: InstitutionCode,
-            actor_cid_number: Option<&CidNumber>,
-            funding_account_id: &T::AccountId,
-            subject_cid_numbers: &[Vec<u8>],
+        fn open_payment(
+            who: T::AccountId,
+            payment: InstitutionPayment<T::AccountId>,
+            expires_at: BlockNumberFor<T>,
         ) -> DispatchResult {
-            let proposal = engingcore::Pallet::<T>::proposals(proposal_id)
-                .ok_or(Error::<T>::ProposalActionNotFound)?;
+            use sp_runtime::traits::Zero;
+            let now = frame_system::Pallet::<T>::block_number();
+            ensure!(expires_at > now, Error::<T>::InvalidExpiry);
+            let amount: BalanceOf<T> = payment.amount.saturated_into();
             ensure!(
-                engingcore::Pallet::<T>::is_callback_execution_scope(proposal_id)
-                    && engingcore::Pallet::<T>::is_proposal_owner(proposal_id, crate::MODULE_TAG,)
-                    && proposal.kind == PROPOSAL_KIND_INTERNAL
-                    && proposal.stage == STAGE_INTERNAL
-                    && proposal.status == STATUS_PASSED
-                    && proposal.internal_code == Some(institution_code)
-                    && proposal.actor_cid_number.as_ref() == actor_cid_number
-                    && proposal.execution_account_id.as_ref() == Some(funding_account_id)
-                    && proposal.subject_cid_numbers.len() == subject_cid_numbers.len()
-                    && subject_cid_numbers.iter().all(|expected| {
-                        proposal
-                            .subject_cid_numbers
-                            .iter()
-                            .any(|actual| actual.as_slice() == expected.as_slice())
-                    }),
-                Error::<T>::ProposalNotPassed
+                !amount.is_zero() && amount.saturated_into::<u128>() == payment.amount,
+                Error::<T>::InvalidAmount
             );
-            Ok(())
-        }
-
-        /// 资金账户同时承担本金、执行费，并保留最低余额。 / The funding account covers the principal and execution fee and retains the minimum balance.
-        fn has_transfer_balance(
-            source: &T::AccountId,
-            amount: BalanceOf<T>,
-            has_remark: bool,
-        ) -> bool {
-            let fee: BalanceOf<T> =
-                primitives::fee_policy::calculate_transfer_fee(amount.saturated_into(), has_remark)
-                    .saturated_into();
-            amount
-                .checked_add(&fee)
-                .and_then(|total| total.checked_add(&<T as Config>::Currency::minimum_balance()))
-                .is_some_and(|required| <T as Config>::Currency::free_balance(source) >= required)
-        }
-
-        /// 全额扣费、分账及本金转账共用一个事务。 / Charge the full fee, distribute it, and transfer principal in one transaction.
-        fn execute_transfer(
-            source: &T::AccountId,
-            beneficiary: &T::AccountId,
-            amount: BalanceOf<T>,
-            has_remark: bool,
-        ) -> Result<BalanceOf<T>, DispatchError> {
-            frame_support::storage::with_storage_layer(|| {
-                let fee = <T as Config>::OnchainFeeCharger::charge(source, amount, has_remark)?;
-                <T as Config>::Currency::transfer(
-                    source,
-                    beneficiary,
-                    amount,
-                    ExistenceRequirement::KeepAlive,
-                )?;
-                Ok(fee)
-            })
-        }
-
-        pub(crate) fn try_execute_safety_fund_from_callback(proposal_id: u128) -> DispatchResult {
-            let action = SafetyFundProposalActions::<T>::get(proposal_id)
-                .ok_or(Error::<T>::SafetyFundProposalNotFound)?;
-
-            Self::ensure_internal_business_proposal(
-                proposal_id,
-                NRC,
-                Some(&action.actor_cid_number),
-                &action.institution_account_id,
-                &[action.actor_cid_number.to_vec()],
-            )
-            .map_err(|_| Error::<T>::SafetyFundProposalNotPassed)?;
-
-            let safety_fund_account = T::AccountId::decode(&mut &SAFETY_FUND_ACCOUNT[..])
-                .map_err(|_| Error::<T>::InstitutionAccountDecodeFailed)?;
-            ensure!(
-                action.actor_cid_number == nrc_cid()
-                    && action.institution_account_id == safety_fund_account,
-                Error::<T>::InvalidInstitution
+            let (person, roster_hash, required) =
+                Self::signer_and_roster(&who, &payment.institution)?;
+            T::PaymentPolicy::check(&payment)?;
+            let id = NextPaymentId::<T>::get().unwrap_or(FIRST_PAYMENT_ID);
+            let next = id.checked_add(1).ok_or(Error::<T>::PaymentIdExhausted)?;
+            let institution = payment.institution.clone();
+            let mut signers = BoundedVec::default();
+            signers
+                .try_push(person.clone())
+                .map_err(|_| Error::<T>::InvalidRoster)?;
+            let number = InstitutionPaymentCount::<T>::get(&institution)
+                .checked_add(1)
+                .ok_or(Error::<T>::PaymentIdExhausted)?;
+            InstitutionPaymentRequests::<T>::insert(
+                &institution,
+                id,
+                PaymentRequest {
+                    payment,
+                    roster_hash,
+                    required,
+                    expires_at,
+                    signers,
+                    executed_at: None,
+                },
             );
-
-            ensure!(
-                <T as Config>::InstitutionAsset::can_spend(
-                    &safety_fund_account,
-                    InstitutionAssetAction::NrcSafetyFundTransfer,
-                ),
-                Error::<T>::InstitutionSpendNotAllowed
-            );
-
-            ensure!(
-                action.beneficiary_account_id != safety_fund_account,
-                Error::<T>::SelfTransferNotAllowed
-            );
-            let has_remark = !action.remark.is_empty();
-            ensure!(
-                Self::has_transfer_balance(&safety_fund_account, action.amount, has_remark),
-                Error::<T>::SafetyFundInsufficientBalance
-            );
-            let fee = Self::execute_transfer(
-                &safety_fund_account,
-                &action.beneficiary_account_id,
-                action.amount,
-                has_remark,
-            )
-            .map_err(|_| Error::<T>::SafetyFundInsufficientBalance)?;
-
-            Self::deposit_event(Event::SafetyFundTransferExecuted {
-                proposal_id,
-                fee_payer: safety_fund_account,
-                beneficiary_account_id: action.beneficiary_account_id,
-                amount: action.amount,
-                fee,
-            });
-
-            Ok(())
-        }
-
-        pub(crate) fn try_execute_transfer_from_callback(proposal_id: u128) -> DispatchResult {
-            let raw = engingcore::Pallet::<T>::get_proposal_data(proposal_id)
-                .ok_or(Error::<T>::ProposalActionNotFound)?;
-            let tag = crate::MODULE_TAG;
-            ensure!(
-                raw.len() >= tag.len() && &raw[..tag.len()] == tag,
-                Error::<T>::ProposalActionNotFound
-            );
-            let action = TransferAction::<T::AccountId, BalanceOf<T>, T::MaxRemarkLen>::decode(
-                &mut &raw[tag.len()..],
-            )
-            .map_err(|_| Error::<T>::ProposalActionNotFound)?;
-            let (institution_code, subject_cid_numbers) = Self::resolve_funding_authority(
-                action.actor_cid_number.as_ref(),
-                &action.funding_account_id,
-            )?;
-            Self::ensure_internal_business_proposal(
-                proposal_id,
-                institution_code,
-                action.actor_cid_number.as_ref(),
-                &action.funding_account_id,
-                &subject_cid_numbers,
-            )?;
-            ensure!(
-                <T as Config>::InstitutionAsset::can_spend(
-                    &action.funding_account_id,
-                    InstitutionAssetAction::MultisigTransferExecute,
-                ),
-                Error::<T>::InstitutionSpendNotAllowed
-            );
-            ensure!(action.amount > Zero::zero(), Error::<T>::ZeroAmount);
-            let ed = <T as Config>::Currency::minimum_balance();
-            ensure!(
-                action.amount >= ed,
-                Error::<T>::AmountBelowExistentialDeposit
-            );
-            ensure!(
-                action.beneficiary_account_id != action.funding_account_id,
-                Error::<T>::SelfTransferNotAllowed
-            );
-            ensure!(
-                !<T as Config>::ProtectedSourceChecker::is_protected(
-                    &action.beneficiary_account_id
-                ),
-                Error::<T>::BeneficiaryIsProtectedAddress
-            );
-
-            let has_remark = !action.remark.is_empty();
-            ensure!(
-                Self::has_transfer_balance(&action.funding_account_id, action.amount, has_remark),
-                Error::<T>::InsufficientBalance
-            );
-            let fee = Self::execute_transfer(
-                &action.funding_account_id,
-                &action.beneficiary_account_id,
-                action.amount,
-                has_remark,
-            )?;
-
-            Self::deposit_event(Event::<T>::TransferExecuted {
-                proposal_id,
-                fee_payer: action.funding_account_id.clone(),
-                funding_account_id: action.funding_account_id,
-                beneficiary_account_id: action.beneficiary_account_id,
-                amount: action.amount,
-                fee,
+            InstitutionPaymentCount::<T>::insert(&institution, number);
+            InstitutionPaymentByNumber::<T>::insert(&institution, number, id);
+            NextPaymentId::<T>::put(next);
+            Self::deposit_event(Event::PaymentRequested {
+                institution,
+                payment_id: id,
+                person,
+                required,
             });
             Ok(())
         }
-    }
-}
 
-// ──── 投票终态回调:把已通过的 转账及安全基金提案落地到链上 ──── / ──── Voting final callback: land approved transfer and safety fund proposals to the chain ────
-//
-// 统一状态机整改后业务模块不再持有独立 vote/finalize call,提案通过(或否决) / After the unified status machine is rectified, the business module will no longer hold an independent vote/finalize call, and the proposal will be approved (or vetoed)
-// 由投票引擎通过 [`engingcore::InternalVoteResultCallback`] 广播回来。 / Broadcast back by the voting engine through [`engingcore::InternalVoteResultCallback`].
-// 本 Executor 按 `MODULE_TAG` 前缀 + 独立存储键认领对应业务: / This Executor claims the corresponding business by pressing the prefix `MODULE_TAG` + independent storage key:
-// - `MODULE_TAG` 前缀 `multisig` → transfer / - `MODULE_TAG` prefix `multisig` → transfer
-// - `SafetyFundProposalActions[id]` 存在 → safety_fund / - `SafetyFundProposalActions[id]` existence → safety_fund
-//
-// 失败语义:执行失败发 ExecutionFailed 事件,提案保留 PASSED 状态,快照管理员 / Failure semantics: ExecutionFailed event is issued when the execution fails, the proposal keeps the PASSED status, snapshot administrator
-// 可通过 VotingEngine::retry_passed_proposal 手动重试,实际权限由 engingcore 统一校验。 / You can manually retry through VotingEngine::retry_passed_proposal, and the actual permission is verified by engingcore.
-pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
-
-impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
-    fn on_internal_vote_finalized(
-        proposal_id: u128,
-        approved: bool,
-    ) -> Result<ProposalExecutionOutcome, sp_runtime::DispatchError> {
-        let is_safety_fund = SafetyFundProposalActions::<T>::contains_key(proposal_id);
-        let is_transfer = !is_safety_fund
-            && engingcore::Pallet::<T>::get_proposal_data(proposal_id)
-                .and_then(|raw| {
-                    let mut payload = raw.strip_prefix(crate::MODULE_TAG)?;
-                    let action = TransferAction::<T::AccountId, BalanceOf<T>, T::MaxRemarkLen>::decode(&mut payload).ok()?;
-                    payload.is_empty().then_some(action)
-                })
-                .is_some();
-
-        if !is_transfer && !is_safety_fund {
-            return Ok(ProposalExecutionOutcome::Ignored);
-        }
-
-        if approved {
-            let exec_result = if is_transfer {
-                pallet::Pallet::<T>::try_execute_transfer_from_callback(proposal_id)
-            } else {
-                pallet::Pallet::<T>::try_execute_safety_fund_from_callback(proposal_id)
+        pub fn can_sign_payment(who: &T::AccountId, institution: &CidNumber, id: u128) -> bool {
+            let Some(request) = InstitutionPaymentRequests::<T>::get(institution, id) else {
+                return false;
             };
-            if let Err(_e) = exec_result {
-                // 执行失败:发事件,提案保留 PASSED,供 VotingEngine 统一重试入口处理。 / Execution failure: the event is issued, and the proposal is kept PASSED for VotingEngine to retry the entrance to process.
-                if is_transfer {
-                    if let Some(raw) = engingcore::Pallet::<T>::get_proposal_data(proposal_id) {
-                        if raw.len() >= crate::MODULE_TAG.len()
-                            && raw.starts_with(crate::MODULE_TAG)
-                        {
-                            if let Ok(action) = TransferAction::<
-                                T::AccountId,
-                                BalanceOf<T>,
-                                T::MaxRemarkLen,
-                            >::decode(
-                                &mut &raw[crate::MODULE_TAG.len()..]
-                            ) {
-                                pallet::Pallet::<T>::deposit_event(
-                                    pallet::Event::<T>::TransferExecutionFailed {
-                                        proposal_id,
-                                        funding_account_id: action.funding_account_id,
-                                    },
-                                );
-                            }
-                        }
-                    }
-                } else if is_safety_fund {
-                    pallet::Pallet::<T>::deposit_event(
-                        pallet::Event::<T>::SafetyFundExecutionFailed { proposal_id },
-                    );
-                }
-                return Ok(ProposalExecutionOutcome::RetryableFailed);
-            }
-            return Ok(ProposalExecutionOutcome::Executed);
-        } else {
-            // 否决:清理独立存储,避免僵尸数据。 / Veto: Clean up independent storage and avoid zombie data.
-            SafetyFundProposalActions::<T>::remove(proposal_id);
+            request.executed_at.is_none()
+                && frame_system::Pallet::<T>::block_number() < request.expires_at
+                && Self::signer_and_roster(who, institution).is_ok_and(
+                    |(person, hash, required)| {
+                        hash == request.roster_hash
+                            && required == request.required
+                            && !request.signers.contains(&person)
+                    },
+                )
+                && T::PaymentPolicy::check(&request.payment).is_ok()
         }
-        Ok(ProposalExecutionOutcome::Executed)
     }
 
-    fn execution_weight() -> frame_support::weights::Weight {
-        use crate::weights::WeightInfo;
-        <T as crate::pallet::Config>::WeightInfo::propose_transfer()
-            .max(<T as crate::pallet::Config>::WeightInfo::propose_safety_fund_transfer())
-    }
-
-    fn terminal_weight() -> frame_support::weights::Weight {
-        use crate::weights::WeightInfo;
-        <T as crate::pallet::Config>::WeightInfo::terminal_callback()
-    }
-
-    fn on_execution_failed_terminal(proposal_id: u128) -> DispatchResult {
-        // 普通转账仅依赖 ProposalData；安全基金还有独立动作存储，需要终态清理。 / Ordinary transfers only rely on ProposalData; safety fund has independent action storage, which requires final state cleaning.
-        SafetyFundProposalActions::<T>::remove(proposal_id);
-        Ok(())
+    impl<T: Config> InstitutionPayments<T::AccountId> for Pallet<T> {
+        fn start(
+            who: T::AccountId,
+            payment: InstitutionPayment<T::AccountId>,
+        ) -> Result<u128, sp_runtime::DispatchError> {
+            let now = frame_system::Pallet::<T>::block_number();
+            let id = NextPaymentId::<T>::get().unwrap_or(FIRST_PAYMENT_ID);
+            Self::open_payment(
+                who,
+                payment,
+                now.saturating_add(DEFAULT_LIFETIME.saturated_into()),
+            )?;
+            Ok(id)
+        }
     }
 }
 
 #[cfg(test)]
-#[path = "../tests/mod.rs"]
-mod tests;
+#[path = "../tests/signatures.rs"]
+mod signature_tests;

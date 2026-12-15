@@ -271,6 +271,14 @@ pub(crate) async fn health(State(state): State<AppState>) -> impl IntoResponse {
 
 pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
     vec![
+        modules::model::ModuleRoute::new("admin", "/api/admin/institution/local-roles",
+            &["GET"], get(crate::local_roles::list)),
+        modules::model::ModuleRoute::new("admin", "/api/admin/institution/local-roles/review",
+            &["POST"], post(crate::local_roles::review)),
+        modules::model::ModuleRoute::new("admin", "/api/admin/institution/local-roles/sign",
+            &["POST"], post(crate::local_roles::sign)),
+        modules::model::ModuleRoute::new("admin", "/api/admin/institution/local-roles/apply",
+            &["POST"], post(crate::local_roles::apply)),
         modules::model::ModuleRoute::new(
             "auth", "/api/personal/auth/check", &["GET"],
             get(authentication::personal::check),
@@ -417,7 +425,7 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
         modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/quote", &["POST"], post(institutions::quote_funds)),
         modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/prepare", &["POST"], post(institutions::prepare_funds)),
         modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/proposals", &["GET"], get(institutions::get_funds_proposals)),
-        modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/vote/prepare", &["POST"], post(institutions::prepare_funds_vote)),
+        modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/sign/prepare", &["POST"], post(institutions::prepare_funds_sign)),
         modules::model::ModuleRoute::new(
             "admin",
             "/api/institutions/{cid_number}/account/{account_name}",
@@ -470,6 +478,13 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
             get(crate::codes::china::admin::admin_china_towns),
         ),
         modules::model::ModuleRoute::new("public", "/api/health", &["GET"], get(health)),
+        modules::model::ModuleRoute::new(
+            "public",
+            "/api/client-diagnostics/module-load",
+            &["POST"],
+            post(crate::security::module_diagnostics::record)
+                .layer(axum::extract::DefaultBodyLimit::max(2048)),
+        ),
         modules::model::ModuleRoute::new(
             "public",
             "/api/public/cid/labels",

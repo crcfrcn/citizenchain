@@ -211,18 +211,9 @@ impl<T: Config> Pallet<T> {
 
     pub(crate) fn ensure_retry_voter(who: &T::AccountId, proposal_id: u128) -> DispatchResult {
         let proposal = Proposals::<T>::get(proposal_id).ok_or(Error::<T>::ProposalNotFound)?;
-        let authorized = if proposal.kind == PROPOSAL_KIND_JOINT
-            || (proposal.kind == PROPOSAL_KIND_INTERNAL && proposal.actor_cid_number.is_some())
-        {
-            Self::is_any_institution_voter_in_snapshot(proposal_id, who)
-        } else {
-            let subject = proposal
-                .subject_keys()
-                .into_iter()
-                .next()
-                .ok_or(Error::<T>::InvalidInstitution)?;
-            Self::is_admin_in_snapshot(proposal_id, subject, who)
-        };
+        let authorized = (proposal.kind == PROPOSAL_KIND_JOINT
+            || (proposal.kind == PROPOSAL_KIND_INTERNAL && proposal.actor_cid_number.is_some()))
+            && Self::is_any_institution_voter_in_snapshot(proposal_id, who);
         ensure!(authorized, Error::<T>::NoPermission);
         Ok(())
     }

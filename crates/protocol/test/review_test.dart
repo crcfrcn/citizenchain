@@ -40,6 +40,48 @@ void main() {
   );
   final service = QrReviewService(context: context);
   final account = '0x${'01' * 32}';
+  test('机构逐笔签名审阅完整付款对象和大整数请求号', () {
+    final cid = utf8.encode('ZS001-FRG07-249474503-2026');
+    final payload = Uint8List.fromList([
+      17, 3,
+      ...List.filled(15, 0), 128, // 2^127
+      0, cid.length << 2, ...cid, // 普通支付
+      ...List.filled(32, 1), ...List.filled(32, 2),
+      100, ...List.filled(15, 0),
+      0, // 无备注
+      ...transfer().sublist(51),
+    ]);
+    final result = service.verifyPayload(SignReviewRequest(
+      action: 0x1103, payloadBytes: payload, signerAccountId: account,
+      expiresAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60,
+    ));
+    expect(result.canSign, isTrue);
+    expect(result.decoded!.fields['proposal_id'], (BigInt.one << 127).toString());
+    expect(result.decoded!.fields['actor_cid_number'], utf8.decode(cid));
+    expect(result.decoded!.fields['institution_account_id'], account);
+    expect(result.decoded!.fields['beneficiary_account_id'], '0x${'02' * 32}');
+  });
+
+  test('本地岗位签署完整显示节点变更并拒绝尾随数据', () {
+    final cid = utf8.encode('ZS001-FRG07-249474503-2026');
+    final person = utf8.encode('CN220-CTZN2-198805200-2026');
+    final detail = utf8.encode('{"node":"fixture","change":"local role"}');
+    final role = utf8.encode('LR');
+    final expiry = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60;
+    final expires = ByteData(8)..setUint64(0, expiry, Endian.little);
+    final payload = Uint8List.fromList([
+      ...List.filled(32, 17), cid.length << 2, ...cid,
+      detail.length << 2, ...detail, ...expires.buffer.asUint8List(),
+      role.length << 2, ...role, person.length << 2, ...person,
+    ]);
+    OfflineSignVerification review(Uint8List bytes) => service.verifyPayload(SignReviewRequest(
+      action: QrActions.localRoleApproval, payloadBytes: bytes,
+      signerAccountId: account, expiresAt: expiry,
+    ));
+    expect(review(payload).decoded?.fields['governance_detail'], utf8.decode(detail));
+    expect(review(Uint8List.fromList([...payload, 0])).status, SignDecisionStatus.reject);
+  });
+
   test('占号二维码只授权明确列出的三个不同绑定账户', () {
     final cid = utf8.encode('CN220-CTZN2-198805200-2026');
     final expiry =

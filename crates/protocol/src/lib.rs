@@ -30,11 +30,6 @@ pub use qr::{
     SIGNATURE_BYTES,
 };
 #[cfg(feature = "registry")]
-pub use sign::{
-    decode_node_deploy_intent, encode_node_deploy_intent, node_deploy_signing_preimage,
-    NodeDeployIntent, NodeDeployKind, NODE_DEPLOY_SIGNING_DOMAIN,
-};
-#[cfg(feature = "registry")]
 pub use registry::{
     action_by_code, action_by_key, field_label_zh, kind_by_code, kinds, reject_reason_zh,
     ActionEntry, ActionKind, FieldEntry, QrFieldConstraint, QrFieldEntry, QrKindEntry,

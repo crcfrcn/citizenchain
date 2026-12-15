@@ -202,8 +202,12 @@ function townScope(auth: AdminAuth): VisibleScope {
 export function useScope(auth: AdminAuth | null): VisibleScope {
   return useMemo<VisibleScope>(() => {
     if (!auth) return noAuthScope();
-    // Tier1 创世注册局特判:admin_level 虽为 NATIONAL,但管理员按省分区(每节点单省)→ 省级范围。 / Tier1 Genesis Registry Special Judgment: Although admin_level is NATIONAL, the administrator is divided by provincial subdivision (single province per node) → provincial scope.
-    if (isTier1Registry(auth.institutionCode)) return provinceScope(auth);
+    if (isTier1Registry(auth.institutionCode)) {
+      return auth.roleCodes.includes('FEDERAL_REGISTRY_COMMISSIONER') ? nationalScope() : noAuthScope();
+    }
+    if (isSubordinateRegistry(auth.institutionCode)) {
+      return auth.roleCodes.includes('CITY_REGISTRY_COMMISSIONER') ? cityScope(auth) : noAuthScope();
+    }
     switch (auth.adminLevel) {
       case 'NATIONAL':
         return nationalScope();
@@ -219,6 +223,7 @@ export function useScope(auth: AdminAuth | null): VisibleScope {
     }
   }, [
     auth?.institutionCode,
+    auth?.roleCodes,
     auth?.adminLevel,
     auth?.scopeProvinceNames,
     auth?.scopeProvinceName,

@@ -36,6 +36,7 @@ pub(crate) use database::embedded as database_embedded;
 #[path = "docs.rs"]
 pub mod documents;
 mod http;
+mod local_roles;
 pub use http::response;
 pub use http::{api_error, decode_db_page_cursor, page_from_rows, DbPageCursor};
 pub(crate) use http::{build_routes, offset_page_from_window, platform_routes};

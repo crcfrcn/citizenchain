@@ -188,28 +188,7 @@
     - expires_at
     - nonce
 
-# 冷钱包独立审阅节点部署及服务器目标。 / The cold wallet reviews the node and server target separately.
-- action_key: node_deploy
-  action_code: 16
-  action_label_zh: 节点部署批准
-  kind: offchain_sign
-  qr_kind: sign_request
-  pallet:
-  call:
-  decoder: node_deploy
-  hash_only_allowed: false
-  signing_category: node_deploy
-  required_fields:
-    - product_id
-    - deployment_kind
-    - node_id
-    - server_ip
-    - platform
-    - version
-    - artifact_sha256
-    - task_id
-    - expires_at
-    - nonce
+# 动作码 16 已退役，保留编号。
 
 # 公民服务端发布签名同时绑定 Wrangler 配置和产物。 / CitizenServe release approval binds the Wrangler configuration and artifact.
 - action_key: citizenserve_cloudflare_publish
@@ -418,6 +397,24 @@
     - expected_state_hash
     - authorization_expires_at
 
+- action_key: local_role_approval
+  action_code: 25
+  action_label_zh: 签署本节点岗位配置
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: local_role_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_role_code
+    - signing_person_cid
+    - governance_detail
+    - authorization_expires_at
+
 - action_key: citizenpay_perout
   action_code: 0x1703
   action_label_zh: 个人公民付出款
@@ -563,7 +560,7 @@
   kind: chain_call
   qr_kind: sign_request
   pallet: Personal
-  call: propose_create
+  call: create
   decoder: propose_create_personal
   hash_only_allowed: false
   signing_category: chain_tx
@@ -574,36 +571,116 @@
     - regular_threshold
     - create_threshold
     - amount_yuan
+    - operation_fee_yuan
+
+- action_key: propose_personal_admin_set_change
+  action_code: 0x0701
+  action_label_zh: 发起个人多签管理员变更
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: change_members
+  decoder: propose_personal_admin_set_change
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - account_id
+    - admins
+    - new_threshold
+    - operation_fee_yuan
+
+- action_key: personal_transfer
+  action_code: 0x0702
+  action_label_zh: 个人多签转账
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: transfer
+  decoder: personal_transfer
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - personal_account_id
+    - beneficiary_account_id
+    - amount_yuan
+    - remark
+    - execution_fee_yuan
+    - operation_fee_yuan
 
 - action_key: propose_close_personal
-  action_code: 0x0701
+  action_code: 0x0703
   action_label_zh: 发起关闭个人多签
   kind: chain_call
   qr_kind: sign_request
   pallet: Personal
-  call: propose_close
+  call: close
   decoder: propose_close_personal
   hash_only_allowed: false
   signing_category: chain_tx
   required_fields:
     - account_id
     - beneficiary_account_id
+    - operation_fee_yuan
 
-- action_key: propose_personal_admin_set_change
-  action_code: 0x0703
-  action_label_zh: 发起个人多签管理员变更
+- action_key: personal_confirm
+  action_code: 0x0704
+  action_label_zh: 签署个人多签操作
   kind: chain_call
   qr_kind: sign_request
   pallet: Personal
-  call: propose_admin_set_change
-  decoder: propose_personal_admin_set_change
+  call: confirm
+  decoder: personal_confirm
   hash_only_allowed: false
   signing_category: chain_tx
   required_fields:
-    - institution_code
-    - account_id
-    - admins
-    - new_threshold
+    - proposal_id
+    - approve
+    - operation_summary
+    - operation_fee_yuan
+
+- action_key: personal_finalize_expired
+  action_code: 0x0705
+  action_label_zh: 结算到期个人多签操作
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: finalize_expired
+  decoder: personal_finalize_expired
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - operation_fee_yuan
+
+- action_key: personal_retry
+  action_code: 0x0706
+  action_label_zh: 重试个人多签操作
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: retry_execution
+  decoder: personal_retry
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - operation_summary
+    - operation_fee_yuan
+
+- action_key: personal_cancel
+  action_code: 0x0707
+  action_label_zh: 取消个人多签执行
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: cancel_execution
+  decoder: personal_cancel
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - reason
+    - operation_fee_yuan
 
 - action_key: propose_issuance
   action_code: 0x0800
@@ -1022,6 +1099,24 @@
     - expected_state_hash
     - authorization_expires_at
 
+- action_key: appoint_private_institution_with_approvals
+  action_code: 0x1f0f
+  action_label_zh: 提交私权机构联署任免
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: appoint_institution_with_approvals
+  decoder: appoint_private_institution_with_approvals
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - actor_cid_number
+    - actor_role_code
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
 - action_key: configure_private_institution
   action_code: 0x1f0e
   action_label_zh: 提交私权机构配置
@@ -1169,7 +1264,6 @@
   hash_only_allowed: false
   signing_category: chain_tx
   required_fields:
-    # 下列字段由机构转账和个人多签共用。 / These fields are required for both institution and personal multisig transfers.
     - operation_fee_payer_description
     - execution_fee_payer_description
     - beneficiary_account_id
@@ -1192,6 +1286,41 @@
     - institution_account_id
     - operation_fee_payer_description
     - execution_fee_payer_description
+    - beneficiary_account_id
+    - amount_yuan
+    - remark
+
+- action_key: start_institution_payment
+  action_code: 0x1102
+  action_label_zh: 发起机构付款
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Multisig
+  call: start_payment
+  decoder: institution_payment
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - institution_account_id
+    - beneficiary_account_id
+    - amount_yuan
+    - remark
+
+- action_key: sign_institution_payment
+  action_code: 0x1103
+  action_label_zh: 签署机构付款
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Multisig
+  call: sign_payment
+  decoder: institution_payment
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - actor_cid_number
+    - institution_account_id
     - beneficiary_account_id
     - amount_yuan
     - remark

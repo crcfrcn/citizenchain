@@ -10,7 +10,7 @@ fn institution_transfer_entry_points_validate_ethereum_before_accessing_rpc() {
     let cid = "CHN-ORG-001";
     let role = "COMMITTEE_MEMBER";
     for (address, expected) in [
-        ("0x1234", "以太坊地址必须为 0x 加 40 位十六进制字符"),
+        ("0x1234", "十六进制账户地址须为 64 位原生账户或 0x 加 40 位以太坊地址"),
         (
             "0x5AAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
             "以太坊地址大小写校验和无效",

@@ -225,30 +225,6 @@ fn permanent_singleton_cid() -> CidNumber {
     bounded_cid(singleton.cid_number.as_bytes())
 }
 
-fn pending_personal_account() -> AccountId32 {
-    AccountId32::new([77u8; 32])
-}
-
-fn pending_personal_admin(index: usize) -> AccountId32 {
-    match index {
-        0 => AccountId32::new([91u8; 32]),
-        1 => AccountId32::new([92u8; 32]),
-        _ => AccountId32::new([93u8; 32]),
-    }
-}
-
-fn personal_account_id() -> AccountId32 {
-    AccountId32::new([78u8; 32])
-}
-
-fn personal_admin(index: usize) -> AccountId32 {
-    match index {
-        0 => AccountId32::new([81u8; 32]),
-        1 => AccountId32::new([82u8; 32]),
-        _ => AccountId32::new([83u8; 32]),
-    }
-}
-
 fn test_institution_admin(index: usize) -> AccountId32 {
     AccountId32::new([84u8.saturating_add(index as u8); 32])
 }
@@ -259,10 +235,6 @@ fn test_institution_execution_account() -> AccountId32 {
 
 fn permanent_singleton_admin(index: usize) -> AccountId32 {
     AccountId32::new([101u8.saturating_add(index as u8); 32])
-}
-
-fn set_personal_threshold(threshold: u32) {
-    ActivePersonalThresholds::<Test>::insert(personal_account_id(), threshold);
 }
 
 fn set_institution_threshold(cid_number: CidNumber, threshold: u32) {
@@ -320,36 +292,6 @@ impl InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
         TEST_INSTITUTION_THRESHOLDS.with(|thresholds| thresholds.borrow().get(cid_number).copied())
     }
 
-    fn is_personal_admin(personal_account_id: AccountId32, who: &AccountId32) -> bool {
-        personal_account_id == self::personal_account_id()
-            && [personal_admin(0), personal_admin(1), personal_admin(2)]
-                .iter()
-                .any(|admin| admin == who)
-    }
-
-    fn get_personal_admins(personal_account_id: AccountId32) -> Option<Vec<AccountId32>> {
-        if personal_account_id == self::personal_account_id() {
-            Some(sp_std::vec![
-                personal_admin(0),
-                personal_admin(1),
-                personal_admin(2),
-            ])
-        } else {
-            None
-        }
-    }
-
-    fn is_pending_personal_admin(personal_account_id: AccountId32, who: &AccountId32) -> bool {
-        personal_account_id == pending_personal_account()
-            && [pending_personal_admin(0), pending_personal_admin(1)]
-                .iter()
-                .any(|admin| admin == who)
-    }
-
-    fn get_pending_personal_admins(personal_account_id: AccountId32) -> Option<Vec<AccountId32>> {
-        (personal_account_id == pending_personal_account())
-            .then(|| sp_std::vec![pending_personal_admin(0), pending_personal_admin(1)])
-    }
 }
 
 impl engingcore::InstitutionRoleProvider<AccountId32> for TestInternalVoteProvider {
@@ -532,7 +474,6 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
         INTERNAL_TERMINAL_CLEANUP_LOG.with(|log| log.borrow_mut().clear());
         INTERNAL_TERMINAL_CLEANUP_SHOULD_FAIL.with(|flag| *flag.borrow_mut() = false);
         CURRENT_PERSON_WALLET.with(|cell| *cell.borrow_mut() = None);
-        set_personal_threshold(3);
         set_institution_threshold(public_cid(), 3);
         set_institution_threshold(private_cid(), 3);
         set_institution_threshold(nrc_cid(), primitives::count_const::NRC_INTERNAL_THRESHOLD);
@@ -553,12 +494,6 @@ fn internal_mutex_for(
     actor_cid_number: CidNumber,
 ) -> Option<engingcore::InternalProposalMutexState> {
     VotingEngine::internal_proposal_mutex(ProposalSubject::InstitutionCid(actor_cid_number))
-}
-
-fn personal_mutex_for(
-    personal_account_id: AccountId32,
-) -> Option<engingcore::InternalProposalMutexState> {
-    VotingEngine::internal_proposal_mutex(ProposalSubject::PersonalAccount(personal_account_id))
 }
 
 fn nrc_admin(index: usize) -> AccountId32 {
@@ -838,46 +773,6 @@ fn internal_vote_plan_with_owner(
     .expect("valid internal vote plan")
 }
 
-fn create_pending_personal_proposal_via_engine(
-    who: AccountId32,
-    personal_account_id: AccountId32,
-) -> u128 {
-    <InternalVote as InternalVoteEngine<AccountId32>>::create_personal_account_create_proposal_with_data(
-        who,
-        personal_account_id,
-        sp_std::vec![pending_personal_admin(0), pending_personal_admin(1)],
-        2,
-        b"test",
-        b"payload".to_vec(),
-    )
-    .expect("pending personal proposal should be created")
-}
-
-fn create_personal_proposal_via_engine(who: AccountId32, personal_account_id: AccountId32) -> u128 {
-    <InternalVote as InternalVoteEngine<AccountId32>>::create_personal_proposal_with_data(
-        who,
-        personal_account_id,
-        b"test",
-        b"payload".to_vec(),
-    )
-    .expect("personal proposal should be created")
-}
-
-fn create_admin_set_mutation_proposal_via_engine(
-    who: AccountId32,
-    personal_account_id: AccountId32,
-) -> u128 {
-    <InternalVote as InternalVoteEngine<AccountId32>>::create_personal_admin_change_proposal_with_data(
-        who,
-        personal_account_id,
-        3,
-        2,
-        b"test",
-        b"payload".to_vec(),
-    )
-    .expect("admin-set mutation proposal should be created")
-}
-
 /// 测试辅助:走公开 `internal_vote` extrinsic 投票。 / Test assistance: go to the public `internal_vote` extrinsic voting.
 ///
 /// 内部投票只能通过公开 call， / Internal voting can only be done through public call,
@@ -900,7 +795,7 @@ fn cast_internal_vote_via_extrinsic(
                 .expect("测试岗位码合法"),
         )
     } else {
-        InternalVoteTicketClaim::Personal
+        return Err(engingcore::Error::<Test>::NoPermission.into());
     };
     let result = frame_support::storage::with_transaction(
         || -> frame_support::storage::TransactionOutcome<DispatchResult> {
@@ -992,7 +887,7 @@ fn clear_retry_deadline_window(from: u64) {
 
 mod cases;
 mod dual;
-mod personal;
+
 
 // 合成账户由机构与席位得出，普通测试和可选的 FRAME 基准用同一输入。 / The composite account is derived by the institution and the seat, and the general test and the optional FRAME benchmark use the same input.
 fn seat_wallet(cid: &'static str, index: usize) -> AccountId32 {

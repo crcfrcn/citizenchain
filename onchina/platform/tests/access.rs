@@ -70,10 +70,18 @@ macro_rules! access_tests {
             AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
-                roles: vec![crate::authentication::login::AdminRole { code: "REGISTRAR".into(), province: province.map(str::to_string), city: city.map(str::to_string), town: town.map(str::to_string) }],
+                roles: vec![crate::authentication::login::AdminRole { code: match institution_code {
+                    "FRG" => "FEDERAL_REGISTRY_COMMISSIONER",
+                    "CREG" => "CITY_REGISTRY_COMMISSIONER",
+                    _ => "LR",
+                }.into(), province: province.map(str::to_string), city: city.map(str::to_string), town: town.map(str::to_string) }],
                 account_id: "0x1111111111111111111111111111111111111111111111111111111111111111"
                     .to_string(),
-                institution_cid_number: "LN001-FRG0G-000000001-2026".to_string(),
+                institution_cid_number: match institution_code {
+                    "FRG" => primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID,
+                    "CREG" => "NX013-CREGN-937676656-2026",
+                    _ => "GZ018-SFGYR-201206100-2026",
+                }.to_owned(),
                 institution_code: institution_code.to_string(),
                 admin_level: admin_level.map(str::to_string),
                 family_name: "管理".to_string(),
@@ -86,18 +94,22 @@ macro_rules! access_tests {
         }
 
         #[test]
-        fn frg_is_province_scoped_despite_national_level() {
-            // 安全关键:FRG 码 admin_level 为 NATIONAL,但必须特判为省级,绝不给全国范围。 / Security key: FRG code admin_level is NATIONAL, but it must be specially judged as provincial, and never nationwide.
-            let s = get_visible_scope(&ctx("FRG", Some("NATIONAL"), Some("安徽省"), None, None));
-            assert!(!s.nationwide);
+        fn federal_commissioner_has_national_scope() {
+            let s = get_visible_scope(&ctx("FRG", Some("NATIONAL"), None, None, None));
+            assert!(s.nationwide);
             assert!(s.includes_province("安徽省"));
-            assert!(!s.includes_province("广东省"));
+            assert!(s.includes_province("广东省"));
         }
 
         #[test]
-        fn frg_without_province_fails_closed() {
-            let s = get_visible_scope(&ctx("FRG", Some("NATIONAL"), None, None, None));
-            assert!(!s.includes_province("安徽省"));
+        fn federal_representative_does_not_inherit_commissioner_scope() {
+            let mut auth = ctx("FRG", Some("NATIONAL"), None, None, None);
+            auth.roles[0].code = "LR".into();
+            let scope = get_visible_scope(&auth);
+            assert!(!scope.can_write);
+            assert!(scope.includes_institution(&auth.institution_cid_number, "", "", ""));
+            assert!(!scope.includes_institution("other-institution", "", "", ""));
+            assert!(ensure_registry_admin(&auth).is_err());
         }
 
         #[test]

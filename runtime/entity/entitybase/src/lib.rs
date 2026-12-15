@@ -32,6 +32,7 @@ pub mod institution_governance;
 pub mod institution_name;
 #[path = "role.rs"]
 pub mod institution_role;
+pub mod payment;
 pub use business_action::{
     fixed_institution_capability_allows, fixed_role_permission_specs, FixedRolePermissionSpec,
 };

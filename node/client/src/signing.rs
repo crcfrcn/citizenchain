@@ -219,12 +219,17 @@ pub fn encode_compact_u32_pub(value: u32) -> Vec<u8> {
 
 /// 从 CC58 展示地址解码 32 字节账户 ID。 / Display address decoding 32-byte account ID from CC58.
 pub fn account_id_from_cc58_address(cc58_address: &str) -> Result<[u8; 32], String> {
+    account_id_from_cc58_with_prefix(cc58_address, CC58_PREFIX)
+}
+
+/// 按目标链前缀校验账户地址。 / Validate an account address against the destination chain prefix.
+pub fn account_id_from_cc58_with_prefix(cc58_address: &str, expected_prefix: u16) -> Result<[u8; 32], String> {
     let data = bs58::decode(cc58_address)
         .into_vec()
         .map_err(|_| "CC58 地址解码失败".to_string())?;
     let (prefix, prefix_len) = nodedesktop::address::decode_cc58_prefix(&data)?;
-    if prefix != CC58_PREFIX {
-        return Err(format!("CC58 地址前缀无效，期望 {CC58_PREFIX}，实际 {prefix}"));
+    if prefix != expected_prefix {
+        return Err(format!("CC58 地址前缀无效，期望 {expected_prefix}，实际 {prefix}"));
     }
     if data.len() != prefix_len + 32 + 2 {
         return Err("CC58 地址长度无效".to_string());
@@ -262,14 +267,33 @@ pub fn resolve_recipient_account_id(address: &str) -> Result<[u8; 32], String> {
 
 fn resolve_recipient_account_id_with_rpc(
     address: &str,
+    rpc: impl FnMut(&str, Value) -> Result<Value, String>,
+) -> Result<[u8; 32], String> {
+    resolve_recipient_for_chain(address, || Ok(CC58_PREFIX), rpc)
+}
+
+/// 先辨别原生账户和以太坊地址；只有以太坊地址需要读取目标链映射。 / Classify native and Ethereum addresses before reading the destination mapping.
+pub fn resolve_recipient_for_chain(
+    address: &str,
+    cc58_prefix: impl FnOnce() -> Result<u16, String>,
     mut rpc: impl FnMut(&str, Value) -> Result<Value, String>,
 ) -> Result<[u8; 32], String> {
     let address = address.trim();
-    let Some(ethereum) = address.strip_prefix("0x") else {
-        return account_id_from_cc58_address(address);
+    if address.len() > 66 {
+        return Err("账户地址过长".into());
+    }
+    let prefixed = address.strip_prefix("0x").or_else(|| address.strip_prefix("0X"));
+    let raw = prefixed.unwrap_or(address);
+    if raw.len() == 64 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut account = [0; 32];
+        hex::decode_to_slice(raw, &mut account).map_err(|_| "原生账户解码失败")?;
+        return Ok(account);
+    }
+    let Some(ethereum) = prefixed else {
+        return account_id_from_cc58_with_prefix(address, cc58_prefix()?);
     };
     if ethereum.len() != 40 || !ethereum.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("以太坊地址必须为 0x 加 40 位十六进制字符".into());
+        return Err("十六进制账户地址须为 64 位原生账户或 0x 加 40 位以太坊地址".into());
     }
     // 混合大小写必须先验证 EIP-55，不能先转小写抹掉校验信息。 / Mixed case must first verify EIP-55, and cannot be converted to lowercase to erase the verification information first.
     let lower = ethereum.to_ascii_lowercase();

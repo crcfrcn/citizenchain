@@ -85,11 +85,21 @@ parameter_types! {
     };
     pub const Version: RuntimeVersion = VERSION;
 
-    /// 每个区块允许 60 秒计算预算及 8MiB 空间预算；资源限额不参与费用计算。 / Each block allows 60 seconds to calculate the budget and 8MiB space budget; the resource limit does not participate in the cost calculation.
-    pub RuntimeBlockWeights: BlockWeights = BlockWeights::with_sensible_defaults(
-        Weight::from_parts(60u64 * WEIGHT_REF_TIME_PER_SECOND, 8 * 1024 * 1024),
-        NORMAL_DISPATCH_RATIO,
-    );
+    /// 普通交易使用 12 MiB 证明预算，使 Revive 的事件和区块构建开销符合执行器内存限额。
+    pub RuntimeBlockWeights: BlockWeights = {
+        let max_block = Weight::from_parts(60 * WEIGHT_REF_TIME_PER_SECOND, 28 * 1024 * 1024);
+        let normal_share = NORMAL_DISPATCH_RATIO * max_block;
+        BlockWeights::builder()
+            .for_class(DispatchClass::Normal, |weights| {
+                weights.max_total = Some(Weight::from_parts(normal_share.ref_time(), 12 * 1024 * 1024));
+            })
+            .for_class(DispatchClass::Operational, |weights| {
+                weights.max_total = Some(max_block);
+                weights.reserved = Some(max_block.saturating_sub(normal_share));
+            })
+            .avg_block_initialization(Perbill::from_percent(10))
+            .build_or_panic()
+    };
     pub RuntimeBlockLength: BlockLength = BlockLength::builder()
         .max_length(primitives::core_const::MAX_BLOCK_BYTES)
         .modify_max_length_for_class(
@@ -203,8 +213,8 @@ impl Contains<RuntimeCall> for RuntimeCallFilter {
             RuntimeCall::System(_) | RuntimeCall::Timestamp(_) | RuntimeCall::Grandpa(_) => true,
             // 交易与发行。 / Transaction and issuance.
             RuntimeCall::Onchain(_)
-            | RuntimeCall::CitizenPay(_)
             | RuntimeCall::Multisig(_)
+            | RuntimeCall::CitizenPay(_)
             | RuntimeCall::FullnodeIssue(_)
             | RuntimeCall::ResolutionIssue(_)
             | RuntimeCall::CitizenIssue(_) => true,
@@ -263,10 +273,16 @@ impl frame_system::Config for Runtime {
     // 即使 System 中的余额账户被回收，收款别名仍须保留。 / Receive aliases persist even when the System balance account is reaped.
     type OnNewAccount = crate::ethereum::EvmAccountMapping;
     type OnKilledAccount = SaveAccountNonce;
-    type PostInherents = crate::migrations::RenameInstitutionPayAccounts;
+    type PostInherents = ();
     type MultiBlockMigrator = ();
     type MaxConsumers = frame_support::traits::ConstU32<16>;
-    type SingleBlockMigrations = (InitializePresidentialOffice, crate::migrations::RenameInstitutionPayAccounts);
+    type SingleBlockMigrations = (
+        InitializePresidentialOffice,
+        crate::migrations::RenameInstitutionPayAccounts,
+        crate::migrations::MovePersonalThresholds,
+        crate::migrations::ConsolidateFederalRegistryCommissioners,
+        crate::migrations::RenameFederalSecurityBureauDirector,
+    );
 }
 
 pub struct InitializePresidentialOffice;
@@ -645,32 +661,22 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 amount, remark, ..
             }) => transfer_fee_route(who, primitives::fee_policy::calculate_transfer_fee(*amount, !remark.is_empty())),
             RuntimeCall::CitizenPay(
-                citizenpay::Call::pay_once { payer_account_id, amount, .. }
-                | citizenpay::Call::start_recurring { payer_account_id, amount, .. },
-            ) => transfer_fee_route(payer_account_id, primitives::fee_policy::calculate_onchain_fee(*amount)),
+                citizenpay::Call::pay_once { payer_account_id, amount, actor, .. }
+                | citizenpay::Call::start_recurring { payer_account_id, amount, actor, .. },
+            ) => {
+                if actor.is_none() {
+                    transfer_fee_route(payer_account_id, primitives::fee_policy::calculate_onchain_fee(*amount))
+                } else {
+                    FeeRoute::Reject
+                }
+            },
             RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_perout { payout, .. }) => {
                 transfer_fee_route(
                     &payout.source_account_id,
                     primitives::fee_policy::calculate_onchain_fee(payout.amount),
                 )
             }
-            RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout { actor, payout }) => {
-                let role = entitybase::RoleSubject {
-                    cid_number: actor.cid.to_vec(),
-                    role_code: actor.role.to_vec(),
-                };
-                let action = entitybase::BusinessActionId {
-                    module_tag: entitybase::business_action::MODULE_CITIZENPAY.to_vec(),
-                    action_code: entitybase::business_action::ACTION_CITIZENPAY_ORGOUT,
-                };
-                if RuntimeInstitutionRoleAuthorization::is_authorized(
-                    who, &role, &action, RolePermissionOperation::Propose,
-                ) && exact_institution_pay_account(&actor.cid).as_ref() == Some(&payout.source_account_id) {
-                    institution_charge(&actor.cid)
-                } else {
-                    FeeRoute::Reject
-                }
-            }
+            RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout { .. }) => signer_onchain_route(who, 0),
             RuntimeCall::CitizenPay(citizenpay::Call::terminate { .. }) => signer_onchain_route(who, 0),
             RuntimeCall::CitizenPay(_) => FeeRoute::Reject,
             RuntimeCall::Utility(_) => {
@@ -681,14 +687,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 }) { Some(fee) => transfer_fee_route(who, fee), None => FeeRoute::Reject }
             },
 
-            // 个人多签不是机构；创建提案和管理员变更属于普通链上操作，只有 cast 才是投票。 / Individual multi-signing is not an institution; creating proposals and changing administrators are ordinary on-chain operations, and only cast is voting.
-            RuntimeCall::Personal(personal::pallet::Call::propose_create {
-                ..
-            })
-            | RuntimeCall::Personal(personal::pallet::Call::propose_close { .. })
-            | RuntimeCall::Personal(
-                personal::pallet::Call::propose_admin_set_change { .. },
-            ) => signer_onchain_route(who, 0),
+            RuntimeCall::Personal(_) => signer_onchain_route(who, 0),
 
             // 注册局任职人员用现绑钱包签名，交易费由本次行权机构的公民付账户支付。 / The staff of the registry shall sign with the cash wallet, and the transaction fee shall be paid by the Citizen Pay account of the authority.
             RuntimeCall::PublicEntity(
@@ -705,7 +704,8 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 | privateentity::pallet::Call::register_institution_roles { actor_cid_number, actor_role_code, .. },
             ) => institution_onchain_route(who, actor_cid_number, actor_role_code),
             RuntimeCall::PublicEntity(publicentity::pallet::Call::appoint_institution { .. })
-            | RuntimeCall::PrivateEntity(privateentity::pallet::Call::appoint_institution { .. }) => {
+            | RuntimeCall::PrivateEntity(privateentity::pallet::Call::appoint_institution { .. }
+                | privateentity::pallet::Call::appoint_institution_with_approvals { .. }) => {
                 signer_onchain_route(who, 0)
             }
             RuntimeCall::PublicEntity(
@@ -848,24 +848,13 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 },
             ) => institution_onchain_route(who, actor_cid_number.as_slice(), proposer_role_code.as_slice()),
 
-            RuntimeCall::Multisig(multisig::pallet::Call::propose_transfer {
-                actor_cid_number, proposer_role_code,
-                funding_account_id,
-                ..
-            }) => match actor_cid_number {
-                Some(cid_number) => match proposer_role_code.as_ref() {
-                    Some(role) => institution_account_onchain_route(who, cid_number, role, funding_account_id),
-                    None => FeeRoute::Reject,
-                },
-                None => signer_onchain_route(who, 0),
-            },
             RuntimeCall::Multisig(
-                multisig::pallet::Call::propose_safety_fund_transfer {
-                    actor_cid_number, proposer_role_code,
-                    institution_account_id,
-                    ..
-                },
-            ) => institution_account_onchain_route(who, actor_cid_number.as_slice(), proposer_role_code.as_slice(), institution_account_id),
+                multisig::pallet::Call::propose_transfer { .. }
+                | multisig::pallet::Call::propose_safety_fund_transfer { .. }
+                | multisig::pallet::Call::start_payment { .. }
+                | multisig::pallet::Call::sign_payment { .. },
+            ) => signer_onchain_route(who, 0),
+            RuntimeCall::Multisig(_) => FeeRoute::Reject,
 
             RuntimeCall::Offchain(offchain::pallet::Call::bind_clearing_bank {
                 ..
@@ -964,8 +953,6 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             | RuntimeCall::Upgrade(_)
             | RuntimeCall::Destroy(_)
             | RuntimeCall::GrandpaKey(_)
-            | RuntimeCall::Personal(_)
-            | RuntimeCall::Multisig(_)
             | RuntimeCall::Offchain(_)
             | RuntimeCall::Legislation(_)
             | RuntimeCall::LegislationVote(_)
@@ -1087,6 +1074,10 @@ impl primitives::multisig::ProtectedSourceChecker<AccountId> for RuntimeProtecte
 }
 
 impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInstitutionAsset {
+    fn on_account_closed(account: &AccountId) {
+        citizenpay::RetiredInstitutionPayers::<Runtime>::insert(account, ());
+    }
+
     fn can_spend(
         source: &AccountId,
         action: primitives::institution_asset::InstitutionAssetAction,
@@ -1144,9 +1135,7 @@ impl primitives::institution_asset::InstitutionAsset<AccountId> for RuntimeInsti
             }
         }
 
-        // 8. 联邦公民安全基金（FSC 专属）：只允许经 FSC 内部投票的多签转账支出。 / 8. Federal citizen safety fund (FSC exclusive): Only multi-sign transfer expenses voted within FSC are allowed.
-        //    该基金由联邦安全局的 LR + 局长两岗经内部投票（2/2 严格过半）复用通用多签 / The fund is reused by the LR + director of the Federal Security Agency through internal voting (2/2 strictly more than half) to reuse the general multi-sign.
-        //    转账动作从中转出；其余资金动作（注资、关闭等）一律拒绝，杜绝旁路挪用。 / The transfer action is transferred out of the middle; the rest of the fund actions (capital injection, closure, etc.) are all rejected to eliminate bypass misappropriation.
+        // 联邦公民安全基金只能走统一逐笔签署的转账入口。
         if let Some(account) = publicentity::AccountRegisteredCid::<Runtime>::get(source) {
             if primitives::account_derive::is_institution_pay_account(
                 account.cid_number.as_slice(), source.as_ref(), primitives::core_const::CC58_FORMAT,
@@ -1232,8 +1221,24 @@ fn cid_institution_code(cid_number: &[u8]) -> Option<primitives::cid::code::Inst
 
 impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
     fn can_appoint(who: &AccountId, actor: &[u8], role: &[u8], target: &[u8], code: primitives::cid::code::InstitutionCode) -> bool {
-        is_registry_commissioner(who, actor, role)
-            && primitives::institution_constraints::appointment_in_scope(actor, role, target, code)
+        use primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID;
+        if !is_registry_commissioner(who, actor, role)
+            || !primitives::roles::appointment_in_scope(actor, role, target, code)
+        {
+            return false;
+        }
+        if target == primitives::institution_constraints::presidential_office_cid() {
+            return actor == FEDERAL_REGISTRY_CID.as_bytes();
+        }
+        let Ok(cid) = publicentity::CidNumberOf::<Runtime>::try_from(target.to_vec()) else {
+            return false;
+        };
+        let registrar = match institution_role_directory(target) {
+            Some(true) => publicentity::InstitutionRegistrarByCid::<Runtime>::get(&cid),
+            Some(false) => privateentity::InstitutionRegistrarByCid::<Runtime>::get(&cid),
+            None => None,
+        };
+        registrar.is_some_and(|cid| cid.as_slice() == actor)
     }
 
     fn verify_role_signature(who: &AccountId, message: &[u8; 32], signature: &[u8]) -> bool {
@@ -1330,17 +1335,6 @@ impl address::AddressUpdateAuthority<AccountId> for RuntimeAddressAuthority {
             return false;
         }
 
-        if actor_code == primitives::cid::code::FRG {
-            if province_code.len() != 2 {
-                return false;
-            }
-            let mut code = [0_u8; 2];
-            code.copy_from_slice(province_code);
-            return actor_role_code
-                == primitives::governance_skeleton::province_commissioner_role_code(code)
-                    .as_slice();
-        }
-
         const CITY_REGISTRY_CODE: primitives::cid::code::InstitutionCode = *b"CREG";
         if actor_code != CITY_REGISTRY_CODE {
             return false;
@@ -1359,7 +1353,7 @@ impl address::AddressUpdateAuthority<AccountId> for RuntimeAddressAuthority {
         if action_code > 4 {
             return None;
         }
-        // 复用现有公开身份基准接口选择真实FRG省专员，不复制其岗位或账户常量。 / Reuse the existing public identity benchmark interface to select the real FRG provincial commissioner, and do not copy his position or account constant.
+        // 使用隔离基准状态中的任职获取测试签署账户。
         let (caller, cid, role, province, _) =
             <RuntimeCitizenIdentityAuthority as identity::CitizenIdentityAuthority<
                 AccountId,
@@ -1544,15 +1538,12 @@ impl entitybase::InstitutionCapabilityPolicy for RuntimeInstitutionCapabilityPol
             (false, true) => privateentity::MODULE_TAG,
             _ => return false,
         };
-        if business_action_id.module_tag.as_slice() == entitybase::business_action::MODULE_CITIZENPAY
-            && business_action_id.action_code == entitybase::business_action::ACTION_CITIZENPAY_OPERATE
-        {
-            return operation == RolePermissionOperation::Propose;
+        if business_action_id.module_tag.as_slice() == entitybase::business_action::MODULE_CITIZENPAY {
+            return business_action_id.action_code == entitybase::business_action::ACTION_CITIZENPAY_OPERATE
+                && operation == RolePermissionOperation::Propose;
         }
-        if business_action_id.module_tag.as_slice() == entitybase::business_action::MODULE_CITIZENPAY
-            && business_action_id.action_code == entitybase::business_action::ACTION_CITIZENPAY_ORGOUT
-        {
-            return matches!(operation, RolePermissionOperation::Propose | RolePermissionOperation::Vote);
+        if business_action_id.module_tag.as_slice() == entitybase::business_action::MODULE_MULTISIG {
+            return false;
         }
         if entitybase::fixed_institution_capability_allows(
             parts.institution,
@@ -1584,14 +1575,6 @@ impl entitybase::InstitutionCapabilityPolicy for RuntimeInstitutionCapabilityPol
         {
             return true;
         }
-        if entitybase::business_action::is_ordinary_institution(parts.institution, cid_number)
-            && business_action_id.module_tag.as_slice()
-                == entitybase::business_action::MODULE_MULTISIG
-            && business_action_id.action_code
-                == entitybase::business_action::ACTION_MULTISIG_TRANSFER
-        {
-            return true;
-        }
         business_action_id.module_tag.as_slice() == expected_module
             && matches!(
                 business_action_id.action_code,
@@ -1606,6 +1589,7 @@ impl publicentity::Config for Runtime {
     type OnAccountRegistered = crate::ethereum::EvmAccountMapping;
     type Currency = Balances;
     type InternalVoteEngine = InternalVote;
+    type GovernmentAppointments = crate::government_appointments::RuntimeGovernmentAppointments;
     type SiblingInstitutionQuery = PrivateEntity;
     type InstitutionCapabilityPolicy = RuntimeInstitutionCapabilityPolicy;
     type AccountValidator = RuntimeAccountValidator;
@@ -1646,10 +1630,17 @@ impl privateentity::Config for Runtime {
     type WeightInfo = privateentity::weights::SubstrateWeight<Runtime>;
 }
 
+parameter_types! {
+    pub PersonalMaintenanceBudget: Weight = {
+        let max = RuntimeBlockWeights::get().max_block;
+        Weight::from_parts(max.ref_time() / 32, max.proof_size() / 32)
+    };
+}
+
 impl personal::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
-    type InternalVoteEngine = InternalVote;
+    type MaintenanceBudget = PersonalMaintenanceBudget;
     type AccountValidator = RuntimeAccountValidator;
     type ReservedAccountChecker = RuntimeReservedAccountGuard;
     type ProtectedSourceChecker = RuntimeProtectedSourceChecker;
@@ -1692,14 +1683,7 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
             return false;
         };
         if actor_code == primitives::cid::code::FRG {
-            let mut province = [0_u8; 2];
-            if residence_province_code.len() != province.len() {
-                return false;
-            }
-            province.copy_from_slice(residence_province_code);
-            return actor_role_code
-                == primitives::governance_skeleton::province_commissioner_role_code(province)
-                    .as_slice();
+            return true;
         }
 
         const CITY_REGISTRY_CODE: primitives::cid::code::InstitutionCode = *b"CREG";
@@ -1836,21 +1820,13 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
         identity::AreaCodeBound,
         identity::AreaCodeBound,
     )> {
-        // 基准 externalities 使用 fresh spec-genesis；这里选择 FRG 首个省专员岗位， / The benchmark externalities uses fresh spec-genesis; here is the first provincial commissioner position of FRG,
-        // 不伪造“管理员即有权”的旁路。计时区间内仍由正式岗位权限目录完成授权。 / Do not fake the bypass of "administrator has the right". Within the time interval, the authorization is still completed by the official post authority catalog.
-        let province = primitives::cid::code::PROVINCE_CODE_INFOS
-            .first()?
-            .province_code;
-        let institution = primitives::governance_skeleton::federal_registry_institution();
-        let registrar = frame_benchmarking::account(institution.cid_number, 0, 0);
+        let registry = direct_registration_benchmark_registry(false);
         Some((
-            registrar,
-            institution.cid_number.as_bytes().to_vec().try_into().ok()?,
-            primitives::governance_skeleton::province_commissioner_role_code(province)
-                .try_into()
-                .ok()?,
-            province.to_vec().try_into().ok()?,
-            b"ZS01".to_vec().try_into().ok()?,
+            registry.caller,
+            registry.cid.try_into().ok()?,
+            registry.role.try_into().ok()?,
+            registry.province.try_into().ok()?,
+            registry.city.try_into().ok()?,
         ))
     }
 
@@ -1977,18 +1953,10 @@ impl multisig::weights::WeightInfo for RuntimeMultisigWeights {
 impl multisig::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
-    type InternalVoteEngine = InternalVote;
-    type InstitutionRoleAuthorization = RuntimeInstitutionRoleAuthorization;
-    type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
-    type InstitutionAsset = RuntimeInstitutionAsset;
-    type ProtectedSourceChecker = RuntimeProtectedSourceChecker;
     type MaxRemarkLen = ConstU32<256>;
-    type OnchainFeeCharger =
-        onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
-    // 多签配置查询使用个人完整模块与runtime机构聚合查询。 / Multi-sign configuration query uses personal complete modules and runtime institutional aggregate queries.
-    // 转账治理时 multisig-transfer 通过 union 调用,先问个人侧、再问机构侧。 / When transferring money, multisig-transfer is called through union, ask the individual side first, and then ask the institution side.
-    type PersonalQuery = personal::Pallet<Runtime>;
-    type InstitutionQuery = RuntimeInstitutionQuery;
+    type PaymentPolicy = crate::institution_payments::RuntimeInstitutionPayments;
+    #[cfg(feature = "runtime-benchmarks")]
+    type BenchmarkSetup = crate::institution_payments::RuntimeInstitutionPayments;
     type WeightInfo = RuntimeMultisigWeights;
 }
 
@@ -2041,7 +2009,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId> for RuntimeInstitutionQuery
     }
 }
 
-#[cfg(feature = "runtime-benchmarks")]
+#[cfg(all(test, feature = "runtime-benchmarks"))]
 fn benchmark_orgout_signed_call(seed: &[u8; 32], call: RuntimeCall) -> crate::UncheckedExtrinsic {
     use codec::{DecodeAll, Encode};
     use sp_runtime::traits::TransactionExtension;
@@ -2122,7 +2090,11 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
 
     fn can_spend(account: &AccountId) -> bool {
         use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
-        RuntimeInstitutionAsset::can_spend(account, InstitutionAssetAction::CitizenPayDebit)
+        !citizenpay::RetiredInstitutionPayers::<Runtime>::contains_key(account)
+            && !publicentity::AccountRegisteredCid::<Runtime>::contains_key(account)
+            && !privateentity::AccountRegisteredCid::<Runtime>::contains_key(account)
+            && !is_reserved_main_account(account)
+            && RuntimeInstitutionAsset::can_spend(account, InstitutionAssetAction::CitizenPayDebit)
     }
 
     fn person_cid(wallet: &AccountId) -> Option<citizenpay::RecipientCid> {
@@ -2143,90 +2115,34 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
     }
 
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_orgout(roles: u32) -> (AccountId, citizenpay::OrgPayoutActor, citizenpay::OrgPayout<AccountId>) {
-        use entitybase::business_action::{ACTION_CITIZENPAY_ORGOUT, MODULE_CITIZENPAY};
+    fn benchmark_orgout(_roles: u32) -> (AccountId, citizenpay::OrgPayoutActor, citizenpay::OrgPayout<AccountId>) {
         use frame_support::traits::Currency;
+        let (wallets, payment) = <crate::institution_payments::RuntimeInstitutionPayments as multisig::BenchmarkSetup<AccountId>>::payment();
         let nrc = &primitives::cid::country::country_cb::COUNTRY_CB[0];
-        let cid: publicentity::CidNumberOf<Runtime> = nrc.cid_number.as_bytes().to_vec().try_into().unwrap();
-        if !publicentity::Institutions::<Runtime>::contains_key(&cid) {
-            ::genesis::institution::build::<Runtime>();
-        }
-        if !frame_system::BlockHash::<Runtime>::contains_key(0u32) {
-            frame_system::BlockHash::<Runtime>::insert(0u32, Hash::repeat_byte(0x42));
-        }
-        let seed = [0x4a; 32];
-        let mut accounts: Vec<AccountId> = (0..1989).map(|index| frame_benchmarking::account("orgout", index, 0)).collect();
-        accounts[0] = AccountId::new(mldsa::account_id(&mldsa::public_key(&seed)));
-        #[cfg(test)]
-        for index in 1..995 {
-            accounts[index as usize] = AccountId::new(mldsa::account_id(
-                &mldsa::public_key(&benchmark_orgout_voter_seed(index)),
-            ));
-        }
-        seed_benchmark_identities(&accounts);
-        let mut first_role = None;
-        for index in 0..roles {
-            let code: publicentity::RoleCodeOf = entitybase::generate_dynamic_role_code(
-                publicentity::MODULE_TAG, &cid, u64::from(index) + 1, 0,
-            ).try_into().unwrap();
-            let start = (1989 * index / roles) as usize;
-            let end = (1989 * (index + 1) / roles) as usize;
-            publicentity::InstitutionRoles::<Runtime>::insert(&cid, &code, entitybase::InstitutionRole {
-                cid_number: cid.clone(), role_code: code.clone(), role_name: b"Benchmark".to_vec().try_into().unwrap(),
-                term_required: false, role_status: entitybase::InstitutionRoleStatus::Active, seats: (end - start) as u32,
-            });
-            PublicEntity::benchmark_seed_role_assignments(&cid, &code, accounts[start..end].to_vec()).unwrap();
-            let permissions = [RolePermissionOperation::Propose, RolePermissionOperation::Vote].into_iter()
-                .map(|operation| entitybase::RoleBusinessPermission {
-                    role_subject: entitybase::RoleSubject { cid_number: cid.clone(), role_code: code.clone() },
-                    business_action_id: entitybase::BusinessActionId {
-                        module_tag: MODULE_CITIZENPAY.to_vec().try_into().unwrap(), action_code: ACTION_CITIZENPAY_ORGOUT,
-                    },
-                    operation,
-                }).collect::<Vec<_>>();
-            let permissions: publicentity::RolePermissionsOf<Runtime> = permissions.try_into().unwrap();
-            publicentity::InstitutionRolePermissions::<Runtime>::insert(&cid, &code, permissions);
-            if first_role.is_none() { first_role = Some(code); }
-        }
-        publicentity::InstitutionGovernanceThresholds::<Runtime>::insert(&cid, 995);
         let source_account_id = AccountId::new(nrc.pay_account);
         drop(Balances::make_free_balance_be(&source_account_id, 10_000));
         let payout = citizenpay::OrgPayout {
-            source_account_id, recipient_account_id: AccountId::new([0xc8; 32]), amount: 500, max_fee: 10,
+            source_account_id, recipient_account_id: payment.recipient, amount: 500, max_fee: 10,
             valid_until_ms: crate::Timestamp::get() + 100_000,
         };
-        let actor = citizenpay::OrgPayoutActor { cid, role: first_role.unwrap() };
-        // 完整的首笔 PQ 交易必须通过现行区块准入和签名验证。
-        use codec::Encode;
-        use frame_support::dispatch::GetDispatchInfo;
-        let tx = benchmark_orgout_signed_call(&seed, RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout {
-            actor: actor.clone(), payout: payout.clone(),
-        }));
-        assert!(frame_system::CheckWeight::<Runtime>::do_validate(
-            &tx.get_dispatch_info(), tx.encoded_size(),
-        ).is_ok());
-        drop(Balances::make_free_balance_be(&accounts[0], EXISTENTIAL_DEPOSIT));
-        frame_support::storage::with_transaction(|| {
-            assert!(crate::Executive::validate_transaction(
-                sp_runtime::transaction_validity::TransactionSource::External, tx,
-                System::block_hash(System::block_number()),
-            ).is_ok());
-            frame_support::storage::TransactionOutcome::Rollback(Ok::<(), sp_runtime::DispatchError>(()))
-        }).unwrap();
-        (accounts[0].clone(), actor, payout)
+        (wallets[0].clone(), citizenpay::OrgPayoutActor {
+            cid: payment.institution,
+            role: primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR.to_vec().try_into().unwrap(),
+        }, payout)
     }
 
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_orgout_id() -> u128 {
-        crate::VotingEngine::next_proposal_id()
+        multisig::NextPaymentId::<Runtime>::get().unwrap_or(1 << 127)
     }
 
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_verify_orgout(id: u128) {
-        let proposal = crate::VotingEngine::proposals(id).unwrap();
-        let cid = proposal.actor_cid_number.unwrap();
-        assert_eq!(crate::VotingEngine::institution_ticket_count(id, cid), Some(1989));
-        assert_eq!(crate::InternalVote::internal_tally(id).yes, 1);
+        let nrc = &primitives::cid::country::country_cb::COUNTRY_CB[0];
+        let cid = entitybase::payment::PaymentCid::try_from(nrc.cid_number.as_bytes().to_vec()).unwrap();
+        let row = multisig::InstitutionPaymentRequests::<Runtime>::get(cid, id).unwrap();
+        assert_eq!(row.required, 995);
+        assert_eq!(row.signers.len(), 1);
     }
 
     #[cfg(feature = "runtime-benchmarks")]
@@ -2268,9 +2184,7 @@ impl citizenpay::Config for Runtime {
     type WeightInfo = citizenpay::weights::SubstrateWeight<Runtime>;
     type MaxWorkPerBlock = ConstU32<32>;
     type MaintenanceBudget = CitizenPayMaintenanceBudget;
-    type InternalVoteEngine = InternalVote;
-    type InstitutionRoleAuthorization = RuntimeInstitutionRoleAuthorization;
-    type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
+    type InstitutionPayments = crate::Multisig;
     type MaxPayoutApprovals = MaxSnapshotVoters;
     type MaxPayoutSignatureLength = ConstU32<{ mldsa::SIGNATURE_ENVELOPE_BYTES as u32 }>;
 }
@@ -2513,7 +2427,7 @@ impl offchain::Config for Runtime {
 pub struct EnsureNrcMember;
 
 #[cfg(feature = "runtime-benchmarks")]
-fn seed_benchmark_identities(wallets: &[AccountId]) {
+pub(crate) fn seed_benchmark_identities(wallets: &[AccountId]) {
     for who in wallets {
         <RuntimeCitizenIdentityReader as engingcore::CitizenIdentityReader<AccountId>>::benchmark_seed_identity(who, &engingcore::PopulationScope::Country);
     }
@@ -2774,15 +2688,12 @@ impl engingcore::Config for Runtime {
     // 每个 Executor 通过 MODULE_TAG 前缀 + 独立存储键互斥认领本模块提案, / Each Executor claims this module proposal through the MODULE_TAG prefix + independent storage key mutually exclusive,
     // 非己方提案直接 Ok(()) skip,顺序不影响行为正确性。 / Non-own proposals are directly Ok(()) skip, and the order does not affect the correctness of the behavior.
     type InternalVoteResultCallback = (
-        multisig::InternalVoteExecutor<Runtime>,
         (
             publicentity::InternalVoteExecutor<Runtime>,
             privateentity::InternalVoteExecutor<Runtime>,
         ),
-        personal::InternalVoteExecutor<Runtime>,
         destroy::InternalVoteExecutor<Runtime>,
         grandpakey::InternalVoteExecutor<Runtime>,
-        citizenpay::InternalVoteExecutor<Runtime>,
     );
     type InternalVoteProvider = RuntimeInternalVoteProvider;
     type MaxSnapshotVoters = MaxSnapshotVoters;
@@ -2795,7 +2706,10 @@ impl engingcore::Config for Runtime {
     );
     // 立法投票(立法与宪法协议):终态业务回调接 legislation，Track 接 legislationvote。 / Legislative voting (legislation and constitutional agreement): final business callback to legislation, Track to legislationvote.
     // ProposalOwner 决定由法律、任免或预算业务认领；B1 先装配法律业务壳。 / ProposalOwner decides to be claimed by law, appointment and dismissal or budget business; B1 first assembles the legal business shell.
-    type LegislationVoteResultCallback = (Legislation,);
+    type LegislationVoteResultCallback = (
+        Legislation,
+        publicentity::institution::government_appointments::GovernmentAppointmentVoteExecutor<Runtime>,
+    );
     type ElectionVoteResultCallback = ElectionVote;
 }
 
@@ -2892,36 +2806,6 @@ impl engingcore::InternalVoteProvider<AccountId> for RuntimeInternalVoteProvider
             Some(false) => privateentity::InstitutionGovernanceThresholds::<Runtime>::get(cid),
             None => None,
         }
-    }
-
-    fn is_pending_personal_admin(personal_account_id: AccountId, who: &AccountId) -> bool {
-        personal::Pallet::<Runtime>::is_pending_account_admin_for_snapshot(
-            engingcore::types::PMUL,
-            personal_account_id,
-            who,
-        )
-    }
-
-    fn get_pending_personal_admins(
-        personal_account_id: AccountId,
-    ) -> Option<alloc::vec::Vec<AccountId>> {
-        personal::Pallet::<Runtime>::pending_account_admins_for_snapshot(
-            engingcore::types::PMUL,
-            personal_account_id,
-        )
-    }
-
-    fn is_personal_admin(personal_account_id: AccountId, who: &AccountId) -> bool {
-        personal::Pallet::<Runtime>::is_active_account_admin(
-            engingcore::types::PMUL,
-            personal_account_id,
-            who,
-        )
-    }
-
-    fn get_personal_admins(personal_account_id: AccountId) -> Option<Vec<AccountId>> {
-        personal::Pallet::<Runtime>::active_account_admins(engingcore::types::PMUL, personal_account_id,
-        )
     }
 
     fn legal_representative(cid_number: &[u8]) -> Option<AccountId> {
@@ -3496,16 +3380,12 @@ fn direct_registration_benchmark_registry(
     };
     let city_cid: publicentity::pallet::CidNumberOf<Runtime> =
         number.into_bytes().try_into().unwrap();
-    let role: publicentity::institution::role::RoleCodeOf = if city_registry {
-        entitybase::institution_role::configured_role_code(
-            publicentity::MODULE_TAG,
-            &city_cid,
-            1,
-            b"direct-registration-benchmark",
-        )
+    let role_code = if city_registry {
+        primitives::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER
     } else {
-        primitives::governance_skeleton::province_commissioner_role_code(province)
-    }
+        primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER
+    };
+    let role: publicentity::institution::role::RoleCodeOf = role_code.to_vec()
     .try_into()
     .unwrap();
     let inst_name: publicentity::pallet::AccountNameOf<Runtime> =
@@ -3874,99 +3754,23 @@ impl crosschain::Config for Runtime {
 }
 
 #[cfg(all(test, feature = "runtime-benchmarks"))]
-fn benchmark_orgout_voter_seed(index: u32) -> [u8; 32] {
-    let mut seed = [0xe2; 32];
-    seed[..4].copy_from_slice(&index.to_le_bytes());
-    seed
-}
-
-#[cfg(all(test, feature = "runtime-benchmarks"))]
 #[test]
-fn citizenpay_orgout_signed_capacity_and_settlement() {
+fn citizenpay_full_roster_signed_request_fits_normal_extrinsic_budget() {
     use citizenpay::AccountPolicy;
     use codec::Encode;
-    use frame_support::{dispatch::{DispatchClass, GetDispatchInfo}, traits::{Currency, Hooks, InherentBuilder}};
-    use sp_runtime::traits::Header;
-    for roles in [1, 65] {
-        sp_io::TestExternalities::default().execute_with(|| {
-            let (_, actor, payout) = RuntimeCitizenPayAccounts::benchmark_orgout(roles);
-            let source = payout.source_account_id.clone();
-            let target = payout.recipient_account_id.clone();
-            let cid = actor.cid.clone();
-            <crate::Timestamp as Hooks<u32>>::on_finalize(System::block_number());
-            // 逐块执行全部签名调用及初始化钩子，隔离夹具无需计算每个模拟块的最终状态根。
-            let close_block = || {
-                System::note_finished_extrinsics();
-                <crate::Timestamp as Hooks<u32>>::on_finalize(System::block_number());
-            };
-            let initialize = |number| {
-                let header = crate::Header::new(number, Default::default(), Default::default(),
-                    System::block_hash(number - 1), Default::default());
-                crate::Executive::initialize_block(&header);
-                let timestamp = crate::UncheckedExtrinsic::new_inherent(RuntimeCall::Timestamp(
-                    pallet_timestamp::Call::set { now: crate::Timestamp::get() + 1 },
-                ));
-                assert_eq!(crate::Executive::apply_extrinsic(timestamp), Ok(Ok(())));
-            };
-            initialize(System::block_number() + 1);
-            let id = crate::VotingEngine::next_proposal_id();
-            let tx = benchmark_orgout_signed_call(&[0x4a; 32], RuntimeCall::CitizenPay(
-                citizenpay::Call::citizenpay_orgout { actor, payout },
-            ));
-            let info = tx.get_dispatch_info();
-            let budget = RuntimeBlockWeights::get();
-            let cap = budget.get(DispatchClass::Normal).max_extrinsic.unwrap();
-            let len = tx.encoded_size();
-            eprintln!("orgout roles={roles} bytes={len} weight={:?} cap={cap:?}", info.total_weight());
-            assert!(info.total_weight().saturating_add_proof_size(len as u64).all_lte(cap));
-            assert_eq!(crate::Executive::apply_extrinsic(tx), Ok(Ok(())));
-            RuntimeCitizenPayAccounts::benchmark_verify_orgout(id);
-            assert_eq!(Balances::free_balance(&target), 0);
-            close_block();
-
-            for (offset, index) in (1..995u32).enumerate() {
-                if offset % 12 == 0 {
-                    initialize(System::block_number() + 1);
-                }
-                let role_index = ((index + 1) * roles - 1) / 1989;
-                let role = entitybase::generate_dynamic_role_code(
-                    publicentity::MODULE_TAG, &cid, u64::from(role_index) + 1, 0,
-                ).try_into().unwrap();
-                let seed = benchmark_orgout_voter_seed(index);
-                let voter = AccountId::new(mldsa::account_id(&mldsa::public_key(&seed)));
-                drop(Balances::make_free_balance_be(&voter, 10_000));
-                let tx = benchmark_orgout_signed_call(&seed, RuntimeCall::InternalVote(
-                    internalvote::Call::cast {
-                        proposal_id: id,
-                        ticket_claim: internalvote::InternalVoteTicketClaim::InstitutionRole(role),
-                        approve: true,
-                    },
-                ));
-                assert_eq!(crate::Executive::apply_extrinsic(tx), Ok(Ok(())), "roles {roles}, vote {index}");
-                if offset % 12 == 11 || index == 994 {
-                    close_block();
-                }
-            }
-
-            assert_eq!(crate::InternalVote::internal_tally(id).yes, 995);
-            assert_eq!(crate::VotingEngine::proposals(id).unwrap().status, engingcore::STATUS_PASSED);
-            assert_eq!(Balances::free_balance(&target), 0);
-            assert!(citizenpay::OrgPayouts::<Runtime>::get(id).is_none());
-            let before = Balances::free_balance(&source);
-            let block = System::block_number() + 1;
-            initialize(block);
-            assert_eq!(crate::VotingEngine::proposals(id).unwrap().status, engingcore::STATUS_EXECUTED);
-            let receipt = citizenpay::OrgPayouts::<Runtime>::get(id).unwrap();
-            assert_eq!(receipt.source_account_id, source);
-            assert_eq!(receipt.payout.recipient_account_id, target);
-            assert_eq!(receipt.payout.amount, 500);
-            assert_eq!(receipt.payout.fee, 10);
-            assert_eq!(Balances::free_balance(&target), 500);
-            let share = 10 * Balance::from(primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT) / 100;
-            assert_eq!(Balances::free_balance(&source), before - 510 + share);
-            <crate::VotingEngine as Hooks<u32>>::on_initialize(block + 1);
-            assert_eq!(Balances::free_balance(&target), 500);
-            eprintln!("orgout roles={roles} proposal={id} votes=995 principal=500 execution_fee=10");
-        });
-    }
+    use frame_support::dispatch::{DispatchClass, GetDispatchInfo};
+    sp_io::TestExternalities::default().execute_with(|| {
+        let (_, actor, payout) = RuntimeCitizenPayAccounts::benchmark_orgout(1);
+        let tx = benchmark_orgout_signed_call(&[0x4a; 32], RuntimeCall::CitizenPay(
+            citizenpay::Call::citizenpay_orgout { actor, payout },
+        ));
+        let budget = RuntimeBlockWeights::get();
+        let cap = budget.get(DispatchClass::Normal).max_extrinsic.unwrap();
+        assert!(tx.get_dispatch_info().total_weight()
+            .saturating_add_proof_size(tx.encoded_size() as u64).all_lte(cap));
+        assert!(crate::Executive::validate_transaction(
+            sp_runtime::transaction_validity::TransactionSource::External,
+            tx, System::block_hash(System::block_number()),
+        ).is_ok());
+    });
 }

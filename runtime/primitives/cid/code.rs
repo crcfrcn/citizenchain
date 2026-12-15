@@ -1019,6 +1019,18 @@ pub fn admin_level(code: &InstitutionCode) -> Option<AdminLevel> {
     }
 }
 
+/// 依法登记的行政机构类型。司法、立法、教育机构和市注册局使用各自的任免规则。
+pub fn is_government_appointment_code(code: &InstitutionCode) -> bool {
+    text_matches(code, &[
+        "FSC", "FIB", "FSS", "FPR", "MFA", "MDF", "ARM", "NAV", "AIR", "SPF",
+        "JOS", "ARC", "NVC", "AFC", "SFC", "MHS", "NGB", "NGC", "MCW", "FDA", "MHU",
+        "MAG", "MCM", "MFT", "MEN", "MTR",
+        "PGV", "PDF", "PHS", "PCW", "PHU", "PAG", "PCM", "PFT", "PEN", "PTR",
+        "CGOV", "CSLF", "CDEF", "CHSC", "CCWF", "CHUD", "CAGR", "CCOM", "CFIN", "CENR", "CTRN", "CPOL",
+        "TGOV", "TCWF", "THUD", "TAGR", "TFIN", "TDEF", "THSC", "TCOM", "TENR", "TTRN", "TPOL", "TSLF",
+    ])
+}
+
 /// 识别公法人类型。 / Identify public legal entity codes.
 pub fn is_public_legal_code(code: &InstitutionCode) -> bool {
     admin_level(code).is_some() || text_matches(code, &["GUN", "GSCH"])

@@ -1,10 +1,10 @@
-//! 校验个人多签账户并发起关闭的内部投票提案。 / Check the personal multi-sign account and initiate a closed internal voting proposal.
+//! 校验个人多签账户并发起销户操作。 / Validate the personal multisig account and start closure.
 
 extern crate alloc;
 
-use codec::Encode;
 use frame_support::{
     ensure,
+    storage::with_storage_layer,
     traits::{Currency, ReservableCurrency},
 };
 use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
@@ -13,12 +13,10 @@ use sp_runtime::{
     DispatchResult, SaturatedConversion,
 };
 
-use crate::pallet::{Config, Error, Event, Pallet, PendingCloseProposal, PersonalAccounts};
-use crate::types::{PersonalCloseAction, PersonalStatus};
+use crate::pallet::{Call, Config, Error, Event, Pallet, PendingCloseProposal, PersonalAccounts};
+use crate::types::{Action, PersonalCloseAction, PersonalStatus};
 use crate::BalanceOf;
-use crate::ACTION_CLOSE;
 use primitives::multisig::{AccountValidator, ProtectedSourceChecker, ReservedAccountGuard};
-use engingcore::InternalVoteEngine;
 
 pub(crate) fn do_propose_close<T: Config>(
     who: T::AccountId,
@@ -65,7 +63,7 @@ pub(crate) fn do_propose_close<T: Config>(
 
     // 个人多签治理账户直接使用个人多签账户地址。 / The personal multi-signing governance account directly uses the personal multi-signing account address.
     let institution = account_id.clone();
-    let institution_code = engingcore::types::PMUL;
+    let institution_code = primitives::cid::code::PMUL;
     ensure!(
         Pallet::<T>::is_active_account_admin(institution_code, institution.clone(), &who),
         Error::<T>::PermissionDenied
@@ -97,17 +95,17 @@ pub(crate) fn do_propose_close<T: Config>(
         beneficiary_account_id: beneficiary_account_id.clone(),
         proposer_account_id: who.clone(),
     };
-    let mut data = alloc::vec::Vec::from(crate::MODULE_TAG);
-    data.push(ACTION_CLOSE);
-    data.extend_from_slice(&action.encode());
-    let proposal_id =
-        <T as Config>::InternalVoteEngine::create_personal_lifecycle_proposal_with_data(
-            who.clone(),
-            institution,
-            crate::MODULE_TAG,
-            data,
-        )?;
-    PendingCloseProposal::<T>::insert(&account_id, proposal_id);
+    let review = Pallet::<T>::review(Call::close {
+        account_id: account_id.clone(), beneficiary_account_id: beneficiary_account_id.clone(),
+    })?;
+    let members = Pallet::<T>::active_account_admins(institution_code, institution)
+        .ok_or(Error::<T>::PersonalNotFound)?;
+    let threshold = members.len() as u32;
+    let proposal_id = with_storage_layer(|| {
+        let id = Pallet::<T>::start_operation(&who, &account_id, members, threshold, Action::Close(action), review)?;
+        PendingCloseProposal::<T>::insert(&account_id, id);
+        Ok::<_, sp_runtime::DispatchError>(id)
+    })?;
 
     Pallet::<T>::deposit_event(Event::<T>::PersonalCloseProposed {
         proposal_id,

@@ -8,9 +8,9 @@ macro_rules! orgs_tests {
             super::AdminAuthContext {
                 wallet_epoch: "1".into(),
                 person_cid: crate::testing::person_cid(),
-                roles: vec![crate::authentication::login::AdminRole { code: "PROVINCE_COMMISSIONER_GZ".into(), province: Some("贵州省".into()), city: None, town: None }],
+                roles: vec![crate::authentication::login::AdminRole { code: "FEDERAL_REGISTRY_COMMISSIONER".into(), province: None, city: None, town: None }],
                 account_id: format!("0x{}", "11".repeat(32)),
-                institution_cid_number: "fixture-federal-registry".into(),
+                institution_cid_number: primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID.into(),
                 institution_code: "FRG".into(),
                 admin_level: Some("NATIONAL".into()),
                 family_name: "测试".into(),
@@ -32,27 +32,27 @@ macro_rules! orgs_tests {
         }
 
         #[test]
-        fn selected_federal_registry_accounts_are_readable_without_national_jurisdiction() {
+        fn federal_commissioners_can_read_public_accounts_across_provinces() {
             let ctx = account_reader();
             let own = account_institution(&ctx.institution_cid_number, "中枢特区", "中枢市");
+            let outside = account_institution("fixture-outside", "安徽省", "合肥市");
             assert!(super::can_read_accounts(&ctx, &own));
-            let scope = super::get_visible_scope(&ctx);
-            assert!(!scope.nationwide);
-            assert!(scope.includes_province("贵州省"));
-            assert!(!scope.includes_province("中枢特区"));
-            assert!(!scope.includes_province("安徽省"));
+            assert!(super::can_read_accounts(&ctx, &outside));
+            assert!(super::get_visible_scope(&ctx).nationwide);
         }
 
         #[test]
-        fn other_institutions_keep_the_selected_roles_geographic_limits() {
-            let ctx = account_reader();
-            let local = account_institution("fixture-local-institution", "贵州省", "贵阳市");
-            let outside = account_institution("fixture-other-federal-registry", "安徽省", "合肥市");
+        fn municipal_commissioners_keep_geographic_limits_for_account_reads() {
+            let mut ctx = account_reader();
+            ctx.institution_cid_number = "NX013-CREGN-937676656-2026".into();
+            ctx.institution_code = "CREG".into();
+            ctx.roles[0].code = "CITY_REGISTRY_COMMISSIONER".into();
+            ctx.scope_province_name = Some("宁夏回族自治区".into());
+            ctx.scope_city_name = Some("本市".into());
+            let local = account_institution("fixture-local-institution", "宁夏回族自治区", "本市");
+            let outside = account_institution("fixture-outside", "安徽省", "合肥市");
             assert!(super::can_read_accounts(&ctx, &local));
             assert!(!super::can_read_accounts(&ctx, &outside));
-            // 相同机构码不等于本次所选准确机构，不能获得本机构读取例外。 / The same institution code is not the same selected institution.
-            assert_eq!(outside.institution_code, ctx.institution_code);
-            assert_ne!(outside.cid_number, ctx.institution_cid_number);
         }
 
         #[test]
@@ -60,9 +60,9 @@ macro_rules! orgs_tests {
             let previous = account_reader();
             let old_institution = account_institution(&previous.institution_cid_number, "中枢特区", "中枢市");
             let mut current = previous.clone();
-            current.institution_cid_number = "fixture-city-registry".into();
+            current.institution_cid_number = "NX013-CREGN-937676656-2026".into();
             current.institution_code = "CREG".into();
-            current.roles[0].code = "REGISTRAR".into();
+            current.roles[0].code = "CITY_REGISTRY_COMMISSIONER".into();
             current.admin_level = Some("CITY".into());
             current.scope_province_name = Some("安徽省".into());
             current.scope_city_name = Some("合肥市".into());
@@ -353,7 +353,15 @@ macro_rules! orgs_tests {
                 assert_eq!(args,[prefix,(source,target,u128::MAX,b"memo".to_vec()).encode()].concat());
             }
             {
-                let call = encode_funds_vote(u128::MAX,b"FROZEN",false);
+                let payment = entitybase::payment::InstitutionPayment {
+                    kind: entitybase::payment::InstitutionPaymentKind::Native,
+                    institution: b"institution".to_vec().try_into().unwrap(),
+                    source: runtime::AccountId::new(source), recipient: runtime::AccountId::new(target),
+                    amount: u128::MAX, remark: b"memo".to_vec().try_into().unwrap(),
+                };
+                let (action, call_data) = crate::chain_runtime::institution_payment_call(&payment, Some(u128::MAX));
+                assert_eq!(action, 0x1103);
+                let call = ChainCall { action, call_data };
                 let decoded=runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
                 assert_eq!(decoded.encode(),call.call_data);
                 let mut tail=call.call_data;tail.push(0);assert!(runtime::RuntimeCall::decode_all(&mut tail.as_slice()).is_err());

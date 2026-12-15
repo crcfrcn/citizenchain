@@ -172,6 +172,9 @@ fn private_legal_representative_role_is_unique_and_allows_zero_or_one_assignment
             }), Error::<Test>::RegistrationRoleChangeDenied);
         assert_ok!(register_private_representative(&cid_number, InstitutionLegalRepresentativeChange::Clear));
         assert!(pallet::Institutions::<Test>::get(&cid_number).unwrap().legal_representative.is_none());
+        let role: crate::RoleCodeOf = lr_code.try_into().expect("LR code fits");
+        assert!(pallet::InstitutionRoleAssignments::<Test>::get(&cid_number, &role).is_empty());
+        assert_eq!(pallet::InstitutionRoles::<Test>::get(&cid_number, &role).unwrap().seats, 1);
         let read = InstitutionAppointment::Representative(InstitutionLegalRepresentativeChange::Clear);
         assert!(PrivateEntity::appointment_state_hash(&cid_number, &read).is_some());
 
@@ -604,15 +607,13 @@ fn only_named_account_can_be_closed_and_institution_stays_alive() {
         let pay_account = account_of(&cid_number, crate::RESERVED_NAME_PAY);
         let admin_balance_before = Balances::free_balance(admin(1));
 
-        assert_ok!(PrivateEntity::propose_close_private_institution(
-            RuntimeOrigin::signed(admin(1)),
-            cid_number.clone(),
-            b"TEST_CLOSE_ROLE".to_vec().try_into().expect("role fits"),
-            named_account.clone(),
-            beneficiary_account_id(),
+        assert_noop!(PrivateEntity::propose_close_private_institution(
+            RuntimeOrigin::signed(admin(1)), cid_number.clone(),
+            b"TEST_CLOSE_ROLE".to_vec().try_into().unwrap(), named_account.clone(), beneficiary_account_id(),
+        ), Error::<Test>::TransferFailed);
+        assert_ok!(crate::close::settle_signed_close::<Test>(
+            1, &cid_number, &named_account, &beneficiary_account_id(), 1_000,
         ));
-        let proposal_id = VotingEngine::next_proposal_id().saturating_sub(1);
-        assert_ok!(cast_yes_votes(proposal_id));
 
         assert_eq!(Balances::free_balance(&pay_account), 990);
         assert_eq!(Balances::free_balance(beneficiary_account_id()), 1_100);
@@ -642,7 +643,7 @@ fn rejected_close_is_cleaned_only_by_engingcore_callback() {
             initial_accounts(&[
                 (crate::RESERVED_NAME_MAIN, 0),
                 (crate::RESERVED_NAME_PAY, 1_000),
-                ("项目账户".as_bytes(), 1_000),
+                ("项目账户".as_bytes(), 0),
             ]),
         ));
         let named_account = account_of(&cid_number, "项目账户".as_bytes());
@@ -811,6 +812,11 @@ fn policy_fixture(tag: &str) -> (pallet::CidNumberOf<Test>, crate::RoleCodeOf) {
             (crate::RESERVED_NAME_PAY, 0)
         ])
     ));
+    for (existing, mut permissions) in pallet::InstitutionRolePermissions::<Test>::iter_prefix(&cid) {
+        permissions.retain(|permission| permission.business_action_id.module_tag.as_slice() != crate::MODULE_TAG
+            || permission.business_action_id.action_code != entitybase::business_action::ACTION_INSTITUTION_CLOSE);
+        pallet::InstitutionRolePermissions::<Test>::insert(&cid, existing, permissions);
+    }
     let nonce = pallet::InstitutionRoleNonce::<Test>::get(&cid);
     let raw = entitybase::generate_dynamic_role_code(crate::MODULE_TAG, &cid, nonce, 900);
     let role: crate::RoleCodeOf = raw.clone().try_into().unwrap();
@@ -853,8 +859,8 @@ fn policy_permissions(propose_governance: bool) -> Vec<entitybase::RolePermissio
     .into_iter()
     .map(|operation| entitybase::RolePermissionSpec {
         business_action_id: entitybase::BusinessActionId {
-            module_tag: entitybase::business_action::MODULE_MULTISIG.to_vec(),
-            action_code: 0,
+            module_tag: crate::MODULE_TAG.to_vec(),
+            action_code: entitybase::business_action::ACTION_INSTITUTION_CLOSE,
         },
         operation,
     })
@@ -975,6 +981,24 @@ fn configuration_requires_a_majority_and_representative_even_when_one_person_hol
         assert_eq!(VotingEngine::next_proposal_id(), before);
         assert_eq!(pallet::ConfigurationRevision::<Test>::get(&cid), 1);
         assert_noop!(execute(request, vec![legal, admin_partner, other]), Error::<Test>::StalePolicyState);
+    });
+}
+
+#[test]
+fn unanimous_administrators_can_configure_when_the_representative_is_vacant() {
+    use primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN;
+    new_test_ext().execute_with(|| {
+        let (cid, role) = policy_fixture("unanimous-administrators");
+        configuration_signers(&cid);
+        pallet::Institutions::<Test>::mutate(&cid, |institution| {
+            institution.as_mut().unwrap().legal_representative = None;
+        });
+        let request = configuration_request(&cid, policy_action(&role));
+        let signed: Vec<_> = (1..=4).map(|index| configuration_proof(&cid, &request, index, ADMIN)).collect();
+        let submit = |approvals| PrivateEntity::configure_institution(RuntimeOrigin::signed(admin(1)),
+            cid.clone(), ADMIN.to_vec().try_into().unwrap(), request.clone(), approvals);
+        assert_noop!(submit(signed[..3].to_vec()), Error::<Test>::PermissionDenied);
+        assert_ok!(submit(signed));
     });
 }
 
@@ -1146,7 +1170,7 @@ fn configuration_cannot_apply_funding_policy_with_an_unbound_business_voter() {
 }
 
 #[test]
-fn common_threshold_rejects_disjoint_electorates_without_partial_roles() {
+fn lifecycle_threshold_rejects_mismatched_electorate_without_partial_roles() {
     new_test_ext().execute_with(|| {
         let (cid, role) = policy_fixture("policy-threshold");
         let state = PrivateEntity::registration_state_hash(&cid).unwrap();
@@ -1203,6 +1227,42 @@ fn existing_institution_has_fixed_system_administrator_without_storage_writes() 
         );
     });
 }
+
+#[test]
+fn private_institution_administrators_can_jointly_fill_a_vacant_representative_seat() {
+    use entitybase::institution_governance::{appointment_message, appointment_review_hash, AppointmentRequest, InstitutionAppointment, RoleApproval};
+    use primitives::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN;
+    new_test_ext().execute_with(|| {
+        let (cid, _) = policy_fixture("private-self-appointment");
+        configuration_signers(&cid);
+        assert_ok!(PrivateEntity::appoint_representative(
+            &cid, entitybase::InstitutionLegalRepresentativeChange::Clear, [2; 32],
+        ));
+        let replacement = fixture_person(&admin(5), "CTZN");
+        let change = InstitutionAppointment::Representative(entitybase::InstitutionLegalRepresentativeChange::Set {
+            family_name: b"Li".to_vec(), given_name: b"Jing".to_vec(), person_cid: replacement.to_vec(),
+        });
+        let role = crate::RoleCodeOf::try_from(ADMIN.to_vec()).unwrap();
+        let signers = PrivateEntity::appointment_signers(&admin(1), &cid, &cid, &role, &change).unwrap();
+        let request = AppointmentRequest {
+            expected: appointment_review_hash(PrivateEntity::appointment_state_hash(&cid, &change).unwrap(), &cid, &signers),
+            change, expires_at: u64::MAX,
+        };
+        let approvals: Vec<_> = (1..=4).map(|index| {
+            let signer = admin(index);
+            let person = fixture_person(&signer, "CTZN");
+            RoleApproval { role: ADMIN.to_vec(), signer,
+                signature: appointment_message(&System::block_hash(0), &cid, &request, ADMIN, &person).to_vec() }
+        }).collect();
+        let submit = |proofs| PrivateEntity::appoint_institution_with_approvals(
+            RuntimeOrigin::signed(admin(1)), cid.clone(), cid.clone(), role.clone(), request.clone(), proofs,
+        );
+        assert_noop!(submit(approvals[..3].to_vec()), Error::<Test>::PermissionDenied);
+        assert_ok!(submit(approvals));
+        assert_eq!(pallet::Institutions::<Test>::get(&cid).unwrap().legal_representative.unwrap().person_cid, replacement);
+    });
+}
+
 
 #[test]
 fn policy_rejects_oversized_changes_and_permission_sets_without_writes() {

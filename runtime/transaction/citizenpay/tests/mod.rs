@@ -138,9 +138,7 @@ impl crate::Config for Test {
     type WeightInfo = crate::weights::SubstrateWeight<Test>;
     type MaxWorkPerBlock = ConstU32<1>;
     type MaintenanceBudget = Budget;
-    type InternalVoteEngine = ();
-    type InstitutionRoleAuthorization = ();
-    type InstitutionRoleProvider = ();
+    type InstitutionPayments = ();
     type MaxPayoutApprovals = ConstU32<16>;
     type MaxPayoutSignatureLength = ConstU32<64>;
 }

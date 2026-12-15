@@ -4,7 +4,7 @@ extern crate alloc;
 
 use alloc::{vec, vec::Vec};
 use codec::Decode;
-use frame_support::{pallet_prelude::BoundedVec, traits::Currency};
+use frame_support::{pallet_prelude::BoundedVec, traits::{Currency, Get}};
 use frame_system::pallet_prelude::BlockNumberFor;
 use primitives::{
     account_derive::{
@@ -39,7 +39,7 @@ use publicentity::{
     RESERVED_NAME_MAIN as PUBLIC_RESERVED_NAME_MAIN,
 };
 
-use crate::roles;
+use primitives::roles;
 
 type PublicBalanceOf<T> = <<T as publicentity::Config>::Currency as Currency<
     <T as frame_system::Config>::AccountId,
@@ -348,15 +348,15 @@ where
     T: publicentity::Config,
 {
     let cid = bounded_cid::<T>(cid_number);
-    let roles: Vec<_> = roles::fixed_seats(institution_code)
-        .into_iter()
-        .map(|(role_code, role_name, seats)| InstitutionRole {
+    let roles: Vec<_> = roles::institution_roles(institution_code, cid.as_slice())
+        .filter(|role| roles::is_genesis_governance_role(institution_code, role.role_code.as_bytes()))
+        .map(|role| InstitutionRole {
             cid_number: cid.clone(),
-            role_code: role_code.try_into().expect("固定岗位码符合上限"),
-            role_name: bounded_account_name::<T>(&role_name, "岗位名称", cid_number),
+            role_code: role.role_code.as_bytes().to_vec().try_into().expect("固定岗位码符合上限"),
+            role_name: bounded_account_name::<T>(role.role_name.as_bytes(), "岗位名称", cid_number),
             term_required: false,
             role_status: InstitutionRoleStatus::Active,
-            seats,
+            seats: role.capacity(<T as publicentity::Config>::MaxRoleEntries::get()),
         })
         .collect();
 
@@ -724,7 +724,7 @@ where
         .expect("country_sf must include NJD");
     insert_fixed_roles::<T>(njd_node.cid_number, NJD);
 
-    // FRG 是一个机构，按省设置 43 个固定专员岗位。 / FRG is an institution with 43 fixed commissioner positions by province.
+    // 联邦注册局只有一个统一专员岗位，名册可以为空。
     let frg_node = COUNTRY_ZF
         .iter()
         .find(|node| institution_code_from_cid_number(node.cid_number) == Some(FRG))

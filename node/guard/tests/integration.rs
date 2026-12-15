@@ -1262,6 +1262,30 @@ fn candidate_runtime_interface_rules_are_enforced() {
         Some(parent_metadata.as_slice()),
     )
     .unwrap();
+    // 用旧父块布局触发首次启用检查，待办从升级块后置状态读取。 / Exercise first activation with old parent metadata and pending work in the post-state overlay.
+    let mut previous = nodeclient::codec::decode_runtime_metadata(parent_metadata.as_slice()).unwrap();
+    let frame_metadata::RuntimeMetadata::V16(previous_layout) = &mut previous else {
+        panic!("父块夹具必须是 V16");
+    };
+    let personal = previous_layout.pallets.iter_mut()
+        .find(|pallet| pallet.name == "Personal").unwrap();
+    personal.storage.as_mut().unwrap().entries.retain(|entry| entry.name != "Operations");
+    let previous_metadata = frame_metadata::RuntimeMetadataPrefixed(
+        frame_metadata::META_RESERVED, previous,
+    ).encode();
+    let at = sp_core::H256::repeat_byte(1);
+    crate::guard::runtime_policy::check_candidate_runtime(
+        &backend, at, &BTreeMap::new(), &wasm, Some(&previous_metadata),
+    ).expect("空旧状态允许启用个人终态");
+
+    let mut pending = sp_io::hashing::twox_128(b"InternalVote").to_vec();
+    pending.extend(sp_io::hashing::twox_128(b"PendingPersonalThresholds"));
+    pending.push(1);
+    let post = BTreeMap::from([(pending, Some(2u32.encode()))]);
+    let rejected = crate::guard::runtime_policy::check_candidate_runtime(
+        &backend, at, &post, &wasm, Some(&previous_metadata),
+    ).unwrap_err();
+    assert!(rejected.to_string().contains("旧个人多签状态尚不能完整迁移"));
     assert!(crate::guard::runtime_policy::check_candidate_runtime(
         &backend,
         sp_core::H256::repeat_byte(1),

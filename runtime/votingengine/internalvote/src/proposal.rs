@@ -119,7 +119,6 @@ impl<T: Config> Pallet<T> {
                 proposal,
                 end,
                 threshold,
-                InternalProposalRole::General,
             )
         })
     }

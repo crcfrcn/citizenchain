@@ -17,7 +17,7 @@ export function TransactionPanel({ nodeReady }: {
   useTranslation();
     const preparingRef = useRef(false);
     const [preparing, setPreparing] = useState(false);
-    const [policy, setPolicy] = useState({ executionFee: false, batchEnabled: false });
+    const [policy, setPolicy] = useState<{ executionFee: boolean; batchEnabled: boolean; error: string | null }>({ executionFee: false, batchEnabled: false, error: null });
   const [wallets, setWallets] = useState<Wallet[]>([]);
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
   const [balanceResult, setBalanceResult] = useState<{
@@ -99,12 +99,11 @@ export function TransactionPanel({ nodeReady }: {
             return; inFlight = true; try {
             const value = await api.getTransferPolicy();
             if (!cancelled)
-                setPolicy(value);
+                setPolicy({ ...value, error: null });
         }
         catch (e) {
             if (!cancelled) {
-                setPolicy({ executionFee: false, batchEnabled: false });
-                setError(sanitizeError(e));
+                setPolicy({ executionFee: false, batchEnabled: false, error: sanitizeError(e) });
             }
         }
         finally {
@@ -199,7 +198,7 @@ export function TransactionPanel({ nodeReady }: {
 
       {notice && <div className="transfer-notice" role="status">{t(notice.key,notice.values ?? {})}</div>}
 
-      <TransferForm activeWallet={activeWallet} batchEnabled={policy.batchEnabled} nodeReady={nodeReady} balance={balanceState?.status === 'ready' ? balanceState.balance : null} balanceError={balanceState?.status === 'error' ? balanceState.message : null} onRetryBalance={() => setBalanceRetry((value) => value + 1)} onSubmit={handleTransferSubmit} disabled={signingFlow != null || preparing} submitError={error?.startsWith('结果待确认：') ? t('结果待确认：{{v0}}',{v0:error.slice('结果待确认：'.length)}) : t(error ?? '')} resetVersion={resetVersion}/>
+      <TransferForm activeWallet={activeWallet} batchEnabled={policy.batchEnabled} nodeReady={nodeReady} balance={balanceState?.status === 'ready' ? balanceState.balance : null} balanceError={balanceState?.status === 'error' ? balanceState.message : null} onRetryBalance={() => setBalanceRetry((value) => value + 1)} onSubmit={handleTransferSubmit} disabled={signingFlow != null || preparing} policyError={policy.error && t(policy.error)} submitError={error?.startsWith('结果待确认：') ? t('结果待确认：{{v0}}',{v0:error.slice('结果待确认：'.length)}) : t(error ?? '')} resetVersion={resetVersion}/>
 
       <div className="transfer-principle-note">
         {/* 按指定断句固定分三行，保留原有居中样式。 / Divide it into three lines according to the specified broken sentence, and keep the original center style. */}

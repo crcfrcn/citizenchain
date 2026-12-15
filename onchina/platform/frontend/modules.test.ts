@@ -9,7 +9,7 @@ describe('模块前端装载与重启边界', () => {
     id, version: '1.0.0', interface_version: 2, script: '/modules/' + id + '/module.js?v=1.0.0',
     stylesheet: '/modules/' + id + '/module.css?v=1.0.0', exports: ['Workspace'], institution_codes: codes, workspace: 'Workspace',
   });
-  async function fixture(items: Asset[], options: { badVersion?: string; badStyle?: string; badScript?: string; pendingScript?: string; pendingHealth?: boolean } = {}) {
+  async function fixture(items: Asset[], options: { badVersion?: string; badStyle?: string; badScript?: string; pendingScript?: string; pendingHealth?: boolean; healthFailsOnce?: boolean } = {}) {
     vi.resetModules();
     const elements: ElementFixture[] = [];
     const views = Object.fromEntries(items.map(item => [item.id, () => null]));
@@ -32,7 +32,13 @@ describe('模块前端装载与重启边界', () => {
         }
       } },
     });
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    let healthAttempts = 0;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (input === '/api/client-diagnostics/module-load') return new Response(null, { status: 204 });
+      healthAttempts++;
+      if (options.healthFailsOnce && healthAttempts === 1) {
+        return new Response(JSON.stringify({ code: 1004, traceId: '4a012237-37eb-43fa-83fb-3bbf535e2641' }), { status: 503 });
+      }
       if (options.pendingHealth) return new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
       });
@@ -42,7 +48,9 @@ describe('模块前端装载与重启边界', () => {
       return new Response(JSON.stringify({ code: 0, data: { modules: wire } }));
     });
     const loader = await import('./modules');
-    return { loader, fetcher, elements, views, dispose: () => { fetcher.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); } };
+    return { loader, fetcher, elements, views,
+      reports: () => fetcher.mock.calls.filter(([url]) => url === '/api/client-diagnostics/module-load').map(([, init]) => JSON.parse(String(init?.body))),
+      healthAttempts: () => healthAttempts, dispose: () => { fetcher.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); } };
   }
 
   it('页面启动读取最新模块清单并加载内容哈希地址，同一页面只加载一次', async () => {
@@ -71,6 +79,7 @@ describe('模块前端装载与重启边界', () => {
       await context.loader.initializeModules();
       expect(() => context.loader.moduleView('broken', 'Workspace')).toThrow('不匹配');
       expect(context.loader.moduleView('ready', 'Workspace')).toBe(context.views.ready);
+      expect(context.reports()).toEqual([expect.objectContaining({ moduleId: 'broken', reason: 'metadata_mismatch' })]);
     } finally { context.dispose(); }
   });
   it('样式失败及跨源资源均拒绝，不能执行外部模块脚本', async () => {
@@ -110,16 +119,30 @@ describe('模块前端装载与重启边界', () => {
       expect(() => context.loader.moduleView('slow', 'Workspace')).toThrow('装载超时');
       expect(vi.getTimerCount()).toBe(0);
       await context.loader.initializeModules();
-      expect(context.fetcher).toHaveBeenCalledTimes(1);
+      expect(context.healthAttempts()).toBe(1);
+      expect(context.reports()).toEqual([expect.objectContaining({ moduleId: 'slow', reason: 'script_timeout' })]);
     } finally { context.dispose(); }
   });
-  it('健康声明超时也结束等待，不创建资源节点', async () => {
+  it('健康清单临时失败后只重试一次并记录首次失败', async () => {
+    const context = await fixture([asset('registry')], { healthFailsOnce: true });
+    try {
+      await context.loader.initializeModules();
+      expect(context.healthAttempts()).toBe(2);
+      expect(context.loader.moduleView('registry', 'Workspace')).toBe(context.views.registry);
+      expect(context.reports()).toEqual([expect.objectContaining({
+        reason: 'health_http', status: 503, attempt: 1, traceId: '4a012237-37eb-43fa-83fb-3bbf535e2641',
+      })]);
+    } finally { context.dispose(); }
+  });
+  it('健康清单两次超时后结束等待，不创建资源节点', async () => {
     vi.useFakeTimers();
     const context = await fixture([], { pendingHealth: true });
     try {
-      const rejected = expect(context.loader.initializeModules()).rejects.toThrow('aborted');
-      await vi.advanceTimersByTimeAsync(16000);
+      const rejected = expect(context.loader.initializeModules()).rejects.toThrow('清单请求超时');
+      await vi.advanceTimersByTimeAsync(31000);
       await rejected;
+      expect(context.healthAttempts()).toBe(2);
+      expect(context.reports().map(report => report.reason)).toEqual(['health_timeout', 'health_timeout']);
       expect(context.elements).toEqual([]);
       expect(vi.getTimerCount()).toBe(0);
     } finally { context.dispose(); }

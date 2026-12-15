@@ -26,6 +26,7 @@ const DECODER_ONLY_FIELDS: &[&str] = &[
     "personal_account_id",
     "spec_version",
     "transaction_version",
+    "institution_code", // 本地岗位授权从已签原文读取机构码。
 ];
 
 const REMOVED_AMBIGUOUS_ACCOUNT_FIELDS: &[&str] = &[
@@ -91,29 +92,9 @@ fn actions_have_unique_keys_codes_and_chinese_labels() {
 }
 
 #[test]
-fn node_deploy_is_offchain_and_has_distinct_review_fields() {
-    let action = actions()
-        .expect("动作登记可解析")
-        .into_iter()
-        .find(|row| row.action_key == "node_deploy")
-        .expect("节点部署动作存在");
-    assert_eq!(action.action_code, 16);
-    assert_eq!(action.kind, qr_protocol::registry::ActionKind::OffchainSign);
-    assert_eq!(action.signing_category, SigningCategory::NodeDeploy);
-    assert!(!action.hash_only_allowed);
-    assert!(!action.required_fields.contains(&"source_sha".to_string()));
-    assert!(!action.required_fields.contains(&"version_tag".to_string()));
-    for field in [
-        "deployment_kind",
-        "node_id",
-        "server_ip",
-        "platform",
-        "version",
-        "task_id",
-        "artifact_sha256",
-    ] {
-        assert!(action.required_fields.contains(&field.to_string()));
-    }
+fn retired_node_deployment_action_is_unregistered() {
+    assert!(qr_protocol::registry::action_by_code(16).is_err());
+    assert!(qr_protocol::registry::action_by_key("node_deploy").is_err());
 }
 
 /// 配置摘要只属于公民服务端专用冷签动作。 / Only the dedicated CitizenServe action carries the configuration digest.
@@ -418,7 +399,7 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "5f2c1c4a280751e667a8ccce5af3144e179cb6413fd71a68153bb0fdfc7aaa3e",
+        "6e3498d6200af7642398ce77b99fd3afaa35b72a6b90190c9aa6ed3c4866be06",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }
@@ -484,7 +465,7 @@ fn institution_registry_uses_entity_names_and_preserves_coordinates() {
             .filter(|row| row.pallet.as_deref() == Some(pallet))
             .map(|row| (row.action_code, row.call.as_deref().unwrap()))
             .collect();
-        let expected = [
+        let mut expected = vec![
             (1, close),
             (6, "update_institution_info"),
             (7, "propose_add_institution_account"),
@@ -493,8 +474,11 @@ fn institution_registry_uses_entity_names_and_preserves_coordinates() {
             (13, "appoint_institution"),
             (14, "configure_institution"),
             (12, "register_institution"),
-        ]
-        .map(|(call, name)| ((index << 8) | call, name));
+        ];
+        if pallet == "PrivateEntity" {
+            expected.insert(6, (15, "appoint_institution_with_approvals"));
+        }
+        let expected: Vec<_> = expected.into_iter().map(|(call, name)| ((index << 8) | call, name)).collect();
         assert_eq!(actual, expected);
     }
 }

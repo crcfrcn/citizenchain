@@ -5,7 +5,7 @@
 extern crate alloc;
 
 use super::*;
-use engingcore::types::PMUL;
+
 use frame_support::{
     derive_impl,
     traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Hooks, WithdrawReasons},
@@ -41,12 +41,6 @@ mod runtime {
 
     #[runtime::pallet_index(1)]
     pub type Balances = pallet_balances;
-
-    #[runtime::pallet_index(2)]
-    pub type VotingEngine = engingcore;
-
-    #[runtime::pallet_index(3)]
-    pub type InternalVote = internalvote;
 
     #[runtime::pallet_index(7)]
     pub type Personal = super;
@@ -141,86 +135,12 @@ impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnc
     }
 }
 
-pub struct TestInternalVoteProvider;
-impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
-    fn is_personal_admin(personal_account_id: AccountId32, who: &AccountId32) -> bool {
-        crate::Pallet::<Test>::is_active_account_admin(PMUL, personal_account_id, who)
-    }
-
-    fn get_personal_admins(
-        personal_account_id: AccountId32,
-    ) -> Option<alloc::vec::Vec<AccountId32>> {
-        crate::Pallet::<Test>::active_account_admins(PMUL, personal_account_id)
-    }
-
-    fn is_pending_personal_admin(personal_account_id: AccountId32, who: &AccountId32) -> bool {
-        crate::Pallet::<Test>::is_pending_account_admin_for_snapshot(PMUL, personal_account_id, who)
-    }
-
-    fn get_pending_personal_admins(
-        personal_account_id: AccountId32,
-    ) -> Option<alloc::vec::Vec<AccountId32>> {
-        crate::Pallet::<Test>::pending_account_admins_for_snapshot(PMUL, personal_account_id)
-    }
-}
-
-pub struct TestTimeProvider;
-impl frame_support::traits::UnixTime for TestTimeProvider {
-    fn now() -> core::time::Duration {
-        core::time::Duration::from_secs(1_782_864_000) // 2026-07-01
-    }
-}
-
-// ─── Pallet Config 实现 ───────────────────────────────────────────────── / ─── Pallet Config Realization ──────────────────────────────────────────
-
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
-
-impl engingcore::Config for Test {
-    type RuntimeEvent = RuntimeEvent;
-    type MaxVoteNonceLength = ConstU32<64>;
-    type MaxVoteSignatureLength = ConstU32<64>;
-    type MaxAutoFinalizePerBlock = ConstU32<64>;
-    type MaxAutoFinalizeWeightPerBlock = LogicBudget;
-    type MaxExecutionWeightPerBlock = LogicBudget;
-    type MaxCleanupWeightPerBlock = LogicBudget;
-    type MaxProposalsPerExpiry = ConstU32<128>;
-    type MaxInternalProposalMutexBindings = ConstU32<256>;
-    type MaxActiveProposals = ConstU32<10>;
-    type MaxCleanupStepsPerBlock = ConstU32<8>;
-    type CleanupKeysPerStep = ConstU32<64>;
-    type CitizenIdentityReader = ();
-    type JointVoteResultCallback = ();
-    type InternalVoteResultCallback = crate::InternalVoteExecutor<Test>;
-    type InternalVoteProvider = TestInternalVoteProvider;
-    // 故意将机构岗位快照限制为1，个人64人成员及冻结快照仍必须成功。 / Deliberately limit the snapshot of institutional positions to 1, and 64 individual members and frozen snapshots must still be successful.
-    type MaxSnapshotVoters = ConstU32<1>;
-    // 与正式Runtime一致，容纳64人及每项128字节姓名备注的合法成员变更。 / Consistent with the official Runtime, it accommodates 64 people and the change of legal members for each 128-byte name note.
-    type MaxProposalDataLen = ConstU32<{ 100 * 1024 }>;
-    type MaxProposalObjectLen = ConstU32<{ 10 * 1024 }>;
-    type MaxModuleTagLen = ConstU32<32>;
-    type MaxManualExecutionAttempts = ConstU32<3>;
-    type ExecutionRetryGraceBlocks = frame_support::traits::ConstU64<216>;
-    type MaxExecutionRetryDeadlinesPerBlock = ConstU32<128>;
-    type MaxCleanupActivationsPerBlock = ConstU32<50>;
-    type MaxPendingRetryExpirationsPerBlock = ConstU32<16>;
-    type TimeProvider = TestTimeProvider;
-    type WeightInfo = ();
-    type TrackHandlers = (InternalVote, ());
-    type LegislationVoteResultCallback = ();
-    type ElectionVoteResultCallback = ();
-}
-
-impl internalvote::Config for Test {
-    type RuntimeEvent = RuntimeEvent;
-    type InstitutionRoleProvider = ();
-    type WeightInfo = ();
-}
 
 impl pallet::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
-    type InternalVoteEngine = internalvote::Pallet<Test>;
+    type MaintenanceBudget = LogicBudget;
     type AccountValidator = TestAccountValidator;
     type ReservedAccountChecker = TestReservedAccountChecker;
     type ProtectedSourceChecker = TestProtectedSourceChecker;
@@ -298,59 +218,36 @@ pub fn admin_records(admin_accounts: alloc::vec::Vec<AccountId32>) -> pallet::Ad
 }
 
 pub fn last_proposal_id() -> u128 {
-    engingcore::Pallet::<Test>::next_proposal_id().saturating_sub(1)
+    NextOperation::<Test>::get().saturating_sub(1)
 }
 
-/// 走投票引擎公开 `internal_vote` extrinsic,让前 n 个 admin 各投一张赞成票。 / Go to the voting engine to public `internal_vote` extrinsic, and let the first n admins vote in favor.
-pub fn cast_yes_votes(admins: &[AccountId32], n: usize, pid: u128) -> sp_runtime::DispatchResult {
-    use engingcore::STATUS_VOTING;
+fn sign(who: AccountId32, id: u128, approve: bool) -> sp_runtime::DispatchResult {
+    let review = Operations::<Test>::get(id).expect("operation exists").review;
+    Personal::confirm(RuntimeOrigin::signed(who), id, review, approve)
+}
+
+fn settle_next_block() {
+    System::set_block_number(System::block_number() + 1);
+    <Personal as Hooks<u64>>::on_initialize(System::block_number());
+}
+
+fn cast_votes(admins: &[AccountId32], n: usize, id: u128, approve: bool) -> sp_runtime::DispatchResult {
     for who in admins.iter().take(n) {
-        <internalvote::Pallet<Test>>::do_internal_vote(
-            who.clone(),
-            pid,
-            internalvote::InternalVoteTicketClaim::Personal,
-            true,
-        )?;
-        if VotingEngine::proposals(pid)
-            .map(|p| p.status != STATUS_VOTING)
-            .unwrap_or(true)
-        {
+        sign(who.clone(), id, approve)?;
+        if Personal::operations(id).unwrap().status != OperationStatus::Signing {
             break;
         }
     }
-    if VotingEngine::proposals(pid)
-        .map(|proposal| proposal.status != STATUS_VOTING)
-        .unwrap_or(false)
-    {
-        <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
-    }
+    if Personal::operations(id).unwrap().status == OperationStatus::Ready { settle_next_block(); }
     Ok(())
 }
 
-/// 走投票引擎让前 n 个 admin 各投一张反对票。 / Go to the voting engine and let the first n admins vote against each.
-pub fn cast_no_votes(admins: &[AccountId32], n: usize, pid: u128) -> sp_runtime::DispatchResult {
-    use engingcore::STATUS_VOTING;
-    for who in admins.iter().take(n) {
-        <internalvote::Pallet<Test>>::do_internal_vote(
-            who.clone(),
-            pid,
-            internalvote::InternalVoteTicketClaim::Personal,
-            false,
-        )?;
-        if VotingEngine::proposals(pid)
-            .map(|p| p.status != STATUS_VOTING)
-            .unwrap_or(true)
-        {
-            break;
-        }
-    }
-    if VotingEngine::proposals(pid)
-        .map(|proposal| proposal.status != STATUS_VOTING)
-        .unwrap_or(false)
-    {
-        <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
-    }
-    Ok(())
+pub fn cast_yes_votes(admins: &[AccountId32], n: usize, id: u128) -> sp_runtime::DispatchResult {
+    cast_votes(admins, n, id, true)
+}
+
+pub fn cast_no_votes(admins: &[AccountId32], n: usize, id: u128) -> sp_runtime::DispatchResult {
+    cast_votes(admins, n, id, false)
 }
 
 /// 直接灌已激活的个人多签账户 + personal 管理员账户,跳过 propose/vote 链路。 / Directly pour the activated personal multi-sign account + personal administrator account, and skip the propose/vote link.
@@ -375,7 +272,7 @@ pub fn seed_active_multisig(
     let account_id = account_id.clone();
     let admins_ac: crate::AdminsOf<Test> = admin_records(admins.to_vec());
     let threshold = (admins.len() as u32 / 2).saturating_add(1);
-    internalvote::ActivePersonalThresholds::<Test>::insert(account_id.clone(), threshold);
+    ActiveThresholds::<Test>::insert(account_id.clone(), threshold);
     crate::AdminAccounts::<Test>::insert(
         account_id.clone(),
         crate::types::AdminAccount {
@@ -399,6 +296,7 @@ pub(crate) fn new_test_ext() -> sp_io::TestExternalities {
 
     let mut ext: sp_io::TestExternalities = storage.into();
     ext.execute_with(|| {
+        frame_support::traits::StorageVersion::new(1).put::<Personal>();
         System::set_block_number(1);
         set_protected_account(None);
         set_institution_can_spend(true);
@@ -407,6 +305,7 @@ pub(crate) fn new_test_ext() -> sp_io::TestExternalities {
 }
 
 mod cases;
+mod personal;
 
 // 原成员变更测试的夹具，保持其原成员状态和阈值构造。 / The original member changes the fixtures of the test to maintain its original member state and threshold structure.
 fn personal_account_id() -> AccountId32 {
@@ -428,7 +327,7 @@ fn admins(items: &[AccountId32]) -> pallet::AdminsOf<Test> {
     .expect("admins fit")
 }
 fn seed_active_admin_account(account: AccountId32, admins: pallet::AdminsOf<Test>, threshold: u32) {
-    internalvote::ActivePersonalThresholds::<Test>::insert(account.clone(), threshold);
+    ActiveThresholds::<Test>::insert(account.clone(), threshold);
     pallet::AdminAccounts::<Test>::insert(
         account.clone(),
         crate::types::AdminAccount {

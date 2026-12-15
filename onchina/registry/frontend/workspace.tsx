@@ -4,7 +4,7 @@ import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
 import type { InstitutionDetail, InstitutionListRow, PrivateType } from '@gmb/onchina-platform/institutions/api';
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
 import { useScope, normalizeScopeProvinceName } from '@gmb/onchina-platform/authorization/useScope';
-import { isTier1Registry, TIER2_REGISTRY_CODE } from '@gmb/onchina-platform/authorization/registryTier';
+import { TIER2_REGISTRY_CODE } from '@gmb/onchina-platform/authorization/registryTier';
 import { getFederalRegistry, listOfficialInstitutions, GovDetailPage, GovView, PrivateShell, EducationView } from './orgs';
 import type { CapabilitySet } from '@gmb/onchina-platform/authentication/Context';
 import type { CidMetaResult } from '@gmb/onchina-platform/codes/api';
@@ -54,7 +54,7 @@ function RegistryPanel({ auth, mode }: Props) {
   }, [auth, mode, reloadCount]);
 
   useEffect(() => {
-    if (mode !== 'city-registry' || selected) return;
+    if (mode !== 'city-registry' || selected || !scope.canWrite) return;
     let cancelled = false; setLoading(true); setError(null); setRows([]); setNext(null);
     // 范围与分页仍由机构目录后端核验，不以人员钱包或本地名单定位机构。 / The scope and paging are still verified by the back-end of the institutional directory, and the institution is not located by personnel wallet or local list.
     listOfficialInstitutions(auth, { institutionCode: TIER2_REGISTRY_CODE, provinceName: normalizeScopeProvinceName(auth.scopeProvinceName) ?? undefined,
@@ -66,14 +66,25 @@ function RegistryPanel({ auth, mode }: Props) {
     }).catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [auth, mode, selected, scope.lockedCityName, keyword, cursor, size, reloadCount]);
+  }, [auth, mode, selected, scope.canWrite, scope.lockedCityName, keyword, cursor, size, reloadCount]);
 
   if (mode === 'federal-registry') {
     if (error) return <Alert type="error" message="联邦注册局读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>;
     if (!federal) return <Spin tip="读取联邦注册局"><div style={{ minHeight: 80 }}/></Spin>;
-    return <GovDetailPage auth={auth} cidNumber={federal.institution.cidNumber} loadDetail={loadFederal} canWrite={scope.canWrite && isTier1Registry(auth.institutionCode)}/>;
+    return <GovDetailPage auth={auth} cidNumber={federal.institution.cidNumber} loadDetail={loadFederal}
+      canWrite={false} canWriteGovernance={auth.institutionCidNumber === federal.institution.cidNumber} />;
   }
-  if (selected) return <GovDetailPage auth={auth} cidNumber={selected.cidNumber} canWrite={selected.cidNumber === auth.institutionCidNumber ? scope.canWrite : scope.canWriteCity(selected.provinceName, selected.cityName)} onBack={() => setSelected(null)} backLabel="返回市注册局"/>;
+  if (!scope.canWrite && auth.institutionCode === TIER2_REGISTRY_CODE) {
+    return <GovDetailPage auth={auth} cidNumber={auth.institutionCidNumber}
+      canWrite={false} canWriteGovernance />;
+  }
+  if (selected) {
+    const inCityScope = scope.canWriteCity(selected.provinceName, selected.cityName);
+    return <GovDetailPage auth={auth} cidNumber={selected.cidNumber}
+      canWrite={selected.canManageRegistration === true && inCityScope}
+      canWriteGovernance={auth.institutionCode === TIER2_REGISTRY_CODE && inCityScope}
+      onBack={() => setSelected(null)} backLabel="返回市注册局"/>;
+  }
   return <DirectoryCard title="市注册局列表" actions={
     <DirectorySearch label="查询市注册局" placeholder="请输入机构名称或身份CID号查询"
       value={searchInput} onChange={setSearchInput} onSearch={setKeyword} />

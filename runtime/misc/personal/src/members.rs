@@ -1,7 +1,8 @@
-//! 保存和查询个人多签成员，按原内部投票结果执行成员变更。 / Save and query individual multi-signed members, and implement member changes according to the original internal voting results.
+//! 保存和查询个人多签成员，执行获签的成员变更。 / Store and query personal multisig members and apply approved changes.
 
 use crate::*;
-use engingcore::ProposalSubject;
+use primitives::cid::code::PMUL;
+
 
 impl<T: Config> Pallet<T> {
     pub(crate) fn validate_admin_set_for_change(
@@ -14,8 +15,7 @@ impl<T: Config> Pallet<T> {
             admins_len <= <T as Config>::MaxPersonalAccountAdmins::get(),
             Error::<T>::InvalidAdminsLen
         );
-        T::InternalVoteEngine::validate_personal_threshold(admins_len, new_threshold)
-            .map_err(|_| Error::<T>::InvalidThreshold)?;
+        ensure!((1..=admins_len).contains(&new_threshold), Error::<T>::InvalidThreshold);
         Self::ensure_unique_admins(admins)?;
         Ok(())
     }
@@ -195,102 +195,41 @@ impl<T: Config> Pallet<T> {
         )
     }
 
-    pub fn pending_account_exists_for_snapshot(
-        institution_code: InstitutionCode,
-        account: T::AccountId,
-    ) -> bool {
-        Self::admin_account_with_status(institution_code, account, AdminAccountStatus::Pending)
-            .is_some()
-    }
+    pub(crate) fn propose_member_change(who: T::AccountId, account: T::AccountId, admins: AdminsOf<T>, new_threshold: u32) -> DispatchResult {
+        let review = Self::review(Call::change_members { account: account.clone(), admins: admins.clone(), new_threshold })?;
+        let admins = Self::normalize_admins(admins);
+        let current = AdminAccounts::<T>::get(&account).ok_or(Error::<T>::PersonalNotFound)?;
+        ensure!(current.status == AdminAccountStatus::Active && current.kind == AdminAccountKind::PersonalMultisig
+            && current.institution_code == PMUL, Error::<T>::NotPersonalAccount);
+        ensure!(current.admins.iter().any(|admin| admin.account_id == who), Error::<T>::PermissionDenied);
+        Self::validate_admin_set_for_change(&admins, new_threshold)?;
+        let threshold = ActiveThresholds::<T>::get(&account).ok_or(Error::<T>::InvalidThreshold)?;
+        ensure!(!Self::same_admin_set(current.admins.as_slice(), admins.as_slice()) || threshold != new_threshold, Error::<T>::AdminSetUnchanged);
+        let members = current.admins.iter().map(|admin| admin.account_id.clone()).collect();
+        let new_admins_len = admins.len() as u32;
+        let action = Action::Configure(AdminSetChangeAction { personal_account_id: account.clone(), admins, new_threshold });
 
-    pub fn is_pending_account_admin_for_snapshot(
-        institution_code: InstitutionCode,
-        account: T::AccountId,
-        who: &T::AccountId,
-    ) -> bool {
-        let Some(account_id) =
-            Self::admin_account_with_status(institution_code, account, AdminAccountStatus::Pending)
-        else {
-            return false;
-        };
-        account_id
-            .admins
-            .iter()
-            .any(|admin| &admin.account_id == who)
-    }
-
-    pub fn pending_account_admins_for_snapshot(
-        institution_code: InstitutionCode,
-        account: T::AccountId,
-    ) -> Option<Vec<T::AccountId>> {
-        Some(
-            Self::admin_account_with_status(
-                institution_code,
-                account,
-                AdminAccountStatus::Pending,
-            )?
-            .admins
-            .into_inner()
-            .into_iter()
-            .map(|admin| admin.account_id)
-            .collect(),
-        )
-    }
-
-    pub fn pending_account_admin_records_for_snapshot(
-        institution_code: InstitutionCode,
-        account: T::AccountId,
-    ) -> Option<Vec<Admin<T::AccountId>>> {
-        Some(
-            Self::admin_account_with_status(
-                institution_code,
-                account,
-                AdminAccountStatus::Pending,
-            )?
-            .admins
-            .into_inner(),
-        )
-    }
-
-    pub fn pending_account_admins_len_for_snapshot(
-        institution_code: InstitutionCode,
-        account: T::AccountId,
-    ) -> Option<u32> {
-        Some(
-            Self::admin_account_with_status(institution_code, account, AdminAccountStatus::Pending)?
-                .admins
-                .len() as u32,
-        )
+        with_storage_layer(|| {
+            let proposal_id = Self::start_operation(&who, &account, members, threshold, action, review)?;
+            Self::deposit_event(Event::AdminSetChangeProposed {
+                proposal_id, account, proposer: who, old_admins_len: current.admins.len() as u32,
+                new_admins_len, new_threshold,
+            });
+            Ok(())
+        })
     }
 
     pub(crate) fn try_execute_set_change_from_action(
         proposal_id: u128,
         action: AdminSetChangeAction<T::AccountId, AdminsOf<T>>,
     ) -> DispatchResult {
-        let proposal = engingcore::Pallet::<T>::proposals(proposal_id)
-            .ok_or(Error::<T>::ProposalActionNotFound)?;
+        let operation = Operations::<T>::get(proposal_id).ok_or(Error::<T>::ProposalActionNotFound)?;
         ensure!(
-            proposal.kind == PROPOSAL_KIND_INTERNAL && proposal.stage == STAGE_INTERNAL,
-            Error::<T>::ProposalActionNotFound
+            operation.status == OperationStatus::Ready
+                && matches!(&operation.action, Action::Configure(payload) if payload == &action)
+                && ConfigurationLock::<T>::get(&action.personal_account_id) == Some(proposal_id),
+            Error::<T>::ProposalActionNotFound,
         );
-        ensure!(
-            proposal.status == STATUS_PASSED,
-            Error::<T>::ProposalActionNotFound
-        );
-        ensure!(
-            proposal.execution_account_id == Some(action.personal_account_id.clone())
-                && proposal.actor_cid_number.is_none(),
-            Error::<T>::ProposalActionNotFound
-        );
-        ensure!(
-            proposal.internal_code == Some(PMUL),
-            Error::<T>::ProposalActionNotFound
-        );
-        engingcore::Pallet::<T>::ensure_admin_set_mutation_lock_owner(
-            ProposalSubject::PersonalAccount(action.personal_account_id.clone()),
-            proposal_id,
-        )?;
-
         let current = AdminAccounts::<T>::get(action.personal_account_id.clone())
             .ok_or(Error::<T>::PersonalNotFound)?;
         ensure!(
@@ -302,7 +241,7 @@ impl<T: Config> Pallet<T> {
         let current_admins = current.admins.clone().into_inner();
         Self::validate_admin_set_for_change(&action.admins, action.new_threshold)?;
         let current_threshold =
-            T::InternalVoteEngine::active_personal_threshold(action.personal_account_id.clone())
+            ActiveThresholds::<T>::get(&action.personal_account_id)
                 .ok_or(Error::<T>::InvalidThreshold)?;
         ensure!(
             !Self::same_admin_set(current_admins.as_slice(), action.admins.as_slice())
@@ -316,6 +255,7 @@ impl<T: Config> Pallet<T> {
                 account.updated_at = frame_system::Pallet::<T>::block_number();
             }
         });
+        ActiveThresholds::<T>::insert(&action.personal_account_id, action.new_threshold);
         Self::deposit_event(Event::<T>::AdminSetChanged {
             proposal_id,
             account: action.personal_account_id,
@@ -323,33 +263,5 @@ impl<T: Config> Pallet<T> {
             threshold: action.new_threshold,
         });
         Ok(())
-    }
-}
-
-/// 成员变更仍按原owner和裸动作解码，否决无成员写入。 / Member changes are still decoded according to the original owner and naked action, and no member is written.
-pub(crate) fn execute_admin_change<T: Config>(
-    proposal_id: u128,
-    approved: bool,
-) -> Result<ProposalExecutionOutcome, sp_runtime::DispatchError> {
-    if !engingcore::Pallet::<T>::is_proposal_owner(proposal_id, crate::ADMIN_MODULE_TAG) {
-        return Ok(ProposalExecutionOutcome::Ignored);
-    }
-    let raw = engingcore::Pallet::<T>::get_proposal_data(proposal_id)
-        .ok_or(pallet::Error::<T>::ProposalActionNotFound)?;
-
-    if !approved {
-        return Ok(ProposalExecutionOutcome::Executed);
-    }
-
-    let action = AdminSetChangeAction::<T::AccountId, pallet::AdminsOf<T>>::decode(&mut &raw[..])
-        .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-    match pallet::Pallet::<T>::try_execute_set_change_from_action(proposal_id, action) {
-        Ok(()) => Ok(ProposalExecutionOutcome::Executed),
-        Err(_) => {
-            pallet::Pallet::<T>::deposit_event(pallet::Event::<T>::AdminSetChangeExecutionFailed {
-                proposal_id,
-            });
-            Ok(ProposalExecutionOutcome::FatalFailed)
-        }
     }
 }

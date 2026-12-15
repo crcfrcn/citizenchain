@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn institution_transfer_route_uses_exact_pay_account() {
+fn institution_transfer_route_charges_the_signing_wallet() {
     use frame_support::BoundedVec;
     use onchain::CallFeeRoute;
     use primitives::cid::country::country_cb::COUNTRY_CB;
@@ -15,7 +15,6 @@ fn institution_transfer_route_uses_exact_pay_account() {
             &fixture_seat_wallets(COUNTRY_CB[0].cid_number),
         );
         let institution = AccountId::new(COUNTRY_CB[0].main_account);
-        let pay_account = AccountId::new(COUNTRY_CB[0].pay_account);
         let beneficiary_account_id = AccountId::new([99u8; 32]);
         let call = RuntimeCall::Multisig(multisig::pallet::Call::propose_transfer {
             actor_cid_number: Some(
@@ -46,7 +45,7 @@ fn institution_transfer_route_uses_exact_pay_account() {
             primitives::fee_policy::FeeRoute::Onchain {
                 fee_amount: primitives::fee_policy::calculate_onchain_fee(0),
                 timing: primitives::fee_policy::FeeTiming::Outer,
-                payer_account_id: pay_account,
+                payer_account_id: signer,
             }
         );
     });
@@ -59,23 +58,16 @@ fn nrc_he_fund_transfer_debits_principal_and_execution_fee_from_he() {
     use primitives::cid::country::country_cb::NRC_HE_ACCOUNT;
 
     new_test_ext().execute_with(|| {
-        fixture_fixed_role_wallets(
-            COUNTRY_CB[0].cid_number,
-            primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER,
-            &fixture_seat_wallets(COUNTRY_CB[0].cid_number),
-        );
         let nrc = &COUNTRY_CB[0];
-        let cid: engingcore::types::CidNumber = nrc
-            .cid_number
-            .as_bytes()
-            .to_vec()
-            .try_into()
-            .expect("NRC CID fits");
-        let role: engingcore::types::RoleCode =
-            primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-                .to_vec()
-                .try_into()
-                .expect("committee role fits");
+        let cid = test_cid_number(nrc.cid_number.as_bytes());
+        let role: publicentity::RoleCodeOf =
+            primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR.to_vec().try_into().unwrap();
+        let wallets = [21, 22, 23].map(|value| AccountId::new([value; 32]));
+        publicentity::InstitutionRoles::<Runtime>::insert(&cid, &role, entitybase::InstitutionRole {
+            cid_number: cid.clone(), role_code: role.clone(), role_name: "账户管理员".as_bytes().to_vec().try_into().unwrap(),
+            term_required: false, role_status: entitybase::InstitutionRoleStatus::Active, seats: 3,
+        });
+        fixture_public_role_people(&cid, &role, &wallets);
         let he = AccountId::new(NRC_HE_ACCOUNT);
         let main = AccountId::new(nrc.main_account);
         let pay_account = AccountId::new(nrc.pay_account);
@@ -92,37 +84,19 @@ fn nrc_he_fund_transfer_debits_principal_and_execution_fee_from_he() {
             Some(he.clone())
         );
 
-        assert_ok!(Multisig::propose_transfer(
-            RuntimeOrigin::signed(AccountId::new(fixture_seat_wallets(nrc.cid_number)[0])),
-            Some(cid),
-            Some(role.clone()),
-            he.clone(),
-            receiver.clone(),
-            amount,
-            Default::default(),
-        ));
-        let pid = VotingEngine::next_proposal_id() - 1;
+        let payment = entitybase::payment::InstitutionPayment {
+            kind: entitybase::payment::InstitutionPaymentKind::Native,
+            institution: cid.clone(), source: he.clone(), recipient: receiver.clone(), amount, remark: Default::default(),
+        };
+        let proposal_before = VotingEngine::next_proposal_id();
+        assert_ok!(Multisig::start_payment(RuntimeOrigin::signed(wallets[0].clone()), payment.clone()));
+        let id = multisig::NextPaymentId::<Runtime>::get().unwrap() - 1;
         assert_eq!(Balances::free_balance(&he), he_before);
-        for admin in &fixture_seat_wallets(nrc.cid_number)
-            [1..primitives::count_const::NRC_INTERNAL_THRESHOLD as usize]
-        {
-            assert_ok!(InternalVote::cast(
-                RuntimeOrigin::signed(AccountId::new(*admin)),
-                pid,
-                internalvote::InternalVoteTicketClaim::InstitutionRole(role.clone()),
-                true,
-            ));
-        }
-        <VotingEngine as frame_support::traits::Hooks<BlockNumber>>::on_initialize(
-            System::block_number(),
-        );
+        assert_ok!(Multisig::sign_payment(RuntimeOrigin::signed(wallets[1].clone()), id, payment));
+        assert_eq!(VotingEngine::next_proposal_id(), proposal_before);
 
         let fee = primitives::fee_policy::calculate_onchain_fee(amount);
         let nrc_share = fee * Balance::from(primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT) / 100;
-        assert_eq!(
-            VotingEngine::proposals(pid).unwrap().status,
-            engingcore::STATUS_EXECUTED
-        );
         assert_eq!(Balances::free_balance(&he), he_before - amount - fee);
         assert!(System::events().iter().any(|record| matches!(
             &record.event,
@@ -242,10 +216,8 @@ fn native_signed_transactions_require_balance_and_keep_nonce_after_reap() {
         assert!(mldsa::PqPublicKey::<Runtime>::get(&wallet).is_none());
 
         let fee_before = Balances::set_balance(&fee, 2_000);
-        let main_before = Balances::free_balance(&main);
-        assert!(matches!(apply(tx.clone()), Ok(Ok(_))));
-        assert!(Balances::free_balance(&fee) < fee_before);
-        assert_eq!(Balances::free_balance(&main), main_before);
+        assert!(matches!(apply(sign(remark.clone(), 0, false)), Ok(Ok(_))));
+        assert_eq!(Balances::free_balance(&fee), fee_before);
         assert_eq!(Balances::free_balance(&wallet), EXISTENTIAL_DEPOSIT);
         assert_eq!(System::account_nonce(&wallet), 1);
         assert_eq!(mldsa::PqPublicKey::<Runtime>::get(&wallet), Some(public));
@@ -297,19 +269,10 @@ fn institution_operation_debits_only_exact_pay_account_without_signer_fallback()
         publicentity::AccountRegisteredCid::<Runtime>::mutate(&pay_account, |reverse| {
             reverse.as_mut().unwrap().account_name = registered_name.clone();
         });
-        let funding_account_id = AccountId::new(COUNTRY_CB[0].main_account);
-        let call = RuntimeCall::Multisig(multisig::pallet::Call::propose_transfer {
-            actor_cid_number: Some(actor_cid_number.clone()),
-            proposer_role_code: Some(
-                primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
-                    .to_vec()
-                    .try_into()
-                    .expect("committee role fits"),
-            ),
-            funding_account_id,
-            beneficiary_account_id: AccountId::new([98u8; 32]),
-            amount: 50_000,
-            remark: Default::default(),
+        let call = RuntimeCall::PublicEntity(publicentity::Call::propose_add_institution_account {
+            cid_number: actor_cid_number.clone(),
+            proposer_role_code: primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER.to_vec().try_into().unwrap(),
+            account_names: vec![b"test named account".to_vec().try_into().unwrap()].try_into().unwrap(),
         });
         let dispatch_info = call.get_dispatch_info();
 
@@ -417,22 +380,48 @@ fn runtime_fee_router_covers_free_onchain_vote_institution_and_reject_paths() {
             }
         );
 
-        let internal_vote_call = RuntimeCall::InternalVote(internalvote::pallet::Call::cast {
+        let internal_vote_call = RuntimeCall::InternalVote(internalvote::Call::cast {
             proposal_id: 1,
-            ticket_claim: internalvote::InternalVoteTicketClaim::Personal,
+            ticket_claim: internalvote::InternalVoteTicketClaim::InstitutionRole(
+                b"LR".to_vec().try_into().unwrap(),
+            ),
             approve: true,
         });
-        let vote_kind =
-            <RuntimeFeeRouter as CallFeeRoute<AccountId, RuntimeCall, Balance>>::fee_route(
-                &who,
-                &internal_vote_call,
-            );
         assert_eq!(
-            vote_kind,
-            primitives::fee_policy::FeeRoute::Vote {
-                payer_account_id: who.clone()
-            }
+            <RuntimeFeeRouter as CallFeeRoute<AccountId, RuntimeCall, Balance>>::fee_route(
+                &who, &internal_vote_call,
+            ),
+            primitives::fee_policy::FeeRoute::Vote { payer_account_id: who.clone() },
         );
+
+        let beneficiary = AccountId::new([8u8; 32]);
+        let calls = [
+            personal::Call::create {
+                account_name: Default::default(), admins: Default::default(), regular_threshold: 1, amount: 500,
+            },
+            personal::Call::change_members { account: beneficiary.clone(), admins: Default::default(), new_threshold: 1 },
+            personal::Call::transfer {
+                account_id: beneficiary.clone(), beneficiary_account_id: who.clone(), amount: 500, remark: Default::default(),
+            },
+            personal::Call::close { account_id: beneficiary, beneficiary_account_id: who.clone() },
+            personal::Call::confirm { proposal_id: 1, review: Default::default(), approve: true },
+            personal::Call::confirm { proposal_id: 1, review: Default::default(), approve: false },
+            personal::Call::finalize_expired { proposal_id: 1 },
+            personal::Call::retry_execution { proposal_id: 1, review: Default::default() },
+            personal::Call::cancel_execution { proposal_id: 1, reason: Default::default() },
+        ];
+        for call in calls {
+            assert_eq!(
+                <RuntimeFeeRouter as CallFeeRoute<AccountId, RuntimeCall, Balance>>::fee_route(
+                    &who, &RuntimeCall::Personal(call),
+                ),
+                primitives::fee_policy::FeeRoute::Onchain {
+                    fee_amount: primitives::fee_policy::ONCHAIN_MIN_FEE,
+                    timing: primitives::fee_policy::FeeTiming::Outer,
+                    payer_account_id: who.clone(),
+                },
+            );
+        }
 
         let miner = AccountId::new([7u8; 32]);
         let fullnode_call =
@@ -670,7 +659,7 @@ fn runtime_fee_router_treats_proposals_as_operations_not_votes() {
             .try_into()
             .expect("account_name should fit");
 
-        let create_call = RuntimeCall::Personal(personal::pallet::Call::propose_create {
+        let create_call = RuntimeCall::Personal(personal::pallet::Call::create {
             account_name,
             admins: admins.clone(),
             regular_threshold: 2,
@@ -753,7 +742,7 @@ fn runtime_fee_router_treats_proposals_as_operations_not_votes() {
             primitives::fee_policy::FeeRoute::Onchain {
                 fee_amount: primitives::fee_policy::calculate_onchain_fee(0),
                 timing: primitives::fee_policy::FeeTiming::Outer,
-                payer_account_id: AccountId::new(COUNTRY_CB[0].pay_account),
+                payer_account_id: nrc_admin.clone(),
             }
         );
     });
@@ -1195,10 +1184,8 @@ fn ordinary_transfer_remark_fee_keeps_multisig_creation_fee_unchanged() {
                     .unwrap(),
                     Some((who.clone(), expected))
                 );
-                let multisig = RuntimeCall::Multisig(multisig::pallet::Call::propose_transfer {
-                    actor_cid_number: None,
-                    proposer_role_code: None,
-                    funding_account_id: who.clone(),
+                let multisig = RuntimeCall::Personal(personal::Call::transfer {
+                    account_id: who.clone(),
                     beneficiary_account_id: AccountId::new([0x62; 32]),
                     amount,
                     remark: remark.try_into().unwrap(),
@@ -1221,7 +1208,7 @@ fn ordinary_transfer_remark_fee_keeps_multisig_creation_fee_unchanged() {
 #[test]
 fn multisig_execution_charger_uses_existing_payer_and_shared_remark_fee() {
     use primitives::fee_policy::OnchainFeeCharger;
-    type Charger = <Runtime as multisig::pallet::Config>::OnchainFeeCharger;
+    type Charger = crate::institution_payments::ExecutionFee;
     for (has_remark, expected) in [(false, 50), (true, 150)] {
         sp_io::TestExternalities::default().execute_with(|| {
             System::set_block_number(1);

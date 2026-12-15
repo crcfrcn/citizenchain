@@ -77,37 +77,37 @@ fn signed_payment_pins_accounts_and_splits_only_the_fee() {
                 actor(),
                 None,
             ),
-            Error::<Test>::Unauthorized
+            Error::<Test>::PayerRestricted
         );
         assert_ok!(CitizenPay::pay_once(
-            RuntimeOrigin::signed(9),
-            3,
+            RuntimeOrigin::signed(1),
+            1,
             2,
             institution(),
             1000,
             [1; 32],
             expiry,
-            actor(),
+            None,
             None,
         ));
-        assert_eq!(Balances::free_balance(3), 8990);
+        assert_eq!(Balances::free_balance(1), 8990);
         assert_eq!(Balances::free_balance(2), 1000);
         assert_eq!([10, 11, 12].map(Balances::free_balance), [8, 1, 1]);
         assert_noop!(
             CitizenPay::pay_once(
-                RuntimeOrigin::signed(9),
-                3,
+                RuntimeOrigin::signed(1),
+                1,
                 2,
                 institution(),
                 1000,
                 [1; 32],
                 expiry,
-                actor(),
+                None,
                 None,
             ),
             Error::<Test>::DuplicateAuthorization
         );
-        let result = Payments::<Test>::get(agreement_id(&3u64, [1; 32]), 0).unwrap();
+        let result = Payments::<Test>::get(agreement_id(&1u64, [1; 32]), 0).unwrap();
         assert_eq!(result.status, PaymentStatus::Paid { fee: 10 });
     });
 }

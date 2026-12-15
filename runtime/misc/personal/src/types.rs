@@ -1,7 +1,7 @@
 //! 定义个人多签账户、成员状态、展示资料及原提案动作数据。 / Define personal multi-signing accounts, member status, display materials and original proposal action data.
 
 use codec::{Decode, Encode, MaxEncodedLen};
-use engingcore::types::InstitutionCode;
+use primitives::cid::code::InstitutionCode;
 use frame_support::pallet_prelude::*;
 use scale_info::TypeInfo;
 use sp_runtime::Debug;
@@ -122,7 +122,7 @@ pub enum AdminAccountKind {
     Eq,
 )]
 pub enum AdminAccountStatus {
-    /// 创建提案投票中；投票引擎可读取管理员快照。 / Creating a proposal is voting; the voting engine can read the administrator's snapshot.
+    /// 创建等待开户请求达到签署门槛。 / Waiting for the opening request to collect all approvals.
     Pending,
     /// 已激活，可发起常规治理、转账或管理员更换。 / It has been activated and can initiate regular governance, transfer or administrator replacement.
     Active,
@@ -155,6 +155,49 @@ pub struct AdminSetChangeAction<AccountId, AdminList> {
     pub personal_account_id: AccountId,
     /// 提案通过后写入的完整管理员集合。 / A complete collection of administrators written after the proposal is approved.
     pub admins: AdminList,
-    /// 提案通过后写入投票引擎的个人动态阈值。 / After the proposal is approved, the personal dynamic threshold is written into the voting engine.
+    /// 操作通过后生效的普通阈值。 / Ordinary threshold effective after the operation passes.
     pub new_threshold: u32,
+}
+
+/// 原生钱包逐笔签署的个人操作。 / A personal operation authorized by individual native wallet transactions.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, TypeInfo, MaxEncodedLen)]
+pub enum Action<AccountId, Balance, AdminList, Remark> {
+    Create(PersonalCreateAction<AccountId, Balance>, u32),
+    Configure(AdminSetChangeAction<AccountId, AdminList>),
+    Transfer {
+        account_id: AccountId,
+        beneficiary_account_id: AccountId,
+        proposer_account_id: AccountId,
+        amount: Balance,
+        remark: Remark,
+    },
+    Close(PersonalCloseAction<AccountId>),
+}
+
+/// 签署和执行状态。 / Signature collection and execution state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, TypeInfo, MaxEncodedLen)]
+pub enum OperationStatus {
+    Signing,
+    Ready,
+    Retry,
+    Executed,
+    Rejected,
+    Failed,
+}
+
+/// 保存冻结成员、签署载荷、两组签署位和截止区块。 / Stores signers, reviewed bytes, approval bits and deadlines.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, TypeInfo, MaxEncodedLen)]
+pub struct Operation<AccountId, BlockNumber, Members, Action, Review> {
+    pub account_id: AccountId,
+    pub members: Members,
+    pub threshold: u32,
+    pub action: Action,
+    pub review: Review,
+    pub approvals: u64,
+    pub rejections: u64,
+    pub status: OperationStatus,
+    pub expires_at: BlockNumber,
+    pub scheduled_at: BlockNumber,
+    pub retries: u8,
+    pub generation: u128,
 }

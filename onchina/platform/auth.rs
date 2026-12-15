@@ -1137,13 +1137,16 @@ pub mod login {
             let assignments = crate::institutions::fetch_active_assignments_at(
                 &identity, view, Some(&ctx.account_id),
             ).await?;
-            if !assignments.iter().any(|a| ctx.matches_assignment(a))
-                || !super::wallet::valid_epoch(&state.db, view, ctx).await?
+            if !super::wallet::valid_epoch(&state.db, view, ctx).await?
             {
                 return Ok(Vec::new());
             }
+            let mut local = crate::local_roles::memberships(&state.db, &ctx.institution_cid_number, &ctx.person_cid)?;
+            if !assignments.iter().any(|a| ctx.matches_assignment(a)) {
+                return Ok(local);
+            }
             let snapshot = crate::institutions::registration_snapshot_at(&ctx.institution_cid_number, view).await?;
-            assignments.into_iter().filter(|assignment| ctx.matches_assignment(assignment))
+            let chain_roles: Result<Vec<_>, String> = assignments.into_iter().filter(|assignment| ctx.matches_assignment(assignment))
                 .map(|assignment| {
                     let (province, city, town) = crate::chain_runtime::role_scope(
                         &snapshot.institution.institution_code,
@@ -1152,7 +1155,9 @@ pub mod login {
                         &snapshot.institution.town_code,
                     )?;
                     Ok(super::model::AdminRole { code: assignment.role_code, province, city, town })
-                }).collect()
+                }).collect();
+            local.extend(chain_roles?);
+            Ok(local)
         }
 
         fn assignment_error(error: String) -> axum::response::Response {
@@ -1197,6 +1202,15 @@ pub mod login {
                 return Err(revoked());
             }
             Ok((ctx.clone().with_roles(roles), Some(view)))
+        }
+
+        pub(crate) async fn current_chain_context(
+            state: &AppState, ctx: &AdminAuthContext,
+        ) -> Result<AdminAuthContext, axum::response::Response> {
+            let current = current_context(state, ctx).await?;
+            let roles: Vec<_> = current.roles.iter().filter(|role| !crate::local_roles::is_local(&role.code)).cloned().collect();
+            if roles.is_empty() { return Err(revoked()); }
+            Ok(current.with_roles(roles))
         }
 
         pub(crate) async fn validate_current_assignment(
@@ -1294,8 +1308,10 @@ pub mod login {
             requested: Option<&str>,
         ) -> Result<AdminAuthContext, axum::response::Response> {
             let current = registry_commissioner_context(state, ctx, requested).await?;
-            let roles = current.roles.iter().filter(|role| role.province.is_some()).cloned().collect();
-            Ok(current.with_roles(roles))
+            if !crate::authorization::get_visible_scope(&current).can_write {
+                return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前注册局缺少有效办理辖区"));
+            }
+            Ok(current)
         }
 
         pub async fn select_citizen_occupy_role(
@@ -1360,7 +1376,6 @@ pub mod login {
                 Ok(ctx) => ctx,
                 Err(resp) => return resp,
             };
-            // 提交入口自己区分首次广播与只读恢复；已成功交易不受事后撤权影响。 / Submit the entrance to distinguish between the first broadcast and read-only recovery; the successful transaction is not affected by the withdrawal right.
             if request.uri().path() == "/api/admin/chain/submit" {
                 return next.run(request).await;
             }
@@ -1369,6 +1384,19 @@ pub mod login {
                 Err(response) => return response,
             };
             let path = request.uri().path();
+            if context.roles.iter().all(|role| crate::local_roles::is_local(&role.code)) {
+                let read = matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD);
+                let allowed = bootstrap
+                    || path.starts_with("/api/admin/auth/")
+                    || (read && (path == "/api/admin/institution/local-roles"));
+                let profile = read && (path == "/api/admin/own-institution"
+                    || path.strip_prefix("/api/institutions/") == Some(context.institution_cid_number.as_str()))
+                    && crate::local_roles::permissions(&state.db, &context)
+                        .is_ok_and(|permissions| crate::local_roles::profile_allowed(&permissions));
+                if !allowed && !profile {
+                    return api_error(StatusCode::FORBIDDEN, 1003, "链下岗位未获准访问此功能");
+                }
+            }
             let local_write = !matches!(request.method().as_str(), "GET" | "HEAD" | "OPTIONS")
                 && (path.starts_with("/api/institutions/")
                     && (request.method() == axum::http::Method::PATCH
@@ -1415,6 +1443,9 @@ pub mod login {
                 Err(response) => return response,
             };
             let role_codes = ctx.role_codes();
+            let local_permissions = if role_codes.iter().any(|code| crate::local_roles::is_local(code)) {
+                crate::local_roles::permissions(&state.db, &ctx).unwrap_or_default()
+            } else { Vec::new() };
             let scope_province_names = ctx.province_names();
             let occupy_roles = super::guards::citizen_occupy_context(&state, &ctx, None)
                 .await.map(|current| current.roles).unwrap_or_default();
@@ -1442,6 +1473,7 @@ pub mod login {
                     wallet_epoch: ctx.wallet_epoch,
                     person_cid: ctx.person_cid,
                     role_codes,
+                    local_permissions,
                     occupy_roles,
                     scope_province_names,
                     account_id: ctx.account_id,
@@ -1659,7 +1691,6 @@ pub mod login {
             pub institution_code: String,
             pub admin_level: Option<String>,
             pub institution_cid_number: Option<String>,
-            pub frg_province_code: Option<String>,
             pub full_name: Option<String>,
             pub short_name: Option<String>,
             pub full_name_zh: Option<String>,
@@ -1753,6 +1784,7 @@ pub mod login {
             pub(crate) wallet_epoch: String,
             pub(crate) person_cid: String,
             pub(crate) role_codes: Vec<String>,
+            pub(crate) local_permissions: Vec<String>,
             pub(crate) occupy_roles: Vec<AdminRole>,
             pub(crate) scope_province_names: Vec<String>,
             pub(crate) setup_required: bool,
@@ -2165,7 +2197,6 @@ pub mod login {
                 institution_code: code.clone(),
                 admin_level: chain_runtime::admin_level_label_for(&code),
                 institution_cid_number: Some(m.cid_number.clone()),
-                frg_province_code: m.frg_province_code_hex(),
                 full_name: None,
                 short_name: None,
                 full_name_zh: None,
@@ -2216,7 +2247,15 @@ pub mod login {
             selected: &str,
             now: DateTime<Utc>,
         ) -> Result<GateOutcome, GateError> {
-            let (account, memberships) = validate_login_identity(account).await?;
+            let account = chain_runtime::normalize_account_id(account).ok_or(GateError::NoAssignment)?;
+            let wallet = super::parse_account_id_bytes(&account).ok_or(GateError::NoAssignment)?;
+            let view = chain_runtime::FinalizedChainView::connect().await.map_err(GateError::ChainUnreachable)?;
+            let person = crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), wallet)
+                .await.map_err(GateError::ChainUnreachable)?.ok_or(GateError::NoUser)?;
+            let person = String::from_utf8(person).map_err(|e| GateError::BindingInvalid(e.to_string()))?;
+            let mut memberships = chain_runtime::find_active_memberships_at(&view, wallet, &person)
+                .await.map_err(GateError::ChainUnreachable)?;
+            memberships.extend(crate::local_roles::login_memberships(&state.db, &person).map_err(GateError::Db)?);
             let membership = memberships.iter()
                 .find(|membership| membership.cid_number == selected)
                 .ok_or(GateError::BindingMismatch)?;
@@ -2337,16 +2376,21 @@ pub mod login {
             let rows = crate::institutions::fetch_active_assignments_at(&identity, &view, Some(account))
                 .await
                 .map_err(GateError::ChainUnreachable)?;
-            let mut assignments = rows.iter().filter(|assignment| assignment.person_cid == candidate.person_cid);
-            let assignment = assignments.next()
-                .ok_or(GateError::NoAssignment)?;
+            let wallet = super::parse_account_id_bytes(account).ok_or(GateError::NoAssignment)?;
+            if crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), wallet)
+                .await.map_err(GateError::ChainUnreachable)?.as_deref() != Some(candidate.person_cid.as_bytes())
+            { return Err(GateError::NoAssignment); }
+            let assignments = rows.iter().filter(|assignment| assignment.person_cid == candidate.person_cid);
+            let onchain_assignment = assignments.clone().next();
+            let local_roles = crate::local_roles::memberships(&state.db, cid, &candidate.person_cid).map_err(GateError::Db)?;
+            if onchain_assignment.is_none() && local_roles.is_empty() { return Err(GateError::NoAssignment); }
             let snapshot = crate::institutions::registration_snapshot_at(cid, &view)
                 .await.map_err(GateError::ChainUnreachable)?;
-            let mut role_codes = Vec::new();
+            let mut role_codes: Vec<_> = local_roles.into_iter().map(|role| role.code).collect();
             let mut scope_province_names = Vec::new();
             let mut scope_city_name = None;
             let mut scope_town_name = None;
-            for row in std::iter::once(assignment).chain(assignments) {
+            for row in assignments {
                 let (province, city, town) = chain_runtime::role_scope(
                     &snapshot.institution.institution_code, cid, &row.role_code, &snapshot.institution.town_code,
                 ).map_err(GateError::AuthorizationScopeUnavailable)?;
@@ -2362,8 +2406,9 @@ pub mod login {
             let scope_province_name = (scope_province_names.len() == 1).then(|| scope_province_names[0].clone());
             let token = Uuid::new_v4().to_string();
             let expires = now + Duration::hours(8);
-            let caps =
-                crate::modules::capability::capabilities_for(&state.modules, &candidate.institution_code);
+            let caps = if onchain_assignment.is_some() {
+                crate::modules::capability::capabilities_for(&state.modules, &candidate.institution_code)
+            } else { crate::modules::capability::EMPTY };
             let workspace = crate::workspace::build_institution_workspace(
                 &state.modules,
                 &candidate.institution_code,
@@ -2372,16 +2417,16 @@ pub mod login {
                 Vec::new(),
             );
             let mut identify = AdminIdentifyOutput {
-                wallet_epoch: super::wallet::current_epoch(&state.db, &view, &assignment.person_cid)
+                wallet_epoch: super::wallet::current_epoch(&state.db, &view, &candidate.person_cid)
                     .await.map_err(GateError::ChainUnreachable)?,
-                person_cid: assignment.person_cid.clone(),
+                person_cid: candidate.person_cid.clone(),
                 role_codes,
                 account_id: account.into(),
                 institution_cid_number: cid.into(),
                 institution_code: candidate.institution_code.clone(),
                 admin_level: candidate.admin_level.clone(),
-                family_name: assignment.family_name.clone(),
-                given_name: assignment.given_name.clone(),
+                family_name: onchain_assignment.map(|assignment| assignment.family_name.clone()).unwrap_or_default(),
+                given_name: onchain_assignment.map(|assignment| assignment.given_name.clone()).unwrap_or_default(),
                 scope_province_names,
                 scope_province_name,
                 scope_city_name,
@@ -2463,7 +2508,8 @@ pub mod login {
                 let active = crate::institutions::fetch_active_assignments_at(
                     &identity, &view, Some(&session.account_id),
                 ).await?;
-                if !active.iter().any(|assignment| session.context().matches_assignment(assignment))
+                if (!active.iter().any(|assignment| session.context().matches_assignment(assignment))
+                    && crate::local_roles::memberships(db, &session.institution_cid_number, &session.person_cid)?.is_empty())
                     || !super::wallet::valid_epoch(db, &view, &session.context()).await?
                 {
                     let hash: String = row.get(0);
@@ -2559,10 +2605,14 @@ pub mod login {
                 Ok(binding) => binding,
                 Err(response) => return response,
             };
-            let memberships = match binding.memberships().await {
+            let mut memberships = match binding.memberships().await {
                 Ok(memberships) => memberships,
                 Err(error) => return onchain_gate::gate_error_response(onchain_gate::GateError::ChainUnreachable(error)),
             };
+            match crate::local_roles::login_memberships(&state.db, &binding.identity.cid) {
+                Ok(local) => memberships.extend(local),
+                Err(error) => return onchain_gate::gate_error_response(onchain_gate::GateError::Db(error)),
+            }
             build_login_request(
                 &state.db,
                 binding.identity.wallet,
@@ -3131,6 +3181,16 @@ pub mod login {
     pub(crate) use guards::{
         admin_session, bearer_token, current_context, validate_current_assignment,
     };
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn with_test_admin<T>(
+        token: &str,
+        context: AdminAuthContext,
+        request: impl std::future::Future<Output = T>,
+    ) -> T {
+        guards::with_verified_admin(token.to_owned(), context, request).await
+    }
+
+    pub(crate) use guards::current_chain_context;
     pub use guards::{registry_commissioner_context, require_admin_any, require_admin_session, select_citizen_occupy_role, select_permission_role, validate_selected_permission};
     pub(crate) use handler::{
         admin_auth_check, admin_auth_confirm_node_binding, admin_logout,

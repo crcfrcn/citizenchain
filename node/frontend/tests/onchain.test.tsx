@@ -137,6 +137,43 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+it('转账策略恢复后立即清除 RPC 报错，保留转账准备错误', async () => {
+  vi.useFakeTimers();
+  const original = mocks.invoke.getMockImplementation()!;
+  const recovered = deferred<{ executionFee: boolean; batchEnabled: boolean }>();
+  const rpcError = 'RPC 请求失败: error sending request for url (https://127.0.0.1:9944/)';
+  const prepareError = '合成转账准备失败';
+  let policyReads = 0;
+  mocks.invoke.mockImplementation((command: string, ...args: unknown[]) => {
+    if (command === 'get_transfer_policy') {
+      policyReads += 1;
+      return policyReads === 1 ? Promise.reject(Error(rpcError)) : recovered.promise;
+    }
+    if (command === 'prepare_transfer') return Promise.reject(Error(prepareError));
+    return original(command, ...args);
+  });
+
+  render(<TransactionPanel nodeReady />);
+  await act(async () => {});
+  const batch = screen.getByRole('button', { name: '批量转账' }) as HTMLButtonElement;
+  expect(screen.getByText(rpcError)).toBeTruthy();
+  expect(batch.disabled).toBe(true);
+
+  fireEvent.change(screen.getByRole('textbox', { name: '收款地址' }), { target: { value: destination } });
+  fireEvent.change(screen.getByRole('textbox', { name: '转账金额' }), { target: { value: '1' } });
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '签名交易' })));
+  expect(screen.getByText(prepareError)).toBeTruthy();
+  expect(screen.getByText(rpcError)).toBeTruthy();
+
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(policyReads).toBe(2);
+  expect(screen.getByText(rpcError)).toBeTruthy();
+  await act(async () => recovered.resolve({ executionFee: true, batchEnabled: true }));
+  expect(screen.queryByText(rpcError)).toBeNull();
+  expect(screen.getByText(prepareError)).toBeTruthy();
+  expect(batch.disabled).toBe(false);
+});
+
 it('钱包名称最多10字，组合输入确认后截断，非BMP字符同样按一个字计数', () => {
   render(<WalletManagerModal wallets={[]} activeAccountId={null}
     onClose={vi.fn()} onUpdate={vi.fn()} onSelect={vi.fn()} />);
@@ -253,7 +290,7 @@ describe('现有四档金额和费用', () => {
     fireEvent.change(input, { target: { value: '' } });
     expect(view.container.querySelector('.transfer-form-summary-line')?.textContent).toContain('0.11');
   });
-  it.each([destination, '0x6D66a0cB155051055F3FB3Cc73d9230D3Fb4D5B5'])(
+  it.each([destination, '0x' + 'AA'.repeat(32), 'aa'.repeat(32), '0x6D66a0cB155051055F3FB3Cc73d9230D3Fb4D5B5'])(
     '收款地址%s原样交给后端解析，不在前端改写大小写', (address) => {
       const submit = vi.fn();
       render(<TransferForm activeWallet={wallet} balance="1000000" onSubmit={submit} />);

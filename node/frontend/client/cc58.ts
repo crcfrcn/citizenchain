@@ -5,6 +5,15 @@ import { id, properties } from '../../../chains/citizenchain-cn.json';
 
 export const ADDRESS_INPUT_PLACEHOLDER = '请输入公民链或以太坊地址';
 
+/** 仅做输入形状预检；后端验证实际账户和以太坊映射。 */
+export function normalizeAccountAddress(input: string): string {
+  const address = input.trim();
+  if (/^(?:0x)?[0-9a-f]{64}$/i.test(address) || /^0x[0-9a-f]{40}$/i.test(address)) {
+    return address;
+  }
+  return normalizeCc58Address(address, ADDRESS_INPUT_PLACEHOLDER);
+}
+
 // Vite只保留所导入的JSON元数据，完整创世资料不进入浏览器包。 / Import only JSON metadata; genesis is not bundled.
 const CC58_PREFIX = properties.cc58Format;
 if (!properties.enabled || id !== 'citizenchain-' + properties.countryCode.toLowerCase()

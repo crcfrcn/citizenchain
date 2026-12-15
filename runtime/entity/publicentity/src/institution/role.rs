@@ -95,19 +95,13 @@ impl<T: Config> Pallet<T> {
         role: &InstitutionRoleOf<T>,
         assignment: &InstitutionAssignmentOf<T>,
     ) -> bool {
-        if assignment.assignment_status != InstitutionAssignmentStatus::Active {
-            return false;
-        }
-        if !role.term_required {
-            return assignment.term_start == 0 && assignment.term_end == 0;
-        }
-        let current_day = <T::TimeProvider as UnixTime>::now().as_secs() / 86_400;
-        let Ok(current_day) = u32::try_from(current_day) else {
-            return false;
-        };
-        assignment.term_start > 0
-            && assignment.term_start <= current_day
-            && current_day <= assignment.term_end
+        primitives::roles::is_effective_assignment(
+            assignment.assignment_status == InstitutionAssignmentStatus::Active,
+            role.term_required,
+            assignment.term_start,
+            assignment.term_end,
+            || <T::TimeProvider as UnixTime>::now().as_secs(),
+        )
     }
 
     /// 校验并写入一组岗位、任职。 / Check and write into a group of positions and positions.
@@ -130,9 +124,9 @@ impl<T: Config> Pallet<T> {
             ensure!(!role.role_code.is_empty(), Error::<T>::InvalidRoleCode);
             ensure!(!role.role_name.is_empty(), Error::<T>::InvalidRoleName);
             ensure!(
-                (1..=T::MaxRoleEntries::get()).contains(&role.seats)
-                    && (!primitives::institution_constraints::is_legal_representative_role(&role.role_code)
-                        || role.seats == 1),
+                primitives::roles::valid_role_capacity(
+                    &role.role_code, role.seats, T::MaxRoleEntries::get(),
+                ),
                 Error::<T>::FixedRoleSeatsMismatch
             );
             ensure!(
@@ -188,12 +182,12 @@ impl<T: Config> Pallet<T> {
                 .ok_or(Error::<T>::AssignmentRoleNotFound)?;
             if role.term_required {
                 ensure!(
-                    assignment.term_start > 0 && assignment.term_end >= assignment.term_start,
+                    primitives::roles::valid_assignment_term(true, assignment.term_start, assignment.term_end),
                     Error::<T>::InvalidAssignmentTerm
                 );
             } else {
                 ensure!(
-                    assignment.term_start == 0 && assignment.term_end == 0,
+                    primitives::roles::valid_assignment_term(false, assignment.term_start, assignment.term_end),
                     Error::<T>::UnexpectedAssignmentTerm
                 );
             }
@@ -243,8 +237,7 @@ impl<T: Config> Pallet<T> {
     #[frame_support::transactional]
     pub fn initialize_presidential_office() -> DispatchResult {
         use primitives::institution_constraints::{
-            presidential_office_cid, ROLE_CODE_PRESIDENT, ROLE_NAME_PRESIDENT,
-            ROLE_CODE_LEGAL_REPRESENTATIVE,
+            presidential_office_cid, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT,
         };
         use primitives::cid::country::citizenchain::{
             LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER, LEGAL_REPRESENTATIVE_FAMILY_NAME,
@@ -255,7 +248,7 @@ impl<T: Config> Pallet<T> {
         if crate::pallet::PresidentialOfficeInitialized::<T>::get() {
             return Ok(());
         }
-        Self::store_vacant_genesis_role(&cid, ROLE_CODE_PRESIDENT, ROLE_NAME_PRESIDENT)?;
+        Self::store_vacant_genesis_role(&cid, primitives::roles::PRESIDENT)?;
         let lr = RoleCodeOf::truncate_from(ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec());
         Self::store_role_permissions_from_fixed_directory(&cid, &lr)?;
         let person_cid = LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER.as_bytes();
@@ -285,20 +278,12 @@ impl<T: Config> Pallet<T> {
 
     /// 为新机构写入唯一默认法定代表人岗位；首次登记允许岗位空缺。 / Write the position of the only default legal representative for the new institution; the first registration allows vacancies.
     pub fn store_default_legal_representative_role(cid_number: &CidNumberOf<T>) -> DispatchResult {
-        Self::store_vacant_genesis_role(
-            cid_number,
-            primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE,
-            primitives::institution_constraints::ROLE_NAME_LEGAL_REPRESENTATIVE,
-        )
+        Self::store_vacant_genesis_role(cid_number, primitives::roles::LEGAL_REPRESENTATIVE)
     }
 
     /// 为联邦安全局写入创世「局长」岗位；与该机构自带的 LR 并存。 / Write to the post of "Director" of Genesis for the Federal Security Service; coexist with the agency's own LR.
     pub fn store_genesis_director_role(cid_number: &CidNumberOf<T>) -> DispatchResult {
-        Self::store_vacant_genesis_role(
-            cid_number,
-            primitives::institution_constraints::ROLE_CODE_DIRECTOR,
-            primitives::institution_constraints::ROLE_NAME_DIRECTOR,
-        )
+        Self::store_vacant_genesis_role(cid_number, primitives::roles::FSC_DIRECTOR)
     }
 
     /// 写入一个**空缺**的创世固定岗位。 / Write into a **vacancy** permanent position in Genesis.
@@ -307,14 +292,14 @@ impl<T: Config> Pallet<T> {
     /// 幂等：岗位已存在且形状一致时只补权限，不改写。 / Idempotent: if the role already exists with the same shape, supplement its permissions without overwriting it.
     fn store_vacant_genesis_role(
         cid_number: &CidNumberOf<T>,
-        role_code_bytes: &[u8],
-        role_name_bytes: &[u8],
+        spec: primitives::roles::RoleSpec,
     ) -> DispatchResult {
-        let role_code: RoleCodeOf = role_code_bytes
+        let seats = spec.capacity(T::MaxRoleEntries::get());
+        let role_code: RoleCodeOf = spec.role_code.as_bytes()
             .to_vec()
             .try_into()
             .map_err(|_| Error::<T>::InvalidRoleCode)?;
-        let role_name: AccountNameOf<T> = role_name_bytes
+        let role_name: AccountNameOf<T> = spec.role_name.as_bytes()
             .to_vec()
             .try_into()
             .map_err(|_| Error::<T>::InvalidRoleName)?;
@@ -330,9 +315,9 @@ impl<T: Config> Pallet<T> {
                     && existing.role_code == role_code
                     && existing.role_name == role_name
                     && !existing.term_required
-                    && existing.seats == 1
+                    && existing.seats == seats
                     && existing.role_status == InstitutionRoleStatus::Active
-                    && InstitutionRoleAssignments::<T>::get(cid_number, &role_code).len() <= 1,
+                    && InstitutionRoleAssignments::<T>::get(cid_number, &role_code).len() <= seats as usize,
                 Error::<T>::DuplicateRoleCode
             );
             Self::store_role_permissions_from_fixed_directory(cid_number, &role_code)?;
@@ -347,7 +332,7 @@ impl<T: Config> Pallet<T> {
                 role_name,
                 term_required: false,
                 role_status: InstitutionRoleStatus::Active,
-                seats: 1,
+                seats,
             },
         );
         InstitutionRoleAssignments::<T>::insert(
@@ -436,7 +421,7 @@ impl<T: Config> Pallet<T> {
         let institution =
             Institutions::<T>::get(cid_number).ok_or(Error::<T>::InstitutionNotFound)?;
         ensure!(
-            primitives::governance_skeleton::fixed_role_seats_by_identity(
+            primitives::roles::fixed_role_range_by_identity(
                 institution.institution_code,
                 cid_number.as_slice(),
                 role_code.as_slice(),

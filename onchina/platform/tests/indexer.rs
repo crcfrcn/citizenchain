@@ -123,6 +123,23 @@ macro_rules! indexer_tests {
         }
 
         #[test]
+        fn personal_transfer_projects_the_funding_account_and_execution_fee() {
+            let funding = [0x22u8; 32];
+            let beneficiary = [0x11u8; 32];
+            let events = runtime_event(
+                "Personal", "TransferExecuted",
+                (1u128 << 127, funding, beneficiary, 123u128, 2u128),
+            );
+            let rows = parse_block_events(&events, 7, None).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].tx_type, "proposal_transfer");
+            assert_eq!(rows[0].sender_account_id, Some(account_id_text(&funding)));
+            assert_eq!(rows[0].recipient_account_id, Some(account_id_text(&beneficiary)));
+            assert_eq!(rows[0].amount_fen, 123);
+            assert_eq!(rows[0].fee_fen, Some(2));
+        }
+
+        #[test]
         fn runtime_issuance_and_personal_events_project_real_fields() {
             let account = [0x11u8; 32];
             let other = [0x22u8; 32];

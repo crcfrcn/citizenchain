@@ -8,8 +8,7 @@ use entitybase::InstitutionAssignmentStatus;
 #[cfg(test)]
 use entitybase::InstitutionRole;
 use entitybase::InstitutionRoleStatus;
-use primitives::institution_constraints::member_composition_specs;
-use primitives::institution_constraints::MemberCompositionSpec;
+use primitives::roles::{member_composition_specs, valid_assignment_term, MemberCompositionSpec};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -168,7 +167,7 @@ where
         return Ok(CompositionState::Unconstituted);
     }
     let found = assignments.len() as u32;
-    if found < spec.min_members || found > spec.max_members {
+    if !spec.contains_count(assignments.len()) {
         return Err(GuardError::MemberCountOutOfRange {
             code: spec.institution.code,
             min: spec.min_members,
@@ -181,11 +180,7 @@ where
         if a.cid_number != spec.institution.cid_number.as_bytes()
             || a.role_code != spec.role_code
             || a.status != InstitutionAssignmentStatus::Active
-            || (if role.term_required {
-                a.term_start == 0 || a.term_end < a.term_start
-            } else {
-                a.term_start != 0 || a.term_end != 0
-            })
+            || !valid_assignment_term(role.term_required, a.term_start, a.term_end)
         {
             return Err(GuardError::AssignmentChanged(spec.institution.code));
         }
@@ -223,8 +218,6 @@ where
         .ok_or(crate::guard::national_body_composition::GuardError::FixedThresholdMissing(code))?;
     let threshold: u32 = decode_exact(&raw_threshold)
         .map_err(|_| crate::guard::national_body_composition::GuardError::ThresholdDecodeFailed)?;
-    // 五类固定治理码不能在创世后新建同码机构，FRG 又以省岗位组账户作为投票上下文； / Five types of fixed governance codes cannot create new institutions with the same code after the creation of the world, and FRG uses the provincial post group account as the voting context;
-    // 因此阈值守卫按固定治理码覆盖全部合法上下文，不错误限定为 FRG 主账户。 / Therefore, the threshold guard covers all legal contexts according to the fixed governance code, and is not mistakenly qualified as FRG main account.
     if threshold != expected {
         return Err(
             crate::guard::national_body_composition::GuardError::FixedThresholdChanged {

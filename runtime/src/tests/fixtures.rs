@@ -3,9 +3,10 @@
 use super::*;
 
 pub(super) fn new_test_ext() -> sp_io::TestExternalities {
-    let storage = crate::RuntimeGenesisConfig::default()
-        .build_storage()
-        .expect("runtime test storage should build");
+    // 每个测试克隆同一份只读创世存储，再使用各自的外部执行环境。
+    static GENESIS: std::sync::OnceLock<sp_core::storage::Storage> = std::sync::OnceLock::new();
+    let storage = GENESIS.get_or_init(|| crate::RuntimeGenesisConfig::default()
+        .build_storage().expect("runtime test storage should build")).clone();
     let mut ext = sp_io::TestExternalities::new(storage);
     ext.execute_with(|| {
         System::set_block_number(1);
@@ -277,9 +278,7 @@ pub(super) fn fixture_fixed_role_wallets(cid: &str, role: &[u8], wallets: &[[u8;
     fixture_public_role_people(&cid, role, &wallets);
 }
 
-pub(super) fn setup_frg_citizen_identity_admin(
-    province_code: &[u8],
-) -> (
+pub(super) fn setup_frg_citizen_identity_admin() -> (
     sr25519::Pair,
     AccountId,
     publicentity::pallet::CidNumberOf<Runtime>,
@@ -290,7 +289,7 @@ pub(super) fn setup_frg_citizen_identity_admin(
     let registrar = AccountId::new(registrar_pair.public().0);
     let federal_registry = primitives::governance_skeleton::federal_registry_institution();
     let main_account = AccountId::new(federal_registry.main_account);
-    // 注册局省级授权由 entity 的“省专员岗位 + 有效任职”表达，不再建立虚拟管理员组。 / The provincial authorization of the registry is expressed by the entity's "provincial commissioner position + effective position", and no more virtual administrator groups are established.
+    // 测试仅在隔离状态中建立有效联邦专员任职。
     let cid_number: publicentity::pallet::CidNumberOf<Runtime> = federal_registry
         .cid_number
         .as_bytes()
@@ -342,10 +341,8 @@ pub(super) fn setup_frg_citizen_identity_admin(
             created_at: 0,
         },
     );
-    let province_code: primitives::cid::code::ProvinceCode =
-        province_code.try_into().expect("province code fits");
     let role_code: publicentity::RoleCodeOf =
-        primitives::governance_skeleton::province_commissioner_role_code(province_code)
+        primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER.to_vec()
             .try_into()
             .expect("role code fits");
     publicentity::InstitutionRoles::<Runtime>::insert(
@@ -354,14 +351,14 @@ pub(super) fn setup_frg_citizen_identity_admin(
         entitybase::InstitutionRole {
             cid_number: cid_number.clone(),
             role_code: role_code.clone(),
-            role_name: "测试省专员"
+            role_name: primitives::roles::FEDERAL_REGISTRY_COMMISSIONER.role_name
                 .as_bytes()
                 .to_vec()
                 .try_into()
                 .expect("role name fits"),
-            term_required: true,
+            term_required: false,
             role_status: entitybase::InstitutionRoleStatus::Active,
-            seats: primitives::count_const::FRG_COMMISSIONER_SEATS,
+            seats: primitives::roles::FEDERAL_REGISTRY_COMMISSIONER.capacity(<Runtime as publicentity::Config>::MaxRoleEntries::get()),
         },
     );
     let assignments: publicentity::institution::role::RoleAssignmentsOf<Runtime> =
@@ -369,9 +366,8 @@ pub(super) fn setup_frg_citizen_identity_admin(
             cid_number: cid_number.clone(),
             person_cid,
             role_code: role_code.clone(),
-            // 测试链时间已设置为 2026-07-02；固定任职从第 1 天起永久有效。 / The test chain time has been set to 2026-07-02; the fixed position is permanently valid from the first day.
-            term_start: 1,
-            term_end: u32::MAX,
+            term_start: 0,
+            term_end: 0,
             assignment_source: entitybase::InstitutionAssignmentSource::Genesis,
             assignment_source_ref: Default::default(),
             assignment_status: entitybase::InstitutionAssignmentStatus::Active,

@@ -271,6 +271,25 @@ fn partial_or_out_of_range_composition_is_rejected() {
 }
 
 #[test]
+fn legislative_assignment_ranges_are_inclusive() {
+    use crate::guard::national_body_composition::{CompositionState, GuardError};
+
+    let specs = member_composition_specs();
+    for (code, min, interior, max) in [(*b"NSN\0", 105, 120, 155), (*b"NRP\0", 305, 330, 355)] {
+        let spec = specs.iter().find(|spec| spec.institution.code == code).unwrap();
+        for (found, allowed) in [(min - 1, false), (min, true), (interior, true), (max, true), (max + 1, false)] {
+            let state = formed_state(spec, found);
+            let expected = if allowed {
+                Ok(CompositionState::Constituted)
+            } else {
+                Err(GuardError::MemberCountOutOfRange { code, min, max, found })
+            };
+            assert_eq!(composition_state(spec, &|key| state.get(key).cloned()), expected);
+        }
+    }
+}
+
+#[test]
 fn constituted_body_cannot_return_to_unconstituted() {
     let spec = member_composition_specs()[0];
     let parent = formed_state(&spec, spec.min_members);

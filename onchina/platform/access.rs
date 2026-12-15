@@ -174,50 +174,28 @@ pub mod rules {
         }
     }
 
-    /// 根据登录管理员上下文派生 VisibleScope。 / Derive VisibleScope according to the context of the login administrator.
-    ///
-    /// Tier1 创世注册局(FRG)的 admin_level 虽为 NATIONAL,但其管理员按省分区 / Although the admin_level of Tier1 Genesis Registry (FRG) is NATIONAL, its administrators are divided by province.
-    /// (每节点单省,省作用域来自节点 env / 链上省组),故先于 admin_level 经 `is_tier1_registry` / (Each node is single province, and the province scope comes from the node env / on-chain province group), so before admin_level through `is_tier1_registry`
-    /// 谓词特判为省级范围。注册局按行政层级收窄；其余机构只返回准确机构范围。 / Predicates are specially judged to be provincial-level. The registry is narrowed according to the administrative hierarchy; the rest of the institutions only return to the exact scope of institutions.
-    /// 任一档缺必要 scope 字段返回空范围,不制造伪行政区参与查询。 / If any file lacks the necessary scope field, it will return to an empty range, and do not create pseudo-administricts to participate in the query.
+    pub fn is_registry_context(ctx: &AdminAuthContext) -> bool {
+        crate::chain_runtime::is_tier1_registry(&ctx.institution_code)
+            || crate::chain_runtime::is_subordinate_registry(&ctx.institution_code)
+    }
+
+    fn has_commissioner_role(ctx: &AdminAuthContext) -> bool {
+        is_registry_context(ctx) && ctx.roles.iter().any(|role| {
+            primitives::roles::is_registry_commissioner_role(
+                ctx.institution_cid_number.as_bytes(), role.code.as_bytes(),
+            )
+        })
+    }
+
+    /// 地理范围与办理对象的登记归属分别核验。
     pub fn get_visible_scope(ctx: &AdminAuthContext) -> VisibleScope {
-        if !crate::chain_runtime::is_tier1_registry(&ctx.institution_code)
-            && !crate::chain_runtime::is_subordinate_registry(&ctx.institution_code)
-        {
+        if !has_commissioner_role(ctx) {
             return VisibleScope::own(&ctx.institution_cid_number);
         }
         if crate::chain_runtime::is_tier1_registry(&ctx.institution_code) {
-            let provinces = ctx.province_names();
-            return match provinces.as_slice() {
-                [] => VisibleScope::empty(),
-                [province] => VisibleScope::province(province.clone()),
-                _ => VisibleScope { provinces, can_write: true, ..VisibleScope::empty() },
-            };
+            return VisibleScope::national();
         }
-        match ctx.admin_level.as_deref() {
-            Some("NATIONAL") => VisibleScope::national(),
-            Some("PROVINCE") => ctx
-                .scope_province_name
-                .clone()
-                .map(VisibleScope::province)
-                .unwrap_or_else(VisibleScope::empty),
-            Some("CITY") => scope_city_or_empty(ctx),
-            Some("TOWN") => {
-                let (Some(province), Some(city), Some(town)) = (
-                    ctx.scope_province_name.clone(),
-                    ctx.scope_city_name.clone(),
-                    ctx.scope_town_name.clone(),
-                ) else {
-                    return VisibleScope::empty();
-                };
-                VisibleScope::town(province, city, town)
-            }
-            // 私权法人/非法人(无 admin_level):暂沿用本市范围;精确"仅本机构"范围留 admin 泛化卡。 / Private legal person/unincorporated person (no admin_level): Temporarily use the scope of the city; leave the admin generalized card within the scope of "only this institution".
-            None => scope_city_or_empty(ctx),
-            // 防御性兜底:admin_level_label_for 只产出 NATIONAL/PROVINCE/CITY/TOWN 或 None(均已覆盖), / Defensive fallback: admin_level_label_for returns only NATIONAL, PROVINCE, CITY, TOWN, or None, all of which are already covered,
-            // 出现未知层级一律 fail-closed 空范围。 / If there is an unknown level, all fail-closed empty range.
-            _ => VisibleScope::empty(),
-        }
+        scope_city_or_empty(ctx)
     }
 
     fn scope_city_or_empty(ctx: &AdminAuthContext) -> VisibleScope {
@@ -238,9 +216,7 @@ pub mod rules {
     pub fn ensure_registry_admin(
         ctx: &crate::authentication::login::AdminAuthContext,
     ) -> Result<(), axum::response::Response> {
-        if crate::chain_runtime::is_tier1_registry(&ctx.institution_code)
-            || crate::chain_runtime::is_subordinate_registry(&ctx.institution_code)
-        {
+        if has_commissioner_role(ctx) {
             Ok(())
         } else {
             Err(api_error(

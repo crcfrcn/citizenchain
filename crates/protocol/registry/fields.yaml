@@ -84,8 +84,6 @@
   field_label_zh: 发布产品
 - field_key: platform
   field_label_zh: 平台
-- field_key: version
-  field_label_zh: 安装包版本
 - field_key: version_tag
   field_label_zh: 版本标签
 - field_key: source_sha
@@ -98,14 +96,6 @@
   field_label_zh: 上一部署编号
 - field_key: nonce
   field_label_zh: 一次性随机数
-- field_key: deployment_kind
-  field_label_zh: 节点类别
-- field_key: node_id
-  field_label_zh: 节点编号
-- field_key: server_ip
-  field_label_zh: 目标服务器 IP
-- field_key: task_id
-  field_label_zh: 控制台任务编号
 - field_key: current_account_id
   field_label_zh: 当前绑定账户
 - field_key: family_name
@@ -228,6 +218,10 @@
   field_label_zh: 新清算行CID
 - field_key: new_rate_bp
   field_label_zh: 链下费率
+- field_key: operation_fee_yuan
+  field_label_zh: 本次链上交易费
+- field_key: execution_fee_yuan
+  field_label_zh: 出账执行费
 - field_key: operation_fee_payer_description
   field_label_zh: 操作费付款说明
   field_value_zh: "{actor_cid_number} 的链上公民付账户"
@@ -374,3 +368,9 @@
   field_label_zh: 收款主体类型
 - field_key: recipient_cid_number
   field_label_zh: 收款 CID
+
+- field_key: operation_summary
+  field_label_zh: 操作内容
+
+- field_key: valid_until_ms
+  field_label_zh: 执行期限

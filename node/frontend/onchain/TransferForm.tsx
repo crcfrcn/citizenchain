@@ -1,7 +1,7 @@
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 单笔与批量共用当前钱包；分组仅用于输入，签名前展开为确定清单。 / Single and batch share the current wallet; grouping is only used for input, and it is expanded to determine the list before signing.
-import { ADDRESS_INPUT_PLACEHOLDER, normalizeCc58Address } from '../client/cc58';
+import { ADDRESS_INPUT_PLACEHOLDER, normalizeAccountAddress } from '../client/cc58';
 import { AddressScanModal } from '../desktop/scanner';
 import { MetricHelp } from '../desktop/MetricHelp';
 import { parseYuanToFen, formatFen, quoteTransfers } from './fee';
@@ -14,6 +14,7 @@ type Props = {
     nodeReady?: boolean;
     balance: string | null;
     balanceError?: string | null;
+    policyError?: string | null;
     submitError?: string | null;
     onRetryBalance?: () => void;
     onSubmit: (draft: TransferDraft) => void;
@@ -26,10 +27,8 @@ type Group = {
     addresses: string;
 };
 function completeAddress(value: string) {
-    if (/^0x[0-9a-fA-F]{40}$/.test(value))
-        return true;
     try {
-        normalizeCc58Address(value);
+        normalizeAccountAddress(value);
         return true;
     }
     catch {
@@ -38,7 +37,7 @@ function completeAddress(value: string) {
 }
 function ScanIcon() {
    return <span aria-hidden="true" className="transfer-scan-icon"/>; }
-export function TransferForm({ activeWallet, batchEnabled = true, nodeReady = true, balance, balanceError, submitError, onRetryBalance, onSubmit, disabled, resetVersion = 0 }: Props) {
+export function TransferForm({ activeWallet, batchEnabled = true, nodeReady = true, balance, balanceError, policyError, submitError, onRetryBalance, onSubmit, disabled, resetVersion = 0 }: Props) {
   useTranslation();
     const [toAddress, setToAddress] = useState(''), [amount, setAmount] = useState(''), [remark, setRemark] = useState('');
     const [open, setOpen] = useState(false), [mode, setMode] = useState<'batch_all' | 'force_batch'>('batch_all');
@@ -109,6 +108,7 @@ export function TransferForm({ activeWallet, batchEnabled = true, nodeReady = tr
     <div className="transfer-form-field"><label>{t("转账金额")}</label><div className="transfer-form-amount-row">{amountInput(amount, setAmount, t("转账金额"), '0.00')}<img className="transfer-form-currency" src={citizenCoinLogo} alt={t("公民币")} title={t("公民币")}/></div></div>
     <div className="transfer-form-field"><label htmlFor="transfer-form-remark">{t("转账备注（选填）")}</label><textarea id="transfer-form-remark" className="transfer-form-remark" placeholder={t("输入备注收1.00元备注手续费。")} value={remark} disabled={locked} onChange={e => setRemark(e.target.value)}/><span className="transfer-form-remark-counter">{new TextEncoder().encode(remark).length}{t("/99 字节")}</span></div>
     <div className="transfer-form-summary"><div className="transfer-form-summary-line"><span>{t("预计手续费")}</span><span>{formatFen(singleFee)} {t("元")}</span></div><div className="transfer-form-summary-line total"><span>{t("合计")}</span><span>{formatFen(singleTotal)} {t("元")}</span></div></div>
+    {policyError && !open && <div className="error" role="alert">{policyError}</div>}
     {(error || submitError) && !open && <div className="error" role="alert">{error ?? submitError}</div>}
     <button className="transfer-form-submit" disabled={locked || !toAddress.trim() || singleTotal === '0' || new TextEncoder().encode(remark).length > 99} onClick={() => submit(false)}>{disabled ? t("签名中...") : t("签名交易")}</button>
     {open && <div className="wallet-manager-modal-mask"><section ref={dialogRef} onKeyDown={event => {
@@ -145,6 +145,7 @@ export function TransferForm({ activeWallet, batchEnabled = true, nodeReady = tr
                 value += '\n'; patch(g.id, { addresses: value }); }}/>
         <button type="button" className="scan-icon-btn" title={t("扫描第{{v0}}组地址", {v0: i + 1})} disabled={locked} onClick={() => setScan(g.id)}><ScanIcon /></button>
       </div>)}</div></div>
+      {policyError && <div className="error" role="alert">{policyError}</div>}
       {(error || submitError || batchError) && groups.some(g => g.amount || g.addresses) && <div className="error" role="alert">{error ?? submitError ?? batchError}</div>}
       <div className="transfer-form-summary batch-transfer-summary">{t("转账数量：")}{count} {t("笔｜转账金额：")}{formatFen(batchQuote?.amount ?? 0n)} {t("元｜预计手续费：")}{formatFen(batchQuote?.fee ?? 0n)} {t("元｜合计：")}{formatFen(batchQuote?.total ?? 0n)} {t("元")}</div>
       <footer className="batch-transfer-footer">

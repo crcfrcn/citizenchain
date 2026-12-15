@@ -47,6 +47,7 @@ use super::{
 };
 
 sp_api::decl_runtime_apis! {
+    #[api_version(4)]
     pub trait InstitutionApi {
         /// 按当前区块查询已登记机构的固定系统管理员岗位。 / Query the fixed system administrator role for a registered institution at this block.
         fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>>;
@@ -59,6 +60,10 @@ sp_api::decl_runtime_apis! {
         ) -> Option<entitybase::institution_governance::ConfigurationState>;
         /// 当前配置摘要和具有签署资格的岗位人员。 / Reviewed configuration hash and eligible role occupants.
         fn configuration_state(cid: Vec<u8>) -> Option<entitybase::institution_governance::ConfigurationState>;
+        /// 已登记机构的固定岗位，以及岗位当前最少和最多任职人数。
+        fn fixed_role_catalog(cid: Vec<u8>) -> Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>;
+        fn government_office_status(cid: Vec<u8>) -> Vec<entitybase::institution_governance::GovernmentOfficeStatus>;
+        fn can_sign_payment(cid: Vec<u8>, id: u128, who: crate::AccountId) -> bool;
     }
 }
 
@@ -98,6 +103,34 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
     }
 
     impl crate::apis::InstitutionApi<Block> for Runtime {
+        fn can_sign_payment(cid: Vec<u8>, id: u128, who: crate::AccountId) -> bool {
+            entitybase::payment::PaymentCid::try_from(cid).ok()
+                .is_some_and(|cid| crate::Multisig::can_sign_payment(&who, &cid, id))
+        }
+
+        fn government_office_status(cid: Vec<u8>) -> Vec<entitybase::institution_governance::GovernmentOfficeStatus> {
+            let Ok(cid) = publicentity::CidNumberOf::<Runtime>::try_from(cid) else { return Vec::new() };
+            crate::PublicEntity::government_office_status(&cid)
+        }
+
+        fn fixed_role_catalog(cid: Vec<u8>) -> Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>> {
+            let cid = publicentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;
+            let capacity = match (
+                publicentity::Institutions::<Runtime>::contains_key(&cid),
+                privateentity::Institutions::<Runtime>::contains_key(&cid),
+            ) {
+                (true, false) => <<Runtime as publicentity::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get(),
+                (false, true) => <<Runtime as privateentity::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get(),
+                _ => return None,
+            };
+            Some(primitives::roles::for_institution(&cid).map(|role| (
+                role.role_code.as_bytes().to_vec(),
+                role.role_name.as_bytes().to_vec(),
+                if role.seats.allow_vacancy { 0 } else { role.seats.min },
+                role.capacity(capacity),
+            )).collect())
+        }
+
         fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>> {
             let role = match (
                 crate::PublicEntity::system_administrator(&cid),
@@ -145,11 +178,16 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
                     crate::PublicEntity::appointment_state_hash(&cid, &change)?,
                     crate::PublicEntity::appointment_signers(&who, &cid, &actor, &role, &change)?,
                 ),
-                (false, true) if crate::PrivateEntity::can_appoint(&who, &cid, &actor, &role, &change) =>
-                    (crate::PrivateEntity::appointment_state_hash(&cid, &change)?, Vec::new()),
+                (false, true) => (
+                    crate::PrivateEntity::appointment_state_hash(&cid, &change)?,
+                    crate::PrivateEntity::appointment_signers(&who, &cid, &actor, &role, &change)?,
+                ),
                 _ => return None,
             };
-            Some(entitybase::institution_governance::ConfigurationState { hash, signers })
+            Some(entitybase::institution_governance::ConfigurationState {
+                hash: entitybase::institution_governance::appointment_review_hash(hash, &actor, &signers),
+                signers,
+            })
         }
         fn configuration_state(cid: Vec<u8>) -> Option<entitybase::institution_governance::ConfigurationState> {
             let cid = publicentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;
@@ -432,10 +470,14 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
         }
     }
 
-    impl personal::traits::AdminPolicyApi<Block> for Runtime {
+    impl personal::AdminPolicyApi<Block> for Runtime {
         fn personal_multisig_cid_mandated() -> bool {
             // 死规则:个人多签永不强制公民 CID。若未来错误地翻真,节点升级守卫拒绝该候选。 / Death rule: Individuals who sign more than one will never force citizens CID. If it is mistakenly turned true in the future, the node upgrade guard will reject the candidate.
             false
+        }
+
+        fn personal_threshold_migration_ready() -> bool {
+            crate::migrations::MovePersonalThresholds::ready()
         }
     }
 

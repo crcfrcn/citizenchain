@@ -1,4 +1,4 @@
-//! 执行个人多签创建和关闭的投票终态，并清理待建状态。 / Execute the voting final state of personal multi-sign creation and closing, and clean up the pending status.
+//! 执行已确认的个人多签操作，并清理待建状态。 / Settle approved personal multisig operations and clean up pending openings.
 
 extern crate alloc;
 
@@ -18,7 +18,6 @@ use crate::pallet::{
 };
 use crate::types::{PersonalCloseAction, PersonalCreateAction, PersonalStatus};
 use crate::BalanceOf;
-use engingcore::InternalVoteEngine;
 
 /// 执行创建：unreserve + 划转 + 扣手续费 + 激活 PersonalAccounts。 / Execute creation: unreserve + transfer + deduct handling fee + activate PersonalAccounts.
 ///
@@ -26,16 +25,12 @@ use engingcore::InternalVoteEngine;
 pub(crate) fn execute_create_with_finalizer<T: Config>(
     proposal_id: u128,
     action: &PersonalCreateAction<T::AccountId, BalanceOf<T>>,
+    threshold: u32,
 ) -> DispatchResult {
-    // 资金释放前先证明通过的是当前个人多签账户的创建提案，不能只信任 / Before the release of funds, it should be proved that the proposal for the creation of the current personal multi-sign account has been approved, and you can't just trust
-    // ProposalData 中可解码出的 action。 / Action that can be decoded in ProposalData.
-    Pallet::<T>::ensure_lifecycle_proposal(
-        proposal_id,
-        crate::MODULE_TAG,
-        action.account_id.clone(),
-        engingcore::STATUS_PASSED,
-        true,
-    )?;
+    ensure!(
+        PendingPersonalCreate::<T>::get(proposal_id).as_ref() == Some(action),
+        Error::<T>::ProposalActionNotFound
+    );
     let fee = action.fee;
     let reserve_total = action.amount.saturating_add(fee);
 
@@ -55,20 +50,16 @@ pub(crate) fn execute_create_with_finalizer<T: Config>(
     .map_err(|_| Error::<T>::TransferFailed)?;
 
     let account_id = action.account_id.clone();
-    Pallet::<T>::activate_admin_account(proposal_id, account_id.clone())?;
+    Pallet::<T>::do_activate_admin_account(account_id.clone())?;
     PersonalAccounts::<T>::mutate(&action.account_id, |maybe_account| {
         if let Some(account_id) = maybe_account {
             account_id.status = PersonalStatus::Active;
         }
     });
-    let institution_code = engingcore::types::PMUL;
+    let institution_code = primitives::cid::code::PMUL;
     let admins_len = Pallet::<T>::active_account_admins_len(institution_code, account_id.clone())
         .ok_or(Error::<T>::PersonalNotFound)?;
-    let threshold = <T as Config>::InternalVoteEngine::configured_personal_threshold(
-        proposal_id,
-        account_id.clone(),
-    )
-    .ok_or(Error::<T>::PersonalNotFound)?;
+    crate::ActiveThresholds::<T>::insert(&account_id, threshold);
     PendingPersonalCreate::<T>::remove(proposal_id);
 
     Pallet::<T>::deposit_event(Event::<T>::PersonalCreated {
@@ -89,13 +80,6 @@ pub(crate) fn execute_close_with_finalizer<T: Config>(
     proposal_id: u128,
     action: &PersonalCloseAction<T::AccountId>,
 ) -> DispatchResult {
-    Pallet::<T>::ensure_lifecycle_proposal(
-        proposal_id,
-        crate::MODULE_TAG,
-        action.account_id.clone(),
-        engingcore::STATUS_PASSED,
-        true,
-    )?;
     ensure!(
         PendingCloseProposal::<T>::get(&action.account_id) == Some(proposal_id),
         Error::<T>::ProposalActionNotFound
@@ -108,12 +92,10 @@ pub(crate) fn execute_close_with_finalizer<T: Config>(
         Error::<T>::ProtectedSource
     );
     let account_id = action.account_id.clone();
-    let institution_code = engingcore::types::PMUL;
+    let institution_code = primitives::cid::code::PMUL;
     let admins_len = Pallet::<T>::active_account_admins_len(institution_code, account_id.clone())
         .ok_or(Error::<T>::PersonalNotFound)?;
-    let threshold =
-        <T as Config>::InternalVoteEngine::active_personal_threshold(account_id.clone())
-            .ok_or(Error::<T>::PersonalNotFound)?;
+    let threshold = crate::ActiveThresholds::<T>::get(&account_id).ok_or(Error::<T>::PersonalNotFound)?;
     let all_balance = T::Currency::free_balance(&action.account_id);
     // 注销执行前再次确认没有 reserved 余额，避免提案后新增锁定资金导致销户不彻底。 / Confirm again that there is no reserved balance before the cancellation is executed, so as to avoid the incomplete cancellation of the account due to the addition of pinned funds after the proposal.
     ensure!(
@@ -144,7 +126,8 @@ pub(crate) fn execute_close_with_finalizer<T: Config>(
     .map_err(|_| Error::<T>::TransferFailed)?;
 
     PersonalAccounts::<T>::remove(&action.account_id);
-    Pallet::<T>::close_admin_account(proposal_id, account_id)?;
+    crate::ActiveThresholds::<T>::remove(&account_id);
+    Pallet::<T>::do_close_admin_account(account_id)?;
     PendingCloseProposal::<T>::remove(&action.account_id);
 
     Pallet::<T>::deposit_event(Event::<T>::PersonalClosed {
@@ -174,7 +157,7 @@ pub(crate) fn cleanup_pending_create<T: Config>(
         return Ok(false);
     }
 
-    Pallet::<T>::remove_pending_admin_account(proposal_id, action.account_id.clone())?;
+    Pallet::<T>::do_remove_pending_admin_account(action.account_id.clone())?;
 
     let reserve_total = action.amount.saturating_add(action.fee);
     let _ = T::Currency::unreserve(&action.proposer_account_id, reserve_total);
@@ -189,4 +172,74 @@ pub(crate) fn cleanup_pending_create<T: Config>(
         });
     }
     Ok(true)
+}
+
+impl<T: Config> Pallet<T> {
+    fn check_transfer(
+        account_id: &T::AccountId,
+        beneficiary: &T::AccountId,
+        amount: BalanceOf<T>,
+        has_remark: bool,
+    ) -> DispatchResult {
+        use primitives::multisig::ProtectedSourceChecker as _;
+        use sp_runtime::traits::CheckedAdd as _;
+
+        let account = PersonalAccounts::<T>::get(account_id).ok_or(Error::<T>::PersonalNotFound)?;
+        ensure!(account.status == PersonalStatus::Active, Error::<T>::PersonalNotActive);
+        ensure!(T::InstitutionAsset::can_spend(account_id, InstitutionAssetAction::MultisigTransferExecute), Error::<T>::ProtectedSource);
+        ensure!(account_id != beneficiary && !T::ProtectedSourceChecker::is_protected(beneficiary), Error::<T>::InvalidBeneficiary);
+        let minimum = T::Currency::minimum_balance();
+        ensure!(!amount.is_zero() && amount >= minimum, Error::<T>::InsufficientAmount);
+        let fee: BalanceOf<T> = primitives::fee_policy::calculate_transfer_fee(amount.saturated_into(), has_remark).saturated_into();
+        let required = amount.checked_add(&fee).and_then(|total| total.checked_add(&minimum)).ok_or(Error::<T>::InsufficientAmount)?;
+        ensure!(T::Currency::free_balance(account_id) >= required, Error::<T>::InsufficientAmount);
+        Ok(())
+    }
+
+    pub(crate) fn propose_transfer(
+        who: T::AccountId,
+        account_id: T::AccountId,
+        beneficiary_account_id: T::AccountId,
+        amount: BalanceOf<T>,
+        remark: crate::Remark,
+    ) -> DispatchResult {
+        use crate::{Action, ActiveThresholds, Call, Operations};
+        let review = Self::review(Call::transfer {
+            account_id: account_id.clone(), beneficiary_account_id: beneficiary_account_id.clone(),
+            amount, remark: remark.clone(),
+        })?;
+        Self::check_transfer(&account_id, &beneficiary_account_id, amount, !remark.is_empty())?;
+        let members = Self::active_account_admins(primitives::cid::code::PMUL, account_id.clone())
+            .ok_or(Error::<T>::PersonalNotFound)?;
+        let threshold = ActiveThresholds::<T>::get(&account_id).ok_or(Error::<T>::InvalidThreshold)?;
+        frame_support::storage::with_storage_layer(|| {
+            let action = Action::Transfer {
+                account_id: account_id.clone(), beneficiary_account_id: beneficiary_account_id.clone(),
+                proposer_account_id: who.clone(), amount, remark: remark.clone(),
+            };
+            let proposal_id = Self::start_operation(&who, &account_id, members, threshold, action, review)?;
+            let expires_at = Operations::<T>::get(proposal_id).ok_or(Error::<T>::ProposalActionNotFound)?.expires_at;
+            Self::deposit_event(Event::TransferProposed {
+                proposal_id, funding_account_id: account_id, beneficiary_account_id, amount, remark, expires_at,
+            });
+            Ok(())
+        })
+    }
+
+    pub(crate) fn execute_transfer(
+        proposal_id: u128,
+        account_id: &T::AccountId,
+        beneficiary: &T::AccountId,
+        amount: BalanceOf<T>,
+        remark: &crate::Remark,
+    ) -> DispatchResult {
+        Self::check_transfer(account_id, beneficiary, amount, !remark.is_empty())?;
+        let fee = T::OnchainFeeCharger::charge(account_id, amount, !remark.is_empty())?;
+        T::Currency::transfer(account_id, beneficiary, amount, ExistenceRequirement::KeepAlive)?;
+        Self::deposit_event(Event::TransferExecuted {
+            proposal_id, funding_account_id: account_id.clone(), beneficiary_account_id: beneficiary.clone(),
+            amount, fee,
+        });
+        Ok(())
+    }
 }

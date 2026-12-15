@@ -254,6 +254,53 @@ fn real_name_registration_claims_self_issued_citizens_and_residents_without_voti
     }
 }
 
+#[test]
+fn identity_registration_rejects_repeats_and_downgrades() {
+    for real_name_first in [false, true] {
+        new_test_ext().execute_with(|| {
+            occupy_tag("IDENTITY-UPGRADES");
+            let number = citizen_cid_number("IDENTITY-UPGRADES");
+            let cid_number = cid(&number);
+            let real_name = || Identity::register_real_name_identity(
+                RuntimeOrigin::signed(100), registrar_cid_number(), registrar_role_code(),
+                RealNameIdentityPayload {
+                    cid_number: cid_number.clone(), account_id: 1,
+                    registrar_cid_number: registrar_cid_number(), archive_commitment: [7; 32],
+                    residence_province_code: code(b"43"), residence_city_code: code(b"4301"),
+                },
+                identity_version(&number), identity_expires_at(), valid_signature(),
+            );
+            let voting = || Identity::register_voting_identity(
+                RuntimeOrigin::signed(100), registrar_cid_number(), registrar_role_code(),
+                voting_payload(1, &number), identity_version(&number), identity_expires_at(), valid_signature(),
+            );
+            let candidate = || Identity::upgrade_to_candidate_identity(
+                RuntimeOrigin::signed(100), registrar_cid_number(), registrar_role_code(),
+                candidate_payload(1, &number), identity_version(&number), identity_expires_at(), valid_signature(),
+            );
+            if real_name_first {
+                assert_ok!(real_name());
+            }
+            assert_ok!(voting());
+            assert_noop!(real_name(), pallet::Error::<Test>::RealNameIdentityAlreadyRegistered);
+            assert_noop!(
+                Identity::update_candidate_identity(
+                    RuntimeOrigin::signed(100), registrar_cid_number(), registrar_role_code(),
+                    candidate_payload(1, &number), identity_version(&number), identity_expires_at(), valid_signature(),
+                ),
+                pallet::Error::<Test>::CandidateIdentityNotFound
+            );
+            assert_ok!(candidate());
+            assert_noop!(real_name(), pallet::Error::<Test>::RealNameIdentityAlreadyRegistered);
+            assert_noop!(voting(), pallet::Error::<Test>::VotingIdentityAlreadyExists);
+            assert_noop!(candidate(), pallet::Error::<Test>::CandidateIdentityAlreadyExists);
+            assert_eq!(RealNameIdentityByCid::<Test>::contains_key(&cid_number), real_name_first);
+            assert!(CandidateIdentityByCid::<Test>::contains_key(&cid_number));
+        });
+    }
+}
+
+
 fn smtp_cid_number() -> CidNumberBound {
     let number = primitives::cid::generator::generate_cid_number(
         primitives::cid::generator::GenerateCidNumberInput {

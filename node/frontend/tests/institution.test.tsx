@@ -207,9 +207,13 @@ function mockTransferInstitution(orgType: number) {
           payAccountId: orgType === 2 ? payAccountId : null,
           fundAccountId: orgType === 0 ? safetyFundAccountId : null,
           heAccountId: orgType === 0 ? heAccountId : null,
-          roles:[{roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:'委员',seats:19,active:true,termRequired:false,permissions:[{moduleTag:'multisig',actionCode:0,operation:0},{moduleTag:'multisig',actionCode:1,operation:0},{moduleTag:'gra-key',actionCode:1,operation:0},{moduleTag:'rt-upg',actionCode:0,operation:0}],assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00'}]}],
+          roles:[{roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:'委员',seats:19,active:true,termRequired:false,permissions:[{moduleTag:'gra-key',actionCode:1,operation:0},{moduleTag:'rt-upg',actionCode:0,operation:0}],assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00'}]}, {
+              roleCode:'ACCOUNT_ADMINISTRATOR',roleName:'账户管理员',seats:3,active:true,termRequired:false,permissions:[],
+              assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,
+                assignmentSource:0,assignmentSourceLabel:'机构治理',assignmentSourceRef:'0x00'}],
+          }],
         };
-      case 'get_role_access':return[{cidNumber:transferCid,personCid:'fixture-person',roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',accountId:signerAccountId,activatedAtMs:1000}];
+      case 'get_role_access':return[{cidNumber:transferCid,personCid:'fixture-person',roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',accountId:signerAccountId,activatedAtMs:1000}, {cidNumber:transferCid,personCid:'fixture-person',roleCode:'ACCOUNT_ADMINISTRATOR',accountId:signerAccountId,activatedAtMs:1000}];
       case 'get_institution_proposal_page': return { items: [], hasMore: false };
       case 'get_grandpa_key_change_status': return { pending: false };
       case 'get_pow_difficulty_params': return powParams;
@@ -260,7 +264,7 @@ it.each([0, 1, 2])('机构类型 %s 的账户说明逐字匹配，按机构区�
     expect(within(help).getAllByRole('listitem').map(item => item.textContent)).toEqual([
       '所有机构均有1个主账户和1个公民付账户，主账户和公民付账户不可注销，所有机构特指链上注册的机构。',
       '机构可注册更多账户，机构账户由账户名称+身份CID号经哈希运算后产生，故一个身份CID号+不同账户名称可产生无限多的机构账户。',
-      '机构账户发起转账交易的，必须由该机构有权岗位人员发起转账提案，按冻结岗位票据内部投票通过后执行。',
+      '机构账户转账由本机构账户管理员逐笔签名，在任至少三人，签名严格过半后执行。',
       ...(orgType === 0 ? [
         '国家储委会拥有安全基金专用账户，安全基金用于公民链的技术安全，赔付因公民链技术原因造成的用户资金损失。',
         '国家储委会拥有两和基金专用账户，两和基金用于历史和解与和平建国，修复因内战、运动、迫害等历史问题造成的民族创伤。',
@@ -287,15 +291,16 @@ const transferCases = [
 ].flatMap((testCase) => {
   const addresses = [
       { addressKind: 'CC58', recipient: receiver },
+      { addressKind: '32 字节原生账户', recipient: accountId('07') },
       { addressKind: '以太坊', recipient: ethereumReceiver },
     ];
   return addresses.map((address) => ({ ...testCase, ...address }));
 });
 
 it.each([
-  ['发起转账提案', '转账提案说明', '转账本金由主账户支付，金额手续费由本机构公民付账户支付。'],
-  ['安全基金转账提案', '安全基金转账提案说明', '转账本金由安全基金账户支付，金额手续费由国家储委会公民付账户支付。'],
-  ['两和基金转账提案', '两和基金转账提案说明', '转账本金由两和基金账户支付，金额手续费由国家储委会公民付账户支付。'],
+  ['发起转账提案', '转账提案说明', '账户管理员扫码发起付款并完成第一份签名。'],
+  ['安全基金转账提案', '安全基金转账提案说明', '从国家储委会安全基金账户付款，由本机构账户管理员逐笔签名。'],
+  ['两和基金转账提案', '两和基金转账提案说明', '从国家储委会两和基金账户付款，由本机构账户管理员逐笔签名。'],
   ['验证密钥', '验证密钥说明', '正常更换由有权限的委员发起，同时验证旧、新密钥的签名证明，无须内部投票。'],
   ['协议升级', '协议升级提案说明', '用于更新全链公民协议，即公民链Runtime运行时协议。'],
   ['决议发行提案', '决议发行提案说明', '收款账户须与链上允许的省储委会账户集合一致，各项分配金额合计必须等于发行总额。'],
@@ -385,7 +390,7 @@ it.each(transferCases)('$button 在原机构详情上方弹出，使用 $address
     fireEvent.click(trigger);
     const signingDialog = screen.getByRole('dialog', { name: title });
     const signingPanel = within(signingDialog);
-    const role = orgType === 2 ? 'DIRECTOR' : 'COMMITTEE_MEMBER';
+    const role = 'ACCOUNT_ADMINISTRATOR';
     expect(signingPanel.queryByLabelText('提案发起岗位码')).toBeNull();
     fireEvent.change(signingPanel.getByLabelText(/金额/), { target: { value: '10.00' } });
     fireEvent.change(signingPanel.getByLabelText('收款地址'), { target: { value: recipient } });

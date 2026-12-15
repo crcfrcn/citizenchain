@@ -380,6 +380,24 @@ pub(crate) mod chain_read_proposal {
         .bodies())
     }
 
+    /// 当前投票机构由冻结路线确定，法律与任免案共用。
+    pub(crate) async fn active_representative_body_at(
+        proposal_id: u128, at: [u8; 32],
+    ) -> Result<Option<(u32, RepresentativeBody)>, String> {
+        let proposal_key = || vec![dynamic::Value::u128(proposal_id)];
+        let Some(proposal) =
+            fetch_value::<OnChainProposal>("VotingEngine", "Proposals", proposal_key(), at).await?
+        else { return Ok(None) };
+        if proposal.stage != 10 || proposal.status != 0 {
+            return Ok(None);
+        }
+        let Some(meta) = fetch_value::<OnChainRepresentativeMeta>(
+            "LegislationVote", "RepresentativeMetas", proposal_key(), at,
+        ).await? else { return Ok(None) };
+        let index = u32::from(meta.current_body);
+        Ok(meta.route.bodies().get(index as usize).cloned().map(|body| (index, body)))
+    }
+
     #[cfg(test)]
     #[allow(clippy::expect_used, clippy::unwrap_used)]
     mod tests {

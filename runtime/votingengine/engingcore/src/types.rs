@@ -95,7 +95,7 @@ pub const MAX_VOTE_PLAN_SUBJECTS: u32 = MAX_PROPOSAL_SUBJECT_CIDS;
     MaxEncodedLen,
 )]
 pub enum VotingEngineKind {
-    /// 机构岗位或个人多签内部投票。 / Institutional positions or individuals sign more internal votes.
+    /// 机构岗位内部投票。 / Internal voting by institutional roles.
     Internal,
     /// 多个机构岗位主体参与的联合投票。 / Joint voting with the participation of the main body of multiple institutions.
     Joint,
@@ -127,7 +127,7 @@ pub enum VotePlanValidationError {
     TooManyVoterSubjects,
     /// 同一完整授权主体重复出现。 / The same complete authorized subject appears repeatedly.
     DuplicateVoterSubject,
-    /// 机构岗位主体与个人多签主体混用，或个人多签账户不一致。 / The main body of the institutional position is mixed with the main body of the individual's multiple signatures, or the personal multiple signature accounts are inconsistent.
+    /// 发起或投票主体不属于机构岗位。 / A proposer or voter is outside institutional roles.
     AuthorizationSubjectMismatch,
 }
 
@@ -146,9 +146,9 @@ where
     pub business_action_id: BusinessActionId<BoundedVec<u8, MaxModuleTagLen>>,
     /// 现有 ProposalOwner 业务模块标签，必须与 business_action_id.module_tag 相等。 / The existing ProposalOwner business module label must be equal to business_action_id.module_tag.
     pub proposal_owner: BoundedVec<u8, MaxModuleTagLen>,
-    /// 发起提案的机构岗位主体或个人多签主体。 / The main body of the institutional position or the main body of the individual who initiated the proposal.
+    /// 发起提案的机构岗位主体。 / The institutional role that opens the proposal.
     pub proposer_subject: AuthorizationSubject<CidNumber, RoleCode, AccountId>,
-    /// 有资格投票的岗位主体集合；个人多签固定为同一账户一项。 / The main body of the position qualified to vote is collected; the individual's multiple signatures are fixed to the same account.
+    /// 有资格投票的机构岗位主体。 / The institutional roles eligible to vote.
     /// 普选的选民来自提案人口快照，因此 `Election` 普选计划允许为空；互选仍由 / The voters of the general election come from the proposed population snapshot, so the `Election` universal sufrage plan is allowed to be empty; mutual election is still
     /// electionvote 强制要求至少一个机构岗位主体。 / Electionvote requires at least one institutional position.
     pub voter_subjects: BoundedVec<
@@ -186,25 +186,10 @@ where
                 return Err(VotePlanValidationError::DuplicateVoterSubject);
             }
         }
-        match &proposer_subject {
-            AuthorizationSubject::Institution(_) => {
-                if voter_subjects
-                    .iter()
-                    .any(|subject| !matches!(subject, AuthorizationSubject::Institution(_)))
-                {
-                    return Err(VotePlanValidationError::AuthorizationSubjectMismatch);
-                }
-            }
-            AuthorizationSubject::PersonalMultisig(account) => {
-                let same_personal_account = matches!(
-                    voter_subjects.first(),
-                    Some(AuthorizationSubject::PersonalMultisig(voter_account_id))
-                        if voter_account_id == account
-                );
-                if voter_subjects.len() != 1 || !same_personal_account {
-                    return Err(VotePlanValidationError::AuthorizationSubjectMismatch);
-                }
-            }
+        if !matches!(&proposer_subject, AuthorizationSubject::Institution(_))
+            || voter_subjects.iter().any(|subject| !matches!(subject, AuthorizationSubject::Institution(_)))
+        {
+            return Err(VotePlanValidationError::AuthorizationSubjectMismatch);
         }
         let voter_subjects = voter_subjects
             .try_into()

@@ -22,7 +22,7 @@ const configurationSigners = [
 const configurationState = { ...state, configurationReview: { stateHash: state.registrationStateHash, signers: configurationSigners } };
 const configurationAuth = { ...auth, roleCodes: [...auth.roleCodes, 'LR', administrator] };
 
-it('配置严格过半，法代和提交岗位必签，同一任职重复提交不计', () => {
+it('配置允许法代与总名册过半或管理员全签，提交岗位必签且任职不重复', () => {
     const [legal, admin, other] = configurationSigners;
     expect(configurationCanSubmit(configurationSigners, [legal, admin], legal)).toBe(false);
     expect(configurationCanSubmit(configurationSigners, [legal, admin, other], legal)).toBe(true);
@@ -34,6 +34,10 @@ it('配置严格过半，法代和提交岗位必签，同一任职重复提交�
     expect(configurationCanSubmit(configurationSigners, [legal], legal)).toBe(false);
     expect(configurationCanSubmit(configurationSigners, [legal, legal], legal)).toBe(false);
     expect(configurationCanSubmit(configurationSigners, [legal, admin], other)).toBe(false);
+    const allAdministrators = configurationSigners.slice(1);
+    expect(configurationCanSubmit(configurationSigners, allAdministrators, admin)).toBe(true);
+    expect(configurationCanSubmit(allAdministrators, allAdministrators, admin)).toBe(true);
+    expect(configurationCanSubmit(configurationSigners, allAdministrators.slice(0, 3), admin)).toBe(false);
 });
 
 describe('独立治理页载荷及身份边界', () => {
@@ -125,6 +129,7 @@ describe('治理独立页面真实DOM交互', () => {
         passkeyRegistered?: boolean;
         failedPhotoMetadata?: boolean;
         commissioner?: boolean;
+        presidential?: boolean;
     } = {}) {
         vi.doUnmock('./controls');
         vi.resetModules();
@@ -225,7 +230,13 @@ describe('治理独立页面真实DOM交互', () => {
         } as never } : {};
         const root = createRoot(document.getElementById('root')!);
         const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
-        await React.act(async () => { root.render(React.createElement(View, { auth: options.view === 'generic' ? {...auth,workspace:{workspace_title:'测试机构',workspace_sections:[]}} as never : options.readonly ? { ...auth, institutionCidNumber: 'other' } : options.commissioner ? {...auth, institutionCode:'FRG',roleCodes:['PROVINCE_COMMISSIONER_GZ']} : options.view ? auth : configurationAuth, cidNumber: state.cidNumber, ...representativeProps })); });
+        const actor = options.presidential
+            ? { ...auth, institutionCode: 'PRS', institutionCidNumber: 'ZS001-PRS0W-803866330-2026', roleCodes: ['PRESIDENT'] }
+            : options.view === 'generic' ? {...auth,workspace:{workspace_title:'测试机构',workspace_sections:[]}} as never
+            : options.readonly ? { ...auth, institutionCidNumber: 'other' }
+            : options.commissioner ? { ...auth, institutionCode: 'FRG', institutionCidNumber: 'ZS001-FRG07-249474503-2026', roleCodes: ['FEDERAL_REGISTRY_COMMISSIONER'] }
+            : options.view ? auth : configurationAuth;
+        await React.act(async () => { root.render(React.createElement(View, { auth: actor, cidNumber: state.cidNumber, ...representativeProps })); });
         await flush();
         const button = (text: string) => [...document.querySelectorAll('button')].find(b => (b.textContent || '').replace(/\s/g, '') === text) as HTMLButtonElement;
         const click = async (text: string) => { expect(button(text), text).toBeTruthy(); await React.act(async () => button(text).click()); await flush(); };
@@ -304,7 +315,7 @@ describe('治理独立页面真实DOM交互', () => {
             expect(transfer.style.borderRadius).toBe('12px');
             const card = transfer.closest('.ant-card')!;
             expect([...card.querySelector('thead tr')!.querySelectorAll('th')].map(cell => cell.textContent)).toEqual(
-                ['提案编号', '类型', '金额', '状态', '表决', '操作'],
+                ['付款编号', '类型', '金额', '状态', '签署进度', '操作'],
             );
         }finally{await c.dispose();}
     });
@@ -340,7 +351,7 @@ describe('治理独立页面真实DOM交互', () => {
                 executionFeeFen: '10', operationFeeFen: '11', sourceBalanceFen: '10000',
                 payBalanceFen: '10000', minimumBalanceFen: '1', beneficiaryAccountId: signer, blockHash: '0x02',
             } })));
-            await c.click('签名并提交提案');
+            await c.click('签名发起付款');
             expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/funds/quote'))).toHaveLength(2);
             expect(c.fetcher.mock.calls.some(([path]) => String(path).endsWith('/prepare'))).toBe(false);
             expect(c.assertion).not.toHaveBeenCalled();
@@ -351,7 +362,7 @@ describe('治理独立页面真实DOM交互', () => {
     browserTest('离开资金页后迟到的Passkey不创建冷签会话，也不提交或打开钱包',async()=>{
         const c=await mount({view:'funds',funds:fundsModel,delayedPasskey:true});
         try {
-            await c.click('转账');await c.fill('收款账户',signer);await c.fill('资金金额','1');await c.click('估算费用');await c.click('签名并提交提案');
+            await c.click('转账');await c.fill('收款账户',signer);await c.fill('资金金额','1');await c.click('估算费用');await c.click('签名发起付款');
             expect(c.assertion).toHaveBeenCalledTimes(1);await c.unmount();
             c.releaseKey();await c.flush();
             expect(c.fetcher.mock.calls.some(([path])=>String(path).endsWith('/prepare'))).toBe(false);
@@ -366,9 +377,9 @@ describe('治理独立页面真实DOM交互', () => {
         const c=await mount({view:'funds',funds:fundsModel,readonly:true});
         try {expect(c.button('转账').disabled).toBe(true);}finally{await c.dispose();}
     });
-    browserTest('资金提案显示真实执行状态，冻结投票资格不依赖当前发起资金提案权限',async()=>{
-        const proposal={proposalId:'340282366920938463463374607431768211455',kind:'transfer',status:0,stage:0,endBlock:100,sourceAccountId:signer,beneficiaryAccountId:signer,amountFen:'900719925474099301',remark:'',yes:1,no:0,threshold:2,voteRoles:[{roleCode:'FROZEN',canVote:true,voted:null}]};
-        const c=await mount({view:'generic',funds:{...fundsModel,canTransfer:false},fundsProposals:[proposal,{...proposal,proposalId:'2',status:3,voteRoles:[]},{...proposal,proposalId:'3',status:4,voteRoles:[]}]});
+    browserTest('资金请求显示真实执行状态与逐笔签署资格',async()=>{
+        const proposal={proposalId:'340282366920938463463374607431768211455',kind:'transfer',status:0,endBlock:100,sourceAccountId:signer,beneficiaryAccountId:signer,amountFen:'900719925474099301',remark:'',signed:1,required:2,canSign:true};
+        const c=await mount({view:'generic',funds:{...fundsModel,canTransfer:false},fundsProposals:[proposal,{...proposal,proposalId:'2',status:3,canSign:false},{...proposal,proposalId:'3',status:2,canSign:false}]});
         try {
             await c.click('机构治理');
             expect(c.button('转账').disabled).toBe(true);expect(document.body.textContent).toContain('9007199254740993.01');
@@ -380,10 +391,10 @@ describe('治理独立页面真实DOM交互', () => {
             expect(document.querySelector('.ant-table-expanded-row')?.textContent).toContain('付款账户');
             await c.click('详情');
             expect(details.getAttribute('aria-expanded')).toBe('false');
-            expect(document.body.textContent).toContain('已执行');expect(document.body.textContent).toContain('执行失败');
-            await c.click('FROZEN同意');
-            const request=c.fetcher.mock.calls.find(([p])=>String(p).endsWith('/funds/vote/prepare'))!;
-            expect(JSON.parse(String(request[1]?.body))).toEqual({proposalId:proposal.proposalId,roleCode:'FROZEN',approve:true});
+            expect(document.body.textContent).toContain('已执行');expect(document.body.textContent).toContain('已过期');
+            await c.click('签署付款');
+            const request=c.fetcher.mock.calls.find(([p])=>String(p).endsWith('/funds/sign/prepare'))!;
+            expect(JSON.parse(String(request[1]?.body))).toEqual({proposalId:proposal.proposalId});
             expect(c.assertion).toHaveBeenCalledTimes(1);expect(c.signChain).toHaveBeenCalledTimes(1);
         }finally{await c.dispose();}
     });
@@ -414,6 +425,7 @@ describe('治理独立页面真实DOM交互', () => {
         const c = await mount();
         try {
             await c.click('新增岗位');
+            await c.click('链上岗位');
             await c.click('取消');
             expect(c.assertion).not.toHaveBeenCalled();
             expect(c.signChain).not.toHaveBeenCalled();
@@ -493,6 +505,21 @@ describe('治理独立页面真实DOM交互', () => {
             await c.dispose();
         }
     }, 15000);
+    browserTest('目录固定空岗在总统府任职页可读且不开放旧任免入口', async () => {
+        const c = await mount({
+            view: 'assignments',
+            presidential: true,
+            state: { ...state, moduleTag: 'pub-mgmt', roles: [{
+                ...role, roleCode: 'SECRETARY', roleName: '部长', fixed: true,
+                assignmentLocked: true, catalogOnly: true, permissions: [], assignments: [],
+            }] },
+        });
+        try {
+            expect(document.body.textContent).toContain('部长');
+            expect(c.button('发起任职变更').disabled).toBe(true);
+            expect(c.assertion).not.toHaveBeenCalled();
+        } finally { await c.dispose(); }
+    }, 15000);
     browserTest('联邦专员的法代变更走受保护任免签名和最终确认', async () => {
         const c = await mount({view:'representative', commissioner:true});
         try {
@@ -506,9 +533,9 @@ describe('治理独立页面真实DOM交互', () => {
             const inputs = c.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/appointment/prepare'))
                 .map(([, init]) => JSON.parse(String(init?.body)));
             expect(inputs).toHaveLength(2);
-            expect(inputs[0].actorRoleCode).toBe('PROVINCE_COMMISSIONER_GZ');
+            expect(inputs[0].actorRoleCode).toBe('FEDERAL_REGISTRY_COMMISSIONER');
             expect(inputs[0].change).toEqual({kind:'representative',personCid:configurationSigners[2].personCid,familyName:'张',givenName:'三'});
-            expect(inputs[1].signing).toEqual({phase:'transaction',roleCode:'PROVINCE_COMMISSIONER_GZ',approvals:[]});
+            expect(inputs[1].signing).toEqual({phase:'transaction',roleCode:'FEDERAL_REGISTRY_COMMISSIONER',approvals:[]});
             expect(c.submit).toHaveBeenCalledTimes(1);
         } finally { await c.dispose(); }
     },15000);

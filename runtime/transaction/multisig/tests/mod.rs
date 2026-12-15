@@ -20,7 +20,6 @@ use sp_core::{sr25519, Pair as PairT};
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
 
 // 测试用机构码:个人多签 / 私权法人,均属"注册多签动态账户"。 / Test institution code: individual multi-sign / private legal person, both belong to "registered multi-sign dynamic account".
-const PERSONAL_CODE: InstitutionCode = PMUL;
 const PRIVATE_CODE: InstitutionCode = code_bytes("SFLP");
 
 type Balance = u128;
@@ -58,8 +57,6 @@ mod runtime {
     #[runtime::pallet_index(4)]
     pub type Multisig = super;
 
-    #[runtime::pallet_index(7)]
-    pub type Personal = personal;
 }
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
@@ -154,20 +151,6 @@ impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider 
         })
     }
 
-    fn is_personal_admin(personal_account_id: AccountId32, who: &AccountId32) -> bool {
-        personal::Pallet::<Test>::is_active_account_admin(
-            PMUL,
-            personal_account_id,
-            who,
-        )
-    }
-
-    fn get_personal_admins(personal_account_id: AccountId32) -> Option<Vec<AccountId32>> {
-        personal::Pallet::<Test>::active_account_admins(
-            PMUL,
-            personal_account_id,
-        )
-    }
 }
 
 pub struct TestInstitutionRoleProvider;
@@ -497,20 +480,7 @@ impl internalvote::Config for Test {
     type WeightInfo = ();
 }
 
-impl personal::pallet::Config for Test {
-    type RuntimeEvent = RuntimeEvent;
-    type Currency = Balances;
-    type InternalVoteEngine = internalvote::Pallet<Test>;
-    type AccountValidator = TestAccountValidator;
-    type ReservedAccountChecker = TestReservedAccountChecker;
-    type ProtectedSourceChecker = TestProtectedSourceChecker;
-    type InstitutionAsset = TestInstitutionAsset;
-    type OnchainFeeCharger = TestOnchainFeeCharger;
-    type MaxAccountNameLength = ConstU32<128>;
-    type MaxPersonalAccountAdmins = ConstU32<64>;
-    type MinCreateAmount = ConstU128<111>;
-    type WeightInfo = ();
-}
+
 
 impl pallet::Config for Test {
     type RuntimeEvent = RuntimeEvent;
@@ -524,7 +494,6 @@ impl pallet::Config for Test {
     type OnchainFeeCharger = TestOnchainFeeCharger;
     // 测试 mock 把个人生命周期和成员集合灌进 personal，动态阈值灌进 internalvote。 / Test mock pours personal lifecycle and member collection into personal, and pours dynamic threshold into internalvote.
     // InstitutionQuery 使用 CID 唯一主键的测试聚合查询。 / InstitutionQuery uses the test aggregate query of the CID unique primary key.
-    type PersonalQuery = personal::Pallet<Test>;
     type InstitutionQuery = TestInstitutionQuery;
     type WeightInfo = ();
 }
@@ -646,26 +615,8 @@ fn njd_actor_cid() -> CidNumber {
     protocol_cid_number(njd_node().cid_number.as_bytes())
 }
 
-fn personal_account_id() -> AccountId32 {
-    AccountId32::new([0x55; 32])
-}
-
-fn personal_account_admin(index: usize) -> AccountId32 {
-    personal_account_pair(index).0
-}
-
 /// 注册个人账户(PERSONAL_CODE)的 admin sr25519 keypair helper。 / Register the admin sr25519 keypair helper of the personal account (PERSONAL_CODE).
 /// seed 按 (PERSONAL_CODE, personal_account_id, index) 派生,保证确定性。 / Seed is derived according to (PERSONAL_CODE, personal_account_id, index) to ensure certainty.
-fn personal_account_pair(index: usize) -> (AccountId32, sr25519::Pair) {
-    derive_admin_pair(PERSONAL_CODE, &personal_account_id(), index as u8)
-}
-
-fn personal_account_pairs(count: u8) -> Vec<(AccountId32, sr25519::Pair)> {
-    (0..count)
-        .map(|i| personal_account_pair(i as usize))
-        .collect()
-}
-
 fn institution_account_id() -> AccountId32 {
     AccountId32::new([0x66; 32])
 }
@@ -829,7 +780,7 @@ fn cast_transfer_votes_n(
 ) -> frame_support::dispatch::DispatchResult {
     let proposal = VotingEngine::proposals(pid).ok_or(engingcore::Error::<Test>::ProposalNotFound)?;
     let ticket_claim = match proposal.actor_cid_number {
-        None => internalvote::InternalVoteTicketClaim::Personal,
+        None => return Err(engingcore::Error::<Test>::NoPermission.into()),
         Some(actor_cid_number) => {
             let institution_code = core::str::from_utf8(actor_cid_number.as_slice())
                 .ok()
@@ -902,7 +853,6 @@ fn new_test_ext() -> sp_io::TestExternalities {
         // 管理员提供器只按 `(institution_code, actor_cid_number)` 读取本测试注入值。 / The administrator provider only reads the injection value of this test by pressing `(institution_code, actor_cid_number)`.
         let frg = frg_main_account();
         let njd = njd_main_account();
-        let dq = personal_account_id();
         let nrc_accts: Vec<AccountId32> = nrc_pass_pairs().into_iter().map(|(a, _)| a).collect();
         let prc_accts: Vec<AccountId32> = prc_pass_pairs().into_iter().map(|(a, _)| a).collect();
         let prb_accts: Vec<AccountId32> = prb_pass_pairs().into_iter().map(|(a, _)| a).collect();
@@ -935,7 +885,6 @@ fn new_test_ext() -> sp_io::TestExternalities {
         insert_active_fixed_institution_account(FRG, &frg, frg_node().cid_number.as_bytes());
         insert_active_fixed_institution_account(NJD, &njd, njd_node().cid_number.as_bytes());
         // 个人多签管理员由 personal 提供；机构管理员统一按 CID 注入。 / Individual multi-signature administrators are provided by personal; institutional administrators are uniformly injected according to CID.
-        let _ = dq;
     });
     ext
 }

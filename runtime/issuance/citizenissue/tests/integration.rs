@@ -246,7 +246,7 @@ fn registrar_cid_number() -> CidNumberBound {
 
 /// 测试管理员只有任职注册局省专员岗位后才能执行占号和身份登记。 / The test administrator can only carry out number occupation and identity registration after serving as the provincial commissioner of the registration bureau.
 fn registrar_role_code() -> identity::RoleCodeBound {
-    b"PROVINCE_COMMISSIONER_43"
+    primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER
         .to_vec()
         .try_into()
         .expect("registrar role code should fit")

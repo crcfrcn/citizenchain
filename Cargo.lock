@@ -9748,7 +9748,6 @@ dependencies = [
  "onchain",
  "pallet-balances",
  "parity-scale-codec",
- "personal",
  "primitives",
  "privateentity",
  "publicentity",
@@ -13762,11 +13761,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 name = "personal"
 version = "1.0.0"
 dependencies = [
- "engingcore",
  "frame-benchmarking",
  "frame-support",
  "frame-system",
- "internalvote",
  "onchain",
  "pallet-balances",
  "parity-scale-codec",
@@ -15035,6 +15032,7 @@ dependencies = [
  "proptest",
  "qr-protocol",
  "scale-info",
+ "serde",
  "serde_json",
  "sp-api",
  "sp-core",

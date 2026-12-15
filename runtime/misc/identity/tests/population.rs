@@ -10,12 +10,6 @@ fn city_registration_counts_first_identity_once_for_the_actual_registry() {
         let candidate_cid = citizen_cid_number("city-candidate");
         occupy_tag_as("city-voting", 1);
         occupy_tag_as("city-candidate", 2);
-        for number in [&voting_cid, &candidate_cid] {
-            CidRegistry::<Test>::mutate(cid(number), |record| {
-                record.as_mut().expect("occupied CID").registrar_cid_number =
-                    cid(SELF_OCCUPY_REGISTRAR);
-            });
-        }
         assert_eq!(CityRegistryProgress::<Test>::get(&registry).registered, 0);
 
         let register = |signature| {
@@ -29,14 +23,17 @@ fn city_registration_counts_first_identity_once_for_the_actual_registry() {
                 signature,
             )
         };
-        assert_noop!(
-            register(Default::default()),
-            Error::<Test>::InvalidCitizenSignature
-        );
-        assert_eq!(
-            CidRegistry::<Test>::get(cid(&voting_cid)).expect("record").registrar_cid_number,
-            cid(SELF_OCCUPY_REGISTRAR)
-        );
+        CidRegistry::<Test>::mutate(cid(&voting_cid), |record| {
+            record.as_mut().unwrap().registrar_cid_number = cid(SELF_OCCUPY_REGISTRAR);
+        });
+        assert_noop!(register(valid_signature()), Error::<Test>::UnauthorizedRegistrar);
+        assert_eq!(CityRegistryProgress::<Test>::get(&registry).registered, 0);
+        for number in [&voting_cid, &candidate_cid] {
+            CidRegistry::<Test>::mutate(cid(number), |record| {
+                record.as_mut().unwrap().registrar_cid_number = registry.clone();
+            });
+        }
+        assert_noop!(register(Default::default()), Error::<Test>::InvalidCitizenSignature);
         assert_ok!(register(valid_signature()));
         assert_eq!(
             CidRegistry::<Test>::get(cid(&voting_cid)).expect("record").registrar_cid_number,

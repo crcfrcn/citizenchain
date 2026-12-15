@@ -48,6 +48,10 @@ pub(crate) enum ProtectedFee {
         amount: u128,
         has_remark: bool,
     },
+    Personal {
+        payer_account_id: [u8; 32],
+        settles_transfer: bool,
+    },
     Vote {
         payer_account_id: [u8; 32],
     },
@@ -92,6 +96,19 @@ fn protected_fee(
             }
         }
         return Ok(Some(ProtectedFee::Exchange));
+    }
+    if pallet == "Personal" {
+        match name {
+            "create" | "change_members" | "transfer" | "close" | "confirm"
+            | "finalize_expired" | "retry_execution" | "cancel_execution" => {
+                return Ok(Some(ProtectedFee::Personal {
+                    payer_account_id: payer.ok_or("个人多签缺少可验证的签名钱包")?,
+                    settles_transfer: name == "retry_execution",
+                }));
+            }
+            // 历史调用名称从旧区块元数据读取。 / Old block metadata identifies historical calls.
+            _ => return Ok(None),
+        }
     }
     if pallet == "Utility" {return Err("Utility缺少执行期收费规则".into());}
     let transfer =
@@ -167,6 +184,9 @@ fn expected_fee(rule: ProtectedFee) -> ([u8; 32], u128) {
                 0
             }),
         ),
+        ProtectedFee::Personal { payer_account_id, .. } => {
+            (payer_account_id, primitives::fee_policy::ONCHAIN_MIN_FEE)
+        }
         crate::guard::runtime_policy::ProtectedFee::Vote { payer_account_id } => {
             (payer_account_id, primitives::fee_policy::FLAT_FEE)
         }
@@ -180,6 +200,11 @@ pub(crate) enum FeeEvent {
     Paid {
         extrinsic: Option<u32>,
         account_id: [u8; 32],
+        fee: u128,
+    },
+    PersonalTransfer {
+        extrinsic: Option<u32>,
+        funding_account: [u8; 32],
         fee: u128,
     },
     Settled {
@@ -323,6 +348,14 @@ where
                 account_id,
                 fee,
             });
+        } else if pallet == "Personal" && name == "TransferExecuted" {
+            let funding_account = composite_field(fields, "funding_account_id")
+                .and_then(bytes)
+                .and_then(|value| value.try_into().ok())
+                .ok_or("个人多签结算资金账户格式非法")?;
+            let fee = composite_field(fields, "fee")
+                .and_then(integer).ok_or("个人多签结算执行费格式非法")?;
+            fees.push(FeeEvent::PersonalTransfer { extrinsic, funding_account, fee });
         } else if matches!(pallet, "Offchain" | "OffchainTransaction") && name == "PaymentSettled" {
             if !exact_fields(
                 fields,
@@ -842,6 +875,10 @@ where
             inspect_transfers(*payer, mode, items, &records(&raw, parent_metadata)?, index as u32)?;
             continue;
         }
+        let personal = match &rule {
+            ProtectedFee::Personal { settles_transfer, .. } => Some(*settles_transfer),
+            _ => None,
+        };
         let ordinary_transfer = matches!(rule, ProtectedFee::Onchain { .. });
         let (expected_payer, expected_amount) = expected_fee(rule);
         let mut paid = events.iter().filter(|record| {
@@ -851,8 +888,23 @@ where
             matches!(record, FeeEvent::Paid { account_id, fee, .. }
                 if *account_id == expected_payer && *fee == expected_amount)
         };
-        let found = if ordinary_transfer {
-            // 普通转账只能有一次完整扣费；投票仍允许合法业务回调的执行费用。 / Ordinary transfers can only be fully deducted once; voting still allows the execution fee of legal business callback.
+        let found = if let Some(settles_transfer) = personal {
+            // 外层费先扣；重试的独立执行费以本笔出账事件核对。 / Check the outer fee first, then match any retry execution fee to its transfer event.
+            let mut transfers = events.iter().filter(|record| {
+                matches!(record, FeeEvent::PersonalTransfer { extrinsic: Some(event_index), .. }
+                    if *event_index == index as u32)
+            });
+            paid.next().is_some_and(matches_expected)
+                && match (transfers.next(), paid.next()) {
+                    (None, None) => true,
+                    (
+                        Some(FeeEvent::PersonalTransfer { funding_account, fee, .. }),
+                        Some(FeeEvent::Paid { account_id, fee: actual, .. }),
+                    ) => settles_transfer && funding_account == account_id && fee == actual
+                        && transfers.next().is_none() && paid.next().is_none(),
+                    _ => false,
+                }
+        } else if ordinary_transfer {
             paid.next().is_some_and(matches_expected) && paid.next().is_none()
         } else {
             paid.any(matches_expected)
@@ -984,6 +1036,25 @@ where
     })
 }
 
+fn has_personal_operations(metadata: &RuntimeMetadata) -> bool {
+    macro_rules! has_storage {
+        ($metadata:expr) => {
+            $metadata.pallets.iter().any(|pallet| {
+                pallet.name == "Personal"
+                    && pallet.storage.as_ref().is_some_and(|storage| {
+                        storage.entries.iter().any(|entry| entry.name == "Operations")
+                    })
+            })
+        };
+    }
+    match metadata {
+        RuntimeMetadata::V14(metadata) => has_storage!(metadata),
+        RuntimeMetadata::V15(metadata) => has_storage!(metadata),
+        RuntimeMetadata::V16(metadata) => has_storage!(metadata),
+        _ => false,
+    }
+}
+
 /// 只检查候选 runtime 的接口策略，不执行合成业务交易。 / Only check the interface strategy of candidate runtime and do not execute synthetic business transactions.
 pub(crate) fn check_candidate_runtime<B>(
     backend: &B,
@@ -1071,6 +1142,20 @@ where
     ).map_err(GuardFailure::Violation)?;
     if cid_mandated {
         return Err(GuardFailure::Violation("候选 runtime 违规强制个人多签提供公民 CID(禁强制死规则)".into()));
+    }
+
+    if let Some(parent_metadata) = parent_metadata {
+        let parent = nodeclient::codec::decode_runtime_metadata(parent_metadata)
+            .map_err(GuardFailure::Violation)?;
+        if !has_personal_operations(&parent) && has_personal_operations(&candidate_metadata) {
+            let ready = call_candidate(
+                backend, &mut overlay, &executor, &runtime_code, parent_hash,
+                "AdminPolicyApi_personal_threshold_migration_ready", &[],
+            )?;
+            if !decode_exact::<bool>(&ready, "个人多签迁移门禁").map_err(GuardFailure::Violation)? {
+                return Err(GuardFailure::Violation("旧个人多签状态尚不能完整迁移".into()));
+            }
+        }
     }
 
     Ok(())

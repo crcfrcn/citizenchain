@@ -4,40 +4,25 @@ use super::*;
 use codec::DecodeAll;
 
 #[test]
-fn citizenpay_public_orgout_uses_configured_votes_and_rejects_expired_execution() {
-    use entitybase::{business_action::{ACTION_CITIZENPAY_ORGOUT, MODULE_CITIZENPAY}, RolePermissionOperation};
-    use frame_support::traits::Hooks;
-
+fn citizenpay_public_orgout_requires_individual_signatures_and_enforces_expiry() {
+    use entitybase::payment::{InstitutionPayment, InstitutionPaymentKind};
     new_test_ext().execute_with(|| {
         let institution = &COUNTRY_CB[0];
         let cid = test_cid_number(institution.cid_number.as_bytes());
         let role: publicentity::RoleCodeOf =
-            entitybase::generate_dynamic_role_code(publicentity::MODULE_TAG, &cid, 1, 0).try_into().unwrap();
-        publicentity::UsedRoleCodes::<Runtime>::insert(&cid, &role, true);
+            primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR.to_vec().try_into().unwrap();
         publicentity::InstitutionRoles::<Runtime>::insert(&cid, &role, entitybase::InstitutionRole {
-            cid_number: cid.clone(), role_code: role.clone(), role_name: b"Treasury".to_vec().try_into().unwrap(),
-            term_required: false, role_status: entitybase::InstitutionRoleStatus::Active, seats: 2,
+            cid_number: cid.clone(), role_code: role.clone(), role_name: "账户管理员".as_bytes().to_vec().try_into().unwrap(),
+            term_required: false, role_status: entitybase::InstitutionRoleStatus::Active, seats: 4,
         });
-        let wallets = [AccountId::new([0xca; 32]), AccountId::new([0xcb; 32])];
+        let wallets = [0xca, 0xcb, 0xcc].map(|value| AccountId::new([value; 32]));
         fixture_public_role_people(&cid, &role, &wallets);
-        publicentity::InstitutionGovernanceThresholds::<Runtime>::insert(&cid, 2);
-        let mut rules = publicentity::InstitutionRolePermissions::<Runtime>::get(&cid, &role);
-        for operation in [RolePermissionOperation::Propose, RolePermissionOperation::Vote] {
-            rules.try_push(entitybase::RoleBusinessPermission {
-                role_subject: entitybase::RoleSubject { cid_number: cid.clone(), role_code: role.clone() },
-                business_action_id: entitybase::BusinessActionId {
-                    module_tag: MODULE_CITIZENPAY.to_vec().try_into().unwrap(),
-                    action_code: ACTION_CITIZENPAY_ORGOUT,
-                },
-                operation,
-            }).unwrap();
-        }
-        publicentity::InstitutionRolePermissions::<Runtime>::insert(&cid, &role, rules);
         let source = AccountId::new(institution.pay_account);
         let target = AccountId::new([0xc8; 32]);
         drop(Balances::deposit_creating(&source, 10_000));
         let start = Balances::free_balance(&source);
-        let actor = citizenpay::OrgPayoutActor { cid, role: role.clone() };
+        let actor = citizenpay::OrgPayoutActor { cid: cid.clone(), role };
+        let old_next = VotingEngine::next_proposal_id();
 
         for expire in [false, true] {
             let deadline = Timestamp::get() + 1_000;
@@ -45,27 +30,25 @@ fn citizenpay_public_orgout_uses_configured_votes_and_rejects_expired_execution(
                 source_account_id: source.clone(), recipient_account_id: target.clone(),
                 amount: 500, max_fee: 10, valid_until_ms: deadline,
             };
-            let id = VotingEngine::next_proposal_id();
             assert_ok!(CitizenPay::citizenpay_orgout(RuntimeOrigin::signed(wallets[0].clone()), actor.clone(), payout));
-            assert_eq!(InternalVote::internal_tally(id).yes, 1);
-            System::set_block_number(System::block_number() + 1);
-            assert_ok!(InternalVote::cast(RuntimeOrigin::signed(wallets[1].clone()), id,
-                internalvote::InternalVoteTicketClaim::InstitutionRole(role.clone()), true));
-            System::set_block_number(System::block_number() + 1);
+            let id = multisig::NextPaymentId::<Runtime>::get().unwrap() - 1;
+            assert_eq!(VotingEngine::next_proposal_id(), old_next);
+            let payment = InstitutionPayment {
+                kind: InstitutionPaymentKind::CitizenPay { max_fee: 10, valid_until_ms: deadline },
+                institution: cid.clone(), source: source.clone(), recipient: target.clone(),
+                amount: 500, remark: Default::default(),
+            };
             if expire {
                 Timestamp::set_timestamp(deadline);
-            }
-            <VotingEngine as Hooks<u32>>::on_initialize(System::block_number());
-            if expire {
-                assert_eq!(VotingEngine::proposals(id).unwrap().status, engingcore::STATUS_EXECUTION_FAILED);
+                assert_noop!(Multisig::sign_payment(RuntimeOrigin::signed(wallets[1].clone()), id, payment),
+                    citizenpay::Error::<Runtime>::AuthorizationExpired);
                 assert!(citizenpay::OrgPayouts::<Runtime>::get(id).is_none());
             } else {
-                assert_eq!(VotingEngine::proposals(id).unwrap().status, engingcore::STATUS_EXECUTED);
+                assert_ok!(Multisig::sign_payment(RuntimeOrigin::signed(wallets[1].clone()), id, payment));
                 let receipt = citizenpay::OrgPayouts::<Runtime>::get(id).unwrap();
                 assert_eq!(receipt.payout.amount, 500);
                 assert_eq!(receipt.payout.fee, 10);
             }
-            // 储委会公民付也收取自己的既定分账，扣款仍按回执中的全额手续费结算。
             let nrc_share = 10 * Balance::from(primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT) / 100;
             assert_eq!(Balances::free_balance(&source), start - 510 + nrc_share);
             assert_eq!(Balances::free_balance(&target), 500);

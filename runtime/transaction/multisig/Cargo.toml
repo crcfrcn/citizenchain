@@ -24,7 +24,6 @@ engingcore = { path = "../../votingengine/engingcore", default-features = false 
 entitybase = { path = "../../entity/entitybase", default-features = false }
 publicentity = { path = "../../entity/publicentity", default-features = false }
 privateentity = { path = "../../entity/privateentity", default-features = false }
-personal = { path = "../../misc/personal", default-features = false }
 onchain = { path = "../onchain", default-features = false }
 
 [features]
@@ -44,7 +43,6 @@ std = [
     "entitybase/std",
     "publicentity/std",
     "privateentity/std",
-    "personal/std",
     "onchain/std",
 ]
 runtime-benchmarks = [

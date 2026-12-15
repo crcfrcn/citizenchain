@@ -153,12 +153,16 @@ fn recipient_cc58_remains_offline_and_ethereum_invalid_input_never_reads_chain()
                 .is_err()
         );
     }
-    let native_hex = format!("0x{}", "aa".repeat(32));
-    assert!(
-        resolve_recipient_account_id_with_rpc(&native_hex, |_, _| panic!(
-            "32字节hex不是Ethereum地址"
-        ))
-        .is_err()
+    let account_hex = "aa".repeat(32);
+    for input in [account_hex.clone(), format!("0x{account_hex}"), format!(" 0X{} ", account_hex.to_uppercase())] {
+        assert_eq!(
+            resolve_recipient_account_id_with_rpc(&input, |_, _| panic!("原生账户无需RPC")).unwrap(),
+            [0xaa; 32]
+        );
+    }
+    assert_eq!(
+        account_id_to_cc58(&[0xaa; 32]).unwrap(),
+        "w5FSaGABE2SVAogLtyW4ZSuVnXQRURpNyyrRtTcQKSui6EH6m"
     );
 }
 

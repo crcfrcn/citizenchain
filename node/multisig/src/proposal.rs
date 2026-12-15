@@ -48,17 +48,11 @@ fn decode_transfer_action(proposal_id: u128, data: &[u8]) -> Option<TransferProp
     }
     let mut offset = tag.len();
 
-    let actor_cid_number = match *data.get(offset)? {
-        0 => {
-            offset += 1;
-            None
-        }
-        1 => {
-            offset += 1;
-            Some(read_cid_number(data, &mut offset)?)
-        }
-        _ => return None,
-    };
+    if *data.get(offset)? != 1 {
+        return None;
+    }
+    offset += 1;
+    let actor_cid_number = Some(read_cid_number(data, &mut offset)?);
 
     if offset + 32 + 32 + 16 > data.len() {
         return None;
@@ -230,11 +224,8 @@ where
     F: Fn(&str) -> Option<String>,
 {
     let remark_short = truncate_chars(&detail.remark, 30);
-    let actor = detail
-        .actor_cid_number
-        .as_deref()
-        .and_then(resolve_full_name)
-        .unwrap_or_else(|| "个人多签".to_string());
+    let actor_cid = detail.actor_cid_number.as_deref().unwrap_or("机构");
+    let actor = resolve_full_name(actor_cid).unwrap_or_else(|| actor_cid.to_owned());
     format!(
         "{actor}转账 {} 元：{remark_short}",
         format_amount_fen(&detail.amount_fen)

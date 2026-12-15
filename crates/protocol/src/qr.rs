@@ -9,11 +9,6 @@ use crate::registry::{action_by_key, kind_by_code, QrFieldConstraint, QrKindEntr
 /// 二维码协议标识。 / QR protocol identifier.
 pub const QR_V1: &str = "QR_V1";
 
-pub use crate::sign::{
-    decode_node_deploy_intent, encode_node_deploy_intent, node_deploy_signing_preimage,
-    NodeDeployIntent, NodeDeployKind, NODE_DEPLOY_SIGNING_DOMAIN,
-};
-
 /// 字段解码或信封校验错误。 / Field decoding or envelope validation error.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CodecError {

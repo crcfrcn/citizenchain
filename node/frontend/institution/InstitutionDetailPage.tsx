@@ -42,7 +42,7 @@ const PROPOSAL_PAGE_SIZE = 10;
 const INSTITUTION_ACCOUNT_HELP = [
   '所有机构均有1个主账户和1个公民付账户，主账户和公民付账户不可注销，所有机构特指链上注册的机构。',
   '机构可注册更多账户，机构账户由账户名称+身份CID号经哈希运算后产生，故一个身份CID号+不同账户名称可产生无限多的机构账户。',
-  '机构账户发起转账交易的，必须由该机构有权岗位人员发起转账提案，按冻结岗位票据内部投票通过后执行。',
+  '机构账户转账由本机构账户管理员逐笔签名，在任至少三人，签名严格过半后执行。',
 ];
 const NRC_ACCOUNT_HELP = [
   '国家储委会拥有安全基金专用账户，安全基金用于公民链的技术安全，赔付因公民链技术原因造成的用户资金损失。',
@@ -83,7 +83,7 @@ function VotingHelpDialog({ onClose }: { onClose: () => void }) {
       >
         <h2 id="institution-vote-help-title">{t("投票说明")}</h2>
         <ol className="institution-vote-help-intro" start={0}>
-          <li>{t("公民链「投票引擎」由内部投票、联合投票、立法投票、选举投票和引擎核心共5个模块组成，「投票引擎」是公民链所有投票、多签的链上统一执行单元。")}</li>
+          <li>{t("公民链「投票引擎」由内部投票、联合投票、立法投票、选举投票和引擎核心共5个模块组成，「投票引擎」负责链上投票。")}</li>
         </ol>
         <section>
           <h3>{t("一、内部投票")}</h3>
@@ -136,9 +136,10 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   const votingHelpButtonRef = useRef<HTMLButtonElement>(null);
   const [activeProposal, setActiveProposal] = useState<ActiveProposal | null>(null);
   const proposalButtonRef = useRef<HTMLButtonElement | null>(null);
-  const hasRoleAccess = roleAccess.length > 0;
 
   const roleSigners=selectedRoleSigners(detail?.roles??[],roleAccess);
+  const accountSigners = roleSigners.filter(signer => signer.roleCode === 'ACCOUNT_ADMINISTRATOR');
+  const upgradeRoleSigners = roleSigners.filter(signer => signer.permissions.some(permission => permission.moduleTag === 'rt-upg' && permission.operation === 0));
   const grandpaRoleSigners=roleSigners.filter(s=>s.roleCode==='COMMITTEE_MEMBER'&&s.permissions.some(p=>p.moduleTag==='gra-key'&&p.operation===0));
 
   const refreshProposals = useCallback(async () => {
@@ -261,11 +262,9 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   };
   const openTransfer = (
     event: MouseEvent<HTMLButtonElement>, kind: TransferKind,
-    accountId: string | null, signers = roleSigners,
+    accountId: string | null,
   ) => {
-    const action=kind==='safety'?1:0;
-    const allowed=signers.filter(s=>s.permissions.some(p=>p.moduleTag==='multisig'&&p.actionCode===action&&p.operation===0));
-    if (accountId) openProposal(event, { kind, accountId, signers:allowed });
+    if (accountId) openProposal(event, { kind, accountId, signers: accountSigners });
   };
   const closeProposal = () => {
     const trigger = proposalButtonRef.current;
@@ -282,7 +281,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
       <button
         type="button"
         className="proposal-type-button"
-        disabled={!hasRoleAccess}
+        disabled={accountSigners.length === 0}
         aria-haspopup="dialog"
         onClick={(event) => openTransfer(event, 'transfer', detail.mainAccountId)}
       >{t("转账")}</button>
@@ -292,14 +291,14 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
           <button
             type="button"
             className="proposal-type-button"
-            disabled={!hasRoleAccess || !detail.fundAccountId}
+            disabled={accountSigners.length === 0 || !detail.fundAccountId}
             aria-haspopup="dialog"
             onClick={(event) => openTransfer(event, 'safety', detail.fundAccountId)}
           >{t("安全基金转账")}</button>
           <button
             type="button"
             className="proposal-type-button"
-            disabled={!hasRoleAccess || !detail.heAccountId}
+            disabled={accountSigners.length === 0 || !detail.heAccountId}
             aria-haspopup="dialog"
             onClick={(event) => openTransfer(event, 'he', detail.heAccountId)}
           >{t("两和基金转账")}</button>
@@ -318,9 +317,9 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
           <button
             type="button"
             className="proposal-type-button"
-            disabled={!hasRoleAccess}
+            disabled={upgradeRoleSigners.length === 0}
             aria-haspopup="dialog"
-            onClick={(event) => openProposal(event, { kind: 'protocol-upgrade', signers: roleSigners })}
+            onClick={(event) => openProposal(event, { kind: 'protocol-upgrade', signers: upgradeRoleSigners })}
           >{t("协议升级")}</button>
         </>
       )}

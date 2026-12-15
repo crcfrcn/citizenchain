@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 use std::env;
+use std::error::Error;
 use std::io::Read;
 use std::sync::Mutex;
 use std::sync::OnceLock;
@@ -146,6 +147,32 @@ fn remote_rpc_http_client() -> Result<&'static reqwest::blocking::Client, String
         .ok_or_else(|| "create remote RPC HTTP client failed: unset client".into())
 }
 
+fn local_rpc_send_error(
+    method: &str,
+    endpoint: &str,
+    error: reqwest::Error,
+    record: impl FnOnce(&Value) -> Result<(), String>,
+) -> String {
+    let mut causes = Vec::new();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        causes.push(cause.to_string());
+        source = cause.source();
+    }
+    let details = serde_json::json!({
+        "method": method,
+        "endpoint": endpoint,
+        "timeout": error.is_timeout(),
+        "connect": error.is_connect(),
+        "error": error.to_string(),
+        "causes": causes,
+    });
+    if let Err(log_error) = record(&details) {
+        log::warn!(target: "local-rpc", "写入本机 RPC 诊断日志失败: {log_error}");
+    }
+    format!("RPC 请求失败: {error}")
+}
+
 pub fn rpc_post(
     method: &str,
     params: Value,
@@ -161,11 +188,18 @@ pub fn rpc_post(
     let client = rpc_http_client()?;
     let rpc_http_url = local_rpc_http_url()?;
     let response = client
-        .post(rpc_http_url)
+        .post(rpc_http_url.as_str())
         .timeout(request_timeout)
         .json(&payload)
         .send()
-        .map_err(|e| format!("RPC 请求失败: {e}"))?;
+        .map_err(|error| {
+            local_rpc_send_error(
+                method,
+                &rpc_http_url,
+                error,
+                crate::security::append_rpc_diagnostic,
+            )
+        })?;
     if response.status() != reqwest::StatusCode::OK {
         return Err(format!("RPC HTTP 状态异常: {}", response.status()));
     }

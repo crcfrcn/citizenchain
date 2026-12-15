@@ -89,33 +89,12 @@ pub trait InternalVoteProvider<AccountId> {
         None
     }
 
-    /// 查询个人多签管理员权限。 / Query the personal multi-sign administrator permission.
-    fn is_personal_admin(_personal_account: AccountId, _who: &AccountId) -> bool {
-        false
-    }
-
-    /// 获取个人多签当前管理员列表。 / Get the list of personal multi-sign current administrators.
-    fn get_personal_admins(_personal_account: AccountId) -> Option<sp_std::vec::Vec<AccountId>> {
-        None
-    }
-
-    /// 查询 Pending 个人多签管理员权限。仅供创建个人多签提案使用。 / Query Pending personal multi-sign administrator permissions. It is only used to create personal multi-sign proposals.
-    fn is_pending_personal_admin(_personal_account: AccountId, _who: &AccountId) -> bool {
-        false
-    }
-
     /// 获取机构法定代表人(立法与宪法协议 立法签署人)。 / Obtain the legal representative of the institution (legislation and constitutional agreement, legislative signatory).
     /// 默认 None(个人账户/尚未任命);机构公开事实由 entity 的 `InstitutionInfo` 提供。 / Default None (personal account/not appointed); the institutional disclosure fact is provided by the entity's `InstitutionInfo`.
     fn legal_representative(_cid_number: &[u8]) -> Option<AccountId> {
         None
     }
 
-    /// 获取 Pending 个人多签管理员列表。 / Get the list of pending personal multi-sign administrators.
-    fn get_pending_personal_admins(
-        _personal_account: AccountId,
-    ) -> Option<sp_std::vec::Vec<AccountId>> {
-        None
-    }
 }
 
 impl<AccountId> InternalVoteProvider<AccountId> for () {}

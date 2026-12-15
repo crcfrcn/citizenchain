@@ -6,7 +6,7 @@ use std::fs;
 use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::ErrorKind;
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -53,12 +53,14 @@ pub fn consume_miner_transfer_token(token: &str) -> bool {
 }
 
 const AUDIT_LOG_FILE_NAME: &str = "security-audit.log";
+const RPC_DIAGNOSTIC_LOG_FILE_NAME: &str = "rpc-diagnostics.log";
 
-const AUDIT_LOG_MAX_BYTES: u64 = 5 * 1024 * 1024;
+const LOCAL_LOG_MAX_BYTES: u64 = 5 * 1024 * 1024;
 
-const AUDIT_LOG_MAX_BACKUPS: usize = 5;
+const LOCAL_LOG_MAX_BACKUPS: usize = 5;
 
 static AUDIT_LOG_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static RPC_DIAGNOSTIC_LOG_LOCK: Mutex<()> = Mutex::new(());
 
 /// 对路径做脱敏处理：仅保留文件名，去除父目录信息。 / Desensitization of the path: only keep the file name and remove the parent directory information.
 /// 用于返回给前端的错误消息，避免泄露服务器/本地文件系统布局。 / It is used to return error messages to the front-end to avoid leaking the server/local file system layout.
@@ -118,48 +120,48 @@ fn now_unix_secs() -> u64 {
         .unwrap_or(0)
 }
 
-fn audit_log_backup_path(path: &Path, index: usize) -> PathBuf {
+fn log_backup_path(path: &Path, index: usize) -> PathBuf {
     let mut backup = path.as_os_str().to_os_string();
     backup.push(format!(".{index}"));
     PathBuf::from(backup)
 }
 
-fn rotate_audit_log_if_needed(path: &Path) -> Result<(), String> {
+fn rotate_log_if_needed(path: &Path, kind: &str) -> Result<(), String> {
     let size = match fs::metadata(path) {
         Ok(meta) => meta.len(),
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
         Err(err) => {
             return Err(format!(
-                "read audit log metadata failed ({}): {err}",
+                "read {kind} log metadata failed ({}): {err}",
                 path.display()
             ));
         }
     };
-    if size < AUDIT_LOG_MAX_BYTES {
+    if size < LOCAL_LOG_MAX_BYTES {
         return Ok(());
     }
 
-    let oldest = audit_log_backup_path(path, AUDIT_LOG_MAX_BACKUPS);
+    let oldest = log_backup_path(path, LOCAL_LOG_MAX_BACKUPS);
     match fs::remove_file(&oldest) {
         Ok(_) => {}
         Err(err) if err.kind() == ErrorKind::NotFound => {}
         Err(err) => {
             return Err(format!(
-                "remove oldest audit log backup failed ({}): {err}",
+                "remove oldest {kind} log backup failed ({}): {err}",
                 oldest.display()
             ));
         }
     }
 
-    for idx in (1..AUDIT_LOG_MAX_BACKUPS).rev() {
-        let src = audit_log_backup_path(path, idx);
-        let dst = audit_log_backup_path(path, idx + 1);
+    for idx in (1..LOCAL_LOG_MAX_BACKUPS).rev() {
+        let src = log_backup_path(path, idx);
+        let dst = log_backup_path(path, idx + 1);
         match fs::rename(&src, &dst) {
             Ok(_) => {}
             Err(err) if err.kind() == ErrorKind::NotFound => {}
             Err(err) => {
                 return Err(format!(
-                    "rotate audit log backup failed ({} -> {}): {err}",
+                    "rotate {kind} log backup failed ({} -> {}): {err}",
                     src.display(),
                     dst.display()
                 ));
@@ -167,10 +169,10 @@ fn rotate_audit_log_if_needed(path: &Path) -> Result<(), String> {
         }
     }
 
-    let first = audit_log_backup_path(path, 1);
+    let first = log_backup_path(path, 1);
     fs::rename(path, &first).map_err(|err| {
         format!(
-            "rotate current audit log failed ({} -> {}): {err}",
+            "rotate current {kind} log failed ({} -> {}): {err}",
             path.display(),
             first.display()
         )
@@ -190,7 +192,7 @@ pub fn append_audit_log_at(base: &Path, action: &str, status: &str) -> Result<()
     let _guard = lock
         .lock()
         .map_err(|_| "audit log state poisoned".to_string())?;
-    rotate_audit_log_if_needed(&path)?;
+    rotate_log_if_needed(&path, "audit")?;
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -200,6 +202,28 @@ pub fn append_audit_log_at(base: &Path, action: &str, status: &str) -> Result<()
     let line = format!("{ts}\taction={action}\tstatus={status}\n");
     file.write_all(line.as_bytes())
         .map_err(|e| format!("write audit log failed ({}): {e}", path.display()))
+}
+
+pub(crate) fn append_rpc_diagnostic(details: &serde_json::Value) -> Result<(), String> {
+    let base = chain_data_dir(&default_data_root()?, primitives::core_const::CHAIN_ID)?;
+    append_rpc_diagnostic_at(&base, details)
+}
+
+pub(crate) fn append_rpc_diagnostic_at(
+    base: &Path,
+    details: &serde_json::Value,
+) -> Result<(), String> {
+    let _guard = RPC_DIAGNOSTIC_LOG_LOCK
+        .lock()
+        .map_err(|_| "RPC diagnostic log lock poisoned".to_string())?;
+    let directory = private::Directory::open(base, false)?;
+    let name = RPC_DIAGNOSTIC_LOG_FILE_NAME;
+    let _ = directory.open_file(name)?;
+    rotate_log_if_needed(&base.join(name), "RPC diagnostic")?;
+    let mut file = directory.create_file(name, false)?;
+    file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
+    let entry = serde_json::json!({ "unix_seconds": now_unix_secs(), "rpc": details });
+    writeln!(file, "{entry}").map_err(|e| format!("write RPC diagnostic log failed: {e}"))
 }
 
 pub fn ensure_unlock_password(password: &str) -> Result<&str, String> {

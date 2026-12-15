@@ -1,48 +1,12 @@
-//! 机构公民付出款的业务检查、提案和结算。投票及执行调度由内部投票引擎负责。
-
-use alloc::vec::Vec;
-use codec::{DecodeAll, Encode};
-use engingcore::{
-    types::{AuthorizationSubject, CidNumber, RoleSubject, VotePlanOf, VotingEngineKind},
-    InstitutionRoleProvider, InternalVoteEngine, InternalVoteResultCallback,
-    ProposalExecutionOutcome,
-};
-use entitybase::{
-    business_action::{ACTION_CITIZENPAY_ORGOUT, MODULE_CITIZENPAY},
-    InstitutionRoleAuthorizationQuery, RolePermissionOperation,
-};
-use frame_support::{ensure, storage::with_storage_layer, traits::Time, weights::Weight};
+//! 机构公民付出款的逐笔签署入口和结算。
+use entitybase::payment::{InstitutionPayment, InstitutionPaymentKind, InstitutionPayments};
+use frame_support::{ensure, traits::Time};
 use sp_runtime::{DispatchError, DispatchResult};
 
 use crate::{
-    weights::WeightInfo, AccountPolicy, Config, Error, Event, OrgPayoutActor, OrgPayoutOf,
-    OrgPayoutReceipt, OrgPayouts, Pallet, RecipientSubject,
+    AccountPolicy, Config, Error, Event, OrgPayoutActor, OrgPayoutOf, OrgPayoutReceipt, OrgPayouts,
+    Pallet, RecipientSubject,
 };
-
-fn action() -> entitybase::BusinessActionId<Vec<u8>> {
-    entitybase::BusinessActionId {
-        module_tag: MODULE_CITIZENPAY.to_vec(),
-        action_code: ACTION_CITIZENPAY_ORGOUT,
-    }
-}
-
-fn voter_roles<T: Config>(cid: &[u8]) -> Vec<entitybase::RoleSubject<Vec<u8>, Vec<u8>>> {
-    T::InstitutionRoleAuthorization::role_subjects_with_permission(
-        cid,
-        &action(),
-        RolePermissionOperation::Vote,
-    )
-}
-
-pub(crate) fn proposal_weight<T: Config>(cid: &[u8]) -> Weight {
-    let roles = voter_roles::<T>(cid);
-    let voters = roles.iter().fold(0u32, |count, role| {
-        count.saturating_add(
-            T::InstitutionRoleProvider::active_persons_for_role(cid, &role.role_code).len() as u32,
-        )
-    });
-    T::WeightInfo::orgout(roles.len() as u32, voters)
-}
 
 fn validate<T: Config>(cid: crate::RecipientCid, payout: &OrgPayoutOf<T>) -> DispatchResult {
     ensure!(T::AccountPolicy::ready(), Error::<T>::Unavailable);
@@ -74,152 +38,77 @@ pub(crate) fn propose<T: Config>(
     actor: OrgPayoutActor,
     payout: OrgPayoutOf<T>,
 ) -> DispatchResult {
-    validate::<T>(actor.cid.clone(), &payout)?;
-    let proposer = entitybase::RoleSubject {
-        cid_number: actor.cid.to_vec(),
-        role_code: actor.role.to_vec(),
-    };
     ensure!(
-        T::InstitutionRoleAuthorization::is_authorized(
-            &who,
-            &proposer,
-            &action(),
-            RolePermissionOperation::Propose
-        ),
+        actor.role.as_slice() == primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR,
         Error::<T>::Unauthorized
     );
-    let code = primitives::cid::number::parse_cid_number_parts_bytes(&actor.cid)
-        .map_err(|_| Error::<T>::InvalidInstitutionProposal)?
-        .institution;
-    let cid = CidNumber::try_from(actor.cid.to_vec())
-        .map_err(|_| Error::<T>::InvalidInstitutionProposal)?;
-    let roles = voter_roles::<T>(&cid)
-        .into_iter()
-        .filter(|role| {
-            !T::InstitutionRoleProvider::active_persons_for_role(&cid, &role.role_code).is_empty()
-        })
-        .map(|role| {
-            Ok(AuthorizationSubject::Institution(RoleSubject {
-                cid_number: role
-                    .cid_number
-                    .try_into()
-                    .map_err(|_| Error::<T>::InvalidInstitutionProposal)?,
-                role_code: role
-                    .role_code
-                    .try_into()
-                    .map_err(|_| Error::<T>::InvalidInstitutionProposal)?,
-            }))
-        })
-        .collect::<Result<Vec<_>, Error<T>>>()?;
-    let owner: frame_support::BoundedVec<
-        u8,
-        frame_support::traits::ConstU32<{ entitybase::BUSINESS_MODULE_TAG_MAX_BYTES }>,
-    > = MODULE_CITIZENPAY
-        .to_vec()
-        .try_into()
-        .map_err(|_| Error::<T>::InvalidInstitutionProposal)?;
-    let data = payout.encode();
-    let plan = VotePlanOf::<T::AccountId>::try_new(
-        engingcore::types::BusinessActionId {
-            module_tag: owner.clone(),
-            action_code: ACTION_CITIZENPAY_ORGOUT,
+    validate::<T>(actor.cid.clone(), &payout)?;
+    let payment = InstitutionPayment {
+        kind: InstitutionPaymentKind::CitizenPay {
+            max_fee: payout.max_fee,
+            valid_until_ms: payout.valid_until_ms,
         },
-        owner,
-        AuthorizationSubject::Institution(RoleSubject {
-            cid_number: cid.clone(),
-            role_code: actor.role,
-        }),
-        roles,
-        VotingEngineKind::Internal,
-        sp_io::hashing::blake2_256(&data),
-    )
-    .map_err(|_| Error::<T>::InvalidInstitutionProposal)?;
-    let proposal_id = T::InternalVoteEngine::create_institution_proposal_with_data(
-        who,
-        code,
-        cid.to_vec(),
-        Some(payout.source_account_id),
-        alloc::vec![cid.into_inner()],
-        plan,
-        data,
-    )?;
+        institution: actor
+            .cid
+            .try_into()
+            .map_err(|_| Error::<T>::AccountMismatch)?,
+        source: payout.source_account_id,
+        recipient: payout.recipient_account_id,
+        amount: payout.amount,
+        remark: Default::default(),
+    };
+    let proposal_id = T::InstitutionPayments::start(who, payment)?;
     Pallet::<T>::deposit_event(Event::OrgPayoutProposed { proposal_id });
     Ok(())
 }
 
-/// 只处理由内部投票引擎授权执行的 CitizenPay 提案。
-pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
+fn unpack<T: Config>(
+    payment: &InstitutionPayment<T::AccountId>,
+) -> Result<OrgPayoutOf<T>, DispatchError> {
+    let InstitutionPaymentKind::CitizenPay {
+        max_fee,
+        valid_until_ms,
+    } = payment.kind
+    else {
+        return Err(Error::<T>::AccountMismatch.into());
+    };
+    ensure!(payment.remark.is_empty(), Error::<T>::AccountMismatch);
+    Ok(OrgPayoutOf::<T> {
+        source_account_id: payment.source.clone(),
+        recipient_account_id: payment.recipient.clone(),
+        amount: payment.amount,
+        max_fee,
+        valid_until_ms,
+    })
+}
 
-impl<T: Config + engingcore::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
-    fn execution_weight() -> Weight {
-        <T as Config>::WeightInfo::execute_orgout()
-    }
+pub fn check_org_payment<T: Config>(payment: &InstitutionPayment<T::AccountId>) -> DispatchResult {
+    let cid = crate::RecipientCid::try_from(payment.institution.to_vec())
+        .map_err(|_| Error::<T>::AccountMismatch)?;
+    validate::<T>(cid, &unpack::<T>(payment)?)
+}
 
-    fn on_internal_vote_finalized(
-        proposal_id: u128,
-        approved: bool,
-    ) -> Result<ProposalExecutionOutcome, DispatchError> {
-        use ProposalExecutionOutcome::*;
-        type Engine<T> = engingcore::Pallet<T>;
-        if !Engine::<T>::is_proposal_owner(proposal_id, MODULE_CITIZENPAY) {
-            return Ok(Ignored);
-        }
-        ensure!(
-            Engine::<T>::is_callback_execution_scope(proposal_id),
-            DispatchError::BadOrigin
-        );
-        if !approved || OrgPayouts::<T>::contains_key(proposal_id) {
-            return Ok(Executed);
-        }
-        let Some(proposal) = Engine::<T>::proposals(proposal_id) else {
-            return Ok(FatalFailed);
-        };
-        let Some(plan) = Engine::<T>::proposal_vote_plan(proposal_id) else {
-            return Ok(FatalFailed);
-        };
-        let Some(data) = Engine::<T>::get_proposal_data(proposal_id) else {
-            return Ok(FatalFailed);
-        };
-        let Ok(payout) = OrgPayoutOf::<T>::decode_all(&mut data.as_slice()) else {
-            return Ok(FatalFailed);
-        };
-        let Some(cid) = proposal
-            .actor_cid_number
-            .and_then(|cid| cid.into_inner().try_into().ok())
-        else {
-            return Ok(FatalFailed);
-        };
-        if proposal.status != engingcore::STATUS_PASSED
-            || proposal.kind != engingcore::PROPOSAL_KIND_INTERNAL
-            || proposal.execution_account_id.as_ref() != Some(&payout.source_account_id)
-            || plan.business_action_id.action_code != ACTION_CITIZENPAY_ORGOUT
-            || plan.business_object_hash != sp_io::hashing::blake2_256(&data)
-            || validate::<T>(cid, &payout).is_err()
-        {
-            return Ok(FatalFailed);
-        }
-
-        let result: DispatchResult = with_storage_layer(|| {
-            let receipt = Pallet::<T>::settle_payout(
-                &payout.source_account_id,
-                payout.recipient_account_id,
-                payout.amount,
-                payout.max_fee,
-            )?;
-            let receipt = OrgPayoutReceipt {
-                source_account_id: payout.source_account_id,
-                payout: receipt,
-            };
-            OrgPayouts::<T>::insert(proposal_id, &receipt);
-            Pallet::<T>::deposit_event(Event::OrgPayoutExecuted {
-                proposal_id,
-                receipt,
-            });
-            Ok(())
-        });
-        Ok(match result {
-            Ok(()) => Executed,
-            Err(_) => RetryableFailed,
-        })
-    }
+pub fn settle_org_payment<T: Config>(
+    id: u128,
+    payment: &InstitutionPayment<T::AccountId>,
+) -> Result<u128, DispatchError> {
+    check_org_payment::<T>(payment)?;
+    let payout = unpack::<T>(payment)?;
+    let receipt = Pallet::<T>::settle_payout(
+        &payout.source_account_id,
+        payout.recipient_account_id,
+        payout.amount,
+        payout.max_fee,
+    )?;
+    let fee = receipt.fee;
+    let receipt = OrgPayoutReceipt {
+        source_account_id: payout.source_account_id,
+        payout: receipt,
+    };
+    OrgPayouts::<T>::insert(id, &receipt);
+    Pallet::<T>::deposit_event(Event::OrgPayoutExecuted {
+        proposal_id: id,
+        receipt,
+    });
+    Ok(fee)
 }

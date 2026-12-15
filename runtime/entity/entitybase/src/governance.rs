@@ -171,7 +171,7 @@ impl InstitutionGovernanceAction {
                 use primitives::cid::country::citizenchain::{fixed_role, is_citizenchain_foundation_identity};
                 is_citizenchain_foundation_identity(code, cid) && fixed_role(role).is_some()
             } else {
-                primitives::governance_skeleton::fixed_role_seats_by_identity(code, cid, role).is_some()
+                primitives::roles::fixed_role_range_by_identity(code, cid, role).is_some()
                     || primitives::institution_constraints::member_composition_by_identity(code, cid)
                         .is_some_and(|spec| spec.role_code == role)
             }
@@ -209,6 +209,49 @@ pub enum InstitutionAppointment {
         members: Option<Vec<CommissionerAppointment>>,
         permissions: Option<Vec<RolePermissionSpec>>,
     },
+    GovernmentRoleMutation(Vec<InstitutionRoleMutation>, Vec<InstitutionRoleAssignmentChange>),
+    GovernmentOffice {
+        change: GovernmentOfficeChange,
+        action: GovernmentOfficeAction,
+    },
+    GovernmentResidence {
+        person: Vec<u8>,
+        province: Option<[u8; 2]>,
+        completed_years: u8,
+    },
+}
+
+/// 对一个政府职位做一次任免。 / One change to a government office.
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct GovernmentOfficeChange {
+    pub role: Vec<u8>,
+    pub previous: Option<Vec<u8>>,
+    pub member: Option<CommissionerAppointment>,
+}
+
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Copy, Debug, TypeInfo, PartialEq, Eq)]
+pub enum GovernmentOfficeAction {
+    Nominate,
+    Apply,
+}
+
+#[derive(Encode, Decode, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub enum GovernmentOfficeProcedure {
+    Direct,
+    Nomination,
+    Legislature,
+}
+
+/// 任免审阅所需的链上进度。 / On-chain progress used to review a government appointment.
+#[derive(Encode, Decode, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct GovernmentOfficeStatus {
+    pub role: Vec<u8>,
+    pub procedure: GovernmentOfficeProcedure,
+    pub regular_rejections: u8,
+    pub major_rejections: u8,
+    pub vote: Option<u128>,
+    pub pending: Option<GovernmentOfficeChange>,
+    pub approved: bool,
 }
 
 #[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
@@ -280,18 +323,56 @@ pub fn configuration_message<Hash: Encode>(
     BlakeTwo256::hash_of(&(primitives::sign::INSTITUTION_CONFIGURATION_DOMAIN, genesis, cid, request, signer)).into()
 }
 
-/// 有效在任岗位达到最低配置人数时返回绝对多数。 / Return the absolute majority once the effective roster meets the configuration minimum.
+/// 最低有效行政名册。法代空缺时仍可采用管理员全员签署。
 pub fn configuration_threshold(signers: &[ConfigurationSigner]) -> Option<usize> {
     use primitives::institution_constraints::{
         MIN_CONFIGURATION_ADMINISTRATORS, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR,
     };
     let representatives = signers.iter().filter(|s| s.role == ROLE_CODE_LEGAL_REPRESENTATIVE).count();
     let administrators = signers.iter().filter(|s| s.role == ROLE_CODE_SYSTEM_ADMINISTRATOR).count();
-    (representatives == 1 && administrators >= MIN_CONFIGURATION_ADMINISTRATORS
+    (representatives <= 1 && administrators >= MIN_CONFIGURATION_ADMINISTRATORS
         && representatives + administrators == signers.len()).then_some(signers.len() / 2 + 1)
 }
 
-/// 核对全部审批的当前钱包、有效岗位、严格过半及法代签署。 / Verify current bindings, distinct roles, strict majority, and representative approval.
+pub fn configuration_quorum(
+    signers: &[ConfigurationSigner],
+    signed: &alloc::collections::BTreeSet<ConfigurationSigner>,
+) -> bool {
+    use primitives::institution_constraints::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
+    let Some(threshold) = configuration_threshold(signers) else { return false };
+    let all_administrators = signers.iter().filter(|s| s.role == ROLE_CODE_SYSTEM_ADMINISTRATOR)
+        .all(|s| signed.contains(s));
+    all_administrators || (signed.len() >= threshold
+        && signed.iter().any(|s| s.role == ROLE_CODE_LEGAL_REPRESENTATIVE))
+}
+
+pub fn approval_signers<AccountId: PartialEq>(
+    signers: &[ConfigurationSigner],
+    approvals: &[RoleApproval<AccountId>],
+    submitter: &AccountId,
+    submitter_role: &[u8],
+    person_of: impl Fn(&AccountId) -> Option<Vec<u8>>,
+    verify: impl Fn(&AccountId, &ConfigurationSigner, &[u8]) -> bool,
+) -> Option<alloc::collections::BTreeSet<ConfigurationSigner>> {
+    let mut signed = alloc::collections::BTreeSet::new();
+    if approvals.len() > signers.len() {
+        return None;
+    }
+    let mut has_submitter = false;
+    for approval in approvals {
+        let signer = ConfigurationSigner { role: approval.role.clone(), person: person_of(&approval.signer)? };
+        if !signers.contains(&signer)
+            || approval.signature.len() > 8192
+            || !verify(&approval.signer, &signer, &approval.signature)
+            || !signed.insert(signer)
+        {
+            return None;
+        }
+        has_submitter |= &approval.signer == submitter && approval.role == submitter_role;
+    }
+    has_submitter.then_some(signed)
+}
+
 pub fn configuration_approved<AccountId: PartialEq, Hash: Encode>(
     genesis: &Hash,
     cid: &[u8],
@@ -303,31 +384,30 @@ pub fn configuration_approved<AccountId: PartialEq, Hash: Encode>(
     person_of: impl Fn(&AccountId) -> Option<Vec<u8>>,
     verify: impl Fn(&AccountId, &[u8; 32], &[u8]) -> bool,
 ) -> bool {
-    use alloc::collections::BTreeSet;
-    use primitives::institution_constraints::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
-    let Some(threshold) = configuration_threshold(signers) else { return false };
-    if approvals.len() < threshold || approvals.len() > signers.len() {
-        return false;
+    approval_signers(signers, approvals, submitter, submitter_role, person_of,
+        |wallet, signer, signature| verify(wallet, &configuration_message(genesis, cid, request, signer), signature))
+        .is_some_and(|signed| configuration_quorum(signers, &signed))
+}
+
+pub fn appointment_review_hash(
+    target_hash: [u8; 32],
+    actor: &[u8],
+    signers: &[ConfigurationSigner],
+) -> [u8; 32] {
+    if signers.is_empty() { target_hash } else {
+        BlakeTwo256::hash_of(&(target_hash, actor, signers)).into()
     }
-    let mut signed = BTreeSet::new();
-    let mut has_representative = false;
-    let mut administrators = 0;
-    let mut has_submitter = false;
-    for approval in approvals {
-        let Some(person) = person_of(&approval.signer) else { return false };
-        let signer = ConfigurationSigner { role: approval.role.clone(), person };
-        if !signers.contains(&signer)
-            || !signed.insert(signer.clone())
-            || approval.signature.len() > 8192
-            || !verify(&approval.signer, &configuration_message(genesis, cid, request, &signer), &approval.signature)
-        {
-            return false;
-        }
-        has_representative |= signer.role.as_slice() == ROLE_CODE_LEGAL_REPRESENTATIVE;
-        administrators += usize::from(signer.role.as_slice() == ROLE_CODE_SYSTEM_ADMINISTRATOR);
-        has_submitter |= &approval.signer == submitter && signer.role.as_slice() == submitter_role;
+}
+
+pub fn appointment_quorum(
+    signers: &[ConfigurationSigner],
+    signed: &alloc::collections::BTreeSet<ConfigurationSigner>,
+) -> bool {
+    if signers.iter().any(|s| s.role == primitives::roles::ROLE_CODE_PRESIDENT) {
+        signers.len() == 2 && signed.len() == 2
+    } else {
+        configuration_quorum(signers, signed)
     }
-    has_representative && has_submitter && administrators >= 2
 }
 
 /// 写入 ProposalData 的机构治理提案载荷。 / The institutional governance proposal load written into ProposalData.

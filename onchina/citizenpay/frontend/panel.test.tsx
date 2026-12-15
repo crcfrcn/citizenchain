@@ -218,7 +218,7 @@ it('个人绑定钱包变化后仍查询已提交出款的原哈希', async () =
   }
 });
 
-it('机构建案按原哈希找回全链提案编号，并用同一编号读取投票和回执', async () => {
+it('机构出款按原哈希找回请求编号，并用同一编号读取签名进度和回执', async () => {
   const cid = 'LN001-NRC0G-944805165-2026';
   const account = '0x' + '22'.repeat(32);
   const signer = '0x' + '44'.repeat(32);
@@ -237,7 +237,7 @@ it('机构建案按原哈希找回全链提案编号，并用同一编号读取�
     } : pathname.endsWith('/orgout/status') ? {
       status: 'finalized', proposalId,
     } : pathname.endsWith('/orgout/proposal') ? {
-      proposalId, state: 3, yes: 2, no: 0, threshold: 2, endBlock: 50, voteRoles: [],
+      proposalId, state: 3, signed: 2, required: 2, endBlock: 50, canSign: false,
       source: account, recipient: signer, amount: '1000', maxFee: '10',
       validUntilMs: Date.now() + 10000, receipt: {amount: '1000', fee: '10', blockNumber: 29},
     } : [];
@@ -258,12 +258,12 @@ it('机构建案按原哈希找回全链提案编号，并用同一编号读取�
   });
   try {
     await act(async () => root.render(<CitizenPayPanel accessToken="institution-member"
-      institutionAuth={{ institutionCidNumber: cid, accountId: signer, personCid, roleCodes: ['TREASURY'] } as never} />));
+      institutionAuth={{ institutionCidNumber: cid, accountId: signer, personCid, roleCodes: ['ACCOUNT_ADMINISTRATOR'] } as never} />));
     await click('机构公民付出款');
     await click('查询原交易');
     expect(document.body.textContent).toContain('已执行');
     expect(document.body.textContent).toContain('到账 10.00 元');
-    expect(document.querySelector<HTMLInputElement>('[aria-label="出款提案编号"]')?.value).toBe(proposalId);
+    expect(document.querySelector<HTMLInputElement>('[aria-label="出款请求编号"]')?.value).toBe(proposalId);
     expect(localStorage.getItem(key)).toBeNull();
     expect(fetched.mock.calls.some(([url]) => String(url).includes('/payout/prepare'))).toBe(false);
   } finally {

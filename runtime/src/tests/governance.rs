@@ -48,11 +48,10 @@ fn legacy_institution_configuration_proposals_cannot_execute() {
 }
 
 #[test]
-fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold() {
+fn jointly_appointed_account_administrators_pay_without_governance_thresholds() {
     use entitybase::{
         business_action::*, InstitutionCapabilityPolicy, RolePermissionOperation as Op,
     };
-    use frame_support::traits::Hooks;
     use onchain::CallFeeRoute;
     new_test_ext().execute_with(|| {
         let cid = test_cid_number(&real_cid_number("native-policy-runtime", "SFLP", "0"));
@@ -96,7 +95,7 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
         };
         let mutations = [
             ("Governance", MODULE_PRIVATE_MANAGE, 3),
-            ("Treasury", MODULE_MULTISIG, 0),
+            ("Treasury", MODULE_PRIVATE_MANAGE, ACTION_INSTITUTION_CLOSE),
         ]
         .into_iter()
         .map(
@@ -189,7 +188,7 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
             action_code: 0,
         };
         for operation in [Op::Propose, Op::Vote] {
-            assert!(RuntimeInstitutionCapabilityPolicy::allows(
+            assert!(!RuntimeInstitutionCapabilityPolicy::allows(
                 &cid, &native, operation
             ));
         }
@@ -276,8 +275,7 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
         };
         let action = entitybase::InstitutionPolicyAction {
             permission_changes: vec![entitybase::RolePermissionChange {
-                role_code: treasury.to_vec(), permissions: specifications(MODULE_MULTISIG, 0).into_iter()
-                    .chain(specifications(MODULE_CITIZENPAY, ACTION_CITIZENPAY_ORGOUT)).collect(),
+                role_code: treasury.to_vec(), permissions: specifications(MODULE_PRIVATE_MANAGE, ACTION_INSTITUTION_CLOSE),
             }],
             threshold: Some(3),
         };
@@ -350,80 +348,58 @@ fn ordinary_policy_and_transfer_use_real_native_permissions_and_common_threshold
                 if cid_number == &cid
         )));
 
+        use entitybase::payment::{InstitutionPayment, InstitutionPaymentKind};
+        let administrator_role: privateentity::RoleCodeOf =
+            primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR.to_vec().try_into().unwrap();
+        let mut appointment = request(None);
+        appointment.change.role_mutations.clear();
+        appointment.change.assignment_changes = vec![entitybase::InstitutionRoleAssignmentChange {
+            role_code: administrator_role.to_vec(),
+            assignments: people.iter().map(|person_cid| entitybase::InstitutionAssignmentTarget {
+                person_cid: person_cid.to_vec(), term_start: 0, term_end: 0,
+                assignment_source: entitybase::InstitutionAssignmentSource::InstitutionGovernance,
+                assignment_source_ref: vec![1], assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+            }).collect(),
+        }];
+        let approvals = synthetic_approvals(&appointment);
+        assert_ok!(run(appointment, approvals));
         let destination = AccountId::new([99; 32]);
-        assert_ok!(Multisig::propose_transfer(
-            RuntimeOrigin::signed(wallets[0].clone()),
-            Some(cid.clone()),
-            Some(treasury.clone()),
-            main.clone(),
-            destination.clone(),
-            500,
-            Default::default()
-        ));
-        let transfer_id = VotingEngine::next_proposal_id() - 1;
-        assert_eq!(
-            internalvote::InternalThresholdSnapshot::<Runtime>::get(transfer_id),
-            Some(3)
-        );
-        for wallet in wallets.iter().skip(1) {
-            assert_ok!(InternalVote::cast(
-                RuntimeOrigin::signed(wallet.clone()),
-                transfer_id,
-                internalvote::InternalVoteTicketClaim::InstitutionRole(treasury.clone()),
-                true
-            ));
-        }
-        assert_eq!(
-            VotingEngine::proposals(transfer_id).unwrap().status,
-            engingcore::STATUS_PASSED
-        );
+        let old_next = VotingEngine::next_proposal_id();
+        assert_noop!(Multisig::propose_transfer(
+            RuntimeOrigin::signed(wallets[0].clone()), Some(cid.clone()), Some(treasury.clone()),
+            main.clone(), destination.clone(), 500, Default::default(),
+        ), multisig::Error::<Runtime>::UnauthorizedAdmin);
+        let payment = InstitutionPayment { kind: InstitutionPaymentKind::Native, institution: cid.clone(),
+            source: main.clone(), recipient: destination.clone(), amount: 500, remark: Default::default() };
+        assert_ok!(Multisig::start_payment(RuntimeOrigin::signed(wallets[0].clone()), payment.clone()));
+        assert_eq!(VotingEngine::next_proposal_id(), old_next);
         assert_eq!(Balances::free_balance(&main), 10_000);
-        <VotingEngine as Hooks<u32>>::on_initialize(1);
-        assert_eq!(
-            VotingEngine::proposals(transfer_id).unwrap().status,
-            engingcore::STATUS_EXECUTED
-        );
+        let id = multisig::NextPaymentId::<Runtime>::get().unwrap() - 1;
+        assert_ok!(Multisig::sign_payment(RuntimeOrigin::signed(wallets[1].clone()), id, payment));
         assert_eq!(Balances::free_balance(&main), 9_490);
         assert_eq!(Balances::free_balance(&destination), 500);
         assert_eq!(Balances::free_balance(&fee), 1_000);
-        let orgout = citizenpay::OrgPayout {
-            source_account_id: fee.clone(),
-            recipient_account_id: destination.clone(),
-            amount: 500,
-            max_fee: 10,
-            valid_until_ms: Timestamp::get() + 10_000,
-        };
-        let actor = citizenpay::OrgPayoutActor { cid: cid.clone(), role: treasury.clone() };
-        let wrong = citizenpay::OrgPayoutActor { cid: cid.clone(), role: gov.clone() };
-        assert_noop!(CitizenPay::citizenpay_orgout(RuntimeOrigin::signed(wallets[0].clone()), wrong, orgout.clone()),
-            citizenpay::Error::<Runtime>::Unauthorized);
-        let next_id = VotingEngine::next_proposal_id();
-        assert_ok!(CitizenPay::citizenpay_orgout(RuntimeOrigin::signed(wallets[0].clone()), actor, orgout));
-        assert_eq!(VotingEngine::next_proposal_id(), next_id + 1);
-        assert_eq!(internalvote::InternalThresholdSnapshot::<Runtime>::get(next_id), Some(3));
-        assert_eq!(InternalVote::internal_tally(next_id).yes, 1);
-        assert!(citizenpay::OrgPayouts::<Runtime>::get(next_id).is_none());
-        for (index, wallet) in wallets.iter().skip(1).enumerate() {
-            System::set_block_number((index + 2) as u32);
-            assert_ok!(InternalVote::cast(
-                RuntimeOrigin::signed(wallet.clone()), next_id,
-                internalvote::InternalVoteTicketClaim::InstitutionRole(treasury.clone()), true,
-            ));
-        }
-        assert_eq!(VotingEngine::proposals(next_id).unwrap().status, engingcore::STATUS_PASSED);
-        assert_eq!(Balances::free_balance(&fee), 1_000);
-        <VotingEngine as Hooks<u32>>::on_initialize(4);
-        assert_eq!(VotingEngine::proposals(next_id).unwrap().status, engingcore::STATUS_EXECUTED);
-        let org_receipt = citizenpay::OrgPayouts::<Runtime>::get(next_id).unwrap();
-        assert_eq!(org_receipt.source_account_id, fee);
-        assert_eq!(org_receipt.payout.recipient_account_id, destination);
-        assert_eq!(org_receipt.payout.amount, 500);
-        assert_eq!(org_receipt.payout.fee, 10);
-        assert_eq!(Balances::free_balance(&fee), 490);
-        assert_eq!(Balances::free_balance(&destination), 1_000);
-        <VotingEngine as Hooks<u32>>::on_initialize(5);
-        assert_eq!(Balances::free_balance(&fee), 490);
-        assert_eq!(citizenpay::OrgPayouts::<Runtime>::get(next_id), Some(org_receipt));
+
+        let name: privateentity::AccountNameOf<Runtime> = b"close through payment".to_vec().try_into().unwrap();
+        let (closing, _) = PrivateEntity::derive_institution_account(&cid, &name).unwrap();
+        privateentity::InstitutionAccounts::<Runtime>::insert(&cid, &name, privateentity::InstitutionAccountInfo {
+            account_id: closing.clone(), initial_balance: 0, created_at: 1,
+        });
+        privateentity::AccountRegisteredCid::<Runtime>::insert(&closing, privateentity::RegisteredInstitution {
+            cid_number: cid.clone(), account_name: name.clone(),
+        });
+        let _ = Balances::deposit_creating(&closing, 700);
+        let payment = InstitutionPayment { kind: InstitutionPaymentKind::CloseAccount, institution: cid.clone(),
+            source: closing.clone(), recipient: destination.clone(), amount: 700, remark: Default::default() };
+        assert_ok!(Multisig::start_payment(RuntimeOrigin::signed(wallets[0].clone()), payment.clone()));
+        let id = multisig::NextPaymentId::<Runtime>::get().unwrap() - 1;
+        assert!(privateentity::InstitutionAccounts::<Runtime>::contains_key(&cid, &name));
+        assert_eq!(Balances::free_balance(&closing), 700);
+        assert_ok!(Multisig::sign_payment(RuntimeOrigin::signed(wallets[1].clone()), id, payment));
+        assert!(!privateentity::InstitutionAccounts::<Runtime>::contains_key(&cid, &name));
+        assert!(!privateentity::AccountRegisteredCid::<Runtime>::contains_key(&closing));
+        assert!(citizenpay::RetiredInstitutionPayers::<Runtime>::contains_key(&closing));
+        assert_eq!(Balances::free_balance(&destination), 1_200);
 
         let invalid = entitybase::InstitutionPolicyAction {
             permission_changes: vec![entitybase::RolePermissionChange {
@@ -480,19 +456,13 @@ fn framework_preserves_existing_seven_assignments_for_the_same_citizen() {
                 .cid_number
                 .as_bytes(),
         );
-        let province = primitives::cid::code::PROVINCE_CODE_INFOS
-            .iter()
-            .find(|province| province.province_name.contains("贵州"))
-            .unwrap();
-        let commissioner = primitives::governance_skeleton::province_commissioner_role_code(
-            province.province_code,
-        );
+        let commissioner = primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER;
         fixture_public_role_people(
             &nrc,
             primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER,
             &[wallet.clone()],
         );
-        fixture_public_role_people(&frg, &commissioner, &[wallet.clone()]);
+        fixture_public_role_people(&frg, commissioner, &[wallet.clone()]);
         let snapshot = codec::Encode::encode(&(
             publicentity::InstitutionRoleAssignments::<Runtime>::iter().collect::<Vec<_>>(),
             privateentity::InstitutionRoleAssignments::<Runtime>::iter().collect::<Vec<_>>(),
@@ -532,7 +502,7 @@ fn framework_preserves_existing_seven_assignments_for_the_same_citizen() {
 }
 
 #[test]
-fn fsc_genesis_governance_enables_fcsf_multisig_transfer() {
+fn fsc_genesis_offices_cannot_authorize_safety_fund_payments() {
     use entitybase::{
         BusinessActionId, InstitutionRoleAuthorizationQuery, RolePermissionOperation, RoleSubject,
     };
@@ -542,7 +512,8 @@ fn fsc_genesis_governance_enables_fcsf_multisig_transfer() {
         citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER, country_zf::COUNTRY_ZF,
     };
     use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
-    use primitives::institution_constraints::{ROLE_CODE_DIRECTOR, ROLE_CODE_LEGAL_REPRESENTATIVE};
+    use primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE;
+    use primitives::roles::ROLE_CODE_BUREAU_DIRECTOR;
 
     let person_cid = test_cid_number(LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER.as_bytes());
     let chengwei = AccountId::new(foundation_fixture_wallet());
@@ -570,7 +541,7 @@ fn fsc_genesis_governance_enables_fcsf_multisig_transfer() {
             .expect("FSC CID fits");
 
         // 1) 两岗任职:LR + 局长均由程伟创世任职(Active)。 / 1) Two positions: LR + Director are both served by Cheng Weichuangshi (Active).
-        for role in [ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_DIRECTOR] {
+        for role in [ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_BUREAU_DIRECTOR] {
             let role_code: publicentity::RoleCodeOf =
                 role.to_vec().try_into().expect("role code fits");
             let assignments =
@@ -618,18 +589,18 @@ fn fsc_genesis_governance_enables_fcsf_multisig_transfer() {
             module_tag: multisig::MODULE_TAG.to_vec(),
             action_code: entitybase::business_action::ACTION_MULTISIG_TRANSFER,
         };
-        for role in [ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_DIRECTOR] {
+        for role in [ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_BUREAU_DIRECTOR] {
             let subject = RoleSubject {
                 cid_number: fsc.cid_number.as_bytes().to_vec(),
                 role_code: role.to_vec(),
             };
-            assert!(PublicEntity::is_authorized(
+            assert!(!PublicEntity::is_authorized(
                 &chengwei,
                 &subject,
                 &action,
                 RolePermissionOperation::Propose
             ));
-            assert!(PublicEntity::is_authorized(
+            assert!(!PublicEntity::is_authorized(
                 &chengwei,
                 &subject,
                 &action,
@@ -1178,7 +1149,7 @@ fn city_registry_main_account_can_receive_before_qualifying_and_spend_afterwards
                 amount,
                 Default::default(),
             ),
-            multisig::Error::<Runtime>::InstitutionSpendNotAllowed
+            multisig::Error::<Runtime>::UnauthorizedAdmin
         );
 
         identity::CityRegistryProgress::<Runtime>::mutate(&cid, |progress| {
@@ -1189,11 +1160,20 @@ fn city_registry_main_account_can_receive_before_qualifying_and_spend_afterwards
     });
 }
 
-/// 参议会首轮组成和后续改选都必须满足法定成员人数区间。 / The first round of composition and subsequent re-election of the Senate must meet the quorum of members.
+/// 参众两院按实际任职名单人数校验法定区间。
 #[test]
 fn national_member_body_first_composition_and_permanent_range_are_enforced() {
+    check_legislative_assignment_range(*b"NSN\0", 105, 120, 155);
+    check_legislative_assignment_range(*b"NRP\0", 305, 330, 355);
+}
+
+fn check_legislative_assignment_range(code: [u8; 4], min: u32, interior: u32, max: u32) {
     new_test_ext().execute_with(|| {
-        let spec = primitives::institution_constraints::member_composition_specs()[0];
+        let spec = primitives::roles::member_composition_specs()
+            .into_iter()
+            .find(|spec| spec.institution.code == code)
+            .expect("legislative body must be in the shared catalogue");
+        assert_eq!((spec.min_members, spec.max_members), (min, max));
         let cid_number: publicentity::pallet::CidNumberOf<Runtime> = spec
             .institution
             .cid_number
@@ -1310,9 +1290,29 @@ fn national_member_body_first_composition_and_permanent_range_are_enforced() {
             publicentity::Error::<Runtime>::RequiredMemberCountOutOfRange
         );
         assert_eq!(
-            publicentity::InstitutionRoleAssignments::<Runtime>::get(cid_number, member_role_code)
+            publicentity::InstitutionRoleAssignments::<Runtime>::get(&cid_number, &member_role_code)
                 .len() as u32,
             spec.min_members
+        );
+        for count in [interior, max] {
+            assert_ok!(publicentity::Pallet::<Runtime>::apply_institution_governance_result(result(
+                members(count),
+            )));
+            assert_eq!(
+                publicentity::InstitutionRoleAssignments::<Runtime>::get(&cid_number, &member_role_code)
+                    .len() as u32,
+                count
+            );
+        }
+        let over_capacity = result(members(spec.max_members + 1));
+        assert_noop!(
+            publicentity::Pallet::<Runtime>::apply_institution_governance_result(over_capacity),
+            publicentity::Error::<Runtime>::RequiredMemberCountOutOfRange
+        );
+        assert_eq!(
+            publicentity::InstitutionRoleAssignments::<Runtime>::get(&cid_number, &member_role_code)
+                .len() as u32,
+            spec.max_members
         );
     });
 }
@@ -1664,8 +1664,8 @@ fn creg_commissioner_business_uses_effective_appointment_and_local_scope() {
     use primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
     new_test_ext().execute_with(|| {
         let city = test_cid_number(b"NX013-CREGN-937676656-2026");
-        let (_, registrar, federal, provincial_role) = setup_frg_citizen_identity_admin(b"NX");
-        publicentity::InstitutionRolePermissions::<Runtime>::remove(&federal, &provincial_role);
+        let (_, registrar, federal, federal_role) = setup_frg_citizen_identity_admin();
+        publicentity::InstitutionRolePermissions::<Runtime>::remove(&federal, &federal_role);
         publicentity::InstitutionRegistrarByCid::<Runtime>::insert(&city, &federal);
         let officer = AccountId::new([61; 32]);
         let person_cid = fixture_candidate(&officer);
@@ -1686,7 +1686,7 @@ fn creg_commissioner_business_uses_effective_appointment_and_local_scope() {
         let state = PublicEntity::registration_state_hash(&city).unwrap();
         assert_noop!(PublicEntity::register_institution_roles(
             RuntimeOrigin::signed(registrar.clone()), city.clone(), appointment.clone(), federal.to_vec(),
-            provincial_role.to_vec(), state,
+            federal_role.to_vec(), state,
         ), publicentity::Error::<Runtime>::RegistrationRoleChangeDenied);
 
         use entitybase::institution_governance::{
@@ -1698,18 +1698,41 @@ fn creg_commissioner_business_uses_effective_appointment_and_local_scope() {
         let pairs: Vec<_> = (51..=54).map(|index| sp_core::sr25519::Pair::from_seed(&[index; 32])).collect();
         let wallets: Vec<_> = pairs.iter().map(|pair| AccountId::new(pair.public().0)).collect();
         let people: Vec<_> = wallets.iter().map(fixture_candidate).collect();
-        let submit_assignment = |change| {
-            let expected = PublicEntity::appointment_state_hash(&city, &change).unwrap();
-            PublicEntity::appoint_institution(
-                RuntimeOrigin::signed(registrar.clone()), city.clone(), federal.clone(), provincial_role.clone(),
-                AppointmentRequest { change, expected, expires_at: u64::MAX }, vec![],
-            )
-        };
-        assert_ok!(submit_assignment(InstitutionAppointment::Representative(
+        fixture_public_role_people(&federal, LR, &wallets[..1]);
+        fixture_public_role_people(&federal, ADMIN, &wallets);
+        publicentity::Institutions::<Runtime>::mutate(&federal, |info| {
+            info.as_mut().unwrap().legal_representative = Some(entitybase::LegalRepresentative {
+                family_name: b"Test".to_vec().try_into().unwrap(),
+                given_name: b"Registrar".to_vec().try_into().unwrap(),
+                person_cid: people[0].clone(),
+            });
+        });
+        let representative = InstitutionAppointment::Representative(
             entitybase::InstitutionLegalRepresentativeChange::Set {
                 person_cid: people[0].to_vec(), family_name: b"Test".to_vec(), given_name: b"Registrar".to_vec(),
             },
-        )));
+        );
+        let expected = PublicEntity::appointment_state_hash(&city, &representative).unwrap();
+        assert_noop!(PublicEntity::appoint_institution(
+            RuntimeOrigin::signed(registrar.clone()), city.clone(), federal.clone(), federal_role.clone(),
+            AppointmentRequest { change: representative.clone(), expected, expires_at: u64::MAX }, vec![],
+        ), publicentity::Error::<Runtime>::RegistryAuthorityDenied);
+        use entitybase::institution_governance::{appointment_review_hash, appointment_message};
+        let admin_role = publicentity::RoleCodeOf::try_from(ADMIN.to_vec()).unwrap();
+        let submit_assignment = |change| {
+            let signers = PublicEntity::appointment_signers(&wallets[0], &city, &federal, &admin_role, &change).unwrap();
+            let expected = appointment_review_hash(PublicEntity::appointment_state_hash(&city, &change).unwrap(), &federal, &signers);
+            let request = AppointmentRequest { change, expected, expires_at: u64::MAX };
+            let approvals = pairs.iter().enumerate().map(|(index, pair)| RoleApproval {
+                role: ADMIN.to_vec(), signer: wallets[index].clone(),
+                signature: pair.sign(&appointment_message(&System::block_hash(0), &city, &request, ADMIN, &people[index])).0.to_vec(),
+            }).collect();
+            PublicEntity::appoint_institution(
+                RuntimeOrigin::signed(wallets[0].clone()), city.clone(), federal.clone(), admin_role.clone(),
+                request, approvals,
+            )
+        };
+        assert_ok!(submit_assignment(representative));
         for person in &people {
             assert_ok!(submit_assignment(InstitutionAppointment::Administrator { previous: None, person: Some(person.to_vec()) }));
         }
@@ -1741,6 +1764,15 @@ fn creg_commissioner_business_uses_effective_appointment_and_local_scope() {
         let target_checksum = primitives::cid::number::checksum_char_m1("NX013CLEG0000000012026", false);
         let target = format!("NX013-CLEG{target_checksum}-000000001-2026");
         assert!(RuntimeRegistryAuthority::can_register_institution_origin(&officer, &city, &role, target.as_bytes(), *b"CLEG"));
+        let target_cid = test_cid_number(target.as_bytes());
+        let mut target_record = PublicEntity::institution_of(&city).unwrap();
+        target_record.institution_code = *b"CLEG";
+        publicentity::Institutions::<Runtime>::insert(&target_cid, target_record);
+        assert!(!RuntimeRegistryAuthority::can_appoint(&officer, &city, &role, &target_cid, *b"CLEG"));
+        publicentity::InstitutionRegistrarByCid::<Runtime>::insert(&target_cid, &federal);
+        assert!(!RuntimeRegistryAuthority::can_appoint(&officer, &city, &role, &target_cid, *b"CLEG"));
+        publicentity::InstitutionRegistrarByCid::<Runtime>::insert(&target_cid, &city);
+        assert!(RuntimeRegistryAuthority::can_appoint(&officer, &city, &role, &target_cid, *b"CLEG"));
         assert!(!RuntimeRegistryAuthority::can_register_institution_origin(&officer, &city, &role, &city, *b"CREG"));
         assert!(!RuntimeAddressAuthority::can_update_address(&officer, &city, &role, b"NX", b"013", ACTION_SET_ADDRESS));
         publicentity::InstitutionRoleAssignments::<Runtime>::mutate(&city, &role, |rows| rows[0].term_end = 1);
@@ -1753,7 +1785,7 @@ fn runtime_fixed_system_administrator_is_read_only_for_existing_registries() {
     new_test_ext().execute_with(|| {
         use crate::apis::runtime_decl_for_institution_api::InstitutionApi;
         let city = test_cid_number(b"NX013-CREGN-937676656-2026");
-        let (_, _, federal, _) = setup_frg_citizen_identity_admin(b"NX");
+        let (_, _, federal, _) = setup_frg_citizen_identity_admin();
         for cid in [city.to_vec(), federal.to_vec()] {
             let role = <Runtime as InstitutionApi<Block>>::system_administrator(cid.clone()).unwrap();
             assert_eq!(role.cid_number, cid);
@@ -1766,7 +1798,7 @@ fn runtime_fixed_system_administrator_is_read_only_for_existing_registries() {
 
 #[test]
 fn presidential_office_initializes_both_roles_and_requires_distinct_role_approvals() {
-    use entitybase::institution_governance::{appointment_message, AppointmentRequest, InstitutionAppointment, RoleApproval};
+    use entitybase::institution_governance::{appointment_message, appointment_review_hash, AppointmentRequest, InstitutionAppointment, RoleApproval};
     use sp_core::Pair as _;
     use entitybase::InstitutionRoleQuery;
     use primitives::institution_constraints::{
@@ -1802,9 +1834,13 @@ fn presidential_office_initializes_both_roles_and_requires_distinct_role_approva
         let change = InstitutionAppointment::Representative(entitybase::InstitutionLegalRepresentativeChange::Set {
             family_name:b"Cheng".to_vec(), given_name:b"Wei".to_vec(), person_cid:cheng.to_vec(),
         });
-        let expected = PublicEntity::appointment_state_hash(&frg, &change).unwrap();
-        let request = AppointmentRequest { change, expected, expires_at: u64::MAX };
         let lr = publicentity::RoleCodeOf::try_from(ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec()).unwrap();
+        let reviewed = |change: &InstitutionAppointment| {
+            let signers = PublicEntity::appointment_signers(&wallet, &frg, &prs, &lr, change).unwrap();
+            appointment_review_hash(PublicEntity::appointment_state_hash(&frg, change).unwrap(), &prs, &signers)
+        };
+        let expected = reviewed(&change);
+        let request = AppointmentRequest { change, expected, expires_at: u64::MAX };
         let proof = |role: &[u8]| RoleApproval {
             role: role.to_vec(), signer: wallet.clone(),
             signature: pair.sign(&appointment_message(&System::block_hash(0), &frg, &request, role, &cheng)).0.to_vec(),
@@ -1819,6 +1855,57 @@ fn presidential_office_initializes_both_roles_and_requires_distinct_role_approva
         assert_ok!(submit(vec![representative.clone(), president.clone()]));
         assert!(PublicEntity::is_active_assignment(&frg, &wallet, ROLE_CODE_LEGAL_REPRESENTATIVE));
         assert_noop!(submit(vec![representative, president]), publicentity::Error::<Runtime>::StaleRegistrationState);
+        let municipality = test_cid_number(b"NX013-CREGN-937676656-2026");
+        publicentity::InstitutionRegistrarByCid::<Runtime>::insert(&municipality, &frg);
+        let administrator_change = InstitutionAppointment::Administrator { previous: None, person: Some(cheng.to_vec()) };
+        assert!(PublicEntity::appointment_signers(&wallet, &municipality, &prs, &lr, &administrator_change).is_none());
+        let city_code = "NX013CGOV0000000012026";
+        let checksum = primitives::cid::number::checksum_char_m1(city_code, false);
+        let government = test_cid_number(format!("NX013-CGOV{checksum}-000000001-2026").as_bytes());
+        let mut record = publicentity::Institutions::<Runtime>::get(&municipality).unwrap();
+        record.institution_code = *b"CGOV";
+        publicentity::Institutions::<Runtime>::insert(&government, record);
+        assert!(PublicEntity::appointment_signers(&wallet, &government, &prs, &lr, &administrator_change).is_none());
+        publicentity::InstitutionRegistrarByCid::<Runtime>::insert(&government, &municipality);
+        assert!(PublicEntity::appointment_signers(&wallet, &government, &prs, &lr, &administrator_change).is_none());
+        publicentity::InstitutionRegistrarByCid::<Runtime>::insert(&government, &frg);
+        assert_eq!(PublicEntity::appointment_signers(&wallet, &government, &prs, &lr, &administrator_change).unwrap().len(), 2);
+
+        use entitybase::institution_governance::{CommissionerAppointment, GovernmentOfficeAction, GovernmentOfficeChange};
+        let office = |role: &[u8]| InstitutionAppointment::GovernmentOffice {
+            change: GovernmentOfficeChange {
+                role: role.to_vec(), previous: None,
+                member: Some(CommissionerAppointment { person: cheng.to_vec(), term_start: 0, term_end: 0 }),
+            },
+            action: GovernmentOfficeAction::Apply,
+        };
+        let federal_institution = |code| {
+            let entry = primitives::cid::country::country_zf::COUNTRY_ZF.iter().find(|entry| {
+                primitives::cid::code::institution_code_from_cid_number(entry.cid_number) == Some(code)
+            }).unwrap();
+            test_cid_number(entry.cid_number.as_bytes())
+        };
+        let bureau = federal_institution(*b"FIB\0");
+        let minister = federal_institution(*b"MFA\0");
+        assert!(PublicEntity::appointment_signers(&wallet, &minister, &prs, &lr, &office(b"SECRETARY")).is_none());
+        assert!(PublicEntity::appointment_signers(&wallet, &bureau, &prs, &lr, &office(b"ACCOUNT_ADMINISTRATOR")).is_none());
+        let office_change = office(primitives::roles::ROLE_CODE_BUREAU_DIRECTOR);
+        let signers = PublicEntity::appointment_signers(&wallet, &bureau, &prs, &lr, &office_change).unwrap();
+        let expected = appointment_review_hash(
+            PublicEntity::appointment_state_hash(&bureau, &office_change).unwrap(), &prs, &signers,
+        );
+        let appointment = AppointmentRequest { change: office_change, expected, expires_at: u64::MAX };
+        let approvals = [ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT].map(|role| RoleApproval {
+            role: role.to_vec(), signer: wallet.clone(),
+            signature: pair.sign(&appointment_message(&System::block_hash(0), &bureau, &appointment, role, &cheng)).0.to_vec(),
+        });
+        let submit = |approvals| PublicEntity::appoint_institution(
+            RuntimeOrigin::signed(wallet.clone()), bureau.clone(), prs.clone(), lr.clone(), appointment.clone(), approvals,
+        );
+        assert_noop!(submit(approvals[..1].to_vec()), publicentity::Error::<Runtime>::PermissionDenied);
+        assert_ok!(submit(approvals.to_vec()));
+        assert!(PublicEntity::is_active_assignment(&bureau, &wallet, primitives::roles::ROLE_CODE_BUREAU_DIRECTOR));
+
         let permission = entitybase::BusinessActionId {
             module_tag: entitybase::business_action::MODULE_CITIZENPAY.to_vec(),
             action_code: entitybase::business_action::ACTION_CITIZENPAY_ORGOUT,
@@ -1830,17 +1917,17 @@ fn presidential_office_initializes_both_roles_and_requires_distinct_role_approva
                 business_action_id: permission.clone(), operation: entitybase::RolePermissionOperation::Propose,
             }]),
         };
-        let expected = PublicEntity::appointment_state_hash(&frg, &change).unwrap();
-        let request = AppointmentRequest { change, expected, expires_at: u64::MAX };
+        assert!(PublicEntity::appointment_signers(&wallet, &frg, &prs, &lr, &change).is_none());
+        let request = AppointmentRequest { change, expected: [0; 32], expires_at: u64::MAX };
         let proofs = [ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT].into_iter().map(|role| RoleApproval {
             role: role.to_vec(), signer: wallet.clone(),
             signature: pair.sign(&appointment_message(&System::block_hash(0), &frg, &request, role, &cheng)).0.to_vec(),
         }).collect();
-        assert_ok!(PublicEntity::appoint_institution(
+        assert_noop!(PublicEntity::appoint_institution(
             RuntimeOrigin::signed(wallet.clone()), frg.clone(), prs, lr, request, proofs,
-        ));
+        ), publicentity::Error::<Runtime>::RegistryAuthorityDenied);
         let role = entitybase::RoleSubject { cid_number: frg.to_vec(), role_code: ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec() };
-        assert!(<PublicEntity as entitybase::InstitutionRoleAuthorizationQuery<AccountId>>::is_authorized(
+        assert!(!<PublicEntity as entitybase::InstitutionRoleAuthorizationQuery<AccountId>>::is_authorized(
             &wallet, &role, &permission, entitybase::RolePermissionOperation::Propose,
         ));
 
@@ -1851,12 +1938,13 @@ fn presidential_office_initializes_both_roles_and_requires_distinct_role_approva
 #[test]
 fn protected_appointments_use_commissioner_jurisdiction() {
     use primitives::institution_constraints::{appointment_in_scope, ROLE_CODE_CITY_REGISTRY_COMMISSIONER, ROLE_CODE_SYSTEM_ADMINISTRATOR};
-    use primitives::governance_skeleton::{federal_registry_institution, province_commissioner_role_code};
+    use primitives::governance_skeleton::federal_registry_institution;
+    use primitives::roles::{registry_role_in_scope, ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER};
     let frg = federal_registry_institution().cid_number.as_bytes();
     let city = b"NX013-CREGN-937676656-2026";
-    assert!(appointment_in_scope(frg, &province_commissioner_role_code(*b"NX"), city, *b"CREG"));
-    assert!(!appointment_in_scope(frg, &province_commissioner_role_code(*b"GZ"), city, *b"CREG"));
+    assert!(registry_role_in_scope(frg, ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER, city, *b"CREG"));
+    assert!(!appointment_in_scope(frg, ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER, city, *b"CREG"));
     assert!(!appointment_in_scope(frg, ROLE_CODE_SYSTEM_ADMINISTRATOR, city, *b"CREG"));
-    assert!(appointment_in_scope(city, ROLE_CODE_CITY_REGISTRY_COMMISSIONER, city, *b"CREG"));
+    assert!(!appointment_in_scope(city, ROLE_CODE_CITY_REGISTRY_COMMISSIONER, city, *b"CREG"));
     assert!(!appointment_in_scope(city, ROLE_CODE_CITY_REGISTRY_COMMISSIONER, frg, primitives::cid::code::FRG));
 }

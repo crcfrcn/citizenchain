@@ -68,7 +68,7 @@ pub(crate) mod action {
         requested: &str,
     ) -> Result<String, Response> {
         use crate::display::chain_read::{BallotKey, fetch_frozen_seats, fetch_representative_ballots};
-        use crate::chain_read_proposal::{fetch_proposal_state_at, representative_subjects_at};
+        use crate::chain_read_proposal::active_representative_body_at;
         let unavailable = |error: String| {
             tracing::warn!(%error, "legislative vote read failed");
             api_error(StatusCode::BAD_GATEWAY, 5002, "表决链状态读取失败")
@@ -76,12 +76,8 @@ pub(crate) mod action {
         let forbidden = || api_error(StatusCode::FORBIDDEN, 1003, "没有当前院次的有效冻结席位");
         let view = onchina::chain_runtime::FinalizedChainView::connect().await.map_err(unavailable)?;
         let at = view.hash();
-        let state = fetch_proposal_state_at(proposal_id, at).await.map_err(unavailable)?
-            // 立法代表表决阶段为 10，投票中状态为 0。 / Legislative representative voting is stage 10 with voting status 0.
-            .filter(|state| state.stage == 10 && state.status == 0).ok_or_else(forbidden)?;
-        let subjects = representative_subjects_at(proposal_id, at).await.map_err(unavailable)?;
-        let subject = subjects.get(state.current_body as usize)
-            .filter(|subject| subject.cid_number == ctx.institution_cid_number.as_bytes())
+        let (body, subject) = active_representative_body_at(proposal_id, at).await.map_err(unavailable)?
+            .filter(|(_, subject)| subject.cid_number == ctx.institution_cid_number.as_bytes())
             .ok_or_else(forbidden)?;
         let role = std::str::from_utf8(&subject.role_code).map_err(|err| unavailable(err.to_string()))?;
         if !requested.trim().is_empty() && requested.trim() != role {
@@ -93,7 +89,6 @@ pub(crate) mod action {
         if bound.is_none_or(|(cid, _)| cid != ctx.person_cid) {
             return Err(forbidden());
         }
-        let body = u32::from(state.current_body);
         let seats = fetch_frozen_seats(proposal_id, body, &ctx.institution_cid_number, role, at)
             .await.map_err(unavailable)?;
         if !seats.iter().any(|seat| seat.person_cid == ctx.person_cid) {

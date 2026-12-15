@@ -10,7 +10,7 @@ use crate::types::TransferProposalDetail;
 fn transfer_summary_truncates_long_remark() {
     let detail = TransferProposalDetail {
         proposal_id: 1,
-        actor_cid_number: None,
+        actor_cid_number: Some("CHN-ORG-001".into()),
         funding_account_id: String::new(),
         beneficiary_account_id: String::new(),
         amount_fen: "12345".to_string(),
@@ -18,7 +18,7 @@ fn transfer_summary_truncates_long_remark() {
         proposer_account_id: String::new(),
     };
     let summary = format_transfer_summary(&detail, |_| None);
-    assert!(summary.starts_with("个人多签转账 123.45 元："));
+    assert!(summary.starts_with("CHN-ORG-001转账 123.45 元："));
     assert!(summary.contains('…'));
 }
 
@@ -48,6 +48,12 @@ fn transfer_action_decodes_actor_cid_and_funding_account_id() {
     assert_eq!(detail.amount_fen, "12345");
     assert_eq!(detail.remark, remark);
     assert_eq!(detail.proposer_account_id, format!("0x{}", "33".repeat(32)));
+    let cid_end = TAG_TRANSFER.len() + 2 + actor_cid_number.len();
+    let mut retired = TAG_TRANSFER.to_vec();
+    retired.push(0);
+    retired.extend_from_slice(&data[cid_end..]);
+    assert!(decode_transfer_action(7, &retired).is_none());
+
 }
 
 #[test]

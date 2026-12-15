@@ -13,7 +13,6 @@ pub mod add;
 pub mod benchmarks;
 pub mod close;
 pub mod creg;
-mod frg;
 pub mod institution;
 mod name_index;
 mod registration;
@@ -41,7 +40,7 @@ use frame_support::{
     BoundedVec,
 };
 use frame_system::pallet_prelude::*;
-use sp_std::{collections::btree_set::BTreeSet, prelude::*};
+use sp_std::prelude::*;
 pub use traits::{
     AccountValidator, InstitutionCidQuery, InstitutionMultisigQuery, ProtectedSourceChecker,
     RegistryAuthority, ReservedAccountGuard,
@@ -87,6 +86,8 @@ pub mod pallet {
 
         /// 内部投票引擎 / Internal voting engine
         type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
+
+        type GovernmentAppointments: crate::institution::government_appointments::GovernmentAppointments<Self::AccountId>;
 
         /// 兄弟机构 CID 查询入口，用于禁止同一 CID 在私权模块重复登记。 / Query the sibling institution module's CIDs to prevent duplicate registration of the same CID in the private-institution module.
         type SiblingInstitutionQuery: InstitutionCidQuery<CidNumberOf<Self>>;
@@ -196,6 +197,27 @@ pub mod pallet {
     #[pallet::storage]
     pub type InstitutionRegistrarByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, CidNumberOf<T>, OptionQuery>;
+
+    #[pallet::storage]
+    #[pallet::unbounded]
+    pub type GovernmentOfficeCases<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, CidNumberOf<T>, Blake2_128Concat, RoleCodeOf,
+        crate::institution::government_appointments::OfficeCase, OptionQuery,
+    >;
+
+    #[pallet::storage]
+    pub type GovernmentOfficeVoteById<T: Config> =
+        StorageMap<_, Blake2_128Concat, u128, (CidNumberOf<T>, RoleCodeOf), OptionQuery>;
+
+    #[pallet::storage]
+    pub type GovernmentOfficeTerms<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, (CidNumberOf<T>, RoleCodeOf), Blake2_128Concat, CidNumberOf<T>, u8, ValueQuery,
+    >;
+
+    #[pallet::storage]
+    pub type GovernmentResidenceQualifications<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, CidNumberOf<T>, Blake2_128Concat, Option<[u8; 2]>, u8, ValueQuery,
+    >;
 
 
     /// 受保护任职动作的版本，识别离任后再次任职。 / Appointment revision distinguishing a subsequent appointment of the same person.
@@ -814,7 +836,8 @@ pub mod pallet {
         #[pallet::weight(Weight::from_parts(400_000_000, 800_000)
             .saturating_add(T::DbWeight::get().reads_writes(12, 8))
             .saturating_add(T::DbWeight::get().reads(8).saturating_mul(request.encoded_size().div_ceil(25) as u64))
-            .saturating_add(Weight::from_parts(1_000_000_000, 100_000).saturating_mul(approvals.len() as u64)))]
+            .saturating_add(Weight::from_parts(1_000_000_000, 100_000).saturating_mul(approvals.len() as u64))
+            .saturating_add(Pallet::<T>::government_appointment_weight(&cid_number, &request.change)))]
         #[frame_support::transactional]
         pub fn appoint_institution(
             origin: OriginFor<T>,
@@ -990,7 +1013,7 @@ pub mod pallet {
             ensure!(action.is_independent_appointment(info.institution_code, &cid_number, false),
                 Error::<T>::InstitutionPolicyDenied);
             Self::ensure_governance_action_valid(&action)?;
-            let frg_change = crate::frg::handles::<T>(info.institution_code, &cid_number, &action);
+            ensure!(info.institution_code != primitives::cid::code::FRG, Error::<T>::InstitutionPolicyDenied);
             let proposal = InstitutionGovernanceProposal {
                 institution_code: info.institution_code,
                 cid_number: cid_number.to_vec(),
@@ -999,23 +1022,13 @@ pub mod pallet {
             let mut data = Vec::from(crate::MODULE_TAG);
             data.push(ACTION_GOVERNANCE);
             data.extend_from_slice(&proposal.encode());
-            let vote_plan = if frg_change {
-                crate::frg::vote_plan::<T>(
-                    &who,
-                    &cid_number,
-                    &proposer_role_code,
-                    &proposal.action,
-                    &data,
-                )?
-            } else {
-                Self::build_institution_vote_plan(
-                    &who,
-                    cid_number.as_slice(),
-                    proposer_role_code.as_slice(),
-                    entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE,
-                    &data,
-                )?
-            };
+            let vote_plan = Self::build_institution_vote_plan(
+                &who,
+                cid_number.as_slice(),
+                proposer_role_code.as_slice(),
+                entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE,
+                &data,
+            )?;
             let proposal_id = T::InternalVoteEngine::create_institution_proposal_with_data(
                 who.clone(),
                 info.institution_code,
@@ -1133,14 +1146,8 @@ pub mod pallet {
             actor_role_code: Vec<u8>,
             expected_state_hash: [u8; 32],
         ) -> DispatchResult {
-            Self::apply_registration(
-                who,
-                cid_number,
-                action,
-                actor_cid_number,
-                actor_role_code,
-                expected_state_hash,
-            )
+            let _ = (who, cid_number, action, actor_cid_number, actor_role_code, expected_state_hash);
+            Err(Error::<T>::RegistrationRoleChangeDenied.into())
         }
 
         pub(crate) fn execute_governance_proposal(
@@ -1152,16 +1159,9 @@ pub mod pallet {
                 engingcore::Pallet::<T>::is_callback_execution_scope(proposal_id),
                 Error::<T>::PermissionDenied
             );
-            let cid_number: CidNumberOf<T> = proposal
-                .cid_number
-                .clone()
-                .try_into()
-                .map_err(|_| Error::<T>::InvalidAssignmentResultInstitution)?;
             ensure!(proposal.action.is_independent_appointment(proposal.institution_code, &proposal.cid_number, false),
                 Error::<T>::InstitutionPolicyDenied);
-            if crate::frg::handles::<T>(proposal.institution_code, &cid_number, &proposal.action) {
-                return crate::frg::execute::<T>(proposal_id, &cid_number, &proposal.action);
-            }
+            ensure!(proposal.institution_code != primitives::cid::code::FRG, Error::<T>::InstitutionPolicyDenied);
             let result_source_ref = proposal_id.to_le_bytes().to_vec();
             let InstitutionGovernanceAction { role_mutations, assignment_changes, legal_representative_change } = proposal.action;
             Self::apply_institution_governance_result(InstitutionGovernanceResult {
@@ -1300,7 +1300,6 @@ impl<T: pallet::Config> traits::InstitutionLegalRepresentativeQuery<T::AccountId
 // - `ACTION_ADD_ACCOUNT` + approved → 分派到 `add::execute_institution_add_account_with_finalizer`; / - `ACTION_ADD_ACCOUNT` + approved → assigned to `add::execute_institution_add_account_with_finalizer`;
 // - `ACTION_CLOSE` + approved → 分派到 `close::execute_institution_close_with_finalizer`; / - `ACTION_CLOSE` + approved → assigned to `close::execute_institution_close_with_finalizer`;
 // - `approved = false` → 清理对应 Pending(新增按 CID、关闭按账户),释放占用。 / - `approved = false` → Clean up the corresponding Pending (add by CID, close by account), release the occupation.
-// (ACTION_CREATE_PERSONAL 在 personal::InternalVoteExecutor) / (ACTION_CREATE_PERSONAL in personal::InternalVoteExecutor)
 pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
 
 impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {

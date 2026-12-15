@@ -60,6 +60,7 @@ pub(crate) fn authorize<T: Config>(
     actor: Option<&InstitutionActor>,
     payer_cid: Option<&RecipientCid>,
 ) -> Result<[u8; 32], DispatchError> {
+    ensure!(actor.is_none(), Error::<T>::PayerRestricted);
     ensure!(T::AccountPolicy::ready(), Error::<T>::Unavailable);
     ensure!(payer != recipient, Error::<T>::SelfPayment);
     ensure!(amount > 0, Error::<T>::ZeroAmount);

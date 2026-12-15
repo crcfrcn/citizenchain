@@ -10,6 +10,9 @@ pub mod apis;
 #[cfg(feature = "runtime-benchmarks")]
 mod benchmarks;
 pub mod configs;
+mod government_appointments;
+mod institution_payments;
+pub use multisig::PaymentRequest as InstitutionPaymentRequest;
 #[cfg(feature = "std")]
 pub mod transaction;
 mod ethereum;

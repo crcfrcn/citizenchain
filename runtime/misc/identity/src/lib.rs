@@ -1053,6 +1053,8 @@ pub mod pallet {
         BackupAccountsAlreadyBound,
         RealNameIdentityAlreadyRegistered,
         InvalidArchiveCommitment,
+        CandidateIdentityAlreadyExists,
+        CandidateIdentityNotFound,
     }
 
     #[pallet::hooks]
@@ -1082,7 +1084,7 @@ pub mod pallet {
     #[pallet::call]
     impl<T: Config> Pallet<T> {
         #[pallet::call_index(0)]
-        #[pallet::weight(T::WeightInfo::register_voting_identity())]
+        #[pallet::weight(T::WeightInfo::register_voting_identity().saturating_add(T::DbWeight::get().reads(4)))]
         pub fn register_voting_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1120,10 +1122,13 @@ pub mod pallet {
                 &citizen_signature,
             )?;
             let mut record = Self::cid_for_registrar(&payload.cid_number, &actor_cid_number, true)?;
-            ensure!(
-                !VotingIdentityByCid::<T>::contains_key(&payload.cid_number),
-                Error::<T>::VotingIdentityAlreadyExists
+            use primitives::citizen_const::IdentityStage;
+            let stage = IdentityStage::from_records(
+                false,
+                VotingIdentityByCid::<T>::contains_key(&payload.cid_number),
+                CandidateIdentityByCid::<T>::contains_key(&payload.cid_number),
             );
+            ensure!(stage.can_upgrade_to(IdentityStage::Voting), Error::<T>::VotingIdentityAlreadyExists);
             // 账户已在占号阶段绑定(占即绑);登记只做纯升级,校验现有绑定不重绑。 / The account has been bound in the account-occupying stage (tying is tied); registration is only for pure upgrade, and the verification of the existing binding is not re-binding.
             Self::ensure_current_account_id_binding(&payload.cid_number, &payload.account_id)?;
 
@@ -1146,7 +1151,7 @@ pub mod pallet {
         }
 
         #[pallet::call_index(1)]
-        #[pallet::weight(<T as Config>::WeightInfo::upgrade_to_candidate_identity())]
+        #[pallet::weight(<T as Config>::WeightInfo::upgrade_to_candidate_identity().saturating_add(T::DbWeight::get().reads(3)))]
         pub fn upgrade_to_candidate_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1190,13 +1195,13 @@ pub mod pallet {
                 &payload.voting.account_id,
             )?;
 
-            Self::ensure_candidate_locked_immutable(&payload.voting.cid_number, &payload)?;
+            use primitives::citizen_const::IdentityStage;
+            let stage = IdentityStage::from_records(
+                false, false, CandidateIdentityByCid::<T>::contains_key(&payload.voting.cid_number),
+            );
+            ensure!(stage.can_upgrade_to(IdentityStage::Candidate), Error::<T>::CandidateIdentityAlreadyExists);
 
             let old = VotingIdentityByCid::<T>::get(&payload.voting.cid_number);
-            ensure!(
-                old.is_none() || record.registrar_cid_number.as_slice() != SELF_OCCUPY_REGISTRAR,
-                Error::<T>::UnauthorizedRegistrar
-            );
             // 竞选身份可作为公民首次上链(第 3 条:不强制先投票)。首次即建投票身份时, / Campaign status can be on the chain for the first time as a citizen (Article 3: Voting first is not compulsory). When the voting identity is established for the first time,
             // 与投票身份首次登记同权,触发一次性公民认证发行;已有投票身份的升级不再触发。 / It has the same right as the first registration of voting status, which triggers the issuance of one-time citizen authentication; the upgrade of already voting status will no longer be triggered.
             let is_first_onchain_identity = old.is_none();
@@ -1502,7 +1507,7 @@ pub mod pallet {
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
             let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id)?;
-            let record = Self::cid_for_registrar(&cid_number, &actor_cid_number, true)?;
+            let record = Self::cid_for_registrar(&cid_number, &actor_cid_number, false)?;
             Self::ensure_registrar_maintenance(&registrar, &actor_cid_number, &actor_role_code, &cid_number, &record, 7)?;
             let payload = CidRebindAuthorization {
                 genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
@@ -1587,7 +1592,7 @@ pub mod pallet {
 
         /// 首次实名认证，同时接收本人自助占号形成的无归属 CID。
         #[pallet::call_index(12)]
-        #[pallet::weight(T::WeightInfo::register_voting_identity().saturating_add(T::DbWeight::get().reads_writes(2, 2)))]
+        #[pallet::weight(T::WeightInfo::register_voting_identity().saturating_add(T::DbWeight::get().reads_writes(7, 2)))]
         pub fn register_real_name_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1611,10 +1616,13 @@ pub mod pallet {
                 12,
             )?;
             let mut record = Self::cid_for_registrar(&payload.cid_number, &actor_cid_number, true)?;
-            ensure!(
-                !RealNameIdentityByCid::<T>::contains_key(&payload.cid_number),
-                Error::<T>::RealNameIdentityAlreadyRegistered
+            use primitives::citizen_const::IdentityStage;
+            let stage = IdentityStage::from_records(
+                RealNameIdentityByCid::<T>::contains_key(&payload.cid_number),
+                VotingIdentityByCid::<T>::contains_key(&payload.cid_number),
+                CandidateIdentityByCid::<T>::contains_key(&payload.cid_number),
             );
+            ensure!(stage.can_upgrade_to(IdentityStage::RealName), Error::<T>::RealNameIdentityAlreadyRegistered);
             Self::ensure_identity_authorization(&payload.cid_number, expected_identity_version, expires_at)?;
             ensure!(
                 Self::person_cid(&payload.account_id).as_ref() == Some(&payload.cid_number),
@@ -1762,10 +1770,19 @@ pub mod pallet {
             let record = CidRegistry::<T>::get(cid_number).ok_or(Error::<T>::CidNotOccupied)?;
             ensure!(record.status == CidRecordStatus::Active, Error::<T>::CidAlreadyRevoked);
             ensure!(
-                record.registrar_cid_number == *registrar
-                    || (may_claim && record.registrar_cid_number.as_slice() == SELF_OCCUPY_REGISTRAR),
+                primitives::roles::registry_can_handle_person(
+                    registrar.as_slice(), record.registrar_cid_number.as_slice(), may_claim,
+                ),
                 Error::<T>::UnauthorizedRegistrar
             );
+            if record.registrar_cid_number.as_slice() == SELF_OCCUPY_REGISTRAR {
+                ensure!(
+                    !RealNameIdentityByCid::<T>::contains_key(cid_number)
+                        && !VotingIdentityByCid::<T>::contains_key(cid_number)
+                        && !CandidateIdentityByCid::<T>::contains_key(cid_number),
+                    Error::<T>::UnauthorizedRegistrar
+                );
+            }
             Ok(record)
         }
 
@@ -2334,25 +2351,21 @@ pub mod pallet {
             Self::age_from_birth_date(identity.birth_date)
         }
 
-        /// 竞选档锁定字段写一次即不可改(D4a):已存在竞选身份时,入参的出生日期、 / The pinned field of the campaign file cannot be changed once it is written (D4a): when there is already a campaign identity, the date of birth of entry,
-        /// 出生省市镇、性别都必须与链上一致,否则拒绝(防止升级/更新时篡改)。 / The province, city, town and gender must be consistent with the chain, otherwise it will be rejected (to prevent tampering during upgrade/update).
+        /// 竞选资料更新只维护已存在的竞选档案，出生地、出生日期和性别保持锁定。
         fn ensure_candidate_locked_immutable(
             cid_number: &CidNumberBound,
             incoming: &CandidateIdentityPayload<T::AccountId>,
         ) -> DispatchResult {
-            if let Some(existing) = CandidateIdentityByCid::<T>::get(cid_number) {
-                ensure!(
-                    existing.birth_date == incoming.birth_date,
-                    Error::<T>::BirthDateImmutable
-                );
-                ensure!(
-                    existing.birth_province_code == incoming.birth_province_code
-                        && existing.birth_city_code == incoming.birth_city_code
-                        && existing.birth_town_code == incoming.birth_town_code
-                        && existing.citizen_sex == incoming.citizen_sex,
-                    Error::<T>::CandidateProfileImmutable
-                );
-            }
+            let existing = CandidateIdentityByCid::<T>::get(cid_number)
+                .ok_or(Error::<T>::CandidateIdentityNotFound)?;
+            ensure!(existing.birth_date == incoming.birth_date, Error::<T>::BirthDateImmutable);
+            ensure!(
+                existing.birth_province_code == incoming.birth_province_code
+                    && existing.birth_city_code == incoming.birth_city_code
+                    && existing.birth_town_code == incoming.birth_town_code
+                    && existing.citizen_sex == incoming.citizen_sex,
+                Error::<T>::CandidateProfileImmutable
+            );
             Ok(())
         }
 

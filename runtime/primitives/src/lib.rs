@@ -23,6 +23,7 @@ pub mod institution_asset;
 pub use institution_asset as institution;
 pub use institution_asset as institution_constraints;
 pub use institution_asset::governance_skeleton;
+pub mod roles; // 机构固定岗位规格
 pub mod multisig; // 多签共用原语 / Shared multisig primitives
 #[path = "pow.rs"]
 pub mod pow_const; // PoW 和全节点发行 / PoW and full-node issuance

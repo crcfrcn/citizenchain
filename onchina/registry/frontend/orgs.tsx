@@ -14,7 +14,7 @@ import { notice, normalizeNoticeText } from '@gmb/onchina-platform/controls/noti
 import { CID_MODAL_Z_INDEX } from '@gmb/onchina-platform/controls/modalStack';
 import { InstitutionAccounts, InstitutionCitizenPay, InstitutionFundsPanel } from '@gmb/onchina-platform/accounts/AccountManageSection';
 import { SearchOutlined } from '@ant-design/icons';
-import { listCidTowns } from '@gmb/onchina-platform/codes/api';
+import { getCidMeta, listCidTowns } from '@gmb/onchina-platform/codes/api';
 import type { CidCityItem, CidTownItem, CidMetaResult } from '@gmb/onchina-platform/codes/api';
 import { loadCachedCidCities, institutionDetailCacheKey, readCachedInstitutionDetail, writeCachedInstitutionDetail } from '@gmb/onchina-platform/codes/cache';
 import type { CreateInstitutionInput, CreateInstitutionOutput, EducationType, ParentInstitutionRow, PartnershipKind, PrivateType, SearchParentsOptions, InstitutionDetail, InstitutionListRow, LegalRepresentativePhoto, PageResult, ListInstitutionsQuery, InstitutionCategory, Institution, UpdateInstitutionInput } from '@gmb/onchina-platform/institutions/api';
@@ -428,7 +428,18 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
 }) => {
   const locks = locksForCategory(category);
   const scope = useScope(auth);
-  const allowedProvinces = scope.canWrite ? [...new Set(scope.provinces)] : [];
+  const [nationalProvinces, setNationalProvinces] = useState<string[]>([]);
+  useEffect(() => {
+    if (!open || !scope.nationwide || !scope.canWrite) return;
+    let active = true;
+    getCidMeta(auth)
+      .then(meta => {
+        if (active) setNationalProvinces((meta.allProvinces ?? meta.provinces).map(p => p.provinceName));
+      })
+      .catch(err => { if (active) notice.error(err, '行政区加载失败'); });
+    return () => { active = false; };
+  }, [open, auth, scope.nationwide, scope.canWrite]);
+  const allowedProvinces = scope.canWrite ? (scope.nationwide ? nationalProvinces : scope.provinces) : [];
   const fixedProvinceName = lockedProvinceName && allowedProvinces.includes(lockedProvinceName)
     ? lockedProvinceName : allowedProvinces.length === 1 ? allowedProvinces[0] : null;
   const fixedCityName = fixedProvinceName ? scope.lockedCityName ?? lockedCityName : null;
@@ -1949,6 +1960,7 @@ interface GovDetailPageProps {
   auth: AdminAuth;
   cidNumber: string;
   canWrite: boolean;
+  canWriteGovernance?: boolean;
   /** 不传则隐藏返回按钮(注册局机构直接进详情、或联邦注册局无上一级时)。 / If it is not transmitted, the return button is hidden (when the registry directly enters the details, or when the Federal Registry has no upper level). */
   onBack?: () => void;
   /** 返回按钮文案,默认「返回列表」。 / Return button copy, default "back to list". */
@@ -1964,7 +1976,7 @@ interface GovDetailPageProps {
 
 const SUBJECT_STATUS_LABEL: Record<string, string> = { ACTIVE: '正常', REVOKED: '已注销' };
 
-export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, canWrite, onBack, backLabel, loadDetail, initialActiveKey }) => {
+export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, canWrite, canWriteGovernance = canWrite, onBack, backLabel, loadDetail, initialActiveKey }) => {
   const detailCacheKey = institutionDetailCacheKey(auth, cidNumber);
   const [detail, setDetail] = useState<InstitutionDetail | null>(() =>
     readCachedInstitutionDetail(detailCacheKey),
@@ -2002,6 +2014,9 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
   const renderOfficialDetail = () => {
     if (!inst || !detail || inst.category === 'PRIVATE_INSTITUTION') return null;
 
+    const governanceWritable = canWriteGovernance
+      && !(auth.institutionCode === 'FRG' && inst.institutionCode === 'CREG');
+
     const institutionInfoSection = (
       <Card
         title={
@@ -2027,7 +2042,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
           }
           items={[
             { key: 'info', label: '机构信息', content: institutionInfoSection },
-            ...(canWrite
+            ...(governanceWritable
               ? [{
                   key: 'governance',
                   label: '机构治理',
@@ -2035,15 +2050,15 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
                     <InstitutionConfigurationPanel
                       auth={auth}
                       cidNumber={inst.cidNumber}
-                      canWrite={canWrite}
+                      canWrite={governanceWritable}
                       onSubmitted={load}
                     />
                   ),
                 }]
               : []),
-            {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={canWrite}/>},
-            {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={canWrite}/>},
-            {key:'representative',label:'法定代表人',content:<RepresentativeView auth={auth} cidNumber={inst.cidNumber} canWrite={canWrite} institution={inst}/>},
+            {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/>},
+            {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/>},
+            {key:'representative',label:'法定代表人',content:<RepresentativeView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable} institution={inst}/>},
             { key: 'accounts', label: '账户列表', badge: accounts.length, content: <InstitutionAccounts auth={auth}
               cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={load} /> },
             { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },

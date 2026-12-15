@@ -1,0 +1,1766 @@
+{
+  "common": {
+    "comment": "机构通用岗位 / Common institution roles",
+    "roles": [
+      {
+        "role_code": "LR",
+        "seats": {
+          "min": 1,
+          "max": 1,
+          "allow_vacancy": true
+        },
+        "selection_method": "institution_and_registry",
+        "role_name": "法定代表人",
+        "role_name_zh": "法定代表人",
+        "role_name_en": "Legal Representative"
+      },
+      {
+        "role_code": "SYSTEM_ADINISTRATOR",
+        "seats": {
+          "min": 0,
+          "max": null
+        },
+        "selection_method": "institution_and_registry",
+        "role_name": "系统管理员",
+        "role_name_zh": "系统管理员",
+        "role_name_en": "System Administrator"
+      },
+      {
+        "role_code": "ACCOUNT_ADMINISTRATOR",
+        "seats": {
+          "min": 3,
+          "max": null,
+          "allow_vacancy": true
+        },
+        "selection_method": "institution_governance",
+        "role_name": "账户管理员",
+        "role_name_zh": "账户管理员",
+        "role_name_en": "Account Administrator"
+      }
+    ]
+  },
+  "government": {
+    "comment": "政府 / Government",
+    "groups": [
+      {
+        "comment": "联邦政府 / Federal Government",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "PRS"
+            ],
+            "roles": [
+              {
+                "role_code": "PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1,
+                  "allow_vacancy": true
+                },
+                "selection_method": "popular_election",
+                "role_name": "总统",
+                "role_name_zh": "总统",
+                "role_name_en": "President"
+              },
+              {
+                "role_code": "VICE_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副总统",
+                "role_name_zh": "副总统",
+                "role_name_en": "Vice President"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "FSC",
+              "FIB",
+              "FSS",
+              "FPR",
+              "FRG",
+              "NGB",
+              "FDA"
+            ],
+            "roles": [
+              {
+                "role_code": "BUREAU_DIRECTOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1,
+                  "allow_vacancy": true
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "局长",
+                "role_name_zh": "局长",
+                "role_name_en": "Director"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "MFA",
+              "MDF",
+              "MHS",
+              "MCW",
+              "MHU",
+              "MAG",
+              "MCM",
+              "MFT",
+              "MEN",
+              "MTR"
+            ],
+            "roles": [
+              {
+                "role_code": "SECRETARY",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "部长",
+                "role_name_zh": "部长",
+                "role_name_en": "Secretary"
+              },
+              {
+                "role_code": "DEPUTY_SECRETARY",
+                "seats": {
+                  "min": 0,
+                  "max": 3
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副部长",
+                "role_name_zh": "副部长",
+                "role_name_en": "Deputy Secretary"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "ARM",
+              "NAV",
+              "AIR",
+              "SPF"
+            ],
+            "roles": [
+              {
+                "role_code": "SECRETARY",
+                "seats": {
+                  "min": 1,
+                  "max": 1,
+                  "allow_vacancy": true
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "部长",
+                "role_name_zh": "部长",
+                "role_name_en": "Secretary"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "JOS"
+            ],
+            "roles": [
+              {
+                "role_code": "CHIEF_OF_GENERAL_STAFF",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "总参谋长",
+                "role_name_zh": "总参谋长",
+                "role_name_en": "Chief of the General Staff"
+              },
+              {
+                "role_code": "DEPUTY_CHIEF_OF_GENERAL_STAFF",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副总参谋长",
+                "role_name_zh": "副总参谋长",
+                "role_name_en": "Deputy Chief of the General Staff"
+              },
+              {
+                "role_code": "CHIEF_OF_STAFF",
+                "seats": {
+                  "min": 5,
+                  "max": 5
+                },
+                "selection_method": "ex_officio",
+                "role_name": "参谋长",
+                "role_name_zh": "参谋长",
+                "role_name_en": "Chief of Staff"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "ARC",
+              "NVC",
+              "AFC",
+              "SFC",
+              "NGC"
+            ],
+            "roles": [
+              {
+                "role_code": "COMMANDER",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "司令员",
+                "role_name_zh": "司令员",
+                "role_name_en": "Commander"
+              },
+              {
+                "role_code": "DEPUTY_COMMANDER",
+                "seats": {
+                  "min": 2,
+                  "max": 2
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副司令员",
+                "role_name_zh": "副司令员",
+                "role_name_en": "Deputy Commander"
+              }
+            ]
+          }
+        ],
+        "by_institution_cid": {
+          "ZS001-FRG07-249474503-2026": [
+            {
+              "role_code": "FEDERAL_REGISTRY_COMMISSIONER",
+              "seats": {
+                "min": 0,
+                "max": null,
+                "allow_vacancy": true
+              },
+              "selection_method": "nomination_appointment",
+              "role_name": "联邦注册局专员",
+              "role_name_zh": "联邦注册局专员",
+              "role_name_en": "Federal Registry Commissioner"
+            }
+          ]
+        }
+      },
+      {
+        "comment": "省政府及直属厅 / Provincial governments and departments",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "PGV"
+            ],
+            "roles": [
+              {
+                "role_code": "GOVERNOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "省长",
+                "role_name_zh": "省长",
+                "role_name_en": "Governor"
+              },
+              {
+                "role_code": "LIEUTENANT_GOVERNOR",
+                "seats": {
+                  "min": 2,
+                  "max": 2
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副省长",
+                "role_name_zh": "副省长",
+                "role_name_en": "Lieutenant Governor"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "PDF",
+              "PHS",
+              "PCW",
+              "PHU",
+              "PAG",
+              "PCM",
+              "PFT",
+              "PEN",
+              "PTR"
+            ],
+            "roles": [
+              {
+                "role_code": "DEPARTMENT_SECRETARY",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "厅长",
+                "role_name_zh": "厅长",
+                "role_name_en": "Department Secretary"
+              },
+              {
+                "role_code": "DEPUTY_DEPARTMENT_SECRETARY",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副厅长",
+                "role_name_zh": "副厅长",
+                "role_name_en": "Deputy Department Secretary"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "市政府、自治委员会及直属局 / City governments, self-government committees and bureaus",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "CGOV"
+            ],
+            "roles": [
+              {
+                "role_code": "MAYOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "市长",
+                "role_name_zh": "市长",
+                "role_name_en": "Mayor"
+              },
+              {
+                "role_code": "DEPUTY_MAYOR",
+                "seats": {
+                  "min": 0,
+                  "max": 5
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副市长",
+                "role_name_zh": "副市长",
+                "role_name_en": "Deputy Mayor"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "CSLF"
+            ],
+            "roles": [
+              {
+                "role_code": "CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "主席",
+                "role_name_zh": "主席",
+                "role_name_en": "Chair"
+              },
+              {
+                "role_code": "VICE_CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副主席",
+                "role_name_zh": "副主席",
+                "role_name_en": "Vice Chair"
+              },
+              {
+                "role_code": "COMMITTEE_MEMBER",
+                "seats": {
+                  "min": 0,
+                  "max": null,
+                  "allocation": "one_per_town"
+                },
+                "selection_method": "popular_election",
+                "role_name": "委员",
+                "role_name_zh": "委员",
+                "role_name_en": "Committee Member"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "CDEF",
+              "CHSC",
+              "CPOL",
+              "CCWF",
+              "CHUD",
+              "CAGR",
+              "CCOM",
+              "CFIN",
+              "CENR",
+              "CTRN"
+            ],
+            "roles": [
+              {
+                "role_code": "BUREAU_DIRECTOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1,
+                  "allow_vacancy": true
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "局长",
+                "role_name_zh": "局长",
+                "role_name_en": "Director"
+              },
+              {
+                "role_code": "DEPUTY_BUREAU_DIRECTOR",
+                "seats": {
+                  "min": 0,
+                  "max": 3
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副局长",
+                "role_name_zh": "副局长",
+                "role_name_en": "Deputy Director"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "CREG"
+            ],
+            "roles": [
+              {
+                "role_code": "BUREAU_DIRECTOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1,
+                  "allow_vacancy": true
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "局长",
+                "role_name_zh": "局长",
+                "role_name_en": "Director"
+              },
+              {
+                "role_code": "DEPUTY_BUREAU_DIRECTOR",
+                "seats": {
+                  "min": 0,
+                  "max": 3
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副局长",
+                "role_name_zh": "副局长",
+                "role_name_en": "Deputy Director"
+              },
+              {
+                "role_code": "CITY_REGISTRY_COMMISSIONER",
+                "seats": {
+                  "min": 0,
+                  "max": null
+                },
+                "selection_method": "institution_governance",
+                "role_name": "市注册局专员",
+                "role_name_zh": "市注册局专员",
+                "role_name_en": "City Registry Commissioner"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "镇政府、自治委员会及直属科 / Town governments, self-government committees and sections",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "TGOV"
+            ],
+            "roles": [
+              {
+                "role_code": "TOWN_MAYOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "镇长",
+                "role_name_zh": "镇长",
+                "role_name_en": "Mayor"
+              },
+              {
+                "role_code": "TOWN_VICE_MAYOR",
+                "seats": {
+                  "min": 0,
+                  "max": 2
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副镇长",
+                "role_name_zh": "副镇长",
+                "role_name_en": "Vice Mayor"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "TSLF"
+            ],
+            "roles": [
+              {
+                "role_code": "CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "主席",
+                "role_name_zh": "主席",
+                "role_name_en": "Chair"
+              },
+              {
+                "role_code": "VICE_CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副主席",
+                "role_name_zh": "副主席",
+                "role_name_en": "Vice Chair"
+              },
+              {
+                "role_code": "COMMITTEE_MEMBER",
+                "seats": {
+                  "min": 11,
+                  "max": 11
+                },
+                "selection_method": "popular_election",
+                "role_name": "委员",
+                "role_name_zh": "委员",
+                "role_name_en": "Committee Member"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "TCWF",
+              "THUD",
+              "TAGR",
+              "TFIN",
+              "TDEF",
+              "THSC",
+              "TCOM",
+              "TENR",
+              "TTRN",
+              "TPOL"
+            ],
+            "roles": [
+              {
+                "role_code": "SECTION_CHIEF",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "科长",
+                "role_name_zh": "科长",
+                "role_name_en": "Section Chief"
+              },
+              {
+                "role_code": "DEPUTY_SECTION_CHIEF",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副科长",
+                "role_name_zh": "副科长",
+                "role_name_en": "Deputy Section Chief"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "judiciary": {
+    "comment": "司法 / Judiciary",
+    "groups": [
+      {
+        "comment": "国家司法院 / National Judicial Yuan",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "NJD"
+            ],
+            "roles": [
+              {
+                "role_code": "JUDICIAL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "院长",
+                "role_name_zh": "院长",
+                "role_name_en": "President of the Judicial Yuan"
+              },
+              {
+                "role_code": "DEPUTY_JUDICIAL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副院长",
+                "role_name_zh": "副院长",
+                "role_name_en": "Deputy President of the Judicial Yuan"
+              },
+              {
+                "role_code": "CHIEF_JUSTICE",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "首席大法官",
+                "role_name_zh": "首席大法官",
+                "role_name_en": "Chief Justice"
+              },
+              {
+                "role_code": "DEPUTY_CHIEF_JUSTICE",
+                "seats": {
+                  "min": 2,
+                  "max": 2
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "次席大法官",
+                "role_name_zh": "次席大法官",
+                "role_name_en": "Deputy Chief Justice"
+              },
+              {
+                "role_code": "JUSTICE",
+                "seats": {
+                  "min": 5,
+                  "max": 5
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "大法官",
+                "role_name_zh": "大法官",
+                "role_name_en": "Associate Justice"
+              },
+              {
+                "role_code": "CONSTITUTION_GUARD",
+                "seats": {
+                  "min": 7,
+                  "max": 7
+                },
+                "selection_method": "popular_election",
+                "role_name": "护宪大法官",
+                "role_name_zh": "护宪大法官",
+                "role_name_en": "Constitution Guard Justice"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "省联邦司法院 / Provincial Judicial Yuans",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "PJD"
+            ],
+            "roles": [
+              {
+                "role_code": "JUDICIAL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "院长",
+                "role_name_zh": "院长",
+                "role_name_en": "President of the Judicial Yuan"
+              },
+              {
+                "role_code": "DEPUTY_JUDICIAL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副院长",
+                "role_name_zh": "副院长",
+                "role_name_en": "Deputy President of the Judicial Yuan"
+              },
+              {
+                "role_code": "CHIEF_JUSTICE",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "首席大法官",
+                "role_name_zh": "首席大法官",
+                "role_name_en": "Chief Justice"
+              },
+              {
+                "role_code": "DEPUTY_CHIEF_JUSTICE",
+                "seats": {
+                  "min": 3,
+                  "max": 3
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "次席大法官",
+                "role_name_zh": "次席大法官",
+                "role_name_en": "Deputy Chief Justice"
+              },
+              {
+                "role_code": "JUSTICE",
+                "seats": {
+                  "min": 5,
+                  "max": 5
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "大法官",
+                "role_name_zh": "大法官",
+                "role_name_en": "Associate Justice"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "市、镇司法机构 / City and town judicial institutions",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "CJUD"
+            ],
+            "roles": [
+              {
+                "role_code": "JUDICIAL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "院长",
+                "role_name_zh": "院长",
+                "role_name_en": "President of the Judicial Yuan"
+              },
+              {
+                "role_code": "DEPUTY_JUDICIAL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副院长",
+                "role_name_zh": "副院长",
+                "role_name_en": "Deputy President of the Judicial Yuan"
+              },
+              {
+                "role_code": "CHIEF_JUSTICE",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "首席大法官",
+                "role_name_zh": "首席大法官",
+                "role_name_en": "Chief Justice"
+              },
+              {
+                "role_code": "DEPUTY_CHIEF_JUSTICE",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "次席大法官",
+                "role_name_zh": "次席大法官",
+                "role_name_en": "Deputy Chief Justice"
+              },
+              {
+                "role_code": "JUSTICE",
+                "seats": {
+                  "min": 3,
+                  "max": 3
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "大法官",
+                "role_name_zh": "大法官",
+                "role_name_en": "Associate Justice"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "TJUD"
+            ],
+            "roles": []
+          }
+        ]
+      }
+    ]
+  },
+  "legislature": {
+    "comment": "立法 / Legislature",
+    "groups": [
+      {
+        "comment": "国家立法院及两院 / National Legislative Yuan and chambers",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "NLG"
+            ],
+            "roles": [
+              {
+                "role_code": "LEGISLATIVE_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "院长",
+                "role_name_zh": "院长",
+                "role_name_en": "President of the Legislative Yuan"
+              },
+              {
+                "role_code": "DEPUTY_LEGISLATIVE_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副院长",
+                "role_name_zh": "副院长",
+                "role_name_en": "Deputy President of the Legislative Yuan"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "NSN"
+            ],
+            "roles": [
+              {
+                "role_code": "SENATE_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "参议长",
+                "role_name_zh": "参议长",
+                "role_name_en": "President of the Senate"
+              },
+              {
+                "role_code": "SENATE_PRESIDENT_PRO_TEMPORE",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副参议长",
+                "role_name_zh": "副参议长",
+                "role_name_en": "President Pro Tempore"
+              },
+              {
+                "role_code": "SENATOR",
+                "seats": {
+                  "min": 105,
+                  "max": 155
+                },
+                "selection_method": "popular_election",
+                "role_name": "参议员",
+                "role_name_zh": "参议员",
+                "role_name_en": "Senator"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "NRP"
+            ],
+            "roles": [
+              {
+                "role_code": "HOUSE_SPEAKER",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "众议长",
+                "role_name_zh": "众议长",
+                "role_name_en": "Speaker of the House"
+              },
+              {
+                "role_code": "HOUSE_SPEAKER_PRO_TEMPORE",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副众议长",
+                "role_name_zh": "副众议长",
+                "role_name_en": "Speaker Pro Tempore"
+              },
+              {
+                "role_code": "REPRESENTATIVE",
+                "seats": {
+                  "min": 305,
+                  "max": 355
+                },
+                "selection_method": "popular_election",
+                "role_name": "众议员",
+                "role_name_zh": "众议员",
+                "role_name_en": "Representative"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "省联邦立法院及两院 / Provincial Legislative Yuans and chambers",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "PLG"
+            ],
+            "roles": [
+              {
+                "role_code": "LEGISLATIVE_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "院长",
+                "role_name_zh": "院长",
+                "role_name_en": "President of the Legislative Yuan"
+              },
+              {
+                "role_code": "DEPUTY_LEGISLATIVE_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副院长",
+                "role_name_zh": "副院长",
+                "role_name_en": "Deputy President of the Legislative Yuan"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "PSN"
+            ],
+            "roles": [
+              {
+                "role_code": "SENATE_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "参议长",
+                "role_name_zh": "参议长",
+                "role_name_en": "President of the Senate"
+              },
+              {
+                "role_code": "SENATE_PRESIDENT_PRO_TEMPORE",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副参议长",
+                "role_name_zh": "副参议长",
+                "role_name_en": "President Pro Tempore"
+              },
+              {
+                "role_code": "SENATOR",
+                "seats": {
+                  "min": 0,
+                  "max": null,
+                  "allocation": "one_per_city"
+                },
+                "selection_method": "popular_election",
+                "role_name": "参议员",
+                "role_name_zh": "参议员",
+                "role_name_en": "Senator"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "PRP"
+            ],
+            "roles": [
+              {
+                "role_code": "HOUSE_SPEAKER",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "众议长",
+                "role_name_zh": "众议长",
+                "role_name_en": "Speaker of the House"
+              },
+              {
+                "role_code": "HOUSE_SPEAKER_PRO_TEMPORE",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副众议长",
+                "role_name_zh": "副众议长",
+                "role_name_en": "Speaker Pro Tempore"
+              },
+              {
+                "role_code": "REPRESENTATIVE",
+                "seats": {
+                  "min": 0,
+                  "max": null,
+                  "allocation": "population_per_city"
+                },
+                "selection_method": "popular_election",
+                "role_name": "众议员",
+                "role_name_zh": "众议员",
+                "role_name_en": "Representative"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "市公民立法委员会 / City citizen legislative committees",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "CLEG"
+            ],
+            "roles": [
+              {
+                "role_code": "CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "主席",
+                "role_name_zh": "主席",
+                "role_name_en": "Chair"
+              },
+              {
+                "role_code": "VICE_CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副主席",
+                "role_name_zh": "副主席",
+                "role_name_en": "Vice Chair"
+              },
+              {
+                "role_code": "COMMITTEE_MEMBER",
+                "seats": {
+                  "min": 0,
+                  "max": null,
+                  "allocation": "population_per_town"
+                },
+                "selection_method": "popular_election",
+                "role_name": "委员",
+                "role_name_zh": "委员",
+                "role_name_en": "Committee Member"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "oversight": {
+    "comment": "监察 / Oversight",
+    "groups": [
+      {
+        "comment": "国家监察院及直属署 / National Control Yuan and agencies",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "NSP"
+            ],
+            "roles": [
+              {
+                "role_code": "CONTROL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "院长",
+                "role_name_zh": "院长",
+                "role_name_en": "President of the Control Yuan"
+              },
+              {
+                "role_code": "DEPUTY_CONTROL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副院长",
+                "role_name_zh": "副院长",
+                "role_name_en": "Deputy President of the Control Yuan"
+              },
+              {
+                "role_code": "CHIEF_SUPERVISOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "首席监察官",
+                "role_name_zh": "首席监察官",
+                "role_name_en": "Chief Supervisor"
+              },
+              {
+                "role_code": "DEPUTY_CHIEF_SUPERVISOR",
+                "seats": {
+                  "min": 3,
+                  "max": 3
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "次席监察官",
+                "role_name_zh": "次席监察官",
+                "role_name_en": "Deputy Chief Supervisor"
+              },
+              {
+                "role_code": "SUPERVISOR",
+                "seats": {
+                  "min": 7,
+                  "max": 7
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "监察官",
+                "role_name_zh": "监察官",
+                "role_name_en": "Supervisor"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "FAC",
+              "FIV"
+            ],
+            "roles": [
+              {
+                "role_code": "AGENCY_DIRECTOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "署长",
+                "role_name_zh": "署长",
+                "role_name_en": "Director"
+              },
+              {
+                "role_code": "DEPUTY_AGENCY_DIRECTOR",
+                "seats": {
+                  "min": 6,
+                  "max": 6
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副署长",
+                "role_name_zh": "副署长",
+                "role_name_en": "Deputy Director"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "FAU"
+            ],
+            "roles": [
+              {
+                "role_code": "AGENCY_DIRECTOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "署长",
+                "role_name_zh": "署长",
+                "role_name_en": "Director"
+              },
+              {
+                "role_code": "DEPUTY_AGENCY_DIRECTOR",
+                "seats": {
+                  "min": 2,
+                  "max": 2
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副署长",
+                "role_name_zh": "副署长",
+                "role_name_en": "Deputy Director"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "省联邦监察院 / Provincial Control Yuans",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "PSP"
+            ],
+            "roles": [
+              {
+                "role_code": "CONTROL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "院长",
+                "role_name_zh": "院长",
+                "role_name_en": "President of the Control Yuan"
+              },
+              {
+                "role_code": "DEPUTY_CONTROL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副院长",
+                "role_name_zh": "副院长",
+                "role_name_en": "Deputy President of the Control Yuan"
+              },
+              {
+                "role_code": "CHIEF_SUPERVISOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "首席监察官",
+                "role_name_zh": "首席监察官",
+                "role_name_en": "Chief Supervisor"
+              },
+              {
+                "role_code": "DEPUTY_CHIEF_SUPERVISOR",
+                "seats": {
+                  "min": 3,
+                  "max": 3
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "次席监察官",
+                "role_name_zh": "次席监察官",
+                "role_name_en": "Deputy Chief Supervisor"
+              },
+              {
+                "role_code": "SUPERVISOR",
+                "seats": {
+                  "min": 5,
+                  "max": 5
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "监察官",
+                "role_name_zh": "监察官",
+                "role_name_en": "Supervisor"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "市、镇监察机构 / City and town oversight institutions",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "CSUP"
+            ],
+            "roles": [
+              {
+                "role_code": "CONTROL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "院长",
+                "role_name_zh": "院长",
+                "role_name_en": "President of the Control Yuan"
+              },
+              {
+                "role_code": "DEPUTY_CONTROL_YUAN_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "副院长",
+                "role_name_zh": "副院长",
+                "role_name_en": "Deputy President of the Control Yuan"
+              },
+              {
+                "role_code": "CHIEF_SUPERVISOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "首席监察官",
+                "role_name_zh": "首席监察官",
+                "role_name_en": "Chief Supervisor"
+              },
+              {
+                "role_code": "DEPUTY_CHIEF_SUPERVISOR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "次席监察官",
+                "role_name_zh": "次席监察官",
+                "role_name_en": "Deputy Chief Supervisor"
+              },
+              {
+                "role_code": "SUPERVISOR",
+                "seats": {
+                  "min": 3,
+                  "max": 3
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "监察官",
+                "role_name_zh": "监察官",
+                "role_name_en": "Supervisor"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "TSUP"
+            ],
+            "roles": []
+          }
+        ]
+      }
+    ]
+  },
+  "education": {
+    "comment": "教育 / Education",
+    "groups": [
+      {
+        "comment": "国家公民教育委员会 / National Citizen Education Committee",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "NED"
+            ],
+            "roles": [
+              {
+                "role_code": "CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "主席",
+                "role_name_zh": "主席",
+                "role_name_en": "Chair"
+              },
+              {
+                "role_code": "VICE_CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副主席",
+                "role_name_zh": "副主席",
+                "role_name_en": "Vice Chair"
+              },
+              {
+                "role_code": "COMMITTEE_MEMBER",
+                "seats": {
+                  "min": 105,
+                  "max": 155,
+                  "allocation": "national_education_representation"
+                },
+                "selection_method": "indirect_election",
+                "role_name": "委员",
+                "role_name_zh": "委员",
+                "role_name_en": "Committee Member"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "市公民教育委员会 / City citizen education committees",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "CEDU"
+            ],
+            "roles": [
+              {
+                "role_code": "CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "主席",
+                "role_name_zh": "主席",
+                "role_name_en": "Chair"
+              },
+              {
+                "role_code": "VICE_CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副主席",
+                "role_name_zh": "副主席",
+                "role_name_en": "Vice Chair"
+              },
+              {
+                "role_code": "COMMITTEE_MEMBER",
+                "seats": {
+                  "min": 15,
+                  "max": 15
+                },
+                "selection_method": "popular_election",
+                "role_name": "委员",
+                "role_name_zh": "委员",
+                "role_name_en": "Committee Member"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "comment": "学校公民教育委员会 / School citizen education committees",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "GUN",
+              "SUN",
+              "JUN"
+            ],
+            "roles": [
+              {
+                "role_code": "CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "主席",
+                "role_name_zh": "主席",
+                "role_name_en": "Chair"
+              },
+              {
+                "role_code": "VICE_CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副主席",
+                "role_name_zh": "副主席",
+                "role_name_en": "Vice Chair"
+              },
+              {
+                "role_code": "COMMITTEE_MEMBER",
+                "seats": {
+                  "min": 15,
+                  "max": 15,
+                  "allocation": "university_constituencies"
+                },
+                "selection_method": "constituency_election",
+                "role_name": "委员",
+                "role_name_zh": "委员",
+                "role_name_en": "Committee Member"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "GSCH",
+              "SFSC",
+              "JSCH"
+            ],
+            "roles": [
+              {
+                "role_code": "CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "主席",
+                "role_name_zh": "主席",
+                "role_name_en": "Chair"
+              },
+              {
+                "role_code": "VICE_CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副主席",
+                "role_name_zh": "副主席",
+                "role_name_en": "Vice Chair"
+              },
+              {
+                "role_code": "COMMITTEE_MEMBER",
+                "seats": {
+                  "min": 11,
+                  "max": 11,
+                  "allocation": "school_constituencies"
+                },
+                "selection_method": "constituency_election",
+                "role_name": "委员",
+                "role_name_zh": "委员",
+                "role_name_en": "Committee Member"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "reserves": {
+    "comment": "储备 / Reserves",
+    "groups": [
+      {
+        "comment": "联合会议与国家储委会 / Joint meeting and National Reserve Committee",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "NRC"
+            ],
+            "roles": [
+              {
+                "role_code": "CHAIR",
+                "seats": {
+                  "min": 0,
+                  "max": null
+                },
+                "selection_method": null,
+                "role_name": "主席",
+                "role_name_zh": "主席",
+                "role_name_en": "Chair"
+              },
+              {
+                "role_code": "VICE_CHAIR",
+                "seats": {
+                  "min": 0,
+                  "max": null
+                },
+                "selection_method": null,
+                "role_name": "副主席",
+                "role_name_zh": "副主席",
+                "role_name_en": "Vice Chair"
+              },
+              {
+                "role_code": "COMMITTEE_MEMBER",
+                "seats": {
+                  "min": 15,
+                  "max": 19
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "委员",
+                "role_name_zh": "委员",
+                "role_name_en": "Committee Member"
+              }
+            ]
+          }
+        ],
+        "joint_meeting": [
+          {
+            "role_code": "JOINT_MEETING_CHAIR",
+            "seats": {
+              "min": 1,
+              "max": 1
+            },
+            "selection_method": "mutual_election",
+            "role_name": "联合会议主席",
+            "role_name_zh": "联合会议主席",
+            "role_name_en": "Joint Meeting Chair"
+          },
+          {
+            "role_code": "JOINT_MEETING_VICE_CHAIR",
+            "seats": {
+              "min": 2,
+              "max": 2
+            },
+            "selection_method": "mutual_election",
+            "role_name": "联合会议副主席",
+            "role_name_zh": "联合会议副主席",
+            "role_name_en": "Joint Meeting Vice Chair"
+          }
+        ]
+      },
+      {
+        "comment": "省储委会与省储行 / Provincial reserve committees and banks",
+        "by_institution_code": [
+          {
+            "institution_codes": [
+              "PRC"
+            ],
+            "roles": [
+              {
+                "role_code": "CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "主席",
+                "role_name_zh": "主席",
+                "role_name_en": "Chair"
+              },
+              {
+                "role_code": "VICE_CHAIR",
+                "seats": {
+                  "min": 2,
+                  "max": 2
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副主席",
+                "role_name_zh": "副主席",
+                "role_name_en": "Vice Chair"
+              },
+              {
+                "role_code": "COMMITTEE_MEMBER",
+                "seats": {
+                  "min": 5,
+                  "max": 9
+                },
+                "selection_method": "nomination_appointment",
+                "role_name": "委员",
+                "role_name_zh": "委员",
+                "role_name_en": "Committee Member"
+              }
+            ]
+          },
+          {
+            "institution_codes": [
+              "PRB"
+            ],
+            "roles": [
+              {
+                "role_code": "BANK_PRESIDENT",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "institution_governance",
+                "role_name": "行长",
+                "role_name_zh": "行长",
+                "role_name_en": "President"
+              },
+              {
+                "role_code": "BANK_VICE_PRESIDENT",
+                "seats": {
+                  "min": 2,
+                  "max": 2
+                },
+                "selection_method": "institution_governance",
+                "role_name": "副行长",
+                "role_name_zh": "副行长",
+                "role_name_en": "Vice President"
+              },
+              {
+                "role_code": "BOARD_CHAIR",
+                "seats": {
+                  "min": 1,
+                  "max": 1
+                },
+                "selection_method": "mutual_election",
+                "role_name": "董事长",
+                "role_name_zh": "董事长",
+                "role_name_en": "Board Chair"
+              },
+              {
+                "role_code": "DEPUTY_BOARD_CHAIR",
+                "seats": {
+                  "min": 2,
+                  "max": 2
+                },
+                "selection_method": "mutual_election",
+                "role_name": "副董事长",
+                "role_name_zh": "副董事长",
+                "role_name_en": "Deputy Board Chair"
+              },
+              {
+                "role_code": "DIRECTOR",
+                "seats": {
+                  "min": 9,
+                  "max": 9
+                },
+                "selection_method": "institution_governance",
+                "role_name": "董事",
+                "role_name_zh": "董事",
+                "role_name_en": "Board Director"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "institution_overrides": {
+    "comment": "基金会专属岗位 / Foundation-specific roles",
+    "by_institution_cid": {
+      "GZ018-SFGYR-201206100-2026": [
+        {
+          "role_code": "GENESIS_PRODUCT_MANAGER",
+          "seats": {
+            "min": 1,
+            "max": 1
+          },
+          "selection_method": "institution_governance",
+          "role_name": "创世产品经理",
+          "role_name_zh": "创世产品经理",
+          "role_name_en": "Genesis Product Manager"
+        },
+        {
+          "role_code": "GENESIS_PROGRAMMER",
+          "seats": {
+            "min": 1,
+            "max": 1
+          },
+          "selection_method": "institution_governance",
+          "role_name": "创世程序员",
+          "role_name_zh": "创世程序员",
+          "role_name_en": "Genesis Programmer"
+        }
+      ]
+    }
+  }
+}

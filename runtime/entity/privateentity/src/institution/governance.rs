@@ -129,7 +129,7 @@ impl<T: Config> Pallet<T> {
                     .collect::<BTreeMap<_, _>>();
                 // 受保护岗位的任职仍由既有治理/任免处理，登记只能透传未变更记录。 / The position of the protected position is still handled by the existing governance/appointment and dismissal, and the registration can only transmit the unchanged record.
                 let protected_role = primitives::institution_constraints::is_legal_representative_role(&change.role_code)
-                    || primitives::governance_skeleton::fixed_role_seats_by_identity(institution_code, cid_number.as_slice(), &change.role_code).is_some()
+                    || primitives::roles::fixed_role_range_by_identity(institution_code, cid_number.as_slice(), &change.role_code).is_some()
                     || (primitives::cid::country::citizenchain::is_citizenchain_foundation_identity(institution_code, cid_number.as_slice())
                         && primitives::cid::country::citizenchain::fixed_role(&change.role_code).is_some());
                 if protected_role {
@@ -438,24 +438,19 @@ impl<T: Config> Pallet<T> {
             if primitives::institution_constraints::is_legal_representative_role(
                 role_code.as_slice(),
             ) {
-                ensure!(assignments.len() <= 1, Error::<T>::FixedRoleSeatsMismatch);
+                ensure!(
+                    primitives::roles::LEGAL_REPRESENTATIVE.seats.contains(assignments.len()),
+                    Error::<T>::FixedRoleSeatsMismatch
+                );
             }
             if protected_foundation {
                 if let Some(fixed_role) =
                     primitives::cid::country::citizenchain::fixed_role(role_code.as_slice())
                 {
-                    let assignments_valid =
-                        if primitives::institution_constraints::is_legal_representative_role(
-                            role_code.as_slice(),
-                        ) {
-                            assignments.len() <= 1
-                        } else {
-                            assignments.len() == fixed_role.seats as usize
-                        };
                     ensure!(
                         role.role_status == InstitutionRoleStatus::Active
                             && role.role_name.as_slice() == fixed_role.role_name
-                            && assignments_valid,
+                            && fixed_role.contains_count(assignments.len()),
                         Error::<T>::FixedRoleSeatsMismatch
                     );
                 }
@@ -640,11 +635,31 @@ impl<T: Config> Pallet<T> {
         actor: CidNumberOf<T>,
         actor_role: RoleCodeOf,
         request: AppointmentRequest,
+        approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
     ) -> DispatchResult {
+        use entitybase::institution_governance::{
+            appointment_review_hash, appointment_message, appointment_quorum, approval_signers,
+        };
+        use engingcore::CitizenIdentityReader as _;
         let now = <T::TimeProvider as UnixTime>::now().as_secs();
         ensure!(request.expires_at > now, Error::<T>::StaleRegistrationState);
-        ensure!(Self::appointment_state_hash(&cid, &request.change) == Some(request.expected), Error::<T>::StaleRegistrationState);
-        ensure!(Self::can_appoint(&who, &cid, &actor, &actor_role, &request.change), Error::<T>::RegistryAuthorityDenied);
+        let signers = Self::appointment_signers(&who, &cid, &actor, &actor_role, &request.change)
+            .ok_or(Error::<T>::RegistryAuthorityDenied)?;
+        let target_hash = Self::appointment_state_hash(&cid, &request.change)
+            .ok_or(Error::<T>::StaleRegistrationState)?;
+        ensure!(appointment_review_hash(target_hash, &actor, &signers) == request.expected,
+            Error::<T>::StaleRegistrationState);
+        if signers.is_empty() {
+            ensure!(approvals.is_empty(), Error::<T>::InvalidRegistrationAction);
+        } else {
+            let genesis = frame_system::Pallet::<T>::block_hash(frame_system::pallet_prelude::BlockNumberFor::<T>::default());
+            let signed = approval_signers(&signers, &approvals, &who, &actor_role,
+                |wallet| T::CitizenIdentityReader::person_cid(wallet).map(|cid| cid.to_vec()),
+                |wallet, signer, sig| T::RegistryAuthority::verify_role_signature(wallet,
+                    &appointment_message(&genesis, &cid, &request, &signer.role, &signer.person), sig))
+                .ok_or(Error::<T>::PermissionDenied)?;
+            ensure!(appointment_quorum(&signers, &signed), Error::<T>::PermissionDenied);
+        }
         let next = crate::pallet::AppointmentRevision::<T>::get(&cid)
             .checked_add(1).ok_or(Error::<T>::RoleNonceOverflow)?;
         let reference = entitybase::institution_governance::registration_reference(
@@ -657,7 +672,10 @@ impl<T: Config> Pallet<T> {
             InstitutionAppointment::Administrator { previous, person } => {
                 Self::appoint_administrator(&cid, previous, person, reference)?;
             }
-            InstitutionAppointment::Commissioners { .. } | InstitutionAppointment::Government { .. } => {
+            InstitutionAppointment::Commissioners { .. } | InstitutionAppointment::Government { .. }
+            | InstitutionAppointment::GovernmentRoleMutation(..)
+            | InstitutionAppointment::GovernmentOffice { .. }
+            | InstitutionAppointment::GovernmentResidence { .. } => {
                 return Err(Error::<T>::RegistryAuthorityDenied.into());
             }
         }
@@ -666,14 +684,24 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    /// 核对当前专员是否能办理此任免。 / Check whether the current commissioner can submit this appointment.
-    pub fn can_appoint(
+    pub fn appointment_signers(
         who: &T::AccountId, cid: &CidNumberOf<T>, actor: &CidNumberOf<T>, role: &RoleCodeOf,
         change: &InstitutionAppointment,
-    ) -> bool {
-        matches!(change, InstitutionAppointment::Representative(_) | InstitutionAppointment::Administrator { .. })
-            && Institutions::<T>::get(cid).is_some_and(|info|
-                T::RegistryAuthority::can_appoint(who, actor, role, cid, info.institution_code))
+    ) -> Option<Vec<entitybase::institution_governance::ConfigurationSigner>> {
+        use entitybase::InstitutionRoleQuery as _;
+        use entitybase::institution_governance::configuration_threshold;
+        if !matches!(change, InstitutionAppointment::Representative(_) | InstitutionAppointment::Administrator { .. }) {
+            return None;
+        }
+        if actor == cid {
+            let state = Self::configuration_state(cid)?;
+            configuration_threshold(&state.signers)?;
+            return Self::is_active_assignment(actor, who, role)
+                .then_some(state.signers)
+                .filter(|signers| signers.iter().any(|signer| signer.role == role.as_slice()));
+        }
+        let info = Institutions::<T>::get(cid)?;
+        T::RegistryAuthority::can_appoint(who, actor, role, cid, info.institution_code).then(Vec::new)
     }
 
     pub(crate) fn appoint_representative(
@@ -706,6 +734,10 @@ impl<T: Config> Pallet<T> {
                 None
             }
         };
+        ensure!(
+            primitives::roles::LEGAL_REPRESENTATIVE.seats.contains(assignments.len()),
+            Error::<T>::FixedRoleSeatsMismatch
+        );
         Institutions::<T>::mutate(cid, |info| {
             if let Some(info) = info { info.legal_representative = representative; }
         });
@@ -768,138 +800,7 @@ impl<T: Config> Pallet<T> {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn apply_registration(
-        who: T::AccountId,
-        cid: CidNumberOf<T>,
-        action: entitybase::InstitutionRoleRegistration,
-        actor_cid: Vec<u8>,
-        actor_role: Vec<u8>,
-        expected_state_hash: [u8; 32],
-    ) -> DispatchResult {
-        let institution = Institutions::<T>::get(&cid).ok_or(Error::<T>::InstitutionNotFound)?;
-        ensure!(
-            crate::pallet::InstitutionRegistrarByCid::<T>::get(&cid)
-                .is_some_and(|registered| registered.as_slice() == actor_cid.as_slice()),
-            Error::<T>::RegistryAuthorityDenied
-        );
-        Self::ensure_lifecycle_institution_code(&institution.institution_code)?;
-        ensure!(
-            T::RegistryAuthority::can_register_institution_origin(
-                &who,
-                &actor_cid,
-                &actor_role,
-                &cid,
-                institution.institution_code
-            ),
-            Error::<T>::RegistryAuthorityDenied
-        );
-        ensure!(
-            Self::registration_state_hash(&cid)? == expected_state_hash,
-            Error::<T>::StaleRegistrationState
-        );
-        // 钱包维护与岗位配置是不同动作；登记方的原签名覆盖完整状态指纹。 / Wallet maintenance and role configuration are different actions; the registrant's original signature covers the complete state fingerprint.
-        let reference = entitybase::institution_governance::registration_reference(
-            crate::MODULE_TAG,
-            &(
-                &who,
-                &cid,
-                &action,
-                &actor_cid,
-                &actor_role,
-                expected_state_hash,
-            ),
-        );
-        let assignments = action.assignment_changes;
-        ensure!(
-            assignments.len() <= T::MaxRoleEntries::get() as usize,
-            Error::<T>::TooManyGovernanceChanges
-        );
-        ensure!(!assignments.is_empty(), Error::<T>::GovernanceResultEmpty);
-        with_transaction(|| {
-            let apply = || -> DispatchResult {
-                Self::apply_role_changes(
-                    institution.institution_code,
-                    cid.to_vec(),
-                    Vec::new(),
-                    assignments,
-                    None,
-                    reference.to_vec(),
-                    None,
-                    false,
-                )?;
-                if crate::pallet::InstitutionGovernanceThresholds::<T>::contains_key(&cid) {
-                    Self::ensure_registration_configuration(&cid)?;
-                }
-                Self::deposit_event(crate::pallet::Event::<T>::InstitutionRolesRegistered {
-                    cid_number: cid,
-                        submitter: who,
-                });
-                Ok(())
-            };
-            match apply() {
-                Ok(()) => TransactionOutcome::Commit(Ok(())),
-                Err(error) => TransactionOutcome::Rollback(Err(error)),
-            }
-        })
-    }
 
-    /// 阈值来自显式机构配置，按有效岗位票据校验；不由管理员钱包人数推导。 / The threshold comes from the explicit institutional configuration and is verified according to the valid position bill; it is not derived from the number of people in the administrator's wallet.
-    fn ensure_registration_configuration(cid: &CidNumberOf<T>) -> DispatchResult {
-        let info = Institutions::<T>::get(cid).ok_or(Error::<T>::InstitutionNotFound)?;
-        if entitybase::business_action::is_ordinary_institution(info.institution_code, cid) {
-            return Self::ensure_configuration(cid);
-        }
-        let threshold = crate::pallet::InstitutionGovernanceThresholds::<T>::get(cid)
-            .ok_or(Error::<T>::MissingInitialConfiguration)?;
-        let action = entitybase::BusinessActionId {
-            module_tag: crate::MODULE_TAG.to_vec(),
-            action_code: entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE,
-        };
-        let mut proposer = false;
-        let mut voters = 0u32;
-        let mut role_count = 0u32;
-        for (code, role) in
-            InstitutionRoles::<T>::iter_prefix(cid).take(T::MaxRoleEntries::get() as usize + 1)
-        {
-            role_count = role_count.saturating_add(1);
-            ensure!(
-                role_count <= T::MaxRoleEntries::get(),
-                Error::<T>::TooManyGovernanceChanges
-            );
-            let assignments = InstitutionRoleAssignments::<T>::get(cid, &code);
-            if role.role_status == InstitutionRoleStatus::Inactive {
-                ensure!(
-                    assignments.is_empty(),
-                    Error::<T>::InactiveRoleHasAssignments
-                );
-                continue;
-            }
-            let active = assignments
-                .iter()
-                .filter(|assignment| Self::is_assignment_effective(&role, assignment) && Self::has_person_binding(&assignment.person_cid))
-                .count() as u32;
-            let subject = RoleSubject {
-                cid_number: cid.to_vec(),
-                role_code: code.to_vec(),
-            };
-            if <Self as entitybase::InstitutionRoleAuthorizationQuery<T::AccountId>>::role_has_permission(&subject, &action, entitybase::RolePermissionOperation::Propose) {
-                proposer |= active > 0;
-            }
-            if <Self as entitybase::InstitutionRoleAuthorizationQuery<T::AccountId>>::role_has_permission(&subject, &action, entitybase::RolePermissionOperation::Vote) {
-                voters = voters.saturating_add(active);
-            }
-        }
-        ensure!(
-            proposer
-                && voters >= 2
-                && threshold > 0
-                && threshold <= voters
-                && u64::from(threshold).saturating_mul(2) > u64::from(voters),
-            Error::<T>::InvalidThreshold
-        );
-        Ok(())
-    }
 
     fn build_governance_assignments(
         cid_number: &CidNumberOf<T>,
@@ -999,15 +900,66 @@ impl<T: Config> Pallet<T> {
     ) -> DispatchResult {
         if role.term_required {
             ensure!(
-                term_start > 0 && term_end >= term_start,
+                primitives::roles::valid_assignment_term(true, term_start, term_end),
                 Error::<T>::InvalidAssignmentTerm
             );
         } else {
             ensure!(
-                term_start == 0 && term_end == 0,
+                primitives::roles::valid_assignment_term(false, term_start, term_end),
                 Error::<T>::UnexpectedAssignmentTerm
             );
         }
         Ok(())
+    }
+}
+
+impl<T: Config> Pallet<T> {
+    pub(crate) fn set_account_administrators(
+        cid: &CidNumberOf<T>,
+        targets: Vec<entitybase::InstitutionAssignmentTarget>,
+        reference: &[u8],
+    ) -> DispatchResult {
+        let spec = primitives::roles::ACCOUNT_ADMINISTRATOR;
+        ensure!(spec.seats.contains(targets.len()), Error::<T>::FixedRoleSeatsMismatch);
+        let code = RoleCodeOf::truncate_from(spec.role_code.as_bytes().to_vec());
+        let role = InstitutionRoleOf::<T> {
+            cid_number: cid.clone(),
+            role_code: code.clone(),
+            role_name: spec.role_name.as_bytes().to_vec().try_into().map_err(|_| Error::<T>::InvalidRoleName)?,
+            term_required: false,
+            role_status: InstitutionRoleStatus::Active,
+            seats: spec.capacity(T::MaxRoleEntries::get()),
+        };
+        let source = InstitutionAssignmentSource::InstitutionGovernance;
+        let normalized = targets.into_iter().map(|target| entitybase::InstitutionAssignmentTarget {
+            assignment_source: source,
+            assignment_source_ref: reference.to_vec(),
+            ..target
+        }).collect();
+        let assignments = Self::build_governance_assignments(
+            cid, &code, &role, normalized, Some((source, reference)),
+        )?;
+        InstitutionRoles::<T>::insert(cid, &code, role);
+        UsedRoleCodes::<T>::insert(cid, &code, true);
+        InstitutionRoleAssignments::<T>::insert(cid, &code, assignments);
+        Ok(())
+    }
+
+    /// 有效任职决定分母；钱包解绑不会降低所需签名人数。
+    pub fn account_administrator_roster(
+        cid: &CidNumberOf<T>,
+    ) -> Vec<(CidNumberOf<T>, [u8; 32])> {
+        let code = RoleCodeOf::truncate_from(primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR.to_vec());
+        let Some(role) = InstitutionRoles::<T>::get(cid, &code) else { return Vec::new() };
+        if role.cid_number != *cid || role.role_code != code || role.role_status != InstitutionRoleStatus::Active {
+            return Vec::new();
+        }
+        let rows = InstitutionRoleAssignments::<T>::get(cid, &code);
+        if rows.iter().any(|row| row.cid_number != *cid || row.role_code != code) {
+            return Vec::new();
+        }
+        rows.iter().filter(|row| Self::is_assignment_effective(&role, row))
+            .map(|row| (row.person_cid.clone(), sp_io::hashing::blake2_256(&codec::Encode::encode(row))))
+            .collect()
     }
 }

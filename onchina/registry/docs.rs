@@ -193,7 +193,7 @@ pub(crate) mod handler {
         }
     }
 
-    fn ensure_citizen_document_scope(
+    async fn ensure_citizen_document_scope(
         state: &AppState,
         auth_ctx: &onchina::authentication::login::AdminAuthContext,
         cid_number: &str,
@@ -240,6 +240,7 @@ pub(crate) mod handler {
                 "公民档案不在当前注册局办理范围内",
             ));
         }
+        crate::citizens::chain_identity::require_citizen_registrar(auth_ctx, cid_number, true).await?;
         Ok(record)
     }
 
@@ -252,7 +253,7 @@ pub(crate) mod handler {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        let record = match ensure_citizen_document_scope(&state, &ctx, cid_number.as_str()) {
+        let record = match ensure_citizen_document_scope(&state, &ctx, cid_number.as_str()).await {
             Ok(v) => v,
             Err(resp) => return resp,
         };
@@ -289,7 +290,7 @@ pub(crate) mod handler {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        let record = match ensure_citizen_document_scope(&state, &ctx, cid_number.as_str()) {
+        let record = match ensure_citizen_document_scope(&state, &ctx, cid_number.as_str()).await {
             Ok(v) => v,
             Err(resp) => return resp,
         };
@@ -444,7 +445,7 @@ pub(crate) mod handler {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        let record = match ensure_citizen_document_scope(&state, &ctx, cid_number.as_str()) {
+        let record = match ensure_citizen_document_scope(&state, &ctx, cid_number.as_str()).await {
             Ok(v) => v,
             Err(resp) => return resp,
         };
@@ -491,7 +492,7 @@ pub(crate) mod handler {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        let record = match ensure_citizen_document_scope(&state, &ctx, cid_number.as_str()) {
+        let record = match ensure_citizen_document_scope(&state, &ctx, cid_number.as_str()).await {
             Ok(v) => v,
             Err(resp) => return resp,
         };
@@ -571,7 +572,12 @@ pub(crate) mod handler {
                 .join(Uuid::new_v4().to_string());
             std::fs::create_dir(&root).unwrap();
             let cid = onchina::testing::person_for("CTZN", "registry-photo-fixture");
-            let institution = "GZ018-CREG00-000000001-2026";
+            let institution = format!(
+                "GD001-CREG{}-000000001-2026",
+                primitives::cid::number::checksum_char_m1("GD001CREG0000000012026", false),
+            );
+            let institution_for_db = institution.clone();
+            let (_, city_name, _) = onchina::codes::china::area_name_by_codes("GD", Some("001"), None).unwrap();
             let person = onchina::testing::person_cid();
             let account = format!("0x{}", "51".repeat(32));
             let token = "registry-photo-fixture-session";
@@ -579,6 +585,7 @@ pub(crate) mod handler {
             let account_for_db = account.clone();
             sandbox.db.with_client(move |conn| {
                 let now = Utc::now();
+                let institution = institution_for_db.as_str();
                 let binding = authentication::login::NodeInstitutionBinding {
                     binding_id: "photo-fixture-binding".into(),
                     candidate_id: "photo-fixture-candidate".into(),
@@ -592,7 +599,7 @@ pub(crate) mod handler {
                 let expires = now + chrono::Duration::minutes(10);
                 let session = serde_json::json!({
                     "walletEpoch":"1","personCid":person,"accountId":account_for_db,
-                    "institutionCode":"CREG","institutionCidNumber":institution,"adminLevel":"NATIONAL",
+                    "institutionCode":"CREG","institutionCidNumber":institution,"adminLevel":"CITY",
                     "familyName":"测","givenName":"试","capabilities":modules::capability::EMPTY,
                     "workspace":{"workspace_kind":"registry","workspace_title":"fixture",
                         "workspace_sections":[],"workspace_modules":[]},
@@ -627,90 +634,140 @@ pub(crate) mod handler {
             }
             let router = router.layer(Extension(root.clone()))
                 .with_state(onchina::testing::state_for(sandbox.db.clone(), module));
-            let path = format!("/api/admin/citizens/{cid}/documents");
-            let photo = hex::decode(concat!(
-                "89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02",
-                "0000000b4944415478da63fcff1f0003030200ee7e6cf70000000049454e44ae426082",
-            )).unwrap();
-            let upload = |field: &str, assertion: Option<&str>| {
-                let mut builder = Request::builder().method("POST").uri(&path)
-                    .header("authorization", format!("Bearer {token}"))
-                    .header("content-type", "multipart/form-data; boundary=photo-fixture");
-                if let Some(assertion) = assertion {
-                    builder = builder.header("x-passkey-assertion", assertion);
-                }
-                let mut body = b"--photo-fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
-                body.extend_from_slice(&photo);
-                body.extend_from_slice(format!(
-                    "\r\n--photo-fixture\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n证件照片\r\n--photo-fixture--\r\n"
-                ).as_bytes());
-                builder.body(Body::from(body)).unwrap()
+            use crate::citizens::chain_identity::TEST_CITIZEN_REGISTRAR;
+            use onchina::chain_identity::{FinalizedCidStatus, FinalizedCitizenIdentity};
+            let snapshot = FinalizedCitizenIdentity {
+                genesis_hash: [0; 32],
+                finalized_block_hash: [0; 32],
+                finalized_block_number: 1,
+                chain_now_seconds: 0,
+                cid_status: FinalizedCidStatus::Active,
+                registrar_cid_number: Some(institution.as_bytes().to_vec()),
+                commitment: None,
+                residence_province_code: b"GD".to_vec(),
+                residence_city_code: b"001".to_vec(),
+                account_id: None,
+                backups: None,
+                identity_version: 0,
+                supports_real_name: true,
+                real_name: None,
+                voting: None,
+                candidate: None,
             };
-            for (field, assertion, status) in [
-                ("documentType", Some("photo-upload"), StatusCode::BAD_REQUEST),
-                ("document_type", None, StatusCode::FORBIDDEN),
-            ] {
-                let response = router.clone().oneshot(upload(field, assertion)).await.unwrap();
-                assert_eq!(response.status(), status);
-                assert!(std::fs::read_dir(&root).unwrap().next().is_none());
-            }
-            let response = router.clone().oneshot(upload("document_type", Some("photo-upload"))).await.unwrap();
-            let status = response.status();
-            let uploaded: serde_json::Value = serde_json::from_slice(
-                &to_bytes(response.into_body(), 16_384).await.unwrap(),
-            ).unwrap();
-            assert_eq!(status, StatusCode::OK, "{uploaded}");
-            let id = uploaded["data"]["id"].as_u64().unwrap();
-            assert_eq!(uploaded["data"]["documentType"], "证件照片");
-            assert_eq!(uploaded["data"]["fileName"], "photo.png");
-            assert_eq!(uploaded["data"]["fileHash"], format!("0x{}", hex::encode(Sha256::digest(&photo))));
-            let stored = sandbox.db.get_citizen_document("GD", &cid, id).unwrap().unwrap();
-            let photo_path = std::path::Path::new(&stored.file_path);
-            assert_eq!(photo_path.parent().unwrap(), root.join("citizen-documents").join(&cid));
-            assert_eq!(std::fs::read(photo_path).unwrap(), photo);
-            assert_eq!(router.clone().oneshot(upload("document_type", Some("photo-upload")))
-                .await.unwrap().status(), StatusCode::FORBIDDEN);
-
-            let request = |method: &str, uri: &str, assertion: Option<&str>| {
-                let mut builder = Request::builder().method(method).uri(uri)
-                    .header("authorization", format!("Bearer {token}"));
-                if let Some(assertion) = assertion {
-                    builder = builder.header("x-passkey-assertion", assertion);
-                }
-                builder.body(Body::empty()).unwrap()
+            let context = authentication::login::AdminAuthContext {
+                wallet_epoch: "1".into(),
+                person_cid: onchina::testing::person_cid(),
+                account_id: account,
+                institution_cid_number: institution,
+                institution_code: "CREG".into(),
+                admin_level: Some("CITY".into()),
+                roles: vec![authentication::login::AdminRole {
+                    code: "CITY_REGISTRY_COMMISSIONER".into(),
+                    province: Some("广东省".into()),
+                    city: city_name.map(str::to_owned),
+                    town: None,
+                }],
+                family_name: "测".into(),
+                given_name: "试".into(),
+                scope_province_name: Some("广东省".into()),
+                scope_city_name: city_name.map(str::to_owned),
+                scope_town_name: None,
+                short_name: None,
             };
-            let response = router.clone().oneshot(request("GET", &path, None)).await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            let listing: serde_json::Value = serde_json::from_slice(
-                &to_bytes(response.into_body(), 16_384).await.unwrap(),
-            ).unwrap();
-            let documents = listing["data"].as_array().unwrap();
-            assert_eq!(documents.len(), 1);
-            for field in ["id", "documentType", "fileName", "fileSize", "fileHash"] {
-                assert_eq!(documents[0][field], uploaded["data"][field]);
-            }
-            let download = format!("{path}/{id}/download");
-            let response = router.clone().oneshot(request("GET", &download, None)).await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(to_bytes(response.into_body(), 4096).await.unwrap().as_ref(), photo.as_slice());
+            let scenario = TEST_CITIZEN_REGISTRAR.scope((cid.clone(), snapshot.clone()), async {
+                let path = format!("/api/admin/citizens/{cid}/documents");
+                let photo = hex::decode(concat!(
+                    "89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02",
+                    "0000000b4944415478da63fcff1f0003030200ee7e6cf70000000049454e44ae426082",
+                )).unwrap();
+                let upload = |field: &str, assertion: Option<&str>| {
+                    let mut builder = Request::builder().method("POST").uri(&path)
+                        .header("authorization", format!("Bearer {token}"))
+                        .header("content-type", "multipart/form-data; boundary=photo-fixture");
+                    if let Some(assertion) = assertion {
+                        builder = builder.header("x-passkey-assertion", assertion);
+                    }
+                    let mut body = b"--photo-fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
+                    body.extend_from_slice(&photo);
+                    body.extend_from_slice(format!(
+                        "\r\n--photo-fixture\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n证件照片\r\n--photo-fixture--\r\n"
+                    ).as_bytes());
+                    builder.body(Body::from(body)).unwrap()
+                };
+                for (field, assertion, status) in [
+                    ("documentType", Some("photo-upload"), StatusCode::BAD_REQUEST),
+                    ("document_type", None, StatusCode::FORBIDDEN),
+                ] {
+                    let response = router.clone().oneshot(upload(field, assertion)).await.unwrap();
+                    assert_eq!(response.status(), status);
+                    assert!(std::fs::read_dir(&root).unwrap().next().is_none());
+                }
+                let response = router.clone().oneshot(upload("document_type", Some("photo-upload"))).await.unwrap();
+                let status = response.status();
+                let uploaded: serde_json::Value = serde_json::from_slice(
+                    &to_bytes(response.into_body(), 16_384).await.unwrap(),
+                ).unwrap();
+                assert_eq!(status, StatusCode::OK, "{uploaded}");
+                let id = uploaded["data"]["id"].as_u64().unwrap();
+                assert_eq!(uploaded["data"]["documentType"], "证件照片");
+                assert_eq!(uploaded["data"]["fileName"], "photo.png");
+                assert_eq!(uploaded["data"]["fileHash"], format!("0x{}", hex::encode(Sha256::digest(&photo))));
+                let stored = sandbox.db.get_citizen_document("GD", &cid, id).unwrap().unwrap();
+                let photo_path = std::path::Path::new(&stored.file_path);
+                assert_eq!(photo_path.parent().unwrap(), root.join("citizen-documents").join(&cid));
+                assert_eq!(std::fs::read(photo_path).unwrap(), photo);
+                assert_eq!(router.clone().oneshot(upload("document_type", Some("photo-upload")))
+                    .await.unwrap().status(), StatusCode::FORBIDDEN);
 
-            let file = format!("{path}/{id}");
-            let response = router.clone().oneshot(request("DELETE", &file, Some("photo-delete"))).await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            assert!(!photo_path.exists());
-            assert!(sandbox.db.list_citizen_documents("GD", &cid).unwrap().is_empty());
-            assert_eq!(router.clone().oneshot(request("GET", &download, None))
-                .await.unwrap().status(), StatusCode::NOT_FOUND);
+                let request = |method: &str, uri: &str, assertion: Option<&str>| {
+                    let mut builder = Request::builder().method(method).uri(uri)
+                        .header("authorization", format!("Bearer {token}"));
+                    if let Some(assertion) = assertion {
+                        builder = builder.header("x-passkey-assertion", assertion);
+                    }
+                    builder.body(Body::empty()).unwrap()
+                };
+                let mut foreign = snapshot.clone();
+                foreign.registrar_cid_number = Some(primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes().to_vec());
+                let denied = TEST_CITIZEN_REGISTRAR.scope(
+                    (cid.clone(), foreign),
+                    router.clone().oneshot(request("GET", &path, None)),
+                ).await.unwrap();
+                assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+                let response = router.clone().oneshot(request("GET", &path, None)).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let listing: serde_json::Value = serde_json::from_slice(
+                    &to_bytes(response.into_body(), 16_384).await.unwrap(),
+                ).unwrap();
+                let documents = listing["data"].as_array().unwrap();
+                assert_eq!(documents.len(), 1);
+                for field in ["id", "documentType", "fileName", "fileSize", "fileHash"] {
+                    assert_eq!(documents[0][field], uploaded["data"][field]);
+                }
+                let download = format!("{path}/{id}/download");
+                let response = router.clone().oneshot(request("GET", &download, None)).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                assert_eq!(to_bytes(response.into_body(), 4096).await.unwrap().as_ref(), photo.as_slice());
 
-            sandbox.db.with_client(|conn| {
-                conn.batch_execute("ALTER TABLE document ADD CONSTRAINT fixture_reject_upload CHECK(file_size=0)")
-                    .map_err(|e| e.to_string())
-            }).unwrap();
-            let response = router.oneshot(upload("document_type", Some("photo-write-failure"))).await.unwrap();
-            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-            assert!(std::fs::read_dir(photo_path.parent().unwrap()).unwrap().next().is_none());
-            assert!(sandbox.db.list_citizen_documents("GD", &cid).unwrap().is_empty());
-            std::fs::remove_dir_all(root).unwrap();
+                let file = format!("{path}/{id}");
+                let response = router.clone().oneshot(request("DELETE", &file, Some("photo-delete"))).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                assert!(!photo_path.exists());
+                assert!(sandbox.db.list_citizen_documents("GD", &cid).unwrap().is_empty());
+                assert_eq!(router.clone().oneshot(request("GET", &download, None))
+                    .await.unwrap().status(), StatusCode::NOT_FOUND);
+
+                sandbox.db.with_client(|conn| {
+                    conn.batch_execute("ALTER TABLE document ADD CONSTRAINT fixture_reject_upload CHECK(file_size=0)")
+                        .map_err(|e| e.to_string())
+                }).unwrap();
+                let response = router.oneshot(upload("document_type", Some("photo-write-failure"))).await.unwrap();
+                assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+                assert!(std::fs::read_dir(photo_path.parent().unwrap()).unwrap().next().is_none());
+                assert!(sandbox.db.list_citizen_documents("GD", &cid).unwrap().is_empty());
+                std::fs::remove_dir_all(root).unwrap();
+            });
+            authentication::login::with_test_admin(token, context, scenario).await;
         }
     }
 }

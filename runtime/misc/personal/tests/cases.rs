@@ -2,11 +2,9 @@
 
 use super::*;
 use codec::{Decode, Encode};
-use engingcore::{STATUS_EXECUTED, STATUS_EXECUTION_FAILED, STATUS_REJECTED, STATUS_VOTING};
 use frame_support::{
     assert_noop, assert_ok,
     traits::{Currency, Hooks},
-    BoundedVec,
 };
 use sp_runtime::DispatchError;
 
@@ -15,7 +13,7 @@ const CREATE_FEE: Balance = 10; // calculate_onchain_fee(1000) = max(1000*0.001,
 const SEED_BALANCE: Balance = 5_000;
 
 fn process_pending_execution() {
-    <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
+    settle_next_block();
 }
 
 fn setup_creator_balance() -> AccountId32 {
@@ -74,14 +72,10 @@ fn close_failed_event_count(pid: u128) -> usize {
 }
 
 fn overwrite_create_proposal_fee(pid: u128, fee: Balance) {
-    let mut action = pallet::PendingPersonalCreate::<Test>::get(pid).expect("pending action");
-    action.fee = fee;
-    let mut data = alloc::vec::Vec::from(crate::MODULE_TAG);
-    data.push(crate::ACTION_CREATE);
-    data.extend_from_slice(&action.encode());
-    let bounded: BoundedVec<u8, <Test as engingcore::Config>::MaxProposalDataLen> =
-        BoundedVec::try_from(data).expect("proposal data fits");
-    engingcore::ProposalData::<Test>::insert(pid, bounded);
+    Operations::<Test>::mutate(pid, |op| {
+        let Action::Create(action, _) = &mut op.as_mut().expect("operation exists").action else { panic!("not create"); };
+        action.fee = fee;
+    });
 }
 
 // ─── 1. propose_create:写 Pending + reserve fee + 发事件 ───────────── / ─── 1. propose_create: Write Pending + reserve fee + issue event ─────────────
@@ -107,7 +101,7 @@ fn propose_create_uses_wallet_members_with_optional_name_notes() {
         let dq = proposed_account_id(&c, b"no-cid-personal");
 
         // 空姓名备注不影响创建。 / Empty name notes do not affect the creation.
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(c.clone()),
             name,
             admins,
@@ -126,7 +120,7 @@ fn propose_create_writes_pending_and_reserves_fee() {
         let name = account_name(b"alice-personal");
         let dq = proposed_account_id(&c, b"alice-personal");
 
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(c.clone()),
             name.clone(),
             admins.clone(),
@@ -144,11 +138,11 @@ fn propose_create_writes_pending_and_reserves_fee() {
         assert_eq!(pending_account.status, types::PersonalStatus::Pending);
         assert_eq!(pending_account.account_name, name);
         assert_eq!(
-            internalvote::PendingPersonalThresholds::<Test>::get(pid),
+            Personal::operations(pid).and_then(|op| match op.action { Action::Create(_, threshold) => Some(threshold), _ => None }),
             Some(2)
         );
         assert_eq!(
-            internalvote::InternalThresholdSnapshot::<Test>::get(pid),
+            Personal::operations(pid).map(|op| op.threshold),
             Some(3)
         );
         // creator_account_id 已被 reserve(amount + fee) / creator_account_id has been reserved(amount + fee)
@@ -159,8 +153,8 @@ fn propose_create_writes_pending_and_reserves_fee() {
         );
 
         // 投票引擎里提案在投票中 / The proposal in the voting engine is in the voting.
-        let proposal = engingcore::Pallet::<Test>::proposals(pid).expect("proposal exists");
-        assert_eq!(proposal.status, STATUS_VOTING);
+        let proposal = Personal::operations(pid).expect("proposal exists");
+        assert_eq!(proposal.status, OperationStatus::Signing);
     });
 }
 
@@ -175,7 +169,7 @@ fn create_executes_when_internal_vote_reaches_threshold() {
         let name = account_name(b"alice-personal");
         let dq = proposed_account_id(&c, b"alice-personal");
 
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(c.clone()),
             name,
             admins,
@@ -189,8 +183,8 @@ fn create_executes_when_internal_vote_reaches_threshold() {
         process_pending_execution();
 
         // 提案进入 EXECUTED / THE PROPOSAL ENTERS EXECUTED
-        let proposal = engingcore::Pallet::<Test>::proposals(pid).expect("proposal exists");
-        assert_eq!(proposal.status, STATUS_EXECUTED);
+        let proposal = Personal::operations(pid).expect("proposal exists");
+        assert_eq!(proposal.status, OperationStatus::Executed);
 
         // 多签账户激活,资金到位,Pending 已清 / Multi-sign account activation, funds in place, Pending has been cleared
         let dq_state = pallet::PersonalAccounts::<Test>::get(&dq).expect("active multisig");
@@ -201,7 +195,7 @@ fn create_executes_when_internal_vote_reaches_threshold() {
 
         let account_id = dq.clone();
         assert_eq!(
-            internalvote::ActivePersonalThresholds::<Test>::get(account_id),
+            ActiveThresholds::<Test>::get(account_id),
             Some(2)
         );
         assert_eq!(Balances::free_balance(&dq), CREATE_AMOUNT);
@@ -221,7 +215,7 @@ fn create_rejected_cleanup_releases_reserve_and_emits_event() {
         let name = account_name(b"alice-personal");
         let dq = proposed_account_id(&c, b"alice-personal");
 
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(c.clone()),
             name,
             admins,
@@ -230,11 +224,11 @@ fn create_rejected_cleanup_releases_reserve_and_emits_event() {
         ));
         let pid = last_proposal_id();
 
-        // 一票否决:全员通过制度下,只要有人反对就立刻进 STATUS_REJECTED / One-vote veto: All members pass the system. As long as someone objects, they will immediately enter STATUS_REJECTED.
+        // 一票否决:全员通过制度下,只要有人反对就立刻进 OperationStatus::Rejected / One-vote veto: All members pass the system. As long as someone objects, they will immediately enter OperationStatus::Rejected.
         assert_ok!(cast_no_votes(&admin_accounts[1..], 1, pid));
 
-        let proposal = engingcore::Pallet::<Test>::proposals(pid).expect("proposal exists");
-        assert_eq!(proposal.status, STATUS_REJECTED);
+        let proposal = Personal::operations(pid).expect("proposal exists");
+        assert_eq!(proposal.status, OperationStatus::Rejected);
 
         // 拒绝路径下 Executor 应已 cleanup,reserve 释放,storage 清空 / Executor under the rejected path should have been cleanup, reserve release, storage emptied
         assert_eq!(Balances::reserved_balance(&c), 0);
@@ -255,7 +249,7 @@ fn propose_create_rejects_duplicate_personal_account() {
         seed_active_multisig(&dq, &c, &[admin(0), admin(1), admin(2)], 500);
 
         assert_noop!(
-            Personal::propose_create(
+            Personal::create(
                 RuntimeOrigin::signed(c),
                 account_name(b"alice-personal"),
                 admins_vec(3),
@@ -273,7 +267,7 @@ fn propose_create_rejects_duplicate_personal_account() {
 fn propose_create_stores_regular_threshold_and_uses_all_admin_create_threshold() {
     new_test_ext().execute_with(|| {
         let c = setup_creator_balance();
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(c.clone()),
             account_name(b"derived-threshold"),
             admins_vec(3),
@@ -282,11 +276,11 @@ fn propose_create_stores_regular_threshold_and_uses_all_admin_create_threshold()
         ));
         let pid = last_proposal_id();
         assert_eq!(
-            internalvote::PendingPersonalThresholds::<Test>::get(pid),
+            Personal::operations(pid).and_then(|op| match op.action { Action::Create(_, threshold) => Some(threshold), _ => None }),
             Some(2)
         );
         assert_eq!(
-            internalvote::InternalThresholdSnapshot::<Test>::get(pid),
+            Personal::operations(pid).map(|op| op.threshold),
             Some(3)
         );
     });
@@ -296,7 +290,7 @@ fn propose_create_stores_regular_threshold_and_uses_all_admin_create_threshold()
 fn two_admin_personal_create_uses_two_of_two_for_regular_and_create_threshold() {
     new_test_ext().execute_with(|| {
         let c = setup_creator_balance();
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(c),
             account_name(b"two-admin"),
             admins_vec(2),
@@ -305,11 +299,11 @@ fn two_admin_personal_create_uses_two_of_two_for_regular_and_create_threshold() 
         ));
         let pid = last_proposal_id();
         assert_eq!(
-            internalvote::PendingPersonalThresholds::<Test>::get(pid),
+            Personal::operations(pid).and_then(|op| match op.action { Action::Create(_, threshold) => Some(threshold), _ => None }),
             Some(2)
         );
         assert_eq!(
-            internalvote::InternalThresholdSnapshot::<Test>::get(pid),
+            Personal::operations(pid).map(|op| op.threshold),
             Some(2)
         );
     });
@@ -318,12 +312,10 @@ fn two_admin_personal_create_uses_two_of_two_for_regular_and_create_threshold() 
 #[test]
 fn sixty_four_admin_personal_create_is_allowed_and_uses_full_create_threshold() {
     new_test_ext().execute_with(|| {
-        let institution_limit = <<Test as engingcore::Config>::MaxSnapshotVoters as frame_support::traits::Get<u32>>::get();
         let personal_limit = <<Test as Config>::MaxPersonalAccountAdmins as frame_support::traits::Get<u32>>::get();
-        assert_eq!(institution_limit, 1);
         assert_eq!(personal_limit, 64);
         let c = setup_creator_balance();
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(c),
             account_name(b"sixty-four-admins"),
             admins_vec(64),
@@ -332,21 +324,15 @@ fn sixty_four_admin_personal_create_is_allowed_and_uses_full_create_threshold() 
         ));
         let pid = last_proposal_id();
         assert_eq!(
-            internalvote::PendingPersonalThresholds::<Test>::get(pid),
+            Personal::operations(pid).and_then(|op| match op.action { Action::Create(_, threshold) => Some(threshold), _ => None }),
             Some(33)
         );
         assert_eq!(
-            internalvote::InternalThresholdSnapshot::<Test>::get(pid),
+            Personal::operations(pid).map(|op| op.threshold),
             Some(64)
         );
         assert_eq!(
-            engingcore::Pallet::<Test>::snapshot_admins_len(
-                pid,
-                engingcore::ProposalSubject::PersonalAccount(proposed_account_id(
-                    &creator_account_id(),
-                    b"sixty-four-admins"
-                ))
-            ),
+            Personal::operations(pid).map(|op| op.members.len() as u32),
             Some(64)
         );
     });
@@ -370,7 +356,7 @@ fn propose_create_rejects_duplicate_admins() {
         let dup_admins = admin_records(vec![admin(0), admin(1), admin(0)]); // admin(0) 重复 / Admin(0) repeat
 
         assert_noop!(
-            Personal::propose_create(
+            Personal::create(
                 RuntimeOrigin::signed(c),
                 account_name(b"dup"),
                 dup_admins,
@@ -390,7 +376,7 @@ fn propose_create_rejects_below_minimum_amount() {
         let c = setup_creator_balance();
         // MinCreateAmount = 111
         assert_noop!(
-            Personal::propose_create(
+            Personal::create(
                 RuntimeOrigin::signed(c),
                 account_name(b"too-small"),
                 admins_vec(3),
@@ -410,7 +396,7 @@ fn propose_create_rejects_reserved_and_protected_accounts() {
         set_protected_account(Some(protected));
 
         assert_noop!(
-            Personal::propose_create(
+            Personal::create(
                 RuntimeOrigin::signed(c.clone()),
                 account_name(b"protected-target"),
                 admins_vec(3),
@@ -422,7 +408,7 @@ fn propose_create_rejects_reserved_and_protected_accounts() {
 
         set_protected_account(Some(c.clone()));
         assert_noop!(
-            Personal::propose_create(
+            Personal::create(
                 RuntimeOrigin::signed(c),
                 account_name(b"protected-creator_account_id"),
                 admins_vec(3),
@@ -446,7 +432,7 @@ fn propose_close_writes_pending_and_blocks_concurrent() {
 
         let beneficiary_acc = beneficiary_account_id();
 
-        assert_ok!(Personal::propose_close(
+        assert_ok!(Personal::close(
             RuntimeOrigin::signed(admin(0)),
             dq.clone(),
             beneficiary_acc.clone(),
@@ -457,7 +443,7 @@ fn propose_close_writes_pending_and_blocks_concurrent() {
 
         // 第二次发起应被阻止 / The second initiation should be stopped.
         assert_noop!(
-            Personal::propose_close(RuntimeOrigin::signed(admin(1)), dq, beneficiary_acc,),
+            Personal::close(RuntimeOrigin::signed(admin(1)), dq, beneficiary_acc,),
             pallet::Error::<Test>::CloseAlreadyPending
         );
     });
@@ -474,7 +460,7 @@ fn close_executes_when_internal_vote_reaches_threshold() {
         seed_active_multisig(&dq, &c, &admins_acc, 1_000);
         let beneficiary_acc = beneficiary_account_id();
 
-        assert_ok!(Personal::propose_close(
+        assert_ok!(Personal::close(
             RuntimeOrigin::signed(admin(0)),
             dq.clone(),
             beneficiary_acc.clone(),
@@ -485,8 +471,8 @@ fn close_executes_when_internal_vote_reaches_threshold() {
         assert_ok!(cast_yes_votes(&admins_acc[1..], 2, pid));
         process_pending_execution();
 
-        let proposal = engingcore::Pallet::<Test>::proposals(pid).expect("proposal exists");
-        assert_eq!(proposal.status, STATUS_EXECUTED);
+        let proposal = Personal::operations(pid).expect("proposal exists");
+        assert_eq!(proposal.status, OperationStatus::Executed);
 
         // amount 1000 → fee = max(1, 10) = 10,beneficiary_account_id 收 990 / Amount 1000 → fee = max(1, 10) = 10,beneficiary_account_id receive 990
         assert_eq!(Balances::free_balance(&beneficiary_acc), 990);
@@ -495,9 +481,9 @@ fn close_executes_when_internal_vote_reaches_threshold() {
         assert!(!pallet::PersonalAccounts::<Test>::contains_key(&dq));
         assert!(!pallet::PendingCloseProposal::<Test>::contains_key(&dq));
         assert!(crate::AdminAccounts::<Test>::get(account_id.clone()).is_none());
-        assert!(internalvote::ActivePersonalThresholds::<Test>::get(account_id).is_none());
+        assert!(ActiveThresholds::<Test>::get(account_id).is_none());
 
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(c),
             account_name(b"close-active"),
             admins_vec(3),
@@ -519,7 +505,7 @@ fn propose_close_rejects_when_balance_below_minimum() {
         seed_active_multisig(&dq, &c, &admins_acc, 10);
 
         assert_noop!(
-            Personal::propose_close(
+            Personal::close(
                 RuntimeOrigin::signed(admin(0)),
                 dq,
                 beneficiary_account_id(),
@@ -538,7 +524,7 @@ fn propose_close_rejects_reserved_and_protected_beneficiary() {
         seed_active_multisig(&dq, &c, &admins_acc, 1_000);
 
         assert_noop!(
-            Personal::propose_close(
+            Personal::close(
                 RuntimeOrigin::signed(admin(0)),
                 dq.clone(),
                 AccountId32::new([0xAA; 32]),
@@ -549,7 +535,7 @@ fn propose_close_rejects_reserved_and_protected_beneficiary() {
         let protected = beneficiary_account_id();
         set_protected_account(Some(protected.clone()));
         assert_noop!(
-            Personal::propose_close(RuntimeOrigin::signed(admin(0)), dq, protected,),
+            Personal::close(RuntimeOrigin::signed(admin(0)), dq, protected,),
             pallet::Error::<Test>::InvalidBeneficiary
         );
     });
@@ -565,7 +551,7 @@ fn create_execution_failed_terminal_cleans_pending_and_emits_once() {
         let admin_accounts: alloc::vec::Vec<AccountId32> = (0..3u8).map(admin).collect();
         let dq = proposed_account_id(&c, b"exec-fail-create");
 
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(c.clone()),
             account_name(b"exec-fail-create"),
             admins,
@@ -582,8 +568,8 @@ fn create_execution_failed_terminal_cleans_pending_and_emits_once() {
         assert_ok!(cast_yes_votes(&admin_accounts[1..], 2, pid));
         process_pending_execution();
 
-        let proposal = engingcore::Pallet::<Test>::proposals(pid).expect("proposal exists");
-        assert_eq!(proposal.status, STATUS_EXECUTION_FAILED);
+        let proposal = Personal::operations(pid).expect("proposal exists");
+        assert_eq!(proposal.status, OperationStatus::Failed);
         assert_eq!(Balances::reserved_balance(&c), 0);
         assert!(!pallet::PendingPersonalCreate::<Test>::contains_key(pid));
         assert!(!pallet::PersonalAccounts::<Test>::contains_key(&dq));
@@ -601,7 +587,7 @@ fn close_execution_failed_terminal_keeps_account_and_clears_pending() {
         let admins_acc = vec![admin(0), admin(1), admin(2)];
         seed_active_multisig(&dq, &c, &admins_acc, 1_000);
 
-        assert_ok!(Personal::propose_close(
+        assert_ok!(Personal::close(
             RuntimeOrigin::signed(admin(0)),
             dq.clone(),
             beneficiary_account_id(),
@@ -612,8 +598,8 @@ fn close_execution_failed_terminal_keeps_account_and_clears_pending() {
         assert_ok!(cast_yes_votes(&admins_acc[1..], 2, pid));
         process_pending_execution();
 
-        let proposal = engingcore::Pallet::<Test>::proposals(pid).expect("proposal exists");
-        assert_eq!(proposal.status, STATUS_EXECUTION_FAILED);
+        let proposal = Personal::operations(pid).expect("proposal exists");
+        assert_eq!(proposal.status, OperationStatus::Failed);
         assert!(pallet::PersonalAccounts::<Test>::contains_key(&dq));
         assert!(!pallet::PendingCloseProposal::<Test>::contains_key(&dq));
         assert_eq!(close_failed_event_count(pid), 1);
@@ -629,7 +615,7 @@ fn propose_close_rejects_when_not_personal_account() {
         let stranger = AccountId32::new([0xCC; 32]);
 
         assert_noop!(
-            Personal::propose_close(
+            Personal::close(
                 RuntimeOrigin::signed(admin(0)),
                 stranger,
                 beneficiary_account_id(),
@@ -648,7 +634,7 @@ fn non_admin_cannot_propose_or_vote() {
 
         // 非 admin 提案 propose_create 时,creator_account_id 不在 admins 列表 → PermissionDenied / When non-admin proposal proposes_create, creator_account_id is not in the admins list → PermissionDenied
         assert_noop!(
-            Personal::propose_create(
+            Personal::create(
                 RuntimeOrigin::signed(c),
                 account_name(b"x"),
                 admin_records(vec![admin(1), admin(2), admin(3)]),
@@ -662,7 +648,7 @@ fn non_admin_cannot_propose_or_vote() {
         let c2 = AccountId32::new([0x77; 32]);
         let _ = Balances::deposit_creating(&c2, SEED_BALANCE);
         let admins = admins_vec(3);
-        assert_ok!(Personal::propose_create(
+        assert_ok!(Personal::create(
             RuntimeOrigin::signed(admin(0)),
             account_name(b"y"),
             admins,
@@ -672,12 +658,7 @@ fn non_admin_cannot_propose_or_vote() {
         let pid = last_proposal_id();
         let stranger = AccountId32::new([0xEE; 32]);
         assert!(matches!(
-            <internalvote::Pallet<Test>>::do_internal_vote(
-                stranger,
-                pid,
-                internalvote::InternalVoteTicketClaim::Personal,
-                true,
-            ),
+            sign(stranger, pid, true),
             Err(DispatchError::Module(_))
         ));
     });
@@ -694,7 +675,7 @@ fn existential_deposit_is_preserved_after_close() {
         seed_active_multisig(&dq, &c, &admins_acc, 500);
         let beneficiary_acc = beneficiary_account_id();
 
-        assert_ok!(Personal::propose_close(
+        assert_ok!(Personal::close(
             RuntimeOrigin::signed(admin(0)),
             dq.clone(),
             beneficiary_acc.clone(),
@@ -728,31 +709,25 @@ fn propose_admin_set_change_updates_personal_admins_and_threshold() {
             crate::types::FamilyName::truncate_from("管理".as_bytes().to_vec());
         expected_admins[1].given_name =
             crate::types::GivenName::truncate_from("员".as_bytes().to_vec());
-        assert_ok!(Personal::propose_admin_set_change(
+        assert_ok!(Personal::change_members(
             RuntimeOrigin::signed(admin(0)),
-            PMUL,
             account.clone(),
             next_admins.clone(),
             3,
         ));
-        let proposal_id = engingcore::Pallet::<Test>::next_proposal_id().saturating_sub(1);
+        let proposal_id = last_proposal_id();
 
         // 提案创建时发起人 admin(0) 已自动赞成，阈值 2 时只需再补一票。 / When the proposal is created, the promoter admin(0) has automatically approved, and you only need to make up one more vote when the threshold is 2.
-        assert_ok!(internalvote::Pallet::<Test>::do_internal_vote(
-            admin(1),
-            proposal_id,
-            internalvote::InternalVoteTicketClaim::Personal,
-            true
-        ));
+        assert_ok!(sign(admin(1), proposal_id, true));
         // 通过判定只入队；管理员集合更新由维护管线异步执行。 / Only enter the team through the judgment; the administrator collection update is performed asynchronously by the maintenance pipeline.
-        <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
+        settle_next_block();
 
         let account_id = pallet::AdminAccounts::<Test>::get(account.clone())
             .expect("admin account should exist");
 
         assert_eq!(account_id.admins, expected_admins);
         assert_eq!(
-            internalvote::ActivePersonalThresholds::<Test>::get(account),
+            ActiveThresholds::<Test>::get(account),
             Some(3)
         );
     });
@@ -767,9 +742,8 @@ fn invalid_thresholds_duplicate_admins_and_small_sets_are_atomic() {
         seed_active_admin_account(account.clone(), admins(&[admin(0), admin(1), admin(2)]), 2);
         for threshold in [0, 4] {
             assert_noop!(
-                Personal::propose_admin_set_change(
+                Personal::change_members(
                     RuntimeOrigin::signed(admin(0)),
-                    PMUL,
                     account.clone(),
                     admins(&[admin(0), admin(3), admin(4)]),
                     threshold
@@ -778,9 +752,8 @@ fn invalid_thresholds_duplicate_admins_and_small_sets_are_atomic() {
             );
         }
         assert_noop!(
-            Personal::propose_admin_set_change(
+            Personal::change_members(
                 RuntimeOrigin::signed(admin(0)),
-                PMUL,
                 account.clone(),
                 admins(&[admin(0), admin(0), admin(3)]),
                 2
@@ -789,9 +762,8 @@ fn invalid_thresholds_duplicate_admins_and_small_sets_are_atomic() {
         );
         for list in [admins(&[]), admins(&[admin(0)])] {
             assert_noop!(
-                Personal::propose_admin_set_change(
+                Personal::change_members(
                     RuntimeOrigin::signed(admin(0)),
-                    PMUL,
                     account.clone(),
                     list,
                     1
@@ -809,29 +781,26 @@ fn outsiders_wrong_kind_missing_account_and_reordered_same_set_are_rejected() {
         seed_active_admin_account(account.clone(), admins(&[admin(0), admin(1), admin(2)]), 2);
         let next = admins(&[admin(0), admin(3), admin(4)]);
         assert_noop!(
-            Personal::propose_admin_set_change(
+            Personal::change_members(
                 RuntimeOrigin::signed(admin(9)),
-                PMUL,
                 account.clone(),
                 next.clone(),
                 2
             ),
             Error::<Test>::PermissionDenied
         );
+        let valid = AdminAccounts::<Test>::get(&account).unwrap();
+        let mut invalid = valid.clone();
+        invalid.institution_code = *b"NRCG";
+        AdminAccounts::<Test>::insert(&account, invalid);
         assert_noop!(
-            Personal::propose_admin_set_change(
-                RuntimeOrigin::signed(admin(0)),
-                *b"NRCG",
-                account.clone(),
-                next.clone(),
-                2
-            ),
+            Personal::change_members(RuntimeOrigin::signed(admin(0)), account.clone(), next.clone(), 2),
             Error::<Test>::NotPersonalAccount
         );
+        AdminAccounts::<Test>::insert(&account, valid);
         assert_noop!(
-            Personal::propose_admin_set_change(
+            Personal::change_members(
                 RuntimeOrigin::signed(admin(0)),
-                PMUL,
                 admin(30),
                 next,
                 2
@@ -839,9 +808,8 @@ fn outsiders_wrong_kind_missing_account_and_reordered_same_set_are_rejected() {
             Error::<Test>::PersonalNotFound
         );
         assert_noop!(
-            Personal::propose_admin_set_change(
+            Personal::change_members(
                 RuntimeOrigin::signed(admin(0)),
-                PMUL,
                 account,
                 admins(&[admin(2), admin(0), admin(1)]),
                 2
@@ -860,33 +828,27 @@ fn approved_change_waits_for_execution_and_cannot_execute_twice() {
         let before = admins(&[admin(0), admin(1), admin(2)]);
         seed_active_admin_account(account.clone(), before.clone(), 2);
         let next = admins(&[admin(0), admin(3), admin(4), admin(5)]);
-        assert_ok!(Personal::propose_admin_set_change(
+        assert_ok!(Personal::change_members(
             RuntimeOrigin::signed(admin(0)),
-            PMUL,
             account.clone(),
             next.clone(),
             3
         ));
-        let id = VotingEngine::next_proposal_id() - 1;
-        assert_ok!(internalvote::Pallet::<Test>::do_internal_vote(
-            admin(1),
-            id,
-            internalvote::InternalVoteTicketClaim::Personal,
-            true
-        ));
+        let id = last_proposal_id();
+        assert_ok!(sign(admin(1), id, true));
         assert_eq!(AdminAccounts::<Test>::get(&account).unwrap().admins, before);
         assert_eq!(
-            internalvote::ActivePersonalThresholds::<Test>::get(&account),
+            ActiveThresholds::<Test>::get(&account),
             Some(2)
         );
-        <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
+        settle_next_block();
         assert_eq!(AdminAccounts::<Test>::get(&account).unwrap().admins, next);
         assert_eq!(
-            internalvote::ActivePersonalThresholds::<Test>::get(&account),
+            ActiveThresholds::<Test>::get(&account),
             Some(3)
         );
         let state = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
+        <Personal as Hooks<u64>>::on_initialize(System::block_number());
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), state);
     });
 }
@@ -908,7 +870,7 @@ fn unregistered_execution_action_cannot_mutate_roster_or_threshold() {
             Error::<Test>::ProposalActionNotFound
         );
         assert_eq!(
-            internalvote::ActivePersonalThresholds::<Test>::get(account),
+            ActiveThresholds::<Test>::get(account),
             Some(2)
         );
     });
@@ -935,7 +897,7 @@ fn personal_call_encoding_keeps_fields_and_reserved_indices() {
         member_bytes.extend_from_slice(&[0, 0]);
     }
 
-    let create = RuntimeCall::Personal(crate::Call::<Test>::propose_create {
+    let create = RuntimeCall::Personal(crate::Call::<Test>::create {
         account_name: account_name(b"abc"),
         admins: admins.clone(),
         regular_threshold: 2,
@@ -947,23 +909,21 @@ fn personal_call_encoding_keeps_fields_and_reserved_indices() {
     create_bytes.extend_from_slice(&111u128.to_le_bytes());
     assert_eq!(create.encode(), create_bytes);
 
-    let close = RuntimeCall::Personal(crate::Call::<Test>::propose_close {
+    let close = RuntimeCall::Personal(crate::Call::<Test>::close {
         account_id: AccountId32::new([9; 32]),
         beneficiary_account_id: AccountId32::new([10; 32]),
     });
-    let mut close_bytes = vec![7u8, 1];
+    let mut close_bytes = vec![7u8, 3];
     close_bytes.extend_from_slice(&[9; 32]);
     close_bytes.extend_from_slice(&[10; 32]);
     assert_eq!(close.encode(), close_bytes);
 
-    let change = RuntimeCall::Personal(crate::Call::<Test>::propose_admin_set_change {
-        institution_code: PMUL,
+    let change = RuntimeCall::Personal(crate::Call::<Test>::change_members {
         account: AccountId32::new([9; 32]),
         admins,
         new_threshold: 2,
     });
-    let mut change_bytes = vec![7u8, 3];
-    change_bytes.extend_from_slice(&PMUL);
+    let mut change_bytes = vec![7u8, 1];
     change_bytes.extend_from_slice(&[9; 32]);
     change_bytes.extend_from_slice(&member_bytes);
     change_bytes.extend_from_slice(&2u32.to_le_bytes());
@@ -1026,36 +986,29 @@ fn threshold_only_change_uses_old_votes_and_activates_only_after_execution() {
         let account = personal_account_id();
         let roster = admins(&[admin(0), admin(1), admin(2)]);
         seed_active_admin_account(account.clone(), roster.clone(), 2);
-        assert_ok!(Personal::propose_admin_set_change(
+        assert_ok!(Personal::change_members(
             RuntimeOrigin::signed(admin(0)),
-            PMUL,
             account.clone(),
             roster.clone(),
             1
         ));
-        let id = engingcore::NextProposalId::<Test>::get() - 1;
+        let id = last_proposal_id();
         assert_eq!(
-            internalvote::InternalThresholdSnapshot::<Test>::get(id),
+            Personal::operations(id).map(|op| op.threshold),
             Some(2)
         );
         assert_eq!(
-            internalvote::ActivePersonalThresholds::<Test>::get(&account),
+            ActiveThresholds::<Test>::get(&account),
             Some(2)
         );
-        assert_ok!(InternalVote::cast(
-            RuntimeOrigin::signed(admin(1)),
-            id,
-            internalvote::InternalVoteTicketClaim::Personal,
-            true
-        ));
+        assert_ok!(sign(admin(1), id, true));
         assert_eq!(
-            internalvote::ActivePersonalThresholds::<Test>::get(&account),
+            ActiveThresholds::<Test>::get(&account),
             Some(2)
         );
-        let now = System::block_number();
-        <VotingEngine as frame_support::traits::Hooks<u64>>::on_initialize(now);
+        settle_next_block();
         assert_eq!(
-            internalvote::ActivePersonalThresholds::<Test>::get(&account),
+            ActiveThresholds::<Test>::get(&account),
             Some(1)
         );
         assert_eq!(
@@ -1063,9 +1016,8 @@ fn threshold_only_change_uses_old_votes_and_activates_only_after_execution() {
             roster
         );
         assert_noop!(
-            Personal::propose_admin_set_change(
+            Personal::change_members(
                 RuntimeOrigin::signed(admin(0)),
-                PMUL,
                 account,
                 roster,
                 1

@@ -11,7 +11,7 @@ use alloc::{collections::BTreeSet, vec::Vec};
 use codec::Encode;
 use engingcore::CitizenIdentityReader as _;
 use entitybase::{
-    business_action::{ACTION_INSTITUTION_CLOSE, ACTION_MULTISIG_TRANSFER, MODULE_MULTISIG},
+    business_action::ACTION_INSTITUTION_CLOSE,
     institution_governance::{
         configuration_approved, ConfigurationRequest, ConfigurationSigner, ConfigurationState,
         RoleApproval, MAX_POLICY_PERMISSIONS, MAX_POLICY_ROLES,
@@ -50,7 +50,8 @@ impl<T: Config> Pallet<T> {
     /// 只能修改由本机构分配且永久占用岗位码的普通岗位。 / Change only ordinary roles whose codes this institution allocated and permanently reserved.
     pub(crate) fn ensure_policy_role(cid: &CidNumberOf<T>, role: &RoleCodeOf) -> DispatchResult {
         ensure!(
-            role.starts_with(b"R_") && UsedRoleCodes::<T>::get(cid, role),
+            role.starts_with(b"R_") && UsedRoleCodes::<T>::get(cid, role)
+                && !primitives::roles::is_fixed_role(cid, role),
             Error::<T>::InstitutionPolicyDenied
         );
         let stored =
@@ -65,13 +66,10 @@ impl<T: Config> Pallet<T> {
     /// 当前原生内部业务共同使用一个阈值；链下岗位不进入本表或选民分母。 / At present, the native internal business uses a threshold together; off-chain positions do not enter this table or the voter denominator.
     pub(crate) fn ensure_configuration(cid: &CidNumberOf<T>) -> DispatchResult {
         let threshold = InstitutionGovernanceThresholds::<T>::get(cid);
-        let actions = [
-            (crate::MODULE_TAG, ACTION_INSTITUTION_CLOSE),
-            (MODULE_MULTISIG, ACTION_MULTISIG_TRANSFER),
-        ];
-        let mut proposers = [false; 2];
-        let mut voters = [0u32; 2];
-        let mut configured = [false; 2];
+        let actions = [(crate::MODULE_TAG, ACTION_INSTITUTION_CLOSE)];
+        let mut proposers = [false; 1];
+        let mut voters = [0u32; 1];
+        let mut configured = [false; 1];
         let federal = primitives::institution_constraints::is_federal_government_institution(cid);
         let mut role_count = 0u32;
         let mut permission_count = 0u32;
@@ -181,24 +179,12 @@ impl<T: Config> Pallet<T> {
         cid: &CidNumberOf<T>,
         action: &InstitutionPolicyAction,
     ) -> DispatchResult {
-        Self::write_policy(cid, action, false)
-    }
-
-    pub(crate) fn apply_government_permissions(
-        cid: &CidNumberOf<T>,
-        role_code: Vec<u8>,
-        permissions: Vec<entitybase::institution_governance::RolePermissionSpec>,
-    ) -> DispatchResult {
-        Self::write_policy(cid, &InstitutionPolicyAction {
-            permission_changes: alloc::vec![entitybase::institution_governance::RolePermissionChange { role_code, permissions }],
-            threshold: None,
-        }, true)
+        Self::write_policy(cid, action)
     }
 
     fn write_policy(
         cid: &CidNumberOf<T>,
         action: &InstitutionPolicyAction,
-        government: bool,
     ) -> DispatchResult {
         ensure!(
             action.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
@@ -219,17 +205,14 @@ impl<T: Config> Pallet<T> {
                 .clone()
                 .try_into()
                 .map_err(|_| Error::<T>::InvalidRoleCode)?;
-            if government {
-                ensure!(Self::role_definition(cid, &role).is_some(), Error::<T>::AssignmentRoleNotFound);
-            } else {
-                Self::ensure_policy_role(cid, &role)?;
-            }
+            Self::ensure_policy_role(cid, &role)?;
+
             ensure!(
                 seen.insert(role.clone()),
                 Error::<T>::DuplicateGovernanceRoleChange
             );
             ensure!(
-                government || !change.permissions.is_empty(),
+                !change.permissions.is_empty(),
                 Error::<T>::RolePermissionsEmpty
             );
             ensure!(
@@ -285,8 +268,7 @@ impl<T: Config> Pallet<T> {
         if let Some(threshold) = action.threshold {
             InstitutionGovernanceThresholds::<T>::insert(cid, threshold);
         }
-        // 固定政府岗位的业务授权按单个岗位校验。 / Validate a fixed government role's business grants at that role.
-        if government { Ok(()) } else { Self::ensure_configuration(cid) }
+        Self::ensure_configuration(cid)
     }
 
     pub fn configuration_state(cid: &CidNumberOf<T>) -> Option<ConfigurationState> {
@@ -420,9 +402,21 @@ impl<T: Config> Pallet<T> {
             }
             change.assignment_changes = ordinary;
         }
+        let mut payment_roster_changed = false;
+        let mut ordinary_assignments = Vec::new();
+        for assignment in core::mem::take(&mut change.assignment_changes) {
+            if assignment.role_code == primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR {
+                ensure!(!payment_roster_changed, Error::<T>::DuplicateGovernanceAssignmentChange);
+                Self::set_account_administrators(&cid, assignment.assignments, &reference)?;
+                payment_roster_changed = true;
+            } else {
+                ordinary_assignments.push(assignment);
+            }
+        }
+        change.assignment_changes = ordinary_assignments;
         let roles = !change.role_mutations.is_empty() || !change.assignment_changes.is_empty();
         ensure!(
-            commissioners_changed || roles || change.policy.is_some(),
+            commissioners_changed || payment_roster_changed || roles || change.policy.is_some(),
             Error::<T>::GovernanceResultEmpty
         );
         if roles {

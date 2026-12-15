@@ -5,13 +5,9 @@ use crate::weights::WeightInfo;
 use frame_support::weights::Weight;
 
 impl<T: Config> engingcore::traits::InternalCleanupHandler for Pallet<T> {
-    fn on_internal_proposal_executed(proposal_id: u128) -> DispatchResult {
-        Self::apply_executed_threshold_side_effect(proposal_id)
-    }
+    fn on_internal_proposal_executed(_proposal_id: u128) -> DispatchResult { Ok(()) }
 
-    fn on_internal_proposal_terminal(proposal_id: u128, status: u8) -> DispatchResult {
-        Self::apply_terminal_threshold_cleanup(proposal_id, status)
-    }
+    fn on_internal_proposal_terminal(_proposal_id: u128, _status: u8) -> DispatchResult { Ok(()) }
 
     fn cleanup_internal_votes_chunk(
         proposal_id: u128,
@@ -25,8 +21,6 @@ impl<T: Config> engingcore::traits::InternalCleanupHandler for Pallet<T> {
     fn cleanup_internal_terminal(proposal_id: u128) {
         InternalTallies::<T>::remove(proposal_id);
         InternalThresholdSnapshot::<T>::remove(proposal_id);
-        Self::clear_personal_pending(proposal_id);
-        InternalProposalRoles::<T>::remove(proposal_id);
     }
 }
 

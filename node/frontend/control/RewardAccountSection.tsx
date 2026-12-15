@@ -4,7 +4,7 @@ import {useTranslation} from 'react-i18next';
 
 import { sanitizeError } from "../client/tauri";
 import { AddressScanModal } from "../desktop/scanner";
-import { accountIdToCc58, ADDRESS_INPUT_PLACEHOLDER, normalizeCc58Address } from "../client/cc58";
+import { accountIdToCc58, ADDRESS_INPUT_PLACEHOLDER, normalizeAccountAddress } from "../client/cc58";
 import { settingsApi as api } from "./api";
 import type { RewardAccount } from "./types";
 import scanIcon from "../../../assets/icons/scan.svg?url";
@@ -128,10 +128,7 @@ export function RewardAccountSection({ rewardAccount, onUpdated }: Props) {
           onClick={() => {
             let nextAddress = '';
             try {
-              const address = input.trim();
-              nextAddress = address.startsWith('0x')
-                ? address
-                : normalizeCc58Address(address, ADDRESS_INPUT_PLACEHOLDER);
+              nextAddress = normalizeAccountAddress(input);
             } catch (e) {
               setError(sanitizeError(e));
               return;

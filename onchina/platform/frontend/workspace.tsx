@@ -2,11 +2,12 @@ import React from 'react';
 import { useEffect, useId, useMemo, useState, useRef } from 'react';
 import { BankOutlined, IdcardOutlined, FolderOpenOutlined, HistoryOutlined, HomeOutlined, TeamOutlined, WalletOutlined, QrcodeOutlined } from '@ant-design/icons';
 import type { ReactNode } from 'react';
-import { Segmented, Typography, Empty, Alert, Button, Card, Select, Layout } from 'antd';
+import { Segmented, Typography, Empty, Alert, Button, Card, Select, Layout, Space, Spin } from 'antd';
+import { LocalRolesPanel } from './localRoles';
 import { RolesView, AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel } from './orgs';
 import type { AdminAuth, CapabilitySet, PersonalAuth } from './auth';
 import { AccountManageSection, InstitutionCitizenPay, InstitutionFundsPanel } from './accounts';
-import { moduleEntries, moduleView, resolveModuleLanding, workspaceView, initializeModules } from './modules';
+import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, reportMissingModule, workspaceView, initializeModules } from './modules';
 import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, checkAdminAuth, LoginView, checkPersonalAuth, personalLogout } from './auth';
 import { directoryStyles, notice, WORKSPACE_INSET } from './controls';
 import type { CidMetaResult } from './codes';
@@ -536,11 +537,23 @@ export function WorkspaceRouter({
   useEffect(() => {
     setSelectedModule(requestedModule ?? null);
   }, [requestedModule, auth.accessToken, auth.institutionCidNumber]);
+  useEffect(() => {
+    if (!auth.setupRequired && selectedModule && resolveModuleLanding(auth, selectedModule) === 'unavailable') {
+      reportMissingModule(selectedModule);
+    }
+  }, [auth, selectedModule]);
   if (!auth.workspace) {
     return <Alert type="error" showIcon message="后端未返回机构工作台，已拒绝加载页面" />;
   }
   // 未完成首次设置只显示原密钥设置入口，不能渲染业务页面。 / If the first setting is not completed, only the original key setting entrance will be displayed, and the business page cannot be rendered.
   if (auth.setupRequired) return <PasskeySetup />;
+  if (auth.roleCodes.length && auth.roleCodes.every(role => role.startsWith('LOCAL_'))) {
+    if (auth.localPermissions === undefined) return <Spin />;
+    return <Space direction="vertical" style={{width:'100%'}}>
+      {auth.localPermissions.includes('VIEW_INSTITUTION_PROFILE') && <OwnInstitutionInfoPanel auth={auth}/>}
+      {auth.localPermissions.includes('VIEW_LOCAL_ROLES') && <LocalRolesPanel auth={auth} editable={false}/>}
+    </Space>;
+  }
   const entries = moduleEntries(auth);
   // 切换机构、岗位或模块时销毁旧页面状态，不能沿用上一业务页的未提交内容。 / Destroy the old page status when switching institutions, positions or modules, and cannot follow the unsubmitted content of the previous business page.
   const workspaceKey = `${auth.institutionCidNumber}:${auth.personCid}:${auth.roleCodes.join()}:${auth.walletEpoch}:${selectedModule ?? ''}`;
@@ -554,7 +567,9 @@ export function WorkspaceRouter({
   if (selectedModule != null) {
     switch (resolveModuleLanding(auth, selectedModule)) {
       case 'unavailable':
-        return <>{selector}<Alert type="error" showIcon message="所选模块未加载或已不可用" /></>;
+        return <>{selector}<Alert type="error" showIcon message="所选模块未加载或已不可用"
+          description={moduleLoadFailure(selectedModule)}
+          action={<Button onClick={() => window.location.reload()}>重试加载</Button>} /></>;
       case 'forbidden':
         return <>{selector}<Alert type="error" showIcon message="当前登录身份无权访问所选模块" /></>;
       case 'embedded':
@@ -669,6 +684,7 @@ function AppInner() {
           personCid: checked.personCid,
           roleCodes: checked.roleCodes,
           occupyRoles: checked.occupyRoles,
+          localPermissions: checked.localPermissions,
           scopeProvinceNames: checked.scopeProvinceNames,
           setupRequired: checked.setupRequired,
           accountId: checked.accountId,
@@ -713,7 +729,7 @@ function AppInner() {
       if (controller.signal.aborted || current?.accessToken !== token) return;
       const { familyName, givenName } = result;
       if (sessionRef.current.auth && 'occupyRoles' in result) {
-        setAuth({ ...sessionRef.current.auth, occupyRoles: result.occupyRoles });
+        setAuth({ ...sessionRef.current.auth, roleCodes: result.roleCodes, occupyRoles: result.occupyRoles, localPermissions: result.localPermissions });
       }
       setHeader({
         token, familyName, givenName,

@@ -167,6 +167,26 @@ fn first_party_metadata_keeps_registered_indices_and_signed_calls() {
 }
 
 #[test]
+fn personal_metadata_exposes_eight_ordered_calls() {
+    use scale_info::{TypeDef, TypeInfo};
+
+    let TypeDef::Variant(calls) = personal::Call::<Runtime>::type_info().type_def else {
+        panic!("个人多签调用必须是枚举");
+    };
+    let actual: Vec<_> = calls.variants.iter().map(|call| (call.index, call.name)).collect();
+    assert_eq!(actual, [
+        (0, "create"),
+        (1, "change_members"),
+        (2, "transfer"),
+        (3, "close"),
+        (4, "confirm"),
+        (5, "finalize_expired"),
+        (6, "retry_execution"),
+        (7, "cancel_execution"),
+    ]);
+}
+
+#[test]
 fn grandpa_key_metadata_keeps_pallet_15_and_call_coordinates() {
     use scale_info::{TypeDef, TypeInfo};
 
@@ -230,16 +250,23 @@ fn entity_metadata_preserves_pallet_and_call_indices() {
         assert_eq!(pallet.name, name);
         assert_eq!(pallet.storage.as_ref().unwrap().prefix, name);
     }
-    for call in [
-        publicentity::Call::<Runtime>::type_info(),
-        privateentity::Call::<Runtime>::type_info(),
+    for (call, private) in [
+        (publicentity::Call::<Runtime>::type_info(), false),
+        (privateentity::Call::<Runtime>::type_info(), true),
     ] {
         let TypeDef::Variant(def) = call.type_def else {
             panic!("机构调用必须是枚举")
         };
         let mut indices: Vec<_> = def.variants.iter().map(|variant| variant.index).collect();
         indices.sort_unstable();
-        assert_eq!(indices, [1, 6, 7, 8, 9, 12, 13, 14]);
+        let mut expected = vec![1, 6, 7, 8, 9, 12, 13, 14];
+        if private {
+            expected.push(15);
+            let joint = def.variants.iter().find(|item| item.index == 15).unwrap();
+            assert_eq!(joint.name, "appoint_institution_with_approvals");
+            assert_eq!(joint.fields.last().unwrap().name, Some("approvals"));
+        }
+        assert_eq!(indices, expected);
         assert_eq!(def.variants.iter().find(|item| item.index == 13).unwrap().name, "appoint_institution");
         let registration = def
             .variants

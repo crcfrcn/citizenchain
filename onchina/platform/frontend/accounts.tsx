@@ -67,7 +67,7 @@ export async function deleteAccount(
   );
 }
 
-export type FundsKind = 'transfer' | 'fund';
+export type FundsKind = 'transfer' | 'fund' | 'close';
 export type FundsInput = { kind: FundsKind; sourceAccountId: string; beneficiaryAccountId?: string; amountFen: string; remark: string };
 export type FundsState = {
   cidNumber: string; accounts: InstitutionAccount[]; canTransfer: boolean; canSafety: boolean;
@@ -77,12 +77,11 @@ export type FundsQuote = {
   executionFeeFen: string; operationFeeFen: string; sourceBalanceFen: string; payBalanceFen: string; minimumBalanceFen: string;
   beneficiaryAccountId: string; blockHash: string;
 };
-export type FundsVote = { proposalId: string; roleCode: string; approve: boolean };
+export type FundsSign = { proposalId: string };
 export type FundsProposal = {
-  proposalId: string; kind: string; status: number; stage: number; endBlock: number;
+  proposalId: string; kind: string; status: number; endBlock: number;
   sourceAccountId: string; beneficiaryAccountId: string; amountFen: string; remark: string;
-  yes: number; no: number; threshold: number | null;
-  voteRoles: { roleCode: string; canVote: boolean; voted: boolean | null }[];
+  signed: number; required: number; canSign: boolean;
 };
 export type FundsPage = { items: FundsProposal[]; nextCursor: string | null; blockHash: string };
 export const getFunds = (auth: AdminAuth, cid: string) => adminRequest<FundsState>(`/api/institutions/${encodeURIComponent(cid)}/funds`, auth);
@@ -98,10 +97,10 @@ export function listFundsProposals(auth: AdminAuth, cid: string, cursor?: string
   const query = new URLSearchParams(); if (cursor) query.set('cursor', cursor); if (at) query.set('at', at);
   return adminRequest<FundsPage>(`/api/institutions/${encodeURIComponent(cid)}/funds/proposals${query.size ? '?' + query : ''}`, auth);
 }
-export async function prepareFundsVote(auth: AdminAuth, cid: string, input: FundsVote, signal?: AbortSignal): Promise<PrepareInstitutionChainOutput> {
+export async function prepareFundsSign(auth: AdminAuth, cid: string, input: FundsSign, signal?: AbortSignal): Promise<PrepareInstitutionChainOutput> {
   const { passkeySubmitHeaders } = await import('./auth');
   const headers = await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }); signal?.throwIfAborted();
-  return adminRequest(`/api/institutions/${encodeURIComponent(cid)}/funds/vote/prepare`, auth,
+  return adminRequest(`/api/institutions/${encodeURIComponent(cid)}/funds/sign/prepare`, auth,
     { method: 'POST', headers, signal, body: JSON.stringify(input) });
 }
 
@@ -214,10 +213,12 @@ export const AccountList: React.FC<Props> = ({
   if (canDelete && onDelete && accounts.some(account => account.canDelete)) {
     columns.push({
       title: '操作', width: 160, align: 'center',
-      render: (_value, row) => row.canDelete ? (
+      render: (_value, row) => row.canDelete && row.balanceFen && row.balanceFen !== '0' ? (
+        <Typography.Text type="secondary">在机构资金中发起销户付款</Typography.Text>
+      ) : row.canDelete ? (
         <Popconfirm
           title={`确认发起关闭账户 "${row.accountName}" 提案?`}
-          description="发起本机构「关闭账户」内部投票提案,通过后才在链上生效"
+          description="空账户通过本机构生命周期治理关闭"
           onConfirm={() => onDelete?.(row.accountName)}
           okText="发起提案" okButtonProps={{ danger: true }} cancelText="取消"
         >
@@ -569,7 +570,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
   const [quote, setQuote] = useState<{ key: string; value: FundsQuote } | null>(null), [quoting, setQuoting] = useState(false);
   const [busy, setBusy] = useState(false), [pending, setPending] = useState<PendingFunds | null>(null), [receipt, setReceipt] = useState('');
   const alive = useRef(true), quoteGeneration = useRef(0), operation = useRef<AbortController | null>(null);
-  const { signChain, chainSignModal } = useChainSign('机构资金治理签名');
+  const { signChain, chainSignModal } = useChainSign('机构付款签名');
   useEffect(() => { alive.current = true; return () => { alive.current = false; quoteGeneration.current++; operation.current?.abort(); }; }, []);
   useEffect(() => {
     let cancelled = false;
@@ -577,12 +578,12 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
     getFunds(auth, cidNumber).then(value => { if (!cancelled) setModel(value); })
       .catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : '资金状态读取失败'); });
     listFundsProposals(auth, cidNumber).then(value => { if (!cancelled) { setProposals(value.items); setCursor(value.nextCursor); setPageAt(value.blockHash); } })
-      .catch(failure => { if (!cancelled) setPageError(failure instanceof Error ? failure.message : '资金提案读取失败'); })
+      .catch(failure => { if (!cancelled) setPageError(failure instanceof Error ? failure.message : '付款请求读取失败'); })
       .finally(() => { if (!cancelled) setPageBusy(false); });
     return () => { cancelled = true; };
   }, [revision, auth.accessToken, cidNumber]);
   let input: FundsInput | null = null;
-  try { if (dialog) input = { kind: dialog.kind, sourceAccountId: source, beneficiaryAccountId: target.trim(), amountFen: fundsAmount(amount), remark }; } catch { /* 输入未完整时不发请求。 */ }
+  try { if (dialog) input = { kind: dialog.kind, sourceAccountId: source, beneficiaryAccountId: target.trim(), amountFen: dialog.kind === 'close' ? model?.accounts.find(account => account.accountId === source)?.balanceFen ?? '0' : fundsAmount(amount), remark }; } catch { /* 输入未完整时不发请求。 */ }
   const inputKey = input ? JSON.stringify(input) : '';
   const currentInput = useRef(inputKey); currentInput.current = inputKey;
   const quoted = input && quote?.key === inputKey ? quote.value : null;
@@ -612,7 +613,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
       const original = { requestId: prepared.requestId, accountId: signed.accountId, signature: signed.signature };
       setPending(original);
       const result = await submitChainSign(auth, original.requestId, original.accountId, original.signature); check();
-      setPending(null); setDialog(null); setReceipt(`交易已最终确认：${result.txHash}。资金以链上投票执行结果为准。`); reload();
+      setPending(null); setDialog(null); setReceipt(`交易已最终确认：${result.txHash}。以链上签署和执行结果为准。`); reload();
     } catch (failure) { if (!controller.signal.aborted && alive.current) {
       if (failure instanceof ApiError && (failure.status === 404 || failure.status === 410 || failure.code === 2005)) setPending(null);
       notice.error(failure, '资金交易未完成；结果不确定时请恢复原交易');
@@ -659,7 +660,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
   const ordinary = model?.accounts.filter(account => account.accountKind !== 'pay' && !fundKinds.has(account.accountKind)) ?? [];
   const first = ordinary.find(account => account.accountKind === 'main' || account.accountKind === 'named');
   const funds = model?.accounts.filter(account => fundKinds.has(account.accountKind)) ?? [];
-  const stateLabel = (status: number) => ({ 0: '投票中', 1: '已通过', 2: '已否决', 3: '已执行', 4: '执行失败' }[status] ?? `状态 ${status}`);
+  const stateLabel = (status: number) => ({ 0: '待签名', 2: '已过期', 3: '已执行' }[status] ?? `状态 ${status}`);
   const actionButton = (label: string, icon: ReactNode, disabled: boolean, onClick: () => void, loading = false) => (
     <Button
       disabled={disabled}
@@ -678,6 +679,9 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
     <Space wrap size={isGovernance ? 12 : undefined} style={isGovernance ? undefined : { marginBottom: 16, marginTop: error ? 12 : 0 }}>
       {actionButton('转账', <SwapOutlined/>, locked || !own || !model?.canTransfer || !first?.accountId,
         () => open({ kind: 'transfer', source: first?.accountId ?? '', title: '转账' }))}
+      {actionButton('带余额销户', <BankOutlined/>, locked || !own || !model?.canTransfer
+        || !model.accounts.some(account => account.accountKind === 'named' && account.canClose),
+        () => open({ kind: 'close', source: model?.accounts.find(account => account.accountKind === 'named' && account.canClose)?.accountId ?? '', title: '带余额销户' }))}
       {funds.map(account => <Fragment key={account.accountId ?? account.accountName}>
         {actionButton(`${account.accountName}转账`, <BankOutlined/>,
           locked || !own || !(account.accountKind === 'safety_fund' ? model?.canSafety : model?.canTransfer),
@@ -702,42 +706,42 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
     {!isGovernance && actions}
     {receipt && <Typography.Paragraph role="status">{receipt}</Typography.Paragraph>}
     {pending && <Alert type="warning" message="原交易结果尚未确认" description="继续恢复原请求，不重新认证或签名。" action={<Button loading={busy} onClick={() => void resume()}>恢复原交易</Button>}/>}
-    {pageError && <Alert type="error" message="资金提案读取失败" description={pageError} action={<Button onClick={reload}>重试</Button>}/>}
+    {pageError && <Alert type="error" message="付款请求读取失败" description={pageError} action={<Button onClick={reload}>重试</Button>}/>}
     <Table<FundsProposal> className="onchina-list-surface" rowKey="proposalId" loading={pageBusy} pagination={false} dataSource={proposals} expandable={{
       ...(isGovernance ? { showExpandColumn: false, expandedRowKeys: expandedProposalIds } : {}),
       expandedRowRender: row => <Descriptions size="small" column={1} bordered items={[
       {key:'source',label:'付款账户',children:tryEncodeCc58(row.sourceAccountId)},
       {key:'target',label:'收款账户',children:tryEncodeCc58(row.beneficiaryAccountId)},
-      {key:'end',label:'投票截止区块',children:row.endBlock},
+      {key:'end',label:'签名截止区块',children:row.endBlock},
       {key:'remark',label:'备注',children:row.remark || '无'},
     ]}/>}} scroll={{ x: 860 }} columns={[
-      { title: '提案编号', dataIndex: 'proposalId' },
-      { title: '类型', render: (_, row) => fundKinds.has(model?.accounts.find(account => account.accountId === row.sourceAccountId)?.accountKind ?? '') || row.kind === 'fund' ? '基金转账' : '转账' },
+      { title: '付款编号', dataIndex: 'proposalId' },
+      { title: '类型', render: (_, row) => fundKinds.has(model?.accounts.find(account => account.accountId === row.sourceAccountId)?.accountKind ?? '') || row.kind === 'fund' ? '基金转账' : row.kind === 'close' ? '带余额销户' : row.kind === 'citizenpay' ? '公民付出款' : '转账' },
       { title: '金额', render: (_, row) => fundsMoney(row.amountFen) },
       { title: '状态', render: (_, row) => stateLabel(row.status) },
-      { title: '表决', render: (_, row) => `赞成 ${row.yes}／反对 ${row.no}；阈值 ${row.threshold ?? '—'}` },
+      { title: '签署进度', render: (_, row) => `已签 ${row.signed}／所需 ${row.required}` },
       { title: '操作', render: (_, row) => <Space wrap>
         {isGovernance && <Button size="small" aria-expanded={expandedProposalIds.includes(row.proposalId)}
           onClick={() => toggleProposalDetails(row.proposalId)}>详情</Button>}
-        {row.voteRoles.filter(role => role.canVote).map(role => <Space key={role.roleCode}>
-        <Button disabled={locked || !own} onClick={() => void signedOperation(signal => prepareFundsVote(auth, cidNumber, { proposalId: row.proposalId, roleCode: role.roleCode, approve: true }, signal))}>{role.roleCode} 同意</Button>
-        <Button disabled={locked || !own} onClick={() => void signedOperation(signal => prepareFundsVote(auth, cidNumber, { proposalId: row.proposalId, roleCode: role.roleCode, approve: false }, signal))}>{role.roleCode} 反对</Button>
-      </Space>)}</Space> },
+        {row.canSign && <Button disabled={locked || !own} onClick={() => void signedOperation(
+          signal => prepareFundsSign(auth, cidNumber, { proposalId: row.proposalId }, signal)
+        )}>签署付款</Button>}
+      </Space> },
     ]}/>
-    {cursor && <Button style={{ marginTop: WORKSPACE_INSET, alignSelf: 'flex-end' }} loading={pageBusy} onClick={() => void more()}>加载更多资金提案</Button>}
+    {cursor && <Button style={{ marginTop: WORKSPACE_INSET, alignSelf: 'flex-end' }} loading={pageBusy} onClick={() => void more()}>加载更多付款请求</Button>}
     <Modal title={dialog?.title} open={!!dialog} onCancel={() => { if (!locked) { quoteGeneration.current++; setDialog(null); setQuoting(false); } }} maskClosable={!locked} closable={!locked} zIndex={CID_MODAL_Z_INDEX.business}
       footer={<Space><Button disabled={locked} onClick={() => { quoteGeneration.current++; setDialog(null); setQuoting(false); }}>取消</Button><Button disabled={!input || locked} loading={quoting} onClick={() => void estimate()}>估算费用</Button>
-        {pending ? <Button type="primary" loading={busy} onClick={() => void resume()}>恢复原交易</Button> : <Button type="primary" disabled={!quoted || !own} loading={busy} onClick={submit}>签名并提交提案</Button>}</Space>}>
+        {pending ? <Button type="primary" loading={busy} onClick={() => void resume()}>恢复原交易</Button> : <Button type="primary" disabled={!quoted || !own} loading={busy} onClick={submit}>签名发起付款</Button>}</Space>}>
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <label>付款账户</label>
-        {dialog?.kind === 'transfer' ? <Select aria-label="付款账户" value={source} disabled={locked} style={{ width: '100%' }} onChange={setSource}
-          options={ordinary.map(account => ({ value: account.accountId ?? '', disabled: !['main', 'named'].includes(account.accountKind), label: `${account.accountName}${account.accountKind === 'stake' || account.accountKind === 'clearing' ? '（禁止普通转出）' : ''}` }))}/>
+        {dialog?.kind === 'transfer' || dialog?.kind === 'close' ? <Select aria-label="付款账户" value={source} disabled={locked} style={{ width: '100%' }} onChange={setSource}
+          options={ordinary.filter(account => dialog.kind !== 'close' || account.accountKind === 'named' && account.canClose).map(account => ({ value: account.accountId ?? '', disabled: !['main', 'named'].includes(account.accountKind), label: `${account.accountName}${account.accountKind === 'stake' || account.accountKind === 'clearing' ? '（禁止普通转出）' : ''}` }))}/>
           : <Input aria-label="付款账户" value={model?.accounts.find(account => account.accountId === source)?.accountName ?? ''} readOnly/>}
         <Input aria-label="付款账户地址" value={source ? tryEncodeCc58(source) : ''} readOnly/>
         <label>收款账户</label>
         <Input aria-label="收款账户" value={target} disabled={locked} onChange={event => setTarget(event.target.value)}/>
-        <label>金额（元）</label><Input aria-label="资金金额" inputMode="decimal" value={amount} disabled={locked} onChange={event => setAmount(event.target.value)}/>
-        <label>备注</label><Input aria-label="资金备注" value={remark} disabled={locked} onChange={event => setRemark(event.target.value)}/>
+        <label>金额（元）</label><Input aria-label="资金金额" inputMode="decimal" value={dialog?.kind === 'close' ? fundsMoney(input?.amountFen) : amount} disabled={locked || dialog?.kind === 'close'} onChange={event => setAmount(event.target.value)}/>
+        <label>备注</label><Input aria-label="资金备注" value={remark} disabled={locked || dialog?.kind === 'close'} onChange={event => setRemark(event.target.value)}/>
         {quoted && <Descriptions column={1} size="small" bordered>
           <Descriptions.Item label="执行手续费">{fundsMoney(quoted.executionFeeFen)}</Descriptions.Item>
           <Descriptions.Item label="转出账户余额">{fundsMoney(quoted.sourceBalanceFen)}</Descriptions.Item>

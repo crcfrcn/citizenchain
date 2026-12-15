@@ -3,7 +3,6 @@ use crate::{chain::*, transaction::Prepared};
 use codec::{DecodeAll, Encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sp_core::crypto::Cc58Codec;
 use sp_core::H256;
 use sp_runtime::{traits::Header as _, AccountId32};
 use std::str::FromStr;
@@ -52,7 +51,7 @@ pub fn prepare_operation(
                 account,
                 destination,
                 hash(&issuer)?,
-                recipient_account(&recipient)?,
+                recipient_account(url, destination, &recipient)?,
                 number(&amount)?,
                 expires_at,
             )
@@ -81,20 +80,35 @@ fn number(raw: &str) -> Result<u128, String> {
 fn hash(raw: &str) -> Result<H256, String> {
     H256::from_str(raw).map_err(|_| "链或账户身份须为32字节hex".into())
 }
-/// 地址解码复用SDK校验和；跨链可使用任意已登记国家前缀。 / SDK checksum decoding accepts any registered national prefix for cross-chain recipients.
-pub fn recipient_account(raw: &str) -> Result<H256, String> {
-    if raw.starts_with("0x") {
-        return hash(raw);
-    }
-    let (account, format) =
-        AccountId32::from_cc58check_with_version(raw.trim()).map_err(|_| "公民链地址无效")?;
-    if !cc58::REGISTRY
-        .iter()
-        .any(|e| e.properties.cc58_format == u16::from(format))
-    {
-        return Err("地址前缀未登记".into());
-    }
-    Ok(H256::from_slice(account.as_ref()))
+/// CC58 校验所选链前缀；以太坊映射只读与所选创世一致的目标端点。 / Validate the selected chain prefix and read Ethereum mappings only from its verified endpoint.
+fn recipient_account(url: &str, destination: H256, raw: &str) -> Result<H256, String> {
+    let mut target: Option<Endpoint> = None;
+    nodeclient::signing::resolve_recipient_for_chain(
+        raw,
+        || {
+            if hash_at(url, 0)? == destination {
+                return Ok(nodedesktop::constants::CC58_PREFIX);
+            }
+            cc58::REGISTRY
+                .iter()
+                .find(|entry| runtime::crosschain::RegisteredNetwork::from_entry(entry)
+                    .is_some_and(|network| network.genesis == destination))
+                .map(|entry| entry.properties.cc58_format)
+                .ok_or_else(|| "目标链缺少已登记的 CC58 前缀".into())
+        },
+        |method, params| {
+            if target.is_none() {
+                let target_url = if hash_at(url, 0)? == destination {
+                    url.to_owned()
+                } else {
+                    registered_rpc(destination)?
+                };
+                target = Some(Endpoint::expected(&target_url, destination)?);
+            }
+            rpc(&target.as_ref().expect("已验证目标端点").url, method, params)
+        },
+    )
+    .map(H256::from)
 }
 fn wallet(
     app: &tauri::AppHandle,
@@ -518,4 +532,67 @@ pub async fn exchange_result(tx_hash: String) -> Result<Value, String> {
         }
         Ok(json!({"state":"pending"}))
     }).await.map_err(|_|"交易结果查询任务失败")?
+}
+
+#[cfg(test)]
+#[test]
+fn ethereum_recipient_never_reads_source_mapping_when_target_is_unavailable() {
+    let source = H256::repeat_byte(1);
+    let target = H256::repeat_byte(2);
+    crate::chain::testing::with_networks(vec![(target, "https://isolated-target".into())], || {
+        crate::chain::testing::with_rpc(
+            move |url, method, _| {
+                assert_eq!(method, "chain_getBlockHash");
+                match url {
+                    "https://isolated-source" => Ok(json!(source)),
+                    "https://isolated-target" => Err("隔离目标不可用".into()),
+                    _ => panic!("未选择的链"),
+                }
+            },
+            || {
+                assert_eq!(
+                    recipient_account("https://isolated-source", target, "0xde709f2102306220921060314715629080e2fb77"),
+                    Err("隔离目标不可用".into())
+                );
+            },
+        );
+    });
+}
+
+#[cfg(test)]
+#[test]
+fn ethereum_recipient_reads_the_selected_chain_at_one_finalized_block() {
+    let source = H256::repeat_byte(1);
+    let header = runtime::crosschain::proof::ChainHeader::new(
+        0, H256::repeat_byte(2), H256::repeat_byte(3), H256::zero(), Default::default(),
+    );
+    let target = header.hash();
+    let finalized = H256::repeat_byte(4);
+    let account = H256::repeat_byte(5);
+    let address = "0xde709f2102306220921060314715629080e2fb77";
+    let mut key = nodedesktop::storage::prefix(b"Revive", b"OriginalAccount");
+    key.extend(hex::decode(&address[2..]).unwrap());
+    crate::chain::testing::with_networks(vec![(target, "https://isolated-target".into())], || {
+        crate::chain::testing::with_rpc(
+            move |url, method, params| match (url, method) {
+                ("https://isolated-source", "chain_getBlockHash") => Ok(json!(source)),
+                ("https://isolated-target", "chain_getBlockHash") => Ok(json!(target)),
+                ("https://isolated-target", "chain_getHeader") => {
+                    assert_eq!(params, json!([target]));
+                    Ok(json!(header))
+                }
+                ("https://isolated-target", "chain_getFinalizedHead") => Ok(json!(finalized)),
+                ("https://isolated-target", "state_getMetadata") => {
+                    assert_eq!(params, json!([finalized]));
+                    Ok(json!(format!("0x{}", hex::encode(runtime::Runtime::metadata().encode()))))
+                }
+                ("https://isolated-target", "state_getStorage") => {
+                    assert_eq!(params, json!([format!("0x{}", hex::encode(&key)), finalized]));
+                    Ok(json!(account))
+                }
+                _ => panic!("未选择的端点或方法: {url} {method}"),
+            },
+            || assert_eq!(recipient_account("https://isolated-source", target, address), Ok(account)),
+        );
+    });
 }

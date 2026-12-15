@@ -332,7 +332,7 @@ macro_rules! tx_tests {
         }
         #[test]
         fn only_the_four_funds_purposes_use_the_receipt_recovery_path() {
-            for purpose in [crate::institutions::PURPOSE_FUNDS_TRANSFER,crate::institutions::PURPOSE_FUNDS_FUND,crate::institutions::PURPOSE_FUNDS_VOTE] {
+            for purpose in [crate::institutions::PURPOSE_FUNDS_TRANSFER,crate::institutions::PURPOSE_FUNDS_FUND,crate::institutions::PURPOSE_FUNDS_SIGN] {
                 assert!(funds_purpose(purpose));assert!(builtin_purposes().contains(&purpose));
             }
             assert!(!funds_purpose("INSTITUTION_ACCOUNT_CREATE")); assert!(!funds_purpose("unknown"));

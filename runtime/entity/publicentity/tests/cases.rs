@@ -607,6 +607,7 @@ fn close_requires_matching_actor_cid_and_an_institution_admin() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov_with_custom("close-auth");
         let custom = account_of(&cid, CUSTOM_ACCOUNT_NAME);
+        let _ = <Balances as frame_support::traits::Currency<AccountId32>>::make_free_balance_be(&custom, 0);
         let other_cid = generated_cid("close-auth-other", "CGOV");
         assert_noop!(
             propose_named_account_close(
@@ -651,7 +652,7 @@ fn protocol_accounts_cannot_be_closed() {
 }
 
 #[test]
-fn approved_close_removes_only_custom_account() {
+fn signed_funded_close_removes_only_custom_account() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov_with_custom("close-custom");
         let main = account_of(&cid, RESERVED_NAME_MAIN);
@@ -660,15 +661,12 @@ fn approved_close_removes_only_custom_account() {
         let beneficiary_account_id = beneficiary_account_id();
         let admin_balance_before = Balances::free_balance(admin(0));
 
-        assert_ok!(propose_named_account_close(
-            RuntimeOrigin::signed(admin(0)),
-            cid.clone(),
-            custom.clone(),
-            beneficiary_account_id.clone(),
+        assert_noop!(propose_named_account_close(
+            RuntimeOrigin::signed(admin(0)), cid.clone(), custom.clone(), beneficiary_account_id.clone(),
+        ), Error::<Test>::TransferFailed);
+        assert_ok!(crate::close::settle_signed_close::<Test>(
+            1, &cid, &custom, &beneficiary_account_id, ACCOUNT_AMOUNT,
         ));
-        let proposal_id = last_proposal_id();
-        assert_ok!(cast_yes_votes(&[admin(1), admin(2)], 2, proposal_id));
-
         assert!(!pallet::AccountRegisteredCid::<Test>::contains_key(&custom));
         assert!(!pallet::InstitutionAccounts::<Test>::contains_key(
             &cid,
@@ -692,6 +690,7 @@ fn rejected_close_is_cleaned_only_by_engingcore_callback() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov_with_custom("close-rejected");
         let custom = account_of(&cid, CUSTOM_ACCOUNT_NAME);
+        let _ = <Balances as frame_support::traits::Currency<AccountId32>>::make_free_balance_be(&custom, 0);
 
         assert_ok!(propose_named_account_close(
             RuntimeOrigin::signed(admin(0)),
@@ -727,6 +726,7 @@ fn duplicate_close_proposal_is_rejected_while_pending() {
     new_test_ext().execute_with(|| {
         let cid = create_cgov_with_custom("close-pending");
         let custom = account_of(&cid, CUSTOM_ACCOUNT_NAME);
+        let _ = <Balances as frame_support::traits::Currency<AccountId32>>::make_free_balance_be(&custom, 0);
         // 首次发起成功后 InstitutionPendingClose 命中,重复发起同账户关闭必须被拒。 / After the first successful launch, InstitutionPendingClose is hit, and repeated initiation and account closure must be rejected.
         assert_ok!(propose_named_account_close(
             RuntimeOrigin::signed(admin(0)),
@@ -785,6 +785,11 @@ fn public_role_rejects_resident_and_follows_citizen_wallet_rebinding() {
 // 原生政策回归：真实建案、原阈值投票、回调执行和失败终态。 / Native policy regression testing: real case construction, original threshold voting, callback execution and failure final state.
 fn policy_fixture(tag: &str) -> (pallet::CidNumberOf<Test>, crate::RoleCodeOf) {
     let cid = create_cgov(tag);
+    for (existing, mut permissions) in pallet::InstitutionRolePermissions::<Test>::iter_prefix(&cid) {
+        permissions.retain(|permission| permission.business_action_id.module_tag.as_slice() != crate::MODULE_TAG
+            || permission.business_action_id.action_code != entitybase::business_action::ACTION_INSTITUTION_CLOSE);
+        pallet::InstitutionRolePermissions::<Test>::insert(&cid, existing, permissions);
+    }
     let nonce = pallet::InstitutionRoleNonce::<Test>::get(&cid);
     let raw = entitybase::generate_dynamic_role_code(crate::MODULE_TAG, &cid, nonce, 900);
     let role: crate::RoleCodeOf = raw.clone().try_into().unwrap();
@@ -827,8 +832,8 @@ fn policy_permissions(propose_governance: bool) -> Vec<entitybase::RolePermissio
     .into_iter()
     .map(|operation| entitybase::RolePermissionSpec {
         business_action_id: entitybase::BusinessActionId {
-            module_tag: entitybase::business_action::MODULE_MULTISIG.to_vec(),
-            action_code: 0,
+            module_tag: crate::MODULE_TAG.to_vec(),
+            action_code: entitybase::business_action::ACTION_INSTITUTION_CLOSE,
         },
         operation,
     })
@@ -921,6 +926,39 @@ fn configure_policy(
 }
 
 #[test]
+fn legal_representative_can_be_vacant_without_losing_the_single_seat() {
+    use entitybase::InstitutionLegalRepresentativeChange;
+    new_test_ext().execute_with(|| {
+        let cid = create_cgov("vacant-legal-representative");
+        let role: crate::RoleCodeOf = b"LR".to_vec().try_into().unwrap();
+        let assignments = || pallet::InstitutionRoleAssignments::<Test>::get(&cid, &role);
+        let seat = || pallet::InstitutionRoles::<Test>::get(&cid, &role).unwrap().seats;
+
+        assert!(assignments().is_empty());
+        assert_eq!(seat(), 1);
+        let person = fixture_person(&admin(1), "CTZN");
+        assert_ok!(PublicEntity::appoint_representative(
+            &cid,
+            InstitutionLegalRepresentativeChange::Set {
+                family_name: b"Li".to_vec(),
+                given_name: b"Ming".to_vec(),
+                person_cid: person.to_vec(),
+            },
+            [1; 32],
+        ));
+        assert_eq!(assignments().len(), 1);
+        assert_ok!(PublicEntity::appoint_representative(
+            &cid,
+            InstitutionLegalRepresentativeChange::Clear,
+            [2; 32],
+        ));
+        assert!(assignments().is_empty());
+        assert!(pallet::Institutions::<Test>::get(&cid).unwrap().legal_representative.is_none());
+        assert_eq!(seat(), 1);
+    });
+}
+
+#[test]
 fn configuration_requires_a_majority_and_representative_even_when_one_person_holds_two_roles() {
     use primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN;
     new_test_ext().execute_with(|| {
@@ -950,6 +988,24 @@ fn configuration_requires_a_majority_and_representative_even_when_one_person_hol
         assert_eq!(VotingEngine::next_proposal_id(), before);
         assert_eq!(pallet::ConfigurationRevision::<Test>::get(&cid), 1);
         assert_noop!(execute(request, vec![legal, admin_partner, other]), Error::<Test>::StalePolicyState);
+    });
+}
+
+#[test]
+fn unanimous_administrators_can_configure_when_the_representative_is_vacant() {
+    use primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN;
+    new_test_ext().execute_with(|| {
+        let (cid, role) = policy_fixture("unanimous-administrators");
+        configuration_signers(&cid);
+        pallet::Institutions::<Test>::mutate(&cid, |institution| {
+            institution.as_mut().unwrap().legal_representative = None;
+        });
+        let request = configuration_request(&cid, policy_action(&role));
+        let signed: Vec<_> = (1..=4).map(|index| configuration_proof(&cid, &request, index, ADMIN)).collect();
+        let submit = |approvals| PublicEntity::configure_institution(RuntimeOrigin::signed(admin(1)),
+            cid.clone(), ADMIN.to_vec().try_into().unwrap(), request.clone(), approvals);
+        assert_noop!(submit(signed[..3].to_vec()), Error::<Test>::PermissionDenied);
+        assert_ok!(submit(signed));
     });
 }
 
@@ -1121,7 +1177,7 @@ fn configuration_cannot_apply_funding_policy_with_an_unbound_business_voter() {
 }
 
 #[test]
-fn common_threshold_rejects_disjoint_electorates_without_partial_roles() {
+fn lifecycle_threshold_rejects_mismatched_electorate_without_partial_roles() {
     new_test_ext().execute_with(|| {
         let (cid, role) = policy_fixture("policy-threshold");
         let state = PublicEntity::registration_state_hash(&cid).unwrap();
@@ -1241,7 +1297,7 @@ fn protected_administrator_actions_verify_authority_and_replace_atomically() {
         assert_noop!(dispatch(lr.clone(), &cid, b"LR", expired), Error::<Test>::StaleRegistrationState);
         assert_noop!(dispatch(lr.clone(), &cid, b"LR", add.clone()), Error::<Test>::RegistryAuthorityDenied);
         assert_ok!(dispatch(creator_account_id(), &registry, b"REGISTRY-ROLE", add.clone()));
-        assert_noop!(dispatch(lr.clone(), &cid, b"LR", add), Error::<Test>::StaleRegistrationState);
+        assert_noop!(dispatch(creator_account_id(), &registry, b"REGISTRY-ROLE", add), Error::<Test>::StaleRegistrationState);
         assert_noop!(
             dispatch(creator_account_id(), &registry, b"REGISTRY-ROLE", request(InstitutionAppointment::Administrator {
                 previous: None, person: Some(first.clone()),

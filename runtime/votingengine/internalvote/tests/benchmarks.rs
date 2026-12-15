@@ -88,73 +88,6 @@ fn setup<T: Config>() -> (
 mod benchmarks {
     use super::*;
 
-    /// 单独实测个人64人成员快照中的最后一票；生成共用cast权重时取两分支上界。 / Measure the last vote in the snapshot of 64 individual members separately; take the upper bounds of two branches when generating the shared cast weight.
-    #[benchmark(extra)]
-    fn cast_personal() {
-        let proposal_id =
-            engingcore::Pallet::<T>::allocate_proposal_id().expect("基准个人提案编号已分配");
-        let count = primitives::multisig::MAX_PERSONAL_ADMINS;
-        let members: sp_std::vec::Vec<T::AccountId> = (0..count)
-            .map(|i| account("personal-voter", i, 0))
-            .collect();
-        let voter = members.last().unwrap().clone();
-        let owner: T::AccountId = account("personal-owner", 0, 0);
-        frame_system::Pallet::<T>::set_block_number(1u32.saturated_into());
-        Proposals::<T>::insert(
-            proposal_id,
-            engingcore::Proposal {
-                kind: engingcore::PROPOSAL_KIND_INTERNAL,
-                stage: engingcore::STAGE_INTERNAL,
-                status: engingcore::STATUS_VOTING,
-                internal_code: Some(engingcore::types::PMUL),
-                actor_cid_number: None,
-                execution_account_id: Some(owner.clone()),
-                subject_cid_numbers: Default::default(),
-                start: 0u32.saturated_into(),
-                end: 2u32.saturated_into(),
-            },
-        );
-        let frozen: frame_support::BoundedVec<
-            T::AccountId,
-            frame_support::traits::ConstU32<{ primitives::multisig::MAX_PERSONAL_ADMINS }>,
-        > = members.clone().try_into().unwrap();
-        engingcore::AdminSnapshot::<T>::insert(
-            proposal_id,
-            engingcore::ProposalSubject::PersonalAccount(owner),
-            frozen,
-        );
-        for member in members.iter().take(count as usize - 1) {
-            crate::InternalVotesByTicket::<T>::insert(
-                proposal_id,
-                crate::InternalVoteTicket::Personal(member.clone()),
-                true,
-            );
-        }
-        crate::InternalTallies::<T>::insert(
-            proposal_id,
-            engingcore::VoteCountU32 {
-                yes: count - 1,
-                no: 0,
-            },
-        );
-        InternalThresholdSnapshot::<T>::insert(proposal_id, count);
-        engingcore::Pallet::<T>::register_proposal_data(
-            proposal_id,
-            b"benchmark",
-            b"personal-vote".to_vec(),
-            1u32.saturated_into(),
-        )
-        .unwrap();
-        #[extrinsic_call]
-        cast(
-            RawOrigin::Signed(voter),
-            proposal_id,
-            crate::InternalVoteTicketClaim::Personal,
-            true,
-        );
-        assert!(engingcore::pallet::PendingProposalExecutions::<T>::contains_key(proposal_id));
-    }
-
     #[benchmark]
     fn cast() {
         let (proposal_id, voter, _) = setup::<T>();
@@ -225,19 +158,6 @@ mod benchmarks {
     fn cleanup_terminal() {
         crate::InternalTallies::<T>::insert(0u128, engingcore::VoteCountU32 { yes: 1, no: 0 });
         crate::InternalThresholdSnapshot::<T>::insert(0u128, 2u32);
-        crate::PendingPersonalThresholds::<T>::insert(0u128, 2u32);
-        crate::PendingPersonalAdminChangeThresholds::<T>::insert(
-            0u128,
-            crate::PendingPersonalAdminChangeThreshold {
-                personal_account_id: account::<T::AccountId>("owner", 0, 0),
-                new_admins_len: 3,
-                new_threshold: 2,
-            },
-        );
-        crate::InternalProposalRoles::<T>::insert(
-            0u128,
-            crate::InternalProposalRole::PersonalAdminChange,
-        );
         #[block]
         {
             assert!(<Pallet<T> as engingcore::ProposalTrackHandler<

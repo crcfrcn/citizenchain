@@ -472,6 +472,7 @@ impl pallet::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
     type InternalVoteEngine = internalvote::Pallet<Test>;
+    type GovernmentAppointments = ();
     type AccountValidator = TestAccountValidator;
     type ReservedAccountChecker = TestReservedAccountChecker;
     type ProtectedSourceChecker = TestProtectedSourceChecker;

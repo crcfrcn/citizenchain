@@ -801,7 +801,24 @@ pub mod pallet {
             request: entitybase::institution_governance::AppointmentRequest,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
-            Self::apply_appointment(who, cid_number, actor_cid_number, actor_role_code, request)
+            Self::apply_appointment(who, cid_number, actor_cid_number, actor_role_code, request, Vec::new())
+        }
+
+        #[pallet::call_index(15)]
+        #[pallet::weight(Weight::from_parts(400_000_000, 800_000)
+            .saturating_add(T::DbWeight::get().reads_writes(12, 8))
+            .saturating_add(Weight::from_parts(1_000_000_000, 100_000).saturating_mul(approvals.len() as u64)))]
+        #[frame_support::transactional]
+        pub fn appoint_institution_with_approvals(
+            origin: OriginFor<T>,
+            cid_number: CidNumberOf<T>,
+            actor_cid_number: CidNumberOf<T>,
+            actor_role_code: super::institution::role::RoleCodeOf,
+            request: entitybase::institution_governance::AppointmentRequest,
+            approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            Self::apply_appointment(who, cid_number, actor_cid_number, actor_role_code, request, approvals)
         }
 
         /// 发起“关闭私权机构自定义命名账户”提案。 / Launch the proposal of "Closing Custom Named Accounts for Private Institutions".
@@ -1097,14 +1114,8 @@ pub mod pallet {
             actor_role_code: Vec<u8>,
             expected_state_hash: [u8; 32],
         ) -> DispatchResult {
-            Self::apply_registration(
-                who,
-                cid_number,
-                action,
-                actor_cid_number,
-                actor_role_code,
-                expected_state_hash,
-            )
+            let _ = (who, cid_number, action, actor_cid_number, actor_role_code, expected_state_hash);
+            Err(Error::<T>::RegistrationRoleChangeDenied.into())
         }
 
         pub(crate) fn execute_governance_proposal(
@@ -1252,7 +1263,6 @@ impl<T: pallet::Config> traits::InstitutionLegalRepresentativeQuery<T::AccountId
 // - `ACTION_ADD_ACCOUNT` + approved → 分派到 `add::execute_institution_add_account_with_finalizer`; / - `ACTION_ADD_ACCOUNT` + approved → assigned to `add::execute_institution_add_account_with_finalizer`;
 // - `ACTION_CLOSE` + approved → 分派到 `close::execute_institution_close_with_finalizer`; / - `ACTION_CLOSE` + approved → assigned to `close::execute_institution_close_with_finalizer`;
 // - `approved = false` → 清理对应 Pending(新增按 CID、关闭按账户),释放占用。 / - `approved = false` → Clean up the corresponding Pending (add by CID, close by account), release the occupation.
-// (ACTION_CREATE_PERSONAL 在 personal::InternalVoteExecutor) / (ACTION_CREATE_PERSONAL in personal::InternalVoteExecutor)
 pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
 
 impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {

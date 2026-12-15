@@ -1339,7 +1339,6 @@ macro_rules! auth_tests {
                 role_code: "REGISTRAR".into(),
                 role_name: "登记员".into(),
                 town_code: vec![],
-                frg_province_code: Some(*b"GZ"),
             }
         }
 
@@ -1401,18 +1400,12 @@ macro_rules! auth_tests {
                 institution_code: *b"CREG",
                 ..member.clone()
             };
-            let other_province = crate::chain_runtime::ActiveMembership {
-                frg_province_code: Some(*b"GD"),
-                ..member.clone()
-            };
             for (memberships, expected) in [
                 (vec![], StatusCode::FORBIDDEN),
                 (vec![foreign.clone()], StatusCode::OK),
                 (vec![wrong_code], StatusCode::OK),
                 (vec![member.clone()], StatusCode::OK),
                 (vec![foreign, member.clone()], StatusCode::OK),
-                // FRG的省任职限定登录后作用域，不改变同一机构CID的节点归属。 / The scope of FRG's provincial position is limited after registration, and the node attribution of CID of the same institution does not change.
-                (vec![other_province], StatusCode::OK),
             ] {
                 sandbox
                     .db
@@ -1450,7 +1443,7 @@ macro_rules! auth_tests {
                     assert_eq!(challenge.account_id, format!("0x{}", "22".repeat(32)));
                     assert_eq!(
                         challenge.expires_at.timestamp_millis() - challenge.issued_at.timestamp_millis(),
-                        300_000
+                        primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64 * 1_000
                     );
                     assert!(!challenge.consumed);
                 }
@@ -1647,6 +1640,17 @@ macro_rules! auth_tests {
             use tower::ServiceExt;
             let sandbox = crate::database::IsolatedTestDb::new();
             let (state, _, session) = crate::testing::session_fixture(&sandbox.db, false);
+            let official_role = primitives::roles::FEDERAL_REGISTRY_COMMISSIONER.role_code;
+            let mut current = sandbox.db.role_snapshot.lock().unwrap().clone().unwrap();
+            current.roles[0] = crate::authentication::login::AdminRole {
+                code: official_role.into(), province: None, city: None, town: None,
+            };
+            *sandbox.db.role_snapshot.lock().unwrap() = Some(current.clone());
+            for permission in sandbox.db.role_permissions.lock().unwrap().iter_mut() {
+                if permission.business_action_id.module_tag == b"ins-reg" {
+                    permission.role_subject.role_code = official_role.as_bytes().to_vec();
+                }
+            }
             let institution = session.institution_cid_number.clone();
             sandbox.db.with_client(move |conn| {
                 conn.execute(
@@ -1664,22 +1668,6 @@ macro_rules! auth_tests {
                     .body(axum::body::Body::empty())
                     .unwrap()
             };
-            let unauthorized = app.clone().oneshot(call(&session.token)).await.unwrap();
-            let profile_without_occupy: serde_json::Value = serde_json::from_slice(
-                &axum::body::to_bytes(unauthorized.into_body(), 4096).await.unwrap(),
-            ).unwrap();
-            assert_eq!(profile_without_occupy["data"]["occupyRoles"], serde_json::json!([]));
-            sandbox.db.role_permissions.lock().unwrap().push(entitybase::RoleBusinessPermission {
-                role_subject: entitybase::RoleSubject {
-                    cid_number: session.institution_cid_number.as_bytes().to_vec(),
-                    role_code: b"REGISTRAR".to_vec(),
-                },
-                business_action_id: entitybase::BusinessActionId {
-                    module_tag: entitybase::business_action::MODULE_CITIZEN_IDENTITY.to_vec(),
-                    action_code: entitybase::business_action::ACTION_OCCUPY_CID,
-                },
-                operation: entitybase::RolePermissionOperation::Propose,
-            });
             let verified = app.clone().oneshot(call(&session.token)).await.unwrap();
             assert_eq!(verified.status(), axum::http::StatusCode::OK);
             assert_eq!(verified.headers()[axum::http::header::CACHE_CONTROL], "no-store");
@@ -1689,15 +1677,15 @@ macro_rules! auth_tests {
             assert_eq!(profile["data"]["shortName"], "当前简称");
             assert_eq!(profile["data"]["familyName"], "");
             assert_eq!(profile["data"]["givenName"], "");
-            assert_eq!(profile["data"]["occupyRoles"][0]["code"], "REGISTRAR");
-            assert_eq!(profile["data"]["occupyRoles"][0]["province"], "贵州省");
-            let ctx = session.context();
+            assert_eq!(profile["data"]["occupyRoles"][0]["code"], official_role);
+            assert!(profile["data"]["occupyRoles"][0]["province"].is_null());
+            let ctx = current;
             let selected = crate::authentication::login::select_citizen_occupy_role(&state, &ctx, None).await.unwrap();
-            assert_eq!(selected.role().unwrap().province.as_deref(), Some("贵州省"));
+            assert!(selected.role().unwrap().province.is_none());
             assert!(crate::authentication::login::select_citizen_occupy_role(&state, &ctx, Some("FORGED")).await.is_err());
 
             let original = sandbox.db.role_snapshot.lock().unwrap().clone().unwrap();
-            let other_role = String::from_utf8(primitives::governance_skeleton::province_commissioner_role_code(*b"GD")).unwrap();
+            let other_role = "ANOTHER_TEST_ROLE".to_owned();
             let mut multi = original.clone();
             multi.roles.push(crate::authentication::login::AdminRole {
                 code: other_role.clone(), province: Some("广东省".into()), city: None, town: None,
@@ -1714,13 +1702,10 @@ macro_rules! auth_tests {
                 },
                 operation: entitybase::RolePermissionOperation::Propose,
             });
-            assert_eq!(
-                crate::authentication::login::select_citizen_occupy_role(&state, &ctx, None)
-                    .await.err().unwrap().status(),
-                axum::http::StatusCode::BAD_REQUEST
-            );
-            let selected = crate::authentication::login::select_citizen_occupy_role(&state, &ctx, Some(&other_role)).await.unwrap();
-            assert_eq!(selected.role().unwrap().province.as_deref(), Some("广东省"));
+            let all_roles = sandbox.db.role_snapshot.lock().unwrap().clone().unwrap();
+            let selected = crate::authentication::login::select_citizen_occupy_role(&state, &all_roles, None).await.unwrap();
+            assert_eq!(selected.role().unwrap().code, official_role);
+            assert!(crate::authentication::login::select_citizen_occupy_role(&state, &all_roles, Some(&other_role)).await.is_err());
             *sandbox.db.role_snapshot.lock().unwrap() = Some(original.clone());
 
             for mutation in ["version", "wallet", "institution", "last-role"] {
@@ -1765,8 +1750,8 @@ macro_rules! auth_tests {
             let registration = crate::authentication::login::select_permission_role(
                 &state, &session.context(), Some(b"ins-reg"), Some(0), None,
             ).await.unwrap();
-            assert_eq!(registration.role().unwrap().code, "REGISTRAR");
-            assert!(crate::authorization::get_visible_scope(&registration).includes_province("贵州省"));
+            assert_eq!(registration.role().unwrap().code, official_role);
+            assert!(crate::authorization::get_visible_scope(&registration).nationwide);
             assert!(crate::authentication::login::select_permission_role(
                 &state, &session.context(), Some(b"ins-reg"), Some(0), Some("LR"),
             ).await.is_err());

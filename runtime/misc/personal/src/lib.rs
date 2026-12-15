@@ -1,21 +1,8 @@
-//! 管理个人多签账户的生命周期、成员、成员变更和投票终态执行。 / Manage the lifecycle, member, member change and voting final execution of personal multi-signing accounts.
+//! 管理独立个人多签账户、签署与执行。 / Manage independent personal multisig accounts, approvals and execution.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
-//! 个人多签不归属机构CID，地址仍由创建钱包与账户名派生。 / Individual multiple signatures do not belong to the agency CID, and the address is still derived from the creation of the wallet and account name.
-//! 账户和成员分别保存在本模块的原结构表中，普通动态阈值仍归投票引擎。 / Accounts and members are stored in the original structure table of this module respectively, and the ordinary dynamic threshold still belongs to the voting engine.
-//! 创建、注销使用 `per-mgmt`，成员变更使用 `per-admin`；两种既有提案编码不变。 / Use `per-mgmt` for creation and cancellation, and use `per-admin` for member change; the two existing proposal codes remain unchanged.
-
-/// 模块标识前缀(8 字节,与机构生命周期模块 tag 长度对齐)。 / Module identification prefix (8 bytes, aligned with the length of the institutional lifecycle module tag).
-/// personal / citizenwallet / citizenapp 三方解码必须保持一致。 / Personal / citizenwallet / citizenapp three-party decoding must be consistent.
-pub const MODULE_TAG: &[u8] = b"per-mgmt";
-
-/// 成员变更的既有提案owner；载荷仍是裸AdminSetChangeAction。 / The existing proposal owner of the member change; the payload is still the naked AdminSetChangeAction.
-pub const ADMIN_MODULE_TAG: &[u8] = b"per-admin";
-
-/// 提案动作类型常量,独立命名空间(从 0 起编号),与 publicentity/privateentity 的 ACTION 互不干扰。 / The proposal action type constant, independent namespace (numbered from 0), and the ACTION of publicity/privateentity do not interfere with each other.
-pub const ACTION_CREATE: u8 = 0;
-pub const ACTION_CLOSE: u8 = 1;
+extern crate alloc;
 
 pub use pallet::*;
 
@@ -23,7 +10,7 @@ pub mod close;
 pub mod create;
 pub mod execute;
 mod members;
-pub mod traits;
+mod personal;
 pub mod types;
 pub mod weights;
 
@@ -35,20 +22,26 @@ mod benchmarks;
 #[path = "../tests/mod.rs"]
 mod tests;
 
-pub use traits::PersonalMultisigQuery;
 pub use types::*;
 
+sp_api::decl_runtime_apis! {
+    #[api_version(2)]
+    pub trait AdminPolicyApi {
+        /// 节点核对个人多签的 CID 政策。 / Expose the personal multisig CID policy.
+        fn personal_multisig_cid_mandated() -> bool;
+
+        /// 在候选生效前检查旧阈值能否完整迁移。 / Check that all old thresholds can migrate before activation.
+        fn personal_threshold_migration_ready() -> bool;
+    }
+}
+
 use codec::{Decode, Encode};
-use engingcore::{
-    types::{InstitutionCode, PMUL},
-    InternalVoteEngine, InternalVoteResultCallback, ProposalExecutionOutcome,
-    PROPOSAL_KIND_INTERNAL, STAGE_INTERNAL, STATUS_EXECUTION_FAILED, STATUS_PASSED,
-    STATUS_REJECTED, STATUS_VOTING,
-};
+use primitives::cid::code::InstitutionCode;
 use frame_support::{
     ensure,
     pallet_prelude::*,
-    storage::{with_transaction, TransactionOutcome},
+    storage::with_storage_layer,
+    weights::Weight,
     traits::{Currency, ReservableCurrency},
     BoundedVec,
 };
@@ -62,17 +55,17 @@ pub(crate) type BalanceOf<T> =
 pub mod pallet {
     use super::*;
     use crate::weights::WeightInfo;
-    const STORAGE_VERSION: StorageVersion = StorageVersion::new(0);
+    pub(crate) const STORAGE_VERSION: StorageVersion = StorageVersion::new(1);
 
     #[pallet::config]
-    pub trait Config: frame_system::Config + engingcore::Config {
+    pub trait Config: frame_system::Config {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
 
         type Currency: Currency<Self::AccountId> + ReservableCurrency<Self::AccountId>;
 
-        /// 内部投票引擎 / Internal voting engine
-        type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
+        /// 自动执行维护权重。 / Budget for automatic operation maintenance.
+        type MaintenanceBudget: Get<Weight>;
 
         type AccountValidator: primitives::multisig::AccountValidator<Self::AccountId>;
         type ReservedAccountChecker: primitives::multisig::ReservedAccountGuard<Self::AccountId>;
@@ -121,6 +114,39 @@ pub mod pallet {
 
     pub type PersonalCloseActionOf<T> = PersonalCloseAction<<T as frame_system::Config>::AccountId>;
 
+    pub type Review = BoundedVec<u8, ConstU32<32768>>;
+    pub type Remark = BoundedVec<u8, ConstU32<256>>;
+    pub type Reason = BoundedVec<u8, ConstU32<102400>>;
+    pub type MembersOf<T> = BoundedVec<<T as frame_system::Config>::AccountId, ConstU32<64>>;
+    pub type ActionOf<T> = Action<<T as frame_system::Config>::AccountId, BalanceOf<T>, AdminsOf<T>, Remark>;
+    pub type OperationOf<T> = Operation<<T as frame_system::Config>::AccountId, BlockNumberFor<T>, MembersOf<T>, ActionOf<T>, Review>;
+
+    #[pallet::storage]
+    #[pallet::getter(fn active_threshold)]
+    pub type ActiveThresholds<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, u32>;
+
+    #[pallet::storage]
+    pub type NextOperation<T: Config> = StorageValue<_, u128, ValueQuery>;
+
+    #[pallet::storage]
+    pub type AccountGenerations<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, u128, ValueQuery>;
+
+    #[pallet::storage]
+    #[pallet::getter(fn operations)]
+    pub type Operations<T: Config> = StorageMap<_, Blake2_128Concat, u128, OperationOf<T>>;
+
+    #[pallet::storage]
+    #[pallet::getter(fn active_operations)]
+    pub type ActiveOperations<T: Config> =
+        StorageMap<_, Blake2_128Concat, T::AccountId, BoundedVec<u128, ConstU32<10>>, ValueQuery>;
+
+    #[pallet::storage]
+    pub type ConfigurationLock<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, u128>;
+
+    /// 大端区块号和编号，支持依截止顺序有界维护。 / Big-endian block and operation numbers for bounded deadline processing.
+    #[pallet::storage]
+    pub type Deadlines<T: Config> = StorageMap<_, Identity, [u8; 32], ()>;
+
     #[pallet::pallet]
     #[pallet::storage_version(STORAGE_VERSION)]
     pub struct Pallet<T>(_);
@@ -129,13 +155,13 @@ pub mod pallet {
     ///
     /// 本表统一保存 creator_account_id/account_name/created_at/status。 / This table uniformly saves creator_account_id/account_name/created_at/status.
     /// 成员集合、成员数量只从本模块 AdminAccounts 读取； / The set of members and the number of members are only read from AdminAccounts in this module;
-    /// 普通动态阈值只允许从投票引擎 internalvote 读取。 / Ordinary dynamic thresholds are only allowed to be read from the voting engine internalvote.
+    /// 普通动态阈值从本模块 ActiveThresholds 读取。 / Read the ordinary threshold from this pallet’s ActiveThresholds.
     #[pallet::storage]
     #[pallet::getter(fn personal_accounts)]
     pub type PersonalAccounts<T: Config> =
         StorageMap<_, Blake2_128Concat, T::AccountId, PersonalAccountOf<T>, OptionQuery>;
 
-    /// 正在投票中的个人多签创建提案,用于通过/拒绝时处理 reserve 资金。 / Individuals who are voting can sign more to create proposals to process reserve funds when they are approved/rejected.
+    /// 待确认的开户操作保存其预留金额。 / Pending openings retain their reserved funds.
     ///
     /// 资金模型: 发起时 reserve(amount + fee), 通过后 unreserve + transfer + withdraw fee, / Fund model: reserve(amount + fee) at the time of initiation, unreserve + transfer + withdraw fee after approval,
     /// 否决/终态失败 unreserve。 / Veto/final failure unreserve.
@@ -145,7 +171,7 @@ pub mod pallet {
         StorageMap<_, Blake2_128Concat, u128, PersonalCreateActionOf<T>, OptionQuery>;
 
     /// 个人多签账户当前进行中的关闭提案 ID(防止并发注销提案)。 / The current closing proposal ID of the personal multi-signing account (to prevent the cancellation of the proposal at the same time).
-    /// 发起 propose_close 时写入,execute_close 成功或执行失败后清除。 / Write when initiating propose_close, and clear after execution_close succeeds or fails.
+    /// 发起销户时写入，操作结束后清除。 / Record on closing proposal creation and clear when it ends.
     #[pallet::storage]
     #[pallet::getter(fn pending_close_proposal)]
     pub type PendingCloseProposal<T: Config> =
@@ -156,6 +182,11 @@ pub mod pallet {
     #[pallet::getter(fn admin_account_of)]
     pub type AdminAccounts<T: Config> =
         StorageMap<_, Blake2_128Concat, T::AccountId, AdminAccountOf<T>, OptionQuery>;
+
+    #[pallet::hooks]
+    impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+        fn on_initialize(now: BlockNumberFor<T>) -> Weight { Self::service_operations(now) }
+    }
 
     #[pallet::genesis_config]
     pub struct GenesisConfig<T: Config> {
@@ -207,7 +238,7 @@ pub mod pallet {
             proposal_id: u128,
             account_id: T::AccountId,
         },
-        /// 创建提案最终被拒绝(投票引擎返回 STATUS_REJECTED 后清理 Pending)。 / The creation of the proposal was finally rejected (the voting engine returned to STATUS_REJECTED and cleaned up Pending).
+        /// 开户操作被否决，待开户状态已清理。 / The opening was rejected and its pending state was cleared.
         PersonalCreateRejected {
             proposal_id: u128,
             account_id: T::AccountId,
@@ -265,6 +296,12 @@ pub mod pallet {
         AdminAccountPendingRemoved { account: T::AccountId },
         /// 个人多签管理员账户已关闭。 / The personal multi-sign administrator account has been closed.
         AdminAccountClosed { account: T::AccountId },
+        TransferProposed { proposal_id: u128, funding_account_id: T::AccountId, beneficiary_account_id: T::AccountId, amount: BalanceOf<T>, remark: Remark, expires_at: BlockNumberFor<T> },
+        TransferExecuted { proposal_id: u128, funding_account_id: T::AccountId, beneficiary_account_id: T::AccountId, amount: BalanceOf<T>, fee: BalanceOf<T> },
+        Confirmed { proposal_id: u128, who: T::AccountId, approve: bool },
+        OperationFinished { proposal_id: u128, status: OperationStatus },
+        TransferExecutionFailed { proposal_id: u128, funding_account_id: T::AccountId },
+
     }
 
     #[pallet::error]
@@ -288,130 +325,112 @@ pub mod pallet {
         ProtectedSource,
         DerivedAccountDecodeFailed,
         ReservedBalanceRemaining,
-        VoteEngineError,
+        // 已退役的错误编号 19 留空。 / Retire error index 19.
+        #[codec(index = 20)]
         ProposalActionNotFound,
+        #[codec(index = 21)]
         TransferFailed,
+        #[codec(index = 22)]
         EmptyPersonalName,
+        #[codec(index = 23)]
         PersonalAlreadyExists,
+        #[codec(index = 24)]
         CloseAlreadyPending,
+        #[codec(index = 25)]
         ReserveFailed,
+        #[codec(index = 26)]
         ReserveReleaseFailed,
+        #[codec(index = 27)]
         FeeWithdrawFailed,
+        #[codec(index = 28)]
         CloseTransferBelowED,
-        /// propose_close 校验:仅个人多签账户可走本入口(非个人地址转 publicentity/privateentity)。 / propose_close verification: Only personal multi-sign accounts can go to this entrance (non-personal address to publicentity/privateentity).
+        /// 销户源账户必须属于个人多签。 / Closing requires a personal multisig source.
+        #[codec(index = 29)]
         NotPersonalAccount,
         // 并入成员错误只追加，原生命周期错误编号不变。 / The merged member error is only added, and the original lifecycle error number remains unchanged.
+        #[codec(index = 30)]
         AdminSetUnchanged,
+        #[codec(index = 31)]
         InvalidLifecycleScope,
+        #[codec(index = 32)]
+        TooManyOperations,
+        #[codec(index = 33)]
+        ConfigurationConflict,
+        #[codec(index = 34)]
+        AlreadyConfirmed,
+        #[codec(index = 35)]
+        ReviewMismatch,
+        #[codec(index = 36)]
+        OperationExpired,
+        #[codec(index = 37)]
+        NotExpired,
+        #[codec(index = 38)]
+        NotRetryable,
+        #[codec(index = 39)]
+        StorageNotReady,
     }
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
-        /// 发起"创建个人多签账户"提案(无需 CID 注册)。 / Launch the proposal of "Create a personal multi-sign account" (no CID registration required).
-        ///
-        /// 地址由 `creator_account_id + account_name` 派生，统一调用 / The address is derived from `creator_account_id + account_name` and called uniformly.
-        /// `primitives::account_derive::AccountKind::Personal { creator_account_id, account_name }.derive(cc58)`。
-        ///
-        /// 投票通过后由 `InternalVoteExecutor` 自动执行入金 + 激活。 / After the vote is passed, `InternalVoteExecutor` will automatically execute the deposit + activation.
+        /// 发起开户，全员签署后激活。 / Start opening an account; activate after all members sign.
         #[pallet::call_index(0)]
-        #[pallet::weight(<T as pallet::Config>::WeightInfo::propose_create(admins.len() as u32))]
-        pub fn propose_create(
-            origin: OriginFor<T>,
-            account_name: AccountNameOf<T>,
-            admins: AdminsOf<T>,
-            regular_threshold: u32,
-            amount: BalanceOf<T>,
-        ) -> DispatchResult {
+        #[pallet::weight(<T as Config>::WeightInfo::propose_create(admins.len() as u32))]
+        pub fn create(origin: OriginFor<T>, account_name: AccountNameOf<T>, admins: AdminsOf<T>, regular_threshold: u32, amount: BalanceOf<T>) -> DispatchResult {
             let who = ensure_signed(origin)?;
-            crate::create::do_propose_create::<T>(
-                who,
-                account_name,
-                admins,
-                regular_threshold,
-                amount,
-            )
+            crate::create::do_propose_create::<T>(who, account_name, admins, regular_threshold, amount)
         }
 
-        /// 发起"关闭个人多签账户"提案。 / Launch the proposal of "closing personal multi-signing accounts".
-        ///
-        /// 仅接受个人多签账户(`PersonalAccounts.contains_key` 命中);机构多签走 publicentity/privateentity。 / Only personal multi-signing accounts (`PersonalAccounts.contains_key` hit) are accepted; institutions sign more publicentity/privateentity.
+        /// 用当前配置确认成员和普通阈值变更。 / Authorize member and threshold changes using the current configuration.
         #[pallet::call_index(1)]
-        #[pallet::weight(<T as pallet::Config>::WeightInfo::propose_close())]
-        pub fn propose_close(
-            origin: OriginFor<T>,
-            account_id: T::AccountId,
-            beneficiary_account_id: T::AccountId,
-        ) -> DispatchResult {
+        #[pallet::weight(<T as Config>::WeightInfo::propose_admin_set_change(T::MaxPersonalAccountAdmins::get()))]
+        pub fn change_members(origin: OriginFor<T>, account: T::AccountId, admins: AdminsOf<T>, new_threshold: u32) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            Self::propose_member_change(who, account, admins, new_threshold)
+        }
+
+        /// 个人多签转账，本金和执行费从同一账户扣减。 / Personal transfer with principal and fee debited from the same account.
+        #[pallet::call_index(2)]
+        #[pallet::weight(Pallet::<T>::operation_weight())]
+        pub fn transfer(origin: OriginFor<T>, account_id: T::AccountId, beneficiary_account_id: T::AccountId, amount: BalanceOf<T>, remark: Remark) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            Self::propose_transfer(who, account_id, beneficiary_account_id, amount, remark)
+        }
+
+        /// 发起销户，全员签署后结清。 / Start closing the account; settle after all members sign.
+        #[pallet::call_index(3)]
+        #[pallet::weight(<T as Config>::WeightInfo::propose_close())]
+        pub fn close(origin: OriginFor<T>, account_id: T::AccountId, beneficiary_account_id: T::AccountId) -> DispatchResult {
             let who = ensure_signed(origin)?;
             crate::close::do_propose_close::<T>(who, account_id, beneficiary_account_id)
         }
 
-        // call_index(2) 已永久废弃：拒绝和执行失败清理由 engingcore 终态回调完成。 / call_index(2) has been permanently abandoned: rejection and execution failure clear reason engingcore end-state callback is completed.
+        /// 逐钱包确认完整操作，一名成员只确认一次。 / Confirm the reviewed operation once per member wallet.
+        #[pallet::call_index(4)]
+        #[pallet::weight(Pallet::<T>::operation_weight())]
+        pub fn confirm(origin: OriginFor<T>, proposal_id: u128, review: Review, approve: bool) -> DispatchResult {
+            Self::confirm_operation(ensure_signed(origin)?, proposal_id, &review, approve)
+        }
 
-        /// 发起成员集合变更，参数与原个人成员入口一致。 / Initiate member collection changes, and the parameters are consistent with the original individual member entrance.
-        #[pallet::call_index(3)]
-        #[pallet::weight(<T as Config>::WeightInfo::propose_admin_set_change(<T as Config>::MaxPersonalAccountAdmins::get()))]
-        pub fn propose_admin_set_change(
-            origin: OriginFor<T>,
-            institution_code: InstitutionCode,
-            account: T::AccountId,
-            admins: AdminsOf<T>,
-            new_threshold: u32,
-        ) -> DispatchResult {
-            let who = ensure_signed(origin)?;
-            ensure!(institution_code == PMUL, Error::<T>::NotPersonalAccount);
-            let admins = Self::normalize_admins(admins);
-            let current =
-                AdminAccounts::<T>::get(account.clone()).ok_or(Error::<T>::PersonalNotFound)?;
-            ensure!(
-                current.status == AdminAccountStatus::Active
-                    && current.kind == AdminAccountKind::PersonalMultisig
-                    && current.institution_code == PMUL,
-                Error::<T>::NotPersonalAccount
-            );
-            let current_admins = current.admins.clone().into_inner();
-            ensure!(
-                current_admins.iter().any(|admin| admin.account_id == who),
-                Error::<T>::PermissionDenied
-            );
-            Self::validate_admin_set_for_change(&admins, new_threshold)?;
-            let current_threshold =
-                T::InternalVoteEngine::active_personal_threshold(account.clone())
-                    .ok_or(Error::<T>::InvalidThreshold)?;
-            ensure!(
-                !Self::same_admin_set(current_admins.as_slice(), admins.as_slice())
-                    || current_threshold != new_threshold,
-                Error::<T>::AdminSetUnchanged
-            );
+        /// 结算已到期操作。 / Settle an expired operation.
+        #[pallet::call_index(5)]
+        #[pallet::weight(Pallet::<T>::operation_weight())]
+        pub fn finalize_expired(origin: OriginFor<T>, proposal_id: u128) -> DispatchResult {
+            ensure_signed(origin)?;
+            Self::expire_operation(proposal_id)
+        }
 
-            with_transaction(|| {
-                let action = AdminSetChangeAction {
-                    personal_account_id: account.clone(),
-                    admins: admins.clone(),
-                    new_threshold,
-                };
-                let proposal_id =
-                    match T::InternalVoteEngine::create_personal_admin_change_proposal_with_data(
-                        who.clone(),
-                        account.clone(),
-                        admins.len() as u32,
-                        new_threshold,
-                        crate::ADMIN_MODULE_TAG,
-                        action.encode(),
-                    ) {
-                        Ok(proposal_id) => proposal_id,
-                        Err(err) => return TransactionOutcome::Rollback(Err(err)),
-                    };
-                Self::deposit_event(Event::<T>::AdminSetChangeProposed {
-                    proposal_id,
-                    account,
-                    proposer: who,
-                    old_admins_len: current_admins.len() as u32,
-                    new_admins_len: admins.len() as u32,
-                    new_threshold,
-                });
-                TransactionOutcome::Commit(Ok(()))
-            })
+        /// 重试已达标但执行失败的转账。 / Retry a transfer whose approvals passed but whose execution failed.
+        #[pallet::call_index(6)]
+        #[pallet::weight(Pallet::<T>::operation_weight())]
+        pub fn retry_execution(origin: OriginFor<T>, proposal_id: u128, review: Review) -> DispatchResult {
+            Self::retry_operation(ensure_signed(origin)?, proposal_id, Some(&review))
+        }
+
+        /// 取消已达标但无法继续执行的操作。 / Cancel an approved operation that cannot finish.
+        #[pallet::call_index(7)]
+        #[pallet::weight(Pallet::<T>::operation_weight())]
+        pub fn cancel_execution(origin: OriginFor<T>, proposal_id: u128, _reason: Reason) -> DispatchResult {
+            Self::retry_operation(ensure_signed(origin)?, proposal_id, None)
         }
     }
 
@@ -451,8 +470,7 @@ pub mod pallet {
                 admins_len <= <T as Config>::MaxPersonalAccountAdmins::get(),
                 Error::<T>::InvalidAdminsLen
             );
-            T::InternalVoteEngine::validate_personal_threshold(admins_len, regular_threshold)
-                .map_err(|_| Error::<T>::InvalidThreshold)?;
+            ensure!((1..=admins_len).contains(&regular_threshold), Error::<T>::InvalidThreshold);
             Self::ensure_unique_admins(admins)?;
             ensure!(
                 admins.iter().any(|admin| &admin.account_id == who),
@@ -509,303 +527,5 @@ pub mod pallet {
             Ok((reserve_total, fee))
         }
 
-        pub(crate) fn ensure_lifecycle_proposal(
-            proposal_id: u128,
-            module_tag: &[u8],
-            account_id: T::AccountId,
-            expected_status: u8,
-            require_callback_scope: bool,
-        ) -> DispatchResult {
-            ensure!(
-                engingcore::Pallet::<T>::is_proposal_owner(proposal_id, module_tag),
-                Error::<T>::ProposalActionNotFound
-            );
-            let proposal = engingcore::Pallet::<T>::proposals(proposal_id)
-                .ok_or(Error::<T>::ProposalActionNotFound)?;
-            ensure!(
-                proposal.kind == PROPOSAL_KIND_INTERNAL,
-                Error::<T>::ProposalActionNotFound
-            );
-            ensure!(
-                proposal.stage == STAGE_INTERNAL,
-                Error::<T>::ProposalActionNotFound
-            );
-            ensure!(
-                proposal.execution_account_id == Some(account_id)
-                    && proposal.actor_cid_number.is_none(),
-                Error::<T>::ProposalActionNotFound
-            );
-            ensure!(
-                proposal.internal_code == Some(engingcore::types::PMUL),
-                Error::<T>::ProposalActionNotFound
-            );
-            ensure!(
-                proposal.status == expected_status,
-                Error::<T>::ProposalActionNotFound
-            );
-            if require_callback_scope {
-                ensure!(
-                    engingcore::Pallet::<T>::is_callback_execution_scope(proposal_id),
-                    Error::<T>::ProposalActionNotFound
-                );
-            }
-            Ok(())
-        }
-
-        pub(crate) fn create_pending_admin_account_for_proposal(
-            proposal_id: u128,
-            account_id: T::AccountId,
-            kind: AdminAccountKind,
-            admins: &AdminsOf<T>,
-            creator_account_id: &T::AccountId,
-        ) -> DispatchResult {
-            Self::ensure_lifecycle_proposal(
-                proposal_id,
-                crate::MODULE_TAG,
-                account_id.clone(),
-                STATUS_VOTING,
-                false,
-            )?;
-            Self::do_create_pending_admin_account(
-                account_id,
-                kind,
-                admins.iter().cloned().collect(),
-                creator_account_id.clone(),
-            )
-        }
-
-        pub(crate) fn activate_admin_account(
-            proposal_id: u128,
-            account_id: T::AccountId,
-        ) -> DispatchResult {
-            Self::ensure_lifecycle_proposal(
-                proposal_id,
-                crate::MODULE_TAG,
-                account_id.clone(),
-                STATUS_PASSED,
-                true,
-            )?;
-            Self::do_activate_admin_account(account_id)
-        }
-
-        pub(crate) fn remove_pending_admin_account(
-            proposal_id: u128,
-            account_id: T::AccountId,
-        ) -> DispatchResult {
-            let proposal = engingcore::Pallet::<T>::proposals(proposal_id)
-                .ok_or(Error::<T>::ProposalActionNotFound)?;
-            ensure!(
-                matches!(proposal.status, STATUS_REJECTED | STATUS_EXECUTION_FAILED),
-                Error::<T>::ProposalActionNotFound
-            );
-            Self::ensure_lifecycle_proposal(
-                proposal_id,
-                crate::MODULE_TAG,
-                account_id.clone(),
-                proposal.status,
-                false,
-            )?;
-            Self::do_remove_pending_admin_account(account_id)
-        }
-
-        pub(crate) fn close_admin_account(
-            proposal_id: u128,
-            account_id: T::AccountId,
-        ) -> DispatchResult {
-            Self::ensure_lifecycle_proposal(
-                proposal_id,
-                crate::MODULE_TAG,
-                account_id.clone(),
-                STATUS_PASSED,
-                true,
-            )?;
-            Self::do_close_admin_account(account_id)
-        }
-
-        /// 统一解码本 pallet 的 ProposalData 前缀,避免回调和手动 cleanup 各写一套边界判断。 / Unify the decoding of the ProposalData prefix of this pallet, and avoid writing a set of boundary judgments for callback and manual cleanup.
-        pub(crate) fn decode_module_action(raw: &[u8]) -> Result<(u8, &[u8]), DispatchError> {
-            let tag = crate::MODULE_TAG;
-            ensure!(
-                raw.len() > tag.len() && &raw[..tag.len()] == tag,
-                Error::<T>::ProposalActionNotFound
-            );
-            Ok((raw[tag.len()], &raw[tag.len() + 1..]))
-        }
-    }
-}
-
-// ──── 投票终态回调:个人多签创建/关闭提案的执行落地 ──── / ──── Voting end-state callback: the implementation of personal multi-signature creation/closure proposal ────
-//
-// 投票统一由投票引擎承担,提案通过(或否决)经 / The voting is unified by the voting engine, and the proposal is approved (or rejected) after
-// `engingcore::InternalVoteResultCallback` tuple 广播回来。 / `engingcore::InternalVoteResultCallback` tuple broadcast back.
-// 本 Executor 按 `MODULE_TAG + ACTION_*` 前缀认领本模块提案, / This Executor Claims This Module Proposal By Prefix `MODULE_TAG + ACTION_*`,
-// approved=true 分派 execute_create / execute_close;approved=false 清理 Pending 存储。 / Approved=true assign execute_create / execute_close;approved=false to clean up the Pending storage.
-// ──── PersonalMultisigQuery 实现:对 multisig-transfer / runtime config 暴露查询 ──── / ──── PersonalMultisigQuery Implementation: Exposure query to multisig-transfer / runtime config ────
-
-impl<T: pallet::Config> traits::PersonalMultisigQuery<T::AccountId> for pallet::Pallet<T> {
-    fn lookup_admin_config(
-        addr: &T::AccountId,
-    ) -> Option<primitives::multisig::MultisigConfigSnapshot<T::AccountId>> {
-        let account_id = pallet::PersonalAccounts::<T>::get(addr)?;
-        if account_id.status != types::PersonalStatus::Active {
-            return None;
-        }
-        let account_id = addr.clone();
-        let institution_code = engingcore::types::PMUL;
-        let admins =
-            pallet::Pallet::<T>::active_account_admins(institution_code, account_id.clone())?;
-        let admins_len =
-            pallet::Pallet::<T>::active_account_admins_len(institution_code, account_id.clone())?;
-        let threshold =
-            <T as Config>::InternalVoteEngine::active_personal_threshold(account_id.clone())?;
-        Some(primitives::multisig::MultisigConfigSnapshot {
-            admins,
-            admins_len,
-            threshold,
-        })
-    }
-
-    fn is_active(addr: &T::AccountId) -> bool {
-        matches!(
-            pallet::PersonalAccounts::<T>::get(addr).map(|a| a.status),
-            Some(types::PersonalStatus::Active)
-        )
-    }
-}
-
-pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
-
-impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
-    fn on_internal_vote_finalized(
-        proposal_id: u128,
-        approved: bool,
-    ) -> Result<ProposalExecutionOutcome, sp_runtime::DispatchError> {
-        use frame_support::storage::{with_transaction, TransactionOutcome};
-        // 同一pallet分别执行两类原始业务载荷，不增加新提案格式。 / The same pallet executes two types of original business loads respectively, and does not add a new proposal format.
-        if engingcore::Pallet::<T>::is_proposal_owner(proposal_id, crate::ADMIN_MODULE_TAG) {
-            return crate::members::execute_admin_change::<T>(proposal_id, approved);
-        }
-        if !engingcore::Pallet::<T>::is_proposal_owner(proposal_id, crate::MODULE_TAG) {
-            return Ok(ProposalExecutionOutcome::Ignored);
-        }
-        let raw = engingcore::Pallet::<T>::get_proposal_data(proposal_id)
-            .ok_or(pallet::Error::<T>::ProposalActionNotFound)?;
-
-        ensure!(
-            raw.starts_with(crate::MODULE_TAG),
-            pallet::Error::<T>::ProposalActionNotFound
-        );
-        let (action_byte, payload) = pallet::Pallet::<T>::decode_module_action(&raw)?;
-
-        if approved {
-            match action_byte {
-                ACTION_CREATE => {
-                    let action = pallet::PersonalCreateActionOf::<T>::decode(&mut &payload[..])
-                        .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-                    let outcome = with_transaction(
-                        || -> TransactionOutcome<Result<ProposalExecutionOutcome, sp_runtime::DispatchError>> {
-                            match crate::execute::execute_create_with_finalizer::<T>(
-                                proposal_id,
-                                &action,
-                            ) {
-                                Ok(()) => TransactionOutcome::Commit(Ok(ProposalExecutionOutcome::Executed)),
-                                Err(_) => TransactionOutcome::Rollback(Ok(
-                                    ProposalExecutionOutcome::FatalFailed,
-                                )),
-                            }
-                        },
-                    )?;
-                    Ok(outcome)
-                }
-                ACTION_CLOSE => {
-                    let action = pallet::PersonalCloseActionOf::<T>::decode(&mut &payload[..])
-                        .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-                    let outcome = with_transaction(
-                        || -> TransactionOutcome<Result<ProposalExecutionOutcome, sp_runtime::DispatchError>> {
-                            match crate::execute::execute_close_with_finalizer::<T>(
-                                proposal_id,
-                                &action,
-                            ) {
-                                Ok(()) => TransactionOutcome::Commit(Ok(ProposalExecutionOutcome::Executed)),
-                                Err(_) => TransactionOutcome::Rollback(Ok(
-                                    ProposalExecutionOutcome::FatalFailed,
-                                )),
-                            }
-                        },
-                    )?;
-                    Ok(outcome)
-                }
-                _ => Ok(ProposalExecutionOutcome::Ignored),
-            }
-        } else {
-            // 否决路径:清理 Pending 存储 + unreserve 资金。 / Veto path: clean up Pending storage + unreserve funds.
-            match action_byte {
-                ACTION_CREATE => {
-                    let action = pallet::PersonalCreateActionOf::<T>::decode(&mut &payload[..])
-                        .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-                    crate::execute::cleanup_pending_create::<T>(proposal_id, &action, true)?;
-                    Ok(ProposalExecutionOutcome::Executed)
-                }
-                ACTION_CLOSE => {
-                    let action = pallet::PersonalCloseActionOf::<T>::decode(&mut &payload[..])
-                        .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-                    pallet::PendingCloseProposal::<T>::remove(&action.account_id);
-                    Ok(ProposalExecutionOutcome::Executed)
-                }
-                _ => Ok(ProposalExecutionOutcome::Ignored),
-            }
-        }
-    }
-
-    fn execution_weight() -> frame_support::weights::Weight {
-        use crate::weights::WeightInfo;
-        use frame_support::traits::Get;
-        <T as crate::pallet::Config>::WeightInfo::propose_create(
-            <T as crate::pallet::Config>::MaxPersonalAccountAdmins::get(),
-        )
-        .max(<T as crate::pallet::Config>::WeightInfo::propose_close())
-        .max(
-            <T as crate::pallet::Config>::WeightInfo::propose_admin_set_change(
-                <T as crate::pallet::Config>::MaxPersonalAccountAdmins::get(),
-            ),
-        )
-    }
-
-    fn terminal_weight() -> frame_support::weights::Weight {
-        use crate::weights::WeightInfo;
-        <T as crate::pallet::Config>::WeightInfo::terminal_callback()
-            .max(<T as crate::pallet::Config>::WeightInfo::terminal_callback_ignored())
-    }
-
-    fn on_execution_failed_terminal(proposal_id: u128) -> DispatchResult {
-        let raw = match engingcore::Pallet::<T>::get_proposal_data(proposal_id) {
-            Some(raw) if raw.starts_with(crate::MODULE_TAG) => raw,
-            _ => return Ok(()),
-        };
-        let (action_byte, payload) = pallet::Pallet::<T>::decode_module_action(&raw)?;
-        match action_byte {
-            ACTION_CREATE => {
-                let action = pallet::PersonalCreateActionOf::<T>::decode(&mut &payload[..])
-                    .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-                if crate::execute::cleanup_pending_create::<T>(proposal_id, &action, false)? {
-                    pallet::Pallet::<T>::deposit_event(pallet::Event::<T>::CreateExecutionFailed {
-                        proposal_id,
-                        account_id: action.account_id,
-                    });
-                }
-            }
-            ACTION_CLOSE => {
-                let action = pallet::PersonalCloseActionOf::<T>::decode(&mut &payload[..])
-                    .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-                if pallet::PendingCloseProposal::<T>::take(&action.account_id).is_some() {
-                    pallet::Pallet::<T>::deposit_event(pallet::Event::<T>::CloseExecutionFailed {
-                        proposal_id,
-                        account_id: action.account_id,
-                    });
-                }
-            }
-            _ => {}
-        }
-        Ok(())
     }
 }

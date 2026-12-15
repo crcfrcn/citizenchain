@@ -106,7 +106,7 @@ fn report_native_measurements_without_invented_budget() {
 
 #[cfg(feature = "runtime-benchmarks")]
 #[test]
-#[ignore = "真实Runtime原生登记计时，不是WASM/数据库权重生成"]
+#[ignore = "旧岗位登记入口拒绝路径原生计时"]
 fn report_registration_native_measurements() {
     new_test_ext().execute_with(|| {
         for existing in [false,true] {
@@ -118,7 +118,7 @@ fn report_registration_native_measurements() {
                     sp_io::storage::start_transaction();
                     let (private_ns,private_work)=privateentity::benchmarks::measure_registration::<Runtime>(n,r,p,a,existing);
                     sp_io::storage::rollback_transaction();
-                    eprintln!("REGISTRATION_NATIVE existing={existing} n={n} r={r} p={p} a={a} sample={sample} public_ns={public_ns} public_work={public_work:?} private_ns={private_ns} private_work={private_work:?}");
+                    eprintln!("RETIRED_ROLE_REGISTRATION_NATIVE existing={existing} n={n} r={r} p={p} a={a} sample={sample} public_ns={public_ns} public_work={public_work:?} private_ns={private_ns} private_work={private_work:?}");
                 }
             }
         }
@@ -127,7 +127,7 @@ fn report_registration_native_measurements() {
 
 #[cfg(feature = "runtime-benchmarks")]
 #[test]
-#[ignore = "实名管理员运行期基准，逐人验证真实身份绑定；只报告实测"]
+#[ignore = "运行期身份绑定下的旧岗位登记拒绝路径计时"]
 fn report_operation_registration_measurements() {
     new_test_ext().execute_with(|| {
         for (n,r,p,a) in [(2,1,2,2),(128,2,4,2),(512,2,4,2)] {
@@ -140,7 +140,7 @@ fn report_operation_registration_measurements() {
                 assert_eq!(identity::AccountIdByCid::<Runtime>::get(&bound.1),Some(bound.0.clone()));
                 assert!(identity::Pallet::<Runtime>::citizen_subject(&bound.0).is_some());
                 sp_io::storage::rollback_transaction();
-                eprintln!("REGISTRATION_OPERATION n={n} r={r} p={p} a={a} sample={sample} ns={ns} work={work:?}");
+                eprintln!("RETIRED_ROLE_REGISTRATION_OPERATION n={n} r={r} p={p} a={a} sample={sample} ns={ns} work={work:?}");
             }
         }
     });

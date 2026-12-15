@@ -136,7 +136,7 @@ fn vote_plan_rejects_invalid_subject_combinations() {
 }
 
 #[test]
-fn personal_multisig_plan_requires_the_same_single_account() {
+fn vote_plan_rejects_the_retired_personal_subject() {
     let personal = AuthorizationSubject::PersonalMultisig([7u8; 32]);
     let result = TestVotePlan::try_new(
         BusinessActionId {
@@ -149,7 +149,7 @@ fn personal_multisig_plan_requires_the_same_single_account() {
         VotingEngineKind::Internal,
         [0xcdu8; 32],
     );
-    assert!(result.is_ok());
+    assert!(matches!(result, Err(VotePlanValidationError::AuthorizationSubjectMismatch)));
 
     let mismatched = TestVotePlan::try_new(
         BusinessActionId {

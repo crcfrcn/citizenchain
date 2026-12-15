@@ -83,17 +83,22 @@ fn upstream_exchange_encoding_matches_the_existing_independent_golden() {
     );
 }
 #[test]
-fn any_registered_country_address_decodes_through_the_sdk() {
+fn crosschain_recipient_enforces_destination_cc58_prefix() {
     use sp_core::crypto::Cc58Codec;
     let who = AccountId32::new([12; 32]);
     for entry in cc58::REGISTRY.iter().take(8) {
-        let address = who.to_cc58check_with_version(entry.properties.cc58_format.into());
+        let prefix = entry.properties.cc58_format;
+        let address = who.to_cc58check_with_version(prefix.into());
         assert_eq!(
-            crate::commands::recipient_account(&address).unwrap(),
-            H256::repeat_byte(12)
+            nodeclient::signing::resolve_recipient_for_chain(&address, || Ok(prefix), |_, _| panic!("CC58无需RPC"))
+                .unwrap(),
+            [12; 32]
+        );
+        assert!(
+            nodeclient::signing::resolve_recipient_for_chain(&address, || Ok(prefix ^ 1), |_, _| panic!("错误前缀无需RPC"))
+                .is_err()
         );
     }
-    assert!(crate::commands::recipient_account("invalid").is_err());
 }
 
 /// SDK真实编码对齐离线审阅的独立字节向量；不依赖钱包仓库或增加协议字段。 / SDK encoding matches independent offline-review vectors without depending on the wallet repository or adding protocol fields.

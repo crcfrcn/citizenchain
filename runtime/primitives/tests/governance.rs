@@ -10,6 +10,74 @@ mod governance_skeleton {
     use crate::governance_skeleton::*;
 
     #[test]
+    fn fixed_role_catalog_matches_existing_special_and_common_roles() {
+        use crate::cid::country::{citizenchain::CITIZENCHAIN_FOUNDATION, country_zf::FEDERAL_REGISTRY_CID};
+        use crate::roles::{self, SeatRange};
+
+        let federal = roles::by_institution_cid(FEDERAL_REGISTRY_CID.as_bytes());
+        assert_eq!(federal, &[roles::FEDERAL_REGISTRY_COMMISSIONER]);
+        assert_eq!(federal[0].seats, SeatRange { min: 0, max: None, allow_vacancy: true });
+        assert_eq!(federal[0].selection_method, Some(roles::SelectionMethod::NominationAppointment));
+        let foundation: Vec<_> = roles::for_institution(CITIZENCHAIN_FOUNDATION.cid_number.as_bytes())
+            .map(|role| role.role_code).collect();
+        assert_eq!(foundation, ["LR", "SYSTEM_ADINISTRATOR", "ACCOUNT_ADMINISTRATOR", "GENESIS_PRODUCT_MANAGER", "GENESIS_PROGRAMMER"]);
+        assert_eq!(roles::ACCOUNT_ADMINISTRATOR.seats, SeatRange { min: 3, max: None, allow_vacancy: true });
+        assert_eq!(roles::CITY_REGISTRY_COMMISSIONER.seats, SeatRange { min: 0, max: None, allow_vacancy: false });
+        assert_eq!(roles::SYSTEM_ADMINISTRATOR.capacity(1989), 1989);
+        assert_eq!(roles::PRESIDENT.seats, SeatRange { min: 1, max: Some(1), allow_vacancy: true });
+        assert_eq!(roles::PRESIDENT.selection_method, Some(roles::SelectionMethod::PopularElection));
+        assert_eq!(roles::FSC_DIRECTOR.role_name_zh, "局长");
+    }
+
+    #[test]
+    fn constitutional_catalog_uses_distinct_titles_and_statutory_allocations() {
+        use crate::roles::{self, SeatAllocation};
+
+        assert_ne!(roles::FSC_DIRECTOR.role_code.as_bytes(), ROLE_CODE_DIRECTOR);
+        assert_eq!(roles::by_institution_code(PRB).iter().find(|role| role.role_code == "DIRECTOR").unwrap().role_name_zh, "董事");
+        for code in [*b"CSLF", *b"TSLF", *b"CEDU", NED, PRC] {
+            let roles = roles::by_institution_code(code);
+            assert!(roles.iter().any(|role| role.role_code == "CHAIR" && role.role_name_zh == "主席"));
+            assert!(roles.iter().any(|role| role.role_code == "VICE_CHAIR" && role.role_name_zh == "副主席"));
+        }
+        for (code, min, max) in [(NRC, 15, 19), (PRC, 5, 9), (NED, 105, 155), (*b"TSLF", 11, 11)] {
+            let seats = roles::by_institution_code(code).iter()
+                .find(|role| role.role_code == "COMMITTEE_MEMBER").unwrap().seats;
+            assert!(!seats.contains(min - 1));
+            assert!(seats.contains(min) && seats.contains(max));
+            assert!(!seats.contains(max + 1));
+        }
+        for (code, member, allocation) in [
+            (*b"CSLF", "COMMITTEE_MEMBER", SeatAllocation::OnePerTown),
+            (*b"PSN\0", "SENATOR", SeatAllocation::OnePerCity),
+            (*b"PRP\0", "REPRESENTATIVE", SeatAllocation::PopulationPerCity),
+            (*b"CLEG", "COMMITTEE_MEMBER", SeatAllocation::PopulationPerTown),
+            (*b"GUN\0", "COMMITTEE_MEMBER", SeatAllocation::UniversityConstituencies),
+            (*b"GSCH", "COMMITTEE_MEMBER", SeatAllocation::SchoolConstituencies),
+        ] {
+            assert_eq!(roles::by_institution_code(code).iter().find(|role| role.role_code == member)
+                .unwrap().seat_allocation, Some(allocation));
+        }
+        assert_eq!(roles::RESERVE_JOINT_MEETING.len(), 2);
+    }
+
+    #[test]
+    fn assignment_terms_use_inclusive_days_and_allow_permanent_active_appointments() {
+        use crate::roles::{is_effective_assignment, valid_assignment_term};
+
+        assert!(valid_assignment_term(false, 0, 0));
+        assert!(!valid_assignment_term(false, 1, 1));
+        assert!(!valid_assignment_term(true, 0, 1));
+        assert!(!valid_assignment_term(true, 2, 1));
+        assert!(is_effective_assignment(true, false, 0, 0, || panic!("permanent role reads no time")));
+        assert!(!is_effective_assignment(false, true, 3, 5, || panic!("ended assignment reads no time")));
+        for (day, effective) in [(2, false), (3, true), (5, true), (6, false)] {
+            assert_eq!(is_effective_assignment(true, true, 3, 5, || day * 86_400), effective);
+        }
+        assert!(!is_effective_assignment(true, true, 3, u32::MAX, || u64::MAX));
+    }
+
+    #[test]
     fn fixed_institutions_cover_fixed_codes_with_expected_counts() {
         let list = fixed_institutions();
 
@@ -54,10 +122,7 @@ mod governance_skeleton {
             .iter()
             .find(|f| f.code == FRG)
             .expect("FRG 必须作为受保护创世机构在册");
-        assert_eq!(
-            frg.expected_len,
-            PROVINCE_CODE_INFOS.len() as u32 * FRG_COMMISSIONER_SEATS
-        );
+        assert_eq!(frg.expected_len, 0);
     }
 
     #[test]
@@ -75,6 +140,15 @@ mod governance_skeleton {
 
     #[test]
     fn legal_representative_has_one_role_and_zero_or_one_assignment() {
+        use crate::roles::{self, SeatRange};
+
+        let seats = roles::LEGAL_REPRESENTATIVE.seats;
+        assert_eq!(seats, SeatRange { min: 1, max: Some(1), allow_vacancy: true });
+        assert_eq!(seats.capacity(1989), 1);
+        assert!(seats.contains(0));
+        assert!(seats.contains(1));
+        assert!(!seats.contains(2));
+
         for institution in fixed_institutions() {
             assert_eq!(
                 fixed_role_assignment_bounds_by_identity(
@@ -90,7 +164,7 @@ mod governance_skeleton {
     }
 
     #[test]
-    fn nrc_committee_has_nineteen_required_assignments() {
+    fn nrc_committee_has_nineteen_seats_and_at_least_fifteen_serving_members() {
         let institution = fixed_institutions()
             .into_iter()
             .find(|institution| institution.code == NRC)
@@ -101,7 +175,7 @@ mod governance_skeleton {
                 institution.cid_number.as_bytes(),
                 ROLE_CODE_COMMITTEE_MEMBER,
             ),
-            Some((19, 19))
+            Some((15, 19))
         );
     }
 
@@ -112,21 +186,16 @@ mod governance_skeleton {
     }
 
     #[test]
-    fn frg_groups_cover_all_provinces_with_five_seats() {
-        let groups = frg_province_groups();
-        assert_eq!(groups.len(), PROVINCE_CODE_INFOS.len());
-        let institution = federal_registry_institution();
-        for (province_code, seats) in groups {
-            assert_eq!(seats, 5);
-            assert_eq!(
-                fixed_role_assignment_bounds_by_identity(
-                    FRG,
-                    institution.cid_number.as_bytes(),
-                    &province_commissioner_role_code(province_code),
-                ),
-                Some((5, 5))
-            );
-        }
+    fn registry_first_registration_and_ownership_are_independent_of_province() {
+        let frg = federal_registry_institution().cid_number.as_bytes();
+        let city = b"NX013-CREGN-937676656-2026";
+        assert!(crate::roles::registry_can_handle_person(frg, b"SELF", true));
+        assert!(!crate::roles::registry_can_handle_person(frg, b"SELF", false));
+        assert!(!crate::roles::registry_can_handle_person(city, b"SELF", true));
+        assert!(!crate::roles::registry_can_handle_person(frg, city, true));
+        assert!(!crate::roles::registry_can_handle_person(city, frg, true));
+        assert!(crate::roles::registry_can_handle_person(city, city, false));
+        assert!(crate::roles::registry_can_handle_person(frg, frg, false));
     }
 
     #[test]
@@ -137,14 +206,7 @@ mod governance_skeleton {
     #[test]
     fn fixed_role_seat_lookup_covers_judicial_and_federal_registry_roles() {
         assert_eq!(fixed_role_seats(NJD, ROLE_CODE_CONSTITUTION_GUARD), Some(7));
-        let first_province = PROVINCE_CODE_INFOS[0];
-        assert_eq!(
-            fixed_role_seats(
-                FRG,
-                &province_commissioner_role_code(first_province.province_code)
-            ),
-            Some(FRG_COMMISSIONER_SEATS)
-        );
+        assert_eq!(fixed_role_seats(FRG, crate::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER), None);
         assert_eq!(fixed_role_seats(NJD, b"UNKNOWN"), None);
     }
 }
@@ -181,7 +243,13 @@ mod institution_constraints {
         let specs = member_composition_specs();
         assert_eq!(specs.len(), 3);
         assert_eq!((specs[0].min_members, specs[0].max_members), (105, 155));
+        for (count, allowed) in [(104, false), (105, true), (155, true), (156, false)] {
+            assert_eq!(specs[0].contains_count(count), allowed);
+        }
         assert_eq!((specs[1].min_members, specs[1].max_members), (305, 355));
+        for (count, allowed) in [(304, false), (305, true), (330, true), (355, true), (356, false)] {
+            assert_eq!(specs[1].contains_count(count), allowed);
+        }
         assert_eq!((specs[2].min_members, specs[2].max_members), (105, 155));
         assert_eq!(national_legislature_components()[0].code, NSN);
         assert_eq!(national_legislature_components()[1].code, NRP);

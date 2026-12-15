@@ -188,14 +188,17 @@ fn ordinary_remark_fee_and_historical_blocks_use_the_parent_metadata() {
 
 #[test]
 fn voting_keeps_legal_business_execution_fee_events() {
+    let internal = RuntimeCall::InternalVote(internalvote::Call::cast {
+        proposal_id: 7,
+        ticket_claim: internalvote::InternalVoteTicketClaim::InstitutionRole(
+            b"LR".to_vec().try_into().unwrap(),
+        ),
+        approve: true,
+    });
     for execution_fee in [50, 150] {
+        let call = internal.clone();
         let pair = sr25519::Pair::from_seed(&[7; 32]);
         let payer = runtime::transaction::account_id_from_public(pair.public());
-        let call = RuntimeCall::InternalVote(internalvote::pallet::Call::cast {
-            proposal_id: 7,
-            ticket_claim: internalvote::InternalVoteTicketClaim::Personal,
-            approve: true,
-        });
         let body = vec![runtime::transaction::build_signed_extrinsic_local(
             call,
             sp_core::H256::repeat_byte(1),
@@ -222,6 +225,66 @@ fn voting_keeps_legal_business_execution_fee_events() {
             );
             events.reverse();
         }
+    }
+}
+
+#[test]
+fn personal_minimum_fee_keeps_retry_execution_fees_separate() {
+    let pair = sr25519::Pair::from_seed(&[7; 32]);
+    let payer = runtime::transaction::account_id_from_public(pair.public());
+    let funding = AccountId32::new([0x99; 32]);
+    let fee = primitives::fee_policy::ONCHAIN_MIN_FEE;
+    let key = storage_key::events();
+    let metadata = local_metadata();
+    let RuntimeMetadata::V16(schema) = nodeclient::codec::decode_runtime_metadata(&metadata).unwrap()
+    else { panic!("V16") };
+    let pallet = schema.pallets.iter().find(|pallet| pallet.name == "Personal").unwrap();
+    let event_type = schema.types.resolve(pallet.event.as_ref().unwrap().ty.id).unwrap();
+    let scale_info::TypeDef::Variant(events) = &event_type.type_def else { panic!("事件枚举") };
+    let transfer_index = events.variants.iter().find(|event| event.name == "TransferExecuted").unwrap().index;
+    let encoded = (pallet.index, transfer_index, 1u128 << 127, funding.clone(), payer.clone(), 15_000u128, 15u128).encode();
+    let settled = RuntimeEvent::decode(&mut encoded.as_slice()).unwrap();
+
+
+    // SCALE 编号、审阅字节及布尔值与当前 Runtime 元数据一致。 / SCALE indices, review bytes and booleans match current runtime metadata.
+    for (call_index, review, can_settle) in [
+        (4, &[4, 2, 0][..], false),
+        (4, &[4, 2, 1][..], false),
+        (6, &[4, 2][..], true),
+    ] {
+        let mut encoded = vec![7, call_index];
+        encoded.extend((1u128 << 127).encode());
+        encoded.extend_from_slice(review);
+        let call = RuntimeCall::decode(&mut encoded.as_slice()).unwrap();
+        let body = vec![runtime::transaction::build_signed_extrinsic_local(
+            call, sp_core::H256::repeat_byte(1), 0, &pair,
+        ).into()];
+        let check = |charges: &[(AccountId32, u128)], settled_transfer: bool| {
+            let mut events: Vec<EventRecord<RuntimeEvent, sp_core::H256>> = charges.iter()
+                .map(|(account_id, fee)| EventRecord {
+                    phase: Phase::ApplyExtrinsic(0),
+                    topics: vec![],
+                    event: RuntimeEvent::Onchain(onchain::pallet::Event::FeePaid {
+                        account_id: account_id.clone(), fee: *fee,
+                    }),
+                }).collect();
+            if settled_transfer {
+                events.push(EventRecord {
+                    phase: Phase::ApplyExtrinsic(0),
+                    topics: vec![],
+                    event: settled.clone(),
+                });
+            }
+            check_block(&body, |at| (at == key).then(|| events.encode()), &metadata)
+        };
+        assert!(check(&[(payer.clone(), fee)], false).is_ok());
+        assert!(check(&[(payer.clone(), primitives::fee_policy::FLAT_FEE)], false).is_err());
+        assert!(check(&[(funding.clone(), fee)], false).is_err());
+        assert_eq!(check(&[(payer.clone(), fee), (funding.clone(), 15)], true).is_ok(), can_settle);
+        assert!(check(&[(payer.clone(), fee), (funding.clone(), 15)], false).is_err());
+        assert!(check(&[(payer.clone(), fee)], true).is_err());
+        assert!(check(&[(payer.clone(), fee), (funding.clone(), 16)], true).is_err());
+        assert!(check(&[(funding.clone(), 15), (payer.clone(), fee)], true).is_err());
     }
 }
 

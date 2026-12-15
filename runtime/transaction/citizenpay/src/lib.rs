@@ -19,7 +19,7 @@ mod benchmarks;
 mod tests;
 
 pub use authorization::{agreement_id, cid_payment_id, AccountPolicy};
-pub use institution::InternalVoteExecutor;
+pub use institution::{check_org_payment, settle_org_payment};
 pub use pallet::*;
 pub use types::*;
 
@@ -51,9 +51,7 @@ pub mod pallet {
         type AccountPolicy: crate::AccountPolicy<Self::AccountId>;
         type FeeCharger: OnchainFeeCharger<Self::AccountId, u128>;
         type WeightInfo: WeightInfo;
-        type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
-        type InstitutionRoleAuthorization: entitybase::InstitutionRoleAuthorizationQuery<Self::AccountId>;
-        type InstitutionRoleProvider: engingcore::InstitutionRoleProvider<Self::AccountId>;
+        type InstitutionPayments: entitybase::payment::InstitutionPayments<Self::AccountId>;
         #[pallet::constant]
         type MaxWorkPerBlock: Get<u32>;
         type MaintenanceBudget: Get<Weight>;
@@ -82,6 +80,10 @@ pub mod pallet {
     #[pallet::storage]
     pub type PersonalRecipientsByAccount<T: Config> =
         StorageMap<_, Blake2_128Concat, T::AccountId, RecipientCid>;
+
+    /// 销户后的派生地址不能继续执行旧公民付扣款。 / Closed institution addresses cannot resume old scheduled debits.
+    #[pallet::storage]
+    pub type RetiredInstitutionPayers<T: Config> = StorageMap<_, Blake2_128Concat, T::AccountId, ()>;
 
     #[pallet::storage]
     pub type AgreementsByRecipientSubject<T: Config> =
@@ -359,9 +361,9 @@ pub mod pallet {
             personal::settle::<T>(payout)
         }
 
-        /// 创建机构公民付内部投票提案。出款使用投票引擎的唯一提案编号。
+        /// 发起机构公民付逐笔签署。
         #[pallet::call_index(4)]
-        #[pallet::weight(institution::proposal_weight::<T>(actor.cid.as_slice()))]
+        #[pallet::weight(T::WeightInfo::orgout(1, 1989))]
         #[transactional]
         pub fn citizenpay_orgout(
             origin: OriginFor<T>,

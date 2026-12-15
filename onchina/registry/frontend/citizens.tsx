@@ -87,6 +87,7 @@ export type CitizenType = 'CTZN' | 'NATP';
  * 姓名/性别/出生/护照等档案占号后为空、后续经「编辑资料」补齐(与后端 AdminCreateCitizenInput 对齐)。 / The name/gender/birth/passport and other files are empty after the number is occupied, and the follow-up will be supplemented by "edited information" (aligned with the back-end AdminCreateCitizenInput).
  */
 export type CreateCitizenInput = {
+  provinceName?: string;
   cidType: CitizenType;
   accountIds: [string, string, string];
   actorRoleCode?: string;
@@ -200,6 +201,7 @@ export async function listCitizens(
  * 居住省(= CID 省)与身份 CID 不变;跨省居住迁移属"跨地区",后续单独处理。 / The province of residence (= CID province) and the identity CID remain unchanged; cross-provincial residence migration is "cross-regional", and it will be handled separately in the future.
  */
 export type EditCitizenInput = {
+  provinceName?: string;
   actorRoleCode?: string;
   familyName: string;
   givenName: string;
@@ -351,7 +353,7 @@ export async function submitCitizenOccupy(
 
 /**
  * 换绑段1 prepare:直接按链上 finalized 绑定真源发起。 / Change binding section 1 prepare: directly press the finalized binding on the chain to initiate the real source.
- * 匿名 CID 可由任一在册 CREG/FRG 办理；实名 CID 仅本市 CREG/对应省 FRG， / Anonymous CID can be handled by any registered CREG/FRG; real-name CID is only for the city's CREG/corresponding province FRG,
+ * 详情办理权限按链上登记归属校验。 / Registry operations use the recorded on-chain registrar.
  * 最终辖区权限由 Runtime 统一裁决。新钱包签名，不要求当前钱包。 / The final jurisdictional authority is decided by Runtime. The signature of the new wallet does not require the current wallet.
  */
 export async function prepareCitizenRebind(
@@ -554,6 +556,7 @@ interface Props {
 const DATE_FORMAT = 'YYYY-MM-DD';
 
 interface FormValues {
+  provinceName?: string;
   actorRoleCode?: string;
   familyName: string;
   givenName: string;
@@ -601,10 +604,14 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     isSet(citizen.birthTownCode);
 
   const newArchive = !hasCitizenArchive(citizen);
-  const roles = (auth?.occupyRoles ?? []).filter(role => !citizen.provinceName || role.province === citizen.provinceName);
+  const federal = auth?.institutionCode === 'FRG';
+  const chooseResidenceProvince = federal && newArchive && !citizen.provinceName;
+  const roles = (auth?.occupyRoles ?? []).filter(role => federal || !citizen.provinceName || role.province === citizen.provinceName);
   const actorRoleCode = Form.useWatch('actorRoleCode', form);
   const selectedRole = roles.length === 1 ? roles[0] : roles.find(role => role.code === actorRoleCode);
-  const residenceProvinceName = newArchive ? selectedRole?.province : citizen.provinceName;
+  const selectedProvince = Form.useWatch('provinceName', form);
+  const residenceProvinceName = citizen.provinceName
+    || (newArchive ? federal ? selectedProvince : selectedRole?.province : undefined);
   const resident = citizenTypeLabel(citizen.cidNumber) === '居民';
 
   const birthProvinceCode = Form.useWatch('birthProvinceCode', form);
@@ -617,6 +624,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
   useEffect(() => {
     if (!open || !auth) return;
     form.setFieldsValue({
+      provinceName: undefined,
       familyName: citizen.familyName ?? '',
       givenName: citizen.givenName ?? '',
       citizenSex: (citizen.citizenSex as CitizenSex) ?? '',
@@ -634,7 +642,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     setBirthCities([]);
     setBirthTowns([]);
     setResidenceTowns([]);
-    if (!birthPlaceLocked) {
+    if (!birthPlaceLocked || chooseResidenceProvince) {
       getCidMeta(auth)
         .then((meta) =>
           setBirthProvinces(meta.allProvinces?.length ? meta.allProvinces : meta.provinces),
@@ -710,6 +718,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
       return;
     }
     const payload: EditCitizenInput = {
+      provinceName: values.provinceName,
       familyName: values.familyName?.trim() ?? '',
       givenName: values.givenName?.trim() ?? '',
       citizenSex: values.citizenSex ?? '',
@@ -848,9 +857,16 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
         )}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', columnGap: 16 }}>
-          <Form.Item label="居住省">
-            <Input readOnly value={residenceProvinceName ?? ''} />
-          </Form.Item>
+          {chooseResidenceProvince ? (
+            <Form.Item label="居住省" name="provinceName" rules={[{ required: true, message: '请选择居住省' }]}>
+              <Select
+                onChange={() => form.setFieldsValue({ cityCode: '', townCode: '' })}
+                options={birthProvinces.map(({ provinceName }) => ({ value: provinceName, label: provinceName }))}
+              />
+            </Form.Item>
+          ) : (
+            <Form.Item label="居住省"><Input readOnly value={residenceProvinceName ?? ''} /></Form.Item>
+          )}
           <Form.Item label="居住市" name="cityCode" rules={[{ required: true, message: '请选择居住市' }]}>
             <Select
               placeholder="居住市"
@@ -892,6 +908,7 @@ interface CitizenCreateModalProps {
 }
 
 interface CitizenCreateModalFormValues {
+  provinceName?: string;
   cidType: CitizenType;
   mainAccount: string;
   firstBackup: string;
@@ -916,6 +933,17 @@ export function CitizenCreateModal({
   );
 
   const roles = auth?.occupyRoles ?? [];
+  const federal = auth?.institutionCode === 'FRG';
+  const [provinces, setProvinces] = useState<CidProvinceItem[]>([]);
+  useEffect(() => {
+    if (!open || !auth || !federal) return;
+    let active = true;
+    getCidMeta(auth)
+      .then(meta => { if (active) setProvinces(meta.allProvinces ?? meta.provinces); })
+      .catch(err => { if (active) notice.error(err, '行政区加载失败'); });
+    return () => { active = false; };
+  }, [open, auth, federal]);
+
   const selectedCode = Form.useWatch('actorRoleCode', form);
   const selectedRole = roles.length === 1 ? roles[0] : roles.find(role => role.code === selectedCode);
 
@@ -930,6 +958,7 @@ export function CitizenCreateModal({
       return;
     }
     const payload: CreateCitizenInput = {
+      provinceName: values.provinceName,
       cidType: values.cidType,
       actorRoleCode: role.code,
       accountIds: [values.mainAccount, values.firstBackup, values.secondBackup],
@@ -1005,11 +1034,13 @@ export function CitizenCreateModal({
           {roles.length > 1 && <Form.Item name="actorRoleCode" label="办理岗位"
             rules={[{ required: true, message: '请选择办理岗位' }]}>
             <Select options={roles.map(role => ({
-              value: role.code, label: auth?.institutionCode === 'FRG' ? `${role.province}专员`
-                : [role.province, role.city, role.code].filter(Boolean).join(' · '),
+              value: role.code, label: [role.province, role.city, role.code].filter(Boolean).join(' · '),
             }))} />
           </Form.Item>}
 
+          {federal && <Form.Item label="居住省" name="provinceName" rules={[{ required: true, message: '请选择居住省' }]}>
+            <Select options={provinces.map(({ provinceName }) => ({ value: provinceName, label: provinceName }))} />
+          </Form.Item>}
           <Form.Item
             label="人主体类型"
             name="cidType"
@@ -1069,6 +1100,22 @@ type IdentityChoice = {
   level?: CitizenOnchainIdentityLevel;
   editing: boolean;
 };
+
+const identityLabels = {
+  none: '匿名', real_name: '实名认证', voting: '投票身份', candidate: '竞选身份',
+} as const;
+const identityRanks = { none: 0, real_name: 1, voting: 2, candidate: 3 } as const;
+const identityTargets: readonly CitizenOnchainIdentityLevel[] = ['voting', 'candidate', 'real_name'];
+
+function finalizedIdentity(binding?: FinalizedCitizenBinding | null): IdentityChoice['source'] {
+  if (binding?.candidateIdentity) return 'candidate';
+  if (binding?.votingIdentity) return 'voting';
+  return binding?.realNameIdentity ? 'real_name' : 'none';
+}
+
+function canUpgradeIdentity(from: IdentityChoice['source'], to: CitizenOnchainIdentityLevel): boolean {
+  return identityRanks[to] > identityRanks[from];
+}
 
 type BindingSlot = 0 | 1 | 2;
 
@@ -1207,31 +1254,32 @@ function CitizenDetailContent({
   const archived = hasCitizenArchive(current);
   const details = useMemo(() => archived ? current : { ...current, ...binding?.profile }, [archived, current, binding?.profile]);
   const ageYears = useMemo(() => calculateAgeYears(details.citizenBirthDate), [details.citizenBirthDate]);
-  const canPushOnchain = canWrite && archived
-    && current.citizenStatus === 'NORMAL' && current.identityStatus === 'NORMAL'
-    && current.votingEligible && typeof ageYears === 'number' && ageYears >= 16;
 
-  // 实名是单独的链上记录，已登记投票或竞选的人仍可补办。
-  const actualIdentity = binding?.candidateIdentity ? 'candidate' : binding?.votingIdentity ? 'voting' : null;
-  const choice = identityChoice?.source === (actualIdentity ?? 'none') ? identityChoice : null;
+
+  const actualIdentity = finalizedIdentity(binding);
+  const choice = identityChoice?.source === actualIdentity ? identityChoice : null;
   const editingIdentity = actualIdentity === 'voting' && !!choice?.editing;
-  const selectedIdentity = choice?.level === 'real_name' && binding?.realNameIdentity ? undefined : choice?.level;
-  const changingIdentity = actualIdentity === 'voting' && !editingIdentity && selectedIdentity !== 'real_name';
-  const identityValue = selectedIdentity === 'real_name' ? selectedIdentity
-    : actualIdentity === 'candidate' ? 'candidate'
-    : actualIdentity === 'voting' ? editingIdentity ? selectedIdentity ?? 'voting' : 'voting' : selectedIdentity;
+  const changingIdentity = actualIdentity === 'voting' && !editingIdentity;
+  const selectedIdentity = choice?.level && canUpgradeIdentity(actualIdentity, choice.level)
+    ? choice.level : undefined;
+  const identityValue = selectedIdentity ?? (actualIdentity === 'none' ? undefined : actualIdentity);
   const busy = prepareLoading || completeLoading || chainSubmitting || rebinding || !!prepared || !!walletChoice;
   const bindingReady = !!binding && !bindingLoading && !bindingError && binding.bindingActive
     && binding.cidStatus === 'ACTIVE' && !!binding.accountId;
   const boundAccounts: [string | null, string | null, string | null] = bindingReady
     ? [binding.accountId ?? null, binding.backups?.[0] ?? null, binding.backups?.[1] ?? null]
     : [null, null, null];
-  const canEditDetails = canWrite && (archived || bindingReady &&
-    (binding.registrarCidNumber === 'SELF' || binding.registrarCidNumber === auth.institutionCidNumber));
-  const canChooseVotingIdentity = canPushOnchain && (actualIdentity === null || editingIdentity);
-  const canChangeIdentity = bindingReady && canPushOnchain && !busy && changingIdentity;
-
+  const ownedByRegistry = binding?.registrarCidNumber === auth.institutionCidNumber;
+  const firstFederalRegistration = bindingReady && binding.registrarCidNumber === 'SELF'
+    && auth.institutionCode === 'FRG' && !binding.realNameIdentity && !binding.votingIdentity && !binding.candidateIdentity;
+  const canManageArchive = canWrite && (ownedByRegistry || firstFederalRegistration);
+  const canEditDetails = canManageArchive && (archived || bindingReady);
+  const canPushOnchain = canManageArchive && archived
+    && current.citizenStatus === 'NORMAL' && current.identityStatus === 'NORMAL'
+    && current.votingEligible && typeof ageYears === 'number' && ageYears >= 16;
   const kind = citizenTypeLabel(current.cidNumber) === '居民' ? '居民' : '公民';
+  const canChooseVotingIdentity = kind === '公民' && canPushOnchain && !changingIdentity;
+  const canChangeIdentity = bindingReady && kind === '公民' && canPushOnchain && !busy && changingIdentity;
   const realNameDay = binding?.chainNowSeconds
     ? new Date((binding.chainNowSeconds + 8 * 3600) * 1000).toISOString().slice(0, 10)
     : undefined;
@@ -1241,27 +1289,32 @@ function CitizenDetailContent({
     : ['护照相片', realNameAge < 18 ? '监护人护照' : '出生证明'];
   const missingRealNameDocuments = realNameDocuments.filter(type =>
     !documents.some(document => document.documentType === type));
-  const showRealNameOption = !!binding && !binding.realNameIdentity;
-  const canChooseRealName = canEditDetails && showRealNameOption && !!binding?.supportsRealName;
+  const canChooseRealName = canEditDetails && actualIdentity === 'none' && !!binding?.supportsRealName;
   const canRegisterRealName = canChooseRealName && archived && bindingReady && !busy && !documentsLoading
     && realNameDocuments.length > 0 && missingRealNameDocuments.length === 0;
-  const identityEditable = bindingReady && !busy && (canChooseVotingIdentity || canChooseRealName);
-  const canSignIdentity = selectedIdentity === 'real_name' ? canRegisterRealName
-    : bindingReady && canChooseVotingIdentity && !busy
-      && (actualIdentity === null && !!selectedIdentity || actualIdentity === 'voting' && selectedIdentity === 'candidate');
+  const identityOptions = identityTargets
+    .filter(level => canUpgradeIdentity(actualIdentity, level) && (kind === '公民' || level === 'real_name'))
+    .map(level => ({
+      value: level,
+      label: identityLabels[level],
+      disabled: level === 'real_name' ? !canChooseRealName : !canChooseVotingIdentity,
+    }));
+  const identityEditable = bindingReady && !busy && identityOptions.some(option => !option.disabled);
+  const canSignIdentity = !!selectedIdentity && (selectedIdentity === 'real_name'
+    ? canRegisterRealName : identityEditable && canChooseVotingIdentity);
   const identityLabel = binding?.candidateIdentity ? '竞选'
     : binding?.votingIdentity ? '投票'
     : binding?.realNameIdentity ? '实名' : '匿名';
   const titleText = provinceName && cityName ? `${provinceName} · ${cityName}` : `${kind}详情`;
 
   const loadDocuments = useCallback(() => {
-    if (!archived) return;
+    if (!archived || !canManageArchive) return;
     setDocumentsLoading(true);
     listCitizenDocuments(auth, current.cidNumber)
       .then(setDocuments)
       .catch((err) => notice.error(err, '公民资料库加载失败'))
       .finally(() => setDocumentsLoading(false));
-  }, [archived, auth, current.cidNumber]);
+  }, [archived, canManageArchive, auth, current.cidNumber]);
 
   useEffect(() => {
     loadDocuments();
@@ -1322,8 +1375,7 @@ function CitizenDetailContent({
       // 准备前重读：别人可能已经登记或升级，不能用旧选择生成重复授权。 / Reread before preparation: Others may have registered or upgraded, and duplicate authorization cannot be generated with the old selection.
       const next = walletChoice?.binding ?? await loadFinalizedBinding();
       if (!next.bindingActive || !next.accountId) throw new Error('公民当前没有有效绑定钱包，不能生成身份授权');
-      if (target === 'real_name' ? next.realNameIdentity
-        : next.candidateIdentity || next.votingIdentity && target !== 'candidate') {
+      if (!canUpgradeIdentity(finalizedIdentity(next), target)) {
         throw new Error('链上身份已变化，请按当前身份重新操作');
       }
       if (!signer && next.backups) {
@@ -1391,7 +1443,7 @@ function CitizenDetailContent({
   };
 
   const revokeOnchain = async () => {
-    if (!canWrite || current.citizenStatus === 'REVOKED' || chainSubmitting || prepareLoading || completeLoading || rebinding) return;
+    if (!canWrite || !ownedByRegistry || current.citizenStatus === 'REVOKED' || chainSubmitting || prepareLoading || completeLoading || rebinding) return;
     setChainSubmitting(true);
     try {
       // 吊销同样只做一次 Passkey 和一次最终链签。 / The cancellation also only does one Passkey and one final chain sign.
@@ -1416,7 +1468,7 @@ function CitizenDetailContent({
   };
 
   const rebindWallet = async (slot: BindingSlot, newAddress: string) => {
-    if (!canEditDetails || !bindingReady || !boundAccounts[slot] || busy || !newAddress) return;
+    if (!canEditDetails || !ownedByRegistry || !bindingReady || !boundAccounts[slot] || busy || !newAddress) return;
     setRebinding(true);
     try {
       // 段1:发起换绑,返回给新钱包的域签名 QR。 / Paragraph 1: Initiate a rebinding and return the domain signature QR to the new wallet.
@@ -1494,14 +1546,14 @@ function CitizenDetailContent({
             <span style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)' }}>
               {titleText}
             </span>
-            {canWrite && (
+            {canManageArchive && (
               <Space style={{ position: 'absolute', right: 0 }}>
                 <Button
                   type="link"
                   danger
                   icon={<CloudUploadOutlined />}
                   loading={chainSubmitting}
-                  disabled={current.citizenStatus === 'REVOKED' || chainSubmitting || prepareLoading || completeLoading || rebinding}
+                  disabled={!ownedByRegistry || current.citizenStatus === 'REVOKED' || chainSubmitting || prepareLoading || completeLoading || rebinding}
                   onClick={revokeOnchain}
                 >
                   吊销身份
@@ -1547,7 +1599,7 @@ function CitizenDetailContent({
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', height: 20 }}>
                 <div style={{ flex: 1, minWidth: 0 }}><DetailValue value={boundAccounts[slot] ? encodeCc58(boundAccounts[slot]) : undefined} /></div>
                 {canEditDetails && <Button type="link" style={textAction} aria-busy={rebinding} aria-label={`更换${bindingLabel(slot)}`}
-                  disabled={!bindingReady || !boundAccounts[slot] || busy}
+                  disabled={!ownedByRegistry || !bindingReady || !boundAccounts[slot] || busy}
                   onClick={() => { setRebindAddress(''); setRebindSlot(slot); }}>更换</Button>}
               </div>
             </Descriptions.Item>)}
@@ -1563,12 +1615,9 @@ function CitizenDetailContent({
                     value={identityValue}
                     disabled={!identityEditable}
                     style={{ width: 100, maxWidth: '100%', height: 20 }}
-                    onChange={level => setIdentityChoice({ source: actualIdentity ?? 'none', level, editing: editingIdentity })}
-                    options={[
-                      { value: 'voting', label: '投票身份', disabled: actualIdentity !== null || !canChooseVotingIdentity },
-                      { value: 'candidate', label: '竞选身份', disabled: !canChooseVotingIdentity },
-                      ...(showRealNameOption ? [{ value: 'real_name' as const, label: '实名认证', disabled: !canChooseRealName }] : []),
-                    ]}
+                    onChange={level => setIdentityChoice({ source: actualIdentity, level, editing: editingIdentity })}
+                    labelRender={({ value }) => identityLabels[value as CitizenOnchainIdentityLevel]}
+                    options={identityOptions}
                   />
                   </ConfigProvider>
                 </div>
@@ -1601,7 +1650,7 @@ function CitizenDetailContent({
         style={{ ...glassCardStyle, marginTop: 16 }}
         headStyle={glassCardHeadStyle}
         extra={
-          canWrite && archived && (
+          canManageArchive && archived && (
             <Space wrap>
               <Select<CitizenDocumentType>
                 value={selectedDocumentType}
@@ -1671,7 +1720,7 @@ function CitizenDetailContent({
                     icon={<DownloadOutlined />}
                     onClick={() => downloadDocument(row)}
                   />
-                  {canWrite && (
+                  {canManageArchive && (
                     <Popconfirm
                       title={`确认删除 "${row.fileName}"?`}
                       okText="删除"
@@ -1978,7 +2027,7 @@ export function CitizensView() {
       <CitizenDetailPage
         auth={auth}
         citizen={citizen}
-        canWrite={capabilities.canBusinessWrite}
+        canWrite={capabilities.canBusinessWrite && scope.canWrite}
         provinceName={citizen.provinceName ?? activeProvinceName}
         cityName={citizen.cityName ?? activeCityName}
         onBack={() => setSelectedCitizen(null)}
@@ -1997,7 +2046,7 @@ export function CitizensView() {
       <DirectoryCard title="公民 / 居民列表" actions={
         <DirectorySearch label="查询公民或居民" placeholder="请输入身份CID号查询"
           value={searchInput} onChange={setSearchInput} onSearch={onSearch} disabled={!auth}
-          onCreate={capabilities.canBusinessWrite ? () => setCreateModalOpen(true) : undefined}
+          onCreate={capabilities.canBusinessWrite && scope.canWrite ? () => setCreateModalOpen(true) : undefined}
           createDisabled={!auth?.occupyRoles?.length}
         />
       }>
@@ -2033,7 +2082,7 @@ export function CitizensView() {
         </div>
       </DirectoryCard>
 
-      {auth && capabilities.canBusinessWrite && (
+      {auth && capabilities.canBusinessWrite && scope.canWrite && (
         <CitizenCreateModal
           auth={auth}
           open={createModalOpen}

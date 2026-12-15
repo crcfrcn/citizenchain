@@ -3,11 +3,10 @@
 use crate::pow_const;
 
 // 创世机构和岗位。 / Genesis institutions and roles.
-pub const NRC_COMMITTEE_SEATS: u32 = 19; // 国家储委会席位 / National Reserve Committee seats
-pub const PRC_COMMITTEE_SEATS: u32 = 9; // 每个省储委会席位 / Seats per provincial reserve committee
-pub const PRB_DIRECTOR_SEATS: u32 = 9; // 每家省储行董事席位 / Director seats per provincial reserve bank
-pub const FRG_COMMISSIONER_SEATS: u32 = 5; // 每个省专员岗位席位 / Seats per provincial commissioner role
-pub const NJD_JUDICIAL_SEATS: u32 = 15; // 国家司法院固定席位 / Fixed national court seats
+pub use crate::roles::{
+    NJD_JUDICIAL_SEATS, NRC_COMMITTEE_SEATS, PRB_DIRECTOR_SEATS,
+    PRC_COMMITTEE_SEATS,
+};
 pub const PRC_COUNT: u32 = (crate::cid::country::country_cb::COUNTRY_CB.len() - 1) as u32; // 初始省储委会数量 / Initial provincial reserve committee count
 pub const PRB_COUNT: u32 = crate::cid::country::country_ch::COUNTRY_CH.len() as u32; // 初始省储行数量 / Initial provincial reserve bank count
 
@@ -15,7 +14,7 @@ pub const PRB_COUNT: u32 = crate::cid::country::country_ch::COUNTRY_CH.len() as 
 pub const NRC_INTERNAL_THRESHOLD: u32 = 13; // 国家储委会 / National Reserve Committee
 pub const PRC_INTERNAL_THRESHOLD: u32 = 6; // 省储委会 / Provincial reserve committee
 pub const PRB_INTERNAL_THRESHOLD: u32 = 6; // 省储行 / Provincial reserve bank
-pub const FRG_INTERNAL_THRESHOLD: u32 = 3; // 联邦注册局省专员组 / Federal registry provincial group
+pub const FRG_INTERNAL_THRESHOLD: u32 = 3; // 联邦注册局机构内部投票 / Federal Registry institutional votes
 pub const NJD_INTERNAL_THRESHOLD: u32 = 8; // 国家司法院 / National court
 
 // 联合投票权重与阈值。 / Joint vote weights and thresholds.

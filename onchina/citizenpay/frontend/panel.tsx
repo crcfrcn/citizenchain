@@ -275,13 +275,13 @@ type OrgoutAttempt = {
   txHash: string;
   from: { height: number; hash: string };
   cursor?: { height: number; hash: string };
-  op: 'propose' | 'vote';
+  op: 'propose' | 'sign';
   proposalId?: string;
 };
 type OrgoutProposal = {
-  proposalId: string; state: number; endBlock: number; yes: number; no: number; threshold: number | null;
+  proposalId: string; state: number; endBlock: number; signed: number; required: number;
   source: string; recipient: string; amount: string; maxFee: string; validUntilMs: number;
-  voteRoles: string[]; receipt: { amount: string; fee: string; blockNumber: number } | null;
+  canSign: boolean; receipt: { amount: string; fee: string; blockNumber: number } | null;
 };
 
 function OrgoutControl({ call, merchant, auth }: {
@@ -296,7 +296,6 @@ function OrgoutControl({ call, merchant, auth }: {
   const [id, setId] = useState('');
   const [proposal, setProposal] = useState<OrgoutProposal>();
   const [role, setRole] = useState('');
-  const [voteRole, setVoteRole] = useState('');
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
   const [expiry, setExpiry] = useState('');
@@ -329,7 +328,6 @@ function OrgoutControl({ call, merchant, auth }: {
     if (!/^\d{1,39}$/.test(proposalId)) throw new Error('请输入提案编号');
     setProposal(await post<OrgoutProposal>('proposal', {proposalId}));
     setId(proposalId);
-    setVoteRole('');
   }
 
   async function inspect(record: OrgoutAttempt) {
@@ -342,14 +340,14 @@ function OrgoutControl({ call, merchant, auth }: {
     }
     if (value.status !== 'finalized' || (record.op === 'propose' && !value.proposalId)) {
       save(null);
-      throw new Error('原交易失败或未返回机构出款提案编号');
+      throw new Error('原交易失败或未返回机构出款请求编号');
     }
     const proposalId = value.proposalId ?? record.proposalId;
     if (proposalId) await read(proposalId);
     save(null);
   }
 
-  async function submit(input: Record<string, unknown> & {op: 'propose' | 'vote'; proposalId?: string}) {
+  async function submit(input: Record<string, unknown> & {op: 'propose' | 'sign'; proposalId?: string}) {
     const pending = await post<PreparedPayout & {submitter: string}>('prepare', input);
     const proof = await signChain(pending.requestId, pending.signRequest, {
       expectedAccountId: pending.submitter, expiresAt: pending.expiresAt,
@@ -371,7 +369,7 @@ function OrgoutControl({ call, merchant, auth }: {
     await inspect(record);
   }
 
-  const roleOptions = auth.roleCodes.map(code => ({value: code, label: code}));
+  const roleOptions = auth.roleCodes.filter(code => code === 'ACCOUNT_ADMINISTRATOR').map(code => ({value: code, label: '账户管理员'}));
   return <>
     <Button onClick={() => setOpen(true)}>机构公民付出款</Button>
     <Modal title="机构公民付出款" open={open} footer={null} onCancel={() => setOpen(false)}>
@@ -382,8 +380,8 @@ function OrgoutControl({ call, merchant, auth }: {
           <Button disabled={busy} onClick={() => void run(() => inspect(attempt))}>查询原交易</Button>
         </> : <>
           <Space>
-            <Input aria-label="出款提案编号" placeholder="提案编号" value={id} onChange={event => setId(event.target.value)} />
-            <Button disabled={busy} onClick={() => void run(() => read(id))}>查询提案</Button>
+            <Input aria-label="出款请求编号" placeholder="提案编号" value={id} onChange={event => setId(event.target.value)} />
+            <Button disabled={busy} onClick={() => void run(() => read(id))}>查询出款</Button>
           </Space>
           {proposal && <>
             <Descriptions column={1} items={[
@@ -392,19 +390,13 @@ function OrgoutControl({ call, merchant, auth }: {
               {key: 'amount', label: '本金', children: money(proposal.amount)},
               {key: 'fee', label: '执行费上限', children: money(proposal.maxFee)},
               {key: 'expiry', label: '执行期限', children: new Date(proposal.validUntilMs).toLocaleString()},
-              {key: 'state', label: '状态', children: ['投票中', '通过待执行', '否决', '已执行', '执行失败'][proposal.state]},
-              {key: 'tally', label: '票数', children: `赞成 ${proposal.yes} · 反对 ${proposal.no} · 门槛 ${proposal.threshold ?? '—'}`},
+              {key: 'state', label: '状态', children: proposal.state === 3 ? '已执行' : proposal.state === 2 ? '已过期' : '待签名'},
+              {key: 'tally', label: '签署进度', children: `已签 ${proposal.signed} / 所需 ${proposal.required}`},
               ...(proposal.receipt ? [{key: 'receipt', label: '回执', children: `到账 ${money(proposal.receipt.amount)} · 执行费 ${money(proposal.receipt.fee)}`}] : []),
             ]} />
-            {proposal.voteRoles.length > 0 && <Space>
-              <Select aria-label="表决岗位" placeholder="表决岗位" value={voteRole || undefined}
-                options={proposal.voteRoles.map(code => ({value: code, label: code}))} onChange={setVoteRole} />
-              {[true, false].map(approve => <Button key={String(approve)} disabled={busy || !voteRole}
-                onClick={() => void run(() => submit({op: 'vote', proposalId: proposal.proposalId, role: voteRole, approve}))}>
-                {approve ? '赞成' : '反对'}
-              </Button>)}
-            </Space>}
-            <Button onClick={() => setProposal(undefined)}>返回建案</Button>
+            {proposal.canSign && <Button disabled={busy}
+                onClick={() => void run(() => submit({op: 'sign', proposalId: proposal.proposalId}))}>签署出款</Button>}
+            <Button onClick={() => setProposal(undefined)}>返回发起出款</Button>
           </>}
           {!proposal && <>
             <Select aria-label="发起岗位" placeholder="发起岗位" value={role || undefined} options={roleOptions} onChange={setRole} />
@@ -419,7 +411,7 @@ function OrgoutControl({ call, merchant, auth }: {
               const validUntilMs = new Date(expiry).getTime();
               if (!Number.isSafeInteger(validUntilMs) || validUntilMs <= Date.now()) throw new Error('请选择有效执行期限');
               await submit({op: 'propose', role, recipient: payoutAccount(recipient), amount: principal, validUntilMs});
-            })}>签名发起提案</Button>
+            })}>签名发起出款</Button>
           </>}
         </>}
       </Space>

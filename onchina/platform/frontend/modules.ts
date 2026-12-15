@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 import type { AdminAuth } from './auth';
-import { request } from './http';
+import { ApiError, request } from './http';
 
 // 按后端清单同源装载业务模块及样式，并选择准确机构工作台。 / Load business modules and styles from the same source according to the back-end list, and select the accurate institutional workbench.
 
@@ -71,19 +71,105 @@ let assets: ModuleAsset[] = [];
 let initialization: Promise<void> | null = null;
 let initializationError: Error | null = null;
 const failures = new Map<string, Error>();
-function sameOriginAsset(value: string, id: string): string {
-  const url = new URL(value, window.location.href);
-  if (url.origin !== window.location.origin || !url.pathname.startsWith('/modules/' + id + '/') || url.username || url.password) {
-    throw new Error('模块资源地址无效');
+const DIAGNOSTICS_PATH = '/api/client-diagnostics/module-load';
+const DIAGNOSTICS_KEY = 'onchina-module-diagnostics';
+const MAX_PENDING_DIAGNOSTICS = 12;
+const MODULE_ID = /^[a-z][a-z0-9_]{0,63}$/;
+
+type FailureReason = 'health_network' | 'health_timeout' | 'health_http' | 'manifest_invalid'
+  | 'module_missing' | 'declaration_invalid' | 'duplicate_declaration' | 'asset_address'
+  | 'stylesheet_error' | 'script_error' | 'stylesheet_timeout' | 'script_timeout' | 'assets_timeout'
+  | 'metadata_missing' | 'metadata_mismatch' | 'exports_missing';
+
+class ModuleLoadError extends Error {
+  constructor(readonly reason: FailureReason, message: string) {
+    super(message);
   }
-  return url.href;
+}
+
+type ModuleDiagnostic = {
+  reason: FailureReason; moduleId?: string; attempt: number; elapsedMs: number;
+  observedAt: number; status?: number; traceId?: string;
+};
+
+let pendingDiagnostics: ModuleDiagnostic[] | undefined;
+let diagnosticDelivery: Promise<void> | undefined;
+const reportedMissing = new Set<string>();
+
+function diagnosticQueue(): ModuleDiagnostic[] {
+  if (pendingDiagnostics) return pendingDiagnostics;
+  try {
+    const stored = sessionStorage.getItem(DIAGNOSTICS_KEY);
+    const queue: unknown = stored && stored.length <= 8192 ? JSON.parse(stored) : null;
+    pendingDiagnostics = Array.isArray(queue) ? queue.slice(-MAX_PENDING_DIAGNOSTICS) : [];
+  } catch {
+    pendingDiagnostics = [];
+  }
+  return pendingDiagnostics;
+}
+
+function saveDiagnosticQueue(queue: ModuleDiagnostic[]) {
+  try {
+    if (queue.length) sessionStorage.setItem(DIAGNOSTICS_KEY, JSON.stringify(queue));
+    else sessionStorage.removeItem(DIAGNOSTICS_KEY);
+  } catch { /* Memory remains available if browser storage is disabled. */ }
+}
+
+function flushDiagnostics() {
+  const queue = diagnosticQueue();
+  if (diagnosticDelivery || queue.length === 0) return;
+  diagnosticDelivery = (async () => {
+    while (queue.length) {
+      const event = queue[0];
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      try {
+        const response = await fetch(DIAGNOSTICS_PATH, {
+          method: 'POST', credentials: 'omit', keepalive: true, signal: controller.signal,
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify(event),
+        });
+        // Invalid old entries cannot block the queue. Retain valid reports while the server is unavailable.
+        if (!response.ok && response.status !== 400 && response.status !== 422) return;
+        const index = queue.indexOf(event);
+        if (index !== -1) queue.splice(index, 1);
+        saveDiagnosticQueue(queue);
+      } catch {
+        return;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  })().finally(() => { diagnosticDelivery = undefined; });
+}
+
+function reportFailure(reason: FailureReason, startedAt: number, attempt: number, moduleId?: string, api?: ApiError) {
+  const now = Date.now();
+  const queue = diagnosticQueue();
+  queue.push({
+    reason, attempt, elapsedMs: Math.max(0, Math.min(60000, now - startedAt)), observedAt: now,
+    moduleId: moduleId && MODULE_ID.test(moduleId) ? moduleId : undefined,
+    status: api?.status,
+    traceId: api?.traceId && /^[0-9a-f-]{36}$/i.test(api.traceId) ? api.traceId : undefined,
+  });
+  if (queue.length > MAX_PENDING_DIAGNOSTICS) queue.shift();
+  saveDiagnosticQueue(queue);
+  flushDiagnostics();
+}
+
+function sameOriginAsset(value: string, id: string): string {
+  try {
+    const url = new URL(value, window.location.href);
+    if (url.origin === window.location.origin && url.pathname.startsWith('/modules/' + id + '/')
+        && !url.username && !url.password) return url.href;
+  } catch { /* A malformed URL is reported using the same stage. */ }
+  throw new ModuleLoadError('asset_address', '模块资源地址无效');
 }
 // 装载只等待有限时间；失败保留隔离结果，恢复仍需原有页面刷新。 / Loading only waits for a limited time; if it fails, the quarantine result will be retained, and the original page still needs to be refreshed for recovery.
 const MODULE_LOAD_TIMEOUT_MS = 15000;
 async function loadModule(asset: ModuleAsset): Promise<void> {
-  if (!/^[a-z][a-z0-9_]{0,63}$/.test(asset.id) || !/^\d+\.\d+\.\d+$/.test(asset.version)
+  if (!MODULE_ID.test(asset.id) || !/^\d+\.\d+\.\d+$/.test(asset.version)
       || asset.interface_version !== 2 || !Array.isArray(asset.exports) || !Array.isArray(asset.institution_codes)) {
-    throw new Error('模块声明无效或接口版本不匹配');
+    throw new ModuleLoadError('declaration_invalid', '模块声明无效或接口版本不匹配');
   }
   // 两个地址都校验完成才创建节点，失败不能留下半套资源。 / Both addresses will be verified before creating a node, and half a set of resources cannot be left if it fails.
   const stylesheetUrl = sameOriginAsset(asset.stylesheet, asset.id);
@@ -102,28 +188,40 @@ async function loadModule(asset: ModuleAsset): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       let styleReady = false;
       let scriptReady = false;
-      const fail = (message: string) => {
+      const fail = (reason: FailureReason, message: string) => {
         if (settled) return;
-        settled = true; cleanup(); reject(new Error(message));
+        settled = true; cleanup(); reject(new ModuleLoadError(reason, message));
       };
       const ready = () => {
         if (settled || !styleReady || !scriptReady) return;
         settled = true; cleanup(); resolve();
       };
       stylesheet.onload = () => { styleReady = true; ready(); };
-      stylesheet.onerror = () => fail('模块样式装载失败');
+      stylesheet.onerror = () => fail('stylesheet_error', '模块样式装载失败');
       script.onload = () => {
         if (settled) return;
         const module = globalThis.OnChinaModules[asset.id]; const metadata = module?.__onchina;
-        if (!metadata || metadata.id !== asset.id || metadata.version !== asset.version
-            || metadata.interface_version !== asset.interface_version
-            || asset.exports.some(name => !Object.prototype.hasOwnProperty.call(module, name))) {
-          fail('模块后端与前端声明不匹配'); return;
+        if (!metadata || !module) {
+          fail('metadata_missing', '模块脚本未注册导出');
+          return;
+        }
+        if (metadata.id !== asset.id || metadata.version !== asset.version
+            || metadata.interface_version !== asset.interface_version) {
+          fail('metadata_mismatch', '模块后端与前端声明不匹配');
+          return;
+        }
+        if (asset.exports.some(name => !Object.prototype.hasOwnProperty.call(module, name))) {
+          fail('exports_missing', '模块缺少声明的导出');
+          return;
         }
         scriptReady = true; ready();
       };
-      script.onerror = () => fail('模块脚本装载失败');
-      timer = setTimeout(() => fail('模块资源装载超时'), MODULE_LOAD_TIMEOUT_MS);
+      script.onerror = () => fail('script_error', '模块脚本装载失败');
+      timer = setTimeout(() => {
+        if (styleReady) fail('script_timeout', '模块脚本装载超时');
+        else if (scriptReady) fail('stylesheet_timeout', '模块样式装载超时');
+        else fail('assets_timeout', '模块资源装载超时');
+      }, MODULE_LOAD_TIMEOUT_MS);
       document.head.append(stylesheet, script);
     });
   } catch (error) {
@@ -134,15 +232,48 @@ async function loadModule(asset: ModuleAsset): Promise<void> {
     throw error;
   }
 }
-/** 在原启动阶段装载一次；运行期间不热替换模块。 / Load once in the original boot stage; do not hot replace the module during operation. */
+async function loadManifest(): Promise<{ modules: (HealthModuleAsset | ModuleAsset)[] }> {
+  for (const attempt of [1, 2]) {
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), MODULE_LOAD_TIMEOUT_MS);
+    try {
+      const manifest = await request<{ modules: (HealthModuleAsset | ModuleAsset)[] }>('/api/health', {
+        signal: controller.signal, cache: 'no-store',
+      });
+      if (!manifest || !Array.isArray(manifest.modules)
+          || manifest.modules.some(asset => !asset || typeof asset !== 'object' || Array.isArray(asset))) {
+        throw new ModuleLoadError('manifest_invalid', '平台未返回有效的模块清单');
+      }
+      return manifest;
+    } catch (error) {
+      const api = error instanceof ApiError ? error : undefined;
+      const reason = error instanceof ModuleLoadError ? error.reason
+        : controller.signal.aborted ? 'health_timeout'
+        : api?.status === 200 ? 'manifest_invalid'
+        : api ? 'health_http' : 'health_network';
+      reportFailure(reason, startedAt, attempt, undefined, api);
+      const retry = reason === 'health_timeout' || reason === 'health_network'
+        || reason === 'health_http' && !!api && (api.status === 408 || api.status >= 500);
+      if (!retry || attempt === 2) {
+        const message = reason === 'health_timeout' ? '平台模块清单请求超时'
+          : reason === 'health_network' ? '无法连接平台获取模块清单'
+          : reason === 'health_http' ? `平台模块清单请求失败（HTTP ${api?.status}）`
+          : '平台未返回有效的模块清单';
+        throw new ModuleLoadError(reason, message);
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error('模块清单装载失败');
+}
+
 export function initializeModules(): Promise<void> {
   if (initialization) return initialization;
   initialization = (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), MODULE_LOAD_TIMEOUT_MS);
-    const health = await request<{ modules: (HealthModuleAsset | ModuleAsset)[] }>('/api/health', { signal: controller.signal, cache: 'no-store' })
-      .finally(() => clearTimeout(timer));
-    if (!Array.isArray(health.modules)) throw new Error('平台未返回模块声明');
+    const health = await loadManifest();
+    flushDiagnostics();
     assets = health.modules.map(asset => {
       if ('interfaceVersion' in asset) {
         const { interfaceVersion, institutionCodes, ...fields } = asset;
@@ -152,16 +283,34 @@ export function initializeModules(): Promise<void> {
     });
     const ids = new Set<string>();
     await Promise.all(assets.map(async asset => {
+      const startedAt = Date.now();
       try {
-        if (ids.has(asset.id)) throw new Error('重复模块声明');
+        if (ids.has(asset.id)) throw new ModuleLoadError('duplicate_declaration', '重复模块声明');
         ids.add(asset.id); await loadModule(asset);
-      } catch (error) { failures.set(asset.id, error instanceof Error ? error : new Error('模块装载失败')); }
+      } catch (error) {
+        const failure = error instanceof ModuleLoadError ? error
+          : new ModuleLoadError('declaration_invalid', '模块声明无效');
+        failures.set(asset.id, failure);
+        reportFailure(failure.reason, startedAt, 1, asset.id);
+      }
     }));
   })().catch(error => {
     initializationError = error instanceof Error ? error : new Error('模块装载失败'); throw initializationError;
   });
   return initialization;
 }
+export function moduleLoadFailure(id: string): string {
+  return (initializationError ?? failures.get(id))?.message ?? '模块清单未包含所选模块';
+}
+
+export function reportMissingModule(id: string) {
+  if (!initializationError && !failures.has(id) && !assets.some(asset => asset.id === id)
+      && !reportedMissing.has(id)) {
+    reportedMissing.add(id);
+    reportFailure('module_missing', Date.now(), 1, id);
+  }
+}
+
 export function moduleView<Props extends object>(id: string, name: string): ComponentType<Props> {
   const failure = failures.get(id) ?? initializationError; if (failure) throw failure;
   const value = globalThis.OnChinaModules[id]?.[name];

@@ -6,10 +6,8 @@ use alloc::vec::Vec;
 use codec::{Decode, Encode, MaxEncodedLen};
 use frame_support::pallet_prelude::DecodeWithMemTracking;
 use scale_info::TypeInfo;
-use sp_runtime::{
-    traits::{BlakeTwo256, Hash},
-    Debug,
-};
+use sp_runtime::Debug;
+pub use primitives::roles::{configured_role_code, generate_dynamic_role_code};
 
 /// 岗位代码最大字节数。岗位代码是授权稳定键，不使用可变岗位名称进行鉴权。 / The maximum number of bytes of the job code. The job code is the authorization stability key, and the variable job name is not used for authentication.
 pub const INSTITUTION_ROLE_CODE_MAX_BYTES: u32 = 64;
@@ -22,40 +20,6 @@ pub const BUSINESS_MODULE_TAG_MAX_BYTES: u32 = 32;
 
 /// 单个岗位最多绑定的业务权限数量。 / The maximum number of business permissions bound by a single position.
 pub const MAX_ROLE_PERMISSIONS_PER_ROLE: u32 = 256;
-
-/// 根据已通过提案生成动态岗位码。 / Generate a dynamic job code according to the approved proposal.
-///
-/// 输出固定为 `R_` 加 32 位大写十六进制。nonce 由所属 entity pallet 单调递增， / The output is fixed as `R_` plus 32-bit capital hexadecimal. Nonce is monotonously increased by the entity pallet to which it belongs,
-/// 调用方没有任何提交或覆盖岗位码的入口。 / The caller does not have any entrance to submit or cover the job code.
-///
-/// `module_tag` 是所属 entity pallet 的 `MODULE_TAG`（`b"pub-mgmt"` / `b"pri-mgmt"`）， / `module_tag` is the `MODULE_TAG` of the entity pallet (`b"pub-mgmt"` / `b"pri-mgmt"`),
-/// 用于区分公权和私权实体生成岗位码时的哈希域。 / Separates the hash domains used by public and private entities to derive role codes.
-pub fn generate_dynamic_role_code(
-    module_tag: &[u8],
-    cid_number: &[u8],
-    nonce: u64,
-    proposal_id: u128,
-) -> Vec<u8> {
-    let hash = BlakeTwo256::hash_of(&(module_tag, cid_number, nonce, proposal_id));
-    dynamic_role_code_from_hash(hash.as_ref())
-}
-
-/// 共同签署创建岗位时由真实配置摘要参与生成岗位码。 / Derive role codes from the approved configuration hash.
-pub fn configured_role_code(module_tag: &[u8], cid: &[u8], nonce: u64, reference: &[u8]) -> Vec<u8> {
-    let hash = BlakeTwo256::hash_of(&(module_tag, cid, nonce, b"configuration", reference));
-    dynamic_role_code_from_hash(hash.as_ref())
-}
-
-fn dynamic_role_code_from_hash(hash: &[u8]) -> Vec<u8> {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut role_code = Vec::with_capacity(34);
-    role_code.extend_from_slice(b"R_");
-    for byte in &hash[..16] {
-        role_code.push(HEX[(byte >> 4) as usize]);
-        role_code.push(HEX[(byte & 0x0f) as usize]);
-    }
-    role_code
-}
 
 /// 机构岗位授权主体。 / The authorized subject of the institutional position.
 ///
@@ -223,17 +187,15 @@ where
     Name: TryFrom<Vec<u8>>,
 {
     /// 从固定规格构造系统管理员岗位定义。 / Build the fixed system administrator role from its protocol definition.
-    pub fn system_administrator(cid_number: Cid, seats: u32) -> Option<Self> {
-        use primitives::institution_constraints::{
-            ROLE_CODE_SYSTEM_ADMINISTRATOR, ROLE_NAME_SYSTEM_ADMINISTRATOR,
-        };
+    pub fn system_administrator(cid_number: Cid, runtime_capacity: u32) -> Option<Self> {
+        let role = primitives::roles::SYSTEM_ADMINISTRATOR;
         Some(Self {
             cid_number,
-            role_code: ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec().try_into().ok()?,
-            role_name: ROLE_NAME_SYSTEM_ADMINISTRATOR.to_vec().try_into().ok()?,
+            role_code: role.role_code.as_bytes().to_vec().try_into().ok()?,
+            role_name: role.role_name.as_bytes().to_vec().try_into().ok()?,
             term_required: false,
             role_status: InstitutionRoleStatus::Active,
-            seats,
+            seats: role.capacity(runtime_capacity),
         })
     }
 }

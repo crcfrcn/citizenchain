@@ -1,10 +1,8 @@
 //! Runtime 升级处理及归档节点的历史存储校验。
 
-use codec::{Decode, Encode, MaxEncodedLen};
 use frame_support::{
-    dispatch::DispatchClass,
-    storage::types::StorageValue,
-    traits::{OnRuntimeUpgrade, PostInherents, StorageInstance},
+    storage::{types::StorageValue, unhashed, with_storage_layer},
+    traits::{OnRuntimeUpgrade, StorageInstance},
     weights::{Weight, WeightMeter},
 };
 use primitives::{
@@ -12,9 +10,144 @@ use primitives::{
     core_const::CC58_FORMAT,
 };
 
-use crate::{AccountId, Runtime, System};
+use crate::{AccountId, Runtime};
+
+/// 将已激活的个人多签阈值移入个人模块。 / Move active personal thresholds into the personal pallet.
+pub struct MovePersonalThresholds;
+
+mod retired_personal {
+    use super::*;
+    use frame_support::{Blake2_128Concat, storage::types::StorageMap};
+
+    pub(super) struct Prefix;
+    impl StorageInstance for Prefix {
+        const STORAGE_PREFIX: &'static str = "ActivePersonalThresholds";
+
+        fn pallet_prefix() -> &'static str {
+            "InternalVote"
+        }
+    }
+
+    pub(super) type ActivePersonalThresholds = StorageMap<Prefix, Blake2_128Concat, AccountId, u32>;
+}
+
+impl MovePersonalThresholds {
+    fn budget() -> Weight {
+        crate::configs::RuntimeBlockWeights::get().max_block.saturating_div(32)
+    }
+
+    fn plan(
+        meter: &mut WeightMeter,
+    ) -> Result<Option<alloc::vec::Vec<(AccountId, u32)>>, sp_runtime::DispatchError> {
+        use engingcore::ProposalSubject;
+        use frame_support::traits::{GetStorageVersion, StorageVersion};
+
+        let db = DbWeight::get();
+        let read = db.reads(1).saturating_add(Weight::from_parts(0, 4_096));
+        let mut charge = |weight| {
+            meter.try_consume(weight)
+                .map_err(|_| sp_runtime::DispatchError::Other("个人多签阈值迁移超过预算"))
+        };
+        charge(read)?;
+        if personal::Pallet::<Runtime>::on_chain_storage_version() >= StorageVersion::new(1) {
+            return Ok(None);
+        }
+
+        let mut active = engingcore::ActiveProposalsBySubject::<Runtime>::iter();
+        loop {
+            charge(read)?;
+            let Some((subject, ids)) = active.next() else { break; };
+            frame_support::ensure!(
+                !matches!(subject, ProposalSubject::PersonalAccount(_)) || ids.is_empty(),
+                "个人多签旧提案尚未结清"
+            );
+        }
+
+        for storage in [
+            b"PendingPersonalThresholds".as_slice(),
+            b"PendingPersonalAdminChangeThresholds",
+        ] {
+            charge(read)?;
+            let prefix = frame_support::storage::storage_prefix(b"InternalVote", storage);
+            frame_support::ensure!(
+                !sp_io::storage::next_key(&prefix).is_some_and(|key| key.starts_with(&prefix)),
+                "个人多签旧阈值待处理"
+            );
+        }
+        charge(read.saturating_mul(2))?;
+        frame_support::ensure!(
+            personal::PendingPersonalCreate::<Runtime>::iter_keys().next().is_none()
+                && personal::PendingCloseProposal::<Runtime>::iter_keys().next().is_none(),
+            "个人多签旧开户或销户尚未结清"
+        );
+
+        // 门禁和迁移共同核对每条记录，并预留正式迁移的全部写入预算。 / Both paths verify each row and reserve the complete write budget.
+        let mut rows = alloc::vec::Vec::new();
+        let mut old = retired_personal::ActivePersonalThresholds::iter();
+        loop {
+            charge(read)?;
+            let Some((account, threshold)) = old.next() else { break; };
+            charge(read.saturating_add(db.writes(2)))?;
+            frame_support::ensure!(
+                !personal::ActiveThresholds::<Runtime>::contains_key(&account),
+                "个人多签阈值迁移冲突"
+            );
+            rows.push((account, threshold));
+        }
+        charge(db.writes(1))?;
+        Ok(Some(rows))
+    }
+
+    pub(crate) fn ready() -> bool {
+        Self::plan(&mut WeightMeter::with_limit(Self::budget())).is_ok()
+    }
+
+    pub(crate) fn migrate(budget: Weight) -> (Weight, sp_runtime::DispatchResult) {
+        use frame_support::traits::StorageVersion;
+
+        let mut meter = WeightMeter::with_limit(budget);
+        let result = Self::plan(&mut meter).and_then(|rows| {
+            if let Some(rows) = rows {
+                with_storage_layer(|| -> sp_runtime::DispatchResult {
+                    for (account, threshold) in rows {
+                        personal::ActiveThresholds::<Runtime>::insert(&account, threshold);
+                        retired_personal::ActivePersonalThresholds::remove(account);
+                    }
+                    StorageVersion::new(1).put::<personal::Pallet<Runtime>>();
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        });
+        (meter.consumed(), result)
+    }
+}
+
+impl OnRuntimeUpgrade for MovePersonalThresholds {
+    fn on_runtime_upgrade() -> Weight {
+        let (used, result) = Self::migrate(Self::budget());
+        if let Err(sp_runtime::DispatchError::Other(reason)) = result {
+            sp_runtime::print(reason);
+        }
+        used
+    }
+
+    #[cfg(feature = "try-runtime")]
+    fn post_upgrade(_: alloc::vec::Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+        use frame_support::traits::{GetStorageVersion, StorageVersion};
+
+        frame_support::ensure!(
+            personal::Pallet::<Runtime>::on_chain_storage_version() == StorageVersion::new(1)
+                && retired_personal::ActivePersonalThresholds::iter_keys().next().is_none(),
+            "个人多签阈值迁移未完成"
+        );
+        Ok(())
+    }
+}
 
 const OLD_NAME: &[u8] = "费用账户".as_bytes();
+// 最终块 1677 的 49,594 条记录共生成 28,138,630 字节紧凑证明。发布前须按完整升级重放复核。 / The 49,594 entries at finalized block 1677 produced a 28,138,630-byte compact proof. Replay the whole upgrade before release.
+pub(crate) const RENAME_ENTRY_PROOF_BYTES: u64 = 576;
 type Cid = publicentity::CidNumberOf<Runtime>;
 type Name = publicentity::AccountNameOf<Runtime>;
 type Account = publicentity::InstitutionAccountInfoOf<Runtime>;
@@ -32,57 +165,14 @@ impl StorageInstance for RenameStateKey {
     }
 }
 
-type RenameState = StorageValue<RenameStateKey, State>;
+// 只用于消费旧迁移键，保留其物理位置。 / Only used to consume the previous migration key at its existing location.
+type RenameState = StorageValue<RenameStateKey, u8>;
+const PREVIOUS_RENAME_COMPLETE: &[u8] = &[2];
 
-#[derive(Clone, Copy, Encode, Decode, MaxEncodedLen)]
+#[derive(Clone, Copy)]
 enum Entity {
     Public,
     Private,
-}
-
-#[derive(Encode, Decode, MaxEncodedLen)]
-struct Cursor {
-    entity: Entity,
-    last: Option<Cid>,
-}
-
-impl Cursor {
-    fn start() -> Self {
-        Self { entity: Entity::Public, last: None }
-    }
-
-    fn next(&mut self) -> Option<(Entity, Cid)> {
-        // 遍历机构键，避免更名时插入或删除的账户键干扰顺序。
-        let cid = match (self.entity, &self.last) {
-            (Entity::Public, None) => publicentity::Institutions::<Runtime>::iter_keys().next(),
-            (Entity::Private, None) => privateentity::Institutions::<Runtime>::iter_keys().next(),
-            (Entity::Public, Some(last)) => {
-                publicentity::Institutions::<Runtime>::iter_keys_from_key(last).next()
-            }
-            (Entity::Private, Some(last)) => {
-                privateentity::Institutions::<Runtime>::iter_keys_from_key(last).next()
-            }
-        };
-        if let Some(cid) = cid {
-            self.last = Some(cid.clone());
-            return Some((self.entity, cid));
-        }
-        if matches!(self.entity, Entity::Public) {
-            self.entity = Entity::Private;
-            self.last = None;
-            return self.next();
-        }
-        None
-    }
-}
-
-#[derive(Encode, Decode, MaxEncodedLen)]
-enum State {
-    Checking { cursor: Cursor, found: bool },
-    Applying(Cursor),
-    Complete,
-    Rejected,
-    Halted,
 }
 
 struct Names {
@@ -100,6 +190,22 @@ impl Names {
 }
 
 impl Entity {
+    fn rename_all(self, names: &Names, meter: &mut WeightMeter) -> sp_runtime::DispatchResult {
+        let cids = match self {
+            Self::Public => publicentity::Institutions::<Runtime>::iter_keys(),
+            Self::Private => privateentity::Institutions::<Runtime>::iter_keys(),
+        };
+        // 遍历机构键；计算权重覆盖单行最坏读写，证明权重按整次迁移的紧凑证明计量。 / Scan institution keys; charge worst-case per-row database work and the compact proof measured for the whole migration.
+        let entry = DbWeight::get().reads_writes(6, 3).saturating_add(Weight::from_parts(20_000_000, RENAME_ENTRY_PROOF_BYTES));
+        for cid in cids {
+            meter.try_consume(entry).map_err(|_| sp_runtime::DispatchError::Other("公民付账户更名超过单块预算"))?;
+            if let Some(account) = self.check(&cid, names).map_err(sp_runtime::DispatchError::Other)? {
+                self.rename(&cid, names, account);
+            }
+        }
+        Ok(())
+    }
+
     fn check(self, cid: &Cid, names: &Names) -> Result<Option<Account>, &'static str> {
         use {privateentity as private, publicentity as public};
 
@@ -166,77 +272,160 @@ impl Entity {
 
 impl OnRuntimeUpgrade for RenameInstitutionPayAccounts {
     fn on_runtime_upgrade() -> Weight {
-        if RenameState::exists() {
-            return DbWeight::get().reads(1);
+        let weights = crate::configs::RuntimeBlockWeights::get();
+        let (used, result) = Self::migrate(weights.max_block.saturating_sub(weights.base_block));
+        match result {
+            Ok(()) => (),
+            Err(sp_runtime::DispatchError::Other(reason)) => sp_runtime::print(reason),
+            Err(_) => sp_runtime::print("公民付账户更名事务启动失败"),
         }
-        RenameState::put(State::Checking { cursor: Cursor::start(), found: false });
-        DbWeight::get().reads_writes(1, 1)
+        used
+    }
+
+    #[cfg(feature = "try-runtime")]
+    fn post_upgrade(_state: alloc::vec::Vec<u8>) -> Result<(), sp_runtime::TryRuntimeError> {
+        frame_support::ensure!(!RenameState::exists(), "公民付账户未在升级块全部更名");
+        Ok(())
     }
 }
 
 impl RenameInstitutionPayAccounts {
-    pub(crate) fn step_with_budget(budget: Weight) -> Weight {
+    pub(crate) fn migrate(budget: Weight) -> (Weight, sp_runtime::DispatchResult) {
         let mut meter = WeightMeter::with_limit(budget);
-        let read_state = DbWeight::get().reads(1).saturating_add(Weight::from_parts(0, 2_048));
-        if meter.try_consume(read_state).is_err() {
-            return meter.consumed();
-        }
-        let Some(mut state @ (State::Checking { .. } | State::Applying(_))) = RenameState::get()
-        else {
-            return meter.consumed();
-        };
-        if meter.try_consume(DbWeight::get().writes(1)).is_err() {
-            return meter.consumed();
-        }
-        let names = Names::new();
-        // 覆盖前缀末尾向下一命名空间推进、双向查重及同址写入的最坏路径。
-        let entry = DbWeight::get().reads_writes(6, 3).saturating_add(Weight::from_parts(20_000_000, 16_384));
-        while meter.try_consume(entry).is_ok() {
-            match state {
-                State::Checking { ref mut cursor, ref mut found } => {
-                    let Some((entity, cid)) = cursor.next() else {
-                        state = if *found { State::Applying(Cursor::start()) } else { State::Complete };
-                        break;
-                    };
-                    match entity.check(&cid, &names) {
-                        Ok(Some(_)) => *found = true,
-                        Ok(None) => (),
-                        Err(reason) => {
-                            sp_runtime::print(reason);
-                            state = State::Rejected;
-                            break;
-                        }
-                    }
-                }
-                State::Applying(ref mut cursor) => {
-                    let Some((entity, cid)) = cursor.next() else {
-                        state = State::Complete;
-                        break;
-                    };
-                    match entity.check(&cid, &names) {
-                        Ok(Some(account)) => entity.rename(&cid, &names, account),
-                        Ok(None) => (),
-                        Err(reason) => {
-                            sp_runtime::print(reason);
-                            state = State::Halted;
-                            break;
-                        }
-                    }
-                }
-                _ => return meter.consumed(),
+        let over_budget = sp_runtime::DispatchError::Other("公民付账户更名超过单块预算");
+        let result = (|| {
+            meter.try_consume(DbWeight::get().reads(1).saturating_add(Weight::from_parts(0, 2_048)))
+                .map_err(|_| over_budget)?;
+            let Some(previous) = unhashed::get_raw(&RenameState::hashed_key()) else { return Ok(()); };
+            meter.try_consume(DbWeight::get().writes(1)).map_err(|_| over_budget)?;
+            if previous.as_slice() == PREVIOUS_RENAME_COMPLETE {
+                RenameState::kill();
+                return Ok(());
             }
-        }
-        RenameState::put(state);
-        meter.consumed()
+            frame_support::ensure!(
+                matches!(previous.as_slice(), [0 | 1, ..] | [3 | 4]),
+                "无法识别上一版公民付更名状态"
+            );
+            // 预留两个迭代器末尾查询及失败时已取得的候选键。 / Reserve the iterator tail reads and the candidate key read before a budget rejection.
+            meter.try_consume(DbWeight::get().reads(3).saturating_add(Weight::from_parts(0, 16_384)))
+                .map_err(|_| over_budget)?;
+            with_storage_layer(|| {
+                let names = Names::new();
+                Entity::Public.rename_all(&names, &mut meter)?;
+                Entity::Private.rename_all(&names, &mut meter)?;
+                RenameState::kill();
+                Ok(())
+            })
+        })();
+        (meter.consumed(), result)
     }
 }
 
-impl PostInherents for RenameInstitutionPayAccounts {
-    fn post_inherents() {
-        // 随正常非空块推进，保留本链的用户交易要求。
-        let max = crate::configs::RuntimeBlockWeights::get().max_block;
-        let used = Self::step_with_budget(Weight::from_parts(max.ref_time() / 4, max.proof_size() / 4));
-        System::register_extra_weight_unchecked(used, DispatchClass::Mandatory);
+/// Replace the retired provincial posts with the single vacant federal role.
+pub struct ConsolidateFederalRegistryCommissioners;
+
+/// 区分联邦安全局局长与省储行董事。 / Distinguish the bureau director from a bank board director.
+pub struct RenameFederalSecurityBureauDirector;
+
+impl OnRuntimeUpgrade for RenameFederalSecurityBureauDirector {
+    fn on_runtime_upgrade() -> Weight {
+        let renamed = Self::migrate().expect("preserve the federal security bureau director atomically");
+        if renamed {
+            DbWeight::get().reads_writes(7, 7)
+        } else {
+            DbWeight::get().reads(1)
+        }
+    }
+}
+
+impl RenameFederalSecurityBureauDirector {
+    pub(crate) fn migrate() -> Result<bool, sp_runtime::DispatchError> {
+        use primitives::{cid::{code::FSC, country::country_zf::COUNTRY_ZF}, roles::FSC_DIRECTOR};
+        use publicentity::{InstitutionRoleAssignments, InstitutionRolePermissions, InstitutionRoles, RoleCodeOf, UsedRoleCodes};
+
+        let cid = COUNTRY_ZF.iter().find(|entry| {
+            primitives::cid::code::institution_code_from_cid_number(entry.cid_number) == Some(FSC)
+        }).expect("federal security bureau identity");
+        let cid = Cid::truncate_from(cid.cid_number.as_bytes().to_vec());
+        let old = RoleCodeOf::truncate_from(b"DIRECTOR".to_vec());
+        let new = RoleCodeOf::truncate_from(FSC_DIRECTOR.role_code.as_bytes().to_vec());
+        let Some(mut role) = InstitutionRoles::<Runtime>::get(&cid, &old) else { return Ok(false) };
+
+        with_storage_layer(|| {
+            frame_support::ensure!(
+                role.cid_number == cid && role.role_code == old
+                    && !InstitutionRoles::<Runtime>::contains_key(&cid, &new)
+                    && !InstitutionRoleAssignments::<Runtime>::contains_key(&cid, &new)
+                    && !InstitutionRolePermissions::<Runtime>::contains_key(&cid, &new),
+                "联邦安全局局长岗位登记冲突"
+            );
+            let mut members = InstitutionRoleAssignments::<Runtime>::take(&cid, &old);
+            frame_support::ensure!(FSC_DIRECTOR.seats.contains(members.len()), "联邦安全局局长任职人数不符");
+            for member in members.iter_mut() {
+                frame_support::ensure!(member.cid_number == cid && member.role_code == old, "联邦安全局局长任职索引不一致");
+                member.role_code = new.clone();
+            }
+            let mut permissions = InstitutionRolePermissions::<Runtime>::take(&cid, &old);
+            for permission in permissions.iter_mut() {
+                frame_support::ensure!(
+                    permission.role_subject.cid_number == cid && permission.role_subject.role_code == old,
+                    "联邦安全局局长权限索引不一致"
+                );
+                permission.role_subject.role_code = new.clone();
+            }
+            role.role_code = new.clone();
+            InstitutionRoles::<Runtime>::remove(&cid, &old);
+            InstitutionRoles::<Runtime>::insert(&cid, &new, role);
+            InstitutionRoleAssignments::<Runtime>::insert(&cid, &new, members);
+            InstitutionRolePermissions::<Runtime>::insert(&cid, &new, permissions);
+            UsedRoleCodes::<Runtime>::insert(&cid, &new, true);
+            Ok(true)
+        })
+    }
+}
+
+impl OnRuntimeUpgrade for ConsolidateFederalRegistryCommissioners {
+    fn on_runtime_upgrade() -> Weight {
+        use primitives::{
+            cid::{code::PROVINCE_CODE_INFOS, country::country_zf::FEDERAL_REGISTRY_CID},
+            roles::FEDERAL_REGISTRY_COMMISSIONER,
+        };
+        use publicentity::{InstitutionRoleAssignments,
+            InstitutionRolePermissions, InstitutionRoles, Institutions, RoleCodeOf, UsedRoleCodes};
+
+        let cid = Cid::truncate_from(FEDERAL_REGISTRY_CID.as_bytes().to_vec());
+        if !Institutions::<Runtime>::contains_key(&cid) {
+            return DbWeight::get().reads(1);
+        }
+        let spec = FEDERAL_REGISTRY_COMMISSIONER;
+        let role: RoleCodeOf = spec.role_code.as_bytes().to_vec().try_into().expect("FRG role code fits");
+        if InstitutionRoles::<Runtime>::contains_key(&cid, &role) {
+            return DbWeight::get().reads(2);
+        }
+
+        with_storage_layer(|| {
+            for province in &PROVINCE_CODE_INFOS {
+                let retired: RoleCodeOf = [b"PROVINCE_COMMISSIONER_".as_slice(), &province.province_code]
+                    .concat().try_into().expect("historical FRG role code fits");
+                InstitutionRoles::<Runtime>::remove(&cid, &retired);
+                InstitutionRoleAssignments::<Runtime>::remove(&cid, &retired);
+                InstitutionRolePermissions::<Runtime>::remove(&cid, &retired);
+                UsedRoleCodes::<Runtime>::remove(&cid, &retired);
+            }
+            InstitutionRoles::<Runtime>::insert(&cid, &role, entitybase::InstitutionRole {
+                cid_number: cid.clone(),
+                role_code: role.clone(),
+                role_name: spec.role_name.as_bytes().to_vec().try_into().expect("FRG role name fits"),
+                term_required: false,
+                role_status: entitybase::InstitutionRoleStatus::Active,
+                seats: spec.capacity(<Runtime as publicentity::Config>::MaxRoleEntries::get()),
+            });
+            UsedRoleCodes::<Runtime>::insert(&cid, &role, true);
+            publicentity::Pallet::<Runtime>::store_genesis_fixed_role_permissions(&cid, &role)
+        }).expect("replace the FRG provincial roles atomically");
+
+        DbWeight::get().reads_writes(4, PROVINCE_CODE_INFOS.len() as u64 * 4 + 3)
+            .saturating_add(Weight::from_parts(50_000_000, 512 * 1024))
     }
 }
 
@@ -1096,7 +1285,7 @@ pub(crate) mod history {
             institution_code_from_bytes(institution.cid_number.as_bytes())
                 == Some(primitives::cid::code::FSC)
                 && institution.cid_number.as_bytes() == cid
-                && country_zf::FSC_FIXED_ROLES.contains(&role)
+                && matches!(role, b"LR" | b"DIRECTOR")
         })
     }
 
@@ -1112,6 +1301,12 @@ pub(crate) mod history {
         }
         if code == primitives::cid::code::FSC && founder_role(true, cid, role) {
             return 1;
+        }
+        if cid.as_slice() == primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes()
+            && role.as_slice().strip_prefix(b"PROVINCE_COMMISSIONER_").is_some_and(|province|
+                primitives::cid::code::PROVINCE_CODE_INFOS.iter().any(|entry| entry.province_code.as_slice() == province))
+        {
+            return 5;
         }
         if cid.as_slice()
             == primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION

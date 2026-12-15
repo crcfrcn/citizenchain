@@ -19,6 +19,27 @@ fn transfer_call(dest:&[u8],amount:u128,remark:&str)->Result<Vec<u8>,String>{
     build_transfer_call(TransferMode::Transfer,&[TransferItem{to_address:address,amount_fen:amount.to_string(),remark:remark.into()}]).map(|call|call.encode())
 }
 #[test]
+fn recipient_native_hex_and_cc58_produce_the_same_batch_call() {
+    let account = [0xaa; 32];
+    let cc58 = "w5FSaGABE2SVAogLtyW4ZSuVnXQRURpNyyrRtTcQKSui6EH6m";
+    let payer = format!("0x{}", "11".repeat(32));
+    let normalize = |address: &str| {
+        crate::transfer::normalize_transfers(&payer, TransferMode::Batch, vec![TransferItem {
+            to_address: address.into(), amount_fen: "10500".into(), remark: String::new(),
+        }]).unwrap()
+    };
+    let (reference, fee) = normalize(cc58);
+    let input = format!("0x{}", hex::encode(account));
+    let (normalized, actual_fee) = normalize(&input);
+    assert_eq!(actual_fee, fee);
+    assert_eq!(normalized[0].to_address, cc58);
+    assert_eq!(
+        build_transfer_call(TransferMode::Batch, &normalized).unwrap().encode(),
+        build_transfer_call(TransferMode::Batch, &reference).unwrap().encode(),
+    );
+}
+
+#[test]
 fn transfer_amount_is_exact_positive_integer_fen(){
     for value in ["","0","01","-1","0.1","1e3","NaN","340282366920938463463374607431768211456"] {assert!(parse_amount_fen(value).is_err());}
     assert_eq!(parse_amount_fen("10499").unwrap(),10499);

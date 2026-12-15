@@ -569,7 +569,7 @@ pub async fn payout_status(
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum OrgoutPrepare {
     Propose { role: String, recipient: String, amount: String, valid_until_ms: u64 },
-    Vote { proposal_id: String, role: String, approve: bool },
+    Sign { proposal_id: String },
 }
 
 #[derive(Deserialize)]
@@ -601,10 +601,17 @@ async fn proposal_value<T: DecodeAll>(
     value.map(|raw| T::decode_all(&mut raw.encoded()).map_err(|error| crate::access::chain_error(error.to_string()))).transpose()
 }
 
-async fn proposal_read<K, T: DecodeAll>(
-    view: &FinalizedChainView, item: &str, id: u128, _getter: fn(K) -> Option<T>,
-) -> Result<Option<T>, Response> {
-    proposal_value(view, "VotingEngine", item, vec![Value::u128(id)]).await
+async fn orgout_payment(
+    merchant: &crate::access::Merchant, id: u128,
+) -> Result<runtime::InstitutionPaymentRequest<runtime::AccountId, u32>, Response> {
+    let request = onchina::chain_runtime::institution_payment(&merchant.view, &merchant.cid, id)
+        .await.map_err(crate::access::chain_error)?
+        .ok_or_else(|| invalid("未找到该出款请求"))?;
+    if request.payment.source != runtime::AccountId::new(merchant.account)
+        || !matches!(request.payment.kind, entitybase::payment::InstitutionPaymentKind::CitizenPay { .. }) {
+        return Err(invalid("该付款不属于本机构公民付账户"));
+    }
+    Ok(request)
 }
 
 async fn orgout_details(
@@ -612,71 +619,34 @@ async fn orgout_details(
     actor: &onchina::authentication::login::AdminAuthContext,
     id: u128,
 ) -> Result<JsonValue, Response> {
-    let view = &merchant.view;
-    let proposal = proposal_read::<u128, _>(view, "Proposals", id, runtime::VotingEngine::proposals)
-        .await?.ok_or_else(|| invalid("未找到该出款提案"))?;
-    let owner = proposal_read::<u128, _>(view, "ProposalOwner", id, runtime::VotingEngine::proposal_owner).await?;
-    if proposal.kind != 0
-        || proposal.actor_cid_number.as_ref().map(|cid| cid.as_slice()) != Some(merchant.cid.as_bytes())
-        || owner.as_ref().map(|tag| tag.as_slice()) != Some(entitybase::business_action::MODULE_CITIZENPAY)
-    {
-        return Err(invalid("该提案不属于本机构公民付出款"));
-    }
-    let data = proposal_read::<u128, _>(view, "ProposalData", id, runtime::VotingEngine::proposal_data)
-        .await?.ok_or_else(|| invalid("出款提案缺少条款"))?;
-    let payout = citizenpay::OrgPayoutOf::<runtime::Runtime>::decode_all(&mut data.as_slice()).map_err(invalid)?;
-    if payout.source_account_id != runtime::AccountId::new(merchant.account) {
-        return Err(invalid("出款提案来源与机构公民付账户不符"));
-    }
-    let plan = proposal_read::<u128, _>(view, "ProposalVotePlans", id, runtime::VotingEngine::proposal_vote_plan)
-        .await?.ok_or_else(|| invalid("出款提案缺少投票计划"))?;
-    let mut vote_roles = Vec::new();
-    let metadata = view.metadata();
-    let vote_pallet = metadata.pallet_by_index(20).ok_or_else(|| invalid("缺少内部投票模块"))?.name();
-    let can_vote = payout_ms()? < payout.valid_until_ms && proposal.status == 0
-        && proposal.stage == 0 && view.block_height() <= proposal.end;
-    for subject in plan.voter_subjects {
-        let entitybase::AuthorizationSubject::Institution(role) = subject else { continue; };
-        if role.cid_number.as_slice() != merchant.cid.as_bytes()
-            || !actor.roles.iter().any(|member| member.code.as_bytes() == role.role_code.as_slice())
-        {
-            continue;
-        }
-        let role_value = || Value::named_composite([
-            ("cid_number", Value::from_bytes(&role.cid_number)),
-            ("role_code", Value::from_bytes(&role.role_code)),
-        ]);
-        let voters = proposal_value::<Vec<Vec<u8>>>(view, "VotingEngine", "RoleVoters",
-            vec![Value::u128(id), role_value()]).await?;
-        if !voters.is_some_and(|rows| rows.iter().any(|person| person == actor.person_cid.as_bytes())) {
-            continue;
-        }
-        let ticket = Value::unnamed_variant("Institution", [Value::named_composite([
-            ("role_subject", role_value()), ("person_cid", Value::from_bytes(actor.person_cid.as_bytes())),
-        ])]);
-        let voted = proposal_value::<bool>(view, vote_pallet, "InternalVotesByTicket",
-            vec![Value::u128(id), ticket]).await?;
-        if can_vote && voted.is_none() {
-            vote_roles.push(String::from_utf8(role.role_code.to_vec()).map_err(invalid)?);
-        }
-    }
-    let keys = || vec![Value::u128(id)];
-    let tally = proposal_value::<(u32, u32)>(view, vote_pallet, "InternalTallies", keys()).await?.unwrap_or_default();
-    let threshold = proposal_value::<u32>(view, vote_pallet, "InternalThresholdSnapshot", keys()).await?;
-    let receipt = proposal_value::<citizenpay::OrgPayoutReceipt<Hash, u32>>(view, PALLET, "OrgPayouts", keys()).await?
-        .filter(|receipt| receipt.source_account_id == merchant.account)
-        .map(|receipt| json!({ "amount": receipt.payout.amount.to_string(), "fee": receipt.payout.fee.to_string(),
-            "blockNumber": receipt.payout.block_number }));
+    let request = orgout_payment(merchant, id).await?;
+    let payment = &request.payment;
+    let entitybase::payment::InstitutionPaymentKind::CitizenPay { max_fee, valid_until_ms } = payment.kind else {
+        return Err(invalid("公民付出款条款无效"));
+    };
+    let status = if request.executed_at.is_some() { 3 }
+        else if merchant.view.block_height() >= request.expires_at || payout_ms()? >= valid_until_ms { 2 } else { 0 };
+    let can_sign = if status == 0 {
+        onchina::chain_runtime::can_sign_institution_payment(&merchant.view, &merchant.cid, id,
+            parse_id(&actor.account_id).map_err(invalid)?).await.map_err(crate::access::chain_error)?
+    } else { false };
+    let receipt = proposal_value::<citizenpay::OrgPayoutReceipt<Hash, u32>>(
+        &merchant.view, PALLET, "OrgPayouts", vec![Value::u128(id)],
+    ).await?.filter(|receipt| receipt.source_account_id == merchant.account)
+        .map(|receipt| json!({ "amount": receipt.payout.amount.to_string(),
+            "fee": receipt.payout.fee.to_string(), "blockNumber": receipt.payout.block_number }));
     Ok(json!({
-        "proposalId": id.to_string(), "state": proposal.status, "endBlock": proposal.end,
-        "yes": tally.0, "no": tally.1, "threshold": threshold, "voteRoles": vote_roles, "receipt": receipt,
-        "source": hex_id(&merchant.account), "recipient": format!("0x{}", hex::encode(payout.recipient_account_id.as_ref() as &[u8])),
-        "amount": payout.amount.to_string(), "maxFee": payout.max_fee.to_string(), "validUntilMs": payout.valid_until_ms,
+        "proposalId": id.to_string(), "state": status, "endBlock": request.expires_at,
+        "signed": request.signers.len(), "required": request.required, "canSign": can_sign, "receipt": receipt,
+        "source": hex_id(&merchant.account),
+        "recipient": format!("0x{}", hex::encode(payment.recipient.as_ref() as &[u8])),
+        "amount": payment.amount.to_string(), "maxFee": max_fee.to_string(), "validUntilMs": valid_until_ms,
     }))
 }
 
 fn require_role(actor: &onchina::authentication::login::AdminAuthContext, role: &str) -> Result<(), Response> {
-    if !role.is_empty() && actor.roles.iter().any(|assignment| assignment.code == role) {
+    if role.as_bytes() == primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR
+        && actor.roles.iter().any(|assignment| assignment.code == role) {
         Ok(())
     } else {
         Err(invalid("该岗位不属于当前机构签名账户"))
@@ -715,15 +685,16 @@ pub async fn orgout_prepare(
             };
             (runtime::RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout { actor, payout }).encode(), 0x1704)
         }
-        OrgoutPrepare::Vote { proposal_id, role, approve } => {
+        OrgoutPrepare::Sign { proposal_id } => {
             let id = proposal_id.parse::<u128>().map_err(invalid)?;
-            let details = orgout_details(&merchant, who, id).await?;
-            if !details["voteRoles"].as_array().is_some_and(|roles| roles.iter().any(|entry| entry.as_str() == Some(&role))) {
-                return Err(invalid("该岗位当前不能对本提案投票"));
+            if orgout_details(&merchant, who, id).await?["canSign"] != true {
+                return Err(invalid("当前账户管理员不能签署该出款"));
             }
-            let call = onchina::institutions::encode_funds_vote(id, role.as_bytes(), approve);
-            (call.call_data, call.action)
+            let request = orgout_payment(&merchant, id).await?;
+            let (action, call) = onchina::chain_runtime::institution_payment_call(&request.payment, Some(id));
+            (call, action)
         }
+
     };
     let signer = hex_id(&parse_id(&who.account_id).map_err(invalid)?);
     let prepared = chain_submit::prepare_signing(&call, &signer).await.map_err(crate::access::chain_error)?;
@@ -756,16 +727,16 @@ async fn signed_orgout_call(
             }
             require_role(who, std::str::from_utf8(&actor.role).map_err(invalid)?)?;
         }
-        runtime::RuntimeCall::InternalVote(_) if bytes.starts_with(&[20, 0]) => {
-            let (id, claim, role, _): (u128, u8, Vec<u8>, bool) =
+        runtime::RuntimeCall::Multisig(_) if bytes.starts_with(&[17, 3]) => {
+            let (id, payment): (u128, entitybase::payment::InstitutionPayment<runtime::AccountId>) =
                 DecodeAll::decode_all(&mut &bytes[2..]).map_err(invalid)?;
-            let role = std::str::from_utf8(&role).map_err(invalid)?;
-            let details = orgout_details(&merchant, who, id).await?;
-            if claim != 1 || !details["voteRoles"].as_array().is_some_and(|roles| roles.iter().any(|entry| entry.as_str() == Some(role))) {
-                return Err(invalid("该岗位当前不能对本提案投票"));
+            let request = orgout_payment(&merchant, id).await?;
+            if request.payment != payment || orgout_details(&merchant, who, id).await?["canSign"] != true {
+                return Err(invalid("该付款不再接受当前签名"));
             }
         }
-        _ => return Err(invalid("仅接受机构出款建案和该提案的单笔内部投票")),
+        _ => return Err(invalid("仅接受本机构的公民付出款及逐笔签名")),
+
     }
     Ok((bytes, merchant.anchor()))
 }
@@ -787,7 +758,7 @@ pub async fn orgout_submit(
     let who = organization(&session)?;
     let (call, _) = match signed_orgout_call(&state, &session, &input).await {
         Ok(value) => value,
-        Err(_) => return Ok(payout_ok(json!({"status":"notSubmitted", "message":"出款或投票条件已变化"}))),
+        Err(_) => return Ok(payout_ok(json!({"status":"notSubmitted", "message":"出款或签名条件已变化"}))),
     };
     if onchina::authentication::passkey::require_passkey_assertion(&state, &headers, &who.account_id).is_err() {
         return Ok(payout_ok(json!({"status":"notSubmitted", "message":"本次提交的 Passkey 验证未通过"})));

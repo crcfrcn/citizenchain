@@ -88,7 +88,7 @@ mod actions {
     }
 
     #[test]
-    fn fsc_lr_and_director_get_multisig_transfer_others_do_not() {
+    fn fsc_legacy_roles_have_no_transfer_voting_permissions() {
         use primitives::cid::country::country_zf::COUNTRY_ZF;
         use primitives::cid::code::institution_code_from_cid_number;
 
@@ -99,21 +99,22 @@ mod actions {
             .cid_number;
 
         // FSC 的法定代表人与局长两岗都拿到多签转账 Propose+Vote。 / Both the legal representative and the director of FSC got a multi-sign transfer Propose+Vote.
-        for role_code in [ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_DIRECTOR] {
+        for role_code in [ROLE_CODE_LEGAL_REPRESENTATIVE, primitives::roles::ROLE_CODE_BUREAU_DIRECTOR] {
             let perms = fixed_role_permission_specs(FSC, fsc_cid.as_bytes(), role_code);
-            assert!(has(
+            assert!(!has(
                 &perms,
                 MODULE_MULTISIG,
                 ACTION_MULTISIG_TRANSFER,
                 RolePermissionOperation::Propose,
             ));
-            assert!(has(
+            assert!(!has(
                 &perms,
                 MODULE_MULTISIG,
                 ACTION_MULTISIG_TRANSFER,
                 RolePermissionOperation::Vote,
             ));
         }
+        assert!(fixed_role_permission_specs(FSC, fsc_cid.as_bytes(), ROLE_CODE_DIRECTOR).is_empty());
 
         // 不外溢:其它机构(国家储委会)的法定代表人不得拿到多签转账权限。 / Prevent privilege leakage: the legal representative of another institution, such as the National Reserve Committee, must not obtain multisig transfer permissions.
         let nrc = &COUNTRY_CB[0];
@@ -644,18 +645,22 @@ fn configuration_counts_roles_independently_and_wallets_for_one_role_once() {
 
 
 #[test]
-fn configuration_quorum_uses_filled_roles_and_rejects_vacancies() {
-    use crate::institution_governance::{configuration_threshold, ConfigurationSigner};
+fn configuration_quorum_accepts_representative_majority_or_all_administrators() {
+    use crate::institution_governance::{configuration_quorum, configuration_threshold, ConfigurationSigner};
     use primitives::institution_constraints::{ROLE_CODE_LEGAL_REPRESENTATIVE as LR, ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN};
     let make = |role: &[u8], person| ConfigurationSigner { role: role.to_vec(), person: vec![person] };
-    assert_eq!(configuration_threshold(&[]), None);
-    let mut roles = vec![make(LR, 1)];
-    roles.extend((1..=3).map(|person| make(ADMIN, person)));
-    assert_eq!(configuration_threshold(&roles), None);
-    roles.push(make(ADMIN, 4));
-    assert_eq!(configuration_threshold(&roles), Some(3));
-    roles.push(make(ADMIN, 5));
-    assert_eq!(configuration_threshold(&roles), Some(4));
-    roles.remove(0);
-    assert_eq!(configuration_threshold(&roles), None);
+    let legal = make(LR, 9);
+    let mut roster = vec![legal.clone()];
+    roster.extend((1..=3).map(|person| make(ADMIN, person)));
+    assert_eq!(configuration_threshold(&roster), None);
+    roster.push(make(ADMIN, 4));
+    assert!(configuration_quorum(&roster, &[legal.clone(), make(ADMIN, 1), make(ADMIN, 2)].into_iter().collect()));
+    assert!(!configuration_quorum(&roster, &(1..=3).map(|person| make(ADMIN, person)).collect()));
+    assert!(configuration_quorum(&roster, &(1..=4).map(|person| make(ADMIN, person)).collect()));
+    roster.push(make(ADMIN, 5));
+    assert!(!configuration_quorum(&roster, &[legal.clone(), make(ADMIN, 1), make(ADMIN, 2)].into_iter().collect()));
+    assert!(configuration_quorum(&roster, &[legal, make(ADMIN, 1), make(ADMIN, 2), make(ADMIN, 3)].into_iter().collect()));
+    roster.remove(0);
+    assert!(!configuration_quorum(&roster, &(1..=4).map(|person| make(ADMIN, person)).collect()));
+    assert!(configuration_quorum(&roster, &(1..=5).map(|person| make(ADMIN, person)).collect()));
 }

@@ -231,6 +231,23 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
         sql: "UPDATE operation SET expires_at = to_timestamp(authorization_until);
               ALTER TABLE operation DROP COLUMN authorization_until",
     },
+    SchemaChange {
+        target: SchemaVersion { version: 16, tables: 33, columns: 243 },
+        sql: "CREATE TABLE localrolestate (
+                  binding_id TEXT NOT NULL, institution_cid TEXT NOT NULL,
+                  role_revision BIGINT NOT NULL CHECK (role_revision >= 0),
+                  PRIMARY KEY(binding_id, institution_cid)
+              );
+              CREATE TABLE localrole (
+                  binding_id TEXT NOT NULL, institution_cid TEXT NOT NULL,
+                  role_code TEXT NOT NULL, role_name TEXT NOT NULL,
+                  role_permissions TEXT[] NOT NULL, person_cids TEXT[] NOT NULL,
+                  PRIMARY KEY(binding_id, institution_cid, role_code),
+                  FOREIGN KEY(binding_id, institution_cid) REFERENCES localrolestate(binding_id, institution_cid),
+                  UNIQUE(binding_id, institution_cid, role_name)
+              );
+              CREATE INDEX localrole_people ON localrole USING GIN(person_cids)",
+    },
 ];
 
 fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {
@@ -2092,7 +2109,7 @@ impl Db {
 				                                    COALESCE(ac.account_count, 0) AS account_count,
 				                                    s.full_name, s.short_name, s.town_code,
 				                                    s.education_type, s.state_code, s.chain_status, s.full_name_zh, s.short_name_zh, s.full_name_en, s.short_name_en,
-				                                    NULL::text AS registrar_cid
+				                                    s.registrar_cid
 	                             FROM subject s
 	                             LEFT JOIN government g ON g.province_code = s.province_code AND g.cid_number = s.cid_number
 	                             LEFT JOIN subject par ON par.cid_number = s.parent_cid

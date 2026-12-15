@@ -39,6 +39,96 @@ fn normalize_genesis_hash_rejects_non_hex() {
     assert!(normalize_genesis_hash(&hash).is_err());
 }
 
+#[test]
+fn local_rpc_send_failures_preserve_causes_in_the_diagnostic_log() {
+    use std::{error::Error, fs, io, net::TcpListener, path::PathBuf, time::Duration};
+
+    struct DiagnosticDirectory(PathBuf);
+    impl Drop for DiagnosticDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let path = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "citizenchain-rpc-diagnostic-{:016x}",
+        rand::random::<u64>()
+    ));
+    fs::create_dir(&path).unwrap();
+    let directory = DiagnosticDirectory(path);
+    let record = |details: &serde_json::Value| {
+        crate::security::append_rpc_diagnostic_at(&directory.0, details)
+    };
+
+    crate::tls::prepare_desktop_rpc_tls().unwrap();
+    let client = build_local_rpc_client(crate::tls::desktop_rpc_certificate().unwrap()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    let request = |timeout| {
+        client
+            .post(url.as_str())
+            .timeout(timeout)
+            .send()
+            .unwrap_err()
+    };
+
+    // 保持端口监听，不处理 TLS 握手，让客户端超时。
+    let timeout = request(Duration::from_millis(250));
+    assert!(timeout.is_timeout());
+    let failure = super::local_rpc_send_error("transaction_transferPolicy", &url, timeout, record);
+    assert!(failure.starts_with("RPC 请求失败: error sending request"));
+
+    drop(listener);
+    let refused = request(Duration::from_secs(2));
+    assert!(refused.is_connect());
+    let mut source = refused.source();
+    let expected_cause = loop {
+        let cause = source.expect("连接错误应包含底层 I/O 原因");
+        if let Some(error) = cause
+            .downcast_ref::<io::Error>()
+            .filter(|error| error.kind() == io::ErrorKind::ConnectionRefused)
+        {
+            break error.to_string();
+        }
+        source = cause.source();
+    };
+    let failure = super::local_rpc_send_error("transaction_transferPolicy", &url, refused, record);
+    assert!(failure.starts_with("RPC 请求失败: error sending request"));
+
+    let path = directory.0.join("rpc-diagnostics.log");
+    let text = fs::read_to_string(&path).unwrap();
+    let entries: Vec<serde_json::Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(entries.len(), 2);
+    for entry in &entries {
+        assert!(entry["unix_seconds"].as_u64().unwrap() > 0);
+        let rpc = &entry["rpc"];
+        assert_eq!(rpc["method"], "transaction_transferPolicy");
+        assert_eq!(rpc["endpoint"], url);
+        assert!(rpc["causes"].as_array().unwrap().iter().any(|cause| {
+            cause.as_str().is_some_and(|message| !message.is_empty())
+        }));
+    }
+    assert_eq!(entries[0]["rpc"]["timeout"], true);
+    assert_eq!(entries[1]["rpc"]["timeout"], false);
+    assert_eq!(entries[1]["rpc"]["connect"], true);
+    assert!(entries[1]["rpc"]["causes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|cause| cause == &expected_cause));
+    assert!(!directory.0.join("security-audit.log").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+}
+
 /// 真实TLS回归使用外部交付的独立端口，不接触正式节点。 / Real TLS regression requires an isolated port and never accesses the live node.
 #[test]
 #[ignore = "需显式提供非9944的CITIZENCHAIN_RPC_PORT"]

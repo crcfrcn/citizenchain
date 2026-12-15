@@ -247,13 +247,13 @@ export function CreateMultisigTransferPage({
       )}
 
       {step === 'submit' && (
-        <div className="vote-signing-body"><p className="qr-instruction">{t("正在提交提案到链…")}</p></div>
+        <div className="vote-signing-body"><p className="qr-instruction">{t("正在提交付款签名…")}</p></div>
       )}
 
       {step === 'done' && (
         <div className="vote-signing-body">
           <div className="vote-success">
-            <p>{t("提案已提交")}</p>
+            <p>{t("付款请求已提交，请在链上中国机构资金页面继续签署")}</p>
             {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
           </div>
         </div>

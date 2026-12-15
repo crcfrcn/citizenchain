@@ -25,6 +25,10 @@ sp-runtime = { workspace = true }
 sp-std = { workspace = true }
 frame-support = { workspace = true }
 
+[build-dependencies]
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+
 # 金标测试依赖标准库。 / Golden tests require std.
 [dev-dependencies]
 proptest = { workspace = true }

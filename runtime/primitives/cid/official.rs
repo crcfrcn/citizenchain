@@ -483,6 +483,18 @@ fn derive_template_cid(
     })
 }
 
+/// 从省政府所在地派生同省法定参众议会。 / Derive a province's statutory legislative bodies from its seat.
+pub fn provincial_legislature_cid(provincial_seat: &[u8], code: &str) -> Option<String> {
+    if !matches!(code, "PSN" | "PRP") {
+        return None;
+    }
+    let area = crate::cid::country::area::city_area(provincial_seat)?;
+    let template = PROVINCE_DEPARTMENT_TEMPLATES.iter().find(|item| item.institution_code == code)?;
+    Some(derive_template_cid(
+        "PROVINCE", area.province_code, area.city_code, "", template, area.province_name, area.city_name,
+    ))
+}
+
 /// 创世和链上中国共用的派生记录。 / Derived records shared by genesis and OnChina.
 pub struct DerivedInstitutionItem<'a> {
     /// 种子作用域为 PROVINCE 或 CITY。 / Seed scope is PROVINCE or CITY.

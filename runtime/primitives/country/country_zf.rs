@@ -2,9 +2,7 @@
 
 use hex_literal::hex;
 
-use crate::institution_constraints::{
-    ROLE_CODE_DIRECTOR, ROLE_CODE_LEGAL_REPRESENTATIVE,
-};
+pub use crate::roles::FSC_FIXED_ROLES;
 
 /// 联邦政府机构创世规格。 / Federal government institution specification.
 pub struct CountryZf {
@@ -24,8 +22,9 @@ pub struct CountryZf {
 
 /// 联邦安全局两岗通过阈值。 / Approval threshold for the agency’s two roles.
 pub const FSC_GOVERNANCE_THRESHOLD: u32 = 2;
-/// 一人担任两个独立岗位。 / One person holds two distinct roles.
-pub const FSC_FIXED_ROLES: &[&[u8]] = &[ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_DIRECTOR];
+
+/// 联邦注册局的创世 CID。
+pub const FEDERAL_REGISTRY_CID: &str = "ZS001-FRG07-249474503-2026";
 
 /// 联邦政府创世机构目录。 / Federal government genesis directory.
 pub const COUNTRY_ZF: &[CountryZf] = &[
@@ -91,7 +90,7 @@ pub const COUNTRY_ZF: &[CountryZf] = &[
         short_name_zh: "联邦注册局",
         full_name_en: "Federal Registry Bureau of the Presidential Office",
         short_name_en: "Federal Registry Bureau",
-        cid_number: "ZS001-FRG07-249474503-2026",
+        cid_number: FEDERAL_REGISTRY_CID,
         main_account: hex!("831af9dc35a112bf5152051d672e84ff803cea53952c199691c7aff246e4cd29"),
         pay_account: hex!("55d55d4b4e5ea2a9952c991c6568954a9be7efe469e45edc834abbb937eaa1a3"),
     },
