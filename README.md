@@ -30,7 +30,7 @@
 |---|---|
 | 使用钱包、转账、查询资产和交易 | [下载安装节点并开始使用](#start)；移动端另见 [CitizenApp](https://github.com/crcfrcn/citizenapp) |
 | 参与网络同步、保存历史或挖矿 | [运行一个节点](#deploy) |
-| 办理登记、机构、岗位或提案业务 | [进入链上中国](#onchina) |
+| 办理登记、机构、岗位、提案或公民付业务 | [进入链上中国](#onchina) |
 | 发行和部署本国的公民链 | [国家链部署流程](#national) |
 | 了解理念、货币制度与治理规则 | [阅读白皮书](CitizenChainWhitepaper.md) |
 | 开发节点、链上模块或机构业务 | [查看架构和源码分工](#architecture) |
@@ -227,11 +227,11 @@ citizenchain/
 │   ├── guard/                  # 宪法和链状态守卫
 │   └── src/                    # 节点宿主、RPC、启动与生命周期
 ├── runtime/
-│   ├── genesis/             # 共享类型、国别资料、身份、费用等规则
+│   ├── genesis/                # 创世阶段、共享协议规则与跨端金标
 │   ├── transaction/crosschain/ # 转账协议与上游 AMM 薄适配
 │   ├── votingengine/           # 共用投票引擎
 │   ├── entity/                 # 公权与私权机构
-│   ├── governance/             # 升级、销毁及验证密钥治理
+│   ├── govern/                 # 升级、销毁与系统管理
 │   └── issuance/               # 各类发行模块
 ├── onchina/                    # 平台宿主与机构业务模块
 ├── assets/                     # readme/ 说明配图与 icons/ 产品图标

@@ -18,7 +18,7 @@ macro_rules! registry_projection_tests {
             ChainCitizen {
                 cid_number: format!(
                     "CN000-CTZN{}-100000000-2026",
-                    genesis::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
+                    ::genesis::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
                 ),
                 province_code: "GZ".to_string(),
                 city_code: "018".to_string(),
@@ -42,6 +42,40 @@ macro_rules! registry_projection_tests {
 
         fn now() -> DateTime<Utc> {
             DateTime::from_timestamp(1_782_950_400, 0).expect("valid ts")
+        }
+
+        #[test]
+        #[ignore = "通过塔塔交付隔离 PostgreSQL 后执行"]
+        fn binding_receipt_queue_is_transactional_and_reclaims_due_rows() {
+            let sandbox = onchina::database::IsolatedTestDb::new();
+            let finalized = onchina::chain_submit::FinalizedChainSubmit {
+                tx_hash: format!("0x{}", "31".repeat(32)),
+                block_number: 1675,
+                block_hash: [17; 32],
+            };
+            let cid = chain_voting_citizen().cid_number;
+            let signer = format!("0x{}", "22".repeat(32));
+            sandbox.db.with_client(|conn| {
+                let mut tx = conn.transaction().map_err(|e| e.to_string())?;
+                queue_binding(&mut tx, &cid, &signer, &[11; 32], &finalized)?;
+                tx.rollback().map_err(|e| e.to_string())?;
+                assert!(conn.query_opt(ReceiptKind::Binding.due(), &[]).unwrap().is_none());
+                let mut tx = conn.transaction().map_err(|e| e.to_string())?;
+                queue_binding(&mut tx, &cid, &signer, &[11; 32], &finalized)?;
+                queue_binding(&mut tx, &cid, &signer, &[11; 32], &finalized)?;
+                tx.commit().map_err(|e| e.to_string())?;
+                let leased = conn.query_one(ReceiptKind::Binding.due(), &[])
+                    .map_err(|e| e.to_string())?;
+                assert_eq!(leased.get::<_, i64>(2), 1675);
+                assert_eq!(leased.get::<_, String>(4), finalized.tx_hash);
+                assert!(conn.query_opt(ReceiptKind::Binding.due(), &[]).unwrap().is_none());
+                conn.execute("UPDATE rebind SET retry_at=now() WHERE tx_hash=$1", &[&finalized.tx_hash])
+                    .map_err(|e| e.to_string())?;
+                let retry = conn.query_one(ReceiptKind::Binding.due(), &[])
+                    .map_err(|e| e.to_string())?;
+                assert_eq!(retry.get::<_, String>(4), finalized.tx_hash);
+                Ok(())
+            }).unwrap();
         }
 
         #[test]
@@ -83,7 +117,7 @@ macro_rules! registry_projection_tests {
             let sandbox = onchina::database::IsolatedTestDb::new();
             let institution = format!(
                 "GZ018-CREG{}-000000001-2026",
-                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                ::genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
             let binding = NodeInstitutionBinding {
                 binding_id: "binding-a".into(),
@@ -118,7 +152,7 @@ macro_rules! registry_projection_tests {
             let mut first = chain.clone();
             first.cid_number = format!(
                 "CN000-CTZN{}-100000001-2026",
-                genesis::cid::number::checksum_char_m1("CN000CTZN1000000012026", true)
+                ::genesis::cid::number::checksum_char_m1("CN000CTZN1000000012026", true)
             );
             first.account_id = Some(format!("0x{}", "33".repeat(32)));
             first.binding_block_number = 8;
@@ -189,7 +223,7 @@ macro_rules! registry_projection_tests {
                 binding_id: "binding-a".into(),
                 institution_cid_number: format!(
                     "GZ018-CREG{}-000000001-2026",
-                    genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                    ::genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
                 ),
                 scope: scope(),
             };

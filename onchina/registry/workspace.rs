@@ -446,7 +446,9 @@ mod module {
             ]
         }
         fn spawn_workers(&self, state: &AppState) {
-            tokio::spawn(crate::projection::real_name_worker(state.db.clone()));
+            for kind in [crate::projection::ReceiptKind::RealName, crate::projection::ReceiptKind::Binding] {
+                tokio::spawn(crate::projection::registry_receipt_worker(state.db.clone(), kind));
+            }
             tokio::spawn(institutions::directory::sync());
             tokio::spawn(crate::projection::entity_projection_worker(
                 state.db.clone(),
