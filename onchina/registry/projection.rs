@@ -501,7 +501,7 @@ pub(crate) async fn drill_in_project_scope(
     for cid in citizen_cids {
         let snapshot = onchina::chain_identity::read_finalized_citizen_identity(&cid).await?;
         if snapshot.registrar_cid_number.as_deref()
-            == Some(genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes())
+            == Some(::genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes())
             && project_citizen_by_cid_at(db, &cid, scope, Some(snapshot.finalized_block_hash)).await?
         {
             citizens += 1;
