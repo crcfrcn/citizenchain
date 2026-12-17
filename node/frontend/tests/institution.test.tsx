@@ -195,6 +195,8 @@ const powParams = {
   adjustmentInterval: 20, maxAdjustUpFactor: 2, maxAdjustDownDivisor: 2,
 };
 
+const grandpaFixtureTtlSeconds = 600;
+
 function mockTransferInstitution(orgType: number) {
   mocks.invoke.mockImplementation(async (command: string) => {
     switch (command) {
@@ -222,12 +224,15 @@ function mockTransferInstitution(orgType: number) {
       case 'get_pow_difficulty_params': return powParams;
       case 'build_grandpa_key_change_request': return { draftId: 'grandpa-draft', newPublicKey: accountId('08'),
         signers: [{ role: 'SYSTEM_ADINISTRATOR', person: 'fixture-person', account: signerAccountId }] };
-      case 'build_grandpa_key_approval': return { requestId: 'approval', requestJson: JSON.stringify({e:Math.floor(Date.now()/1000)+300}) };
+      case 'build_grandpa_key_approval': return { requestId: 'approval',
+        requestJson: JSON.stringify({ e: Math.floor(Date.now() / 1000) + grandpaFixtureTtlSeconds }) };
       case 'accept_grandpa_key_approval': return true;
       case 'prepare_grandpa_key_submission':
-      case 'build_propose_upgrade_request':
-        return { requestId: 'governance-request', requestJson: JSON.stringify({e:Math.floor(Date.now()/1000)+300}), expectedPayloadHash: 'hash',
+      case 'build_propose_upgrade_request': {
+        const ttl = command === 'prepare_grandpa_key_submission' ? grandpaFixtureTtlSeconds : 300;
+        return { requestId: 'governance-request', requestJson: JSON.stringify({ e: Math.floor(Date.now() / 1000) + ttl }), expectedPayloadHash: 'hash',
           signNonce: 1, signBlockNumber: 2, newPublicKey: accountId('08') };
+      }
       case 'submit_grandpa_key_change':
       case 'submit_propose_upgrade':
         return { txHash: '0x1234' };

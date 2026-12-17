@@ -98,7 +98,7 @@ export function GrandpaKeyChangePage({ actorCidNumber, institutionName, roleSign
 
   function scanned(response: string) {
     return run(async () => {
-      if (!draft || !scan || countdown <= 0) return;
+      if (!draft || !scan || !qr || signatureSecondsRemaining(qr) <= 0) return;
       if ('approval' in scan) {
         const enough = await api.accept(draft.draftId, scan.approval.requestId, response);
         setApproved(values => [...values, signerKey(scan.signer.role, scan.signer.person)]);
