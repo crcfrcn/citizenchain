@@ -248,19 +248,6 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
               );
               CREATE INDEX localrole_people ON localrole USING GIN(person_cids)",
     },
-    SchemaChange {
-        target: SchemaVersion { version: 17, tables: 34, columns: 250 },
-        sql: "CREATE TABLE rebind (
-                  genesis_hash TEXT NOT NULL,
-                  cid_number TEXT NOT NULL,
-                  block_number BIGINT NOT NULL,
-                  block_hash TEXT NOT NULL,
-                  tx_hash TEXT NOT NULL,
-                  signer_account TEXT NOT NULL,
-                  retry_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                  PRIMARY KEY(genesis_hash, tx_hash)
-              )",
-    },
 ];
 
 fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {

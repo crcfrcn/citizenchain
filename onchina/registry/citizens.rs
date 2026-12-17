@@ -1341,11 +1341,6 @@ pub(crate) mod admin_entry {
                         &tx_hash,
                         snapshot,
                     )?;
-                    if session.purpose == PURPOSE_CITIZEN_ADMIN_REBIND {
-                        crate::projection::queue_binding(
-                            tx, &cid_number, &session.account_id, &snapshot.genesis_hash, finalized,
-                        )?;
-                    }
                     if session.context.get("real_name_archive").and_then(|value| value.as_str()).is_some() {
                         crate::projection::queue_real_name(tx, &cid_number, snapshot)?;
                     }

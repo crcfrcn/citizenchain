@@ -865,67 +865,13 @@ pub(crate) fn queue_real_name(
     .map_err(|error| error.to_string())
 }
 
-/// 与注册局最终投影同事务入队，重试使用原链交易回执。
-pub(crate) fn queue_binding(
-    tx: &mut postgres::Transaction<'_>,
-    cid: &str,
-    signer: &str,
-    genesis_hash: &[u8; 32],
-    finalized: &onchina::chain_submit::FinalizedChainSubmit,
-) -> Result<(), String> {
-    let genesis = format!("0x{}", hex::encode(genesis_hash));
-    let block_number = i64::try_from(finalized.block_number).map_err(|error| error.to_string())?;
-    let block_hash = format!("0x{}", hex::encode(finalized.block_hash));
-    tx.execute(
-        "INSERT INTO rebind (genesis_hash,cid_number,block_number,block_hash,tx_hash,signer_account)
-         VALUES ($1,$2,$3,$4,$5,$6)
-         ON CONFLICT (genesis_hash,tx_hash) DO NOTHING",
-        &[&genesis, &cid, &block_number, &block_hash, &finalized.tx_hash, &signer],
-    ).map(|_| ()).map_err(|error| error.to_string())
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum ReceiptKind {
-    RealName,
-    Binding,
-}
-
-impl ReceiptKind {
-    fn config(self) -> (&'static str, &'static str) {
-        match self {
-            Self::RealName => ("REAL_NAME_SYNC_KEY", "real-name"),
-            Self::Binding => ("BINDING_SYNC_KEY", "binding"),
-        }
-    }
-
-    fn due(self) -> &'static str {
-        match self {
-            Self::RealName => "WITH due AS (
-                SELECT genesis_hash,cid_number FROM realname WHERE retry_at<=now()
-                ORDER BY retry_at,block_number LIMIT 1 FOR UPDATE SKIP LOCKED
-             )
-             UPDATE realname r SET retry_at=now()+interval '1 minute' FROM due
-             WHERE r.genesis_hash=due.genesis_hash AND r.cid_number=due.cid_number
-             RETURNING r.genesis_hash,r.cid_number,r.block_number,r.block_hash",
-            Self::Binding => "WITH due AS (
-                SELECT genesis_hash,tx_hash FROM rebind WHERE retry_at<=now()
-                ORDER BY retry_at,block_number,tx_hash LIMIT 1 FOR UPDATE SKIP LOCKED
-             )
-             UPDATE rebind r SET retry_at=now()+interval '1 minute' FROM due
-             WHERE r.genesis_hash=due.genesis_hash AND r.tx_hash=due.tx_hash
-             RETURNING r.genesis_hash,r.cid_number,r.block_number,r.block_hash,r.tx_hash,r.signer_account",
-        }
-    }
-}
-
-pub(crate) async fn registry_receipt_worker(db: Db, kind: ReceiptKind) {
-    let (key_name, path) = kind.config();
-    let Ok(key) = std::env::var(key_name) else {
-        tracing::warn!(path, "注册局回执密钥未配置，保留待送记录");
+pub(crate) async fn real_name_worker(db: Db) {
+    let Ok(key) = std::env::var("REAL_NAME_SYNC_KEY") else {
+        tracing::warn!("实名回执密钥未配置，保留待送记录");
         return;
     };
     if key.len() != 64 || !key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-        tracing::warn!(path, "注册局回执密钥格式无效，保留待送记录");
+        tracing::warn!("实名回执密钥格式无效，保留待送记录");
         return;
     }
     let Ok(client) = reqwest::Client::builder()
@@ -934,62 +880,62 @@ pub(crate) async fn registry_receipt_worker(db: Db, kind: ReceiptKind) {
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(8))
         .build() else {
-        tracing::warn!(path, "注册局回执 HTTPS 客户端不可用，保留待送记录");
+        tracing::warn!("实名回执 HTTPS 客户端不可用，保留待送记录");
         return;
     };
     loop {
-        if let Err(error) = send_registry_receipt(&db, &client, &key, kind).await {
-            tracing::warn!(path, error = %error, "注册局回执待重试");
+        if let Err(error) = send_real_name(&db, &client, &key).await {
+            tracing::warn!(error = %error, "实名回执待重试");
         }
         tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     }
 }
 
-async fn send_registry_receipt(
-    db: &Db, client: &reqwest::Client, key: &str, kind: ReceiptKind,
-) -> Result<(), String> {
-    let row = db.with_client(|conn| {
-        conn.query_opt(kind.due(), &[]).map_err(|error| error.to_string())
+async fn send_real_name(db: &Db, client: &reqwest::Client, key: &str) -> Result<(), String> {
+    let rows = db.with_client(|conn| {
+        conn.query(
+            "WITH due AS (
+                SELECT genesis_hash,cid_number FROM realname WHERE retry_at<=now()
+                ORDER BY retry_at,block_number LIMIT 1 FOR UPDATE SKIP LOCKED
+             )
+             UPDATE realname r SET retry_at=now()+interval '1 minute' FROM due
+             WHERE r.genesis_hash=due.genesis_hash AND r.cid_number=due.cid_number
+             RETURNING r.genesis_hash,r.cid_number,r.block_number,r.block_hash",
+            &[],
+        )
+        .map_err(|error| error.to_string())
     })?;
-    let Some(row) = row else { return Ok(()) };
+    let Some(row) = rows.first() else { return Ok(()) };
     let genesis: String = row.get(0);
     let cid: String = row.get(1);
     let block_number: i64 = row.get(2);
     let block_hash: String = row.get(3);
     let spec = chains::by_genesis(&genesis)?;
-    let chain_id = spec["id"].as_str().ok_or("注册局回执缺少链 ID")?;
-    let origin = spec["properties"]["apiUrl"].as_str().ok_or("注册局回执缺少服务地址")?;
-    let path = kind.config().1;
-    let endpoint = format!("{}/user/identity/{path}", origin.trim_end_matches('/'));
-    let user = serde_json::json!({"cid_number":cid,"chain_id":chain_id,"genesis_hash":genesis});
-    let tx_hash = match kind {
-        ReceiptKind::RealName => None,
-        ReceiptKind::Binding => Some(row.get::<_, String>(4)),
-    };
-    let body = if let Some(tx_hash) = &tx_hash {
-        let signer: String = row.get(5);
-        serde_json::json!({"user":user,"transaction":{"tx_hash":tx_hash,"block_hash":block_hash,"signer":signer}})
-    } else {
-        serde_json::json!({"user":user,"block_number":block_number,"block_hash":block_hash})
-    };
+    let chain_id = spec["id"].as_str().ok_or("实名回执缺少链 ID")?;
+    let origin = spec["properties"]["apiUrl"].as_str().ok_or("实名回执缺少服务地址")?;
+    let endpoint = format!("{}/user/identity/real-name", origin.trim_end_matches('/'));
+    let body = serde_json::json!({
+        "user": {"cid_number":cid,"chain_id":chain_id,"genesis_hash":genesis},
+        "block_number":block_number,
+        "block_hash":block_hash
+    });
     let reply = client.post(endpoint).bearer_auth(key).json(&body).send().await
-        .map_err(|_| "注册局回执 HTTPS 请求失败")?;
+        .map_err(|_| "实名回执 HTTPS 请求失败")?;
     if reply.status() != reqwest::StatusCode::OK {
-        return Err(format!("注册局回执 HTTP {}", reply.status().as_u16()));
+        return Err(format!("实名回执 HTTP {}", reply.status().as_u16()));
     }
-    let ack = reply.json::<serde_json::Value>().await.map_err(|_| "注册局回执响应无效")?;
+    let ack = reply.json::<serde_json::Value>().await.map_err(|_| "实名回执响应无效")?;
     if ack != serde_json::json!({"is_ok":true}) {
-        return Err("注册局回执响应无效".into());
+        return Err("实名回执响应无效".into());
     }
     db.with_client(|conn| {
-        let deleted = if let Some(tx_hash) = tx_hash {
-            conn.execute("DELETE FROM rebind WHERE genesis_hash=$1 AND tx_hash=$2", &[&genesis,&tx_hash])
-        } else {
-            conn.execute("DELETE FROM realname WHERE genesis_hash=$1 AND cid_number=$2
-                          AND block_number=$3 AND block_hash=$4",
-                         &[&genesis,&cid,&block_number,&block_hash])
-        };
-        deleted.map(|_| ()).map_err(|error| error.to_string())
+        conn.execute(
+            "DELETE FROM realname WHERE genesis_hash=$1 AND cid_number=$2
+             AND block_number=$3 AND block_hash=$4",
+            &[&genesis, &cid, &block_number, &block_hash],
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
     })
 }
 

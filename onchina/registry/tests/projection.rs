@@ -45,40 +45,6 @@ macro_rules! registry_projection_tests {
         }
 
         #[test]
-        #[ignore = "通过塔塔交付隔离 PostgreSQL 后执行"]
-        fn binding_receipt_queue_is_transactional_and_reclaims_due_rows() {
-            let sandbox = onchina::database::IsolatedTestDb::new();
-            let finalized = onchina::chain_submit::FinalizedChainSubmit {
-                tx_hash: format!("0x{}", "31".repeat(32)),
-                block_number: 1675,
-                block_hash: [17; 32],
-            };
-            let cid = chain_voting_citizen().cid_number;
-            let signer = format!("0x{}", "22".repeat(32));
-            sandbox.db.with_client(|conn| {
-                let mut tx = conn.transaction().map_err(|e| e.to_string())?;
-                queue_binding(&mut tx, &cid, &signer, &[11; 32], &finalized)?;
-                tx.rollback().map_err(|e| e.to_string())?;
-                assert!(conn.query_opt(ReceiptKind::Binding.due(), &[]).unwrap().is_none());
-                let mut tx = conn.transaction().map_err(|e| e.to_string())?;
-                queue_binding(&mut tx, &cid, &signer, &[11; 32], &finalized)?;
-                queue_binding(&mut tx, &cid, &signer, &[11; 32], &finalized)?;
-                tx.commit().map_err(|e| e.to_string())?;
-                let leased = conn.query_one(ReceiptKind::Binding.due(), &[])
-                    .map_err(|e| e.to_string())?;
-                assert_eq!(leased.get::<_, i64>(2), 1675);
-                assert_eq!(leased.get::<_, String>(4), finalized.tx_hash);
-                assert!(conn.query_opt(ReceiptKind::Binding.due(), &[]).unwrap().is_none());
-                conn.execute("UPDATE rebind SET retry_at=now() WHERE tx_hash=$1", &[&finalized.tx_hash])
-                    .map_err(|e| e.to_string())?;
-                let retry = conn.query_one(ReceiptKind::Binding.due(), &[])
-                    .map_err(|e| e.to_string())?;
-                assert_eq!(retry.get::<_, String>(4), finalized.tx_hash);
-                Ok(())
-            }).unwrap();
-        }
-
-        #[test]
         fn existing_citizen_move_out_refreshes_scope_and_preserves_originals() {
             let chain = chain_voting_citizen();
             let mut existing = merge_citizen_record(&chain, None, &scope(), now()).unwrap();

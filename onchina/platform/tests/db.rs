@@ -1068,7 +1068,7 @@ macro_rules! db_tests {
                     (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                         &[],
                     ).map_err(|e| e.to_string())?;
-                    for (index,expected) in [34_i64,250,52,7,301].into_iter().enumerate() {
+                    for (index,expected) in [33_i64,243,52,7,301].into_iter().enumerate() {
                         assert_eq!(counts.get::<_,i64>(index),expected);
                     }
                     for table in ["admin","member","replay","request","nonce","private"] {
